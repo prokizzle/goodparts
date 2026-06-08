@@ -1,0 +1,82 @@
+{
+  "expo": {
+    "name": "GoodParts",
+    "slug": "goodparts-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "goodparts",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "experiments": {
+      "reactCompiler": true
+    },
+    "plugins": [
+      "expo-font",
+      "expo-router",
+      "expo-notifications",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "GoodParts uses the microphone to record your journal entries so you can speak freely instead of typing."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "26.0",
+            "useFrameworks": "static",
+            "newArchEnabled": true
+          }
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#f4f1ec"
+        }
+      ],
+      [
+        "@sentry/react-native",
+        {
+          "project": "goodparts-ios",
+          "organization": "feeling-mindful"
+        }
+      ]
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.feelingmindful.goodparts",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#f4f1ec",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.feelingmindful.goodparts",
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "owner": "inner-loop-studios",
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "d9f1ca4c-4f44-46b7-99a7-d0ccda143e02"
+      }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/d9f1ca4c-4f44-46b7-99a7-d0ccda143e02"
+    }
+  }
+}

@@ -1,0 +1,231 @@
+{
+  "run_id": "trun_e00dc973a96541f59c23493b5c9ba7a4",
+  "interaction_id": "trun_e00dc973a96541f59c23493b5c9ba7a4",
+  "result_url": "https://platform.parallel.ai/play/deep-research/trun_e00dc973a96541f59c23493b5c9ba7a4",
+  "status": "completed",
+  "output": {
+    "basis": [
+      {
+        "field": "answer",
+        "reasoning": "",
+        "citations": [
+          {
+            "url": "https://docs.expo.dev/develop/user-interface/splash-screen-and-app-icon/",
+            "excerpts": [
+              "Add the icon in app config. Open the app config and add the local path as the value of icon property to point it to your new app icon: app.json."
+            ],
+            "title": "Splash screen and app icon - Expo Documentation"
+          },
+          {
+            "url": "https://docs.expo.dev/versions/latest/config/app/",
+            "excerpts": [
+              "The following is a list of properties that are available for you under the \"expo\" key in app.json or app.config.json."
+            ],
+            "title": "app.json / app.config.js - Expo Documentation"
+          },
+          {
+            "url": "https://www.youtube.com/watch?v=77mVhKiBCsE",
+            "excerpts": [
+              "... Setting up a new project 6:58 Importing Icons + Splash Screen 7:34 Editing App.json 10:07 Running our App Figma: https://www.figma.com"
+            ],
+            "title": "[2025] Expo App Icon and Splash Screen Tutorial - YouTube"
+          },
+          {
+            "url": "https://stackoverflow.com/questions/78865691/changes-to-splash-and-icon-in-app-json-not-reflecting-in-expo-app",
+            "excerpts": [
+              "I've recently updated the splash and icon sections in my app.json for my Expo project. However, when I run the app, the changes don't seem to be reflected."
+            ],
+            "title": "Changes to splash and icon in app.json not reflecting in Expo app"
+          },
+          {
+            "url": "https://stackoverflow.com/questions/76889006/expo-app-icon-not-updating-how-to-resolve",
+            "excerpts": [
+              "On your app.json file, change the \"foreground-image\" from \"./assets/adaptive-icon\" to your icon's relative file path (just like you did on the"
+            ],
+            "title": "Expo App Icon Not Updating: How to Resolve? - Stack Overflow"
+          },
+          {
+            "url": "https://www.reddit.com/r/reactnative/comments/1jw2ncm/expo_splash_screen_showing_weird_light_mode/",
+            "excerpts": [
+              "I am getting weird light mode screen image when I open the app before showing the proper theme splash screen. I have attached the code and video too."
+            ],
+            "title": "Expo Splash Screen showing weird light mode splash before ..."
+          },
+          {
+            "url": "https://www.reddit.com/r/expo/comments/1kyffxi/how_to_show_a_full_custom_splash_screen_not_the/",
+            "excerpts": [
+              "Hey folks, I'm building a React Native app using Expo, and I'm trying to set up a custom splash screen using my own image (splash_bg.png). But no matter"
+            ],
+            "title": "How to show a full custom splash screen (not the app icon) ..."
+          },
+          {
+            "url": "https://docs.expo.dev/versions/latest/sdk/splash-screen/",
+            "excerpts": [
+              "You can configure expo-splash-screen using its built-in config plugin if you use config plugins in your project (Continuous Native Generation (CNG)). The plugin"
+            ],
+            "title": "SplashScreen - Expo Documentation"
+          },
+          {
+            "url": "https://www.reddit.com/r/expo/comments/1mpzdgb/trouble_building_expo_app_with_pnpm_workspace/",
+            "excerpts": [
+              "When I try to build, I run into issues related to my monorepo setup: EAS doesn't automatically resolve '@projectone/api' from packages/api"
+            ],
+            "title": "Trouble building Expo app with pnpm workspace monorepo ... - Reddit"
+          },
+          {
+            "url": "https://github.com/expo/expo/issues/8423",
+            "excerpts": [
+              "*** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'Could not find the expected embedded asset back-icon."
+            ],
+            "title": "[expo-updates] Not properly handling assets with `../` in ... - GitHub"
+          },
+          {
+            "url": "http://linkedin.com/in/dshanfield",
+            "excerpts": [
+              "Founder at Goodparts"
+            ],
+            "title": "Dave Shanfield - Creative Strategy, Branding & Identity - LinkedIn"
+          },
+          {
+            "url": "https://docs.expo.dev/build-reference/build-with-monorepos/",
+            "excerpts": [
+              "To set up EAS Build with a monorepo, you need to follow the standard process as described below: Run all EAS CLI commands from the root of"
+            ],
+            "title": "Set up EAS Build with a monorepo - Expo Documentation"
+          },
+          {
+            "url": "https://docs.expo.dev/tutorial/eas/ios-production-build/",
+            "excerpts": [
+              "In this chapter, we'll create our example app's production version and submit it for testing using TestFlight. After that, we'll submit them for App Store"
+            ],
+            "title": "Create a production build for iOS"
+          },
+          {
+            "url": "https://www.reddit.com/r/expo/comments/1fyudyb/testflight_not_showing_app_icon/",
+            "excerpts": [
+              "I recently create an eas build for ios to testflight and to my surprise, the app name in testflight is showing the default app icon from expo. How do I fix"
+            ],
+            "title": "Testflight not showing app icon : r/expo"
+          },
+          {
+            "url": "https://swmansion.com/blog/building-fully-native-ios-apps-with-expo-eas-760b5480d7c5/",
+            "excerpts": [
+              "Oct 1, 2025 \u2014 Step 1: Project setup \u00b7 Step 2: Extending the application \u00b7 Step 3: Configuring EAS in the project \u00b7 Step 4: Adding custom build configuration."
+            ],
+            "title": "Building Fully Native iOS Apps with Expo EAS"
+          },
+          {
+            "url": "https://rhyce.dev/blog/how-to-make-app-icon-variants-with-expo",
+            "excerpts": [
+              "Jun 18, 2022 \u2014 This guide is to change your App Icons to more easily tell which version you have installed, be it a development build, using the Dev Client, a production"
+            ],
+            "title": "How to make App Icon variants with Expo - Rhyce.dev"
+          },
+          {
+            "url": "https://www.youtube.com/watch?v=0IZMV9chw78",
+            "excerpts": [
+              "This video addresses a build failure on Android, specifically focusing on a recaptcha enterprise's requirement for core library desugaring."
+            ],
+            "title": "Create an Expo Config Plugin to Fix an Android Build Error - YouTube"
+          },
+          {
+            "url": "https://www.reddit.com/r/expo/comments/1jvuo5x/config_plugins_and_native_code/",
+            "excerpts": [
+              "The recommended approach for modifying native code is to use config plugins to inject custom code into the native side."
+            ],
+            "title": "Config Plugins and native code : r/expo - Reddit"
+          },
+          {
+            "url": "https://www.reddit.com/r/reactnative/comments/1766wj7/is_there_an_expo_config_mod_that_can_automate/",
+            "excerpts": [
+              "I think right now the only way is using withDangerousMod and some regex to modify the pbxproj in the correct position, the docs don't have any example of this."
+            ],
+            "title": "Is there an expo config mod that can automate adding a file to ios?"
+          },
+          {
+            "url": "https://docs.expo.dev/build/eas-json/",
+            "excerpts": [
+              "Feb 28, 2026 \u2014 eas.json is the configuration file for EAS CLI and services. It is generated when the eas build:configure command runs for the first time in your project."
+            ],
+            "title": "Configure EAS Build with eas.json"
+          },
+          {
+            "url": "https://docs.expo.dev/eas/json/",
+            "excerpts": [
+              "Use applicationArchivePath for specifying the path for uploading the application archive. Build artifacts are uploaded even if the build fails."
+            ],
+            "title": "Configuration with eas.json - Expo Documentation"
+          },
+          {
+            "url": "https://dev.to/expoteam/eas-build-february-preview-update-16k5",
+            "excerpts": [
+              "Run your EAS CLI commands from the root of the app directory; each app directory should have its own copy of eas.json. Learn more about"
+            ],
+            "title": "EAS Build \u2014 February Preview Update - DEV Community"
+          },
+          {
+            "url": "https://medium.com/@ikrammohdabdul/eas-json-demystified-the-only-guide-you-need-for-eas-build-submit-8b909e96348b",
+            "excerpts": [
+              "The eas.json file is the configuration heart of Expo Application Services (EAS). It defines how your iOS and Android builds are created and how"
+            ],
+            "title": "eas.json Demystified: The Only Guide You Need for EAS ... - Medium"
+          },
+          {
+            "url": "https://www.reddit.com/r/expo/comments/1hbwold/optimized_app_icons_in_prebuild_without_eas/",
+            "excerpts": [
+              "The docs say that eas will create optimized app icons for all sizes for all platforms when I specify a large enough app icon in `app.json`."
+            ],
+            "title": "Optimized App Icons in prebuild (without EAS) : r/expo"
+          },
+          {
+            "url": "https://docs.expo.dev/workflow/continuous-native-generation/",
+            "excerpts": [
+              "The --clean option deletes any existing native directories before generating. Re-running npx expo prebuild without the --clean option will"
+            ],
+            "title": "Continuous Native Generation (CNG) - Expo Documentation"
+          },
+          {
+            "url": "https://javascript.plainenglish.io/how-to-use-absolute-paths-in-expo-and-why-you-should-59a2878fec6d",
+            "excerpts": [
+              "Nov 3, 2025 \u2014 Those endless ../.. Relative imports make your code harder to read, refactor, and maintain especially as your Expo app grows. The good news?"
+            ],
+            "title": "How to Use Absolute Paths in Expo (and Why You Should)"
+          },
+          {
+            "url": "https://expo.dev/changelog/sdk-56",
+            "excerpts": [
+              "May 21, 2026 \u2014 Expo UI's SwiftUI and Jetpack Compose APIs are now stable after several rounds of breaking changes. These changes align Expo UI more closely"
+            ],
+            "title": "Expo SDK 56 - Expo Changelog"
+          },
+          {
+            "url": "https://medium.com/@onix_react/whats-new-in-expo-sdk-56-63f704fc8426",
+            "excerpts": [
+              "Expect continuous updates over the next two weeks as the team refines the final release \u2014 some of those updates may include breaking changes."
+            ],
+            "title": "What's New in Expo SDK 56"
+          },
+          {
+            "url": "https://expo.dev/blog/upgrading-to-sdk-56",
+            "excerpts": [
+              "May 22, 2026 \u2014 Expo SDK 56 is here, with support for React Native 0.85, and React 19.2. Android API level 36 and Xcode 26.4 and higher are supported."
+            ],
+            "title": "How to upgrade to Expo SDK 56"
+          },
+          {
+            "url": "https://www.buildmvpfast.com/blog/expo-sdk-56-migration-faster-ios-builds-expo-router-2026",
+            "excerpts": [
+              "May 12, 2026 \u2014 Beyond the Router imports, SDK 56 has a few more breaking changes worth flagging. Hermes V1 is now the default JavaScript engine. It ships with"
+            ],
+            "title": "Expo SDK 56 Migration Guide | Faster Builds 2026"
+          }
+        ],
+        "confidence": ""
+      }
+    ],
+    "type": "text",
+    "beta_fields": null,
+    "mcp_tool_calls": null,
+    "content_file": "expo-app-icons.md"
+  }
+}

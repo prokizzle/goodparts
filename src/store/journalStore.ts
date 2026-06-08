@@ -1,0 +1,305 @@
+import { create } from 'zustand';
+import * as Sentry from '@sentry/react-native';
+import { addAppBreadcrumb } from '../services/sentry';
+import { collection, query, orderBy, limit, getDocs, addDoc, Timestamp, doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { db, ensureAuthenticated } from '../firebase/config';
+import { roleCategoryToColor } from '../design-tokens/colors';
+
+export interface PipelineStatusRecord {
+  status: string;
+  displayName: string;
+  fraction: number | null;
+  errorMessage?: string;
+  finishedAt?: number;
+  /** Last non-terminal stage key seen; used so failed jobs render the stage they failed at. */
+  lastStageKey?: string;
+}
+
+interface FSInsight {
+  id: string; type: string; title: string; body: string;
+  icon: string; accentColor: string; priority: number;
+  isRead: boolean; createdAt?: Date;
+}
+
+interface FSPart {
+  id: string; name: string; canonicalName: string;
+  roleCategory: string; description?: string; frequency?: number;
+  firstSeen?: Date; lastSeen?: Date;
+  color?: string;
+}
+
+interface FSMention {
+  id: string; name: string; canonicalName: string;
+  type: 'person' | 'place' | 'situation' | 'scenario';
+  frequency?: number; associatedPartIds?: string[];
+  firstMentioned?: Date; lastMentioned?: Date; summary?: string;
+}
+
+interface FSEntry {
+  id: string; transcript: string;
+  status: string; partsCount?: number;
+  parts?: Array<{ name: string; roleCategory: string }>;
+  analysis?: { mood?: { primary?: string }; summary?: string };
+  createdAt?: Date;
+  updatedAt?: Date;
+  analysisError?: string;
+}
+
+interface JournalState {
+  uid: string | null; isAuthenticated: boolean; isLoading: boolean;
+  entries: FSEntry[]; parts: FSPart[]; mentions: FSMention[]; insights: FSInsight[];
+  pipelineStatuses: Record<string, PipelineStatusRecord>;
+  pipelineErrors: Record<string, string>;
+  error: string | null;
+  entryIds: string[];
+
+  initialize: () => Promise<void>;
+  addEntry: (transcript: string, duration?: number) => Promise<void>;
+  loadAll: () => Promise<void>;
+  watchPipeline: (entryId: string) => () => void;
+  retryEntry: (entryId: string) => Promise<void>;
+  partById: (id: string) => FSPart | undefined;
+  loadEntryParts: (entryId: string) => Promise<Array<{ partId: string; name: string; roleCategory: string }>>;
+}
+
+function dateFromTimestamp(o: any): Date | undefined {
+  if (!o) return undefined;
+  if (o instanceof Date) return o;
+  if (typeof o.toDate === 'function') return o.toDate();
+  if (o.seconds) return new Date(o.seconds * 1000);
+  return undefined;
+}
+
+function sortByCreatedAtDesc(a: any, b: any) {
+  const da = dateFromTimestamp(a.createdAt)?.getTime() || 0;
+  const db = dateFromTimestamp(b.createdAt)?.getTime() || 0;
+  return db - da;
+}
+
+export const useJournalStore = create<JournalState>((set, get) => ({
+  uid: null, isAuthenticated: false, isLoading: true,
+  entries: [], parts: [], mentions: [], insights: [],
+  pipelineStatuses: {}, pipelineErrors: {}, entryIds: [],
+  error: null,
+
+  initialize: async () => {
+    addAppBreadcrumb('auth', 'Journal store bootstrap started');
+    try {
+      set({ isLoading: true, error: null });
+      const uid = await ensureAuthenticated();
+      set({ uid, isAuthenticated: true });
+      addAppBreadcrumb('auth', 'Firebase auth ready');
+      await get().loadAll();
+      addAppBreadcrumb('journal', 'Journal data loaded');
+    } catch (e) {
+      addAppBreadcrumb('auth', 'Journal store bootstrap failed', undefined, 'warning');
+      Sentry.captureException(e, {
+        tags: {
+          module: 'journal',
+          phase: 'bootstrap',
+          operation: 'initialize',
+          flow: 'initialize',
+        },
+      });
+      set({ error: String(e), isLoading: false });
+    }
+  },
+
+  addEntry: async (transcript: string, audioDuration?: number) => {
+    const { uid } = get();
+    if (!uid) throw new Error('Not authenticated');
+    const trimmed = transcript.trim();
+    if (!trimmed) throw new Error('Cannot save an empty entry');
+    await addDoc(collection(db, 'users', uid, 'entries'), {
+      transcript: trimmed,
+      status: 'received',
+      audioDuration: audioDuration ?? null,
+      createdAt: Timestamp.now(),
+    });
+    await get().loadAll();
+  },
+
+  loadAll: async () => {
+    const { uid } = get();
+    if (!uid) return;
+    try {
+      set({ isLoading: true });
+
+      const [entrySnap, partSnap, mentionSnap, insightSnap] = await Promise.all([
+        getDocs(query(collection(db, 'users', uid, 'entries'), orderBy('createdAt', 'desc'), limit(50))),
+        getDocs(query(collection(db, 'users', uid, 'parts'), orderBy('frequency', 'desc'), limit(20))),
+        getDocs(query(collection(db, 'users', uid, 'persons'), orderBy('frequency', 'desc'), limit(20))),
+        getDocs(query(collection(db, 'users', uid, 'insights'), orderBy('createdAt', 'desc'), limit(20))),
+      ]);
+
+      const entries: FSEntry[] = [];
+      entrySnap.forEach((d) => {
+        const data = d.data();
+        entries.push({
+          id: d.id, transcript: data.transcript || '',
+          status: data.status || 'unknown', partsCount: data.partsCount,
+          parts: data.parts ? (data.parts as Array<{ name: string; roleCategory: string }>).map((p) => ({ ...p, roleCategory: p.roleCategory.toLowerCase() })) : undefined,
+          analysis: data.analysis, createdAt: dateFromTimestamp(data.createdAt),
+          updatedAt: dateFromTimestamp(data.updatedAt),
+          analysisError: typeof data.analysisError === 'string' ? data.analysisError : undefined,
+        });
+      });
+
+      const parts: FSPart[] = [];
+      partSnap.forEach((d) => {
+        const data = d.data();
+        parts.push({
+          id: d.id, name: data.name || '', canonicalName: data.canonicalName || data.name || '',
+          roleCategory: data.roleCategory || 'unknown', description: data.description,
+          frequency: data.frequency, firstSeen: dateFromTimestamp(data.firstSeen),
+          lastSeen: dateFromTimestamp(data.lastSeen),
+          color: roleCategoryToColor(data.roleCategory || 'unknown'),
+        });
+      });
+
+      const mentions: FSMention[] = [];
+      mentionSnap.forEach((d) => {
+        const data = d.data();
+        mentions.push({
+          id: d.id, name: data.name || '', canonicalName: data.canonicalName || data.name || '',
+          type: data.type || 'person', frequency: data.frequency,
+          associatedPartIds: data.associatedPartIds,
+          firstMentioned: dateFromTimestamp(data.firstMentioned),
+          lastMentioned: dateFromTimestamp(data.lastMentioned),
+          summary: data.summary,
+        });
+      });
+
+      const insights: FSInsight[] = [];
+      insightSnap.forEach((d) => {
+        const data = d.data();
+        insights.push({
+          id: d.id, type: data.type || '', title: data.title || '',
+          body: data.body || '', icon: data.icon || '', accentColor: data.accentColor || '#c4956a',
+          priority: data.priority || 0, isRead: data.isRead || false,
+          createdAt: dateFromTimestamp(data.createdAt),
+        });
+      });
+
+      set({ entries: entries.sort(sortByCreatedAtDesc), parts, mentions, insights, isLoading: false, error: null });
+    } catch (e) {
+      Sentry.captureException(e, { tags: { flow: 'loadAll' } });
+      set({ error: String(e), isLoading: false });
+    }
+  },
+
+  watchPipeline: (entryId) => {
+    const { uid } = get();
+    if (!uid) return () => {};
+    const ref = doc(db, 'users', uid, 'entries', entryId);
+    const stages: Record<string, { displayName: string; fraction: number | null }> = {
+      received: { displayName: 'Preparing', fraction: 0.05 },
+      cleaning: { displayName: 'Cleaning', fraction: 0.15 },
+      analyzing: { displayName: 'Analyzing', fraction: 0.35 },
+      detecting_persons: { displayName: 'Detecting', fraction: 0.55 },
+      mapping: { displayName: 'Mapping', fraction: 0.7 },
+      forecasting: { displayName: 'Forecast', fraction: 0.85 },
+      synthesizing: { displayName: 'Synthesizing', fraction: 0.95 },
+      enriched: { displayName: 'Complete', fraction: 1.0 },
+      failed: { displayName: 'Failed', fraction: null },
+    };
+    return onSnapshot(
+      ref,
+      (snap) => {
+        try {
+          if (!snap.exists()) return;
+          // Any successful snapshot — even one with an unrecognized status —
+          // means the listener is healthy, so clear any prior transient error
+          // before bailing out on unknown stages.
+          set((s) => {
+            if (!(entryId in s.pipelineErrors)) return {};
+            const nextErrors = { ...s.pipelineErrors };
+            delete nextErrors[entryId];
+            return { pipelineErrors: nextErrors };
+          });
+          const data = snap.data();
+          const status = data.status || 'unknown';
+          const stage = stages[status];
+          if (!stage) return;
+          const isTerminal = status === 'enriched' || status === 'failed';
+          const finishedAt = isTerminal
+            ? (dateFromTimestamp(data.updatedAt)?.getTime() ?? Date.now())
+            : undefined;
+          const errorMessage = status === 'failed'
+            ? (typeof data.analysisError === 'string' ? data.analysisError : undefined)
+            : undefined;
+          set((s) => {
+            const prev = s.pipelineStatuses[entryId];
+            // Failed-first (no prior non-terminal snapshot) falls back to 'received' so the
+            // UI reports failure at the entry-ingest stage rather than rendering stage 0 mute.
+            const lastStageKey = isTerminal
+              ? (prev?.lastStageKey ?? prev?.status ?? 'received')
+              : status;
+            const nextErrors = { ...s.pipelineErrors };
+            delete nextErrors[entryId];
+            return {
+              pipelineStatuses: {
+                ...s.pipelineStatuses,
+                [entryId]: { status, ...stage, finishedAt, errorMessage, lastStageKey },
+              },
+              pipelineErrors: nextErrors,
+            };
+          });
+          if (isTerminal && !get().isLoading) {
+            void get().loadAll().catch((e) => {
+              Sentry.captureException(e, { tags: { flow: 'loadAllAfterPipeline', entryId } });
+            });
+          }
+        } catch (e) {
+          Sentry.captureException(e, { tags: { flow: 'pipelineSnapshot', entryId } });
+        }
+      },
+      (err) => {
+        Sentry.captureException(err, { tags: { flow: 'pipelineListener', entryId } });
+        set((s) => ({
+          pipelineErrors: { ...s.pipelineErrors, [entryId]: err.message || String(err) },
+        }));
+      }
+    );
+  },
+
+  retryEntry: async (entryId) => {
+    const { uid } = get();
+    if (!uid) throw new Error('Not authenticated');
+    const ref = doc(db, 'users', uid, 'entries', entryId);
+    await updateDoc(ref, { status: 'received', analysisError: null, updatedAt: Timestamp.now() });
+    set((s) => {
+      const nextErrors = { ...s.pipelineErrors };
+      delete nextErrors[entryId];
+      const nextStatuses = { ...s.pipelineStatuses };
+      delete nextStatuses[entryId];
+      return { pipelineErrors: nextErrors, pipelineStatuses: nextStatuses };
+    });
+    await get().loadAll();
+  },
+
+  partById: (id: string) => {
+    return get().parts.find((p) => p.id === id);
+  },
+
+  loadEntryParts: async (entryId: string) => {
+    const { uid } = get();
+    if (!uid) return [];
+    try {
+      const snap = await getDocs(collection(db, 'users', uid, 'entries', entryId, 'parts'));
+      const entryParts: Array<{ partId: string; name: string; roleCategory: string }> = [];
+      snap.forEach((d) => {
+        const data = d.data();
+        entryParts.push({
+          partId: data.partId || d.id,
+          name: data.name || '',
+          roleCategory: data.roleCategory || 'unknown',
+        });
+      });
+      return entryParts;
+    } catch (e) {
+      Sentry.captureException(e, { tags: { flow: 'loadEntryParts', entryId } });
+      return [];
+    }
+  },
+}));

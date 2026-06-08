@@ -1,0 +1,203 @@
+import {
+  ENTRY_STAGES,
+  PipelineJob,
+  agoText,
+  bannerCopy,
+  elapsedText,
+  jobProgress,
+  pipelineStatusToStageIndex,
+  stageStatusFor,
+  stagesFor,
+  subIndexFor,
+} from '../pipeline';
+
+function makeJob(overrides: Partial<PipelineJob> = {}): PipelineJob {
+  return {
+    id: 'e1',
+    type: 'entry',
+    title: 'Test',
+    state: 'running',
+    stageIndex: 0,
+    stageKey: ENTRY_STAGES[0].key,
+    stageProgress: 0,
+    subIndex: 0,
+    ...overrides,
+  };
+}
+
+describe('stagesFor', () => {
+  it('returns ENTRY_STAGES for entry and reanalysis', () => {
+    expect(stagesFor({ type: 'entry' })).toBe(ENTRY_STAGES);
+    expect(stagesFor({ type: 'reanalysis' })).toBe(ENTRY_STAGES);
+  });
+
+  it('returns 3 stages for digest, insights, refinement, longitudinal', () => {
+    expect(stagesFor({ type: 'digest' })).toHaveLength(3);
+    expect(stagesFor({ type: 'insights' })).toHaveLength(3);
+    expect(stagesFor({ type: 'refinement' })).toHaveLength(3);
+    expect(stagesFor({ type: 'longitudinal' })).toHaveLength(3);
+  });
+});
+
+describe('pipelineStatusToStageIndex', () => {
+  it('returns the matching index for known statuses', () => {
+    expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'received')).toBe(0);
+    expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'cleaning')).toBe(1);
+    expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'synthesizing')).toBe(ENTRY_STAGES.length - 1);
+  });
+
+  it('returns -1 for unknown statuses (callers must handle)', () => {
+    expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'unknown')).toBe(-1);
+    expect(pipelineStatusToStageIndex(ENTRY_STAGES, '')).toBe(-1);
+    expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'enriched')).toBe(-1);
+    expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'transcribing')).toBe(-1);
+  });
+});
+
+describe('jobProgress', () => {
+  it('returns 1 for done jobs regardless of stageIndex', () => {
+    expect(jobProgress(makeJob({ state: 'done', stageIndex: 0, stageProgress: 0 }))).toBe(1);
+  });
+
+  it('combines stageIndex and stageProgress', () => {
+    const total = ENTRY_STAGES.length;
+    expect(jobProgress(makeJob({ stageIndex: 0, stageProgress: 0 }))).toBeCloseTo(0);
+    expect(jobProgress(makeJob({ stageIndex: 0, stageProgress: 0.5 }))).toBeCloseTo(0.5 / total);
+    expect(jobProgress(makeJob({ stageIndex: total - 1, stageProgress: 1 }))).toBeCloseTo(1);
+  });
+
+  it('clamps out-of-bounds inputs', () => {
+    expect(jobProgress(makeJob({ stageIndex: -5, stageProgress: -1 }))).toBe(0);
+    expect(jobProgress(makeJob({ stageIndex: 99, stageProgress: 2 }))).toBe(1);
+  });
+});
+
+describe('subIndexFor', () => {
+  it('returns 0 for empty sub arrays', () => {
+    expect(subIndexFor({ ...ENTRY_STAGES[0], sub: [] }, 0.5)).toBe(0);
+  });
+
+  it('maps stageProgress to a sub-step index', () => {
+    const stage = ENTRY_STAGES[3];
+    expect(subIndexFor(stage, 0)).toBe(0);
+    expect(subIndexFor(stage, 1)).toBe(stage.sub.length - 1);
+    expect(subIndexFor(stage, 0.5)).toBe(Math.floor(0.5 * stage.sub.length));
+  });
+
+  it('clamps out-of-range progress', () => {
+    const stage = ENTRY_STAGES[3];
+    expect(subIndexFor(stage, -1)).toBe(0);
+    expect(subIndexFor(stage, 2)).toBe(stage.sub.length - 1);
+  });
+});
+
+describe('stageStatusFor', () => {
+  it('reports done for completed jobs at every index', () => {
+    const job = makeJob({ state: 'done', stageIndex: ENTRY_STAGES.length - 1 });
+    ENTRY_STAGES.forEach((_, i) => expect(stageStatusFor(job, i)).toBe('done'));
+  });
+
+  it('marks earlier stages done, current failed, later upcoming on failure', () => {
+    const job = makeJob({ state: 'failed', stageIndex: 2 });
+    expect(stageStatusFor(job, 0)).toBe('done');
+    expect(stageStatusFor(job, 1)).toBe('done');
+    expect(stageStatusFor(job, 2)).toBe('failed');
+    expect(stageStatusFor(job, 3)).toBe('upcoming');
+  });
+
+  it('distinguishes active/paused/queued at the current stage while running', () => {
+    expect(stageStatusFor(makeJob({ state: 'running', stageIndex: 1 }), 1)).toBe('active');
+    expect(stageStatusFor(makeJob({ state: 'paused', stageIndex: 1 }), 1)).toBe('paused');
+    expect(stageStatusFor(makeJob({ state: 'queued', stageIndex: 1 }), 1)).toBe('queued');
+  });
+
+  it('marks earlier stages done and later stages upcoming while running', () => {
+    const job = makeJob({ state: 'running', stageIndex: 2 });
+    expect(stageStatusFor(job, 0)).toBe('done');
+    expect(stageStatusFor(job, 3)).toBe('upcoming');
+  });
+});
+
+describe('bannerCopy', () => {
+  const stages = ENTRY_STAGES.slice(0, 2);
+
+  it('headlines failures when nothing else is running', () => {
+    expect(bannerCopy({ runningCount: 0, waitingCount: 0, failedCount: 1, runningStages: [] }).headline)
+      .toBe('1 job needs you');
+    expect(bannerCopy({ runningCount: 0, waitingCount: 0, failedCount: 3, runningStages: [] }).headline)
+      .toBe('3 jobs need you');
+  });
+
+  it('headlines running counts when present', () => {
+    expect(bannerCopy({ runningCount: 1, waitingCount: 0, failedCount: 0, runningStages: stages }).headline)
+      .toBe('Tending 1 thing');
+    expect(bannerCopy({ runningCount: 2, waitingCount: 0, failedCount: 0, runningStages: stages }).headline)
+      .toBe('Tending 2 things');
+  });
+
+  it('falls back to waiting count when nothing is running or failed', () => {
+    expect(bannerCopy({ runningCount: 0, waitingCount: 4, failedCount: 0, runningStages: [] }).headline)
+      .toBe('4 waiting to start');
+  });
+
+  it('shows running stage names in sub when running', () => {
+    const copy = bannerCopy({ runningCount: 2, waitingCount: 0, failedCount: 0, runningStages: stages });
+    expect(copy.sub).toContain(stages[0].gentle.toLowerCase());
+  });
+
+  it('keeps the failure sub consistent with the failure headline when waiting jobs coexist', () => {
+    const copy = bannerCopy({ runningCount: 0, waitingCount: 3, failedCount: 1, runningStages: [] });
+    expect(copy.headline).toBe('1 job needs you');
+    expect(copy.sub).toBe('tap to resolve');
+  });
+
+  it('surfaces failure count in the sub when both running and failed jobs exist', () => {
+    const single = bannerCopy({ runningCount: 2, waitingCount: 0, failedCount: 1, runningStages: stages });
+    expect(single.headline).toBe('Tending 2 things');
+    expect(single.sub).toContain('1 needs attention');
+
+    const multi = bannerCopy({ runningCount: 3, waitingCount: 0, failedCount: 2, runningStages: stages });
+    expect(multi.sub).toContain('2 need attention');
+  });
+});
+
+describe('agoText', () => {
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-06-03T12:00:00Z'));
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('handles each boundary', () => {
+    expect(agoText(Date.now())).toBe('just now');
+    expect(agoText(Date.now() - 30 * 1000)).toBe('30s ago');
+    expect(agoText(Date.now() - 5 * 60 * 1000)).toBe('5 min ago');
+    expect(agoText(Date.now() - 3 * 60 * 60 * 1000)).toBe('3h ago');
+    expect(agoText(Date.now() - 2 * 24 * 60 * 60 * 1000)).toBe('2d ago');
+  });
+
+  it('does not round up across unit boundaries', () => {
+    expect(agoText(Date.now() - 59 * 1000)).toBe('59s ago');
+    expect(agoText(Date.now() - (59 * 60 + 59) * 1000)).toBe('59 min ago');
+    expect(agoText(Date.now() - (23 * 3600 + 59 * 60 + 59) * 1000)).toBe('23h ago');
+  });
+});
+
+describe('elapsedText', () => {
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-06-03T12:00:00Z'));
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('formats seconds under a minute', () => {
+    expect(elapsedText(Date.now() - 12 * 1000)).toBe('12s');
+  });
+
+  it('formats minutes+seconds beyond a minute', () => {
+    expect(elapsedText(Date.now() - (90 * 1000))).toBe('1m 30s');
+  });
+
+  it('uses Math.floor so it does not roll the boundary early', () => {
+    expect(elapsedText(Date.now() - 59 * 1000)).toBe('59s');
+    expect(elapsedText(Date.now() - 59_900)).toBe('59s');
+  });
+});
