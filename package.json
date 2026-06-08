@@ -3,9 +3,9 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
-    "@sentry/react-native": "~7.11.0",
     "@expo/ui": "~56.0.15",
     "@react-native-async-storage/async-storage": "2.2.0",
+    "@sentry/react-native": "~7.11.0",
     "expo": "~56.0.8",
     "expo-audio": "~56.0.11",
     "expo-background-fetch": "~56.0.16",
@@ -49,7 +49,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "test": "jest",
-    "test:ci": "jest --forceExit",
+    "test:ci": "jest --forceExit --coverage",
     "typecheck": "tsc --noEmit"
   },
   "jest": {
@@ -60,7 +60,25 @@
     "testMatch": [
       "**/__tests__/**/*.test.ts",
       "**/__tests__/**/*.test.tsx"
-    ]
+    ],
+    "collectCoverageFrom": [
+      "src/**/*.ts",
+      "!src/firebase/config.ts",
+      "!src/hooks/usePipelineJobs.ts",
+      "!src/hooks/useWhisperModelPreparation.ts",
+      "!src/revenuecat/config.ts",
+      "!src/services/notifications.ts",
+      "!src/services/recording.ts",
+      "!src/store/journalStore.ts"
+    ],
+    "coverageThreshold": {
+      "global": {
+        "branches": 100,
+        "functions": 100,
+        "lines": 100,
+        "statements": 100
+      }
+    }
   },
   "private": true,
   "expo": {

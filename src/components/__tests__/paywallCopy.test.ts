@@ -1,0 +1,35 @@
+import { PRO_FEATURES, packageTypeLabel } from '../paywallCopy';
+
+describe('PRO_FEATURES', () => {
+  it('has 5 features', () => {
+    expect(PRO_FEATURES).toHaveLength(5);
+  });
+
+  it('includes Unlimited voice entries', () => {
+    expect(PRO_FEATURES).toContain('Unlimited voice entries');
+  });
+});
+
+describe('packageTypeLabel', () => {
+  it('returns Lifetime for LIFETIME type', () => {
+    expect(packageTypeLabel('LIFETIME')).toBe('Lifetime');
+  });
+
+  it('returns Annual for ANNUAL type', () => {
+    expect(packageTypeLabel('ANNUAL')).toBe('Annual');
+  });
+
+  it('returns Monthly for MONTHLY type', () => {
+    expect(packageTypeLabel('MONTHLY')).toBe('Monthly');
+  });
+
+  it('matches identifiers containing lifetime/annual/monthly', () => {
+    expect(packageTypeLabel('com.feelingmindful.goodparts.lifetime')).toBe('Lifetime');
+    expect(packageTypeLabel('com.feelingmindful.goodparts.annual')).toBe('Annual');
+    expect(packageTypeLabel('com.feelingmindful.goodparts.monthly')).toBe('Monthly');
+  });
+
+  it('returns the original string for unknown types', () => {
+    expect(packageTypeLabel('UNKNOWN')).toBe('UNKNOWN');
+  });
+});

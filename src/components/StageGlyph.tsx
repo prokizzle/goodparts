@@ -2,31 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
 import { PipelineStage } from '../data/pipeline';
 import { GoodPartsIcon, GoodPartsIconName } from './GoodPartsIcon';
-
-const ICONS: Record<string, GoodPartsIconName> = {
-  alert: 'alert',
-  bell: 'bell',
-  book: 'book',
-  calendar: 'calendar',
-  check: 'check',
-  cloud: 'cloud',
-  compass: 'compass',
-  feather: 'feather',
-  hourglass: 'hourglass',
-  layers: 'layers',
-  lightbulb: 'lightbulb',
-  link: 'link',
-  merge: 'merge',
-  mic: 'micFill',
-  'mic-fill': 'micFill',
-  people: 'people',
-  refresh: 'refresh',
-  sparkles: 'sparkles',
-  spinner: 'spinner',
-  tag: 'tag',
-  wave: 'wave',
-  'wifi-off': 'wifiOff',
-};
+import { resolveStageIcon } from './stageIconMap';
 
 interface Props {
   stage: PipelineStage;
@@ -37,7 +13,7 @@ interface Props {
 
 export const StageGlyph = React.memo(function StageGlyph({ stage, status, size = 38, reduceMotion = false }: Props) {
   const tone = stage.tone;
-  const icon = ICONS[stage.icon] || 'sparkles';
+  const icon = resolveStageIcon(stage.icon);
 
   if (status === 'done') {
     return (

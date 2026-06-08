@@ -9,73 +9,12 @@ import {
   pipelineStatusToStageIndex,
   subIndexFor,
 } from '../data/pipeline';
-
-const STATUS_TO_STATE: Record<string, JobState> = {
-  received: 'running',
-  cleaning: 'running',
-  analyzing: 'running',
-  detecting_persons: 'running',
-  mapping: 'running',
-  forecasting: 'running',
-  synthesizing: 'running',
-  enriched: 'done',
-  failed: 'failed',
-};
-
-/**
- * Canonical overall progress (0-1) per status. Mirrors the `stages` map in
- * journalStore.watchPipeline so the hook can compute a reasonable stageProgress
- * before the live snapshot arrives (otherwise overallFraction defaults to 0
- * and within-stage progress is clamped to 0 even for late-pipeline statuses).
- */
-const STATUS_BASELINE_FRACTION: Record<string, number> = {
-  received: 0.05,
-  cleaning: 0.15,
-  analyzing: 0.35,
-  detecting_persons: 0.55,
-  mapping: 0.7,
-  forecasting: 0.85,
-  synthesizing: 0.95,
-  enriched: 1,
-};
-
-/** Statuses that warrant an active Firestore listener (running pipeline). */
-function isRunningStatus(status: string): boolean {
-  return STATUS_TO_STATE[status] === 'running';
-}
-
-/**
- * Maps backend `stage.name` values (see functions/src/entry-pipeline-stages.ts)
- * to the frontend ENTRY_STAGES.key the user-facing UI groups by. Multiple
- * backend sub-stages can share a status (e.g. detect_persons + summarize_persons
- * both report 'detecting_persons').
- */
-const BACKEND_STAGE_NAME_TO_KEY: Record<string, string> = {
-  cleanup: 'cleaning',
-  analyze: 'analyzing',
-  detect_persons: 'detecting_persons',
-  summarize_persons: 'detecting_persons',
-  map_relationships: 'mapping',
-  forecast: 'forecasting',
-  synthesize_memory: 'synthesizing',
-  embed_entry: 'synthesizing',
-  find_connections: 'synthesizing',
-};
-
-/**
- * Parse the Cloud Functions analysisError prefix (`${stage.name}: ${message}`,
- * see functions/src/pipeline.ts) and return the matching ENTRY_STAGES index.
- * Used for failed-in-a-prior-session entries where the in-memory lastStageKey
- * has not been populated yet.
- */
-function failedStageIndexFromError(analysisError: string | undefined): number {
-  if (!analysisError) return -1;
-  const match = /^([a-z_]+):/.exec(analysisError);
-  if (!match) return -1;
-  const key = BACKEND_STAGE_NAME_TO_KEY[match[1]];
-  if (!key) return -1;
-  return ENTRY_STAGES.findIndex((s) => s.key === key);
-}
+import {
+  STATUS_TO_STATE,
+  STATUS_BASELINE_FRACTION,
+  isRunningStatus,
+  failedStageIndexFromError,
+} from '../data/pipelineUtils';
 
 const globalSubs = new Map<string, () => void>();
 const globalRefCounts = new Map<string, number>();

@@ -10,6 +10,7 @@ import { getReactNativePersistence } from 'firebase/auth';
 import type { Auth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import ReactNativeAsyncStorage from '@react-native-async-storage/async-storage';
+import { isAuthAlreadyInitialized } from './authHelpers';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyCE2T_97YDyLUhrpgGND_b9898EGy8EzHc',
@@ -21,15 +22,6 @@ const firebaseConfig = {
 };
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
-
-function isAuthAlreadyInitialized(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === 'auth/already-initialized'
-  );
-}
 
 function createAuth(): Auth {
   try {

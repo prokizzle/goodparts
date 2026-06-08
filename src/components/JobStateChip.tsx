@@ -1,6 +1,7 @@
 import { View, Text, StyleSheet } from 'react-native';
-import { JOB_STATES, JobState } from '../data/pipeline';
-import { GoodPartsIcon, GoodPartsIconName } from './GoodPartsIcon';
+import { JobState, JOB_STATES } from '../data/pipeline';
+import { GoodPartsIcon } from './GoodPartsIcon';
+import { jobStateIcon } from './jobStateIcon';
 
 interface Props {
   state: JobState;
@@ -9,7 +10,7 @@ interface Props {
 
 export function JobStateChip({ state, compact = false }: Props) {
   const s = JOB_STATES[state];
-  const icon = stateIcon(state);
+  const icon = jobStateIcon(state);
   return (
     <View style={[styles.chip, compact && styles.chipCompact, { backgroundColor: `${s.tone}1a` }]}>
       <GoodPartsIcon name={icon} size={compact ? 10 : 11} color={s.tone} />
@@ -18,14 +19,6 @@ export function JobStateChip({ state, compact = false }: Props) {
       </Text>
     </View>
   );
-}
-
-function stateIcon(state: JobState): GoodPartsIconName {
-  if (state === 'running') return 'spinner';
-  if (state === 'queued') return 'hourglass';
-  if (state === 'paused') return 'wifiOff';
-  if (state === 'failed') return 'alert';
-  return 'check';
 }
 
 const styles = StyleSheet.create({

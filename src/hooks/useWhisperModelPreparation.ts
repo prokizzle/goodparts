@@ -1,38 +1,35 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as Sentry from '@sentry/react-native';
 import { isWhisperModelDownloaded, prefetchWhisperModel } from '../services/recording';
+import {
+  initialWhisperPrepState,
+  downloadedWhisperState,
+  readyWhisperState,
+  errorWhisperState,
+} from './whisperPrepUtils';
+import type { WhisperPrepState } from './whisperPrepUtils';
 
-export type WhisperPrepPhase = 'idle' | 'checking' | 'downloading' | 'initializing' | 'ready' | 'error';
-
-export type WhisperPrepState = {
-  phase: WhisperPrepPhase;
-  progress: number;
-  error?: string;
-};
+export type { WhisperPrepPhase, WhisperPrepState } from './whisperPrepUtils';
 
 export function useWhisperModelPreparation(enabled: boolean) {
-  const [state, setState] = useState<WhisperPrepState>({
-    phase: enabled ? 'checking' : 'idle',
-    progress: 0,
-  });
+  const [state, setState] = useState<WhisperPrepState>(
+    initialWhisperPrepState(enabled),
+  );
   const [retryToken, setRetryToken] = useState(0);
 
   useEffect(() => {
     if (!enabled) {
-      setState({ phase: 'idle', progress: 0 });
+      setState(initialWhisperPrepState(false));
       return;
     }
 
     let cancelled = false;
     const prepareWhisper = async () => {
-      setState({ phase: 'checking', progress: 0 });
+      setState(initialWhisperPrepState(true));
       try {
         const downloaded = await isWhisperModelDownloaded();
         if (cancelled) return;
-        setState({
-          phase: downloaded ? 'initializing' : 'downloading',
-          progress: downloaded ? 1 : 0,
-        });
+        setState(downloaded ? downloadedWhisperState() : { phase: 'downloading', progress: 0 });
         if (downloaded) {
           await prefetchWhisperModel();
         } else {
@@ -44,7 +41,7 @@ export function useWhisperModelPreparation(enabled: boolean) {
             });
           });
         }
-        if (!cancelled) setState({ phase: 'ready', progress: 1 });
+        if (!cancelled) setState(readyWhisperState());
       } catch (error) {
         Sentry.captureException(error, {
           tags: {
@@ -55,11 +52,9 @@ export function useWhisperModelPreparation(enabled: boolean) {
           },
         });
         if (!cancelled) {
-          setState({
-            phase: 'error',
-            progress: 0,
-            error: error instanceof Error ? error.message : 'The model could not be prepared.',
-          });
+          setState(errorWhisperState(
+            error instanceof Error ? error.message : 'The model could not be prepared.',
+          ));
         }
       }
     };

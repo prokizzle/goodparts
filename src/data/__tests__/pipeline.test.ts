@@ -4,6 +4,7 @@ import {
   agoText,
   bannerCopy,
   elapsedText,
+  isSameLocalDay,
   jobProgress,
   pipelineStatusToStageIndex,
   stageStatusFor,
@@ -36,6 +37,10 @@ describe('stagesFor', () => {
     expect(stagesFor({ type: 'insights' })).toHaveLength(3);
     expect(stagesFor({ type: 'refinement' })).toHaveLength(3);
     expect(stagesFor({ type: 'longitudinal' })).toHaveLength(3);
+  });
+
+  it('falls back to ENTRY_STAGES for unknown job types', () => {
+    expect(stagesFor({ type: 'nonexistent' as any })).toBe(ENTRY_STAGES);
   });
 });
 
@@ -158,6 +163,49 @@ describe('bannerCopy', () => {
 
     const multi = bannerCopy({ runningCount: 3, waitingCount: 0, failedCount: 2, runningStages: stages });
     expect(multi.sub).toContain('2 need attention');
+  });
+
+  it('falls back to "tap to resolve" when all counts are zero', () => {
+    const copy = bannerCopy({ runningCount: 0, waitingCount: 0, failedCount: 0, runningStages: [] });
+    expect(copy.headline).toBe('0 waiting to start');
+    expect(copy.sub).toBe('tap to resolve');
+  });
+});
+
+describe('isSameLocalDay', () => {
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-06-03T12:00:00'));
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('returns true for two timestamps on the same calendar day', () => {
+    const morning = new Date('2026-06-03T01:00:00').getTime();
+    const evening = new Date('2026-06-03T23:00:00').getTime();
+    expect(isSameLocalDay(morning, evening)).toBe(true);
+  });
+
+  it('returns false for timestamps on different days', () => {
+    const today = Date.now();
+    const tomorrow = today + 24 * 60 * 60 * 1000;
+    expect(isSameLocalDay(today, tomorrow)).toBe(false);
+  });
+
+  it('returns false for different months', () => {
+    const may = new Date('2026-05-31T12:00:00').getTime();
+    const june = new Date('2026-06-01T12:00:00').getTime();
+    expect(isSameLocalDay(may, june)).toBe(false);
+  });
+
+  it('returns false for different years', () => {
+    const lastYear = new Date('2025-12-31T12:00:00').getTime();
+    const thisYear = new Date('2026-01-01T12:00:00').getTime();
+    expect(isSameLocalDay(lastYear, thisYear)).toBe(false);
+  });
+
+  it('defaults b to Date.now()', () => {
+    const yesterday = Date.now() - 24 * 60 * 60 * 1000;
+    expect(isSameLocalDay(yesterday)).toBe(false);
+    expect(isSameLocalDay(Date.now())).toBe(true);
   });
 });
 

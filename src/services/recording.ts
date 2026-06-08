@@ -8,14 +8,12 @@ import * as FileSystem from 'expo-file-system/legacy';
 // @ts-ignore - whisper.rn root import is supported at runtime but not exposed in package exports.
 import { initWhisper } from 'whisper.rn';
 
-// Lazy-downloaded on first transcription so the IPA stays slim. The
-// model is ~488MB; bundling it would push the install over the cellular
-// download limit and bloat App Store listings. After first download we
-// cache it in the app's document directory and reuse forever.
-const WHISPER_MODEL_FILENAME = 'ggml-small.en.bin';
-const WHISPER_MODEL_URL = `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${WHISPER_MODEL_FILENAME}`;
-const WHISPER_MODEL_BYTES = 487601967;
-const WHISPER_DOWNLOAD_STATE = 'download-state.json';
+import {
+  WHISPER_MODEL_FILENAME,
+  WHISPER_MODEL_URL,
+  WHISPER_MODEL_BYTES,
+  WHISPER_DOWNLOAD_STATE,
+} from './recordingUtils';
 
 type WhisperDownloadPauseState = {
   url: string;

@@ -62,19 +62,7 @@ interface JournalState {
   loadEntryParts: (entryId: string) => Promise<Array<{ partId: string; name: string; roleCategory: string }>>;
 }
 
-function dateFromTimestamp(o: any): Date | undefined {
-  if (!o) return undefined;
-  if (o instanceof Date) return o;
-  if (typeof o.toDate === 'function') return o.toDate();
-  if (o.seconds) return new Date(o.seconds * 1000);
-  return undefined;
-}
-
-function sortByCreatedAtDesc(a: any, b: any) {
-  const da = dateFromTimestamp(a.createdAt)?.getTime() || 0;
-  const db = dateFromTimestamp(b.createdAt)?.getTime() || 0;
-  return db - da;
-}
+import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
 
 export const useJournalStore = create<JournalState>((set, get) => ({
   uid: null, isAuthenticated: false, isLoading: true,

@@ -106,7 +106,6 @@ export function stagesFor(job: Pick<PipelineJob, 'type'>): readonly PipelineStag
 export function jobProgress(job: PipelineJob): number {
   if (job.state === 'done') return 1;
   const stages = stagesFor(job);
-  if (stages.length === 0) return 0;
   const clampedIndex = Math.min(Math.max(job.stageIndex, 0), stages.length - 1);
   const clampedFraction = Math.min(Math.max(job.stageProgress, 0), 1);
   return (clampedIndex + clampedFraction) / stages.length;

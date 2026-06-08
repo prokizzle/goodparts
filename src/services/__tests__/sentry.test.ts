@@ -1,5 +1,16 @@
+import * as Sentry from '@sentry/react-native';
 import type { Breadcrumb } from '@sentry/core';
-import { filterAppBreadcrumb, sanitizeBreadcrumbUrl } from '../sentry';
+import { filterAppBreadcrumb, sanitizeBreadcrumbUrl, beforeBreadcrumb, addAppBreadcrumb, buildSentryIntegrations } from '../sentry';
+
+jest.mock('@sentry/react-native', () => ({
+  addBreadcrumb: jest.fn(),
+  reactNavigationIntegration: jest.fn(() => ({ name: 'ReactNavigation' })),
+  breadcrumbsIntegration: jest.fn(() => ({ name: 'Breadcrumbs' })),
+  mobileReplayIntegration: jest.fn(() => ({ name: 'MobileReplay' })),
+  captureException: jest.fn(),
+}));
+
+const origDev = (globalThis as any).__DEV__;
 
 describe('sanitizeBreadcrumbUrl', () => {
   it('redacts sensitive query parameters', () => {
@@ -27,11 +38,130 @@ describe('filterAppBreadcrumb', () => {
     expect(filtered?.data?.url).toContain('api_key=%5Bfiltered%5D');
   });
 
+  it('sanitizes http-type breadcrumbs with non-xhr category', () => {
+    const breadcrumb: Breadcrumb = {
+      category: 'fetch',
+      type: 'http',
+      data: { url: 'https://example.com?token=abc' },
+    };
+    const filtered = filterAppBreadcrumb(breadcrumb);
+    expect(filtered?.data?.url).toContain('token=%5Bfiltered%5D');
+  });
+
   it('passes navigation breadcrumbs through unchanged', () => {
     const breadcrumb: Breadcrumb = {
       category: 'navigation',
       message: 'Navigation to /activity/123',
     };
     expect(filterAppBreadcrumb(breadcrumb)).toEqual(breadcrumb);
+  });
+
+  it('passes through breadcrumbs with data but no url', () => {
+    const breadcrumb: Breadcrumb = {
+      category: 'xhr',
+      type: 'http',
+      data: { statusCode: 200 },
+    };
+    expect(filterAppBreadcrumb(breadcrumb)).toEqual(breadcrumb);
+  });
+
+  it('returns the breadcrumb unchanged when __DEV__ is true', () => {
+    const breadcrumb: Breadcrumb = { category: 'console', message: 'Debug log' };
+    expect(filterAppBreadcrumb(breadcrumb)).toEqual(breadcrumb);
+  });
+
+  it('returns null for console breadcrumbs in production mode', () => {
+    (globalThis as any).__DEV__ = false;
+    try {
+      const breadcrumb: Breadcrumb = { category: 'console', message: 'Debug log' };
+      expect(filterAppBreadcrumb(breadcrumb)).toBeNull();
+    } finally {
+      (globalThis as any).__DEV__ = origDev;
+    }
+  });
+});
+
+describe('beforeBreadcrumb', () => {
+  it('delegates to filterAppBreadcrumb for xhr breadcrumbs', () => {
+    const breadcrumb: Breadcrumb = {
+      category: 'xhr',
+      type: 'http',
+      data: { url: 'https://example.com?token=secret' },
+    };
+    const result = beforeBreadcrumb(breadcrumb);
+    expect(result?.data?.url).toContain('token=%5Bfiltered%5D');
+  });
+
+  it('passes non-xhr breadcrumbs through unchanged', () => {
+    const breadcrumb: Breadcrumb = {
+      category: 'navigation',
+      message: 'Navigation to /activity/123',
+    };
+    expect(beforeBreadcrumb(breadcrumb)).toEqual(breadcrumb);
+  });
+});
+
+describe('addAppBreadcrumb', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('calls Sentry.addBreadcrumb with structured data', () => {
+    addAppBreadcrumb('auth', 'Firebase auth ready', { uid: 'abc123' });
+    expect(Sentry.addBreadcrumb).toHaveBeenCalledWith({
+      category: 'auth',
+      message: 'Firebase auth ready',
+      level: 'info',
+      data: { uid: 'abc123' },
+    });
+  });
+
+  it('defaults level to info when omitted', () => {
+    addAppBreadcrumb('recording', 'Recording started');
+    expect(Sentry.addBreadcrumb).toHaveBeenCalledWith({
+      category: 'recording',
+      message: 'Recording started',
+      level: 'info',
+      data: undefined,
+    });
+  });
+
+  it('passes warning level through', () => {
+    addAppBreadcrumb('auth', 'Auth bootstrap failed', undefined, 'warning');
+    expect(Sentry.addBreadcrumb).toHaveBeenCalledWith({
+      category: 'auth',
+      message: 'Auth bootstrap failed',
+      level: 'warning',
+      data: undefined,
+    });
+  });
+});
+
+describe('buildSentryIntegrations', () => {
+  it('filters out default Breadcrumbs and adds custom integrations', () => {
+    const defaults = [
+      { name: 'Breadcrumbs' },
+      { name: 'SomeOtherIntegration' },
+    ];
+    const result = buildSentryIntegrations(defaults);
+    // The original Breadcrumbs (index 0) is removed; a new one is added back.
+    // Verify the default was stripped: no two Breadcrumbs entries remain.
+    expect(result.filter((i) => i.name === 'Breadcrumbs')).toHaveLength(1);
+    // Original non-Breadcrumbs integration is kept
+    expect(result.some((i) => i.name === 'SomeOtherIntegration')).toBe(true);
+    // Custom ReactNavigation integration is added
+    expect(result.some((i) => i.name === 'ReactNavigation')).toBe(true);
+    // Custom MobileReplay integration is added
+    expect(result.some((i) => i.name === 'MobileReplay')).toBe(true);
+  });
+
+  it('keeps integrations that are not Breadcrumbs', () => {
+    const defaults = [
+      { name: 'Dedupe' },
+      { name: 'FunctionToString' },
+    ];
+    const result = buildSentryIntegrations(defaults);
+    expect(result.some((i) => i.name === 'Dedupe')).toBe(true);
+    expect(result.some((i) => i.name === 'FunctionToString')).toBe(true);
   });
 });
