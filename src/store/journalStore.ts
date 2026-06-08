@@ -4,6 +4,7 @@ import { addAppBreadcrumb } from '../services/sentry';
 import { collection, query, orderBy, limit, getDocs, addDoc, Timestamp, doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db, ensureAuthenticated } from '../firebase/config';
 import { roleCategoryToColor } from '../design-tokens/colors';
+import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
 
 export interface PipelineStatusRecord {
   status: string;
@@ -61,8 +62,6 @@ interface JournalState {
   partById: (id: string) => FSPart | undefined;
   loadEntryParts: (entryId: string) => Promise<Array<{ partId: string; name: string; roleCategory: string }>>;
 }
-
-import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
 
 export const useJournalStore = create<JournalState>((set, get) => ({
   uid: null, isAuthenticated: false, isLoading: true,

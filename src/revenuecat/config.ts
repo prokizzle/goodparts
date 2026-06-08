@@ -6,7 +6,7 @@ const API_KEY = resolveRevenueCatApiKey({
   isDev: __DEV__,
   iosKey: process.env.EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY,
   androidKey: process.env.EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY,
-  platform: Platform.OS === 'android' ? 'android' : 'ios',
+  platform: Platform.OS === 'android' ? 'android' : Platform.OS === 'ios' ? 'ios' : undefined,
 });
 
 export const ENTITLEMENT_ID = 'GoodParts Pro';

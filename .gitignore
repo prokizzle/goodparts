@@ -39,6 +39,9 @@ yarn-error.*
 # premium-core session data
 .premium/
 
+# coverage output
+coverage/
+
 # generated native folders
 /ios
 /android
