@@ -9,6 +9,7 @@ interface RecordHeroCardProps {
   transcribing: boolean;
   durationLabel: string;
   error?: string | null;
+  hint?: string | null;
   onPress: () => void;
 }
 
@@ -17,6 +18,7 @@ export function RecordHeroCard({
   transcribing,
   durationLabel,
   error,
+  hint,
   onPress,
 }: RecordHeroCardProps) {
   return (
@@ -73,7 +75,11 @@ export function RecordHeroCard({
           </View>
         </View>
       )}
-      {error && <Text style={styles.errorText}>{error}</Text>}
+      {error ? (
+        <Text style={styles.errorText}>{error}</Text>
+      ) : hint ? (
+        <Text style={styles.hintText}>{hint}</Text>
+      ) : null}
     </SurfaceCard>
   );
 }
@@ -201,6 +207,13 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     color: Colors.error,
+    textAlign: 'center',
+  },
+  hintText: {
+    marginTop: 12,
+    fontSize: 12,
+    lineHeight: 17,
+    color: Colors.accentDeep,
     textAlign: 'center',
   },
 });

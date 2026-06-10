@@ -5,7 +5,8 @@ import { useRouter } from 'expo-router';
 import { Colors, ROLES } from '../../src/design-tokens/colors';
 import { ENTRIES, INSIGHTS } from '../../src/data/model';
 import { useJournalStore } from '../../src/store/journalStore';
-import { startRecording, stopRecording } from '../../src/services/recording';
+import { useRecordingFlow } from '../../src/hooks/useRecordingFlow';
+import { formatRecordingDuration } from '../../src/services/recordingFlowMessages';
 import { useRevenueCat } from '../../src/revenuecat/provider';
 import { PaywallView } from '../../src/components/PaywallView';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
@@ -86,32 +87,14 @@ export default function JournalTab() {
   const streakDays = calculateStreakDays(entryDates);
   const lastEntryLabel = formatLastEntryLabel(entryDates[0]);
 
-  const [recording, setRecording] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
-  const [duration, setDuration] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const handleMic = async () => {
-    if (recording) {
-      setRecording(false);
-      setTranscribing(true);
-      const result = await stopRecording((s) => { setRecording(s.isRecording || false); setError(s.error || null); });
-      setTranscribing(false);
-      if (result) {
-        try {
-          await store.addEntry(result.transcription, result.duration);
-        } catch (e: any) {
-          setError(e?.message || 'Failed to save entry');
-        }
-      } else {
-        setError('Transcription failed');
-      }
-    } else {
-      setError(null);
-      setDuration(0);
-      await startRecording((s) => { setRecording(s.isRecording || false); setDuration(s.duration || 0); setError(s.error || null); });
-    }
-  };
-  const formatDuration = (s: number) => { const m = Math.floor(s / 60); const sec = s % 60; return `${m}:${String(sec).padStart(2, '0')}`; };
+  const {
+    isRecording: recording,
+    isTranscribing: transcribing,
+    duration,
+    error,
+    hint,
+    handleMic,
+  } = useRecordingFlow({ saveEntry: store.addEntry });
   const entries = hasLiveData
     ? store.entries.map((e) => ({
         id: e.id,
@@ -176,8 +159,9 @@ export default function JournalTab() {
       <RecordHeroCard
         recording={recording}
         transcribing={transcribing}
-        durationLabel={formatDuration(duration)}
+        durationLabel={formatRecordingDuration(duration)}
         error={error}
+        hint={hint}
         onPress={handleMic}
       />
 

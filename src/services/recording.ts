@@ -1,4 +1,5 @@
 import { AudioModule, setAudioModeAsync, RecordingPresets } from 'expo-audio';
+import { AppState, type AppStateStatus } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from './sentry';
 // SDK 56 split expo-file-system into a new File/Directory/Paths API + a
@@ -13,6 +14,12 @@ import {
   WHISPER_MODEL_URL,
   WHISPER_MODEL_BYTES,
   WHISPER_DOWNLOAD_STATE,
+  RECORDING_MAX_DURATION_SEC,
+  classifyRecordingDuration,
+  shouldStopRecordingOnAppState,
+  normalizeRecordingError,
+  extractTranscription,
+  type WhisperTranscriptionResult,
 } from './recordingUtils';
 
 type WhisperDownloadPauseState = {
@@ -21,8 +28,15 @@ type WhisperDownloadPauseState = {
   resumeData?: string;
 };
 
-let context: any = null;
-let contextInFlight: Promise<any> | null = null;
+interface WhisperContext {
+  transcribe: (
+    uri: string,
+    options: { language: string }
+  ) => Promise<WhisperTranscriptionResult>;
+}
+
+let context: WhisperContext | null = null;
+let contextInFlight: Promise<WhisperContext> | null = null;
 let downloadInFlight: Promise<string> | null = null;
 let lastDownloadProgress = 0;
 const downloadProgressListeners = new Set<(fraction: number) => void>();
@@ -182,16 +196,30 @@ async function ensureModelDownloaded(
 
 async function ensureContext(
   onDownloadProgress?: (fraction: number) => void
-): Promise<any> {
+): Promise<WhisperContext> {
   if (context) return context;
   if (contextInFlight) return contextInFlight;
 
   contextInFlight = (async () => {
     try {
       const filePath = await ensureModelDownloaded(onDownloadProgress);
-      const ctx = await initWhisper({ model: WHISPER_MODEL_FILENAME, filePath });
-      context = ctx;
-      return ctx;
+      const ctx: unknown = await initWhisper({ model: WHISPER_MODEL_FILENAME, filePath });
+      if (
+        !ctx ||
+        typeof ctx !== 'object' ||
+        typeof (ctx as { transcribe?: unknown }).transcribe !== 'function'
+      ) {
+        // Log the technical detail to Sentry, surface a friendly message
+        // to the user — `normalizeRecordingError` uses Error.message
+        // verbatim, so the throw text becomes UI copy.
+        Sentry.captureMessage('initWhisper returned an object without transcribe()', {
+          tags: { flow: 'ensureContext' },
+          level: 'error',
+        });
+        throw new Error('Could not start transcription. Please try again.');
+      }
+      context = ctx as WhisperContext;
+      return context;
     } finally {
       contextInFlight = null;
     }
@@ -213,106 +241,105 @@ export async function prefetchWhisperModel(
 
 export interface RecordingState {
   isRecording: boolean;
+  isTranscribing: boolean;
   duration: number;
   transcription: string;
   error: string | null;
 }
 
+export interface RecordingResult {
+  transcription: string;
+  duration: number;
+}
+
+export interface StartRecordingCallbacks {
+  /** Fired once when the recording crosses the soft-warn threshold so the UI can hint the user. */
+  onApproachingLimit?: (secondsRemaining: number) => void;
+  /**
+   * Fired when the recording stops without an explicit `stopRecording()` call
+   * (max-duration cap, app backgrounding). The caller is responsible for
+   * persisting the result via this callback — there is no return-value path
+   * for non-user-initiated stops.
+   */
+  onAutoStop?: (result: RecordingResult | null, reason: 'capped' | 'backgrounded') => void;
+}
+
 let recorder: InstanceType<typeof AudioModule.AudioRecorder> | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let trackedDuration = 0;
+let warnFired = false;
 let isProcessingStop = false;
+let appStateSubscription: { remove: () => void } | null = null;
+let appStateLast: AppStateStatus = 'active';
+let autoStopInFlight: Promise<RecordingResult | null> | null = null;
 
 function resetRecorderState(): void {
   if (timer) { clearInterval(timer); timer = null; }
+  if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
   recorder = null;
   isProcessingStop = false;
   trackedDuration = 0;
+  warnFired = false;
+  appStateLast = 'active';
+  // Clear any leftover auto-stop promise. If a prior recording's
+  // finalize hangs (transcription stuck), leaving this set blocks the
+  // next manual `stopRecording()` from running, silently losing the
+  // new recording.
+  autoStopInFlight = null;
 }
 
-export async function startRecording(
-  onStateChange: (state: Partial<RecordingState>) => void
-): Promise<void> {
-  // If a previous recorder is still alive (crashed / stopped unexpectedly),
-  // clean it up so we can start fresh.
-  if (recorder) {
-    try { recorder.stop(); } catch (e) {
-      Sentry.captureException(e, { tags: { flow: 'recordingTeardown' } });
-    }
-    recorder = null;
-  }
-
-  if (isProcessingStop) {
-    // stopRecording crashed before its finally block could clear this flag.
-    isProcessingStop = false;
-  }
-
+async function deleteRecordingFile(uri: string | null | undefined): Promise<void> {
+  if (!uri) return;
   try {
-    const permission = await AudioModule.requestRecordingPermissionsAsync();
-    if (!permission.granted) {
-      onStateChange({ error: 'Microphone permission denied' });
-      return;
-    }
-
-    // Expo SDK 56 AudioRecorder manages its own audio session — calling
-    // setAudioModeAsync before the recorder races with native setup and
-    // causes the recording to stop immediately on real devices.
-    recorder = new AudioModule.AudioRecorder(RecordingPresets.HIGH_QUALITY);
-    await recorder.prepareToRecordAsync();
-    recorder.record();
-    trackedDuration = 0;
-    if (timer) { clearInterval(timer); timer = null; }
-    onStateChange({ isRecording: true, duration: 0, error: null });
-    addAppBreadcrumb('recording', 'Recording started');
-    timer = setInterval(() => {
-      trackedDuration++;
-      try {
-        onStateChange({ duration: trackedDuration });
-      } catch (e) {
-        Sentry.captureException(e, { tags: { flow: 'recordingTimer' } });
-      }
-    }, 1000);
-  } catch (e: any) {
-    resetRecorderState();
-    Sentry.captureException(e, { tags: { flow: 'startRecording' } });
-    onStateChange({ error: e.message || 'Failed to start recording' });
+    await FileSystem.deleteAsync(uri, { idempotent: true });
+  } catch (e) {
+    Sentry.captureException(e, {
+      tags: { flow: 'deleteRecordingFile', module: 'recording' },
+      level: 'warning',
+    });
   }
 }
 
-export async function stopRecording(
+async function finalizeRecording(
+  activeRecorder: InstanceType<typeof AudioModule.AudioRecorder>,
+  capturedDuration: number,
   onStateChange: (state: Partial<RecordingState>) => void
-): Promise<{ transcription: string; duration: number } | null> {
-  if (!recorder) {
-    resetRecorderState();
-    onStateChange({ isRecording: false });
-    return null;
-  }
-
-  const activeRecorder = recorder;
-  const capturedDuration = trackedDuration;
-  recorder = null;
-  isProcessingStop = true;
-  if (timer) { clearInterval(timer); timer = null; }
-  addAppBreadcrumb('recording', 'Recording stopped', { durationSec: capturedDuration });
-
+): Promise<RecordingResult | null> {
+  let recordingUri: string | null = null;
+  // Emit transcribing state BEFORE awaiting the native stop. The
+  // recorder's stop() can take a noticeable beat to flush its buffer;
+  // without this the UI would keep showing "RECORDING" past the user's
+  // tap.
+  onStateChange({ isRecording: false, isTranscribing: true });
   try {
     await activeRecorder.stop();
-    const uri = activeRecorder.uri;
+    recordingUri = activeRecorder.uri ?? null;
 
-    if (!uri) throw new Error('No recording URI');
-
-    onStateChange({ isRecording: false });
+    if (!recordingUri) {
+      // Internal symptom — log the diagnostic context to Sentry but show
+      // the user something they can act on. The thrown message reaches
+      // the UI via normalizeRecordingError(error, 'Transcription failed').
+      Sentry.captureMessage('Recording finished without a URI', {
+        tags: { flow: 'stopRecording' },
+        level: 'error',
+      });
+      throw new Error('Could not access the recording. Please try again.');
+    }
 
     const ctx = await ensureContext();
-    const result = await ctx.transcribe(uri, { language: 'en' });
-
-    const text = result?.result || result?.text || '';
-    return { transcription: text.trim(), duration: capturedDuration };
-  } catch (e: any) {
+    const result = await ctx.transcribe(recordingUri, { language: 'en' });
+    return { transcription: extractTranscription(result), duration: capturedDuration };
+  } catch (e) {
     Sentry.captureException(e, { tags: { flow: 'stopRecording' } });
-    onStateChange({ error: e.message || 'Transcription failed', isRecording: false });
+    onStateChange({
+      error: normalizeRecordingError(e, 'Transcription failed'),
+      isRecording: false,
+      isTranscribing: false,
+    });
     return null;
   } finally {
+    await deleteRecordingFile(recordingUri);
+    onStateChange({ isTranscribing: false });
     isProcessingStop = false;
     try {
       await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
@@ -329,6 +356,168 @@ export async function stopRecording(
       // best-effort restore; don't mask a successful transcription
     }
   }
+}
+
+function detachRunningRecorder(): {
+  activeRecorder: InstanceType<typeof AudioModule.AudioRecorder>;
+  capturedDuration: number;
+} | null {
+  if (!recorder) return null;
+  const detached = { activeRecorder: recorder, capturedDuration: trackedDuration };
+  recorder = null;
+  isProcessingStop = true;
+  if (timer) { clearInterval(timer); timer = null; }
+  if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
+  return detached;
+}
+
+async function triggerAutoStop(
+  reason: 'capped' | 'backgrounded',
+  onStateChange: (state: Partial<RecordingState>) => void,
+  onAutoStop?: (result: RecordingResult | null, reason: 'capped' | 'backgrounded') => void
+): Promise<void> {
+  if (autoStopInFlight) return;
+  const detached = detachRunningRecorder();
+  if (!detached) return;
+
+  addAppBreadcrumb('recording', 'Recording auto-stopped', {
+    durationSec: detached.capturedDuration,
+    reason,
+  });
+  // No preemptive `error` set here: the UI gets isTranscribing: true
+  // from finalizeRecording (covers the "wrapping up" affordance) and a
+  // final hint/error from the caller's onAutoStop based on whether
+  // transcription succeeded. Setting error here used to leave a sticky
+  // red message even on success.
+
+  autoStopInFlight = finalizeRecording(detached.activeRecorder, detached.capturedDuration, onStateChange)
+    .finally(() => {
+      autoStopInFlight = null;
+    });
+
+  const result = await autoStopInFlight;
+  if (onAutoStop) {
+    try {
+      onAutoStop(result, reason);
+    } catch (e) {
+      Sentry.captureException(e, { tags: { flow: 'autoStopCallback' } });
+    }
+  }
+}
+
+export async function startRecording(
+  onStateChange: (state: Partial<RecordingState>) => void,
+  callbacks: StartRecordingCallbacks = {}
+): Promise<void> {
+  if (recorder) {
+    try {
+      await recorder.stop();
+    } catch (e) {
+      Sentry.captureException(e, { tags: { flow: 'recordingTeardown' } });
+    }
+    recorder = null;
+  }
+
+  if (isProcessingStop) {
+    // stopRecording crashed before its finally block could clear this flag.
+    isProcessingStop = false;
+  }
+  // Clear any leftover auto-stop promise from a prior recording so a
+  // manual stop on the next recording can't be silently swallowed by an
+  // orphan in-flight finalize.
+  autoStopInFlight = null;
+
+  try {
+    const permission = await AudioModule.requestRecordingPermissionsAsync();
+    if (!permission.granted) {
+      onStateChange({ error: 'Microphone permission denied' });
+      return;
+    }
+
+    // Expo SDK 56 AudioRecorder manages its own audio session — calling
+    // setAudioModeAsync before the recorder races with native setup and
+    // causes the recording to stop immediately on real devices.
+    recorder = new AudioModule.AudioRecorder(RecordingPresets.HIGH_QUALITY);
+    await recorder.prepareToRecordAsync();
+    recorder.record();
+    trackedDuration = 0;
+    warnFired = false;
+    if (timer) { clearInterval(timer); timer = null; }
+    if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
+    appStateLast = AppState.currentState;
+    // Reset transcribing too — a prior auto-stop's transcription may
+    // still be in flight, but THIS recording is fresh, so the UI should
+    // not inherit the prior recording's "listening back" state.
+    onStateChange({ isRecording: true, isTranscribing: false, duration: 0, error: null });
+    addAppBreadcrumb('recording', 'Recording started');
+
+    timer = setInterval(() => {
+      trackedDuration++;
+      try {
+        onStateChange({ duration: trackedDuration });
+      } catch (e) {
+        Sentry.captureException(e, { tags: { flow: 'recordingTimer' } });
+      }
+
+      const phase = classifyRecordingDuration(trackedDuration);
+      if (phase === 'warning' && !warnFired) {
+        warnFired = true;
+        if (callbacks.onApproachingLimit) {
+          try {
+            callbacks.onApproachingLimit(RECORDING_MAX_DURATION_SEC - trackedDuration);
+          } catch (e) {
+            Sentry.captureException(e, { tags: { flow: 'approachingLimitCallback' } });
+          }
+        }
+      } else if (phase === 'capped') {
+        void triggerAutoStop('capped', onStateChange, callbacks.onAutoStop);
+      }
+    }, 1000);
+
+    appStateSubscription = AppState.addEventListener('change', (next) => {
+      const prev = appStateLast;
+      appStateLast = next;
+      if (shouldStopRecordingOnAppState(prev, next, recorder !== null)) {
+        void triggerAutoStop('backgrounded', onStateChange, callbacks.onAutoStop);
+      }
+    });
+  } catch (e) {
+    resetRecorderState();
+    Sentry.captureException(e, { tags: { flow: 'startRecording' } });
+    onStateChange({ error: normalizeRecordingError(e, 'Failed to start recording') });
+  }
+}
+
+export async function stopRecording(
+  onStateChange: (state: Partial<RecordingState>) => void
+): Promise<RecordingResult | null> {
+  // If an auto-stop is already finishing the recording, await it for
+  // sequencing but return null instead of re-delivering its result —
+  // the auto-stop's onAutoStop callback has already persisted via the
+  // hook layer. Re-returning here would double-fire persistResult and
+  // briefly stomp a successful hint with a "Transcription failed"
+  // error. Caller-side dedup via autoStopJustFired ref completes the
+  // belt-and-suspenders.
+  if (autoStopInFlight) {
+    try {
+      await autoStopInFlight;
+    } catch {
+      // already logged in finalizeRecording's catch
+    }
+    return null;
+  }
+
+  const detached = detachRunningRecorder();
+  if (!detached) {
+    resetRecorderState();
+    onStateChange({ isRecording: false });
+    return null;
+  }
+
+  addAppBreadcrumb('recording', 'Recording stopped', {
+    durationSec: detached.capturedDuration,
+  });
+  return finalizeRecording(detached.activeRecorder, detached.capturedDuration, onStateChange);
 }
 
 export function releaseWhisper(): void {

@@ -65,6 +65,7 @@
       "src/**/*.ts",
       "!src/firebase/config.ts",
       "!src/hooks/usePipelineJobs.ts",
+      "!src/hooks/useRecordingFlow.ts",
       "!src/hooks/useWhisperModelPreparation.ts",
       "!src/revenuecat/config.ts",
       "!src/services/notifications.ts",
