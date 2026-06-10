@@ -47,6 +47,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.feelingmindful.goodparts",
+      "icon": "./assets/app-icon.icon",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
@@ -54,8 +55,7 @@
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#f4f1ec",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
+        "foregroundImage": "./assets/android-icon.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
