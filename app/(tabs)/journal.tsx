@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Colors } from '../../src/design-tokens/colors';
-import { ENTRIES, INSIGHTS } from '../../src/data/model';
 import { useJournalStore } from '../../src/store/journalStore';
 import { useRecordingFlow } from '../../src/hooks/useRecordingFlow';
 import { formatRecordingDuration } from '../../src/services/recordingFlowMessages';
@@ -14,32 +13,36 @@ import { PipelineBanner } from '../../src/components/PipelineBanner';
 import { PermissionsGate, usePermissions } from '../../src/components/PermissionsGate';
 import { InsightBriefCard, JournalEntriesSection, JournalGreeting, JournalInFlightList, JournalTopBar, RecordHeroCard, ThreadPromptCard, type JournalFilter } from '../../src/components/journal';
 import { SectionHead } from '../../src/components/primitives';
-import { calculateStreakDays, formatLastEntryLabel, formatTodayLabel, mapEntriesForDisplay, partitionJobs, pickInsight } from '../../src/components/journal/journalSelectors';
+import { formatTodayLabel } from '../../src/components/journal/journalSelectors';
 import { journalScreenStyles as styles } from '../../src/components/journal/journalScreenStyles';
+import {
+  selectDisplayEntries,
+  selectTopInsight,
+  selectStreakDays,
+  selectLastEntryLabel,
+  selectPartitionedJobs,
+} from '../../src/store/journalStoreSelectors';
 
 export default function JournalTab() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const store = useJournalStore();
+  const addEntry = useJournalStore((s) => s.addEntry);
   const { isPro } = useRevenueCat();
   const { allGranted } = usePermissions();
   const [paywallVisible, setPaywallVisible] = useState(false);
   const [filter, setFilter] = useState<JournalFilter>('all');
 
   const jobs = usePipelineJobs();
-  const { inFlight, failedCount, activityCount } = partitionJobs(jobs);
+  const { inFlight, failedCount, activityCount } = selectPartitionedJobs(jobs);
 
-  const hasLiveData = store.entries.length > 0;
-  const entryDates = store.entries
-    .map((e) => e.createdAt)
-    .filter((d): d is Date => d instanceof Date)
-    .sort((a, b) => b.getTime() - a.getTime());
+  const entries = useJournalStore(selectDisplayEntries);
+  const insight = useJournalStore(selectTopInsight);
+  const streakDays = useJournalStore(selectStreakDays);
+  const lastEntryLabel = useJournalStore(selectLastEntryLabel);
 
   const { isRecording: recording, isTranscribing: transcribing, duration, error, hint, handleMic } =
-    useRecordingFlow({ saveEntry: store.addEntry });
+    useRecordingFlow({ saveEntry: addEntry });
 
-  const entries = mapEntriesForDisplay(store.entries, ENTRIES);
-  const insight = pickInsight(store.insights, INSIGHTS, hasLiveData);
   if (!allGranted) return <PermissionsGate />;
 
   return (
@@ -61,8 +64,8 @@ export default function JournalTab() {
         />
         <JournalGreeting
           todayLabel={formatTodayLabel()}
-          streakDays={calculateStreakDays(entryDates)}
-          lastEntryLabel={formatLastEntryLabel(entryDates[0])}
+          streakDays={streakDays}
+          lastEntryLabel={lastEntryLabel}
         />
         <PipelineBanner jobs={jobs} />
         <JournalInFlightList jobs={inFlight} onOpenActivity={() => router.push('/activity')} />

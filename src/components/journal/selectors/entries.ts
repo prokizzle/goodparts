@@ -73,7 +73,7 @@ export interface PartitionedJobs {
 }
 
 /** Splits a flat job list into in-flight, failed counts, and total activity count. */
-export function partitionJobs(jobs: PipelineJob[]): PartitionedJobs {
+export function partitionJobs(jobs: readonly PipelineJob[]): PartitionedJobs {
   const inFlight: PipelineJob[] = [];
   let failedCount = 0;
   for (const j of jobs) {

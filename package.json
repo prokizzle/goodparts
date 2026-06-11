@@ -27,6 +27,7 @@
     "react-native-purchases": "^10.2.0",
     "react-native-purchases-ui": "^10.2.0",
     "react-native-safe-area-context": "~5.7.0",
+    "reselect": "^5.2.0",
     "whisper.rn": "^0.6.0",
     "zustand": "^5.0.14"
   },
