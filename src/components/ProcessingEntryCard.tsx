@@ -4,7 +4,7 @@ import { PipelineJob, stagesFor, jobProgress } from '../data/pipeline';
 import { Colors } from '../design-tokens/colors';
 import { WorkingIndicator } from './WorkingIndicator';
 import { GoodPartsIcon } from './GoodPartsIcon';
-import { PressableSurface } from './GoodPartsPrimitives';
+import { PressableSurface } from './primitives';
 
 interface Props {
   job: PipelineJob;

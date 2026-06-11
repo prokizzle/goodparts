@@ -1,0 +1,68 @@
+import { StyleSheet, Text, View } from 'react-native';
+import { RoleKey, ROLES } from '../../design-tokens/colors';
+import { Typography } from '../../design-tokens/typography';
+
+interface PartChipProps {
+  role?: RoleKey;
+  label?: string;
+  tone?: string;
+  compact?: boolean;
+}
+
+export function PartChip({ role = 'unknown', label, tone, compact = false }: PartChipProps) {
+  const roleInfo = ROLES[role] ?? ROLES.unknown;
+  const chipTone = tone ?? roleInfo.color;
+  return (
+    <View
+      style={[
+        styles.partChip,
+        compact && styles.partChipCompact,
+        { backgroundColor: `${chipTone}24` },
+      ]}
+    >
+      <View style={[styles.partChipDot, { backgroundColor: chipTone }]} />
+      <Text
+        style={[
+          styles.partChipText,
+          compact && styles.partChipTextCompact,
+          { color: chipTone },
+        ]}
+        numberOfLines={1}
+      >
+        {label ?? roleInfo.label}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  partChip: {
+    minHeight: 24,
+    maxWidth: 150,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  partChipCompact: {
+    minHeight: 22,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  partChipDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+  },
+  partChipText: {
+    flexShrink: 1,
+    fontFamily: Typography.captionBold.fontFamily,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  partChipTextCompact: {
+    fontSize: 11,
+  },
+});

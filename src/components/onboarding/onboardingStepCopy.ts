@@ -1,0 +1,67 @@
+/** Pure copy constants for the onboarding flow. No React dependency. */
+
+export const TOTAL_ONBOARDING_STEPS = 5;
+
+export interface OnboardingStepCopy {
+  eyebrow: string;
+  headline: string;
+  subCopy: string;
+  ctaLabel: string;
+}
+
+export interface HowItWorksStep {
+  icon: string;
+  title: string;
+  desc: string;
+}
+
+export interface PermissionItem {
+  icon: string;
+  title: string;
+  desc: string;
+  required: boolean;
+}
+
+export interface FirstPartOption {
+  name: string;
+  role: string;
+  /** Color hex for the role dot. Empty string means no dot. */
+  dot: string;
+}
+
+/** Step copy for steps 0–4 (welcome … first part). */
+export const STEP_COPY: readonly OnboardingStepCopy[] = [
+  { eyebrow: 'GOODPARTS', headline: 'You are many parts.', subCopy: 'A quiet place to listen to them — speak freely, on your terms.', ctaLabel: 'Begin' },
+  { eyebrow: '01 · WHAT IS IFS?', headline: 'There are no bad parts.', subCopy: 'Internal Family Systems sees every voice inside you as having a purpose. Managers keep you organized. Exiles hold old pain. Firefighters react fast to protect you. And Self can lead them all.', ctaLabel: 'Continue' },
+  { eyebrow: '02 · HOW IT WORKS', headline: 'Speak, then listen.', subCopy: '', ctaLabel: 'Continue' },
+  { eyebrow: '03 · A FEW YESES', headline: "We'll need your mic.", subCopy: 'Everything else is optional. You can change these any time in Settings.', ctaLabel: 'Continue' },
+  { eyebrow: '04 · FIRST PART', headline: 'Who shows up for you most often?', subCopy: 'You can rename them later.', ctaLabel: 'Meet them' },
+];
+
+export const HOW_IT_WORKS_STEPS: readonly HowItWorksStep[] = [
+  { icon: '🎤', title: 'Record', desc: 'Talk freely — a minute or an hour.' },
+  { icon: '✏️', title: 'Transcribe', desc: 'We turn your voice into text, on device.' },
+  { icon: '✨', title: 'Reflect', desc: 'AI gently names the parts it hears.' },
+  { icon: '📖', title: 'Return', desc: 'Revisit them. Get to know them over time.' },
+];
+
+export const PERMISSION_ITEMS: readonly PermissionItem[] = [
+  { icon: '🎤', title: 'Microphone', desc: 'To record your entries', required: true },
+  { icon: '🔔', title: 'Notifications', desc: 'Gentle reminders to journal', required: false },
+  { icon: '🔒', title: 'Face ID', desc: 'Keep your entries private', required: false },
+];
+
+/**
+ * The accent color for the app, used as a fallback dot color in the first-part
+ * options list. Kept here as a constant so the module stays free of design-token
+ * imports (callers supply it if needed, or import directly from design-tokens).
+ */
+export const FIRST_PART_FALLBACK_DOT = '#c4956a';
+
+export const FIRST_PART_OPTIONS: readonly FirstPartOption[] = [
+  { name: 'Inner Critic', role: 'Manager', dot: '#5c6b5a' },
+  { name: 'The Perfectionist', role: 'Manager', dot: '#5c6b5a' },
+  { name: 'The People-Pleaser', role: 'Firefighter', dot: '#c4956a' },
+  { name: 'The Withdrawer', role: 'Exile', dot: '#8b6b5a' },
+  { name: 'Someone else', role: '', dot: FIRST_PART_FALLBACK_DOT },
+];

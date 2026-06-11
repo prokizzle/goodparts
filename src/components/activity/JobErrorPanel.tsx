@@ -1,0 +1,75 @@
+import { useState } from 'react';
+import * as Sentry from '@sentry/react-native';
+import { View, Text, TouchableOpacity, Alert, StyleSheet } from 'react-native';
+import { Colors } from '../../design-tokens/colors';
+import { useJournalStore } from '../../store/journalStore';
+import { PipelineJob } from '../../data/pipeline';
+
+interface JobErrorPanelProps {
+  job: PipelineJob;
+}
+
+export function JobErrorPanel({ job }: JobErrorPanelProps) {
+  const retryEntry = useJournalStore((s) => s.retryEntry);
+  const [retrying, setRetrying] = useState(false);
+
+  const handleRetry = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await retryEntry(job.id);
+    } catch (err) {
+      Sentry.captureException(err, {
+        tags: {
+          module: 'entry',
+          phase: 'retry',
+          operation: 'entry_detail_retry',
+          flow: 'entryDetail',
+        },
+      });
+      Alert.alert('Retry failed', err instanceof Error ? err.message : 'Please try again.');
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  return (
+    <View style={styles.errorCard}>
+      <Text style={styles.errorText}>{job.error ?? 'Processing did not complete.'}</Text>
+      <TouchableOpacity
+        onPress={handleRetry}
+        disabled={retrying}
+        style={[styles.retryBtn, retrying && styles.retryBtnDisabled]}
+        activeOpacity={0.85}
+      >
+        <Text style={styles.retryText}>{retrying ? 'Retrying…' : '↻ Try again'}</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  errorCard: {
+    marginTop: 12,
+    borderRadius: 16,
+    padding: 16,
+    backgroundColor: 'rgba(196,91,74,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(196,91,74,0.22)',
+  },
+  errorText: { fontSize: 13.5, lineHeight: 20, color: '#9a3f31' },
+  retryBtn: {
+    marginTop: 13,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: Colors.error,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: Colors.error,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+  },
+  retryBtnDisabled: { opacity: 0.6 },
+  retryText: { color: '#fff', fontWeight: '600', fontSize: 14.5 },
+});

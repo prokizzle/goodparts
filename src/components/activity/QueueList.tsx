@@ -1,0 +1,63 @@
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Colors } from '../../design-tokens/colors';
+import { Typography } from '../../design-tokens/typography';
+import { PipelineJob, JOB_TYPES } from '../../data/pipeline';
+import { JobStateChip } from '../JobStateChip';
+import { QUEUE_GROUPS, queueRowSub } from './activityQueueUtils';
+
+interface QueueListProps {
+  jobs: readonly PipelineJob[];
+}
+
+export function QueueList({ jobs }: QueueListProps) {
+  const router = useRouter();
+  return (
+    <>
+      {QUEUE_GROUPS.map((group) => {
+        const rows = jobs.filter(group.filter);
+        if (rows.length === 0) return null;
+        return (
+          <View key={group.key} style={{ marginBottom: 6 }}>
+            <View style={styles.sectionHead}>
+              <Text style={Typography.sectionEyebrow}>{group.label}</Text>
+            </View>
+            <View style={styles.list}>
+              {rows.map((job) => (
+                <TouchableOpacity
+                  key={job.id}
+                  onPress={() => router.push({ pathname: '/activity/[id]', params: { id: job.id } })}
+                  style={styles.row}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.rowContent}>
+                    <View style={[styles.typeIndicator, { backgroundColor: JOB_TYPES[job.type].tone }]} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rowTitle} numberOfLines={1}>{job.title}</Text>
+                      <Text style={styles.rowSub} numberOfLines={1}>{queueRowSub(job)}</Text>
+                    </View>
+                    <JobStateChip state={job.state} compact />
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        );
+      })}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  sectionHead: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 10 },
+  list: { paddingHorizontal: 18, gap: 9 },
+  row: {
+    padding: 14, borderRadius: 14, backgroundColor: Colors.surfaceCard,
+    borderWidth: 0.5, borderColor: Colors.hairline,
+    shadowColor: '#2e3b2a', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2,
+  },
+  rowContent: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  typeIndicator: { width: 10, height: 10, borderRadius: 5, flexShrink: 0 },
+  rowTitle: { fontSize: 14.5, fontWeight: '600', color: Colors.textPrimary },
+  rowSub: { fontSize: 12.5, color: Colors.textMuted, marginTop: 2 },
+});

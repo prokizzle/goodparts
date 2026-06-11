@@ -1,0 +1,47 @@
+import { ReactNode } from 'react';
+import { StyleSheet, TouchableOpacity } from 'react-native';
+import { Colors } from '../../design-tokens/colors';
+import { GoodPartsIcon, GoodPartsIconName } from '../GoodPartsIcon';
+
+interface IconButtonProps {
+  icon: GoodPartsIconName;
+  onPress: () => void;
+  label: string;
+  tone?: string;
+  children?: ReactNode;
+}
+
+export function IconButton({
+  icon,
+  onPress,
+  label,
+  tone = Colors.textSecondary,
+  children,
+}: IconButtonProps) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      style={styles.iconButton}
+      activeOpacity={0.7}
+      accessibilityLabel={label}
+      accessibilityRole="button"
+    >
+      <GoodPartsIcon name={icon} size={17} color={tone} />
+      {children}
+    </TouchableOpacity>
+  );
+}
+
+const styles = StyleSheet.create({
+  iconButton: {
+    position: 'relative',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255,255,255,0.66)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 0.5,
+    borderColor: Colors.hairline,
+  },
+});

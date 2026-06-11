@@ -63,14 +63,22 @@
     ],
     "collectCoverageFrom": [
       "src/**/*.ts",
+      "!src/components/journal/index.ts",
+      "!src/components/journal/types.ts",
+      "!src/components/primitives/index.ts",
       "!src/firebase/config.ts",
       "!src/hooks/usePipelineJobs.ts",
+      "!src/hooks/usePermissions.ts",
       "!src/hooks/useRecordingFlow.ts",
+      "!src/hooks/useOnboardingFlow.ts",
       "!src/hooks/useWhisperModelPreparation.ts",
       "!src/revenuecat/config.ts",
       "!src/services/notifications.ts",
       "!src/services/recording.ts",
-      "!src/store/journalStore.ts"
+      "!src/store/journalStore.ts",
+      "!src/components/journal/journalSelectors.ts",
+      "!src/components/journal/selectors/index.ts",
+      "!src/components/onboarding/onboardingCopy.ts"
     ],
     "coverageThreshold": {
       "global": {

@@ -1,0 +1,42 @@
+import { View, Text, StyleSheet } from 'react-native';
+import { Colors } from '../../../design-tokens/colors';
+import { PipelineJob, PipelineStage } from '../../../data/pipeline';
+
+interface SubStepsProps {
+  stage: PipelineStage;
+  job: PipelineJob;
+}
+
+export function SubSteps({ stage, job }: SubStepsProps) {
+  const clampedActive = Math.min(Math.max(job.subIndex, 0), Math.max(stage.sub.length - 1, 0));
+  return (
+    <View style={styles.subSteps}>
+      {stage.sub.map((sub, si) => {
+        const subDone = si < clampedActive;
+        const subActive = si === clampedActive;
+        return (
+          <View key={sub} style={[styles.subStep, si > clampedActive && { opacity: 0.4 }]}>
+            <Text style={[styles.subDot, { color: subActive ? stage.tone : Colors.textMuted }]}>
+              {subDone ? '✓' : '·'}
+            </Text>
+            <Text
+              style={[
+                styles.subText,
+                subActive && { fontWeight: '600', color: Colors.textPrimary },
+              ]}
+            >
+              {sub}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  subSteps: { marginTop: 7, gap: 4 },
+  subStep: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  subDot: { width: 13, textAlign: 'center', fontWeight: '800', fontSize: 12 },
+  subText: { fontSize: 12.5, color: Colors.textSecondary, lineHeight: 18 },
+});

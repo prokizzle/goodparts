@@ -1,0 +1,84 @@
+import React from 'react';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Colors } from '../../design-tokens/colors';
+import { Typography } from '../../design-tokens/typography';
+import { canGoBack, dotCount, activeDotIndex } from './onboardingNavigation';
+import { skipOrDoneLabel, TOTAL_ONBOARDING_STEPS } from './onboardingCopy';
+
+interface OnboardingStepShellProps {
+  step: number;
+  onBack: () => void;
+  onSkip: () => void;
+  children: React.ReactNode;
+}
+
+export function OnboardingStepShell({
+  step,
+  onBack,
+  onSkip,
+  children,
+}: OnboardingStepShellProps) {
+  const skipLabel = skipOrDoneLabel(step, TOTAL_ONBOARDING_STEPS);
+  const showBack = canGoBack(step);
+  const numDots = dotCount(TOTAL_ONBOARDING_STEPS);
+  const activeIndex = activeDotIndex(step);
+
+  return (
+    <>
+      <View style={styles.topBar}>
+        {showBack ? (
+          <TouchableOpacity onPress={onBack}>
+            <Text style={styles.backText}>‹</Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.backPlaceholder} />
+        )}
+        {step > 0 ? (
+          <View style={styles.dots}>
+            {Array.from({ length: numDots }).map((_, i) => (
+              <View
+                key={i}
+                style={[
+                  styles.dot,
+                  i === activeIndex && styles.dotActive,
+                ]}
+              />
+            ))}
+          </View>
+        ) : (
+          <View />
+        )}
+        <TouchableOpacity onPress={onSkip}>
+          <Text style={styles.skipText}>{skipLabel}</Text>
+        </TouchableOpacity>
+      </View>
+      {children}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  topBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+  },
+  backPlaceholder: { width: 32 },
+  backText: { fontSize: 28, color: Colors.primary, fontWeight: '300' },
+  skipText: {
+    fontFamily: Typography.captionBold.fontFamily,
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+  },
+  dots: { flexDirection: 'row', gap: 6 },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(46,59,42,0.18)',
+  },
+  dotActive: { width: 22, backgroundColor: Colors.primary },
+});
