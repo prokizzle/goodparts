@@ -376,7 +376,7 @@ describe('formatDayHeaderTitle', () => {
     expect(formatDayHeaderTitle('manager')).toBe('Manager');
     expect(formatDayHeaderTitle('exile')).toBe('Exile');
     expect(formatDayHeaderTitle('firefighter')).toBe('Firefighter');
-    expect(formatDayHeaderTitle('self')).toBe('Self energy');
+    expect(formatDayHeaderTitle('protector')).toBe('Protector');
     expect(formatDayHeaderTitle('unknown')).toBe('Unsettled');
   });
 

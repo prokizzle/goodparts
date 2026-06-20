@@ -18,17 +18,21 @@ export const Colors = {
   manager: '#5c6b5a',
   exile: '#8b6b5a',
   firefighter: '#c4956a',
+  protector: '#6a6f86',
   selfEnergy: '#7a8b6e',
   unknown: '#7a8577',
   white: '#ffffff',
   hairline: 'rgba(46,59,42,0.07)',
 } as const;
 
+// Role vocabulary mirrors the backend analysis output (PROTECTOR / EXILE /
+// FIREFIGHTER / MANAGER), lower-cased. "protector" is the IFS umbrella role the
+// model emits when it does not split a protector into manager vs firefighter.
 export const ROLES = {
   manager: { label: 'Manager', color: Colors.manager },
   exile: { label: 'Exile', color: Colors.exile },
   firefighter: { label: 'Firefighter', color: Colors.firefighter },
-  self: { label: 'Self energy', color: Colors.selfEnergy },
+  protector: { label: 'Protector', color: Colors.protector },
   unknown: { label: 'Unsettled', color: Colors.unknown },
 } as const;
 
@@ -36,7 +40,7 @@ const ROLE_CATEGORY_COLORS: Record<string, string> = {
   manager: Colors.manager,
   exile: Colors.exile,
   firefighter: Colors.firefighter,
-  self: Colors.selfEnergy,
+  protector: Colors.protector,
 };
 
 export function roleCategoryToColor(roleCategory: string): string {

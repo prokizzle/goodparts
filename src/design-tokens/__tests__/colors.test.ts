@@ -14,8 +14,8 @@ describe('ROLES', () => {
   it('maps each role key to a label and color', () => {
     expect(ROLES.manager.label).toBe('Manager');
     expect(ROLES.manager.color).toBe(Colors.manager);
-    expect(ROLES.self.label).toBe('Self energy');
-    expect(ROLES.self.color).toBe(Colors.selfEnergy);
+    expect(ROLES.protector.label).toBe('Protector');
+    expect(ROLES.protector.color).toBe(Colors.protector);
   });
 
   it('has unknown as fallback role', () => {
@@ -31,13 +31,14 @@ describe('roleCategoryToColor', () => {
     expect(roleCategoryToColor('MANAGER')).toBe(Colors.manager);
     expect(roleCategoryToColor('exile')).toBe(Colors.exile);
     expect(roleCategoryToColor('firefighter')).toBe(Colors.firefighter);
-    expect(roleCategoryToColor('self')).toBe(Colors.selfEnergy);
+    expect(roleCategoryToColor('protector')).toBe(Colors.protector);
+    expect(roleCategoryToColor('PROTECTOR')).toBe(Colors.protector);
   });
 
   it('returns unknown color for unrecognized categories', () => {
     expect(roleCategoryToColor('')).toBe(Colors.unknown);
     expect(roleCategoryToColor('goblin')).toBe(Colors.unknown);
-    expect(roleCategoryToColor('protector')).toBe(Colors.unknown);
+    expect(roleCategoryToColor('self')).toBe(Colors.unknown);
   });
 });
 
