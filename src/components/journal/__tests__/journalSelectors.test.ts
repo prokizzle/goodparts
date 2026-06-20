@@ -213,10 +213,8 @@ describe('formatTodayLabel', () => {
 // ---------------------------------------------------------------------------
 
 describe('mapEntriesForDisplay', () => {
-  const demo = [makeEntry({ id: 'demo1' })];
-
-  it('returns demo entries when store is empty', () => {
-    expect(mapEntriesForDisplay([], demo)).toBe(demo);
+  it('returns an empty array when store is empty (no demo fallback)', () => {
+    expect(mapEntriesForDisplay([])).toEqual([]);
   });
 
   it('maps store entries to display shape', () => {
@@ -231,7 +229,7 @@ describe('mapEntriesForDisplay', () => {
       analysis: { summary: 'test' },
       analysisError: undefined,
     };
-    const result = mapEntriesForDisplay([storeEntry], demo);
+    const result = mapEntriesForDisplay([storeEntry]);
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe('s1');
     expect(result[0].transcript).toBe('hello world');
@@ -242,17 +240,17 @@ describe('mapEntriesForDisplay', () => {
   });
 
   it('defaults transcript to empty string when missing', () => {
-    const result = mapEntriesForDisplay([{ id: 'x' }], demo);
+    const result = mapEntriesForDisplay([{ id: 'x' }]);
     expect(result[0].transcript).toBe('');
   });
 
   it('defaults status to "unknown" when missing', () => {
-    const result = mapEntriesForDisplay([{ id: 'x' }], demo);
+    const result = mapEntriesForDisplay([{ id: 'x' }]);
     expect(result[0].status).toBe('unknown');
   });
 
   it('defaults partsCount to 0 when missing', () => {
-    const result = mapEntriesForDisplay([{ id: 'x' }], demo);
+    const result = mapEntriesForDisplay([{ id: 'x' }]);
     expect(result[0].partsCount).toBe(0);
   });
 });
@@ -320,15 +318,8 @@ describe('filterEntries', () => {
 // ---------------------------------------------------------------------------
 
 describe('pickInsight', () => {
-  const demo = [makeInsight({ id: 'demo', priority: 5 })];
-
-  it('returns demo insight when hasLiveData is false', () => {
-    const live = [makeInsight({ id: 'live', priority: 10 })];
-    expect(pickInsight(live, demo, false)).toBe(demo[0]);
-  });
-
-  it('returns demo insight when storeInsights is empty', () => {
-    expect(pickInsight([], demo, true)).toBe(demo[0]);
+  it('returns undefined when storeInsights is empty (no demo fallback)', () => {
+    expect(pickInsight([])).toBeUndefined();
   });
 
   it('returns highest-priority live insight', () => {
@@ -337,7 +328,7 @@ describe('pickInsight', () => {
       makeInsight({ id: 'high', priority: 9 }),
       makeInsight({ id: 'mid', priority: 5 }),
     ];
-    expect(pickInsight(live, demo, true)!.id).toBe('high');
+    expect(pickInsight(live)!.id).toBe('high');
   });
 
   it('does not mutate the storeInsights array', () => {
@@ -346,7 +337,7 @@ describe('pickInsight', () => {
       makeInsight({ id: 'b', priority: 7 }),
     ];
     const original = [...live];
-    pickInsight(live, demo, true);
+    pickInsight(live);
     expect(live).toEqual(original);
   });
 });

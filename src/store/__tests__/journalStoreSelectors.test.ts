@@ -1,7 +1,6 @@
 import {
   selectRawEntries,
   selectRawInsights,
-  selectHasLiveData,
   selectEntryDates,
   selectStreakDays,
   selectLastEntryLabel,
@@ -51,18 +50,6 @@ it('selectRawEntries returns entries slice', () => {
 it('selectRawInsights returns insights slice', () => {
   const state = makeState([], [{ id: 'i1', type: 'x', title: 'T', body: 'B', icon: '★', accentColor: '#000', priority: 1, isRead: false }]);
   expect(selectRawInsights(state)).toBe(state.insights);
-});
-
-// ---------------------------------------------------------------------------
-// selectHasLiveData
-// ---------------------------------------------------------------------------
-
-it('selectHasLiveData is false when entries empty', () => {
-  expect(selectHasLiveData(makeState())).toBe(false);
-});
-
-it('selectHasLiveData is true when entries present', () => {
-  expect(selectHasLiveData(makeState([{ id: 'e1', transcript: 't', status: 'enriched' }]))).toBe(true);
 });
 
 // ---------------------------------------------------------------------------
@@ -125,9 +112,8 @@ it('selectLastEntryLabel returns "last entry today" for today entry', () => {
 // selectDisplayEntries
 // ---------------------------------------------------------------------------
 
-it('selectDisplayEntries returns demo entries when store is empty', () => {
-  const result = selectDisplayEntries(makeState());
-  expect(result.length).toBeGreaterThan(0); // ENTRIES demo data
+it('selectDisplayEntries returns an empty array when store is empty (no demo fallback)', () => {
+  expect(selectDisplayEntries(makeState())).toEqual([]);
 });
 
 it('selectDisplayEntries maps store entries when present', () => {
@@ -141,9 +127,8 @@ it('selectDisplayEntries maps store entries when present', () => {
 // selectTopInsight
 // ---------------------------------------------------------------------------
 
-it('selectTopInsight returns demo insight when no live data', () => {
-  const result = selectTopInsight(makeState());
-  expect(result).toBeDefined();
+it('selectTopInsight returns undefined when there are no insights (no demo fallback)', () => {
+  expect(selectTopInsight(makeState())).toBeUndefined();
 });
 
 it('selectTopInsight returns highest-priority live insight', () => {

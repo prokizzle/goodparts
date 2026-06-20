@@ -13,15 +13,15 @@ export function ThreadPromptCard({ onPress }: ThreadPromptCardProps) {
       onPress={onPress}
       style={styles.threadPrompt}
       activeOpacity={0.74}
-      accessibilityLabel="Continue yesterday's thread"
+      accessibilityLabel="Start a reflection from a prompt"
       accessibilityRole="button"
     >
       <View style={styles.threadIcon}>
         <GoodPartsIcon name="lightbulb" size={14} color={Colors.accentDeep} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={styles.threadEyebrow}>CONTINUE YESTERDAY'S THREAD</Text>
-        <Text style={styles.threadTitle}>What did the Manager need you to know?</Text>
+        <Text style={styles.threadEyebrow}>A GENTLE PROMPT</Text>
+        <Text style={styles.threadTitle}>What's asking for your attention right now?</Text>
       </View>
       <GoodPartsIcon name="chevronRight" size={16} color={Colors.textMuted} />
     </TouchableOpacity>

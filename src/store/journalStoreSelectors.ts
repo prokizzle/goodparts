@@ -1,5 +1,4 @@
 import { createSelector } from 'reselect';
-import { ENTRIES, INSIGHTS } from '../data/model';
 import {
   mapEntriesForDisplay,
   pickInsight,
@@ -45,12 +44,6 @@ export const selectRawInsights = (state: StoreSlice) => state.insights;
 // Derived selectors — memoized via createSelector
 // ---------------------------------------------------------------------------
 
-/** Whether the store has at least one real entry (not demo data). */
-export const selectHasLiveData = createSelector(
-  [selectRawEntries],
-  (entries) => entries.length > 0,
-);
-
 /** Raw entry dates sorted descending — input to streak + last-entry label. */
 export const selectEntryDates = createSelector(
   [selectRawEntries],
@@ -73,16 +66,16 @@ export const selectLastEntryLabel = createSelector(
   (dates) => formatLastEntryLabel(dates[0]),
 );
 
-/** Entries mapped to the display shape; falls back to demo data when empty. */
+/** Entries mapped to the display shape; empty array when the user has no entries (no demo fallback). */
 export const selectDisplayEntries = createSelector(
   [selectRawEntries],
-  (entries) => mapEntriesForDisplay(entries, ENTRIES),
+  (entries) => mapEntriesForDisplay(entries),
 );
 
-/** Highest-priority insight; falls back to demo insight when no live data. */
+/** Highest-priority real insight, or undefined when the user has none (no demo fallback). */
 export const selectTopInsight = createSelector(
-  [selectRawInsights, selectHasLiveData],
-  (insights, hasLiveData) => pickInsight(insights, INSIGHTS, hasLiveData),
+  [selectRawInsights],
+  (insights) => pickInsight(insights),
 );
 
 // ---------------------------------------------------------------------------

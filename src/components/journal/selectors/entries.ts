@@ -3,7 +3,7 @@ import { JournalEntry, Insight } from '../../../data/model';
 import { PipelineJob } from '../../../data/pipeline';
 import { JournalFilter } from '../types';
 
-/** Maps raw store entries to the display shape. Falls back to demo entries when store is empty. */
+/** Maps raw store entries to the display shape. Returns [] when the store is empty — the UI renders a real empty state, never demo data. */
 export function mapEntriesForDisplay(
   storeEntries: Array<{
     id: string;
@@ -16,9 +16,7 @@ export function mapEntriesForDisplay(
     analysis?: { mood?: { primary?: string }; themes?: string[]; summary?: string };
     analysisError?: string;
   }>,
-  demoEntries: JournalEntry[],
 ): JournalEntry[] {
-  if (storeEntries.length === 0) return demoEntries;
   return storeEntries.map((e) => ({
     id: e.id,
     transcript: e.transcript || '',
@@ -45,16 +43,10 @@ export function filterEntries(entries: JournalEntry[], filter: JournalFilter): J
   });
 }
 
-/** Returns the highest-priority live insight, or the first demo insight. */
-export function pickInsight(
-  storeInsights: Insight[],
-  demoInsights: Insight[],
-  hasLiveData: boolean,
-): Insight | undefined {
-  if (hasLiveData && storeInsights.length > 0) {
-    return [...storeInsights].sort((a, b) => b.priority - a.priority)[0];
-  }
-  return demoInsights[0];
+/** Returns the highest-priority live insight, or undefined when there are none — the UI hides the card rather than showing demo data. */
+export function pickInsight(storeInsights: Insight[]): Insight | undefined {
+  if (storeInsights.length === 0) return undefined;
+  return [...storeInsights].sort((a, b) => b.priority - a.priority)[0];
 }
 
 /** Section title for the day-header above the entry list. */
