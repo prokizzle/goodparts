@@ -21,3 +21,12 @@ export function configureRevenueCat(): void {
   Purchases.setLogLevel(__DEV__ ? LOG_LEVEL.DEBUG : LOG_LEVEL.WARN);
   Purchases.configure({ apiKey: API_KEY });
 }
+
+/**
+ * Aliases the current RevenueCat customer to the Firebase uid so that
+ * `app_user_id` on webhook events equals our user id — the join key the backend
+ * uses to write subscription status. Must run after configureRevenueCat().
+ */
+export async function identifyRevenueCatUser(uid: string): Promise<void> {
+  await Purchases.logIn(uid);
+}
