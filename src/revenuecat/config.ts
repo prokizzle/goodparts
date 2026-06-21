@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import Purchases, { LOG_LEVEL } from 'react-native-purchases';
+import Purchases, { LOG_LEVEL, CustomerInfo } from 'react-native-purchases';
 import { resolveRevenueCatApiKey } from './resolveApiKey';
 
 const API_KEY = resolveRevenueCatApiKey({
@@ -27,6 +27,7 @@ export function configureRevenueCat(): void {
  * `app_user_id` on webhook events equals our user id — the join key the backend
  * uses to write subscription status. Must run after configureRevenueCat().
  */
-export async function identifyRevenueCatUser(uid: string): Promise<void> {
-  await Purchases.logIn(uid);
+export async function identifyRevenueCatUser(uid: string): Promise<CustomerInfo> {
+  const { customerInfo } = await Purchases.logIn(uid);
+  return customerInfo;
 }

@@ -30,6 +30,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
   const [error, setError] = useState<string | null>(null);
   const uid = useJournalStore((s) => s.uid);
   const identifiedUidRef = useRef<string | null>(null);
+  const identifyRef = useRef<{ uid: string; promise: Promise<CustomerInfo> } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,6 +73,22 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     return () => { cancelled = true; };
   }, []);
 
+  // Aliases the RevenueCat customer to the Firebase uid, de-duplicated: if a
+  // logIn for this uid is already in flight (e.g. the effect and a purchase race),
+  // both await the same promise instead of issuing concurrent logIns. Returns the
+  // CustomerInfo from logIn (no extra getCustomerInfo round-trip), or null if the
+  // uid is already identified.
+  const runIdentify = useCallback((targetUid: string): Promise<CustomerInfo | null> => {
+    if (identifiedUidRef.current === targetUid) return Promise.resolve(null);
+    const inFlight = identifyRef.current;
+    if (inFlight && inFlight.uid === targetUid) return inFlight.promise;
+    const promise = identifyRevenueCatUser(targetUid)
+      .then((info) => { identifiedUidRef.current = targetUid; return info; })
+      .finally(() => { if (identifyRef.current?.uid === targetUid) identifyRef.current = null; });
+    identifyRef.current = { uid: targetUid, promise };
+    return promise;
+  }, []);
+
   // Once RevenueCat is configured and the Firebase uid is known, alias the
   // RevenueCat customer to the uid so webhook app_user_id == our user id.
   useEffect(() => {
@@ -79,9 +96,8 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     // logIn would throw and only add Sentry noise.
     if (!isReady || !uid || error) return;
     let active = true;
-    identifyRevenueCatUser(uid)
-      .then(() => { identifiedUidRef.current = uid; return Purchases.getCustomerInfo(); })
-      .then((info) => { if (active) setCustomerInfo(info); })
+    runIdentify(uid)
+      .then((info) => { if (active && info) setCustomerInfo(info); })
       .catch((e) => {
         Sentry.captureException(e, {
           tags: {
@@ -93,7 +109,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
         });
       });
     return () => { active = false; };
-  }, [isReady, uid, error]);
+  }, [isReady, uid, error, runIdentify]);
 
   // Guarantees the RevenueCat customer is aliased to the Firebase uid before a
   // purchase — so app_user_id on the purchase (and its webhook) is the uid even
@@ -104,11 +120,8 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     if (error) {
       throw new Error('Purchases are unavailable right now. Please try again later.');
     }
-    if (uid && identifiedUidRef.current !== uid) {
-      await identifyRevenueCatUser(uid);
-      identifiedUidRef.current = uid;
-    }
-  }, [uid, error]);
+    if (uid) await runIdentify(uid);
+  }, [uid, error, runIdentify]);
 
   const isPro = customerInfo?.entitlements.active[ENTITLEMENT_ID]?.isActive ?? false;
 
@@ -136,7 +149,9 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
       const { customerInfo: info } = await Purchases.purchasePackage(pkg);
       setCustomerInfo(info); return info;
     } catch (e) {
-      if (!isPurchaseUserCancelled(e)) {
+      // Skip Sentry for user cancellations and for the expected "unavailable"
+      // error when bootstrap already failed (avoids low-signal noise per attempt).
+      if (!isPurchaseUserCancelled(e) && !error) {
         Sentry.captureException(e, {
           tags: {
             module: 'revenuecat',
@@ -148,7 +163,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
       }
       throw e;
     }
-  }, [ensureIdentified]);
+  }, [ensureIdentified, error]);
 
   const purchaseProduct = useCallback(async (product: PurchasesStoreProduct) => {
     try {
@@ -156,7 +171,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
       const { customerInfo: info } = await Purchases.purchaseStoreProduct(product);
       setCustomerInfo(info); return info;
     } catch (e) {
-      if (!isPurchaseUserCancelled(e)) {
+      if (!isPurchaseUserCancelled(e) && !error) {
         Sentry.captureException(e, {
           tags: {
             module: 'revenuecat',
@@ -168,7 +183,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
       }
       throw e;
     }
-  }, [ensureIdentified]);
+  }, [ensureIdentified, error]);
 
   const restorePurchases = useCallback(async () => {
     try {
