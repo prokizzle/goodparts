@@ -137,7 +137,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           firstSeen: x.firstSeen, lastSeen: x.lastSeen, color: x.color,
         }));
         const sbMentions: FSMention[] = m.map((x) => ({
-          id: x.id, name: x.name, canonicalName: x.canonicalName ?? '',
+          id: x.id, name: x.name, canonicalName: x.canonicalName || x.name,
           type: x.type, frequency: x.frequency,
           firstMentioned: x.firstMentioned, lastMentioned: x.lastMentioned, summary: x.summary,
         }));
@@ -234,34 +234,38 @@ export const useJournalStore = create<JournalState>((set, get) => ({
 
     // Shared applier — Firestore snapshots and Supabase realtime both feed it.
     const apply = (status: string, updatedAtMs: number | undefined, rawError: unknown) => {
-      // A healthy update clears any prior transient listener error first.
-      set((s) => {
-        if (!(entryId in s.pipelineErrors)) return {};
-        const nextErrors = { ...s.pipelineErrors };
-        delete nextErrors[entryId];
-        return { pipelineErrors: nextErrors };
-      });
       const stage = stages[status];
-      if (!stage) return;
       const isTerminal = status === 'enriched' || status === 'failed';
       const finishedAt = isTerminal ? (updatedAtMs ?? Date.now()) : undefined;
       const errorMessage =
         status === 'failed' && typeof rawError === 'string' ? rawError : undefined;
+      // Nothing to do for an unrecognized status with no error to clear — skip the
+      // set() so we don't notify subscribers with an unchanged state.
+      if (!stage && !(entryId in get().pipelineErrors)) return;
+      // Single update: a healthy event clears any transient listener error (even
+      // for an unrecognized status), and a recognized stage updates the status.
       set((s) => {
-        const prev = s.pipelineStatuses[entryId];
-        // Failed-first falls back to 'received' so the UI reports failure at the
-        // entry-ingest stage rather than rendering stage 0 mute.
-        const lastStageKey = isTerminal
-          ? (prev?.lastStageKey ?? prev?.status ?? 'received')
-          : status;
-        return {
-          pipelineStatuses: {
+        const next: Partial<JournalState> = {};
+        if (entryId in s.pipelineErrors) {
+          const nextErrors = { ...s.pipelineErrors };
+          delete nextErrors[entryId];
+          next.pipelineErrors = nextErrors;
+        }
+        if (stage) {
+          const prev = s.pipelineStatuses[entryId];
+          // Failed-first falls back to 'received' so the UI reports failure at the
+          // entry-ingest stage rather than rendering stage 0 mute.
+          const lastStageKey = isTerminal
+            ? (prev?.lastStageKey ?? prev?.status ?? 'received')
+            : status;
+          next.pipelineStatuses = {
             ...s.pipelineStatuses,
             [entryId]: { status, ...stage, finishedAt, errorMessage, lastStageKey },
-          },
-        };
+          };
+        }
+        return next;
       });
-      if (isTerminal && !get().isLoading) {
+      if (stage && isTerminal && !get().isLoading) {
         void get().loadAll().catch((e) => {
           Sentry.captureException(e, { tags: { flow: 'loadAllAfterPipeline', entryId } });
         });
@@ -285,18 +289,27 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       const onErr = (reason: string) => {
         set((s) => ({ pipelineErrors: { ...s.pipelineErrors, [entryId]: `Realtime channel ${reason}` } }));
       };
+      let gotRealtime = false;
       void sb
-        .subscribeEntryStatus(entryId, (row) => feed(row), onErr)
+        .subscribeEntryStatus(
+          entryId,
+          (row) => {
+            gotRealtime = true;
+            feed(row);
+          },
+          onErr,
+        )
         .then(async (u) => {
           if (cancelled) {
             u();
             return;
           }
           unsub = u;
-          // Realtime only delivers future UPDATEs — seed the current status once.
+          // Realtime only delivers future UPDATEs — seed the current status once,
+          // but skip if a realtime update already landed (avoid a stale overwrite).
           try {
             const row = await sb.getEntryStatus(entryId);
-            if (row && !cancelled) feed(row);
+            if (row && !cancelled && !gotRealtime) feed(row);
           } catch (e) {
             Sentry.captureException(e, { tags: { flow: 'pipelineSeed', entryId } });
           }
