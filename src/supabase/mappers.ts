@@ -1,0 +1,128 @@
+// Pure mappers: Supabase (snake_case Postgres) rows → the app's model types.
+// Kept separate from the network client so they're unit-testable + covered.
+
+import type { JournalEntry, Part, Mention, Insight } from '../data/model';
+import { roleCategoryToColor } from '../design-tokens/colors';
+
+export interface EntryRow {
+  id: string;
+  transcript: string;
+  cleaned_transcript: string | null;
+  status: string;
+  analysis_error: string | null;
+  mood_primary: string | null;
+  themes: string[] | null;
+  summary: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  // Embedded aggregate from supabase-js: `entry_parts(count)` → [{ count }].
+  entry_parts?: { count: number }[] | null;
+}
+
+export interface PartRow {
+  id: string;
+  name: string;
+  canonical_name: string;
+  role_category: string;
+  description: string | null;
+  frequency: number | null;
+  color: string | null;
+  first_seen: string | null;
+  last_seen: string | null;
+}
+
+export interface PersonRow {
+  id: string;
+  name: string;
+  canonical_name: string | null;
+  relationship: string | null;
+  frequency: number | null;
+  summary: string | null;
+  first_mentioned: string | null;
+  last_mentioned: string | null;
+}
+
+export interface InsightRow {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  icon: string | null;
+  accent_color: string | null;
+  priority: number | null;
+  is_read: boolean;
+  created_at: string | null;
+  expires_at: string | null;
+}
+
+function toDate(value: string | null): Date | undefined {
+  return value ? new Date(value) : undefined;
+}
+
+export function rowToEntry(r: EntryRow): JournalEntry {
+  return {
+    id: r.id,
+    transcript: r.cleaned_transcript ?? r.transcript,
+    status: r.status || 'unknown',
+    partsCount: r.entry_parts?.[0]?.count ?? 0,
+    createdAt: toDate(r.created_at),
+    updatedAt: toDate(r.updated_at),
+    analysis:
+      r.mood_primary || r.summary || (r.themes && r.themes.length > 0)
+        ? {
+            mood: r.mood_primary ? { primary: r.mood_primary } : undefined,
+            themes: r.themes ?? undefined,
+            summary: r.summary ?? undefined,
+          }
+        : undefined,
+    analysisError: r.analysis_error ?? undefined,
+  };
+}
+
+export function rowToPart(r: PartRow): Part {
+  const role = (r.role_category || 'unknown').toLowerCase();
+  return {
+    id: r.id,
+    name: r.name,
+    canonicalName: r.canonical_name,
+    roleCategory: role,
+    frequency: r.frequency ?? 0,
+    description: r.description ?? undefined,
+    color: r.color || roleCategoryToColor(role),
+    firstSeen: toDate(r.first_seen),
+    lastSeen: toDate(r.last_seen),
+  };
+}
+
+export function rowToMention(r: PersonRow): Mention {
+  return {
+    id: r.id,
+    name: r.name,
+    canonicalName: r.canonical_name ?? undefined,
+    // The backend only detects people; places/situations are a future extension.
+    type: 'person',
+    frequency: r.frequency ?? undefined,
+    summary: r.summary ?? undefined,
+    firstMentioned: toDate(r.first_mentioned),
+    lastMentioned: toDate(r.last_mentioned),
+  };
+}
+
+export function rowToInsight(r: InsightRow): Insight {
+  return {
+    id: r.id,
+    type: r.type,
+    title: r.title,
+    body: r.body,
+    priority: r.priority ?? 0,
+    accentColor: r.accent_color ?? undefined,
+    icon: r.icon ?? undefined,
+    isRead: r.is_read,
+    createdAt: toDate(r.created_at),
+  };
+}
+
+/** Whether an insight is still active (expired insights must not be shown). */
+export function isInsightActive(r: InsightRow, now: Date = new Date()): boolean {
+  return r.expires_at == null || new Date(r.expires_at).getTime() > now.getTime();
+}
