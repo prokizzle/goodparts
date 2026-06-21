@@ -83,6 +83,33 @@ export async function markInsightRead(insightId: string): Promise<void> {
   if (error) throw error;
 }
 
+/** The per-entry parts (entry_parts join rows) for a single entry. */
+export async function loadEntryParts(
+  entryId: string,
+): Promise<{ partId: string; name: string; roleCategory: string }[]> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase
+    .from('entry_parts')
+    .select('part_id,name,role_category')
+    .eq('entry_id', entryId);
+  if (error) throw error;
+  return (data as { part_id: string | null; name: string; role_category: string }[])
+    // Drop rows whose part wasn't resolved rather than fabricating an empty id.
+    .filter((r): r is { part_id: string; name: string; role_category: string } => r.part_id != null)
+    .map((r) => ({
+      partId: r.part_id,
+      name: r.name,
+      roleCategory: (r.role_category || 'unknown').toLowerCase(),
+    }));
+}
+
+/** Re-run the pipeline for an existing entry (resets status + re-enqueues, server-side). */
+export async function reanalyzeEntry(entryId: string): Promise<void> {
+  await ensureSupabaseAuth();
+  const { error } = await supabase.rpc('reanalyze_entry', { p_entry_id: entryId });
+  if (error) throw error;
+}
+
 /**
  * Subscribe to live status changes for one entry (replaces the Firestore
  * onSnapshot used for pipeline progress). Resolves to an unsubscribe function.
@@ -90,6 +117,7 @@ export async function markInsightRead(insightId: string): Promise<void> {
 export async function subscribeEntryStatus(
   entryId: string,
   onChange: (entry: EntryRow) => void,
+  onError?: (reason: string) => void,
 ): Promise<() => void> {
   // Ensure a session (and respect the USE_SUPABASE flag-gate) before the
   // realtime channel subscribes, so RLS doesn't silently drop updates.
@@ -104,9 +132,22 @@ export async function subscribeEntryStatus(
     .subscribe((status) => {
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         console.warn(`subscribeEntryStatus: channel ${status} for entry ${entryId}`);
+        onError?.(status);
       }
     });
   return () => {
     void supabase.removeChannel(channel);
   };
+}
+
+/** Current row for one entry — used to seed status before realtime delivers UPDATEs. */
+export async function getEntryStatus(entryId: string): Promise<EntryRow | null> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase
+    .from('entries')
+    .select('id,transcript,cleaned_transcript,status,analysis_error,mood_primary,themes,summary,created_at,updated_at')
+    .eq('id', entryId)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as EntryRow | null) ?? null;
 }

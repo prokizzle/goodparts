@@ -3,6 +3,8 @@ import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from '../services/sentry';
 import { collection, query, orderBy, limit, getDocs, addDoc, Timestamp, doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db, ensureAuthenticated } from '../firebase/config';
+import { USE_SUPABASE, ensureSupabaseAuth } from '../supabase/config';
+import * as sb from '../supabase/journal';
 import { roleCategoryToColor } from '../design-tokens/colors';
 import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
 
@@ -73,9 +75,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     addAppBreadcrumb('auth', 'Journal store bootstrap started');
     try {
       set({ isLoading: true, error: null });
-      const uid = await ensureAuthenticated();
+      const uid = USE_SUPABASE ? await ensureSupabaseAuth() : await ensureAuthenticated();
       set({ uid, isAuthenticated: true });
-      addAppBreadcrumb('auth', 'Firebase auth ready');
+      addAppBreadcrumb('auth', USE_SUPABASE ? 'Supabase auth ready' : 'Firebase auth ready');
       await get().loadAll();
       addAppBreadcrumb('journal', 'Journal data loaded');
     } catch (e) {
@@ -97,12 +99,16 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!uid) throw new Error('Not authenticated');
     const trimmed = transcript.trim();
     if (!trimmed) throw new Error('Cannot save an empty entry');
-    await addDoc(collection(db, 'users', uid, 'entries'), {
-      transcript: trimmed,
-      status: 'received',
-      audioDuration: audioDuration ?? null,
-      createdAt: Timestamp.now(),
-    });
+    if (USE_SUPABASE) {
+      await sb.submitEntry(trimmed, audioDuration);
+    } else {
+      await addDoc(collection(db, 'users', uid, 'entries'), {
+        transcript: trimmed,
+        status: 'received',
+        audioDuration: audioDuration ?? null,
+        createdAt: Timestamp.now(),
+      });
+    }
     await get().loadAll();
   },
 
@@ -111,6 +117,42 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!uid) return;
     try {
       set({ isLoading: true });
+
+      if (USE_SUPABASE) {
+        const [e, p, m, i] = await Promise.all([
+          sb.loadEntries(50),
+          sb.loadParts(20),
+          sb.loadMentions(20),
+          sb.loadInsights(20),
+        ]);
+        const sbEntries: FSEntry[] = e.map((x) => ({
+          id: x.id, transcript: x.transcript, status: x.status,
+          partsCount: x.partsCount, parts: undefined,
+          analysis: x.analysis, createdAt: x.createdAt, updatedAt: x.updatedAt,
+          analysisError: x.analysisError,
+        }));
+        const sbParts: FSPart[] = p.map((x) => ({
+          id: x.id, name: x.name, canonicalName: x.canonicalName, roleCategory: x.roleCategory,
+          description: x.description, frequency: x.frequency,
+          firstSeen: x.firstSeen, lastSeen: x.lastSeen, color: x.color,
+        }));
+        const sbMentions: FSMention[] = m.map((x) => ({
+          id: x.id, name: x.name, canonicalName: x.canonicalName ?? '',
+          type: x.type, frequency: x.frequency,
+          firstMentioned: x.firstMentioned, lastMentioned: x.lastMentioned, summary: x.summary,
+        }));
+        const sbInsights: FSInsight[] = i.map((x) => ({
+          id: x.id, type: x.type, title: x.title, body: x.body,
+          icon: x.icon ?? '', accentColor: x.accentColor ?? '#c4956a',
+          priority: x.priority, isRead: x.isRead, createdAt: x.createdAt,
+        }));
+        set({
+          entries: sbEntries.sort(sortByCreatedAtDesc),
+          parts: sbParts, mentions: sbMentions, insights: sbInsights,
+          isLoading: false, error: null,
+        });
+        return;
+      }
 
       const [entrySnap, partSnap, mentionSnap, insightSnap] = await Promise.all([
         getDocs(query(collection(db, 'users', uid, 'entries'), orderBy('createdAt', 'desc'), limit(50))),
@@ -178,7 +220,6 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   watchPipeline: (entryId) => {
     const { uid } = get();
     if (!uid) return () => {};
-    const ref = doc(db, 'users', uid, 'entries', entryId);
     const stages: Record<string, { displayName: string; fraction: number | null }> = {
       received: { displayName: 'Preparing', fraction: 0.05 },
       cleaning: { displayName: 'Cleaning', fraction: 0.15 },
@@ -190,53 +231,94 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       enriched: { displayName: 'Complete', fraction: 1.0 },
       failed: { displayName: 'Failed', fraction: null },
     };
+
+    // Shared applier — Firestore snapshots and Supabase realtime both feed it.
+    const apply = (status: string, updatedAtMs: number | undefined, rawError: unknown) => {
+      // A healthy update clears any prior transient listener error first.
+      set((s) => {
+        if (!(entryId in s.pipelineErrors)) return {};
+        const nextErrors = { ...s.pipelineErrors };
+        delete nextErrors[entryId];
+        return { pipelineErrors: nextErrors };
+      });
+      const stage = stages[status];
+      if (!stage) return;
+      const isTerminal = status === 'enriched' || status === 'failed';
+      const finishedAt = isTerminal ? (updatedAtMs ?? Date.now()) : undefined;
+      const errorMessage =
+        status === 'failed' && typeof rawError === 'string' ? rawError : undefined;
+      set((s) => {
+        const prev = s.pipelineStatuses[entryId];
+        // Failed-first falls back to 'received' so the UI reports failure at the
+        // entry-ingest stage rather than rendering stage 0 mute.
+        const lastStageKey = isTerminal
+          ? (prev?.lastStageKey ?? prev?.status ?? 'received')
+          : status;
+        return {
+          pipelineStatuses: {
+            ...s.pipelineStatuses,
+            [entryId]: { status, ...stage, finishedAt, errorMessage, lastStageKey },
+          },
+        };
+      });
+      if (isTerminal && !get().isLoading) {
+        void get().loadAll().catch((e) => {
+          Sentry.captureException(e, { tags: { flow: 'loadAllAfterPipeline', entryId } });
+        });
+      }
+    };
+
+    if (USE_SUPABASE) {
+      let unsub: (() => void) | null = null;
+      let cancelled = false;
+      const feed = (row: { status: string; updated_at: string | null; analysis_error: string | null }) => {
+        try {
+          apply(
+            row.status || 'unknown',
+            row.updated_at ? new Date(row.updated_at).getTime() : undefined,
+            row.analysis_error,
+          );
+        } catch (e) {
+          Sentry.captureException(e, { tags: { flow: 'pipelineSnapshot', entryId } });
+        }
+      };
+      const onErr = (reason: string) => {
+        set((s) => ({ pipelineErrors: { ...s.pipelineErrors, [entryId]: `Realtime channel ${reason}` } }));
+      };
+      void sb
+        .subscribeEntryStatus(entryId, (row) => feed(row), onErr)
+        .then(async (u) => {
+          if (cancelled) {
+            u();
+            return;
+          }
+          unsub = u;
+          // Realtime only delivers future UPDATEs — seed the current status once.
+          try {
+            const row = await sb.getEntryStatus(entryId);
+            if (row && !cancelled) feed(row);
+          } catch (e) {
+            Sentry.captureException(e, { tags: { flow: 'pipelineSeed', entryId } });
+          }
+        })
+        .catch((err) => {
+          Sentry.captureException(err, { tags: { flow: 'pipelineListener', entryId } });
+          set((s) => ({ pipelineErrors: { ...s.pipelineErrors, [entryId]: String(err) } }));
+        });
+      return () => {
+        cancelled = true;
+        unsub?.();
+      };
+    }
+
+    const ref = doc(db, 'users', uid, 'entries', entryId);
     return onSnapshot(
       ref,
       (snap) => {
         try {
           if (!snap.exists()) return;
-          // Any successful snapshot — even one with an unrecognized status —
-          // means the listener is healthy, so clear any prior transient error
-          // before bailing out on unknown stages.
-          set((s) => {
-            if (!(entryId in s.pipelineErrors)) return {};
-            const nextErrors = { ...s.pipelineErrors };
-            delete nextErrors[entryId];
-            return { pipelineErrors: nextErrors };
-          });
           const data = snap.data();
-          const status = data.status || 'unknown';
-          const stage = stages[status];
-          if (!stage) return;
-          const isTerminal = status === 'enriched' || status === 'failed';
-          const finishedAt = isTerminal
-            ? (dateFromTimestamp(data.updatedAt)?.getTime() ?? Date.now())
-            : undefined;
-          const errorMessage = status === 'failed'
-            ? (typeof data.analysisError === 'string' ? data.analysisError : undefined)
-            : undefined;
-          set((s) => {
-            const prev = s.pipelineStatuses[entryId];
-            // Failed-first (no prior non-terminal snapshot) falls back to 'received' so the
-            // UI reports failure at the entry-ingest stage rather than rendering stage 0 mute.
-            const lastStageKey = isTerminal
-              ? (prev?.lastStageKey ?? prev?.status ?? 'received')
-              : status;
-            const nextErrors = { ...s.pipelineErrors };
-            delete nextErrors[entryId];
-            return {
-              pipelineStatuses: {
-                ...s.pipelineStatuses,
-                [entryId]: { status, ...stage, finishedAt, errorMessage, lastStageKey },
-              },
-              pipelineErrors: nextErrors,
-            };
-          });
-          if (isTerminal && !get().isLoading) {
-            void get().loadAll().catch((e) => {
-              Sentry.captureException(e, { tags: { flow: 'loadAllAfterPipeline', entryId } });
-            });
-          }
+          apply(data.status || 'unknown', dateFromTimestamp(data.updatedAt)?.getTime(), data.analysisError);
         } catch (e) {
           Sentry.captureException(e, { tags: { flow: 'pipelineSnapshot', entryId } });
         }
@@ -253,8 +335,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   retryEntry: async (entryId) => {
     const { uid } = get();
     if (!uid) throw new Error('Not authenticated');
-    const ref = doc(db, 'users', uid, 'entries', entryId);
-    await updateDoc(ref, { status: 'received', analysisError: null, updatedAt: Timestamp.now() });
+    if (USE_SUPABASE) {
+      await sb.reanalyzeEntry(entryId);
+    } else {
+      const ref = doc(db, 'users', uid, 'entries', entryId);
+      await updateDoc(ref, { status: 'received', analysisError: null, updatedAt: Timestamp.now() });
+    }
     set((s) => {
       const nextErrors = { ...s.pipelineErrors };
       delete nextErrors[entryId];
@@ -272,6 +358,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   loadEntryParts: async (entryId: string) => {
     const { uid } = get();
     if (!uid) return [];
+    if (USE_SUPABASE) {
+      try {
+        return await sb.loadEntryParts(entryId);
+      } catch (e) {
+        Sentry.captureException(e, { tags: { flow: 'loadEntryParts', entryId } });
+        return [];
+      }
+    }
     try {
       const snap = await getDocs(collection(db, 'users', uid, 'entries', entryId, 'parts'));
       const entryParts: Array<{ partId: string; name: string; roleCategory: string }> = [];
