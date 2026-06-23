@@ -434,9 +434,11 @@ export async function startRecording(
       return;
     }
 
-    // Expo SDK 56 AudioRecorder manages its own audio session — calling
-    // setAudioModeAsync before the recorder races with native setup and
-    // causes the recording to stop immediately on real devices.
+    // SDK 56 requires the global audio session to allow recording BEFORE the
+    // recorder prepares — otherwise iOS throws RecordingDisabledException
+    // ("Recording not allowed on iOS"). finalizeRecording resets allowsRecording
+    // to false on teardown so playback isn't stuck in record mode.
+    await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
     recorder = new AudioModule.AudioRecorder(RecordingPresets.HIGH_QUALITY);
     await recorder.prepareToRecordAsync();
     recorder.record();
@@ -483,6 +485,13 @@ export async function startRecording(
     });
   } catch (e) {
     resetRecorderState();
+    // If the session was switched into record mode before the failure, restore
+    // it so playback isn't stuck in "recording allowed" mode.
+    try {
+      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+    } catch {
+      // best-effort restore
+    }
     Sentry.captureException(e, { tags: { flow: 'startRecording' } });
     onStateChange({ error: normalizeRecordingError(e, 'Failed to start recording') });
   }
