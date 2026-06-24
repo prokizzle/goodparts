@@ -22,10 +22,25 @@
     },
     "production": {
       "autoIncrement": true
+    },
+    "development-tf": {
+      "developmentClient": true,
+      "distribution": "store",
+      "autoIncrement": true,
+      "channel": "development",
+      "environment": "production",
+      "ios": {
+        "resourceClass": "m-medium"
+      }
     }
   },
   "submit": {
     "production": {
+      "ios": {
+        "ascAppId": "6757692886"
+      }
+    },
+    "development-tf": {
       "ios": {
         "ascAppId": "6757692886"
       }
