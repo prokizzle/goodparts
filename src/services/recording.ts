@@ -29,10 +29,11 @@ type WhisperDownloadPauseState = {
 };
 
 interface WhisperContext {
+  // whisper.rn's transcribe() returns a { stop, promise } wrapper, NOT a promise.
   transcribe: (
     uri: string,
     options: { language: string }
-  ) => Promise<WhisperTranscriptionResult>;
+  ) => { stop: () => Promise<void>; promise: Promise<WhisperTranscriptionResult> };
 }
 
 let context: WhisperContext | null = null;
@@ -327,8 +328,20 @@ async function finalizeRecording(
     }
 
     const ctx = await ensureContext();
-    const result = await ctx.transcribe(recordingUri, { language: 'en' });
-    return { transcription: extractTranscription(result), duration: capturedDuration };
+    // transcribe() returns { stop, promise } — await the promise, not the wrapper.
+    const result = await ctx.transcribe(recordingUri, { language: 'en' }).promise;
+    const transcription = extractTranscription(result);
+    if (!transcription) {
+      // Expected (silence / mic muted) — surface a friendly message WITHOUT
+      // throwing, so it isn't reported to Sentry as an error.
+      onStateChange({
+        error: "Didn't catch any speech — please try again.",
+        isRecording: false,
+        isTranscribing: false,
+      });
+      return null;
+    }
+    return { transcription, duration: capturedDuration };
   } catch (e) {
     Sentry.captureException(e, { tags: { flow: 'stopRecording' } });
     onStateChange({

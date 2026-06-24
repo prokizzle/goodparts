@@ -95,7 +95,10 @@ export function useRecordingFlow({ saveEntry }: UseRecordingFlowOptions): Record
         autoStopJustFired.current = false;
         return;
       }
-      await persistResult(result, { error: 'Transcription failed' });
+      // Don't clobber a specific service-set error (e.g. "Didn't catch any
+      // speech", a transcription failure message) with a generic one when the
+      // result is null — finalizeRecording already set the right message.
+      await persistResult(result, {});
       return;
     }
 
