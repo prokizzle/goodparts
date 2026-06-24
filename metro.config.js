@@ -1,25 +1,13 @@
-// Monorepo-aware Metro config for goodparts-mobile.
+// Metro config for the standalone goodparts-mobile app.
 //
-// EAS Build uploads the workspace root (one level up from this app), so
-// Metro needs to watch the workspace root + look for hoisted node_modules
-// at both this app's level and the workspace root.
-//
-// See: https://docs.expo.dev/guides/monorepos/
+// goodparts is its own git repo (not a monorepo workspace member) — it just
+// happens to sit in ~/repos alongside other unrelated repos. The previous
+// "monorepo" config set watchFolders to the parent dir, which made Metro crawl
+// every sibling repo and crash the dependency graph on local `expo start`.
+// EAS Build archives only this project, so the default config is correct there too.
 
 const { getDefaultConfig } = require('expo/metro-config');
-const path = require('path');
 
-const projectRoot = __dirname;
-const workspaceRoot = path.resolve(projectRoot, '..');
-
-/** @type {import('expo/metro-config').MetroConfig} */
-const config = getDefaultConfig(projectRoot);
-
-config.watchFolders = [workspaceRoot];
-config.resolver.nodeModulesPaths = [
-  path.resolve(projectRoot, 'node_modules'),
-  path.resolve(workspaceRoot, 'node_modules'),
-];
-config.resolver.disableHierarchicalLookup = true;
+const config = getDefaultConfig(__dirname);
 
 module.exports = config;
