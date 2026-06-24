@@ -1,4 +1,10 @@
-import { AudioModule, setAudioModeAsync, RecordingPresets } from 'expo-audio';
+import {
+  AudioModule,
+  setAudioModeAsync,
+  IOSOutputFormat,
+  AudioQuality,
+  type RecordingOptions,
+} from 'expo-audio';
 import { AppState, type AppStateStatus } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from './sentry';
@@ -21,6 +27,30 @@ import {
   extractTranscription,
   type WhisperTranscriptionResult,
 } from './recordingUtils';
+
+// whisper.rn requires a 16 kHz mono linear-PCM WAV. RecordingPresets.HIGH_QUALITY
+// produces 44.1 kHz stereo m4a/AAC, which whisper rejects with "Invalid WAV file".
+const WHISPER_RECORDING_OPTIONS: RecordingOptions = {
+  extension: '.wav',
+  sampleRate: 16000,
+  numberOfChannels: 1,
+  bitRate: 256000,
+  android: {
+    outputFormat: 'default',
+    audioEncoder: 'default',
+  },
+  ios: {
+    outputFormat: IOSOutputFormat.LINEARPCM,
+    audioQuality: AudioQuality.MAX,
+    linearPCMBitDepth: 16,
+    linearPCMIsBigEndian: false,
+    linearPCMIsFloat: false,
+  },
+  web: {
+    mimeType: 'audio/wav',
+    bitsPerSecond: 256000,
+  },
+};
 
 type WhisperDownloadPauseState = {
   url: string;
@@ -452,7 +482,7 @@ export async function startRecording(
     // ("Recording not allowed on iOS"). finalizeRecording resets allowsRecording
     // to false on teardown so playback isn't stuck in record mode.
     await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-    recorder = new AudioModule.AudioRecorder(RecordingPresets.HIGH_QUALITY);
+    recorder = new AudioModule.AudioRecorder(WHISPER_RECORDING_OPTIONS);
     await recorder.prepareToRecordAsync();
     recorder.record();
     trackedDuration = 0;
