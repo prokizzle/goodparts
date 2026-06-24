@@ -282,6 +282,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (USE_SUPABASE) {
       let unsub: (() => void) | null = null;
       let cancelled = false;
+      let done = false; // terminal status seen — ignore late channel errors
+      let pollTimer: ReturnType<typeof setInterval> | null = null;
+      const stopPolling = () => {
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      };
       const feed = (row: { status: string; updated_at: string | null; analysis_error: string | null }) => {
         try {
           apply(
@@ -289,12 +297,81 @@ export const useJournalStore = create<JournalState>((set, get) => ({
             row.updated_at ? new Date(row.updated_at).getTime() : undefined,
             row.analysis_error,
           );
+          // Terminal from either source (realtime or poll) ends all tracking, so a
+          // late channel close can't restart polling / re-trigger loadAll.
+          if (row.status === 'enriched' || row.status === 'failed') {
+            done = true;
+            stopPolling();
+          }
         } catch (e) {
           Sentry.captureException(e, { tags: { flow: 'pipelineSnapshot', entryId } });
         }
       };
-      const onErr = (reason: string) => {
-        set((s) => ({ pipelineErrors: { ...s.pipelineErrors, [entryId]: `Realtime channel ${reason}` } }));
+      // A realtime channel close/timeout is a transport hiccup (e.g. the WebSocket
+      // idling out across a long pipeline stage), NOT a pipeline failure — the
+      // worker keeps running and the entry still reaches `enriched`. Fall back to
+      // polling the row until it's terminal instead of surfacing a fake failure.
+      // Polling re-auths via getEntryStatus, so it also recovers from token expiry.
+      let polling = false; // in-flight guard — never overlap getEntryStatus calls
+      let pollCount = 0; // shared ceiling across the whole watch lifetime
+      const POLL_MAX = 150; // ceiling on poll attempts (~10 min at 4s spacing)
+      const giveUp = () => {
+        // Gave up live tracking (ceiling reached, incl. persistent errors) — one
+        // authoritative refresh so the UI isn't stranded on a stale stage, stop.
+        // Mark done so a later channel error can't restart polling / re-run this.
+        done = true;
+        stopPolling();
+        // Drop the now-stale live status so the UI falls back to the authoritative
+        // entry.status from loadAll() instead of freezing on the last polled stage.
+        if (entryId in get().pipelineStatuses) {
+          set((s) => {
+            const next = { ...s.pipelineStatuses };
+            delete next[entryId];
+            return { pipelineStatuses: next };
+          });
+        }
+        if (!get().isLoading) {
+          void get().loadAll().catch((e) => {
+            Sentry.captureException(e, { tags: { flow: 'pipelinePollGiveUp', entryId } });
+          });
+        }
+      };
+      const tick = async () => {
+        // Bail if stopped (cleared interval may have a callback already queued) or
+        // a request is still in flight.
+        if (cancelled || polling || pollTimer === null) return;
+        // Ceiling check runs before the request, so persistent errors can't bypass it.
+        if (pollCount >= POLL_MAX) return giveUp();
+        polling = true;
+        try {
+          pollCount += 1;
+          const row = await sb.getEntryStatus(entryId);
+          // Bail if cancelled or polling was stopped (terminal / realtime resumed)
+          // while this request was in flight — don't apply a stale result.
+          if (cancelled || pollTimer === null) return;
+          if (!row) {
+            // Entry is gone (deleted / not visible) — terminal, so a later channel
+            // error can't restart polling.
+            done = true;
+            stopPolling();
+            return;
+          }
+          feed(row); // feed() stops polling + marks done on a terminal status
+        } catch (e) {
+          Sentry.captureException(e, { tags: { flow: 'pipelinePoll', entryId } });
+        } finally {
+          polling = false;
+        }
+      };
+      const startPolling = () => {
+        if (pollTimer || cancelled || done) return;
+        pollTimer = setInterval(() => void tick(), 4000);
+      };
+      const onErr = (_reason: string) => {
+        // Don't mark the entry failed — recover progress by polling, unless we've
+        // already reached a terminal status (ignore a late channel close).
+        if (done) return;
+        startPolling();
       };
       let gotRealtime = false;
       void sb
@@ -302,6 +379,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           entryId,
           (row) => {
             gotRealtime = true;
+            stopPolling(); // realtime is back — stop the fallback poll
             feed(row);
           },
           onErr,
@@ -323,10 +401,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         })
         .catch((err) => {
           Sentry.captureException(err, { tags: { flow: 'pipelineListener', entryId } });
-          set((s) => ({ pipelineErrors: { ...s.pipelineErrors, [entryId]: String(err) } }));
+          // Listener failed to attach — poll as a fallback rather than erroring out.
+          startPolling();
         });
       return () => {
         cancelled = true;
+        stopPolling();
         unsub?.();
       };
     }
