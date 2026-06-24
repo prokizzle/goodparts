@@ -67,7 +67,11 @@ export default function ActivityDetail() {
         <JobHero job={job} typeInfo={tInfo} />
         <JobStatusCard job={job} stage={stage} />
         {isFailed && <JobErrorPanel job={job} />}
-        {isDone && <JobDonePanel onView={() => router.replace('/')} />}
+        {isDone && (
+          <JobDonePanel
+            onView={() => router.replace({ pathname: '/entry/[id]', params: { id: job.id } })}
+          />
+        )}
       </View>
 
       <JobSpine job={job} jobStages={jobStages} isRunning={isRunning} />

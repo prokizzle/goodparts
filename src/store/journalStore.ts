@@ -42,7 +42,7 @@ interface FSEntry {
   id: string; transcript: string;
   status: string; partsCount?: number;
   parts?: Array<{ name: string; roleCategory: string }>;
-  analysis?: { mood?: { primary?: string }; summary?: string };
+  analysis?: { mood?: { primary?: string }; themes?: string[]; summary?: string };
   createdAt?: Date;
   updatedAt?: Date;
   analysisError?: string;
@@ -62,7 +62,14 @@ interface JournalState {
   watchPipeline: (entryId: string) => () => void;
   retryEntry: (entryId: string) => Promise<void>;
   partById: (id: string) => FSPart | undefined;
-  loadEntryParts: (entryId: string) => Promise<Array<{ partId: string; name: string; roleCategory: string }>>;
+  loadEntryParts: (
+    entryId: string,
+  ) => Promise<
+    Array<{ partId: string; name: string; roleCategory: string; quote: string | null; sentiment: number | null }>
+  >;
+  loadEntryPersons: (
+    entryId: string,
+  ) => Promise<Array<{ personId: string | null; name: string; context: string | null }>>;
 }
 
 export const useJournalStore = create<JournalState>((set, get) => ({
@@ -381,18 +388,55 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     }
     try {
       const snap = await getDocs(collection(db, 'users', uid, 'entries', entryId, 'parts'));
-      const entryParts: Array<{ partId: string; name: string; roleCategory: string }> = [];
+      const entryParts: Array<{
+        partId: string;
+        name: string;
+        roleCategory: string;
+        quote: string | null;
+        sentiment: number | null;
+      }> = [];
       snap.forEach((d) => {
         const data = d.data();
         entryParts.push({
           partId: data.partId || d.id,
           name: data.name || '',
-          roleCategory: data.roleCategory || 'unknown',
+          roleCategory: (data.roleCategory || 'unknown').toLowerCase(),
+          quote: data.quote ?? null,
+          sentiment: typeof data.sentiment === 'number' ? data.sentiment : null,
         });
       });
       return entryParts;
     } catch (e) {
       Sentry.captureException(e, { tags: { flow: 'loadEntryParts', entryId } });
+      return [];
+    }
+  },
+
+  loadEntryPersons: async (entryId: string) => {
+    const { uid } = get();
+    if (!uid) return [];
+    if (USE_SUPABASE) {
+      try {
+        return await sb.loadEntryPersons(entryId);
+      } catch (e) {
+        Sentry.captureException(e, { tags: { flow: 'loadEntryPersons', entryId } });
+        return [];
+      }
+    }
+    try {
+      const snap = await getDocs(collection(db, 'users', uid, 'entries', entryId, 'persons'));
+      const entryPersons: Array<{ personId: string | null; name: string; context: string | null }> = [];
+      snap.forEach((d) => {
+        const data = d.data();
+        entryPersons.push({
+          personId: data.personId ?? data.person_id ?? d.id,
+          name: data.name || '',
+          context: data.context ?? null,
+        });
+      });
+      return entryPersons;
+    } catch (e) {
+      Sentry.captureException(e, { tags: { flow: 'loadEntryPersons', entryId } });
       return [];
     }
   },

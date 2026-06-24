@@ -87,7 +87,9 @@ describe('statusBadge', () => {
     expect(result.color).toBe(Colors.accent);
   });
 
-  it('returns Processing for unknown status', () => {
-    expect(statusBadge('something_else').label).toBe('Processing');
+  it('returns Saved + muted color for unknown/non-running status', () => {
+    const result = statusBadge('something_else');
+    expect(result.label).toBe('Saved');
+    expect(result.color).toBe(Colors.textMuted);
   });
 });

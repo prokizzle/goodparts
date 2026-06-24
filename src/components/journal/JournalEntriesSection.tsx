@@ -11,6 +11,7 @@ interface JournalEntriesSectionProps {
   filter: JournalFilter;
   onFilterChange: (filter: JournalFilter) => void;
   onEmptyPress: () => void;
+  onOpenEntry: (id: string) => void;
 }
 
 export function JournalEntriesSection({
@@ -18,6 +19,7 @@ export function JournalEntriesSection({
   filter,
   onFilterChange,
   onEmptyPress,
+  onOpenEntry,
 }: JournalEntriesSectionProps) {
   const filtered = filterEntries(entries, filter);
   return (
@@ -30,7 +32,7 @@ export function JournalEntriesSection({
         <>
           <JournalDayHeader title={formatDayHeaderTitle(filter)} count={filtered.length} />
           {filtered.slice(0, 5).map((entry) => (
-            <JournalEntryCard key={entry.id} entry={entry} />
+            <JournalEntryCard key={entry.id} entry={entry} onPress={() => onOpenEntry(entry.id)} />
           ))}
         </>
       )}

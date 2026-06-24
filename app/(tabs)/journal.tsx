@@ -91,6 +91,7 @@ export default function JournalTab() {
           filter={filter}
           onFilterChange={setFilter}
           onEmptyPress={handleMic}
+          onOpenEntry={(entryId) => router.push({ pathname: '/entry/[id]', params: { id: entryId } })}
         />
         <View style={styles.bottomSpacer} />
       </ScrollView>

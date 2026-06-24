@@ -1,5 +1,6 @@
 import { Colors } from '../../design-tokens/colors';
 import { JournalEntry } from '../../data/model';
+import { isRunningStatus } from '../../data/pipelineUtils';
 
 export function formatEntryDate(date?: Date): { date: string; time: string } {
   if (!date) return { date: '', time: '' };
@@ -17,5 +18,8 @@ export function entrySnippet(entry: Pick<JournalEntry, 'analysis' | 'transcript'
 export function statusBadge(status: string): { label: string; color: string } {
   if (status === 'enriched') return { label: 'Complete', color: Colors.success };
   if (status === 'failed') return { label: 'Failed', color: Colors.error };
-  return { label: 'Processing', color: Colors.accent };
+  // Only the known in-flight stages are "Processing" — legacy/unknown statuses
+  // are terminal-but-unanalyzed, so label them neutrally.
+  if (isRunningStatus(status)) return { label: 'Processing', color: Colors.accent };
+  return { label: 'Saved', color: Colors.textMuted };
 }

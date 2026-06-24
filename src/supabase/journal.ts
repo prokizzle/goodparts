@@ -86,21 +86,60 @@ export async function markInsightRead(insightId: string): Promise<void> {
 /** The per-entry parts (entry_parts join rows) for a single entry. */
 export async function loadEntryParts(
   entryId: string,
-): Promise<{ partId: string; name: string; roleCategory: string }[]> {
+): Promise<
+  { partId: string; name: string; roleCategory: string; quote: string | null; sentiment: number | null }[]
+> {
   await ensureSupabaseAuth();
   const { data, error } = await supabase
     .from('entry_parts')
-    .select('part_id,name,role_category')
+    .select('part_id,name,role_category,quote,sentiment')
     .eq('entry_id', entryId);
   if (error) throw error;
-  return (data as { part_id: string | null; name: string; role_category: string }[])
+  return (
+    data as {
+      part_id: string | null;
+      name: string;
+      role_category: string;
+      quote: string | null;
+      sentiment: number | null;
+    }[]
+  )
     // Drop rows whose part wasn't resolved rather than fabricating an empty id.
-    .filter((r): r is { part_id: string; name: string; role_category: string } => r.part_id != null)
+    .filter(
+      (
+        r,
+      ): r is {
+        part_id: string;
+        name: string;
+        role_category: string;
+        quote: string | null;
+        sentiment: number | null;
+      } => r.part_id != null,
+    )
     .map((r) => ({
       partId: r.part_id,
       name: r.name,
       roleCategory: (r.role_category || 'unknown').toLowerCase(),
+      quote: r.quote ?? null,
+      sentiment: typeof r.sentiment === 'number' ? r.sentiment : null,
     }));
+}
+
+/** The per-entry persons/places mentioned (entry_persons join rows) for one entry. */
+export async function loadEntryPersons(
+  entryId: string,
+): Promise<{ personId: string | null; name: string; context: string | null }[]> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase
+    .from('entry_persons')
+    .select('person_id,name,context')
+    .eq('entry_id', entryId);
+  if (error) throw error;
+  return (data as { person_id: string | null; name: string; context: string | null }[]).map((r) => ({
+    personId: r.person_id,
+    name: r.name,
+    context: r.context ?? null,
+  }));
 }
 
 /** Re-run the pipeline for an existing entry (resets status + re-enqueues, server-side). */
