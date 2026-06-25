@@ -84,11 +84,26 @@ export interface WhisperTranscriptionResult {
 }
 
 /**
+ * Strip whisper.cpp's non-speech annotations. It emits bracketed/parenthesized
+ * markers for non-speech audio — e.g. "[BLANK_AUDIO]", "[ Silence ]", "(music)"
+ * — which should never become journal content. A transcript that is ONLY such
+ * markers means nothing was said, so it collapses to an empty string.
+ */
+export function stripNonSpeechMarkers(text: string): string {
+  return text
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
  * Pull the transcription string out of whisper.rn's result shape, which
  * has historically used both `result` and `text` keys depending on the
- * underlying ggml build. Returns the first NON-EMPTY trimmed candidate
- * — `??` would treat an empty-string `result` as present and drop a
- * valid `text` fallback.
+ * underlying ggml build. Returns the first candidate that has real speech
+ * after non-speech markers are stripped — `??` would treat an empty-string
+ * `result` as present and drop a valid `text` fallback, and a "[BLANK_AUDIO]"
+ * candidate would otherwise be saved as an entry.
  */
 export function extractTranscription(
   result: WhisperTranscriptionResult | null | undefined
@@ -97,8 +112,8 @@ export function extractTranscription(
   const candidates = [result.result, result.text];
   for (const c of candidates) {
     if (typeof c === 'string') {
-      const trimmed = c.trim();
-      if (trimmed) return trimmed;
+      const cleaned = stripNonSpeechMarkers(c);
+      if (cleaned) return cleaned;
     }
   }
   return '';

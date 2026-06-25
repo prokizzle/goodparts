@@ -11,6 +11,7 @@ import {
   shouldStopRecordingOnAppState,
   normalizeRecordingError,
   extractTranscription,
+  stripNonSpeechMarkers,
 } from '../recordingUtils';
 
 describe('WHISPER_MODEL_FILENAME', () => {
@@ -208,5 +209,36 @@ describe('extractTranscription', () => {
   it('returns empty string when both fields are empty', () => {
     expect(extractTranscription({ result: '', text: '' })).toBe('');
     expect(extractTranscription({ result: '   ', text: '   ' })).toBe('');
+  });
+
+  it('treats whisper non-speech markers as empty (no entry from silence)', () => {
+    expect(extractTranscription({ result: '[BLANK_AUDIO]' })).toBe('');
+    expect(extractTranscription({ result: '[ Silence ]' })).toBe('');
+    expect(extractTranscription({ result: '(music)' })).toBe('');
+    expect(extractTranscription({ result: ' [BLANK_AUDIO] \n [BLANK_AUDIO] ' })).toBe('');
+  });
+
+  it('falls back past a non-speech result to a real-speech text', () => {
+    expect(extractTranscription({ result: '[BLANK_AUDIO]', text: 'real words' })).toBe('real words');
+  });
+
+  it('keeps real speech and strips embedded markers', () => {
+    expect(extractTranscription({ result: 'hello [BLANK_AUDIO] world' })).toBe('hello world');
+  });
+});
+
+describe('stripNonSpeechMarkers', () => {
+  it('removes bracketed and parenthesized annotations', () => {
+    expect(stripNonSpeechMarkers('[BLANK_AUDIO]')).toBe('');
+    expect(stripNonSpeechMarkers('(silence)')).toBe('');
+    expect(stripNonSpeechMarkers('hi [MUSIC] there')).toBe('hi there');
+  });
+
+  it('collapses whitespace and trims', () => {
+    expect(stripNonSpeechMarkers('  hello   world  ')).toBe('hello world');
+  });
+
+  it('leaves plain speech untouched', () => {
+    expect(stripNonSpeechMarkers('just talking')).toBe('just talking');
   });
 });
