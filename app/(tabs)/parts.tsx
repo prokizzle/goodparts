@@ -1,5 +1,6 @@
-import { ScrollView, View, Text, StyleSheet } from 'react-native';
+import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import { Colors } from '../../src/design-tokens/colors';
 import { Typography } from '../../src/design-tokens/typography';
 import { useJournalStore } from '../../src/store/journalStore';
@@ -7,6 +8,7 @@ import { CollectionStateView, RefreshErrorBanner } from '../../src/components/pr
 
 export default function PartsTab() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const { parts, isLoading, error } = useJournalStore();
   return (
     <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }} style={{ backgroundColor: Colors.background }}>
@@ -27,7 +29,13 @@ export default function PartsTab() {
         />
       ) : (
         parts.map((p) => (
-          <View key={p.id} style={styles.card}>
+          <TouchableOpacity
+            key={p.id}
+            style={styles.card}
+            activeOpacity={0.74}
+            onPress={() => router.push({ pathname: '/part/[id]', params: { id: p.id } })}
+            accessibilityLabel={`Open the ${p.name} part`}
+          >
             <View style={styles.row}>
               <View style={[styles.avatar, { backgroundColor: (p.color || Colors.primary) + '22' }]}>
                 <Text style={[Typography.title2, { color: p.color || Colors.primary, fontSize: 20 }]}>{(p.name || '?')[0]}</Text>
@@ -39,7 +47,7 @@ export default function PartsTab() {
                 </Text>
               </View>
             </View>
-          </View>
+          </TouchableOpacity>
         ))
       )}
     </ScrollView>

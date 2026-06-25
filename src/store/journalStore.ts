@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from '../services/sentry';
-import { collection, query, orderBy, limit, getDocs, addDoc, Timestamp, doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { collection, query, orderBy, limit, getDocs, getDoc, addDoc, Timestamp, doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db, ensureAuthenticated } from '../firebase/config';
 import { USE_SUPABASE, ensureSupabaseAuth } from '../supabase/config';
 import * as sb from '../supabase/journal';
@@ -24,7 +24,7 @@ interface FSInsight {
   isRead: boolean; createdAt?: Date;
 }
 
-interface FSPart {
+export interface FSPart {
   id: string; name: string; canonicalName: string;
   roleCategory: string; description?: string; frequency?: number;
   firstSeen?: Date; lastSeen?: Date;
@@ -70,6 +70,13 @@ interface JournalState {
   loadEntryPersons: (
     entryId: string,
   ) => Promise<Array<{ personId: string | null; name: string; context: string | null }>>;
+  loadPartAppearances: (
+    partId: string,
+    limit?: number,
+  ) => Promise<
+    Array<{ entryId: string; quote: string | null; sentiment: number | null; createdAt: string | null }>
+  >;
+  loadPart: (partId: string) => Promise<FSPart | null>;
 }
 
 export const useJournalStore = create<JournalState>((set, get) => ({
@@ -518,6 +525,55 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     } catch (e) {
       Sentry.captureException(e, { tags: { flow: 'loadEntryPersons', entryId } });
       return [];
+    }
+  },
+
+  loadPartAppearances: async (partId: string, limit?: number) => {
+    const { uid } = get();
+    if (!uid) return [];
+    if (USE_SUPABASE) {
+      try {
+        return await sb.loadPartAppearances(partId, limit);
+      } catch (e) {
+        Sentry.captureException(e, { tags: { flow: 'loadPartAppearances', partId } });
+        return [];
+      }
+    }
+    // Firestore has no efficient reverse entry_parts lookup (would scan every
+    // entry's parts subcollection); appearances are a Supabase-only feature.
+    return [];
+  },
+
+  loadPart: async (partId: string) => {
+    const { uid } = get();
+    if (!uid) return null;
+    if (USE_SUPABASE) {
+      try {
+        return await sb.loadPart(partId);
+      } catch (e) {
+        Sentry.captureException(e, { tags: { flow: 'loadPart', partId } });
+        return null;
+      }
+    }
+    try {
+      const snap = await getDoc(doc(db, 'users', uid, 'parts', partId));
+      if (!snap.exists()) return null;
+      const data = snap.data();
+      const role = (data.roleCategory || 'unknown').toLowerCase();
+      return {
+        id: snap.id,
+        name: data.name || '',
+        canonicalName: data.canonicalName || data.name || '',
+        roleCategory: role,
+        description: data.description ?? undefined,
+        frequency: typeof data.frequency === 'number' ? data.frequency : undefined,
+        firstSeen: dateFromTimestamp(data.firstSeen) ?? undefined,
+        lastSeen: dateFromTimestamp(data.lastSeen) ?? undefined,
+        color: data.color ?? undefined,
+      };
+    } catch (e) {
+      Sentry.captureException(e, { tags: { flow: 'loadPart', partId } });
+      return null;
     }
   },
 }));

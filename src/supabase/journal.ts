@@ -142,6 +142,48 @@ export async function loadEntryPersons(
   }));
 }
 
+/** Most recent entries where a given part surfaced (reverse entry_parts lookup). */
+export async function loadPartAppearances(
+  partId: string,
+  limit = 100,
+): Promise<{ entryId: string; quote: string | null; sentiment: number | null; createdAt: string | null }[]> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase
+    .from('entry_parts')
+    .select('entry_id,quote,sentiment,created_at')
+    .eq('part_id', partId)
+    // nullsFirst:false — Postgres puts NULLs first on DESC by default.
+    .order('created_at', { ascending: false, nullsFirst: false })
+    // Bound the result — a frequent part could otherwise pull thousands of rows
+    // into a non-virtualized ScrollView.
+    .limit(limit);
+  if (error) throw error;
+  return (
+    data as { entry_id: string | null; quote: string | null; sentiment: number | null; created_at: string | null }[]
+  )
+    .filter((r): r is { entry_id: string; quote: string | null; sentiment: number | null; created_at: string | null } =>
+      r.entry_id != null,
+    )
+    .map((r) => ({
+      entryId: r.entry_id,
+      quote: r.quote ?? null,
+      sentiment: typeof r.sentiment === 'number' ? r.sentiment : null,
+      createdAt: r.created_at ?? null,
+    }));
+}
+
+/** Fetch one part by id — fallback when it isn't in the cached top-N parts list. */
+export async function loadPart(partId: string): Promise<Part | null> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase
+    .from('parts')
+    .select('id,name,canonical_name,role_category,description,frequency,color,first_seen,last_seen')
+    .eq('id', partId)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? rowToPart(data as PartRow) : null;
+}
+
 /** Re-run the pipeline for an existing entry (resets status + re-enqueues, server-side). */
 export async function reanalyzeEntry(entryId: string): Promise<void> {
   await ensureSupabaseAuth();

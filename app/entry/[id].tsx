@@ -194,7 +194,13 @@ export default function EntryDetail() {
               <View style={styles.partList}>
                 {parts.map((p) => (
                   <View key={p.partId} style={styles.partRow}>
-                    <PartChip role={p.roleCategory as RoleKey} label={p.name} />
+                    <TouchableOpacity
+                      activeOpacity={0.74}
+                      onPress={() => router.push({ pathname: '/part/[id]', params: { id: p.partId } })}
+                      accessibilityLabel={`Open the ${p.name} part`}
+                    >
+                      <PartChip role={p.roleCategory as RoleKey} label={p.name} />
+                    </TouchableOpacity>
                     {p.quote ? <Text style={styles.quote}>{`“${p.quote}”`}</Text> : null}
                   </View>
                 ))}

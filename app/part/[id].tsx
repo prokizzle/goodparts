@@ -1,0 +1,233 @@
+import { useEffect, useState } from 'react';
+import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Colors, ROLES, type RoleKey } from '../../src/design-tokens/colors';
+import { Typography } from '../../src/design-tokens/typography';
+import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
+import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
+import { useJournalStore, type FSPart } from '../../src/store/journalStore';
+import { formatEntryDate } from '../../src/components/journal/journalEntrySelectors';
+
+type Appearance = {
+  entryId: string;
+  quote: string | null;
+  sentiment: number | null;
+  createdAt: string | null;
+};
+
+// Max appearances loaded + rendered (passed to loadPartAppearances as the limit).
+const APPEARANCE_CAP = 100;
+
+export default function PartDetail() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+
+  const storePart = useJournalStore((s) => s.parts.find((p) => p.id === id));
+  const loadPartAppearances = useJournalStore((s) => s.loadPartAppearances);
+  const loadPart = useJournalStore((s) => s.loadPart);
+
+  // Direct-fetch result, keyed by the id it was fetched for, so a stale fetch
+  // can never be shown for a different part.
+  const [resolved, setResolved] = useState<{ id: string; part: FSPart | null } | null>(null);
+  const [appearances, setAppearances] = useState<Appearance[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const part = storePart ?? (resolved && resolved.id === id ? resolved.part : null);
+  // We have a definitive answer when the part is cached, or a direct fetch for
+  // THIS id has settled — only then may we show "not found" (never a flash, even
+  // on cache miss or eviction).
+  const partResolved = !!storePart || resolved?.id === id;
+
+  // Parts tab caches only the top-N parts; fetch directly when this one (opened
+  // from an entry chip, or evicted from the cache) isn't cached.
+  useEffect(() => {
+    if (!id || storePart || resolved?.id === id) return;
+    let alive = true;
+    loadPart(id)
+      .then((p) => {
+        if (alive) setResolved({ id, part: p });
+      })
+      .catch(() => {
+        if (alive) setResolved({ id, part: null });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [id, storePart, resolved, loadPart]);
+
+  // Appearances — cleared on id change so a previous part's quotes don't linger.
+  useEffect(() => {
+    setAppearances([]);
+    if (!id) {
+      setLoading(false);
+      return;
+    }
+    let alive = true;
+    setLoading(true);
+    loadPartAppearances(id, APPEARANCE_CAP)
+      .then((a) => {
+        if (alive) setAppearances(a);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [id, loadPartAppearances]);
+
+  if (!part) {
+    return (
+      <View style={[styles.notFound, { paddingTop: insets.top + 60 }]}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+          <Text style={styles.backText}>{'← Back'}</Text>
+        </TouchableOpacity>
+        {!partResolved ? (
+          <View style={{ marginTop: 32, alignItems: 'flex-start' }}>
+            <ActivityIndicator color={Colors.textMuted} />
+          </View>
+        ) : (
+          <>
+            <Text style={[Typography.title2, { marginTop: 24 }]}>Part not found</Text>
+            <Text style={[Typography.subheadline, { marginTop: 6 }]}>
+              It may still be loading, or it has been removed.
+            </Text>
+          </>
+        )}
+      </View>
+    );
+  }
+
+  const role = (part.roleCategory || 'unknown').toLowerCase() as RoleKey;
+  const roleInfo = ROLES[role] ?? ROLES.unknown;
+  const accent = part.color || roleInfo.color;
+  const firstSeen = part.firstSeen ? formatEntryDate(part.firstSeen).date : null;
+  const lastSeen = part.lastSeen ? formatEntryDate(part.lastSeen).date : null;
+
+  return (
+    <ScrollView
+      contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 60 }}
+      style={{ backgroundColor: Colors.background }}
+    >
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+          <Text style={styles.backText}>{'← Parts'}</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.body}>
+        <View style={styles.hero}>
+          <View style={[styles.avatar, { backgroundColor: accent + '22' }]}>
+            <Text style={[Typography.title2, { color: accent, fontSize: 22 }]}>
+              {(part.name || '?')[0].toUpperCase()}
+            </Text>
+          </View>
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text style={Typography.title2}>{part.name}</Text>
+            <View style={styles.chipRow}>
+              <PartChip role={role} label={roleInfo.label} tone={accent} compact />
+            </View>
+          </View>
+        </View>
+
+        {part.description ? (
+          <SurfaceCard style={styles.card}>
+            <Text style={Typography.body}>{part.description}</Text>
+          </SurfaceCard>
+        ) : null}
+
+        <View style={styles.statsRow}>
+          {part.frequency != null && (
+            <View style={styles.stat}>
+              <Text style={styles.statValue}>{part.frequency}</Text>
+              <Text style={styles.statLabel}>entries</Text>
+            </View>
+          )}
+          {firstSeen && (
+            <View style={styles.stat}>
+              <Text style={styles.statValue}>{firstSeen}</Text>
+              <Text style={styles.statLabel}>first seen</Text>
+            </View>
+          )}
+          {lastSeen && (
+            <View style={styles.stat}>
+              <Text style={styles.statValue}>{lastSeen}</Text>
+              <Text style={styles.statLabel}>last seen</Text>
+            </View>
+          )}
+        </View>
+
+        <SectionHead title="Where it showed up" style={styles.section} />
+        {loading ? (
+          <View style={styles.loading}>
+            <ActivityIndicator color={Colors.textMuted} />
+          </View>
+        ) : appearances.length === 0 ? (
+          <Text style={[Typography.subheadline, styles.empty]}>
+            No quotes recorded for this part yet.
+          </Text>
+        ) : (
+          <View style={styles.appearanceList}>
+            {appearances.map((a, i) => {
+              const dateLabel = a.createdAt ? formatEntryDate(new Date(a.createdAt)).date : null;
+              return (
+                <PressableSurface
+                  key={`${a.entryId}-${i}`}
+                  elevated={false}
+                  style={styles.appearance}
+                  onPress={() => router.push({ pathname: '/entry/[id]', params: { id: a.entryId } })}
+                  accessibilityLabel={`Open the entry from ${dateLabel ?? 'this appearance'}`}
+                >
+                  <View style={styles.appearanceMeta}>
+                    <Text style={styles.appearanceDate}>{dateLabel ?? 'Entry'}</Text>
+                    <GoodPartsIcon name="chevronRight" size={15} color={Colors.textMuted} />
+                  </View>
+                  {a.quote ? <Text style={styles.quote}>{`“${a.quote}”`}</Text> : null}
+                </PressableSurface>
+              );
+            })}
+            {appearances.length >= APPEARANCE_CAP && (
+              <Text style={[Typography.caption, styles.cap]}>
+                Showing the {APPEARANCE_CAP} most recent.
+              </Text>
+            )}
+          </View>
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  notFound: { flex: 1, backgroundColor: Colors.background, paddingHorizontal: 18 },
+  header: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 4 },
+  backBtn: { paddingVertical: 6, paddingRight: 12, alignSelf: 'flex-start' },
+  backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: Colors.textSecondary },
+  body: { paddingHorizontal: 18 },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },
+  avatar: { width: 52, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  card: { padding: 16, marginTop: 18 },
+  statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 22, marginTop: 18 },
+  stat: { gap: 2 },
+  statValue: { fontFamily: Typography.title2.fontFamily, fontSize: 18, color: Colors.textPrimary },
+  statLabel: { ...Typography.caption, textTransform: 'uppercase', letterSpacing: 0.5 },
+  section: { paddingHorizontal: 0, paddingTop: 24, paddingBottom: 8 },
+  loading: { paddingVertical: 12, alignItems: 'flex-start' },
+  empty: { marginTop: 2 },
+  appearanceList: { gap: 10 },
+  appearance: { padding: 14, borderRadius: 14 },
+  appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  appearanceDate: { fontSize: 11.5, fontWeight: '700', color: Colors.textMuted },
+  cap: { textAlign: 'center', paddingTop: 4 },
+  quote: {
+    marginTop: 8,
+    fontFamily: Typography.body.fontFamily,
+    fontSize: 14,
+    lineHeight: 20,
+    fontStyle: 'italic',
+    color: Colors.textSecondary,
+  },
+});
