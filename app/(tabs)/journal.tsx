@@ -9,7 +9,6 @@ import { formatRecordingDuration } from '../../src/services/recordingFlowMessage
 import { useRevenueCat } from '../../src/revenuecat/provider';
 import { PaywallView } from '../../src/components/PaywallView';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
-import { PipelineBanner } from '../../src/components/PipelineBanner';
 import { PermissionsGate, usePermissions } from '../../src/components/PermissionsGate';
 import { InsightBriefCard, JournalEntriesSection, JournalGreeting, JournalInFlightList, JournalTopBar, RecordHeroCard, ThreadPromptCard, type JournalFilter } from '../../src/components/journal';
 import { SectionHead } from '../../src/components/primitives';
@@ -67,7 +66,6 @@ export default function JournalTab() {
           streakDays={streakDays}
           lastEntryLabel={lastEntryLabel}
         />
-        <PipelineBanner jobs={jobs} />
         <JournalInFlightList jobs={inFlight} onOpenActivity={() => router.push('/activity')} />
         <RecordHeroCard
           recording={recording}

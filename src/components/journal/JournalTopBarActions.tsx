@@ -3,6 +3,7 @@ import { Colors } from '../../design-tokens/colors';
 import { Typography } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { IconButton } from '../primitives';
+import { ProcessingRing } from './ProcessingRing';
 import { activityBadgeCopy } from './journalTopBarSelectors';
 
 interface JournalTopBarActionsProps {
@@ -39,22 +40,29 @@ export function JournalTopBarActions({
         </TouchableOpacity>
       )}
       <IconButton icon="gear" onPress={onOpenSettings} label="Settings" />
-      <IconButton
-        icon="activity"
-        onPress={onOpenActivity}
-        label={activityBadgeCopy(activityCount, inFlightCount, failedCount)}
-      >
-        {activityCount > 0 && (
-          <View style={styles.iconBadge}>
-            <Text style={styles.iconBadgeText}>{activityCount}</Text>
-          </View>
-        )}
-      </IconButton>
+      <View style={styles.activityWrap}>
+        {inFlightCount > 0 && <ProcessingRing />}
+        <IconButton
+          icon="activity"
+          onPress={onOpenActivity}
+          label={activityBadgeCopy(activityCount, inFlightCount, failedCount)}
+        >
+          {activityCount > 0 && (
+            <View style={styles.iconBadge}>
+              <Text style={styles.iconBadgeText}>{activityCount}</Text>
+            </View>
+          )}
+        </IconButton>
+      </View>
     </>
   );
 }
 
 const styles = StyleSheet.create({
+  activityWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   iconBadge: {
     position: 'absolute',
     top: -1,
