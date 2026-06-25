@@ -192,8 +192,8 @@ export default function EntryDetail() {
               </Text>
             ) : (
               <View style={styles.partList}>
-                {parts.map((p) => (
-                  <View key={p.partId} style={styles.partRow}>
+                {parts.map((p, i) => (
+                  <View key={`${p.partId}-${i}`} style={styles.partRow}>
                     <TouchableOpacity
                       activeOpacity={0.74}
                       onPress={() => router.push({ pathname: '/part/[id]', params: { id: p.partId } })}
