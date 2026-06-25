@@ -20,7 +20,9 @@ import {
   selectStreakDays,
   selectLastEntryLabel,
   selectPartitionedJobs,
+  selectGeneratedPrompts,
 } from '../../src/store/journalStoreSelectors';
+import { pickPrompt } from '../../src/components/journal/promptGenerator';
 
 export default function JournalTab() {
   const insets = useSafeAreaInsets();
@@ -38,6 +40,12 @@ export default function JournalTab() {
   const insight = useJournalStore(selectTopInsight);
   const streakDays = useJournalStore(selectStreakDays);
   const lastEntryLabel = useJournalStore(selectLastEntryLabel);
+
+  // A prompt drawn from the user's own parts + people, rotating once per day.
+  // Offset by the local timezone so the day boundary is local midnight, not UTC.
+  const prompts = useJournalStore(selectGeneratedPrompts);
+  const localDay = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000);
+  const dayPrompt = pickPrompt(prompts, localDay);
 
   const { isRecording: recording, isTranscribing: transcribing, duration, error, hint, handleMic } =
     useRecordingFlow({ saveEntry: addEntry });
@@ -82,7 +90,7 @@ export default function JournalTab() {
           </>
         )}
         <View style={styles.threadSpacer}>
-          <ThreadPromptCard onPress={handleMic} />
+          <ThreadPromptCard onPress={handleMic} prompt={dayPrompt?.text} />
         </View>
         <JournalEntriesSection
           entries={entries}

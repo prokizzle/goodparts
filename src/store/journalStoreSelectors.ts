@@ -8,6 +8,7 @@ import {
   calculateStreakDays,
   formatLastEntryLabel,
 } from '../components/journal/selectors';
+import { generatePrompts } from '../components/journal/promptGenerator';
 import type { PipelineJob } from '../data/pipeline';
 
 // ---------------------------------------------------------------------------
@@ -31,6 +32,8 @@ interface StoreSlice {
     icon: string; accentColor: string; priority: number;
     isRead: boolean; createdAt?: Date;
   }>;
+  parts: Array<{ id: string; name: string; roleCategory: string }>;
+  mentions: Array<{ id: string; name: string }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -39,6 +42,8 @@ interface StoreSlice {
 
 export const selectRawEntries = (state: StoreSlice) => state.entries;
 export const selectRawInsights = (state: StoreSlice) => state.insights;
+export const selectRawParts = (state: StoreSlice) => state.parts;
+export const selectRawMentions = (state: StoreSlice) => state.mentions;
 
 // ---------------------------------------------------------------------------
 // Derived selectors — memoized via createSelector
@@ -76,6 +81,16 @@ export const selectDisplayEntries = createSelector(
 export const selectTopInsight = createSelector(
   [selectRawInsights],
   (insights) => pickInsight(insights),
+);
+
+/** Personalized prompt library woven from the user's parts + mentions. */
+export const selectGeneratedPrompts = createSelector(
+  [selectRawParts, selectRawMentions],
+  (parts, mentions) =>
+    generatePrompts(
+      parts.map((p) => ({ id: p.id, name: p.name, roleCategory: p.roleCategory })),
+      mentions.map((m) => ({ id: m.id, name: m.name })),
+    ),
 );
 
 // ---------------------------------------------------------------------------

@@ -5,9 +5,11 @@ import { GoodPartsIcon } from '../GoodPartsIcon';
 
 interface ThreadPromptCardProps {
   onPress: () => void;
+  /** Personalized prompt text; falls back to a gentle default. */
+  prompt?: string;
 }
 
-export function ThreadPromptCard({ onPress }: ThreadPromptCardProps) {
+export function ThreadPromptCard({ onPress, prompt }: ThreadPromptCardProps) {
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -21,7 +23,9 @@ export function ThreadPromptCard({ onPress }: ThreadPromptCardProps) {
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.threadEyebrow}>A GENTLE PROMPT</Text>
-        <Text style={styles.threadTitle}>What's asking for your attention right now?</Text>
+        <Text style={styles.threadTitle} numberOfLines={3}>
+          {prompt ?? "What's asking for your attention right now?"}
+        </Text>
       </View>
       <GoodPartsIcon name="chevronRight" size={16} color={Colors.textMuted} />
     </TouchableOpacity>

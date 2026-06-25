@@ -92,6 +92,7 @@ function RootLayout() {
             <Stack.Screen name="entry" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="part" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="mention" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="prompts" options={{ animation: 'slide_from_right' }} />
           </Stack>
         </SafeAreaProvider>
       </RevenueCatProvider>

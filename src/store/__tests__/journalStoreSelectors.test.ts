@@ -7,6 +7,7 @@ import {
   selectDisplayEntries,
   selectTopInsight,
   selectPartitionedJobs,
+  selectGeneratedPrompts,
 } from '../journalStoreSelectors';
 import { PipelineJob } from '../../data/pipeline';
 
@@ -17,8 +18,10 @@ import { PipelineJob } from '../../data/pipeline';
 function makeState(
   entries: Array<{ id: string; transcript: string; status: string; createdAt?: Date }> = [],
   insights: Array<{ id: string; type: string; title: string; body: string; icon: string; accentColor: string; priority: number; isRead: boolean }> = [],
+  parts: Array<{ id: string; name: string; roleCategory: string }> = [],
+  mentions: Array<{ id: string; name: string }> = [],
 ) {
-  return { entries, insights } as Parameters<typeof selectRawEntries>[0];
+  return { entries, insights, parts, mentions } as Parameters<typeof selectRawEntries>[0];
 }
 
 function makeJob(state: PipelineJob['state']): PipelineJob {
@@ -129,6 +132,18 @@ it('selectDisplayEntries maps store entries when present', () => {
 
 it('selectTopInsight returns undefined when there are no insights (no demo fallback)', () => {
   expect(selectTopInsight(makeState())).toBeUndefined();
+});
+
+it('selectGeneratedPrompts weaves parts + mentions into a prompt library', () => {
+  const state = makeState(
+    [],
+    [],
+    [{ id: 'p1', name: 'the Critic', roleCategory: 'manager' }],
+    [{ id: 'm1', name: 'Sam' }],
+  );
+  const prompts = selectGeneratedPrompts(state);
+  expect(prompts.some((p) => p.text.includes('the Critic'))).toBe(true);
+  expect(prompts.some((p) => p.text.includes('Sam'))).toBe(true);
 });
 
 it('selectTopInsight returns highest-priority live insight', () => {
