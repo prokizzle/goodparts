@@ -184,6 +184,36 @@ export async function loadPart(partId: string): Promise<Part | null> {
   return data ? rowToPart(data as PartRow) : null;
 }
 
+/** Most recent entries where a person/mention came up (reverse entry_persons lookup). */
+export async function loadMentionAppearances(
+  personId: string,
+  limit = 100,
+): Promise<{ entryId: string; context: string | null; createdAt: string | null }[]> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase
+    .from('entry_persons')
+    .select('entry_id,context,created_at')
+    .eq('person_id', personId)
+    .order('created_at', { ascending: false, nullsFirst: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data as { entry_id: string | null; context: string | null; created_at: string | null }[])
+    .filter((r): r is { entry_id: string; context: string | null; created_at: string | null } => r.entry_id != null)
+    .map((r) => ({ entryId: r.entry_id, context: r.context ?? null, createdAt: r.created_at ?? null }));
+}
+
+/** Fetch one mention/person by id — fallback when it isn't in the cached top-N list. */
+export async function loadMention(personId: string): Promise<Mention | null> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase
+    .from('persons')
+    .select('id,name,canonical_name,relationship,frequency,summary,first_mentioned,last_mentioned')
+    .eq('id', personId)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? rowToMention(data as PersonRow) : null;
+}
+
 /** Re-run the pipeline for an existing entry (resets status + re-enqueues, server-side). */
 export async function reanalyzeEntry(entryId: string): Promise<void> {
   await ensureSupabaseAuth();

@@ -31,7 +31,7 @@ export interface FSPart {
   color?: string;
 }
 
-interface FSMention {
+export interface FSMention {
   id: string; name: string; canonicalName: string;
   type: 'person' | 'place' | 'situation' | 'scenario';
   frequency?: number; associatedPartIds?: string[];
@@ -77,6 +77,11 @@ interface JournalState {
     Array<{ entryId: string; quote: string | null; sentiment: number | null; createdAt: string | null }>
   >;
   loadPart: (partId: string) => Promise<FSPart | null>;
+  loadMentionAppearances: (
+    personId: string,
+    limit?: number,
+  ) => Promise<Array<{ entryId: string; context: string | null; createdAt: string | null }>>;
+  loadMention: (personId: string) => Promise<FSMention | null>;
 }
 
 export const useJournalStore = create<JournalState>((set, get) => ({
@@ -573,6 +578,64 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       };
     } catch (e) {
       Sentry.captureException(e, { tags: { flow: 'loadPart', partId } });
+      return null;
+    }
+  },
+
+  loadMentionAppearances: async (personId: string, limit?: number) => {
+    const { uid } = get();
+    if (!uid) return [];
+    if (USE_SUPABASE) {
+      try {
+        return await sb.loadMentionAppearances(personId, limit);
+      } catch (e) {
+        Sentry.captureException(e, { tags: { flow: 'loadMentionAppearances', personId } });
+        return [];
+      }
+    }
+    // No efficient reverse entry_persons lookup in Firestore — Supabase-only.
+    return [];
+  },
+
+  loadMention: async (personId: string) => {
+    const { uid } = get();
+    if (!uid) return null;
+    if (USE_SUPABASE) {
+      try {
+        const m = await sb.loadMention(personId);
+        return m
+          ? {
+              id: m.id,
+              name: m.name,
+              canonicalName: m.canonicalName || m.name,
+              type: m.type,
+              frequency: m.frequency,
+              firstMentioned: m.firstMentioned,
+              lastMentioned: m.lastMentioned,
+              summary: m.summary,
+            }
+          : null;
+      } catch (e) {
+        Sentry.captureException(e, { tags: { flow: 'loadMention', personId } });
+        return null;
+      }
+    }
+    try {
+      const snap = await getDoc(doc(db, 'users', uid, 'persons', personId));
+      if (!snap.exists()) return null;
+      const data = snap.data();
+      return {
+        id: snap.id,
+        name: data.name || '',
+        canonicalName: data.canonicalName || data.name || '',
+        type: (data.type || 'person') as 'person' | 'place' | 'situation' | 'scenario',
+        frequency: typeof data.frequency === 'number' ? data.frequency : undefined,
+        firstMentioned: dateFromTimestamp(data.firstMentioned) ?? undefined,
+        lastMentioned: dateFromTimestamp(data.lastMentioned) ?? undefined,
+        summary: data.summary ?? undefined,
+      };
+    } catch (e) {
+      Sentry.captureException(e, { tags: { flow: 'loadMention', personId } });
       return null;
     }
   },
