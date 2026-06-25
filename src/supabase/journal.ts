@@ -32,7 +32,7 @@ export async function loadEntries(limit = 50): Promise<JournalEntry[]> {
   await ensureSupabaseAuth();
   const { data, error } = await supabase
     .from('entries')
-    .select('id,transcript,cleaned_transcript,status,analysis_error,mood_primary,themes,summary,created_at,updated_at,entry_parts(count)')
+    .select('id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,created_at,updated_at,entry_parts(count)')
     .order('created_at', { ascending: false })
     .limit(limit);
   if (error) throw error;
@@ -256,7 +256,7 @@ export async function getEntryStatus(entryId: string): Promise<EntryRow | null> 
   await ensureSupabaseAuth();
   const { data, error } = await supabase
     .from('entries')
-    .select('id,transcript,cleaned_transcript,status,analysis_error,mood_primary,themes,summary,created_at,updated_at')
+    .select('id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,created_at,updated_at')
     .eq('id', entryId)
     .maybeSingle();
   if (error) throw error;

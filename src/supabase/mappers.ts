@@ -10,6 +10,7 @@ export interface EntryRow {
   cleaned_transcript: string | null;
   status: string;
   analysis_error: string | null;
+  title: string | null;
   mood_primary: string | null;
   themes: string[] | null;
   summary: string | null;
@@ -64,6 +65,7 @@ export function rowToEntry(r: EntryRow): JournalEntry {
     id: r.id,
     transcript: r.cleaned_transcript ?? r.transcript,
     status: r.status || 'unknown',
+    title: r.title ?? undefined,
     partsCount: r.entry_parts?.[0]?.count ?? 0,
     createdAt: toDate(r.created_at),
     updatedAt: toDate(r.updated_at),

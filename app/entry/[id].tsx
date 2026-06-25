@@ -114,8 +114,10 @@ export default function EntryDetail() {
       </View>
 
       <View style={styles.body}>
-        <Text style={Typography.title2}>{fmt.date}</Text>
-        <Text style={[Typography.subheadline, { marginTop: 2 }]}>{fmt.time}</Text>
+        <Text style={Typography.title2}>{entry.title || fmt.date}</Text>
+        <Text style={[Typography.subheadline, { marginTop: 2 }]}>
+          {entry.title ? `${fmt.date} · ${fmt.time}` : fmt.time}
+        </Text>
 
         {isProcessing && (
           <SurfaceCard style={styles.statusCard}>

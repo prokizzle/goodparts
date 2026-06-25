@@ -17,6 +17,7 @@ const baseEntry: EntryRow = {
   cleaned_transcript: 'cleaned',
   status: 'enriched',
   analysis_error: null,
+  title: 'A Tense Call',
   mood_primary: 'anxious',
   themes: ['work'],
   summary: 'a summary',
@@ -29,6 +30,7 @@ describe('rowToEntry', () => {
     const e = rowToEntry(baseEntry);
     expect(e.transcript).toBe('cleaned');
     expect(e.status).toBe('enriched');
+    expect(e.title).toBe('A Tense Call');
     expect(e.analysis).toEqual({ mood: { primary: 'anxious' }, themes: ['work'], summary: 'a summary' });
     expect(e.createdAt).toEqual(new Date('2026-06-21T00:00:00.000Z'));
     expect(e.updatedAt).toEqual(new Date('2026-06-21T01:00:00.000Z'));
@@ -40,6 +42,7 @@ describe('rowToEntry', () => {
       cleaned_transcript: null,
       transcript: '',
       status: '',
+      title: null,
       mood_primary: null,
       themes: [],
       summary: null,
@@ -49,6 +52,7 @@ describe('rowToEntry', () => {
     });
     expect(e.transcript).toBe('');
     expect(e.status).toBe('unknown');
+    expect(e.title).toBeUndefined();
     expect(e.analysis).toBeUndefined();
     expect(e.analysisError).toBe('boom');
     expect(e.createdAt).toBeUndefined();

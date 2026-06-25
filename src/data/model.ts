@@ -4,6 +4,7 @@ export interface JournalEntry {
   id: string;
   transcript: string;
   status: string;
+  title?: string;
   partsCount: number;
   parts?: Array<{ name: string; roleCategory: string }>;
   createdAt?: Date;

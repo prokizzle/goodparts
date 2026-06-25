@@ -40,7 +40,7 @@ export interface FSMention {
 
 interface FSEntry {
   id: string; transcript: string;
-  status: string; partsCount?: number;
+  status: string; title?: string; partsCount?: number;
   parts?: Array<{ name: string; roleCategory: string }>;
   analysis?: { mood?: { primary?: string }; themes?: string[]; summary?: string };
   createdAt?: Date;
@@ -145,7 +145,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           sb.loadInsights(20),
         ]);
         const sbEntries: FSEntry[] = e.map((x) => ({
-          id: x.id, transcript: x.transcript, status: x.status,
+          id: x.id, transcript: x.transcript, status: x.status, title: x.title,
           partsCount: x.partsCount, parts: undefined,
           analysis: x.analysis, createdAt: x.createdAt, updatedAt: x.updatedAt,
           analysisError: x.analysisError,
@@ -185,7 +185,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         const data = d.data();
         entries.push({
           id: d.id, transcript: data.transcript || '',
-          status: data.status || 'unknown', partsCount: data.partsCount,
+          status: data.status || 'unknown',
+          title: typeof data.title === 'string' ? data.title : undefined,
+          partsCount: data.partsCount,
           parts: data.parts ? (data.parts as Array<{ name: string; roleCategory: string }>).map((p) => ({ ...p, roleCategory: p.roleCategory.toLowerCase() })) : undefined,
           analysis: data.analysis, createdAt: dateFromTimestamp(data.createdAt),
           updatedAt: dateFromTimestamp(data.updatedAt),

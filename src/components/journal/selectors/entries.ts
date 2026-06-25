@@ -9,6 +9,7 @@ export function mapEntriesForDisplay(
     id: string;
     transcript?: string;
     status?: string;
+    title?: string;
     partsCount?: number;
     parts?: Array<{ name: string; roleCategory: string }>;
     createdAt?: Date;
@@ -21,6 +22,7 @@ export function mapEntriesForDisplay(
     id: e.id,
     transcript: e.transcript || '',
     status: e.status || 'unknown',
+    title: e.title,
     partsCount: e.partsCount || 0,
     parts: e.parts,
     createdAt: e.createdAt,

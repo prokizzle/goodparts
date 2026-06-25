@@ -222,6 +222,7 @@ describe('mapEntriesForDisplay', () => {
       id: 's1',
       transcript: 'hello world',
       status: 'enriched',
+      title: 'Quiet Morning',
       partsCount: 2,
       parts: [{ name: 'Manager', roleCategory: 'manager' }],
       createdAt: new Date('2024-01-01'),
@@ -232,6 +233,7 @@ describe('mapEntriesForDisplay', () => {
     const result = mapEntriesForDisplay([storeEntry]);
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe('s1');
+    expect(result[0].title).toBe('Quiet Morning');
     expect(result[0].transcript).toBe('hello world');
     expect(result[0].status).toBe('enriched');
     expect(result[0].partsCount).toBe(2);
