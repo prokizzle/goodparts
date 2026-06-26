@@ -28,6 +28,21 @@ export async function submitEntry(transcript: string, audioDuration?: number): P
   return data;
 }
 
+/** The current user's trial usage + subscription state (own row via RLS). */
+export async function loadProfile(): Promise<{ trialEntriesUsed: number; subscriptionStatus: string | null }> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('trial_entries_used,subscription_status')
+    .maybeSingle();
+  if (error) throw error;
+  const row = data as { trial_entries_used: number | null; subscription_status: string | null } | null;
+  return {
+    trialEntriesUsed: typeof row?.trial_entries_used === 'number' ? row.trial_entries_used : 0,
+    subscriptionStatus: row?.subscription_status ?? null,
+  };
+}
+
 export async function loadEntries(limit = 50): Promise<JournalEntry[]> {
   await ensureSupabaseAuth();
   const { data, error } = await supabase

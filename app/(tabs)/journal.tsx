@@ -23,12 +23,13 @@ import {
   selectGeneratedPrompts,
 } from '../../src/store/journalStoreSelectors';
 import { pickPrompt } from '../../src/components/journal/promptGenerator';
+import { isTrialBlocked, isTrialExhaustedError } from '../../src/data/trial';
 
 export default function JournalTab() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const addEntry = useJournalStore((s) => s.addEntry);
-  const { isPro } = useRevenueCat();
+  const { isPro, isReady: rcReady, error: rcError } = useRevenueCat();
   const { allGranted } = usePermissions();
   const [paywallVisible, setPaywallVisible] = useState(false);
   const [filter, setFilter] = useState<JournalFilter>('all');
@@ -47,8 +48,44 @@ export default function JournalTab() {
   const localDay = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000);
   const dayPrompt = pickPrompt(prompts, localDay);
 
+  const trialEntriesUsed = useJournalStore((s) => s.trialEntriesUsed);
+  const subscriptionStatus = useJournalStore((s) => s.subscriptionStatus);
+
+  // Backstop: if the client trial pre-check was stale and submit_entry rejects
+  // with the server trial gate, show the paywall instead of a "failed to save".
+  const saveEntry = async (transcript: string, audioDuration?: number) => {
+    try {
+      await addEntry(transcript, audioDuration);
+    } catch (e) {
+      if (isTrialExhaustedError(e)) {
+        setPaywallVisible(true);
+        return;
+      }
+      throw e;
+    }
+  };
+
   const { isRecording: recording, isTranscribing: transcribing, duration, error, hint, handleMic } =
-    useRecordingFlow({ saveEntry: addEntry });
+    useRecordingFlow({ saveEntry });
+
+  // Subscribed = RevenueCat entitlement OR the server's subscription status
+  // (the latter covers the window where isPro is still false mid-bootstrap).
+  const subscribed = isPro || subscriptionStatus === 'active' || subscriptionStatus === 'inGracePeriod';
+  // Only trust the gate once RevenueCat has settled (ready, no bootstrap error);
+  // otherwise fail open — server-side submit_entry + the saveEntry backstop still
+  // enforce, so we never block a real subscriber during boot.
+  const rcSettled = rcReady && !rcError;
+
+  // Gate at the START of a recording: show the paywall instead of letting a
+  // trial-exhausted user speak + transcribe only to be rejected by submit_entry.
+  // (Stopping an in-flight recording always passes through.)
+  const onRecord = () => {
+    if (!recording && !transcribing && rcSettled && isTrialBlocked(trialEntriesUsed, subscribed)) {
+      setPaywallVisible(true);
+      return;
+    }
+    void handleMic();
+  };
 
   if (!allGranted) return <PermissionsGate />;
 
@@ -81,7 +118,7 @@ export default function JournalTab() {
           durationLabel={formatRecordingDuration(duration)}
           error={error}
           hint={hint}
-          onPress={handleMic}
+          onPress={onRecord}
         />
         {insight && (
           <>
@@ -90,13 +127,13 @@ export default function JournalTab() {
           </>
         )}
         <View style={styles.threadSpacer}>
-          <ThreadPromptCard onPress={handleMic} prompt={dayPrompt?.text} />
+          <ThreadPromptCard onPress={onRecord} prompt={dayPrompt?.text} />
         </View>
         <JournalEntriesSection
           entries={entries}
           filter={filter}
           onFilterChange={setFilter}
-          onEmptyPress={handleMic}
+          onEmptyPress={onRecord}
           onOpenEntry={(entryId) => router.push({ pathname: '/entry/[id]', params: { id: entryId } })}
         />
         <View style={styles.bottomSpacer} />

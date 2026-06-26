@@ -5,6 +5,7 @@ import { collection, query, orderBy, limit, getDocs, getDoc, addDoc, Timestamp, 
 import { db, ensureAuthenticated } from '../firebase/config';
 import { USE_SUPABASE, ensureSupabaseAuth } from '../supabase/config';
 import * as sb from '../supabase/journal';
+import { isExpectedGateRejection } from '../data/trial';
 import { roleCategoryToColor } from '../design-tokens/colors';
 import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
 
@@ -55,6 +56,10 @@ interface JournalState {
   pipelineErrors: Record<string, string>;
   error: string | null;
   entryIds: string[];
+  /** Free-trial entries used (server counter); gates recording before the paywall. */
+  trialEntriesUsed: number;
+  /** Server-side subscription status (RevenueCat-truth fallback when isPro lags). */
+  subscriptionStatus: string | null;
 
   initialize: () => Promise<void>;
   addEntry: (transcript: string, duration?: number) => Promise<void>;
@@ -88,6 +93,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   uid: null, isAuthenticated: false, isLoading: true,
   entries: [], parts: [], mentions: [], insights: [],
   pipelineStatuses: {}, pipelineErrors: {}, entryIds: [],
+  trialEntriesUsed: 0,
+  subscriptionStatus: null,
   error: null,
 
   initialize: async () => {
@@ -119,7 +126,16 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     const trimmed = transcript.trim();
     if (!trimmed) throw new Error('Cannot save an empty entry');
     if (USE_SUPABASE) {
-      await sb.submitEntry(trimmed, audioDuration);
+      try {
+        await sb.submitEntry(trimmed, audioDuration);
+      } catch (e) {
+        // Expected gate rejections (trial/quota) are handled by the paywall, not
+        // bugs — only capture genuine save failures.
+        if (!isExpectedGateRejection(e)) {
+          Sentry.captureException(e, { tags: { flow: 'submitEntry' } });
+        }
+        throw e;
+      }
     } else {
       await addDoc(collection(db, 'users', uid, 'entries'), {
         transcript: trimmed,
@@ -128,6 +144,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         createdAt: Timestamp.now(),
       });
     }
+    // The entry is already saved. loadAll handles its own errors internally
+    // (sets store error, never rethrows), so this best-effort refresh can't
+    // surface as a save failure.
     await get().loadAll();
   },
 
@@ -138,11 +157,17 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       set({ isLoading: true });
 
       if (USE_SUPABASE) {
-        const [e, p, m, i] = await Promise.all([
+        const [e, p, m, i, prof] = await Promise.all([
           sb.loadEntries(50),
           sb.loadParts(20),
           sb.loadMentions(20),
           sb.loadInsights(20),
+          // A profile-fetch failure must not blank the whole screen; keep the
+          // current trial count + subscription status for this load.
+          sb.loadProfile().catch(() => ({
+            trialEntriesUsed: get().trialEntriesUsed,
+            subscriptionStatus: get().subscriptionStatus,
+          })),
         ]);
         const sbEntries: FSEntry[] = e.map((x) => ({
           id: x.id, transcript: x.transcript, status: x.status, title: x.title,
@@ -168,6 +193,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         set({
           entries: sbEntries.sort(sortByCreatedAtDesc),
           parts: sbParts, mentions: sbMentions, insights: sbInsights,
+          trialEntriesUsed: prof.trialEntriesUsed,
+          subscriptionStatus: prof.subscriptionStatus,
           isLoading: false, error: null,
         });
         return;
