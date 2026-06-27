@@ -1,5 +1,3 @@
-import type { Href } from 'expo-router';
-
 export interface SettingsRowConfig {
   readonly icon: string;
   readonly title: string;
@@ -8,8 +6,6 @@ export interface SettingsRowConfig {
   readonly badge?: string;
   readonly destructive?: boolean;
   readonly hasAction: boolean;
-  /** When set, the row navigates to this route on press. */
-  readonly route?: Href;
 }
 
 export interface SettingsSection {
@@ -22,7 +18,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     title: 'Practice',
     rows: [
       { icon: '🔔', title: 'Reminders & rhythms', subtitle: 'Morning - 7:30am - weekdays', hasAction: true },
-      { icon: '🍃', title: 'Prompts library', subtitle: 'Drawn from your parts & people', route: '/prompts', hasAction: true },
       { icon: '👤', title: 'Parts management', subtitle: 'Rename, merge, archive', hasAction: true },
     ],
   },

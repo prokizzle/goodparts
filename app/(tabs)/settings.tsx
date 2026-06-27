@@ -1,7 +1,6 @@
 import React from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
 import { Colors } from '../../src/design-tokens/colors';
 import { Typography } from '../../src/design-tokens/typography';
 import { SettingsRow } from '../../src/components/settings/SettingsRow';
@@ -18,7 +17,6 @@ function Section({ title, children }: { title?: string; children: React.ReactNod
 
 export default function SettingsTab() {
   const insets = useSafeAreaInsets();
-  const router = useRouter();
   return (
     <View style={styles.root}>
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }}>
@@ -47,13 +45,7 @@ export default function SettingsTab() {
                 badge={row.badge}
                 destructive={row.destructive}
                 last={rIdx === section.rows.length - 1}
-                onPress={
-                  row.route
-                    ? () => router.push(row.route!)
-                    : row.hasAction
-                      ? () => {}
-                      : undefined
-                }
+                onPress={row.hasAction ? () => {} : undefined}
               />
             ))}
           </Section>

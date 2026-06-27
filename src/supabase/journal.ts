@@ -28,6 +28,39 @@ export async function submitEntry(transcript: string, audioDuration?: number): P
   return data;
 }
 
+/** Server-generated typed prompt (the prompt-driven data-quality loop). */
+export interface ServerPrompt {
+  id: string;
+  type: string;
+  text: string;
+  targetKind: string | null;
+  targetId: string | null;
+  priority: number;
+}
+
+/** The user's open server prompts, highest priority first. */
+export async function loadPrompts(limit = 20): Promise<ServerPrompt[]> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase
+    .from('prompts')
+    .select('id,type,text,target_kind,target_id,priority')
+    .eq('status', 'open')
+    .order('priority', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (
+    data as { id: string; type: string; text: string; target_kind: string | null; target_id: string | null; priority: number }[]
+  ).map((r) => ({
+    id: r.id,
+    type: r.type,
+    text: r.text,
+    targetKind: r.target_kind,
+    targetId: r.target_id,
+    priority: r.priority,
+  }));
+}
+
 /** The current user's trial usage + subscription state (own row via RLS). */
 export async function loadProfile(): Promise<{ trialEntriesUsed: number; subscriptionStatus: string | null }> {
   await ensureSupabaseAuth();

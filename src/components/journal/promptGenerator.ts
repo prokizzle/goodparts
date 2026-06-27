@@ -83,3 +83,16 @@ export function pickPrompt(
   const idx = ((Math.trunc(seed) % prompts.length) + prompts.length) % prompts.length;
   return prompts[idx];
 }
+
+/**
+ * Text for the journal card: the top-ranked server prompt (callers pass them
+ * priority-ordered) wins over the daily reflective fallback. The server prompt
+ * set is regenerated each entry, so an answered (gap-filled) one drops off on its
+ * own — no client-side answer tracking needed.
+ */
+export function pickCardPrompt(
+  serverPrompts: readonly { text: string }[],
+  fallbackText: string,
+): string {
+  return serverPrompts[0]?.text ?? fallbackText;
+}

@@ -22,7 +22,7 @@ import {
   selectPartitionedJobs,
   selectGeneratedPrompts,
 } from '../../src/store/journalStoreSelectors';
-import { pickPrompt } from '../../src/components/journal/promptGenerator';
+import { pickPrompt, pickCardPrompt } from '../../src/components/journal/promptGenerator';
 import { isTrialBlocked, isTrialExhaustedError } from '../../src/data/trial';
 
 export default function JournalTab() {
@@ -50,6 +50,15 @@ export default function JournalTab() {
 
   const trialEntriesUsed = useJournalStore((s) => s.trialEntriesUsed);
   const subscriptionStatus = useJournalStore((s) => s.subscriptionStatus);
+
+  // The top-ranked server prompt (gap_fill / enrich) wins over the daily
+  // reflective one. The server regenerates the set each entry, so an answered
+  // prompt drops off on its own — no client answer tracking.
+  const serverPrompts = useJournalStore((s) => s.serverPrompts);
+  const cardPromptText = pickCardPrompt(
+    serverPrompts,
+    dayPrompt?.text ?? "What's asking for your attention right now?",
+  );
 
   // Backstop: if the client trial pre-check was stale and submit_entry rejects
   // with the server trial gate, show the paywall instead of a "failed to save".
@@ -127,7 +136,7 @@ export default function JournalTab() {
           </>
         )}
         <View style={styles.threadSpacer}>
-          <ThreadPromptCard onPress={onRecord} prompt={dayPrompt?.text} />
+          <ThreadPromptCard onPress={onRecord} prompt={cardPromptText} />
         </View>
         <JournalEntriesSection
           entries={entries}

@@ -1,9 +1,22 @@
 import {
   generatePrompts,
   pickPrompt,
+  pickCardPrompt,
   GENERAL_PROMPTS,
   type GeneratedPrompt,
 } from '../promptGenerator';
+
+describe('pickCardPrompt', () => {
+  const server = [{ text: 'Tell me more about The Critic.' }, { text: "What's alive with Mom?" }];
+
+  it('falls back to the reflective text when there are no server prompts', () => {
+    expect(pickCardPrompt([], 'reflect text')).toBe('reflect text');
+  });
+
+  it('prefers the top-ranked server prompt', () => {
+    expect(pickCardPrompt(server, 'reflect text')).toBe('Tell me more about The Critic.');
+  });
+});
 
 describe('generatePrompts', () => {
   it('builds part, person, and general prompts with stable ids', () => {

@@ -60,6 +60,8 @@ interface JournalState {
   trialEntriesUsed: number;
   /** Server-side subscription status (RevenueCat-truth fallback when isPro lags). */
   subscriptionStatus: string | null;
+  /** Server-generated typed prompts, ranked — the client shows the top one. */
+  serverPrompts: sb.ServerPrompt[];
 
   initialize: () => Promise<void>;
   addEntry: (transcript: string, duration?: number) => Promise<void>;
@@ -95,6 +97,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   pipelineStatuses: {}, pipelineErrors: {}, entryIds: [],
   trialEntriesUsed: 0,
   subscriptionStatus: null,
+  serverPrompts: [],
   error: null,
 
   initialize: async () => {
@@ -157,7 +160,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       set({ isLoading: true });
 
       if (USE_SUPABASE) {
-        const [e, p, m, i, prof] = await Promise.all([
+        const [e, p, m, i, prof, prompts] = await Promise.all([
           sb.loadEntries(50),
           sb.loadParts(20),
           sb.loadMentions(20),
@@ -168,6 +171,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
             trialEntriesUsed: get().trialEntriesUsed,
             subscriptionStatus: get().subscriptionStatus,
           })),
+          // Prompts are non-critical; keep the current set on a fetch failure.
+          sb.loadPrompts(20).catch(() => get().serverPrompts),
         ]);
         const sbEntries: FSEntry[] = e.map((x) => ({
           id: x.id, transcript: x.transcript, status: x.status, title: x.title,
@@ -195,6 +200,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           parts: sbParts, mentions: sbMentions, insights: sbInsights,
           trialEntriesUsed: prof.trialEntriesUsed,
           subscriptionStatus: prof.subscriptionStatus,
+          serverPrompts: prompts,
           isLoading: false, error: null,
         });
         return;

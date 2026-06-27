@@ -10,9 +10,9 @@ describe('SETTINGS_SECTIONS', () => {
     expect(titles).toEqual(['Practice', 'Appearance', 'Privacy & data', 'Subscription', undefined]);
   });
 
-  it('Practice section has 3 rows', () => {
+  it('Practice section has 2 rows', () => {
     const section = SETTINGS_SECTIONS.find((s) => s.title === 'Practice')!;
-    expect(section.rows).toHaveLength(3);
+    expect(section.rows).toHaveLength(2);
   });
 
   it('Appearance section has 2 rows', () => {
