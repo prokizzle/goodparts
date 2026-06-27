@@ -91,7 +91,7 @@ export async function loadParts(limit = 200): Promise<Part[]> {
   await ensureSupabaseAuth();
   const { data, error } = await supabase
     .from('parts')
-    .select('id,name,canonical_name,role_category,description,frequency,color,first_seen,last_seen')
+    .select('id,name,canonical_name,role_category,description,summary,frequency,color,first_seen,last_seen')
     .order('frequency', { ascending: false })
     .limit(limit);
   if (error) throw error;
@@ -225,7 +225,7 @@ export async function loadPart(partId: string): Promise<Part | null> {
   await ensureSupabaseAuth();
   const { data, error } = await supabase
     .from('parts')
-    .select('id,name,canonical_name,role_category,description,frequency,color,first_seen,last_seen')
+    .select('id,name,canonical_name,role_category,description,summary,frequency,color,first_seen,last_seen')
     .eq('id', partId)
     .maybeSingle();
   if (error) throw error;

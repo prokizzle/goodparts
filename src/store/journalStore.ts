@@ -27,7 +27,7 @@ interface FSInsight {
 
 export interface FSPart {
   id: string; name: string; canonicalName: string;
-  roleCategory: string; description?: string; frequency?: number;
+  roleCategory: string; description?: string; summary?: string; frequency?: number;
   firstSeen?: Date; lastSeen?: Date;
   color?: string;
 }
@@ -182,7 +182,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         }));
         const sbParts: FSPart[] = p.map((x) => ({
           id: x.id, name: x.name, canonicalName: x.canonicalName, roleCategory: x.roleCategory,
-          description: x.description, frequency: x.frequency,
+          description: x.description, summary: x.summary, frequency: x.frequency,
           firstSeen: x.firstSeen, lastSeen: x.lastSeen, color: x.color,
         }));
         const sbMentions: FSMention[] = m.map((x) => ({

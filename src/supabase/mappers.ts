@@ -26,6 +26,7 @@ export interface PartRow {
   canonical_name: string;
   role_category: string;
   description: string | null;
+  summary: string | null;
   frequency: number | null;
   color: string | null;
   first_seen: string | null;
@@ -90,6 +91,7 @@ export function rowToPart(r: PartRow): Part {
     roleCategory: role,
     frequency: r.frequency ?? 0,
     description: r.description ?? undefined,
+    summary: r.summary ?? undefined,
     color: r.color || roleCategoryToColor(role),
     firstSeen: toDate(r.first_seen),
     lastSeen: toDate(r.last_seen),

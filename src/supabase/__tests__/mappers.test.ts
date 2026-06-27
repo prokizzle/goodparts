@@ -85,6 +85,7 @@ describe('rowToPart', () => {
     canonical_name: 'the_manager',
     role_category: 'MANAGER',
     description: 'desc',
+    summary: 'cumulative profile',
     frequency: 7,
     color: '#abcabc',
     first_seen: '2026-06-20T00:00:00.000Z',
@@ -96,14 +97,16 @@ describe('rowToPart', () => {
     expect(p.roleCategory).toBe('manager');
     expect(p.color).toBe('#abcabc');
     expect(p.frequency).toBe(7);
+    expect(p.summary).toBe('cumulative profile');
     expect(p.firstSeen).toEqual(new Date('2026-06-20T00:00:00.000Z'));
   });
 
   it('derives color and defaults when fields are missing', () => {
-    const p = rowToPart({ ...base, role_category: '', color: null, description: null, frequency: null, first_seen: null, last_seen: null });
+    const p = rowToPart({ ...base, role_category: '', color: null, description: null, summary: null, frequency: null, first_seen: null, last_seen: null });
     expect(p.roleCategory).toBe('unknown');
     expect(p.color).toBe(roleCategoryToColor('unknown'));
     expect(p.frequency).toBe(0);
+    expect(p.summary).toBeUndefined();
     expect(p.description).toBeUndefined();
     expect(p.firstSeen).toBeUndefined();
   });

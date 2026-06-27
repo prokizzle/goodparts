@@ -132,9 +132,10 @@ export default function PartDetail() {
           </View>
         </View>
 
-        {part.description ? (
+        {(part.summary || part.description) ? (
           <SurfaceCard style={styles.card}>
-            <Text style={Typography.body}>{part.description}</Text>
+            {/* `||` (not `??`) so an empty-string summary falls through to description. */}
+            <Text style={Typography.body}>{part.summary || part.description}</Text>
           </SurfaceCard>
         ) : null}
 

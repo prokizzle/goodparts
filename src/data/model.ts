@@ -26,6 +26,8 @@ export interface Part {
   firstSeen?: Date;
   lastSeen?: Date;
   description?: string;
+  /** Cumulative LLM profile synthesized across all entries (vs latest-only description). */
+  summary?: string;
   color: string;
 }
 
