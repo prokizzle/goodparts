@@ -1,19 +1,21 @@
 import { ScrollView, View, Text, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors } from '../../src/design-tokens/colors';
 import { Typography } from '../../src/design-tokens/typography';
 import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
+import { useTheme } from '../../src/theme/ThemeContext';
 
 export default function InsightsTab() {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const { insights, isLoading, error } = useJournalStore();
 
   return (
-    <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }} style={{ backgroundColor: Colors.background }}>
+    <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }} style={{ backgroundColor: colors.background }}>
       <View style={{ paddingHorizontal: 24, paddingBottom: 16 }}>
-        <Text style={[Typography.sectionEyebrow, { color: Colors.textSecondary }]}>INSIGHTS</Text>
-        <Text style={[Typography.display, { fontSize: 32, marginTop: 4 }]}>Quiet observations<Text style={{ color: Colors.accent }}>.</Text></Text>
+        <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>INSIGHTS</Text>
+        <Text style={[Typography.display, { fontSize: 32, marginTop: 4 }]}>Quiet observations<Text style={{ color: colors.accent }}>.</Text></Text>
       </View>
       {error && insights.length > 0 && (
         <RefreshErrorBanner onRetry={() => { void useJournalStore.getState().initialize(); }} />
@@ -28,15 +30,15 @@ export default function InsightsTab() {
       ) : (
         insights.map((insight) => (
           <View key={insight.id} style={[styles.card]}>
-            <Text style={[Typography.sectionEyebrow, { color: insight.accentColor || Colors.accent, marginBottom: 4 }]}>{insight.type.toUpperCase()}</Text>
+            <Text style={[Typography.sectionEyebrow, { color: insight.accentColor || colors.accent, marginBottom: 4 }]}>{insight.type.toUpperCase()}</Text>
             <Text style={[Typography.title2, { fontSize: 20 }]}>{insight.title}</Text>
-            <Text style={[Typography.subheadline, { marginTop: 6, color: Colors.textSecondary }]}>{insight.body}</Text>
+            <Text style={[Typography.subheadline, { marginTop: 6, color: colors.textSecondary }]}>{insight.body}</Text>
           </View>
         ))
       )}
     </ScrollView>
   );
 }
-const styles = StyleSheet.create({
-  card: { marginHorizontal: 18, marginBottom: 12, padding: 18, borderRadius: 18, backgroundColor: Colors.surfaceCard, borderWidth: 0.5, borderColor: Colors.hairline },
+const makeStyles = (c: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
+  card: { marginHorizontal: 18, marginBottom: 12, padding: 18, borderRadius: 18, backgroundColor: c.surfaceCard, borderWidth: 0.5, borderColor: c.hairline },
 });

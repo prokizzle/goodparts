@@ -1,6 +1,6 @@
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
 import { Typography } from '../../design-tokens/typography';
+import { useTheme } from '../../theme/ThemeContext';
 
 interface CollectionStateViewProps {
   isLoading: boolean;
@@ -14,10 +14,12 @@ interface CollectionStateViewProps {
  * a retryable error, or a genuine empty state. Never substitutes demo data.
  */
 export function CollectionStateView({ isLoading, error, emptyText, onRetry }: CollectionStateViewProps) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   if (isLoading) {
     return (
       <View style={styles.container}>
-        <ActivityIndicator color={Colors.accent} />
+        <ActivityIndicator color={colors.accent} />
         <Text style={styles.body}>Loading…</Text>
       </View>
     );
@@ -47,6 +49,8 @@ export function CollectionStateView({ isLoading, error, emptyText, onRetry }: Co
  * refresh failed — so stale data is never presented as if it were fresh.
  */
 export function RefreshErrorBanner({ onRetry }: { onRetry: () => void }) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   return (
     <TouchableOpacity onPress={onRetry} style={styles.banner} accessibilityRole="button">
       <Text style={styles.bannerText}>Couldn’t refresh — showing saved data. Tap to retry.</Text>
@@ -54,54 +58,55 @@ export function RefreshErrorBanner({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-const styles = StyleSheet.create({
-  banner: {
-    marginHorizontal: 18,
-    marginBottom: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.error,
-    backgroundColor: `${Colors.error}14`,
-  },
-  bannerText: {
-    ...Typography.caption,
-    color: Colors.error,
-  },
-  container: {
-    marginHorizontal: 18,
-    marginTop: 24,
-    paddingVertical: 32,
-    paddingHorizontal: 20,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: Colors.hairline,
-    alignItems: 'center',
-    gap: 10,
-  },
-  title: {
-    ...Typography.title2,
-    fontSize: 18,
-    color: Colors.textPrimary,
-    textAlign: 'center',
-  },
-  body: {
-    ...Typography.subheadline,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-  },
-  retry: {
-    marginTop: 6,
-    paddingHorizontal: 22,
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: Colors.primary,
-  },
-  retryText: {
-    ...Typography.captionBold,
-    color: Colors.background,
-    letterSpacing: 0.4,
-  },
-});
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    banner: {
+      marginHorizontal: 18,
+      marginBottom: 12,
+      paddingVertical: 10,
+      paddingHorizontal: 14,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.error,
+      backgroundColor: `${colors.error}14`,
+    },
+    bannerText: {
+      ...Typography.caption,
+      color: colors.error,
+    },
+    container: {
+      marginHorizontal: 18,
+      marginTop: 24,
+      paddingVertical: 32,
+      paddingHorizontal: 20,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderStyle: 'dashed',
+      borderColor: colors.hairline,
+      alignItems: 'center',
+      gap: 10,
+    },
+    title: {
+      ...Typography.title2,
+      fontSize: 18,
+      color: colors.textPrimary,
+      textAlign: 'center',
+    },
+    body: {
+      ...Typography.subheadline,
+      color: colors.textSecondary,
+      textAlign: 'center',
+    },
+    retry: {
+      marginTop: 6,
+      paddingHorizontal: 22,
+      paddingVertical: 11,
+      borderRadius: 12,
+      backgroundColor: colors.primary,
+    },
+    retryText: {
+      ...Typography.captionBold,
+      color: colors.background,
+      letterSpacing: 0.4,
+    },
+  });

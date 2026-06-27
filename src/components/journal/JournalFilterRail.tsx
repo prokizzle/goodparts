@@ -1,5 +1,6 @@
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Colors, STATUS_FILTERS, StatusFilter, ROLES, RoleKey } from '../../design-tokens/colors';
+import { STATUS_FILTERS, StatusFilter, ROLES, RoleKey } from '../../design-tokens/colors';
+import { useTheme } from '../../theme/ThemeContext';
 import { FilterChip } from './FilterChip';
 import { JournalFilter } from './types';
 
@@ -8,14 +9,18 @@ interface JournalFilterRailProps {
   onChange: (filter: JournalFilter) => void;
 }
 
-const statusTones: Record<StatusFilter, string> = {
-  all: Colors.primary,
-  processing: Colors.accent,
-  complete: Colors.success,
-  failed: Colors.error,
-};
+const makeStatusTones = (
+  colors: ReturnType<typeof useTheme>['colors'],
+): Record<StatusFilter, string> => ({
+  all: colors.primary,
+  processing: colors.accent,
+  complete: colors.success,
+  failed: colors.error,
+});
 
 export function JournalFilterRail({ activeFilter, onChange }: JournalFilterRailProps) {
+  const { colors } = useTheme();
+  const statusTones = makeStatusTones(colors);
   return (
     <ScrollView
       horizontal
@@ -31,7 +36,7 @@ export function JournalFilterRail({ activeFilter, onChange }: JournalFilterRailP
           onPress={() => onChange(key)}
         />
       ))}
-      <View style={styles.divider} />
+      <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
       {(Object.keys(ROLES) as RoleKey[]).map((role) => (
         <FilterChip
           key={`role-${role}`}
@@ -56,7 +61,6 @@ const styles = StyleSheet.create({
   divider: {
     width: 1,
     height: 20,
-    backgroundColor: Colors.hairline,
     marginHorizontal: 4,
   },
 });

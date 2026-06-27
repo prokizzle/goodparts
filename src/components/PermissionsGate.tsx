@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { AudioModule } from 'expo-audio';
-import { Colors } from '../design-tokens/colors';
+import { useTheme } from '../theme/ThemeContext';
 import { usePermissions } from '../hooks/usePermissions';
 import { copyForPermission } from './permissions/permissionsCopy';
 import { PermissionRow } from './permissions/PermissionRow';
@@ -12,9 +12,11 @@ interface PermissionsGateProps {
 }
 
 export function PermissionsGate({ onAllGranted }: PermissionsGateProps) {
+  const { colors } = useTheme();
   const { allGranted } = usePermissions();
   const [requesting, setRequesting] = useState(false);
   const micCopy = copyForPermission('mic');
+  const styles = makeStyles(colors);
 
   useEffect(() => {
     if (allGranted) {
@@ -53,23 +55,24 @@ export function PermissionsGate({ onAllGranted }: PermissionsGateProps) {
 // a breaking change.
 export { usePermissions } from '../hooks/usePermissions';
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 32,
-    backgroundColor: Colors.background,
-  },
-  card: {
-    alignItems: 'center',
-    paddingVertical: 36,
-    paddingHorizontal: 28,
-    borderRadius: 22,
-    backgroundColor: Colors.surfaceCard,
-    borderWidth: 0.5,
-    borderColor: Colors.hairline,
-    width: '100%',
-    maxWidth: 340,
-  },
-});
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: 32,
+      backgroundColor: colors.background,
+    },
+    card: {
+      alignItems: 'center',
+      paddingVertical: 36,
+      paddingHorizontal: 28,
+      borderRadius: 22,
+      backgroundColor: colors.surfaceCard,
+      borderWidth: 0.5,
+      borderColor: colors.hairline,
+      width: '100%',
+      maxWidth: 340,
+    },
+  });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
+import { useTheme } from '../../theme/ThemeContext';
 
 interface ProcessingRingProps {
   /** Outer diameter — should be a few px larger than the wrapped control. */
@@ -13,7 +13,9 @@ interface ProcessingRingProps {
  * Self-sources Reduce Motion (no prop threading) and falls back to a static
  * arc when it's enabled.
  */
-export function ProcessingRing({ size = 46, color = Colors.accent }: ProcessingRingProps) {
+export function ProcessingRing({ size = 46, color }: ProcessingRingProps) {
+  const { colors } = useTheme();
+  const ringColor = color ?? colors.accent;
   const spin = useRef(new Animated.Value(0)).current;
   // null = not yet known; stays static until the async check resolves so Reduce
   // Motion users never see a brief spin.
@@ -61,8 +63,8 @@ export function ProcessingRing({ size = 46, color = Colors.accent }: ProcessingR
           borderRadius: size / 2,
           marginTop: -size / 2,
           marginLeft: -size / 2,
-          borderTopColor: color,
-          borderRightColor: color,
+          borderTopColor: ringColor,
+          borderRightColor: ringColor,
           ...(reduceMotion === false ? { transform: [{ rotate }] } : {}),
         },
       ]}

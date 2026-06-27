@@ -1,6 +1,6 @@
 import { StyleProp, StyleSheet, Text, TouchableOpacity, View, ViewStyle } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
 import { Typography } from '../../design-tokens/typography';
+import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 
 interface SectionHeadProps {
@@ -11,9 +11,10 @@ interface SectionHeadProps {
 }
 
 export function SectionHead({ title, action, onAction, style }: SectionHeadProps) {
+  const { colors } = useTheme();
   return (
     <View style={[styles.sectionHead, style]}>
-      <Text style={[Typography.sectionEyebrow, { color: Colors.textSecondary }]}>{title}</Text>
+      <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>{title}</Text>
       {action && onAction && (
         <TouchableOpacity
           onPress={onAction}
@@ -22,8 +23,8 @@ export function SectionHead({ title, action, onAction, style }: SectionHeadProps
           accessibilityLabel={action}
           accessibilityRole="button"
         >
-          <Text style={styles.sectionActionText}>{action}</Text>
-          <GoodPartsIcon name="chevronRight" size={14} color={Colors.textSecondary} />
+          <Text style={[styles.sectionActionText, { color: colors.textSecondary }]}>{action}</Text>
+          <GoodPartsIcon name="chevronRight" size={14} color={colors.textSecondary} />
         </TouchableOpacity>
       )}
     </View>
@@ -49,6 +50,5 @@ const styles = StyleSheet.create({
   sectionActionText: {
     fontSize: 13,
     fontWeight: '600',
-    color: Colors.textSecondary,
   },
 });

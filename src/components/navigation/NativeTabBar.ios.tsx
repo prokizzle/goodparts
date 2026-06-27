@@ -1,19 +1,22 @@
 import { StyleSheet } from 'react-native';
 import { Host, TabView, Text, VStack } from '@expo/ui/swift-ui';
 import { tabViewStyle, tint } from '@expo/ui/swift-ui/modifiers';
-import { TAB_CONFIG, TAB_COLORS } from './tabConfig';
+import { useTheme } from '../../theme/ThemeContext';
+import { TAB_CONFIG, makeTabColors } from './tabConfig';
 import { NativeTabBarProps, navigateToTab, selectedTabName, visibleTabRoutes } from './tabBarUtils';
 
 export function NativeTabBar(props: NativeTabBarProps) {
+  const { colors, resolved } = useTheme();
+  const tabColors = makeTabColors(colors);
   const routes = visibleTabRoutes(props.state);
   const selected = selectedTabName(props.state);
 
   return (
-    <Host style={styles.host} colorScheme="light">
+    <Host style={styles.host} colorScheme={resolved}>
       <TabView
         selection={selected}
         onSelectionChange={(routeName) => navigateToTab(props, routeName)}
-        modifiers={[tabViewStyle({ type: 'automatic' }), tint(TAB_COLORS.active)]}
+        modifiers={[tabViewStyle({ type: 'automatic' }), tint(tabColors.active)]}
       >
         {routes.map((route) => {
           const tab = TAB_CONFIG[route.name as keyof typeof TAB_CONFIG];

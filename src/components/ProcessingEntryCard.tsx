@@ -1,7 +1,7 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { PipelineJob, stagesFor, jobProgress } from '../data/pipeline';
-import { Colors } from '../design-tokens/colors';
+import { useTheme } from '../theme/ThemeContext';
 import { WorkingIndicator } from './WorkingIndicator';
 import { GoodPartsIcon } from './GoodPartsIcon';
 import { PressableSurface } from './primitives';
@@ -12,10 +12,12 @@ interface Props {
 
 export function ProcessingEntryCard({ job }: Props) {
   const router = useRouter();
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const isFailed = job.state === 'failed';
   const jobStages = stagesFor(job);
   const stage = jobStages[Math.min(Math.max(job.stageIndex, 0), jobStages.length - 1)] ?? jobStages[0];
-  const tone = isFailed ? Colors.error : stage.tone;
+  const tone = isFailed ? colors.error : stage.tone;
 
   return (
     <PressableSurface
@@ -29,14 +31,14 @@ export function ProcessingEntryCard({ job }: Props) {
           <Text style={styles.hint}>{job.entryHint || 'Just now'}</Text>
           {job.sub && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-              <Text style={{ fontSize: 11, color: Colors.accent }}>~</Text>
-              <Text style={[styles.voiceBadge, { color: Colors.accent }]}>
+              <Text style={{ fontSize: 11, color: colors.accent }}>~</Text>
+              <Text style={[styles.voiceBadge, { color: colors.accent }]}>
                 {job.sub.replace('Voice · ', '')}
               </Text>
             </View>
           )}
         </View>
-        <GoodPartsIcon name="chevronRight" size={16} color={Colors.textMuted} />
+        <GoodPartsIcon name="chevronRight" size={16} color={colors.textMuted} />
       </View>
       <Text style={[styles.statusText, isFailed && styles.statusTextFailed]}>
         {isFailed
@@ -51,18 +53,18 @@ export function ProcessingEntryCard({ job }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
   card: {
-    padding: 14, borderRadius: 14, backgroundColor: Colors.surfaceCard,
-    borderWidth: 1, borderColor: Colors.hairline,
+    padding: 14, borderRadius: 14, backgroundColor: colors.surfaceCard,
+    borderWidth: 1, borderColor: colors.hairline,
     shadowColor: '#2e3b2a', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 2,
   },
   cardFailed: { borderColor: 'rgba(196,91,74,0.2)' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  hint: { fontSize: 11.5, fontWeight: '600', color: Colors.textMuted, letterSpacing: 0.4 },
+  hint: { fontSize: 11.5, fontWeight: '600', color: colors.textMuted, letterSpacing: 0.4 },
   voiceBadge: { fontSize: 11.5, fontWeight: '600' },
-  statusText: { fontSize: 14, lineHeight: 20, color: Colors.textSecondary, fontStyle: 'italic', marginBottom: 10 },
-  statusTextFailed: { color: Colors.textPrimary },
+  statusText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, fontStyle: 'italic', marginBottom: 10 },
+  statusTextFailed: { color: colors.textPrimary },
   progressTrack: {
     height: 4, borderRadius: 2, marginTop: 10,
     backgroundColor: 'rgba(46,59,42,0.07)', overflow: 'hidden',

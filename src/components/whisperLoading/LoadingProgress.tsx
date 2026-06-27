@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
 import { Typography } from '../../design-tokens/typography';
+import { useTheme } from '../../theme/ThemeContext';
 import { whisperProgressLabel } from '../whisperLoadCopy';
 
 interface Props {
@@ -9,6 +9,8 @@ interface Props {
 }
 
 export function LoadingProgress({ phase, percent }: Props) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   return (
     <View style={styles.progressGroup}>
       <View style={styles.progressTrack}>
@@ -21,26 +23,27 @@ export function LoadingProgress({ phase, percent }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  progressGroup: {
-    width: '100%',
-    marginTop: 26,
-  },
-  progressTrack: {
-    height: 8,
-    borderRadius: 4,
-    overflow: 'hidden',
-    backgroundColor: Colors.surface,
-  },
-  progressFill: {
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.primary,
-  },
-  progressLabel: {
-    ...Typography.captionBold,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 10,
-  },
-});
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    progressGroup: {
+      width: '100%',
+      marginTop: 26,
+    },
+    progressTrack: {
+      height: 8,
+      borderRadius: 4,
+      overflow: 'hidden',
+      backgroundColor: colors.surface,
+    },
+    progressFill: {
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: colors.primary,
+    },
+    progressLabel: {
+      ...Typography.captionBold,
+      color: colors.textSecondary,
+      textAlign: 'center',
+      marginTop: 10,
+    },
+  });

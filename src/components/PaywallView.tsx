@@ -4,16 +4,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRevenueCat } from '../revenuecat/provider';
 import { ENTITLEMENT_ID } from '../revenuecat/config';
 import { isPurchaseUserCancelled } from '../revenuecat/errors';
-import { Colors } from '../design-tokens/colors';
 import { Typography } from '../design-tokens/typography';
+import { useTheme } from '../theme/ThemeContext';
 import { PRO_FEATURES } from './paywallCopy';
 import { PaywallFeatureRow } from './paywall/PaywallFeatureRow';
 import { PaywallCTAButton } from './paywall/PaywallCTAButton';
-import { styles } from './PaywallView.styles';
+import { makeStyles } from './PaywallView.styles';
 
 interface PaywallViewProps { onDismiss: () => void }
 
 export function PaywallView({ onDismiss }: PaywallViewProps) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const { offerings, purchasePackage, purchaseProduct, activeProducts, restorePurchases, isReady } = useRevenueCat();
   const [purchasing, setPurchasing] = useState(false);
   const insets = useSafeAreaInsets();
@@ -50,15 +52,15 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
         </TouchableOpacity>
       </View>
       <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
-        <Text style={Typography.display}>GoodParts<Text style={{ color: Colors.accent }}> Pro</Text></Text>
-        <Text style={[Typography.subheadline, { marginTop: 8, color: 'rgba(30,30,30,0.6)', fontStyle: 'normal' }]}>
+        <Text style={[Typography.display, { color: colors.textPrimary }]}>GoodParts<Text style={{ color: colors.accent }}> Pro</Text></Text>
+        <Text style={[Typography.subheadline, { marginTop: 8, color: colors.textSecondary, fontStyle: 'normal' }]}>
           Unlimited journaling, advanced insights, priority support
         </Text>
         <View style={styles.featureList}>
           {PRO_FEATURES.map((f) => <PaywallFeatureRow key={f} label={f} />)}
         </View>
         {!isReady ? (
-          <ActivityIndicator style={{ marginTop: 40 }} color={Colors.primary} />
+          <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
         ) : products.length > 0 ? (
           <View style={styles.productList}>
             {products.map((pkg: any) => (
@@ -72,9 +74,9 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
             ))}
           </View>
         ) : (
-          <Text style={[Typography.caption, { marginTop: 40, textAlign: 'center' }]}>Loading products...</Text>
+          <Text style={[Typography.caption, { marginTop: 40, textAlign: 'center', color: colors.textMuted }]}>Loading products...</Text>
         )}
-        <Text style={[Typography.caption, { marginTop: 24, textAlign: 'center', color: 'rgba(30,30,30,0.35)' }]}>
+        <Text style={[Typography.caption, { marginTop: 24, textAlign: 'center', color: colors.textMuted }]}>
           Payment will be charged to your Apple ID account. Subscription automatically renews unless canceled at least 24 hours before the end of the current period.
         </Text>
       </ScrollView>

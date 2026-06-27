@@ -1,5 +1,5 @@
 import { StyleSheet, Text, TouchableOpacity } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
+import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import type { PermissionItem } from './permissionsCopy';
 
@@ -10,6 +10,8 @@ interface Props {
 }
 
 export function PermissionsActionRow({ item, requesting, onPress }: Props) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   return (
     <TouchableOpacity
       style={[styles.button, requesting && styles.buttonDisabled]}
@@ -20,7 +22,7 @@ export function PermissionsActionRow({ item, requesting, onPress }: Props) {
       <GoodPartsIcon
         name={item.iconFillName as any}
         size={18}
-        color={requesting ? Colors.textMuted : Colors.white}
+        color={requesting ? colors.textMuted : colors.white}
       />
       <Text style={[styles.buttonText, requesting && styles.buttonTextDisabled]}>
         {requesting ? 'Opening settings...' : 'Enable microphone'}
@@ -29,25 +31,26 @@ export function PermissionsActionRow({ item, requesting, onPress }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  button: {
-    minHeight: 48,
-    paddingHorizontal: 24,
-    borderRadius: 14,
-    backgroundColor: Colors.accent,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  buttonDisabled: {
-    backgroundColor: Colors.surface,
-  },
-  buttonText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Colors.white,
-  },
-  buttonTextDisabled: {
-    color: Colors.textMuted,
-  },
-});
+const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    button: {
+      minHeight: 48,
+      paddingHorizontal: 24,
+      borderRadius: 14,
+      backgroundColor: c.accent,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    buttonDisabled: {
+      backgroundColor: c.surface,
+    },
+    buttonText: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: c.white,
+    },
+    buttonTextDisabled: {
+      color: c.textMuted,
+    },
+  });

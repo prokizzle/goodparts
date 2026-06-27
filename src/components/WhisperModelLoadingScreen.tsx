@@ -1,5 +1,5 @@
 import { StyleSheet, View } from 'react-native';
-import { Colors } from '../design-tokens/colors';
+import { useTheme } from '../theme/ThemeContext';
 import type { WhisperPrepPhase } from '../hooks/useWhisperModelPreparation';
 import { whisperLoadTitle, whisperLoadDetail, clampedPercent } from './whisperLoadCopy';
 import { LoadingMark } from './whisperLoading/LoadingMark';
@@ -15,13 +15,14 @@ interface Props {
 }
 
 export function WhisperModelLoadingScreen({ phase, progress, error, onRetry }: Props) {
+  const { colors } = useTheme();
   const percent = clampedPercent(progress);
   const isError = phase === 'error';
   const title = whisperLoadTitle(isError);
   const detail = whisperLoadDetail(phase, error);
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
       <View style={styles.content}>
         <LoadingMark isError={isError} />
         <LoadingHeader title={title} detail={detail} />
@@ -35,7 +36,6 @@ export function WhisperModelLoadingScreen({ phase, progress, error, onRetry }: P
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: Colors.background,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 28,

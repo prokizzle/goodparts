@@ -1,10 +1,10 @@
 import { Text, View } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
 import { Insight } from '../../data/model';
+import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { PressableSurface } from '../primitives';
 import { insightAccentColor, insightEyebrowLabel } from './insightBriefSelectors';
-import { styles } from './InsightBriefCard.styles';
+import { makeStyles } from './InsightBriefCard.styles';
 
 interface InsightBriefCardProps {
   insight: Insight;
@@ -12,6 +12,8 @@ interface InsightBriefCardProps {
 }
 
 export function InsightBriefCard({ insight, onPress }: InsightBriefCardProps) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const accent = insightAccentColor(insight);
   return (
     <PressableSurface onPress={onPress} style={styles.insightCard} accessibilityLabel="Open today's brief">
@@ -29,7 +31,7 @@ export function InsightBriefCard({ insight, onPress }: InsightBriefCardProps) {
       <View style={styles.chipRow}>
         <View style={styles.readLink}>
           <Text style={styles.readLinkText}>Read</Text>
-          <GoodPartsIcon name="chevronRight" size={14} color={Colors.accentDeep} />
+          <GoodPartsIcon name="chevronRight" size={14} color={colors.accentDeep} />
         </View>
       </View>
     </PressableSurface>

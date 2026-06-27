@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 import { StyleProp, StyleSheet, TouchableOpacity, View, ViewStyle } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
+import { useTheme } from '../../theme/ThemeContext';
 
 interface PressableSurfaceProps {
   children: ReactNode;
@@ -17,7 +17,13 @@ export function PressableSurface({
   onPress,
   accessibilityLabel,
 }: PressableSurfaceProps) {
-  const surfaceStyle = [styles.surfaceCard, elevated && styles.surfaceCardElevated, style];
+  const { colors } = useTheme();
+  const surfaceStyle = [
+    styles.surfaceCard,
+    { backgroundColor: colors.surfaceCard, borderColor: colors.hairline },
+    elevated && styles.surfaceCardElevated,
+    style,
+  ];
 
   if (!onPress) {
     return <View style={surfaceStyle}>{children}</View>;
@@ -39,9 +45,7 @@ export function PressableSurface({
 const styles = StyleSheet.create({
   surfaceCard: {
     borderRadius: 16,
-    backgroundColor: Colors.surfaceCard,
     borderWidth: 0.5,
-    borderColor: Colors.hairline,
   },
   surfaceCardElevated: {
     shadowColor: '#2e3b2a',

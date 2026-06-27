@@ -1,11 +1,14 @@
 export interface SettingsRowConfig {
+  /** Stable id used to attach dynamic subtitle/value/badge/onPress in the screen. */
+  readonly key: string;
   readonly icon: string;
   readonly title: string;
   readonly subtitle?: string;
   readonly value?: string;
   readonly badge?: string;
   readonly destructive?: boolean;
-  readonly hasAction: boolean;
+  /** Push target. Typed routes are off, so a plain path string is what router.push wants. */
+  readonly route?: string;
 }
 
 export interface SettingsSection {
@@ -13,41 +16,48 @@ export interface SettingsSection {
   readonly rows: readonly SettingsRowConfig[];
 }
 
+// Static skeleton. Rows whose subtitle/value/badge/action depend on runtime
+// state (reminders, theme, subscription, app lock, account) are enriched by key
+// in app/(tabs)/settings.tsx — see DYNAMIC_ROW handling there.
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     title: 'Practice',
     rows: [
-      { icon: '🔔', title: 'Reminders & rhythms', subtitle: 'Morning - 7:30am - weekdays', hasAction: true },
-      { icon: '👤', title: 'Parts management', subtitle: 'Rename, merge, archive', hasAction: true },
+      { key: 'reminders', icon: '🔔', title: 'Reminders & rhythms', subtitle: 'Off', route: '/settings/reminders' },
+      { key: 'parts', icon: '👤', title: 'Parts management', subtitle: 'Browse your parts', route: '/settings/parts' },
     ],
   },
   {
     title: 'Appearance',
     rows: [
-      { icon: '🌙', title: 'Theme', value: 'Light', hasAction: true },
-      { icon: '✏️', title: 'Display & typography', subtitle: 'Text size, density', hasAction: true },
+      { key: 'theme', icon: '🌙', title: 'Theme', value: 'System', route: '/settings/theme' },
+      { key: 'display', icon: '✏️', title: 'Display & typography', subtitle: 'Text size', route: '/settings/display' },
     ],
   },
   {
     title: 'Privacy & data',
     rows: [
-      { icon: '🛡', title: 'Privacy & data', subtitle: 'On-device · E2E encrypted', hasAction: true },
-      { icon: '☁️', title: 'Sync & backup', value: 'iCloud', hasAction: true },
-      { icon: '🔒', title: 'App lock', value: 'Face ID', hasAction: true },
-      { icon: '📥', title: 'Export your data', subtitle: 'JSON · audio · transcripts', hasAction: true },
+      { key: 'privacy', icon: '🛡', title: 'Privacy & data', subtitle: 'On-device · encrypted', route: '/settings/privacy' },
+      { key: 'sync', icon: '☁️', title: 'Sync & backup', value: '—' },
+      { key: 'applock', icon: '🔒', title: 'App lock', value: 'Off', route: '/settings/app-lock' },
+      { key: 'export', icon: '📥', title: 'Export your data', subtitle: 'JSON · transcripts', route: '/settings/export' },
     ],
   },
   {
     title: 'Subscription',
     rows: [
-      { icon: '✦', title: 'GoodParts Plus', subtitle: 'Renews Jun 14 - $4.99/mo', badge: 'Active', hasAction: true },
-      { icon: '💜', title: 'Send feedback', hasAction: true },
-      { icon: '❓', title: 'Help & guides', hasAction: true },
+      { key: 'subscription', icon: '✦', title: 'GoodParts Plus', subtitle: 'Loading…' },
+      { key: 'restore', icon: '♻️', title: 'Restore purchases' },
     ],
   },
   {
+    title: 'Support',
     rows: [
-      { icon: '🚪', title: 'Sign out', destructive: true, hasAction: false },
+      { key: 'feedback', icon: '💜', title: 'Send feedback' },
+      { key: 'help', icon: '❓', title: 'Help & guides' },
     ],
+  },
+  {
+    rows: [{ key: 'auth', icon: '🚪', title: 'Sign in' }],
   },
 ];

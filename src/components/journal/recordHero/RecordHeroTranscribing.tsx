@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View } from 'react-native';
-import { Colors } from '../../../design-tokens/colors';
 import { Typography } from '../../../design-tokens/typography';
+import { useTheme } from '../../../theme/ThemeContext';
 
 const PIPS = [0, 1, 2];
 const STAGGER = 180; // ms offset between dots
 const PULSE = 420; // ms per fade direction
 
 export function RecordHeroTranscribing() {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const anims = useRef(PIPS.map(() => new Animated.Value(0))).current;
   // null = not yet known; stays static until the async check resolves so Reduce
   // Motion users never see a brief pulse.
@@ -52,7 +54,7 @@ export function RecordHeroTranscribing() {
 
   return (
     <View style={styles.recordContent}>
-      <Text style={[Typography.sectionEyebrow, { color: Colors.textSecondary }]}>Listening back</Text>
+      <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>Listening back</Text>
       <Text style={styles.recordTitle}>Transcribing your entry</Text>
       <Text style={styles.recordSub}>A few moments while the words settle.</Text>
       {/* Decorative pulse — the "Transcribing your entry" text already conveys
@@ -77,37 +79,38 @@ export function RecordHeroTranscribing() {
   );
 }
 
-const styles = StyleSheet.create({
-  recordContent: {
-    alignItems: 'center',
-  },
-  recordTitle: {
-    fontFamily: Typography.title2.fontFamily,
-    fontSize: 23,
-    lineHeight: 28,
-    color: Colors.textPrimary,
-    textAlign: 'center',
-    marginTop: 8,
-    marginBottom: 18,
-  },
-  recordSub: {
-    fontSize: 13.5,
-    lineHeight: 19,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 8,
-  },
-  transcribingPips: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    marginTop: 4,
-  },
-  transcribingPip: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.accent,
-  },
-});
+const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    recordContent: {
+      alignItems: 'center',
+    },
+    recordTitle: {
+      fontFamily: Typography.title2.fontFamily,
+      fontSize: 23,
+      lineHeight: 28,
+      color: c.textPrimary,
+      textAlign: 'center',
+      marginTop: 8,
+      marginBottom: 18,
+    },
+    recordSub: {
+      fontSize: 13.5,
+      lineHeight: 19,
+      color: c.textSecondary,
+      textAlign: 'center',
+      marginTop: 8,
+    },
+    transcribingPips: {
+      minHeight: 44,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      marginTop: 4,
+    },
+    transcribingPip: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: c.accent,
+    },
+  });

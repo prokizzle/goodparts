@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
 import { Typography } from '../../design-tokens/typography';
+import { useTheme } from '../../theme/ThemeContext';
 
 interface JournalDayHeaderProps {
   title: string;
@@ -8,10 +8,11 @@ interface JournalDayHeaderProps {
 }
 
 export function JournalDayHeader({ title, count }: JournalDayHeaderProps) {
+  const { colors } = useTheme();
   return (
     <View style={styles.dayHeader}>
-      <Text style={styles.dayHeaderTitle}>{title}</Text>
-      <Text style={styles.dayHeaderSub}>· {count} {count === 1 ? 'entry' : 'entries'}</Text>
+      <Text style={[styles.dayHeaderTitle, { color: colors.textPrimary }]}>{title}</Text>
+      <Text style={[styles.dayHeaderSub, { color: colors.textSecondary }]}>· {count} {count === 1 ? 'entry' : 'entries'}</Text>
     </View>
   );
 }
@@ -29,10 +30,8 @@ const styles = StyleSheet.create({
     fontFamily: Typography.title2.fontFamily,
     fontSize: 18,
     lineHeight: 22,
-    color: Colors.textPrimary,
   },
   dayHeaderSub: {
     fontSize: 12,
-    color: Colors.textSecondary,
   },
 });

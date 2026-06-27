@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "scheme": "goodparts",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "experiments": {
       "reactCompiler": true
     },
@@ -42,7 +42,8 @@
           "project": "goodparts-ios",
           "organization": "feeling-mindful"
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "ios": {
       "supportsTablet": true,

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { View, Text, Animated, StyleSheet } from 'react-native';
 import { PipelineJob, stagesFor, jobProgress } from '../data/pipeline';
-import { Colors } from '../design-tokens/colors';
+import { useTheme } from '../theme/ThemeContext';
 
 const PULSE_HALF_CYCLE_MS = 1000;
 
@@ -11,6 +11,7 @@ interface Props {
 }
 
 export function WorkingIndicator({ job, tone }: Props) {
+  const { colors } = useTheme();
   const jobStages = stagesFor(job);
   const stage = jobStages[Math.min(Math.max(job.stageIndex, 0), jobStages.length - 1)] ?? jobStages[0];
   const label = (() => {
@@ -44,7 +45,7 @@ export function WorkingIndicator({ job, tone }: Props) {
       <View style={[styles.dot, { backgroundColor: tone }]} />
       <Text style={[styles.label, { color: tone }]}>{label}</Text>
       {job.state === 'running' && (
-        <Text style={styles.pct}>· {Math.round(jobProgress(job) * 100)}%</Text>
+        <Text style={[styles.pct, { color: colors.textMuted }]}>· {Math.round(jobProgress(job) * 100)}%</Text>
       )}
     </View>
   );
@@ -58,5 +59,5 @@ const styles = StyleSheet.create({
     width: 16, height: 16, borderRadius: 8, borderWidth: 1.5,
   },
   label: { fontSize: 12.5, fontWeight: '600', letterSpacing: 0.5 },
-  pct: { fontSize: 11.5, color: Colors.textMuted, fontWeight: '500' },
+  pct: { fontSize: 11.5, fontWeight: '500' },
 });

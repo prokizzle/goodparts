@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 import { StyleSheet, TouchableOpacity } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
+import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon, GoodPartsIconName } from '../GoodPartsIcon';
 
 interface IconButtonProps {
@@ -15,18 +15,19 @@ export function IconButton({
   icon,
   onPress,
   label,
-  tone = Colors.textSecondary,
+  tone,
   children,
 }: IconButtonProps) {
+  const { colors } = useTheme();
   return (
     <TouchableOpacity
       onPress={onPress}
-      style={styles.iconButton}
+      style={[styles.iconButton, { borderColor: colors.hairline }]}
       activeOpacity={0.7}
       accessibilityLabel={label}
       accessibilityRole="button"
     >
-      <GoodPartsIcon name={icon} size={17} color={tone} />
+      <GoodPartsIcon name={icon} size={17} color={tone ?? colors.textSecondary} />
       {children}
     </TouchableOpacity>
   );
@@ -42,6 +43,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 0.5,
-    borderColor: Colors.hairline,
   },
 });

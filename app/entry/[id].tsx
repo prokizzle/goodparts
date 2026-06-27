@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, type RoleKey } from '../../src/design-tokens/colors';
+import { type RoleKey } from '../../src/design-tokens/colors';
 import { Typography } from '../../src/design-tokens/typography';
+import { useTheme } from '../../src/theme/ThemeContext';
 import { PartChip, SectionHead, SurfaceCard } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import * as Sentry from '@sentry/react-native';
@@ -21,6 +22,8 @@ type EntryPart = {
 type EntryPerson = { personId: string | null; name: string; context: string | null };
 
 export default function EntryDetail() {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -102,7 +105,7 @@ export default function EntryDetail() {
   return (
     <ScrollView
       contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 60 }}
-      style={{ backgroundColor: Colors.background }}
+      style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
@@ -135,7 +138,7 @@ export default function EntryDetail() {
 
         {isFailed && (
           <SurfaceCard style={[styles.statusCard, styles.failedCard]}>
-            <Text style={[Typography.headline, { color: Colors.error }]}>This one needs you</Text>
+            <Text style={[Typography.headline, { color: colors.error }]}>This one needs you</Text>
             <Text style={[Typography.subheadline, { marginTop: 4 }]}>
               {errorMessage || 'Something went wrong while analyzing this entry.'}
             </Text>
@@ -149,7 +152,7 @@ export default function EntryDetail() {
               }}
               accessibilityLabel="Retry analysis"
             >
-              <GoodPartsIcon name="refresh" size={15} color={Colors.white} />
+              <GoodPartsIcon name="refresh" size={15} color={colors.white} />
               <Text style={styles.retryText}>Try again</Text>
             </TouchableOpacity>
           </SurfaceCard>
@@ -159,9 +162,9 @@ export default function EntryDetail() {
           <>
             <SectionHead title="The feel" style={styles.section} />
             <View style={styles.chipWrap}>
-              {mood && <PartChip label={mood} tone={Colors.accentDeep} />}
+              {mood && <PartChip label={mood} tone={colors.accentDeep} />}
               {themes.map((t) => (
-                <PartChip key={t} label={t} tone={Colors.secondary} />
+                <PartChip key={t} label={t} tone={colors.secondary} />
               ))}
             </View>
           </>
@@ -186,7 +189,7 @@ export default function EntryDetail() {
             <SectionHead title="Parts that showed up" style={styles.section} />
             {partsLoading ? (
               <View style={styles.partsLoading}>
-                <ActivityIndicator color={Colors.textMuted} />
+                <ActivityIndicator color={colors.textMuted} />
               </View>
             ) : parts.length === 0 ? (
               <Text style={[Typography.subheadline, styles.partsEmpty]}>
@@ -231,8 +234,9 @@ export default function EntryDetail() {
   );
 }
 
-const styles = StyleSheet.create({
-  notFound: { flex: 1, backgroundColor: Colors.background, paddingHorizontal: 18 },
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+  notFound: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 18 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -242,22 +246,22 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
   backBtn: { paddingVertical: 6, paddingRight: 12 },
-  backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: Colors.textSecondary },
+  backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
   statusBadge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 6 },
   statusBadgeText: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
   body: { paddingHorizontal: 18 },
   section: { paddingHorizontal: 0, paddingTop: 22, paddingBottom: 8 },
   card: { padding: 16 },
   statusCard: { padding: 16, marginTop: 16 },
-  failedCard: { borderColor: Colors.error + '55', borderWidth: 1 },
+  failedCard: { borderColor: colors.error + '55', borderWidth: 1 },
   track: {
     marginTop: 12,
     height: 6,
     borderRadius: 3,
-    backgroundColor: Colors.surface,
+    backgroundColor: colors.surface,
     overflow: 'hidden',
   },
-  trackFill: { height: 6, borderRadius: 3, backgroundColor: Colors.primary },
+  trackFill: { height: 6, borderRadius: 3, backgroundColor: colors.primary },
   retryBtn: {
     marginTop: 14,
     alignSelf: 'flex-start',
@@ -267,9 +271,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 999,
-    backgroundColor: Colors.primary,
+    backgroundColor: colors.primary,
   },
-  retryText: { fontFamily: Typography.headline.fontFamily, fontSize: 14, color: Colors.white },
+  retryText: { fontFamily: Typography.headline.fontFamily, fontSize: 14, color: colors.white },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   partsLoading: { paddingVertical: 12, alignItems: 'flex-start' },
   partsEmpty: { marginTop: 2 },
@@ -280,10 +284,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     fontStyle: 'italic',
-    color: Colors.textSecondary,
+    color: colors.textSecondary,
     paddingLeft: 4,
   },
   personRow: { gap: 2 },
-  personName: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: Colors.textPrimary },
-  personContext: { fontFamily: Typography.body.fontFamily, fontSize: 13, lineHeight: 19, color: Colors.textSecondary },
-});
+  personName: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textPrimary },
+  personContext: { fontFamily: Typography.body.fontFamily, fontSize: 13, lineHeight: 19, color: colors.textSecondary },
+  });

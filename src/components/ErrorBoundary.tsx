@@ -1,8 +1,8 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import * as Sentry from '@sentry/react-native';
-import { Colors } from '../design-tokens/colors';
 import { Typography } from '../design-tokens/typography';
+import { useTheme } from '../theme/ThemeContext';
 
 interface Props {
   children: React.ReactNode;
@@ -32,28 +32,34 @@ export class ErrorBoundary extends React.Component<Props, State> {
   render() {
     const { error } = this.state;
     if (!error) return this.props.children;
-    return (
-      <View style={styles.container}>
-        <Text style={styles.title}>{this.props.fallbackTitle ?? 'Something snagged'}</Text>
-        <Text style={styles.body}>This screen ran into an unexpected issue. Try again, and reach out if it keeps happening.</Text>
-        <TouchableOpacity onPress={this.reset} style={styles.button} activeOpacity={0.85}>
-          <Text style={styles.buttonText}>Try again</Text>
-        </TouchableOpacity>
-      </View>
-    );
+    return <ErrorFallback fallbackTitle={this.props.fallbackTitle} onReset={this.reset} />;
   }
 }
 
-const styles = StyleSheet.create({
+function ErrorFallback({ fallbackTitle, onReset }: { fallbackTitle?: string; onReset: () => void }) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
+  return (
+    <View style={styles.container}>
+      <Text style={styles.title}>{fallbackTitle ?? 'Something snagged'}</Text>
+      <Text style={styles.body}>This screen ran into an unexpected issue. Try again, and reach out if it keeps happening.</Text>
+      <TouchableOpacity onPress={onReset} style={styles.button} activeOpacity={0.85}>
+        <Text style={styles.buttonText}>Try again</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
   container: {
     flex: 1, padding: 24, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: Colors.background, gap: 12,
+    backgroundColor: colors.background, gap: 12,
   },
-  title: { fontFamily: Typography.title2.fontFamily, fontSize: 22, color: Colors.textPrimary, textAlign: 'center' },
-  body: { fontSize: 14, color: Colors.textSecondary, textAlign: 'center', lineHeight: 20 },
+  title: { fontFamily: Typography.title2.fontFamily, fontSize: 22, color: colors.textPrimary, textAlign: 'center' },
+  body: { fontSize: 14, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 },
   button: {
     marginTop: 8, paddingHorizontal: 20, paddingVertical: 12,
-    borderRadius: 12, backgroundColor: Colors.primary,
+    borderRadius: 12, backgroundColor: colors.primary,
   },
-  buttonText: { color: Colors.textOnPrimary, fontWeight: '600', fontSize: 14.5 },
+  buttonText: { color: colors.textOnPrimary, fontWeight: '600', fontSize: 14.5 },
 });

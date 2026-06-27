@@ -1,7 +1,7 @@
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors } from '../../src/design-tokens/colors';
+import { useTheme } from '../../src/theme/ThemeContext';
 import { Typography } from '../../src/design-tokens/typography';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { JOB_TYPES, stagesFor } from '../../src/data/pipeline';
@@ -14,6 +14,8 @@ import { JobSpine } from '../../src/components/activity/JobSpine';
 import { currentStage } from '../../src/components/activity/activityDetailUtils';
 
 export default function ActivityDetail() {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -49,7 +51,7 @@ export default function ActivityDetail() {
   return (
     <ScrollView
       contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 50 }}
-      style={{ backgroundColor: Colors.background }}
+      style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
@@ -79,20 +81,21 @@ export default function ActivityDetail() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background, paddingHorizontal: 20 },
-  notFoundHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  notFoundSub: { marginTop: 8, fontSize: 13, color: Colors.textMuted, lineHeight: 18 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    backgroundColor: 'rgba(244,241,236,0.86)',
-  },
-  backBtn: { paddingVertical: 4 },
-  backText: { fontSize: 14, color: Colors.primary, fontWeight: '600' },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  body: { paddingHorizontal: 20, paddingTop: 6 },
-});
+const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: c.background, paddingHorizontal: 20 },
+    notFoundHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    notFoundSub: { marginTop: 8, fontSize: 13, color: c.textMuted, lineHeight: 18 },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 20,
+      paddingVertical: 12,
+      backgroundColor: c.background + 'DB', // ~0.86 alpha, theme-aware
+    },
+    backBtn: { paddingVertical: 4 },
+    backText: { fontSize: 14, color: c.primary, fontWeight: '600' },
+    headerRight: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    body: { paddingHorizontal: 20, paddingTop: 6 },
+  });

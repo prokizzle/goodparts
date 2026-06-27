@@ -2,9 +2,14 @@ import * as Notifications from 'expo-notifications';
 import * as Sentry from '@sentry/react-native';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
+import { getReminders, buildWeeklyTriggers, type ReminderPrefs } from './reminderPreferences';
 
 const SILENT_PUSH_TASK = 'SILENT_PUSH_TASK';
 const ENTRY_PROCESSING_TASK = 'ENTRY_PROCESSING_TASK';
+
+// Tags the local notifications this app schedules as daily-practice reminders so
+// cancelReminders can find and clear exactly those without touching push.
+const REMINDER_KIND = 'goodparts-reminder';
 
 TaskManager.defineTask(SILENT_PUSH_TASK, async ({ data, error }) => {
   try {
@@ -116,4 +121,59 @@ export async function setupNotifications() {
       importance: Notifications.AndroidImportance.MAX,
     });
   }
+}
+
+// expo-notifications has no native "these weekdays" trigger, so a recurring
+// reminder is N weekly triggers (one per selected day). They all carry the same
+// REMINDER_KIND so we can clear the whole set before rescheduling.
+export async function cancelReminders(): Promise<void> {
+  try {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    await Promise.all(
+      scheduled
+        .filter((n) => (n.content.data as { kind?: string } | undefined)?.kind === REMINDER_KIND)
+        .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)),
+    );
+  } catch (e) {
+    Sentry.captureException(e, {
+      tags: { module: 'notifications', phase: 'reminders', operation: 'cancel', flow: 'reminders' },
+    });
+  }
+}
+
+export async function scheduleReminders(prefs: ReminderPrefs): Promise<void> {
+  await cancelReminders();
+  if (!prefs.enabled) return;
+  try {
+    const triggers = buildWeeklyTriggers(prefs);
+    await Promise.all(
+      triggers.map((t) =>
+        Notifications.scheduleNotificationAsync({
+          content: {
+            title: 'A moment with your parts',
+            body: 'Take a breath and check in with how you’re feeling.',
+            data: { kind: REMINDER_KIND },
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+            weekday: t.weekday,
+            hour: t.hour,
+            minute: t.minute,
+          },
+        }),
+      ),
+    );
+  } catch (e) {
+    Sentry.captureException(e, {
+      tags: { module: 'notifications', phase: 'reminders', operation: 'schedule', flow: 'reminders' },
+    });
+  }
+}
+
+// Called on app boot to re-apply the user's saved reminder schedule.
+export async function restoreScheduledReminders(): Promise<void> {
+  const prefs = await getReminders();
+  if (prefs.enabled) await scheduleReminders(prefs);
+  // Clear any schedule left over from a previous run where reminders were on.
+  else await cancelReminders();
 }

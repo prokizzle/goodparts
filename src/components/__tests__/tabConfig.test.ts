@@ -1,4 +1,5 @@
-import { TAB_ROUTE_NAMES, TAB_CONFIG, TAB_COLORS, isGoodPartsTabRoute } from '../navigation/tabConfig';
+import { TAB_ROUTE_NAMES, TAB_CONFIG, makeTabColors, isGoodPartsTabRoute } from '../navigation/tabConfig';
+import { Colors } from '../../design-tokens/colors';
 
 describe('TAB_ROUTE_NAMES', () => {
   it('has the four main tabs', () => {
@@ -16,12 +17,13 @@ describe('TAB_CONFIG', () => {
   });
 });
 
-describe('TAB_COLORS', () => {
-  it('defines active, inactive, surface, and border colors', () => {
-    expect(TAB_COLORS.active).toBeTruthy();
-    expect(TAB_COLORS.inactive).toBeTruthy();
-    expect(TAB_COLORS.surface).toBeTruthy();
-    expect(TAB_COLORS.border).toBeTruthy();
+describe('makeTabColors', () => {
+  it('maps theme colors to active, inactive, surface, and border', () => {
+    const tabColors = makeTabColors(Colors);
+    expect(tabColors.active).toBe(Colors.primary);
+    expect(tabColors.inactive).toBe(Colors.textMuted);
+    expect(tabColors.surface).toBe(Colors.surfaceCard);
+    expect(tabColors.border).toBe(Colors.hairline);
   });
 });
 

@@ -25,6 +25,42 @@ export const Colors = {
   hairline: 'rgba(46,59,42,0.07)',
 } as const;
 
+// Every theme palette shares this shape. ColorsDark is checked against it
+// (`satisfies`) so a missing or renamed key is a compile error, not a runtime
+// dark-on-dark surprise.
+export type ThemeColors = { readonly [K in keyof typeof Colors]: string };
+
+// Warm dark palette — same hues as the light brand, inverted lightness so the
+// "good parts" warmth survives in the dark. `primary`/`accent` are lifted for
+// legibility as fills and as text on dark; `textOnPrimary` flips to dark since
+// primary is now a light sage. Role hues stay recognizable but brightened.
+export const ColorsDark = {
+  primary: '#9db58f',
+  primaryDeep: '#b9cdad',
+  secondary: '#9aa896',
+  accent: '#d4a87f',
+  accentDeep: '#c4956a',
+  background: '#17150f',
+  bgWarm: '#1e1b14',
+  surface: '#262219',
+  surfaceDeep: '#2f2a20',
+  surfaceCard: '#211e17',
+  textPrimary: '#ece7dd',
+  textSecondary: '#b3ad9f',
+  textMuted: '#8a8475',
+  textOnPrimary: '#17150f',
+  error: '#e0786a',
+  success: '#7fae76',
+  manager: '#9aa896',
+  exile: '#bd9684',
+  firefighter: '#d4a87f',
+  protector: '#9398b0',
+  selfEnergy: '#a4b596',
+  unknown: '#9aa394',
+  white: '#ffffff',
+  hairline: 'rgba(255,255,255,0.08)',
+} satisfies ThemeColors;
+
 // Role vocabulary mirrors the backend analysis output (PROTECTOR / EXILE /
 // FIREFIGHTER / MANAGER), lower-cased. "protector" is the IFS umbrella role the
 // model emits when it does not split a protector into manager vs firefighter.

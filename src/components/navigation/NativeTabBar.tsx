@@ -1,10 +1,13 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
 import { Typography } from '../../design-tokens/typography';
-import { TAB_CONFIG, TAB_COLORS } from './tabConfig';
+import { useTheme } from '../../theme/ThemeContext';
+import { TAB_CONFIG, makeTabColors } from './tabConfig';
 import { NativeTabBarProps, navigateToTab, selectedTabName, visibleTabRoutes } from './tabBarUtils';
 
 export function NativeTabBar(props: NativeTabBarProps) {
+  const { colors } = useTheme();
+  const tabColors = makeTabColors(colors);
+  const styles = makeStyles(colors, tabColors);
   const routes = visibleTabRoutes(props.state);
   const selected = selectedTabName(props.state);
 
@@ -30,37 +33,41 @@ export function NativeTabBar(props: NativeTabBarProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  bar: {
-    height: 68,
-    marginHorizontal: 16,
-    marginBottom: 18,
-    borderRadius: 32,
-    backgroundColor: TAB_COLORS.surface,
-    borderWidth: 0.5,
-    borderColor: TAB_COLORS.border,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    gap: 4,
-  },
-  item: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  itemActive: {
-    backgroundColor: `${Colors.primary}16`,
-  },
-  label: {
-    fontFamily: Typography.tabLabel.fontFamily,
-    fontSize: 11,
-    fontWeight: '700',
-    color: TAB_COLORS.inactive,
-  },
-  labelActive: {
-    color: TAB_COLORS.active,
-  },
-});
+const makeStyles = (
+  colors: ReturnType<typeof useTheme>['colors'],
+  tabColors: ReturnType<typeof makeTabColors>,
+) =>
+  StyleSheet.create({
+    bar: {
+      height: 68,
+      marginHorizontal: 16,
+      marginBottom: 18,
+      borderRadius: 32,
+      backgroundColor: tabColors.surface,
+      borderWidth: 0.5,
+      borderColor: tabColors.border,
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 8,
+      gap: 4,
+    },
+    item: {
+      flex: 1,
+      minHeight: 48,
+      borderRadius: 24,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    itemActive: {
+      backgroundColor: `${colors.primary}16`,
+    },
+    label: {
+      fontFamily: Typography.tabLabel.fontFamily,
+      fontSize: 11,
+      fontWeight: '700',
+      color: tabColors.inactive,
+    },
+    labelActive: {
+      color: tabColors.active,
+    },
+  });

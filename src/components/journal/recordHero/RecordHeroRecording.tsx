@@ -1,6 +1,6 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Colors } from '../../../design-tokens/colors';
 import { Typography } from '../../../design-tokens/typography';
+import { useTheme } from '../../../theme/ThemeContext';
 import { GoodPartsIcon } from '../../GoodPartsIcon';
 
 interface RecordHeroRecordingProps {
@@ -9,6 +9,8 @@ interface RecordHeroRecordingProps {
 }
 
 export function RecordHeroRecording({ durationLabel, onPress }: RecordHeroRecordingProps) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   return (
     <View style={styles.recordContent}>
       <View style={styles.recordingStateRow}>
@@ -24,13 +26,14 @@ export function RecordHeroRecording({ durationLabel, onPress }: RecordHeroRecord
         accessibilityLabel="Stop recording"
         accessibilityRole="button"
       >
-        <GoodPartsIcon name="stop" size={26} color={Colors.white} />
+        <GoodPartsIcon name="stop" size={26} color={colors.white} />
       </TouchableOpacity>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
   recordContent: {
     alignItems: 'center',
   },
@@ -44,26 +47,26 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: Colors.error,
+    backgroundColor: colors.error,
   },
   recordingLabel: {
     fontFamily: Typography.captionBold.fontFamily,
     fontSize: 11,
     fontWeight: '700',
-    color: Colors.error,
+    color: colors.error,
     letterSpacing: 1.2,
   },
   recordTimer: {
     fontFamily: Typography.display.fontFamily,
     fontSize: 38,
     lineHeight: 44,
-    color: Colors.textPrimary,
+    color: colors.textPrimary,
     fontVariant: ['tabular-nums'],
   },
   recordSub: {
     fontSize: 13.5,
     lineHeight: 19,
-    color: Colors.textSecondary,
+    color: colors.textSecondary,
     textAlign: 'center',
     marginTop: 8,
   },
@@ -72,12 +75,12 @@ const styles = StyleSheet.create({
     height: 78,
     borderRadius: 39,
     marginTop: 18,
-    backgroundColor: Colors.error,
+    backgroundColor: colors.error,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: Colors.error,
+    shadowColor: colors.error,
     shadowOffset: { width: 0, height: 7 },
     shadowOpacity: 0.28,
     shadowRadius: 16,
   },
-});
+  });

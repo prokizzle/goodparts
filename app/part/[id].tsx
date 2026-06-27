@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, ROLES, type RoleKey } from '../../src/design-tokens/colors';
+import { ROLES, type RoleKey } from '../../src/design-tokens/colors';
 import { Typography } from '../../src/design-tokens/typography';
+import { useTheme } from '../../src/theme/ThemeContext';
 import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { useJournalStore, type FSPart } from '../../src/store/journalStore';
@@ -20,6 +21,8 @@ type Appearance = {
 const APPEARANCE_CAP = 100;
 
 export default function PartDetail() {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -86,7 +89,7 @@ export default function PartDetail() {
         </TouchableOpacity>
         {!partResolved ? (
           <View style={{ marginTop: 32, alignItems: 'flex-start' }}>
-            <ActivityIndicator color={Colors.textMuted} />
+            <ActivityIndicator color={colors.textMuted} />
           </View>
         ) : (
           <>
@@ -109,7 +112,7 @@ export default function PartDetail() {
   return (
     <ScrollView
       contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 60 }}
-      style={{ backgroundColor: Colors.background }}
+      style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
@@ -163,7 +166,7 @@ export default function PartDetail() {
         <SectionHead title="Where it showed up" style={styles.section} />
         {loading ? (
           <View style={styles.loading}>
-            <ActivityIndicator color={Colors.textMuted} />
+            <ActivityIndicator color={colors.textMuted} />
           </View>
         ) : appearances.length === 0 ? (
           <Text style={[Typography.subheadline, styles.empty]}>
@@ -183,7 +186,7 @@ export default function PartDetail() {
                 >
                   <View style={styles.appearanceMeta}>
                     <Text style={styles.appearanceDate}>{dateLabel ?? 'Entry'}</Text>
-                    <GoodPartsIcon name="chevronRight" size={15} color={Colors.textMuted} />
+                    <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />
                   </View>
                   {a.quote ? <Text style={styles.quote}>{`“${a.quote}”`}</Text> : null}
                 </PressableSurface>
@@ -201,34 +204,35 @@ export default function PartDetail() {
   );
 }
 
-const styles = StyleSheet.create({
-  notFound: { flex: 1, backgroundColor: Colors.background, paddingHorizontal: 18 },
-  header: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 4 },
-  backBtn: { paddingVertical: 6, paddingRight: 12, alignSelf: 'flex-start' },
-  backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: Colors.textSecondary },
-  body: { paddingHorizontal: 18 },
-  hero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },
-  avatar: { width: 52, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  card: { padding: 16, marginTop: 18 },
-  statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 22, marginTop: 18 },
-  stat: { gap: 2 },
-  statValue: { fontFamily: Typography.title2.fontFamily, fontSize: 18, color: Colors.textPrimary },
-  statLabel: { ...Typography.caption, textTransform: 'uppercase', letterSpacing: 0.5 },
-  section: { paddingHorizontal: 0, paddingTop: 24, paddingBottom: 8 },
-  loading: { paddingVertical: 12, alignItems: 'flex-start' },
-  empty: { marginTop: 2 },
-  appearanceList: { gap: 10 },
-  appearance: { padding: 14, borderRadius: 14 },
-  appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  appearanceDate: { fontSize: 11.5, fontWeight: '700', color: Colors.textMuted },
-  cap: { textAlign: 'center', paddingTop: 4 },
-  quote: {
-    marginTop: 8,
-    fontFamily: Typography.body.fontFamily,
-    fontSize: 14,
-    lineHeight: 20,
-    fontStyle: 'italic',
-    color: Colors.textSecondary,
-  },
-});
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    notFound: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 18 },
+    header: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 4 },
+    backBtn: { paddingVertical: 6, paddingRight: 12, alignSelf: 'flex-start' },
+    backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
+    body: { paddingHorizontal: 18 },
+    hero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },
+    avatar: { width: 52, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    card: { padding: 16, marginTop: 18 },
+    statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 22, marginTop: 18 },
+    stat: { gap: 2 },
+    statValue: { fontFamily: Typography.title2.fontFamily, fontSize: 18, color: colors.textPrimary },
+    statLabel: { ...Typography.caption, textTransform: 'uppercase', letterSpacing: 0.5 },
+    section: { paddingHorizontal: 0, paddingTop: 24, paddingBottom: 8 },
+    loading: { paddingVertical: 12, alignItems: 'flex-start' },
+    empty: { marginTop: 2 },
+    appearanceList: { gap: 10 },
+    appearance: { padding: 14, borderRadius: 14 },
+    appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    appearanceDate: { fontSize: 11.5, fontWeight: '700', color: colors.textMuted },
+    cap: { textAlign: 'center', paddingTop: 4 },
+    quote: {
+      marginTop: 8,
+      fontFamily: Typography.body.fontFamily,
+      fontSize: 14,
+      lineHeight: 20,
+      fontStyle: 'italic',
+      color: colors.textSecondary,
+    },
+  });

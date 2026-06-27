@@ -1,76 +1,253 @@
-import React from 'react';
-import { View, Text, ScrollView, StyleSheet } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { View, Text, ScrollView, StyleSheet, Modal, Linking, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors } from '../../src/design-tokens/colors';
+import { useRouter, useFocusEffect } from 'expo-router';
+import Constants from 'expo-constants';
+import Purchases from 'react-native-purchases';
+import { useTheme } from '../../src/theme/ThemeContext';
 import { Typography } from '../../src/design-tokens/typography';
 import { SettingsRow } from '../../src/components/settings/SettingsRow';
-import { SETTINGS_SECTIONS } from '../../src/components/settings/settingsConfig';
+import { SETTINGS_SECTIONS, type SettingsRowConfig } from '../../src/components/settings/settingsConfig';
+import { formatSubscription } from '../../src/components/settings/subscriptionDisplay';
+import { useJournalStore } from '../../src/store/journalStore';
+import { useRevenueCat } from '../../src/revenuecat/provider';
+import { ENTITLEMENT_ID } from '../../src/revenuecat/config';
+import { isPurchaseUserCancelled } from '../../src/revenuecat/errors';
+import { PaywallView } from '../../src/components/PaywallView';
+import { getReminders, formatReminderSummary, DEFAULT_REMINDERS } from '../../src/services/reminderPreferences';
+import { getAppLock, DEFAULT_APP_LOCK } from '../../src/services/appLockPreferences';
+import { getAppearance, DEFAULT_APPEARANCE, type ThemeScheme, type TextSize } from '../../src/services/appearancePreferences';
+import { getAccount, signOut as accountSignOut, type Account, SIGNED_OUT } from '../../src/services/accountAuth';
 
-function Section({ title, children }: { title?: string; children: React.ReactNode }) {
-  return (
-    <View style={styles.section}>
-      {title ? <Text style={styles.sectionTitle}>{title.toUpperCase()}</Text> : null}
-      <View style={styles.sectionCard}>{children}</View>
-    </View>
-  );
-}
+const FEEDBACK_EMAIL = 'mailto:support@goodparts.app?subject=GoodParts%20feedback';
+const HELP_URL = 'https://goodparts.app/help';
+const SCHEME_LABEL: Record<ThemeScheme, string> = { light: 'Light', dark: 'Dark', system: 'System' };
+const SIZE_LABEL: Record<TextSize, string> = { small: 'Small', medium: 'Medium', large: 'Large' };
 
 export default function SettingsTab() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { colors, scheme } = useTheme();
+  const entries = useJournalStore((s) => s.entries);
+  const parts = useJournalStore((s) => s.parts);
+  const uid = useJournalStore((s) => s.uid);
+  const { isPro, customerInfo, restorePurchases, refreshCustomerInfo } = useRevenueCat();
+
+  const [account, setAccount] = useState<Account>(SIGNED_OUT);
+  const [reminderSummary, setReminderSummary] = useState('Off');
+  const [appLockOn, setAppLockOn] = useState(false);
+  const [textSize, setTextSize] = useState<TextSize>('medium');
+  const [paywallVisible, setPaywallVisible] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+
+  // Reload everything sourced from AsyncStorage / RevenueCat each time the screen
+  // regains focus, so values reflect edits made in the sub-screens.
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      // Each read falls back to its default so one rejected AsyncStorage call
+      // can't blank the whole screen.
+      Promise.all([
+        getAccount().catch(() => SIGNED_OUT),
+        getReminders().catch(() => DEFAULT_REMINDERS),
+        getAppLock().catch(() => DEFAULT_APP_LOCK),
+        getAppearance().catch(() => DEFAULT_APPEARANCE),
+      ]).then(([acc, rem, lock, appearance]) => {
+        if (!active) return;
+        setAccount(acc);
+        setReminderSummary(formatReminderSummary(rem));
+        setAppLockOn(lock.enabled);
+        setTextSize(appearance.textSize);
+      });
+      refreshCustomerInfo().catch(() => {});
+      return () => {
+        active = false;
+      };
+    }, [refreshCustomerInfo]),
+  );
+
+  const handleManageSubscription = useCallback(async () => {
+    if (!isPro) {
+      setPaywallVisible(true);
+      return;
+    }
+    try {
+      await Purchases.showManageSubscriptions();
+    } catch {
+      Alert.alert('Unavailable', 'Manage your subscription from the App Store.');
+    }
+  }, [isPro]);
+
+  const handleRestore = useCallback(async () => {
+    setRestoring(true);
+    try {
+      const info = await restorePurchases();
+      // restorePurchases resolves even when nothing was restored — only claim
+      // success if the entitlement is actually active afterward.
+      if (info.entitlements.active[ENTITLEMENT_ID]) {
+        Alert.alert('Restore complete', 'Your purchases have been restored.');
+      } else {
+        Alert.alert('No purchases found', 'No active subscription was found to restore.');
+      }
+    } catch (e) {
+      if (!isPurchaseUserCancelled(e)) Alert.alert('Restore failed', 'Restore could not be completed. Please try again.');
+    } finally {
+      setRestoring(false);
+    }
+  }, [restorePurchases]);
+
+  const handleAuth = useCallback(async () => {
+    if (account.signedIn) {
+      const next = await accountSignOut();
+      setAccount(next);
+    } else {
+      router.push('/settings/sign-in');
+    }
+  }, [account.signedIn, router]);
+
+  const ent = customerInfo?.entitlements.active[ENTITLEMENT_ID];
+  const sub = formatSubscription({
+    isPro,
+    productIdentifier: ent?.productIdentifier ?? null,
+    expirationDate: ent?.expirationDate ?? null,
+  });
+
+  // Per-row dynamic enrichment keyed off SettingsRowConfig.key.
+  const resolveRow = (row: SettingsRowConfig): SettingsRowProps => {
+    const base = { icon: row.icon, title: row.title, subtitle: row.subtitle, value: row.value, badge: row.badge };
+    const nav = row.route ? () => router.push(row.route!) : undefined;
+    switch (row.key) {
+      case 'reminders':
+        return { ...base, subtitle: reminderSummary, onPress: nav };
+      case 'theme':
+        return { ...base, value: SCHEME_LABEL[scheme], onPress: nav };
+      case 'display':
+        return { ...base, value: SIZE_LABEL[textSize], onPress: nav };
+      case 'sync':
+        return { ...base, value: uid ? 'On' : 'Off' };
+      case 'applock':
+        return { ...base, value: appLockOn ? 'On' : 'Off', onPress: nav };
+      case 'subscription':
+        return { ...base, subtitle: sub.subtitle, badge: sub.badge, onPress: handleManageSubscription };
+      case 'restore':
+        return { ...base, subtitle: restoring ? 'Restoring…' : undefined, onPress: handleRestore };
+      case 'feedback':
+        return { ...base, onPress: () => Linking.openURL(FEEDBACK_EMAIL).catch(() => {}) };
+      case 'help':
+        return { ...base, onPress: () => Linking.openURL(HELP_URL).catch(() => {}) };
+      case 'auth':
+        return {
+          ...base,
+          title: account.signedIn ? 'Sign out' : 'Sign in',
+          subtitle: account.signedIn ? (account.name ?? account.provider ?? undefined) : 'Save your parts to an account',
+          destructive: account.signedIn,
+          onPress: handleAuth,
+        };
+      default:
+        return { ...base, onPress: nav };
+    }
+  };
+
+  const initial = (account.name?.[0] ?? 'G').toUpperCase();
+  const profileName = account.signedIn ? account.name ?? 'Your account' : 'Your journal';
+  const version = Constants.expoConfig?.version ?? '2.0';
+
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }}>
         <View style={styles.header}>
-          <Text style={[Typography.sectionEyebrow, { color: Colors.textSecondary }]}>SETTINGS</Text>
+          <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>SETTINGS</Text>
         </View>
 
-        <View style={styles.profileCard}>
-          <View style={styles.avatar}><Text style={styles.avatarText}>G</Text></View>
-          <View style={{ flex: 1 }}>
-            <Text style={[Typography.title2, { color: '#1A1A1A' }]}>GoodParts</Text>
-            <Text style={[Typography.caption, { color: Colors.textSecondary, marginTop: 3, fontStyle: 'italic' }]}>12 entries · 6 parts</Text>
+        <View
+          style={[
+            styles.profileCard,
+            { backgroundColor: colors.surfaceCard, borderColor: colors.hairline },
+          ]}
+        >
+          <View style={[styles.avatar, { backgroundColor: colors.primary }]}>
+            <Text style={[styles.avatarText, { color: colors.textOnPrimary }]}>{initial}</Text>
           </View>
-          <View style={styles.plusPill}><Text style={styles.plusText}>Plus</Text></View>
+          <View style={{ flex: 1 }}>
+            <Text style={[Typography.title2, { color: colors.textPrimary }]}>{profileName}</Text>
+            <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 3, fontStyle: 'italic' }]}>
+              {entries.length} {entries.length === 1 ? 'entry' : 'entries'} · {parts.length}{' '}
+              {parts.length === 1 ? 'part' : 'parts'}
+            </Text>
+          </View>
+          <View style={[styles.plusPill, { backgroundColor: colors.accent + '22' }]}>
+            <Text style={[styles.plusText, { color: colors.accent }]}>{isPro ? 'Pro' : 'Free'}</Text>
+          </View>
         </View>
 
         {SETTINGS_SECTIONS.map((section, sIdx) => (
-          <Section key={sIdx} title={section.title}>
-            {section.rows.map((row, rIdx) => (
-              <SettingsRow
-                key={row.title}
-                icon={row.icon}
-                title={row.title}
-                subtitle={row.subtitle}
-                value={row.value}
-                badge={row.badge}
-                destructive={row.destructive}
-                last={rIdx === section.rows.length - 1}
-                onPress={row.hasAction ? () => {} : undefined}
-              />
-            ))}
-          </Section>
+          <View style={styles.section} key={sIdx}>
+            {section.title ? (
+              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>{section.title.toUpperCase()}</Text>
+            ) : null}
+            <View style={[styles.sectionCard, { backgroundColor: colors.surfaceCard, borderColor: colors.hairline }]}>
+              {section.rows.map((row, rIdx) => {
+                const p = resolveRow(row);
+                return <SettingsRow key={row.key} {...p} last={rIdx === section.rows.length - 1} />;
+              })}
+            </View>
+          </View>
         ))}
 
-        <Text style={styles.footer}>GoodParts · Version 2.0 · From Feeling Mindful Labs</Text>
+        <Text style={[styles.footer, { color: colors.textMuted }]}>
+          GoodParts · Version {version} · From Feeling Mindful Labs
+        </Text>
       </ScrollView>
+
+      <Modal
+        visible={paywallVisible}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setPaywallVisible(false)}
+      >
+        <PaywallView onDismiss={() => setPaywallVisible(false)} />
+      </Modal>
     </View>
   );
 }
 
+interface SettingsRowProps {
+  icon: string;
+  title: string;
+  subtitle?: string;
+  value?: string;
+  badge?: string;
+  destructive?: boolean;
+  onPress?: () => void;
+}
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.background },
+  root: { flex: 1 },
   header: { paddingHorizontal: 24, paddingBottom: 16 },
   profileCard: {
-    marginHorizontal: 18, marginBottom: 22, padding: 18, borderRadius: 16,
-    backgroundColor: Colors.surfaceCard, flexDirection: 'row', alignItems: 'center', gap: 14,
-    borderWidth: 0.5, borderColor: Colors.hairline, boxShadow: '0 2px 8px rgba(46,59,42,0.04)',
+    marginHorizontal: 18,
+    marginBottom: 22,
+    padding: 18,
+    borderRadius: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    borderWidth: 0.5,
+    boxShadow: '0 2px 8px rgba(46,59,42,0.04)',
   },
-  avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontFamily: Typography.title2.fontFamily, fontSize: 22, color: Colors.textOnPrimary },
-  plusPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: Colors.accent + '22' },
-  plusText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 10, fontWeight: '700', color: Colors.accent, letterSpacing: 1 },
+  avatar: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontFamily: Typography.title2.fontFamily, fontSize: 22 },
+  plusPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+  plusText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 10, fontWeight: '700', letterSpacing: 1 },
   section: { marginBottom: 22, paddingHorizontal: 18 },
-  sectionTitle: { fontFamily: Typography.captionBold.fontFamily, fontSize: 11, fontWeight: '600', color: Colors.textSecondary, letterSpacing: 1.5, paddingLeft: 4, marginBottom: 8 },
-  sectionCard: { backgroundColor: Colors.surfaceCard, borderRadius: 14, overflow: 'hidden', borderWidth: 0.5, borderColor: Colors.hairline, boxShadow: '0 1px 2px rgba(46,59,42,0.03)' },
-  footer: { fontFamily: Typography.caption.fontFamily, fontSize: 11, color: Colors.textMuted, textAlign: 'center', paddingVertical: 16 },
+  sectionTitle: {
+    fontFamily: Typography.captionBold.fontFamily,
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 1.5,
+    paddingLeft: 4,
+    marginBottom: 8,
+  },
+  sectionCard: { borderRadius: 14, overflow: 'hidden', borderWidth: 0.5 },
+  footer: { fontFamily: Typography.caption.fontFamily, fontSize: 11, textAlign: 'center', paddingVertical: 16 },
 });

@@ -1,6 +1,6 @@
 import { View, Text, StyleSheet } from 'react-native';
-import { Colors } from '../../../design-tokens/colors';
 import { PipelineJob, PipelineStage, StageStatus } from '../../../data/pipeline';
+import { useTheme } from '../../../theme/ThemeContext';
 import { StageGlyph } from '../../StageGlyph';
 import { glyphStatusFor } from '../activityDetailUtils';
 import { SubSteps } from './SubSteps';
@@ -15,6 +15,8 @@ interface SpineRowProps {
 }
 
 export function SpineRow({ stage, status, isLast, job, isRunning, stageBelowIsDone }: SpineRowProps) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const glyphStatus = glyphStatusFor(status, isRunning);
 
   return (
@@ -22,8 +24,8 @@ export function SpineRow({ stage, status, isLast, job, isRunning, stageBelowIsDo
       <View style={styles.spineRow}>
         <View style={styles.spineGlyphCol}>
           {status === 'failed' ? (
-            <View style={[styles.failedCircle, { borderColor: Colors.error }]}>
-              <Text style={{ color: Colors.error, fontWeight: '800', fontSize: 16 }}>!</Text>
+            <View style={[styles.failedCircle, { borderColor: colors.error }]}>
+              <Text style={{ color: colors.error, fontWeight: '800', fontSize: 16 }}>!</Text>
             </View>
           ) : (
             <StageGlyph stage={stage} status={glyphStatus} size={38} />
@@ -61,26 +63,27 @@ export function SpineRow({ stage, status, isLast, job, isRunning, stageBelowIsDo
   );
 }
 
-const styles = StyleSheet.create({
-  spineRow: { flexDirection: 'row', gap: 14 },
-  spineGlyphCol: { flexShrink: 0 },
-  stageNameRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-  },
-  stageName: { fontWeight: '600', fontSize: 15.5, color: Colors.textPrimary },
-  stageNameGhost: { color: 'rgba(46,59,42,0.40)' },
-  spinner: { fontSize: 14, color: Colors.accent, fontWeight: '800' },
-  failedCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  failedNote: { marginTop: 6, fontSize: 12.5, color: '#a8493b', lineHeight: 18 },
-  connector: { width: 2, backgroundColor: 'rgba(46,59,42,0.08)', borderRadius: 2, overflow: 'hidden' },
-  connectorFill: { width: 2, borderRadius: 2 },
-});
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    spineRow: { flexDirection: 'row', gap: 14 },
+    spineGlyphCol: { flexShrink: 0 },
+    stageNameRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'baseline',
+    },
+    stageName: { fontWeight: '600', fontSize: 15.5, color: colors.textPrimary },
+    stageNameGhost: { color: 'rgba(46,59,42,0.40)' },
+    spinner: { fontSize: 14, color: colors.accent, fontWeight: '800' },
+    failedCircle: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      borderWidth: 1.5,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    failedNote: { marginTop: 6, fontSize: 12.5, color: '#a8493b', lineHeight: 18 },
+    connector: { width: 2, backgroundColor: 'rgba(46,59,42,0.08)', borderRadius: 2, overflow: 'hidden' },
+    connectorFill: { width: 2, borderRadius: 2 },
+  });

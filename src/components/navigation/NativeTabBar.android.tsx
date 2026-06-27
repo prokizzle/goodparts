@@ -6,15 +6,18 @@ import {
   Text,
 } from '@expo/ui/jetpack-compose';
 import { fillMaxWidth, padding } from '@expo/ui/jetpack-compose/modifiers';
-import { TAB_CONFIG, TAB_COLORS } from './tabConfig';
+import { useTheme } from '../../theme/ThemeContext';
+import { TAB_CONFIG, makeTabColors } from './tabConfig';
 import { NativeTabBarProps, navigateToTab, selectedTabName, visibleTabRoutes } from './tabBarUtils';
 
 export function NativeTabBar(props: NativeTabBarProps) {
+  const { colors, resolved } = useTheme();
+  const tabColors = makeTabColors(colors);
   const routes = visibleTabRoutes(props.state);
   const selected = selectedTabName(props.state);
 
   return (
-    <Host style={styles.host} seedColor={TAB_COLORS.active} colorScheme="light">
+    <Host style={styles.host} seedColor={tabColors.active} colorScheme={resolved}>
       <SingleChoiceSegmentedButtonRow modifiers={[fillMaxWidth(), padding(16, 8, 16, 10)]}>
         {routes.map((route) => {
           const tab = TAB_CONFIG[route.name as keyof typeof TAB_CONFIG];
@@ -25,15 +28,15 @@ export function NativeTabBar(props: NativeTabBarProps) {
               selected={active}
               onClick={() => navigateToTab(props, route.name)}
               colors={{
-                activeContainerColor: `${TAB_COLORS.active}24`,
-                activeContentColor: TAB_COLORS.active,
-                inactiveContentColor: TAB_COLORS.inactive,
-                inactiveContainerColor: TAB_COLORS.surface,
+                activeContainerColor: `${tabColors.active}24`,
+                activeContentColor: tabColors.active,
+                inactiveContentColor: tabColors.inactive,
+                inactiveContainerColor: tabColors.surface,
               }}
             >
               <SegmentedButton.Label>
                 <Text
-                  color={active ? TAB_COLORS.active : TAB_COLORS.inactive}
+                  color={active ? tabColors.active : tabColors.inactive}
                   style={{ typography: 'labelMedium', fontWeight: '700' }}
                 >
                   {tab.label}

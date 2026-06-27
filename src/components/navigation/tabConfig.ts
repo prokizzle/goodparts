@@ -1,5 +1,5 @@
 import type { SFSymbol } from 'sf-symbols-typescript';
-import { Colors } from '../../design-tokens/colors';
+import type { ThemeColors } from '../../design-tokens/colors';
 
 export const TAB_ROUTE_NAMES = ['journal', 'mentions', 'parts', 'insights'] as const;
 
@@ -15,12 +15,14 @@ export const TAB_CONFIG: Record<GoodPartsTabRoute, {
   insights: { label: 'Insights', iosSymbol: 'sparkles' },
 };
 
-export const TAB_COLORS = {
-  active: Colors.primary,
-  inactive: Colors.textMuted,
-  surface: 'rgba(255,255,255,0.88)',
-  border: 'rgba(46,59,42,0.08)',
-} as const;
+export function makeTabColors(colors: ThemeColors) {
+  return {
+    active: colors.primary,
+    inactive: colors.textMuted,
+    surface: colors.surfaceCard,
+    border: colors.hairline,
+  };
+}
 
 export function isGoodPartsTabRoute(name: string): name is GoodPartsTabRoute {
   return TAB_ROUTE_NAMES.includes(name as GoodPartsTabRoute);

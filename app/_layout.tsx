@@ -6,9 +6,12 @@ import * as SplashScreen from 'expo-splash-screen';
 import * as Sentry from '@sentry/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RevenueCatProvider } from '../src/revenuecat/provider';
+import { ThemeProvider } from '../src/theme/ThemeContext';
 import { useJournalStore } from '../src/store/journalStore';
 import { setupNotifications, registerForPushNotifications } from '../src/services/notifications';
+import { restoreScheduledReminders } from '../src/services/notifications';
 import { ErrorBoundary } from '../src/components/ErrorBoundary';
+import { AppLockGate } from '../src/components/AppLockGate';
 import { isRunningInExpoGo } from 'expo';
 import {
   beforeBreadcrumb,
@@ -63,6 +66,7 @@ function RootLayout() {
     initialize();
     Promise.resolve(setupNotifications()).catch(() => {});
     Promise.resolve(registerForPushNotifications()).catch(() => {});
+    Promise.resolve(restoreScheduledReminders()).catch(() => {});
   }, [initialize]);
 
   useEffect(() => {
@@ -83,18 +87,33 @@ function RootLayout() {
 
   return (
     <ErrorBoundary>
-      <RevenueCatProvider>
-        <SafeAreaProvider>
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="onboarding" />
-            <Stack.Screen name="activity" options={{ animation: 'slide_from_right' }} />
-            <Stack.Screen name="entry" options={{ animation: 'slide_from_right' }} />
-            <Stack.Screen name="part" options={{ animation: 'slide_from_right' }} />
-            <Stack.Screen name="mention" options={{ animation: 'slide_from_right' }} />
-          </Stack>
-        </SafeAreaProvider>
-      </RevenueCatProvider>
+      <ThemeProvider>
+        <RevenueCatProvider>
+          <SafeAreaProvider>
+            <AppLockGate>
+              <Stack screenOptions={{ headerShown: false }}>
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="onboarding" />
+                <Stack.Screen name="activity" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="entry" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="part" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="mention" options={{ animation: 'slide_from_right' }} />
+                {/* Settings sub-screens are nested route names (no settings/_layout
+                    or settings/index, which would collide with the (tabs)/settings
+                    route that owns /settings). */}
+                <Stack.Screen name="settings/reminders" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="settings/parts" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="settings/theme" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="settings/display" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="settings/privacy" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="settings/app-lock" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="settings/export" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="settings/sign-in" options={{ presentation: 'modal' }} />
+              </Stack>
+            </AppLockGate>
+          </SafeAreaProvider>
+        </RevenueCatProvider>
+      </ThemeProvider>
     </ErrorBoundary>
   );
 }

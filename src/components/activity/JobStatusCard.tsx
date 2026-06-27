@@ -2,7 +2,8 @@ import { View, Text } from 'react-native';
 import { PipelineJob, PipelineStage, jobProgress, elapsedText } from '../../data/pipeline';
 import { StageGlyph } from '../StageGlyph';
 import { statusTone, headlineStatus, headlineSubtext } from './activityDetailUtils';
-import { styles } from './JobStatusCard.styles';
+import { makeStyles } from './JobStatusCard.styles';
+import { useTheme } from '../../theme/ThemeContext';
 
 interface JobStatusCardProps {
   job: PipelineJob;
@@ -10,6 +11,8 @@ interface JobStatusCardProps {
 }
 
 export function JobStatusCard({ job, stage }: JobStatusCardProps) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const isRunning = job.state === 'running';
   const tone = statusTone(job.state, stage.tone);
 

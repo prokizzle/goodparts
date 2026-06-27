@@ -1,16 +1,17 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
 import { Typography } from '../../design-tokens/typography';
+import { useTheme } from '../../theme/ThemeContext';
 
 interface Props {
   label: string;
 }
 
 export function PaywallFeatureRow({ label }: Props) {
+  const { colors } = useTheme();
   return (
     <View style={styles.row}>
-      <Text style={styles.icon}>●</Text>
-      <Text style={[Typography.body, { color: '#1A1A1A' }]}>{label}</Text>
+      <Text style={[styles.icon, { color: colors.primary }]}>●</Text>
+      <Text style={[Typography.body, { color: colors.textPrimary }]}>{label}</Text>
     </View>
   );
 }
@@ -23,7 +24,6 @@ const styles = StyleSheet.create({
   },
   icon: {
     fontSize: 14,
-    color: Colors.primary,
     fontFamily: Typography.title2.fontFamily,
     width: 20,
     textAlign: 'center',

@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
+import { useTheme } from '../../theme/ThemeContext';
 
 interface SurfaceCardProps {
   children: ReactNode;
@@ -9,8 +9,16 @@ interface SurfaceCardProps {
 }
 
 export function SurfaceCard({ children, style, elevated = true }: SurfaceCardProps) {
+  const { colors } = useTheme();
   return (
-    <View style={[styles.surfaceCard, elevated && styles.surfaceCardElevated, style]}>
+    <View
+      style={[
+        styles.surfaceCard,
+        { backgroundColor: colors.surfaceCard, borderColor: colors.hairline },
+        elevated && styles.surfaceCardElevated,
+        style,
+      ]}
+    >
       {children}
     </View>
   );
@@ -19,9 +27,7 @@ export function SurfaceCard({ children, style, elevated = true }: SurfaceCardPro
 const styles = StyleSheet.create({
   surfaceCard: {
     borderRadius: 16,
-    backgroundColor: Colors.surfaceCard,
     borderWidth: 0.5,
-    borderColor: Colors.hairline,
   },
   surfaceCardElevated: {
     shadowColor: '#2e3b2a',

@@ -1,5 +1,5 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
+import { useTheme } from '../../theme/ThemeContext';
 
 interface FilterChipProps {
   label: string;
@@ -8,16 +8,19 @@ interface FilterChipProps {
   onPress: () => void;
 }
 
-export function FilterChip({ label, active, tone = Colors.primary, onPress }: FilterChipProps) {
+export function FilterChip({ label, active, tone, onPress }: FilterChipProps) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
+  const resolvedTone = tone ?? colors.primary;
   return (
     <TouchableOpacity
       onPress={onPress}
-      style={[styles.filterChip, active && { backgroundColor: Colors.primary, borderColor: Colors.primary }]}
+      style={[styles.filterChip, active && { backgroundColor: colors.primary, borderColor: colors.primary }]}
       activeOpacity={0.74}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
     >
-      <View style={[styles.filterDot, { backgroundColor: active ? Colors.white : tone }]} />
+      <View style={[styles.filterDot, { backgroundColor: active ? colors.white : resolvedTone }]} />
       <Text style={[styles.filterText, active && styles.filterTextActive]} numberOfLines={1}>
         {label}
       </Text>
@@ -25,31 +28,32 @@ export function FilterChip({ label, active, tone = Colors.primary, onPress }: Fi
   );
 }
 
-const styles = StyleSheet.create({
-  filterChip: {
-    minHeight: 36,
-    maxWidth: 132,
-    paddingHorizontal: 13,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.72)',
-    borderWidth: 0.5,
-    borderColor: 'rgba(46,59,42,0.10)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  filterDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  filterText: {
-    flexShrink: 1,
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  filterTextActive: {
-    color: Colors.white,
-  },
-});
+const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    filterChip: {
+      minHeight: 36,
+      maxWidth: 132,
+      paddingHorizontal: 13,
+      borderRadius: 999,
+      backgroundColor: c.surfaceCard,
+      borderWidth: 0.5,
+      borderColor: c.hairline,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    filterDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+    },
+    filterText: {
+      flexShrink: 1,
+      fontSize: 13,
+      fontWeight: '700',
+      color: c.textSecondary,
+    },
+    filterTextActive: {
+      color: c.white,
+    },
+  });

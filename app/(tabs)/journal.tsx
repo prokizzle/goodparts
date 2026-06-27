@@ -2,7 +2,7 @@ import { ScrollView, View, Modal } from 'react-native';
 import { useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Colors } from '../../src/design-tokens/colors';
+import { useTheme } from '../../src/theme/ThemeContext';
 import { useJournalStore } from '../../src/store/journalStore';
 import { useRecordingFlow } from '../../src/hooks/useRecordingFlow';
 import { formatRecordingDuration } from '../../src/services/recordingFlowMessages';
@@ -13,7 +13,7 @@ import { PermissionsGate, usePermissions } from '../../src/components/Permission
 import { InsightBriefCard, JournalEntriesSection, JournalGreeting, JournalInFlightList, JournalTopBar, RecordHeroCard, ThreadPromptCard, type JournalFilter } from '../../src/components/journal';
 import { SectionHead } from '../../src/components/primitives';
 import { formatTodayLabel } from '../../src/components/journal/journalSelectors';
-import { journalScreenStyles as styles } from '../../src/components/journal/journalScreenStyles';
+import { makeJournalScreenStyles } from '../../src/components/journal/journalScreenStyles';
 import {
   selectDisplayEntries,
   selectTopInsight,
@@ -26,6 +26,8 @@ import { pickPrompt, pickCardPrompt } from '../../src/components/journal/promptG
 import { isTrialBlocked, isTrialExhaustedError } from '../../src/data/trial';
 
 export default function JournalTab() {
+  const { colors } = useTheme();
+  const styles = makeJournalScreenStyles(colors);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const addEntry = useJournalStore((s) => s.addEntry);
@@ -103,7 +105,7 @@ export default function JournalTab() {
       <ScrollView
         contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }}
         showsVerticalScrollIndicator={false}
-        style={{ backgroundColor: Colors.background }}
+        style={{ backgroundColor: colors.background }}
       >
         <View style={styles.backgroundWash} />
         <JournalTopBar

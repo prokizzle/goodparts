@@ -1,5 +1,5 @@
 import { Text, type StyleProp, type TextStyle } from 'react-native';
-import { Colors } from '../design-tokens/colors';
+import { useTheme } from '../theme/ThemeContext';
 import { GLYPHS } from './iconGlyphs';
 import type { GoodPartsIconName } from './iconGlyphs';
 
@@ -12,14 +12,16 @@ interface Props {
   style?: StyleProp<TextStyle>;
 }
 
-export function GoodPartsIcon({ name, size = 18, color = Colors.textPrimary, style }: Props) {
+export function GoodPartsIcon({ name, size = 18, color, style }: Props) {
+  const { colors } = useTheme();
+  const resolvedColor = color ?? colors.textPrimary;
   return (
     <Text
       accessibilityElementsHidden
       importantForAccessibility="no"
       style={[
         {
-          color,
+          color: resolvedColor,
           fontSize: size,
           fontWeight: '700',
           lineHeight: Math.ceil(size * 1.15),

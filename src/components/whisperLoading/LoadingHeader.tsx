@@ -1,6 +1,6 @@
 import { StyleSheet, Text } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
 import { Typography } from '../../design-tokens/typography';
+import { useTheme } from '../../theme/ThemeContext';
 
 interface Props {
   title: string;
@@ -8,11 +8,12 @@ interface Props {
 }
 
 export function LoadingHeader({ title, detail }: Props) {
+  const { colors } = useTheme();
   return (
     <>
-      <Text style={styles.eyebrow}>VOICE MODEL</Text>
+      <Text style={[styles.eyebrow, { color: colors.textSecondary }]}>VOICE MODEL</Text>
       <Text style={styles.title}>{title}</Text>
-      <Text style={styles.detail}>{detail}</Text>
+      <Text style={[styles.detail, { color: colors.textSecondary }]}>{detail}</Text>
     </>
   );
 }
@@ -20,7 +21,6 @@ export function LoadingHeader({ title, detail }: Props) {
 const styles = StyleSheet.create({
   eyebrow: {
     ...Typography.sectionEyebrow,
-    color: Colors.textSecondary,
     letterSpacing: 1.2,
     marginBottom: 8,
   },
@@ -30,7 +30,6 @@ const styles = StyleSheet.create({
   },
   detail: {
     ...Typography.subheadline,
-    color: Colors.textSecondary,
     textAlign: 'center',
     marginTop: 10,
     maxWidth: 300,

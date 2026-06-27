@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
 import { JournalEntry } from '../../data/model';
+import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { PressableSurface, SurfaceCard } from '../primitives';
 import { formatEntryDate, entrySnippet, statusBadge } from './journalEntrySelectors';
@@ -11,6 +11,8 @@ interface JournalEntryCardProps {
 }
 
 export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const fmt = formatEntryDate(entry.createdAt);
   const badge = statusBadge(entry.status);
   const body = (
@@ -20,7 +22,7 @@ export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
         <View style={[styles.statusBadge, { backgroundColor: badge.color + '22' }]}>
           <Text style={[styles.statusBadgeText, { color: badge.color }]}>{badge.label}</Text>
         </View>
-        {onPress && <GoodPartsIcon name="chevronRight" size={15} color={Colors.textMuted} />}
+        {onPress && <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />}
       </View>
       {entry.title ? (
         <Text style={styles.entryTitle} numberOfLines={1}>
@@ -58,52 +60,53 @@ export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  entryCard: {
-    marginHorizontal: 18,
-    marginBottom: 10,
-    padding: 15,
-    borderRadius: 14,
-  },
-  entryMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  entryMeta: {
-    flex: 1,
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: Colors.textMuted,
-  },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  statusBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-  },
-  entryTitle: {
-    marginTop: 8,
-    fontSize: 16,
-    fontWeight: '700',
-    lineHeight: 21,
-    color: Colors.textPrimary,
-  },
-  entrySnippet: {
-    marginTop: 8,
-    fontSize: 15,
-    lineHeight: 22,
-    color: Colors.textPrimary,
-  },
-  entrySnippetSecondary: {
-    marginTop: 4,
-    fontSize: 13.5,
-    lineHeight: 19,
-    color: Colors.textSecondary,
-  },
-});
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    entryCard: {
+      marginHorizontal: 18,
+      marginBottom: 10,
+      padding: 15,
+      borderRadius: 14,
+    },
+    entryMetaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    entryMeta: {
+      flex: 1,
+      fontSize: 11.5,
+      fontWeight: '700',
+      color: colors.textMuted,
+    },
+    statusBadge: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 6,
+    },
+    statusBadgeText: {
+      fontSize: 10,
+      fontWeight: '700',
+      textTransform: 'uppercase',
+    },
+    entryTitle: {
+      marginTop: 8,
+      fontSize: 16,
+      fontWeight: '700',
+      lineHeight: 21,
+      color: colors.textPrimary,
+    },
+    entrySnippet: {
+      marginTop: 8,
+      fontSize: 15,
+      lineHeight: 22,
+      color: colors.textPrimary,
+    },
+    entrySnippetSecondary: {
+      marginTop: 4,
+      fontSize: 13.5,
+      lineHeight: 19,
+      color: colors.textSecondary,
+    },
+  });

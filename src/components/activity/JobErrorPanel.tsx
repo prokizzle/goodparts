@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import * as Sentry from '@sentry/react-native';
 import { View, Text, TouchableOpacity, Alert, StyleSheet } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
+import { useTheme } from '../../theme/ThemeContext';
 import { useJournalStore } from '../../store/journalStore';
 import { PipelineJob } from '../../data/pipeline';
 
@@ -10,6 +10,8 @@ interface JobErrorPanelProps {
 }
 
 export function JobErrorPanel({ job }: JobErrorPanelProps) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const retryEntry = useJournalStore((s) => s.retryEntry);
   const [retrying, setRetrying] = useState(false);
 
@@ -48,28 +50,29 @@ export function JobErrorPanel({ job }: JobErrorPanelProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  errorCard: {
-    marginTop: 12,
-    borderRadius: 16,
-    padding: 16,
-    backgroundColor: 'rgba(196,91,74,0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(196,91,74,0.22)',
-  },
-  errorText: { fontSize: 13.5, lineHeight: 20, color: '#9a3f31' },
-  retryBtn: {
-    marginTop: 13,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: Colors.error,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: Colors.error,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-  },
-  retryBtnDisabled: { opacity: 0.6 },
-  retryText: { color: '#fff', fontWeight: '600', fontSize: 14.5 },
-});
+const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    errorCard: {
+      marginTop: 12,
+      borderRadius: 16,
+      padding: 16,
+      backgroundColor: 'rgba(196,91,74,0.08)',
+      borderWidth: 1,
+      borderColor: 'rgba(196,91,74,0.22)',
+    },
+    errorText: { fontSize: 13.5, lineHeight: 20, color: '#9a3f31' },
+    retryBtn: {
+      marginTop: 13,
+      height: 44,
+      borderRadius: 12,
+      backgroundColor: c.error,
+      alignItems: 'center',
+      justifyContent: 'center',
+      shadowColor: c.error,
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: 0.3,
+      shadowRadius: 10,
+    },
+    retryBtnDisabled: { opacity: 0.6 },
+    retryText: { color: '#fff', fontWeight: '600', fontSize: 14.5 },
+  });

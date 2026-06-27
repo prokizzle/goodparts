@@ -1,0 +1,104 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useColorScheme } from 'react-native';
+import { Colors, ColorsDark, type ThemeColors } from '../design-tokens/colors';
+import {
+  getAppearance,
+  setThemeScheme as persistScheme,
+  setTextSize as persistTextSize,
+  DEFAULT_APPEARANCE,
+  TEXT_SCALE,
+  type ThemeScheme,
+  type TextSize,
+} from '../services/appearancePreferences';
+
+export interface ThemeContextValue {
+  scheme: ThemeScheme; // user's choice: light | dark | system
+  resolved: 'light' | 'dark'; // what 'system' actually resolves to right now
+  colors: ThemeColors;
+  textSize: TextSize;
+  textScale: number;
+  ready: boolean; // false until persisted prefs have loaded
+  setScheme: (scheme: ThemeScheme) => void;
+  setTextSize: (size: TextSize) => void;
+}
+
+function resolveScheme(scheme: ThemeScheme, system: string | null | undefined): 'light' | 'dark' {
+  if (scheme === 'system') return system === 'dark' ? 'dark' : 'light';
+  return scheme;
+}
+
+const ThemeContext = createContext<ThemeContextValue | null>(null);
+
+export function ThemeProvider({ children }: { children: React.ReactNode }) {
+  const system = useColorScheme();
+  const [scheme, setSchemeState] = useState<ThemeScheme>(DEFAULT_APPEARANCE.scheme);
+  const [textSize, setTextSizeState] = useState<TextSize>(DEFAULT_APPEARANCE.textSize);
+  const [ready, setReady] = useState(false);
+  // Set once the user changes a preference, so the async hydration below can't
+  // revert a fast startup change back to the persisted value. Tracked per field
+  // so changing the scheme early doesn't also block hydrating the text size.
+  const schemeDirtyRef = useRef(false);
+  const sizeDirtyRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    getAppearance()
+      .then((prefs) => {
+        if (!active) return;
+        if (!schemeDirtyRef.current) setSchemeState(prefs.scheme);
+        if (!sizeDirtyRef.current) setTextSizeState(prefs.textSize);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const setScheme = useCallback((next: ThemeScheme) => {
+    schemeDirtyRef.current = true;
+    setSchemeState(next); // optimistic — UI reflects the choice immediately
+    persistScheme(next).catch(() => {});
+  }, []);
+
+  const setTextSize = useCallback((next: TextSize) => {
+    sizeDirtyRef.current = true;
+    setTextSizeState(next);
+    persistTextSize(next).catch(() => {});
+  }, []);
+
+  const value = useMemo<ThemeContextValue>(() => {
+    const resolved = resolveScheme(scheme, system);
+    return {
+      scheme,
+      resolved,
+      colors: resolved === 'dark' ? ColorsDark : Colors,
+      textSize,
+      textScale: TEXT_SCALE[textSize],
+      ready,
+      setScheme,
+      setTextSize,
+    };
+  }, [scheme, system, textSize, ready, setScheme, setTextSize]);
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
+// Falls back to the light palette when used outside a provider so that isolated
+// component tests and any pre-migration render path stay safe.
+export function useTheme(): ThemeContextValue {
+  const ctx = useContext(ThemeContext);
+  if (ctx) return ctx;
+  return {
+    scheme: 'light',
+    resolved: 'light',
+    colors: Colors,
+    textSize: 'medium',
+    textScale: 1,
+    ready: true,
+    setScheme: () => {},
+    setTextSize: () => {},
+  };
+}

@@ -1,8 +1,8 @@
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Colors } from '../../src/design-tokens/colors';
 import { Typography } from '../../src/design-tokens/typography';
+import { useTheme } from '../../src/theme/ThemeContext';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { QueueList } from '../../src/components/activity/QueueList';
 import { hasAnyQueuedJobs } from '../../src/components/activity/activityQueueUtils';
@@ -13,11 +13,13 @@ export default function ActivityScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const jobs = usePipelineJobs();
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
 
   return (
     <ScrollView
       contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 50 }}
-      style={{ backgroundColor: Colors.background }}
+      style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()} style={styles.headerButton}>
@@ -46,28 +48,29 @@ export default function ActivityScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-  },
-  headerButton: { paddingVertical: 4, minWidth: 52 },
-  headerButtonText: { fontSize: 14, color: Colors.primary, fontWeight: '600' },
-  titleSection: { paddingHorizontal: 24, paddingBottom: 14 },
-  emptyState: {
-    marginHorizontal: 24,
-    marginTop: 16,
-    marginBottom: 20,
-    padding: 20,
-    borderRadius: 16,
-    backgroundColor: Colors.surfaceCard,
-    borderWidth: 0.5,
-    borderColor: Colors.hairline,
-    alignItems: 'center',
-  },
-  emptyTitle: { fontSize: 18, fontWeight: '600', color: Colors.textPrimary, marginBottom: 6 },
-  emptyBody: { fontSize: 13.5, color: Colors.textSecondary, textAlign: 'center', lineHeight: 19 },
-});
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    header: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingHorizontal: 20,
+      paddingVertical: 8,
+    },
+    headerButton: { paddingVertical: 4, minWidth: 52 },
+    headerButtonText: { fontSize: 14, color: colors.primary, fontWeight: '600' },
+    titleSection: { paddingHorizontal: 24, paddingBottom: 14 },
+    emptyState: {
+      marginHorizontal: 24,
+      marginTop: 16,
+      marginBottom: 20,
+      padding: 20,
+      borderRadius: 16,
+      backgroundColor: colors.surfaceCard,
+      borderWidth: 0.5,
+      borderColor: colors.hairline,
+      alignItems: 'center',
+    },
+    emptyTitle: { fontSize: 18, fontWeight: '600', color: colors.textPrimary, marginBottom: 6 },
+    emptyBody: { fontSize: 13.5, color: colors.textSecondary, textAlign: 'center', lineHeight: 19 },
+  });

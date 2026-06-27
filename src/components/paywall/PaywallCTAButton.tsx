@@ -1,6 +1,6 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
 import { Typography } from '../../design-tokens/typography';
+import { useTheme } from '../../theme/ThemeContext';
 import { packageTypeLabel } from '../paywallCopy';
 
 interface Props {
@@ -12,6 +12,8 @@ interface Props {
 }
 
 export function PaywallCTAButton({ identifier, packageType, priceString, purchasing, onPress }: Props) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   const typeKey = packageType ?? identifier;
   const label = packageTypeLabel(typeKey);
 
@@ -26,45 +28,46 @@ export function PaywallCTAButton({ identifier, packageType, priceString, purchas
         <Text style={styles.title}>{label}</Text>
         <Text style={styles.price}>{priceString}</Text>
       </View>
-      <View style={[styles.btn, { backgroundColor: Colors.primary }]}>
+      <View style={[styles.btn, { backgroundColor: colors.primary }]}>
         <Text style={styles.btnText}>{purchasing ? '...' : 'Buy'}</Text>
       </View>
     </TouchableOpacity>
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.surfaceCard,
-    borderRadius: 14,
-    padding: 16,
-    borderWidth: 0.5,
-    borderColor: Colors.hairline,
-    gap: 12,
-  },
-  left: {
-    flex: 1,
-  },
-  title: {
-    ...Typography.headline,
-    color: '#1A1A1A',
-  },
-  price: {
-    ...Typography.body,
-    color: 'rgba(30,30,30,0.6)',
-    marginTop: 2,
-  },
-  btn: {
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 999,
-  },
-  btnText: {
-    fontFamily: Typography.headline.fontFamily,
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.white,
-  },
-});
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    card: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.surfaceCard,
+      borderRadius: 14,
+      padding: 16,
+      borderWidth: 0.5,
+      borderColor: colors.hairline,
+      gap: 12,
+    },
+    left: {
+      flex: 1,
+    },
+    title: {
+      ...Typography.headline,
+      color: colors.textPrimary,
+    },
+    price: {
+      ...Typography.body,
+      color: colors.textSecondary,
+      marginTop: 2,
+    },
+    btn: {
+      paddingHorizontal: 20,
+      paddingVertical: 10,
+      borderRadius: 999,
+    },
+    btnText: {
+      fontFamily: Typography.headline.fontFamily,
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.white,
+    },
+  });

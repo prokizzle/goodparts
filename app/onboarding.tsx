@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors } from '../src/design-tokens/colors';
+import { useTheme } from '../src/theme/ThemeContext';
 import { WhisperModelLoadingScreen } from '../src/components/WhisperModelLoadingScreen';
 import { useOnboardingFlow } from '../src/hooks/useOnboardingFlow';
 import { OnboardingStepShell } from '../src/components/onboarding/OnboardingStepShell';
@@ -15,6 +15,7 @@ interface OnboardingProps { onComplete?: () => void }
 
 export default function OnboardingScreen({ onComplete }: OnboardingProps) {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const { state, actions } = useOnboardingFlow(onComplete);
   const { step, completionRequested, whisperPhase, whisperProgress, whisperError } = state;
   const { advance, skip, goBack, retryWhisperPrep } = actions;
@@ -31,7 +32,7 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
   }
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <OnboardingStepShell step={step} onBack={goBack} onSkip={skip}>
         {step === 0 && <OnboardingWelcome onNext={advance} />}
         {step === 1 && <OnboardingIFSIntro onNext={advance} />}
@@ -44,5 +45,5 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.background },
+  root: { flex: 1 },
 });

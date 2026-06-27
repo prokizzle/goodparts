@@ -1,70 +1,44 @@
-import { SETTINGS_SECTIONS, SettingsSection, SettingsRowConfig } from '../settingsConfig';
+import { SETTINGS_SECTIONS } from '../settingsConfig';
 
 describe('SETTINGS_SECTIONS', () => {
-  it('has 5 sections', () => {
-    expect(SETTINGS_SECTIONS).toHaveLength(5);
+  it('has the expected section titles in order', () => {
+    expect(SETTINGS_SECTIONS.map((s) => s.title)).toEqual([
+      'Practice',
+      'Appearance',
+      'Privacy & data',
+      'Subscription',
+      'Support',
+      undefined,
+    ]);
   });
 
-  it('section titles match expected values', () => {
-    const titles = SETTINGS_SECTIONS.map((s) => s.title);
-    expect(titles).toEqual(['Practice', 'Appearance', 'Privacy & data', 'Subscription', undefined]);
+  it('groups rows under each section as expected', () => {
+    const counts = SETTINGS_SECTIONS.map((s) => s.rows.length);
+    expect(counts).toEqual([2, 2, 4, 2, 2, 1]);
   });
 
-  it('Practice section has 2 rows', () => {
-    const section = SETTINGS_SECTIONS.find((s) => s.title === 'Practice')!;
-    expect(section.rows).toHaveLength(2);
+  it('the final untitled section is the auth row', () => {
+    const account = SETTINGS_SECTIONS.find((s) => s.title === undefined)!;
+    expect(account.rows[0].key).toBe('auth');
+    expect(account.rows[0].title).toBe('Sign in');
   });
 
-  it('Appearance section has 2 rows', () => {
-    const section = SETTINGS_SECTIONS.find((s) => s.title === 'Appearance')!;
-    expect(section.rows).toHaveLength(2);
+  it('navigable rows point at /settings/* routes', () => {
+    const routed = SETTINGS_SECTIONS.flatMap((s) => s.rows).filter((r) => r.route);
+    expect(routed.map((r) => r.key).sort()).toEqual(
+      ['applock', 'display', 'export', 'parts', 'privacy', 'reminders', 'theme'],
+    );
+    for (const r of routed) expect(r.route!.startsWith('/settings/')).toBe(true);
   });
 
-  it('Privacy & data section has 4 rows', () => {
-    const section = SETTINGS_SECTIONS.find((s) => s.title === 'Privacy & data')!;
-    expect(section.rows).toHaveLength(4);
-  });
-
-  it('Subscription section has 3 rows', () => {
-    const section = SETTINGS_SECTIONS.find((s) => s.title === 'Subscription')!;
-    expect(section.rows).toHaveLength(3);
-  });
-
-  it('untitled section has 1 row (Sign out)', () => {
-    const section = SETTINGS_SECTIONS.find((s) => s.title === undefined)!;
-    expect(section.rows).toHaveLength(1);
-    expect(section.rows[0].title).toBe('Sign out');
-  });
-
-  it('Sign out row is destructive and has no action', () => {
-    const section = SETTINGS_SECTIONS.find((s) => s.title === undefined)!;
-    const row = section.rows[0];
-    expect(row.destructive).toBe(true);
-    expect(row.hasAction).toBe(false);
-  });
-
-  it('all other rows have hasAction true', () => {
-    const otherRows = SETTINGS_SECTIONS
-      .filter((s) => s.title !== undefined)
-      .flatMap((s) => s.rows);
-    for (const row of otherRows) {
-      expect(row.hasAction).toBe(true);
-    }
-  });
-
-  it('GoodParts Plus row has badge Active', () => {
-    const sub = SETTINGS_SECTIONS.find((s) => s.title === 'Subscription')!;
-    const plus = sub.rows.find((r) => r.title === 'GoodParts Plus')!;
-    expect(plus.badge).toBe('Active');
-  });
-
-  it('every row has an icon and title', () => {
+  it('every row has a unique key, an icon, and a title', () => {
+    const keys = new Set<string>();
     for (const section of SETTINGS_SECTIONS) {
       for (const row of section.rows) {
-        expect(typeof row.icon).toBe('string');
         expect(row.icon.length).toBeGreaterThan(0);
-        expect(typeof row.title).toBe('string');
         expect(row.title.length).toBeGreaterThan(0);
+        expect(keys.has(row.key)).toBe(false);
+        keys.add(row.key);
       }
     }
   });

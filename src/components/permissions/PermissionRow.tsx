@@ -1,6 +1,6 @@
 import { StyleSheet, Text } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
 import { Typography } from '../../design-tokens/typography';
+import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import type { PermissionItem } from './permissionsCopy';
 
@@ -9,30 +9,33 @@ interface Props {
 }
 
 export function PermissionRow({ item }: Props) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   return (
     <>
-      <GoodPartsIcon name={item.iconName as any} size={44} color={Colors.accent} />
+      <GoodPartsIcon name={item.iconName as any} size={44} color={colors.accent} />
       <Text style={styles.title}>{item.label}</Text>
       <Text style={styles.body}>{item.body}</Text>
     </>
   );
 }
 
-const styles = StyleSheet.create({
-  title: {
-    fontFamily: Typography.title2.fontFamily,
-    fontSize: 22,
-    lineHeight: 27,
-    color: Colors.textPrimary,
-    marginTop: 16,
-    textAlign: 'center',
-  },
-  body: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 10,
-    marginBottom: 24,
-  },
-});
+const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    title: {
+      fontFamily: Typography.title2.fontFamily,
+      fontSize: 22,
+      lineHeight: 27,
+      color: c.textPrimary,
+      marginTop: 16,
+      textAlign: 'center',
+    },
+    body: {
+      fontSize: 14,
+      lineHeight: 20,
+      color: c.textSecondary,
+      textAlign: 'center',
+      marginTop: 10,
+      marginBottom: 24,
+    },
+  });

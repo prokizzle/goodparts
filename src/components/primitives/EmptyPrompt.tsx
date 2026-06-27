@@ -1,5 +1,5 @@
 import { StyleSheet, Text, TouchableOpacity } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
+import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon, GoodPartsIconName } from '../GoodPartsIcon';
 
 interface EmptyPromptProps {
@@ -9,6 +9,7 @@ interface EmptyPromptProps {
 }
 
 export function EmptyPrompt({ text, icon = 'mic', onPress }: EmptyPromptProps) {
+  const { colors } = useTheme();
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -16,8 +17,8 @@ export function EmptyPrompt({ text, icon = 'mic', onPress }: EmptyPromptProps) {
       activeOpacity={0.74}
       accessibilityRole="button"
     >
-      <GoodPartsIcon name={icon} size={15} color={Colors.textMuted} />
-      <Text style={styles.emptyPromptText}>{text}</Text>
+      <GoodPartsIcon name={icon} size={15} color={colors.textMuted} />
+      <Text style={[styles.emptyPromptText, { color: colors.textSecondary }]}>{text}</Text>
     </TouchableOpacity>
   );
 }
@@ -40,6 +41,5 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13.5,
     lineHeight: 19,
-    color: Colors.textSecondary,
   },
 });

@@ -1,0 +1,93 @@
+import React from 'react';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { SettingsScreen, SettingsCard, SettingsGroupLabel } from '../../src/components/settings/SettingsScreen';
+import { useTheme } from '../../src/theme/ThemeContext';
+import { Typography } from '../../src/design-tokens/typography';
+
+type SizeOption = {
+  value: 'small' | 'medium' | 'large';
+  label: string;
+  previewSize: number;
+};
+
+const OPTIONS: SizeOption[] = [
+  { value: 'small', label: 'Small', previewSize: 14 },
+  { value: 'medium', label: 'Medium', previewSize: 16 },
+  { value: 'large', label: 'Large', previewSize: 18 },
+];
+
+export default function DisplaySettingsScreen() {
+  const { textSize, setTextSize, textScale, colors } = useTheme();
+
+  const sampleSize = Math.round(16 * textScale);
+  const sampleLineHeight = Math.round(24 * textScale);
+
+  return (
+    <SettingsScreen title="Display" subtitle="Text size">
+      <SettingsGroupLabel>Text size</SettingsGroupLabel>
+      <SettingsCard>
+        {OPTIONS.map((option, index) => {
+          const selected = option.value === textSize;
+          return (
+            <TouchableOpacity
+              key={option.value}
+              activeOpacity={0.7}
+              onPress={() => setTextSize(option.value)}
+              style={[
+                styles.row,
+                index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+              ]}
+            >
+              <Text style={[Typography.body, { color: colors.textPrimary, fontSize: option.previewSize }]}>
+                {option.label}
+              </Text>
+              {selected ? (
+                <Text style={[Typography.body, styles.check, { color: colors.primary }]}>✓</Text>
+              ) : null}
+            </TouchableOpacity>
+          );
+        })}
+      </SettingsCard>
+
+      <SettingsGroupLabel>Preview</SettingsGroupLabel>
+      <SettingsCard>
+        <View style={styles.previewBody}>
+          <Text
+            style={[
+              Typography.body,
+              { color: colors.textPrimary, fontSize: sampleSize, lineHeight: sampleLineHeight },
+            ]}
+          >
+            This is how your journal will read.
+          </Text>
+        </View>
+      </SettingsCard>
+
+      <Text style={[Typography.caption, { color: colors.textMuted }, styles.note]}>
+        App-wide text scaling is still rolling out. Your choice is saved and previewed here in the meantime.
+      </Text>
+    </SettingsScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+  },
+  check: {
+    fontSize: 16,
+    marginLeft: 12,
+  },
+  previewBody: {
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+  },
+  note: {
+    paddingHorizontal: 4,
+    marginTop: 2,
+  },
+});

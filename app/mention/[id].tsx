@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors } from '../../src/design-tokens/colors';
 import { Typography } from '../../src/design-tokens/typography';
 import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { useJournalStore, type FSMention } from '../../src/store/journalStore';
 import { formatEntryDate } from '../../src/components/journal/journalEntrySelectors';
+import { useTheme } from '../../src/theme/ThemeContext';
 
 type Appearance = { entryId: string; context: string | null; createdAt: string | null };
 
@@ -18,6 +18,8 @@ export default function MentionDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
 
   const storeMention = useJournalStore((s) => s.mentions.find((m) => m.id === id));
   const loadMention = useJournalStore((s) => s.loadMention);
@@ -76,7 +78,7 @@ export default function MentionDetail() {
         </TouchableOpacity>
         {!mentionResolved ? (
           <View style={{ marginTop: 32, alignItems: 'flex-start' }}>
-            <ActivityIndicator color={Colors.textMuted} />
+            <ActivityIndicator color={colors.textMuted} />
           </View>
         ) : (
           <>
@@ -96,7 +98,7 @@ export default function MentionDetail() {
   return (
     <ScrollView
       contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 60 }}
-      style={{ backgroundColor: Colors.background }}
+      style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
@@ -107,14 +109,14 @@ export default function MentionDetail() {
       <View style={styles.body}>
         <View style={styles.hero}>
           <View style={styles.avatar}>
-            <Text style={[Typography.title2, { color: Colors.accent, fontSize: 22 }]}>
+            <Text style={[Typography.title2, { color: colors.accent, fontSize: 22 }]}>
               {(mention.name || mention.canonicalName || '?')[0].toUpperCase()}
             </Text>
           </View>
           <View style={{ flex: 1, gap: 6 }}>
             <Text style={Typography.title2}>{mention.name || mention.canonicalName}</Text>
             <View style={styles.chipRow}>
-              <PartChip label={mention.type} tone={Colors.accent} compact />
+              <PartChip label={mention.type} tone={colors.accent} compact />
             </View>
           </View>
         </View>
@@ -149,7 +151,7 @@ export default function MentionDetail() {
         <SectionHead title="Where they came up" style={styles.section} />
         {loading ? (
           <View style={styles.loading}>
-            <ActivityIndicator color={Colors.textMuted} />
+            <ActivityIndicator color={colors.textMuted} />
           </View>
         ) : appearances.length === 0 ? (
           <Text style={[Typography.subheadline, styles.empty]}>No entries recorded for this mention yet.</Text>
@@ -167,7 +169,7 @@ export default function MentionDetail() {
                 >
                   <View style={styles.appearanceMeta}>
                     <Text style={styles.appearanceDate}>{dateLabel ?? 'Entry'}</Text>
-                    <GoodPartsIcon name="chevronRight" size={15} color={Colors.textMuted} />
+                    <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />
                   </View>
                   {a.context ? <Text style={styles.context}>{a.context}</Text> : null}
                 </PressableSurface>
@@ -183,40 +185,41 @@ export default function MentionDetail() {
   );
 }
 
-const styles = StyleSheet.create({
-  notFound: { flex: 1, backgroundColor: Colors.background, paddingHorizontal: 18 },
-  header: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 4 },
-  backBtn: { paddingVertical: 6, paddingRight: 12, alignSelf: 'flex-start' },
-  backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: Colors.textSecondary },
-  body: { paddingHorizontal: 18 },
-  hero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },
-  avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.accent + '22',
-  },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  card: { padding: 16, marginTop: 18 },
-  statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 22, marginTop: 18 },
-  stat: { gap: 2 },
-  statValue: { fontFamily: Typography.title2.fontFamily, fontSize: 18, color: Colors.textPrimary },
-  statLabel: { ...Typography.caption, textTransform: 'uppercase', letterSpacing: 0.5 },
-  section: { paddingHorizontal: 0, paddingTop: 24, paddingBottom: 8 },
-  loading: { paddingVertical: 12, alignItems: 'flex-start' },
-  empty: { marginTop: 2 },
-  appearanceList: { gap: 10 },
-  appearance: { padding: 14, borderRadius: 14 },
-  appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  appearanceDate: { fontSize: 11.5, fontWeight: '700', color: Colors.textMuted },
-  context: {
-    marginTop: 8,
-    fontFamily: Typography.body.fontFamily,
-    fontSize: 14,
-    lineHeight: 20,
-    color: Colors.textSecondary,
-  },
-  cap: { textAlign: 'center', paddingTop: 4 },
-});
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    notFound: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 18 },
+    header: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 4 },
+    backBtn: { paddingVertical: 6, paddingRight: 12, alignSelf: 'flex-start' },
+    backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
+    body: { paddingHorizontal: 18 },
+    hero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },
+    avatar: {
+      width: 52,
+      height: 52,
+      borderRadius: 16,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.accent + '22',
+    },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    card: { padding: 16, marginTop: 18 },
+    statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 22, marginTop: 18 },
+    stat: { gap: 2 },
+    statValue: { fontFamily: Typography.title2.fontFamily, fontSize: 18, color: colors.textPrimary },
+    statLabel: { ...Typography.caption, textTransform: 'uppercase', letterSpacing: 0.5 },
+    section: { paddingHorizontal: 0, paddingTop: 24, paddingBottom: 8 },
+    loading: { paddingVertical: 12, alignItems: 'flex-start' },
+    empty: { marginTop: 2 },
+    appearanceList: { gap: 10 },
+    appearance: { padding: 14, borderRadius: 14 },
+    appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    appearanceDate: { fontSize: 11.5, fontWeight: '700', color: colors.textMuted },
+    context: {
+      marginTop: 8,
+      fontFamily: Typography.body.fontFamily,
+      fontSize: 14,
+      lineHeight: 20,
+      color: colors.textSecondary,
+    },
+    cap: { textAlign: 'center', paddingTop: 4 },
+  });

@@ -1,17 +1,22 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { Colors } from '../../design-tokens/colors';
+import { useTheme } from '../../theme/ThemeContext';
 
 interface JobDonePanelProps {
   onView: () => void;
 }
 
 export function JobDonePanel({ onView }: JobDonePanelProps) {
+  const { colors } = useTheme();
   return (
     <View style={styles.doneCard}>
-      <Text style={styles.doneText}>
+      <Text style={[styles.doneText, { color: colors.textPrimary }]}>
         Everything settled. Your entry is ready, with what came up gathered alongside it.
       </Text>
-      <TouchableOpacity onPress={onView} style={styles.viewEntryBtn} activeOpacity={0.85}>
+      <TouchableOpacity
+        onPress={onView}
+        style={[styles.viewEntryBtn, { backgroundColor: colors.accent, shadowColor: colors.accent }]}
+        activeOpacity={0.85}
+      >
         <Text style={styles.viewEntryText}>View the entry</Text>
       </TouchableOpacity>
     </View>
@@ -27,15 +32,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(92,138,84,0.20)',
   },
-  doneText: { fontSize: 13.5, lineHeight: 20, color: Colors.textPrimary },
+  doneText: { fontSize: 13.5, lineHeight: 20 },
   viewEntryBtn: {
     marginTop: 13,
     height: 44,
     borderRadius: 12,
-    backgroundColor: Colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: Colors.accent,
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.3,
     shadowRadius: 10,

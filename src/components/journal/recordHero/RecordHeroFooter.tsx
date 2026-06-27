@@ -1,5 +1,5 @@
 import { StyleSheet, Text } from 'react-native';
-import { Colors } from '../../../design-tokens/colors';
+import { useTheme } from '../../../theme/ThemeContext';
 
 interface RecordHeroFooterProps {
   error?: string | null;
@@ -7,6 +7,8 @@ interface RecordHeroFooterProps {
 }
 
 export function RecordHeroFooter({ error, hint }: RecordHeroFooterProps) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
   if (error) {
     return <Text style={styles.errorText}>{error}</Text>;
   }
@@ -16,19 +18,20 @@ export function RecordHeroFooter({ error, hint }: RecordHeroFooterProps) {
   return null;
 }
 
-const styles = StyleSheet.create({
-  errorText: {
-    marginTop: 12,
-    fontSize: 12,
-    lineHeight: 17,
-    color: Colors.error,
-    textAlign: 'center',
-  },
-  hintText: {
-    marginTop: 12,
-    fontSize: 12,
-    lineHeight: 17,
-    color: Colors.accentDeep,
-    textAlign: 'center',
-  },
-});
+const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    errorText: {
+      marginTop: 12,
+      fontSize: 12,
+      lineHeight: 17,
+      color: c.error,
+      textAlign: 'center',
+    },
+    hintText: {
+      marginTop: 12,
+      fontSize: 12,
+      lineHeight: 17,
+      color: c.accentDeep,
+      textAlign: 'center',
+    },
+  });
