@@ -203,6 +203,7 @@ export default function EntryDetail() {
                       activeOpacity={0.74}
                       onPress={() => router.push({ pathname: '/part/[id]', params: { id: p.partId } })}
                       accessibilityLabel={`Open the ${p.name} part`}
+                      style={styles.partChipTouch}
                     >
                       <PartChip role={p.roleCategory as RoleKey} label={p.name} />
                     </TouchableOpacity>
@@ -279,6 +280,10 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   partsEmpty: { marginTop: 2 },
   partList: { gap: 12 },
   partRow: { gap: 6, alignItems: 'flex-start' },
+  // partRow is full-width (stretched in partList), so capping the tap target at
+  // 100% gives the chip a definite width to wrap a long part name against
+  // instead of letting it overflow on one line.
+  partChipTouch: { maxWidth: '100%' },
   quote: {
     fontFamily: Typography.body.fontFamily,
     fontSize: 14,

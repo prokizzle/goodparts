@@ -27,7 +27,6 @@ export function PartChip({ role = 'unknown', label, tone, compact = false }: Par
           compact && styles.partChipTextCompact,
           { color: chipTone },
         ]}
-        numberOfLines={1}
       >
         {label ?? roleInfo.label}
       </Text>
@@ -38,7 +37,9 @@ export function PartChip({ role = 'unknown', label, tone, compact = false }: Par
 const styles = StyleSheet.create({
   partChip: {
     minHeight: 24,
-    maxWidth: 150,
+    // Cap at the parent width (not a fixed 150) so a long label wraps inside the
+    // pill instead of getting ellipsis-truncated — and never overflows the row.
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
