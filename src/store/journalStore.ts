@@ -135,7 +135,22 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         // Expected gate rejections (trial/quota) are handled by the paywall, not
         // bugs — only capture genuine save failures.
         if (!isExpectedGateRejection(e)) {
-          Sentry.captureException(e, { tags: { flow: 'submitEntry' } });
+          // Supabase/Postgrest errors are bare objects ({message,code,details,
+          // hint}); capturing them directly yields a useless "keys: message"
+          // event, so surface the real fields here and attach them to Sentry.
+          const pgErr = e as { message?: string; code?: string; details?: string; hint?: string };
+          if (__DEV__) {
+            console.error('[goodparts] submitEntry failed:', {
+              message: pgErr?.message,
+              code: pgErr?.code,
+              details: pgErr?.details,
+              hint: pgErr?.hint,
+            });
+          }
+          Sentry.captureException(e, {
+            tags: { flow: 'submitEntry', code: pgErr?.code },
+            extra: { message: pgErr?.message, details: pgErr?.details, hint: pgErr?.hint },
+          });
         }
         throw e;
       }

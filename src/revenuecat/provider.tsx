@@ -47,7 +47,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
         } else if (__DEV__) {
           console.warn('No current RevenueCat offering configured');
         }
-        const products = await Purchases.getProducts([PRODUCT_IDS.lifetime, PRODUCT_IDS.annual, PRODUCT_IDS.monthly]);
+        const products = await Purchases.getProducts([PRODUCT_IDS.annual, PRODUCT_IDS.monthly]);
         if (cancelled) return;
         setActiveProducts(products);
         addAppBreadcrumb('purchases', 'RevenueCat configured', {

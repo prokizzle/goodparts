@@ -1,10 +1,4 @@
-import {
-  AudioModule,
-  setAudioModeAsync,
-  IOSOutputFormat,
-  AudioQuality,
-  type RecordingOptions,
-} from 'expo-audio';
+import { AudioModule, setAudioModeAsync } from 'expo-audio';
 import { AppState, type AppStateStatus } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from './sentry';
@@ -14,6 +8,10 @@ import { addAppBreadcrumb } from './sentry';
 import * as FileSystem from 'expo-file-system/legacy';
 // @ts-ignore - whisper.rn root import is supported at runtime but not exposed in package exports.
 import { initWhisper } from 'whisper.rn';
+// @ts-ignore - realtime-transcription subpath resolves at runtime via the package's "./*" exports.
+import { RealtimeTranscriber } from 'whisper.rn/realtime-transcription';
+// @ts-ignore - adapters subpath resolves at runtime via the package's "./*" exports.
+import { AudioPcmStreamAdapter } from 'whisper.rn/realtime-transcription/adapters';
 
 import {
   WHISPER_MODEL_FILENAME,
@@ -24,33 +22,15 @@ import {
   classifyRecordingDuration,
   shouldStopRecordingOnAppState,
   normalizeRecordingError,
-  extractTranscription,
-  type WhisperTranscriptionResult,
+  stripNonSpeechMarkers,
 } from './recordingUtils';
 
-// whisper.rn requires a 16 kHz mono linear-PCM WAV. RecordingPresets.HIGH_QUALITY
-// produces 44.1 kHz stereo m4a/AAC, which whisper rejects with "Invalid WAV file".
-const WHISPER_RECORDING_OPTIONS: RecordingOptions = {
-  extension: '.wav',
-  sampleRate: 16000,
-  numberOfChannels: 1,
-  bitRate: 256000,
-  android: {
-    outputFormat: 'default',
-    audioEncoder: 'default',
-  },
-  ios: {
-    outputFormat: IOSOutputFormat.LINEARPCM,
-    audioQuality: AudioQuality.MAX,
-    linearPCMBitDepth: 16,
-    linearPCMIsBigEndian: false,
-    linearPCMIsFloat: false,
-  },
-  web: {
-    mimeType: 'audio/wav',
-    bitsPerSecond: 256000,
-  },
-};
+// Realtime transcription replaces the old "record a WAV → transcribe the file"
+// path. Android's MediaRecorder can't produce the 16 kHz mono PCM WAV whisper
+// needs (no PCM encoder), so we stream PCM straight from the mic into whisper
+// and transcribe in ~30s slices WHILE recording — which also kills the slow
+// post-stop transcription wait.
+const AUDIO_SLICE_SEC = 30;
 
 type WhisperDownloadPauseState = {
   url: string;
@@ -58,12 +38,10 @@ type WhisperDownloadPauseState = {
   resumeData?: string;
 };
 
+// We only need to confirm initWhisper returned a real context (has transcribe);
+// the realtime transcriber consumes the full whisper.rn context object directly.
 interface WhisperContext {
-  // whisper.rn's transcribe() returns a { stop, promise } wrapper, NOT a promise.
-  transcribe: (
-    uri: string,
-    options: { language: string }
-  ) => { stop: () => Promise<void>; promise: Promise<WhisperTranscriptionResult> };
+  transcribe: (...args: unknown[]) => unknown;
 }
 
 let context: WhisperContext | null = null;
@@ -275,6 +253,8 @@ export interface RecordingState {
   isTranscribing: boolean;
   duration: number;
   transcription: string;
+  /** Live transcript text, updated as slices are transcribed during recording. */
+  partialTranscript: string;
   error: string | null;
 }
 
@@ -295,7 +275,20 @@ export interface StartRecordingCallbacks {
   onAutoStop?: (result: RecordingResult | null, reason: 'capped' | 'backgrounded') => void;
 }
 
-let recorder: InstanceType<typeof AudioModule.AudioRecorder> | null = null;
+interface ActiveTranscriber {
+  start: () => Promise<void>;
+  stop: () => Promise<void>;
+}
+
+interface RealtimeSliceEvent {
+  // whisper.rn emits lifecycle events ('start', 'end') on the same callback as
+  // 'transcribe' results — only the latter carries real slice text.
+  type?: string;
+  sliceIndex: number;
+  data?: { result?: string };
+}
+
+let transcriber: ActiveTranscriber | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let trackedDuration = 0;
 let warnFired = false;
@@ -303,15 +296,33 @@ let isProcessingStop = false;
 let appStateSubscription: { remove: () => void } | null = null;
 let appStateLast: AppStateStatus = 'active';
 let autoStopInFlight: Promise<RecordingResult | null> | null = null;
+// Per-slice transcript text keyed by sliceIndex; joined in order for the live
+// and final transcript.
+let liveSlices: Record<number, string> = {};
+
+function assembleTranscript(): string {
+  return Object.keys(liveSlices)
+    .map(Number)
+    .sort((a, b) => a - b)
+    // Strip whisper's non-speech markers (e.g. "[BLANK_AUDIO]", "(music)") per
+    // slice so a silence-only slice collapses to '' and drops out — otherwise a
+    // silent recording saves marker text instead of the "no speech" error.
+    .map((i) => stripNonSpeechMarkers(liveSlices[i] ?? ''))
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 function resetRecorderState(): void {
   if (timer) { clearInterval(timer); timer = null; }
   if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
-  recorder = null;
+  transcriber = null;
   isProcessingStop = false;
   trackedDuration = 0;
   warnFired = false;
   appStateLast = 'active';
+  liveSlices = {};
   // Clear any leftover auto-stop promise. If a prior recording's
   // finalize hangs (transcription stuck), leaving this set blocks the
   // next manual `stopRecording()` from running, silently losing the
@@ -319,48 +330,35 @@ function resetRecorderState(): void {
   autoStopInFlight = null;
 }
 
-async function deleteRecordingFile(uri: string | null | undefined): Promise<void> {
-  if (!uri) return;
+async function restoreAudioSession(): Promise<void> {
   try {
-    await FileSystem.deleteAsync(uri, { idempotent: true });
+    await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
   } catch (e) {
     Sentry.captureException(e, {
-      tags: { flow: 'deleteRecordingFile', module: 'recording' },
+      tags: {
+        module: 'recording',
+        phase: 'teardown',
+        operation: 'audio_mode_restore',
+        flow: 'audioModeRestore',
+      },
       level: 'warning',
     });
+    // best-effort restore; don't mask a successful transcription
   }
 }
 
 async function finalizeRecording(
-  activeRecorder: InstanceType<typeof AudioModule.AudioRecorder>,
+  activeTranscriber: ActiveTranscriber,
   capturedDuration: number,
   onStateChange: (state: Partial<RecordingState>) => void
 ): Promise<RecordingResult | null> {
-  let recordingUri: string | null = null;
-  // Emit transcribing state BEFORE awaiting the native stop. The
-  // recorder's stop() can take a noticeable beat to flush its buffer;
-  // without this the UI would keep showing "RECORDING" past the user's
-  // tap.
+  // Emit transcribing state BEFORE awaiting stop — finishing the last slice can
+  // take a beat, and the UI shouldn't keep showing "RECORDING" past the tap.
+  // (Usually near-instant now, since most audio was transcribed while recording.)
   onStateChange({ isRecording: false, isTranscribing: true });
   try {
-    await activeRecorder.stop();
-    recordingUri = activeRecorder.uri ?? null;
-
-    if (!recordingUri) {
-      // Internal symptom — log the diagnostic context to Sentry but show
-      // the user something they can act on. The thrown message reaches
-      // the UI via normalizeRecordingError(error, 'Transcription failed').
-      Sentry.captureMessage('Recording finished without a URI', {
-        tags: { flow: 'stopRecording' },
-        level: 'error',
-      });
-      throw new Error('Could not access the recording. Please try again.');
-    }
-
-    const ctx = await ensureContext();
-    // transcribe() returns { stop, promise } — await the promise, not the wrapper.
-    const result = await ctx.transcribe(recordingUri, { language: 'en' }).promise;
-    const transcription = extractTranscription(result);
+    await activeTranscriber.stop();
+    const transcription = assembleTranscript();
     if (!transcription) {
       // Expected (silence / mic muted) — surface a friendly message WITHOUT
       // throwing, so it isn't reported to Sentry as an error.
@@ -373,7 +371,15 @@ async function finalizeRecording(
     }
     return { transcription, duration: capturedDuration };
   } catch (e) {
-    Sentry.captureException(e, { tags: { flow: 'stopRecording' } });
+    const err = e as { message?: string; code?: string };
+    if (__DEV__) {
+      console.error('[goodparts] transcription failed:', {
+        message: err?.message ?? String(e),
+        code: err?.code,
+        name: (e as Error)?.name,
+      });
+    }
+    Sentry.captureException(e, { tags: { flow: 'stopRecording', code: err?.code } });
     onStateChange({
       error: normalizeRecordingError(e, 'Transcription failed'),
       isRecording: false,
@@ -381,33 +387,20 @@ async function finalizeRecording(
     });
     return null;
   } finally {
-    await deleteRecordingFile(recordingUri);
     onStateChange({ isTranscribing: false });
     isProcessingStop = false;
-    try {
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-    } catch (e) {
-      Sentry.captureException(e, {
-        tags: {
-          module: 'recording',
-          phase: 'teardown',
-          operation: 'audio_mode_restore',
-          flow: 'audioModeRestore',
-        },
-        level: 'warning',
-      });
-      // best-effort restore; don't mask a successful transcription
-    }
+    liveSlices = {};
+    await restoreAudioSession();
   }
 }
 
-function detachRunningRecorder(): {
-  activeRecorder: InstanceType<typeof AudioModule.AudioRecorder>;
+function detachRunningTranscriber(): {
+  activeTranscriber: ActiveTranscriber;
   capturedDuration: number;
 } | null {
-  if (!recorder) return null;
-  const detached = { activeRecorder: recorder, capturedDuration: trackedDuration };
-  recorder = null;
+  if (!transcriber) return null;
+  const detached = { activeTranscriber: transcriber, capturedDuration: trackedDuration };
+  transcriber = null;
   isProcessingStop = true;
   if (timer) { clearInterval(timer); timer = null; }
   if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
@@ -420,20 +413,17 @@ async function triggerAutoStop(
   onAutoStop?: (result: RecordingResult | null, reason: 'capped' | 'backgrounded') => void
 ): Promise<void> {
   if (autoStopInFlight) return;
-  const detached = detachRunningRecorder();
+  const detached = detachRunningTranscriber();
   if (!detached) return;
 
   addAppBreadcrumb('recording', 'Recording auto-stopped', {
     durationSec: detached.capturedDuration,
     reason,
   });
-  // No preemptive `error` set here: the UI gets isTranscribing: true
-  // from finalizeRecording (covers the "wrapping up" affordance) and a
-  // final hint/error from the caller's onAutoStop based on whether
-  // transcription succeeded. Setting error here used to leave a sticky
-  // red message even on success.
+  // No preemptive `error` set here: the UI gets isTranscribing: true from
+  // finalizeRecording and a final hint/error from the caller's onAutoStop.
 
-  autoStopInFlight = finalizeRecording(detached.activeRecorder, detached.capturedDuration, onStateChange)
+  autoStopInFlight = finalizeRecording(detached.activeTranscriber, detached.capturedDuration, onStateChange)
     .finally(() => {
       autoStopInFlight = null;
     });
@@ -452,22 +442,21 @@ export async function startRecording(
   onStateChange: (state: Partial<RecordingState>) => void,
   callbacks: StartRecordingCallbacks = {}
 ): Promise<void> {
-  if (recorder) {
+  if (transcriber) {
     try {
-      await recorder.stop();
+      await transcriber.stop();
     } catch (e) {
       Sentry.captureException(e, { tags: { flow: 'recordingTeardown' } });
     }
-    recorder = null;
+    transcriber = null;
   }
 
   if (isProcessingStop) {
     // stopRecording crashed before its finally block could clear this flag.
     isProcessingStop = false;
   }
-  // Clear any leftover auto-stop promise from a prior recording so a
-  // manual stop on the next recording can't be silently swallowed by an
-  // orphan in-flight finalize.
+  // Clear any leftover auto-stop promise so a manual stop on the next recording
+  // can't be silently swallowed by an orphan in-flight finalize.
   autoStopInFlight = null;
 
   try {
@@ -477,24 +466,56 @@ export async function startRecording(
       return;
     }
 
-    // SDK 56 requires the global audio session to allow recording BEFORE the
-    // recorder prepares — otherwise iOS throws RecordingDisabledException
-    // ("Recording not allowed on iOS"). finalizeRecording resets allowsRecording
-    // to false on teardown so playback isn't stuck in record mode.
+    // SDK 56 requires the global audio session to allow recording BEFORE the mic
+    // stream starts — otherwise iOS throws RecordingDisabledException. The PCM
+    // stream lib does not configure the AVAudioSession itself, so we keep this.
+    // Reset to false on teardown so playback isn't stuck in record mode.
     await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-    recorder = new AudioModule.AudioRecorder(WHISPER_RECORDING_OPTIONS);
-    await recorder.prepareToRecordAsync();
-    recorder.record();
+
+    // Model must be ready (ModelDownloadGate covers the first-run download, but
+    // call defensively — returns the cached context if already initialized).
+    const ctx = await ensureContext();
+
+    liveSlices = {};
+    const active = new RealtimeTranscriber(
+      { whisperContext: ctx, audioStream: new AudioPcmStreamAdapter() },
+      {
+        audioSliceSec: AUDIO_SLICE_SEC,
+        audioMinSec: 1,
+        transcribeOptions: { language: 'en' },
+        promptPreviousSlices: true,
+      },
+      {
+        onTranscribe: (event: RealtimeSliceEvent) => {
+          // Ignore non-transcribe lifecycle events (e.g. 'start' fires with
+          // sliceIndex -1 and no result) — otherwise they'd overwrite real
+          // slice text with an empty string and drop it from the transcript.
+          if (event.type && event.type !== 'transcribe') return;
+          liveSlices[event.sliceIndex] = (event.data?.result ?? '').trim();
+          try {
+            onStateChange({ partialTranscript: assembleTranscript() });
+          } catch (e) {
+            Sentry.captureException(e, { tags: { flow: 'realtimeTranscribe' } });
+          }
+        },
+        onError: (error: string) => {
+          Sentry.captureException(new Error(error), { tags: { flow: 'realtimeTranscriber' } });
+        },
+      }
+    ) as ActiveTranscriber;
+    transcriber = active;
+
+    // Reset UI + counters BEFORE starting transcription. active.start() can
+    // synchronously emit the first slice's onTranscribe, and clearing
+    // partialTranscript afterwards would wipe that first live text.
     trackedDuration = 0;
     warnFired = false;
     if (timer) { clearInterval(timer); timer = null; }
     if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
     appStateLast = AppState.currentState;
-    // Reset transcribing too — a prior auto-stop's transcription may
-    // still be in flight, but THIS recording is fresh, so the UI should
-    // not inherit the prior recording's "listening back" state.
-    onStateChange({ isRecording: true, isTranscribing: false, duration: 0, error: null });
+    onStateChange({ isRecording: true, isTranscribing: false, duration: 0, partialTranscript: '', error: null });
     addAppBreadcrumb('recording', 'Recording started');
+    await active.start();
 
     timer = setInterval(() => {
       trackedDuration++;
@@ -522,7 +543,7 @@ export async function startRecording(
     appStateSubscription = AppState.addEventListener('change', (next) => {
       const prev = appStateLast;
       appStateLast = next;
-      if (shouldStopRecordingOnAppState(prev, next, recorder !== null)) {
+      if (shouldStopRecordingOnAppState(prev, next, transcriber !== null)) {
         void triggerAutoStop('backgrounded', onStateChange, callbacks.onAutoStop);
       }
     });
@@ -530,11 +551,7 @@ export async function startRecording(
     resetRecorderState();
     // If the session was switched into record mode before the failure, restore
     // it so playback isn't stuck in "recording allowed" mode.
-    try {
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-    } catch {
-      // best-effort restore
-    }
+    await restoreAudioSession();
     Sentry.captureException(e, { tags: { flow: 'startRecording' } });
     onStateChange({ error: normalizeRecordingError(e, 'Failed to start recording') });
   }
@@ -543,13 +560,8 @@ export async function startRecording(
 export async function stopRecording(
   onStateChange: (state: Partial<RecordingState>) => void
 ): Promise<RecordingResult | null> {
-  // If an auto-stop is already finishing the recording, await it for
-  // sequencing but return null instead of re-delivering its result —
-  // the auto-stop's onAutoStop callback has already persisted via the
-  // hook layer. Re-returning here would double-fire persistResult and
-  // briefly stomp a successful hint with a "Transcription failed"
-  // error. Caller-side dedup via autoStopJustFired ref completes the
-  // belt-and-suspenders.
+  // If an auto-stop is already finishing the recording, await it for sequencing
+  // but return null — its onAutoStop already persisted via the hook layer.
   if (autoStopInFlight) {
     try {
       await autoStopInFlight;
@@ -559,7 +571,7 @@ export async function stopRecording(
     return null;
   }
 
-  const detached = detachRunningRecorder();
+  const detached = detachRunningTranscriber();
   if (!detached) {
     resetRecorderState();
     onStateChange({ isRecording: false });
@@ -569,7 +581,7 @@ export async function stopRecording(
   addAppBreadcrumb('recording', 'Recording stopped', {
     durationSec: detached.capturedDuration,
   });
-  return finalizeRecording(detached.activeRecorder, detached.capturedDuration, onStateChange);
+  return finalizeRecording(detached.activeTranscriber, detached.capturedDuration, onStateChange);
 }
 
 export function releaseWhisper(): void {

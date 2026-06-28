@@ -1,16 +1,20 @@
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useRef } from 'react';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Typography } from '../../../design-tokens/typography';
 import { useTheme } from '../../../theme/ThemeContext';
 import { GoodPartsIcon } from '../../GoodPartsIcon';
 
 interface RecordHeroRecordingProps {
   durationLabel: string;
+  partialTranscript?: string;
   onPress: () => void;
 }
 
-export function RecordHeroRecording({ durationLabel, onPress }: RecordHeroRecordingProps) {
+export function RecordHeroRecording({ durationLabel, partialTranscript, onPress }: RecordHeroRecordingProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
+  const scrollRef = useRef<ScrollView>(null);
+  const hasText = !!partialTranscript && partialTranscript.trim().length > 0;
   return (
     <View style={styles.recordContent}>
       <View style={styles.recordingStateRow}>
@@ -18,7 +22,19 @@ export function RecordHeroRecording({ durationLabel, onPress }: RecordHeroRecord
         <Text style={styles.recordingLabel}>RECORDING</Text>
       </View>
       <Text style={styles.recordTimer}>{durationLabel}</Text>
-      <Text style={styles.recordSub}>Let any part speak. You can stop whenever.</Text>
+      {hasText ? (
+        <ScrollView
+          ref={scrollRef}
+          style={styles.transcriptBox}
+          contentContainerStyle={styles.transcriptContent}
+          onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.transcriptText}>{partialTranscript}</Text>
+        </ScrollView>
+      ) : (
+        <Text style={styles.recordSub}>Let any part speak. You can stop whenever.</Text>
+      )}
       <TouchableOpacity
         onPress={onPress}
         style={styles.recordOrbStop}
@@ -69,6 +85,22 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     color: colors.textSecondary,
     textAlign: 'center',
     marginTop: 8,
+  },
+  transcriptBox: {
+    alignSelf: 'stretch',
+    maxHeight: 132,
+    marginTop: 12,
+    marginHorizontal: 4,
+  },
+  transcriptContent: {
+    paddingVertical: 2,
+  },
+  transcriptText: {
+    fontFamily: Typography.journalBody.fontFamily,
+    fontSize: 15,
+    lineHeight: 23,
+    color: colors.textPrimary,
+    textAlign: 'center',
   },
   recordOrbStop: {
     width: 78,

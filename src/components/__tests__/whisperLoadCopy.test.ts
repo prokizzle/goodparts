@@ -5,8 +5,8 @@ describe('whisperLoadTitle', () => {
     expect(whisperLoadTitle(true)).toBe('Could not prepare voice model');
   });
 
-  it('returns preparing title when isError is false', () => {
-    expect(whisperLoadTitle(false)).toBe('Preparing voice model');
+  it('returns first-time setup title when isError is false', () => {
+    expect(whisperLoadTitle(false)).toBe('Setting up for the first time');
   });
 });
 
@@ -20,11 +20,11 @@ describe('whisperLoadDetail', () => {
   });
 
   it('returns checking message', () => {
-    expect(whisperLoadDetail('checking')).toBe('Checking local model cache.');
+    expect(whisperLoadDetail('checking')).toBe('Checking your device for the voice model.');
   });
 
   it('returns initializing message', () => {
-    expect(whisperLoadDetail('initializing')).toBe('Loading the local model.');
+    expect(whisperLoadDetail('initializing')).toBe('Loading the English voice model.');
   });
 
   it('returns download message for downloading phase', () => {

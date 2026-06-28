@@ -19,8 +19,15 @@ import {
   navigationIntegration,
 } from '../src/services/sentry';
 
+// Without a DSN (e.g. running the dev client against local Metro, which doesn't
+// load the EAS-only EXPO_PUBLIC_SENTRY_DSN) the native SDK can't connect and
+// captureException throws "cannot connect to sentry native sdk". Disable Sentry
+// entirely in that case so it stays a no-op instead of crashing app flows.
+const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
+
 Sentry.init({
-  dsn: process.env.EXPO_PUBLIC_SENTRY_DSN,
+  dsn: sentryDsn,
+  enabled: !!sentryDsn,
   debug: __DEV__,
   environment: __DEV__ ? 'development' : 'production',
   enableAutoSessionTracking: true,
@@ -29,9 +36,9 @@ Sentry.init({
   profilesSampleRate: 1.0,
   attachScreenshot: true,
   attachStacktrace: true,
-  enableNativeCrashHandling: true,
-  enableNative: true,
-  enableNativeFramesTracking: !isRunningInExpoGo(),
+  enableNativeCrashHandling: !!sentryDsn,
+  enableNative: !!sentryDsn,
+  enableNativeFramesTracking: !!sentryDsn && !isRunningInExpoGo(),
   maxBreadcrumbs: 100,
   integrations: (defaults) => buildSentryIntegrations(defaults),
   beforeBreadcrumb,

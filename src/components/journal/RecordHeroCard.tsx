@@ -10,6 +10,7 @@ interface RecordHeroCardProps {
   recording: boolean;
   transcribing: boolean;
   durationLabel: string;
+  partialTranscript?: string;
   error?: string | null;
   hint?: string | null;
   onPress: () => void;
@@ -19,6 +20,7 @@ export function RecordHeroCard({
   recording,
   transcribing,
   durationLabel,
+  partialTranscript,
   error,
   hint,
   onPress,
@@ -30,7 +32,7 @@ export function RecordHeroCard({
       <View style={styles.recordWashOne} />
       <View style={styles.recordWashTwo} />
       {recording ? (
-        <RecordHeroRecording durationLabel={durationLabel} onPress={onPress} />
+        <RecordHeroRecording durationLabel={durationLabel} partialTranscript={partialTranscript} onPress={onPress} />
       ) : transcribing ? (
         <RecordHeroTranscribing />
       ) : (

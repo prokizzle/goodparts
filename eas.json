@@ -32,6 +32,15 @@
       "ios": {
         "resourceClass": "m-medium"
       }
+    },
+    "internal": {
+      "distribution": "store",
+      "autoIncrement": true,
+      "channel": "internal",
+      "environment": "production",
+      "android": {
+        "buildType": "app-bundle"
+      }
     }
   },
   "submit": {
@@ -43,6 +52,16 @@
     "development-tf": {
       "ios": {
         "ascAppId": "6757692886"
+      },
+      "android": {
+        "serviceAccountKeyPath": "./play-service-account.json",
+        "track": "internal"
+      }
+    },
+    "internal": {
+      "android": {
+        "serviceAccountKeyPath": "./play-service-account.json",
+        "track": "internal"
       }
     }
   }

@@ -12,7 +12,6 @@ const API_KEY = resolveRevenueCatApiKey({
 export const ENTITLEMENT_ID = 'GoodParts Pro';
 
 export const PRODUCT_IDS = {
-  lifetime: 'com.feelingmindful.goodparts.lifetime',
   annual: 'com.feelingmindful.goodparts.annual',
   monthly: 'com.feelingmindful.goodparts.monthly',
 } as const;

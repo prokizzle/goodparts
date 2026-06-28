@@ -76,7 +76,7 @@ export default function JournalTab() {
     }
   };
 
-  const { isRecording: recording, isTranscribing: transcribing, duration, error, hint, handleMic } =
+  const { isRecording: recording, isTranscribing: transcribing, duration, partialTranscript, error, hint, handleMic } =
     useRecordingFlow({ saveEntry });
 
   // Subscribed = RevenueCat entitlement OR the server's subscription status
@@ -127,6 +127,7 @@ export default function JournalTab() {
           recording={recording}
           transcribing={transcribing}
           durationLabel={formatRecordingDuration(duration)}
+          partialTranscript={partialTranscript}
           error={error}
           hint={hint}
           onPress={onRecord}

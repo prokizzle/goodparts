@@ -26,6 +26,8 @@ interface RecordingFlow {
   isRecording: boolean;
   isTranscribing: boolean;
   duration: number;
+  /** Live transcript text, growing as slices transcribe during recording. */
+  partialTranscript: string;
   hint: string | null;
   error: string | null;
   handleMic: () => Promise<void>;
@@ -41,6 +43,7 @@ export function useRecordingFlow({ saveEntry }: UseRecordingFlowOptions): Record
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [duration, setDuration] = useState(0);
+  const [partialTranscript, setPartialTranscript] = useState('');
   const [hint, setHint] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,6 +51,7 @@ export function useRecordingFlow({ saveEntry }: UseRecordingFlowOptions): Record
     if (s.isRecording !== undefined) setIsRecording(s.isRecording);
     if (s.isTranscribing !== undefined) setIsTranscribing(s.isTranscribing);
     if (s.duration !== undefined) setDuration(s.duration);
+    if (s.partialTranscript !== undefined) setPartialTranscript(s.partialTranscript);
     if (s.error !== undefined) setError(s.error);
   }, []);
 
@@ -119,5 +123,5 @@ export function useRecordingFlow({ saveEntry }: UseRecordingFlowOptions): Record
     });
   }, [isRecording, applyState, persistResult]);
 
-  return { isRecording, isTranscribing, duration, hint, error, handleMic };
+  return { isRecording, isTranscribing, duration, partialTranscript, hint, error, handleMic };
 }
