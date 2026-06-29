@@ -1,7 +1,7 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
-import { packageTypeLabel } from '../paywallCopy';
+import { packageTypeLabel, ctaLabel } from '../paywallCopy';
 
 interface Props {
   identifier: string;
@@ -29,7 +29,7 @@ export function PaywallCTAButton({ identifier, packageType, priceString, purchas
         <Text style={styles.price}>{priceString}</Text>
       </View>
       <View style={[styles.btn, { backgroundColor: colors.primary }]}>
-        <Text style={styles.btnText}>{purchasing ? '...' : 'Buy'}</Text>
+        <Text style={styles.btnText}>{purchasing ? '...' : ctaLabel(typeKey)}</Text>
       </View>
     </TouchableOpacity>
   );

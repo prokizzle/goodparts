@@ -14,3 +14,14 @@ export function packageTypeLabel(typeOrId: string): string {
   if (u === 'MONTHLY' || typeOrId.includes('monthly')) return 'Monthly';
   return typeOrId;
 }
+
+/**
+ * CTA verb for the purchase button. Recurring plans → "Subscribe"; the one-time
+ * lifetime product → "Get Lifetime" (never "Subscribe", which would misdescribe
+ * a non-renewing purchase and risk App Review rejection).
+ */
+export function ctaLabel(typeOrId: string): string {
+  const u = typeOrId.toUpperCase();
+  if (u === 'LIFETIME' || typeOrId.includes('lifetime')) return 'Get Lifetime';
+  return 'Subscribe';
+}

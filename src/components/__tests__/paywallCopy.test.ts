@@ -1,4 +1,4 @@
-import { PRO_FEATURES, packageTypeLabel } from '../paywallCopy';
+import { PRO_FEATURES, packageTypeLabel, ctaLabel } from '../paywallCopy';
 
 describe('PRO_FEATURES', () => {
   it('has 5 features', () => {
@@ -31,5 +31,19 @@ describe('packageTypeLabel', () => {
 
   it('returns the original string for unknown types', () => {
     expect(packageTypeLabel('UNKNOWN')).toBe('UNKNOWN');
+  });
+});
+
+describe('ctaLabel', () => {
+  it('returns Get Lifetime for the lifetime product (type + identifier)', () => {
+    expect(ctaLabel('LIFETIME')).toBe('Get Lifetime');
+    expect(ctaLabel('com.feelingmindful.goodparts.lifetime')).toBe('Get Lifetime');
+  });
+
+  it('returns Subscribe for recurring plans and anything else', () => {
+    expect(ctaLabel('ANNUAL')).toBe('Subscribe');
+    expect(ctaLabel('MONTHLY')).toBe('Subscribe');
+    expect(ctaLabel('com.feelingmindful.goodparts.annual')).toBe('Subscribe');
+    expect(ctaLabel('UNKNOWN')).toBe('Subscribe');
   });
 });
