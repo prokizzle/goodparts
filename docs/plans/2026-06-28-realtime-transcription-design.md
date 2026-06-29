@@ -30,7 +30,7 @@ Transcript assembly: `onSliceTranscriptionStabilized(text)` appends finalized sl
 
 ## Implementation — contained in `src/services/recording.ts`
 Keep the existing contract that `useRecordingFlow` depends on; reimplement the body:
-- `RecordingState` gains `partialTranscript?: string` (the live text).
+- `RecordingState` gains `partialTranscript: string` (the live text; always present — defaults to `''` when idle).
 - `startRecording(onState, { onAutoStop, onApproachingLimit })`:
   - `ensureContext()` (existing model download/init stays — realtime needs the model).
   - build the transcriber; accumulate transcript; push `onState({ partialTranscript })` on updates.
