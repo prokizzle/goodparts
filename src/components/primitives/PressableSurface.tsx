@@ -1,6 +1,7 @@
 import { ReactNode } from 'react';
 import { StyleProp, StyleSheet, TouchableOpacity, View, ViewStyle } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { Radius, Shadow } from '../../design-tokens/spacing';
 
 interface PressableSurfaceProps {
   children: ReactNode;
@@ -44,14 +45,8 @@ export function PressableSurface({
 
 const styles = StyleSheet.create({
   surfaceCard: {
-    borderRadius: 16,
+    borderRadius: Radius.lg,
     borderWidth: 0.5,
   },
-  surfaceCardElevated: {
-    shadowColor: '#2e3b2a',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 12,
-    elevation: 2,
-  },
+  surfaceCardElevated: { ...Shadow.cardWarm },
 });

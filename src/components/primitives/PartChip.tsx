@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { RoleKey, ROLES } from '../../design-tokens/colors';
 import { Typography } from '../../design-tokens/typography';
+import { Radius } from '../../design-tokens/spacing';
 
 interface PartChipProps {
   role?: RoleKey;
@@ -45,7 +46,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 999,
+    borderRadius: Radius.pill,
   },
   partChipCompact: {
     minHeight: 22,

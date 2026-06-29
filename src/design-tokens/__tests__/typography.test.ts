@@ -6,9 +6,9 @@ describe('Typography', () => {
     expect(Typography.display.fontSize).toBe(34);
   });
 
-  it('defines body as DM Sans at 15pt', () => {
+  it('defines body as DM Sans at 17pt', () => {
     expect(Typography.body.fontFamily).toBe('DMSans-Regular');
-    expect(Typography.body.fontSize).toBe(15);
+    expect(Typography.body.fontSize).toBe(17);
   });
 
   it('has all expected style keys', () => {
