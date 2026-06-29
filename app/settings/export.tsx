@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Share, Alert } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as Sharing from 'expo-sharing';
+import * as Sentry from '@sentry/react-native';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { Typography } from '../../src/design-tokens/typography';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
@@ -50,16 +50,36 @@ export default function ExportScreen() {
       }
       const uri = dir + 'goodparts-export.json';
       await FileSystem.writeAsStringAsync(uri, json);
-      // expo-sharing attaches the file on both iOS and Android; RN Share's `url`
-      // is iOS-only and would drop the file on Android.
-      if (await Sharing.isAvailableAsync()) {
+      // expo-sharing is the only path that attaches the file on both platforms.
+      // Load it lazily — a static import would crash this screen on an older
+      // dev-client binary that lacks the native module. The catch handles that
+      // (common) case AND logs any OTHER import failure to Sentry before falling
+      // back to RN Share, so a real regression inside expo-sharing isn't masked.
+      let Sharing: typeof import('expo-sharing') | null = null;
+      try {
+        Sharing = await import('expo-sharing');
+      } catch (e) {
+        Sentry.captureException(e, { tags: { flow: 'exportShareImport' } });
+        Sharing = null;
+      }
+      let sharedViaExpo = false;
+      if (Sharing && (await Sharing.isAvailableAsync())) {
+        // expo-sharing is present: commit to it as the file-attaching path. Mark
+        // handled BEFORE the call so a shareAsync failure does NOT silently fall
+        // back to RN Share (which can't attach the file on Android) — a real
+        // error propagates to the outer catch and surfaces "Export failed".
+        sharedViaExpo = true;
         await Sharing.shareAsync(uri, {
           mimeType: 'application/json',
           dialogTitle: 'Export your GoodParts data',
           UTI: 'public.json',
         });
-      } else {
-        await Share.share({ url: uri, message: 'My GoodParts journal export' });
+      }
+      if (!sharedViaExpo) {
+        // RN Share fallback (expo-sharing unavailable). `url` attaches the file
+        // on iOS but is ignored on Android, so put the file path in the message
+        // too — otherwise Android users get neither an attachment nor the path.
+        await Share.share({ url: uri, message: `My GoodParts journal export\n${uri}` });
       }
     } catch {
       Alert.alert('Export failed', 'Could not create the export file.');

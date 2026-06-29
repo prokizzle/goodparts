@@ -65,7 +65,9 @@
       "package": "com.feelingmindful.goodparts",
       "permissions": [
         "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS"
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE"
       ]
     },
     "web": {
@@ -80,6 +82,9 @@
     },
     "updates": {
       "url": "https://u.expo.dev/d9f1ca4c-4f44-46b7-99a7-d0ccda143e02"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
     }
   }
 }

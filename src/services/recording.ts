@@ -8,10 +8,16 @@ import { addAppBreadcrumb } from './sentry';
 import * as FileSystem from 'expo-file-system/legacy';
 // @ts-expect-error - whisper.rn root import is supported at runtime but not exposed in package exports.
 import { initWhisper } from 'whisper.rn';
-// @ts-expect-error - realtime-transcription subpath resolves at runtime via the package's "./*" exports.
-import { RealtimeTranscriber } from 'whisper.rn/realtime-transcription';
-// @ts-expect-error - adapters subpath resolves at runtime via the package's "./*" exports.
-import { AudioPcmStreamAdapter } from 'whisper.rn/realtime-transcription/adapters';
+// Metro doesn't resolve whisper.rn's "./*" package-exports subpath (it falls back
+// to legacy resolution), so use the src/ path — whisper.rn's documented fallback
+// — which resolves to src/realtime-transcription/index.ts. The directive must sit
+// IMMEDIATELY above the import (no intervening comment lines) to actually apply.
+// @ts-expect-error - subpath has no published types under this resolution.
+import { RealtimeTranscriber } from 'whisper.rn/src/realtime-transcription';
+// The adapters directory has no index barrel, so import the specific adapter file
+// (the realtime index does NOT re-export adapters).
+// @ts-expect-error - subpath has no published types under this resolution.
+import { AudioPcmStreamAdapter } from 'whisper.rn/src/realtime-transcription/adapters/AudioPcmStreamAdapter';
 
 import {
   WHISPER_MODEL_FILENAME,
