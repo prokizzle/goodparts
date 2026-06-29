@@ -25,7 +25,7 @@ export function ThreadPromptCard({ onPress, prompt }: ThreadPromptCardProps) {
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.threadEyebrow}>A GENTLE PROMPT</Text>
-        <Text style={styles.threadTitle} numberOfLines={3}>
+        <Text style={styles.threadTitle}>
           {prompt ?? "What's asking for your attention right now?"}
         </Text>
       </View>
