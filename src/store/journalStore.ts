@@ -64,7 +64,7 @@ interface JournalState {
   serverPrompts: sb.ServerPrompt[];
 
   initialize: () => Promise<void>;
-  addEntry: (transcript: string, duration?: number) => Promise<void>;
+  addEntry: (transcript: string, duration?: number, promptId?: string | null) => Promise<void>;
   loadAll: () => Promise<void>;
   watchPipeline: (entryId: string) => () => void;
   retryEntry: (entryId: string) => Promise<void>;
@@ -123,14 +123,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     }
   },
 
-  addEntry: async (transcript: string, audioDuration?: number) => {
+  addEntry: async (transcript: string, audioDuration?: number, promptId?: string | null) => {
     const { uid } = get();
     if (!uid) throw new Error('Not authenticated');
     const trimmed = transcript.trim();
     if (!trimmed) throw new Error('Cannot save an empty entry');
     if (USE_SUPABASE) {
       try {
-        await sb.submitEntry(trimmed, audioDuration);
+        await sb.submitEntry(trimmed, audioDuration, promptId);
       } catch (e) {
         // Expected gate rejections (trial/quota) are handled by the paywall, not
         // bugs — only capture genuine save failures.
@@ -159,6 +159,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         transcript: trimmed,
         status: 'received',
         audioDuration: audioDuration ?? null,
+        promptId: promptId ?? null,
         createdAt: Timestamp.now(),
       });
     }

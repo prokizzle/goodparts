@@ -7,14 +7,20 @@ import {
 } from '../promptGenerator';
 
 describe('pickCardPrompt', () => {
-  const server = [{ text: 'Tell me more about The Critic.' }, { text: "What's alive with Mom?" }];
+  const server = [
+    { id: 'pr1', text: 'Tell me more about The Critic.' },
+    { id: 'pr2', text: "What's alive with Mom?" },
+  ];
 
-  it('falls back to the reflective text when there are no server prompts', () => {
-    expect(pickCardPrompt([], 'reflect text')).toBe('reflect text');
+  it('falls back to the reflective text (no id) when there are no server prompts', () => {
+    expect(pickCardPrompt([], 'reflect text')).toEqual({ text: 'reflect text', id: null });
   });
 
-  it('prefers the top-ranked server prompt', () => {
-    expect(pickCardPrompt(server, 'reflect text')).toBe('Tell me more about The Critic.');
+  it('prefers the top-ranked server prompt and returns its id', () => {
+    expect(pickCardPrompt(server, 'reflect text')).toEqual({
+      text: 'Tell me more about The Critic.',
+      id: 'pr1',
+    });
   });
 });
 

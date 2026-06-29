@@ -85,14 +85,16 @@ export function pickPrompt(
 }
 
 /**
- * Text for the journal card: the top-ranked server prompt (callers pass them
- * priority-ordered) wins over the daily reflective fallback. The server prompt
- * set is regenerated each entry, so an answered (gap-filled) one drops off on its
- * own — no client-side answer tracking needed.
+ * The journal card's prompt: the top-ranked server prompt (callers pass them
+ * priority-ordered) wins over the daily reflective fallback. Returns the `id`
+ * too so a tap can attach it to the recording (the server marks it answered +
+ * feeds it to analysis); `id` is null for the local fallback, which records as a
+ * plain entry. An answered server prompt drops off on the next reload on its own.
  */
 export function pickCardPrompt(
-  serverPrompts: readonly { text: string }[],
+  serverPrompts: readonly { id: string; text: string }[],
   fallbackText: string,
-): string {
-  return serverPrompts[0]?.text ?? fallbackText;
+): { text: string; id: string | null } {
+  const top = serverPrompts[0];
+  return top ? { text: top.text, id: top.id } : { text: fallbackText, id: null };
 }

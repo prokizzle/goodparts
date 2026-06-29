@@ -1,5 +1,5 @@
 import { ScrollView, View, Modal } from 'react-native';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../src/theme/ThemeContext';
@@ -57,16 +57,28 @@ export default function JournalTab() {
   // reflective one. The server regenerates the set each entry, so an answered
   // prompt drops off on its own — no client answer tracking.
   const serverPrompts = useJournalStore((s) => s.serverPrompts);
-  const cardPromptText = pickCardPrompt(
+  const cardPrompt = pickCardPrompt(
     serverPrompts,
     dayPrompt?.text ?? "What's asking for your attention right now?",
   );
 
+  // The prompt id captured when recording started from the prompt card (null for
+  // a free entry). A ref, not state, so it survives across the async record→stop
+  // cycle without re-rendering. Attached to the entry on save, then cleared.
+  const activePromptIdRef = useRef<string | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
+  // Guards the brief window between "start tapped" and `recording` flipping true,
+  // so a second tap can't re-enter the start path and clobber the captured prompt
+  // attribution. Cleared once the flow returns fully idle (after save, or abort).
+  const startPendingRef = useRef(false);
+
   // Backstop: if the client trial pre-check was stale and submit_entry rejects
   // with the server trial gate, show the paywall instead of a "failed to save".
   const saveEntry = async (transcript: string, audioDuration?: number) => {
+    const promptId = activePromptIdRef.current;
+    activePromptIdRef.current = null;
     try {
-      await addEntry(transcript, audioDuration);
+      await addEntry(transcript, audioDuration, promptId);
     } catch (e) {
       if (isTrialExhaustedError(e)) {
         setPaywallVisible(true);
@@ -79,6 +91,12 @@ export default function JournalTab() {
   const { isRecording: recording, isTranscribing: transcribing, duration, partialTranscript, error, hint, handleMic } =
     useRecordingFlow({ saveEntry });
 
+  // Release the start guard once recording fully settles (saved, or a start that
+  // never took — e.g. an error before it began), so the next entry can record.
+  useEffect(() => {
+    if (!recording && !transcribing) startPendingRef.current = false;
+  }, [recording, transcribing, error]);
+
   // Subscribed = RevenueCat entitlement OR the server's subscription status
   // (the latter covers the window where isPro is still false mid-bootstrap).
   const subscribed = isPro || subscriptionStatus === 'active' || subscriptionStatus === 'inGracePeriod';
@@ -90,19 +108,37 @@ export default function JournalTab() {
   // Gate at the START of a recording: show the paywall instead of letting a
   // trial-exhausted user speak + transcribe only to be rejected by submit_entry.
   // (Stopping an in-flight recording always passes through.)
-  const onRecord = () => {
-    if (!recording && !transcribing && rcSettled && isTrialBlocked(trialEntriesUsed, subscribed)) {
-      setPaywallVisible(true);
-      return;
+  // Start (or stop) recording. On a fresh start, remember which prompt drove it
+  // (null = free entry) so saveEntry can attach it, and run `onStart` (e.g. the
+  // scroll) only once the start actually commits — never when the paywall blocks
+  // it or a start is already in flight. A tap while recording/transcribing is a
+  // stop, which passes straight through and leaves the captured promptId intact.
+  const beginRecord = (promptId: string | null, onStart?: () => void) => {
+    const idle = !recording && !transcribing;
+    if (idle) {
+      if (startPendingRef.current) return; // a start is already in flight — ignore
+      if (rcSettled && isTrialBlocked(trialEntriesUsed, subscribed)) {
+        setPaywallVisible(true);
+        return;
+      }
+      startPendingRef.current = true;
+      activePromptIdRef.current = promptId;
+      onStart?.();
     }
     void handleMic();
   };
+  const onRecord = () => beginRecord(null);
+  // The record card sits above the prompt card — scroll it into view (only when
+  // recording actually begins) so the user sees the live transcript.
+  const onRecordPrompt = () =>
+    beginRecord(cardPrompt.id, () => scrollRef.current?.scrollTo({ y: 0, animated: true }));
 
   if (!allGranted) return <PermissionsGate />;
 
   return (
     <>
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }}
         showsVerticalScrollIndicator={false}
         style={{ backgroundColor: colors.background }}
@@ -139,7 +175,7 @@ export default function JournalTab() {
           </>
         )}
         <View style={styles.threadSpacer}>
-          <ThreadPromptCard onPress={onRecord} prompt={cardPromptText} />
+          <ThreadPromptCard onPress={onRecordPrompt} prompt={cardPrompt.text} />
         </View>
         <JournalEntriesSection
           entries={entries}

@@ -13,13 +13,21 @@ import {
 import type { JournalEntry, Part, Mention, Insight } from '../data/model';
 
 /** Server-side admit: gate + atomic create + enqueue. Returns the new entry id. */
-export async function submitEntry(transcript: string, audioDuration?: number): Promise<string> {
+export async function submitEntry(
+  transcript: string,
+  audioDuration?: number,
+  promptId?: string | null,
+): Promise<string> {
   const trimmed = transcript.trim();
   if (trimmed.length === 0) throw new Error('Cannot submit an empty entry');
   await ensureSupabaseAuth();
+  // Answering a prompt: the RPC stores entries.prompt_id and flips the prompt to
+  // 'answered' (retires it from suggest-prompts); the worker uses it as analysis
+  // context. Omitted/null = a plain, prompt-less entry.
   const { data, error } = await supabase.rpc('submit_entry', {
     p_transcript: trimmed,
     p_audio_duration: audioDuration ?? null,
+    p_prompt_id: promptId ?? null,
   });
   if (error) throw error;
   if (typeof data !== 'string' || data.length === 0) {
