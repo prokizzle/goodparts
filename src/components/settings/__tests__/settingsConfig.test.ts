@@ -31,11 +31,11 @@ describe('SETTINGS_SECTIONS', () => {
     for (const r of routed) expect(r.route!.startsWith('/settings/')).toBe(true);
   });
 
-  it('every row has a unique key, an icon, and a title', () => {
+  it('every row has a unique key + title, and a non-empty icon when set', () => {
     const keys = new Set<string>();
     for (const section of SETTINGS_SECTIONS) {
       for (const row of section.rows) {
-        expect(row.icon.length).toBeGreaterThan(0);
+        if (row.icon !== undefined) expect(row.icon.length).toBeGreaterThan(0);
         expect(row.title.length).toBeGreaterThan(0);
         expect(keys.has(row.key)).toBe(false);
         keys.add(row.key);

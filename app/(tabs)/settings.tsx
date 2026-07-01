@@ -6,7 +6,8 @@ import Constants from 'expo-constants';
 import Purchases from 'react-native-purchases';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { Typography } from '../../src/design-tokens/typography';
-import { SettingsRow } from '../../src/components/settings/SettingsRow';
+import { SettingsRow, type SettingsRowProps } from '../../src/components/settings/SettingsRow';
+import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { SETTINGS_SECTIONS, type SettingsRowConfig } from '../../src/components/settings/settingsConfig';
 import { formatSubscription } from '../../src/components/settings/subscriptionDisplay';
 import { useJournalStore } from '../../src/store/journalStore';
@@ -114,7 +115,7 @@ export default function SettingsTab() {
 
   // Per-row dynamic enrichment keyed off SettingsRowConfig.key.
   const resolveRow = (row: SettingsRowConfig): SettingsRowProps => {
-    const base = { icon: row.icon, title: row.title, subtitle: row.subtitle, value: row.value, badge: row.badge };
+    const base = { icon: row.icon, iconColor: row.iconColor, title: row.title, subtitle: row.subtitle, value: row.value, badge: row.badge };
     const nav = row.route ? () => router.push(row.route!) : undefined;
     switch (row.key) {
       case 'reminders':
@@ -175,8 +176,9 @@ export default function SettingsTab() {
               {parts.length === 1 ? 'part' : 'parts'}
             </Text>
           </View>
-          <View style={[styles.plusPill, { backgroundColor: colors.accent + '22' }]}>
-            <Text style={[styles.plusText, { color: colors.accent }]}>{isPro ? 'Pro' : 'Free'}</Text>
+          <View style={[styles.plusPill, { backgroundColor: colors.accent + '2e' }]}>
+            {isPro ? <GoodPartsIcon name="sparkles" size={11} color={colors.accentDeep} /> : null}
+            <Text style={[styles.plusText, { color: colors.accentDeep }]}>{isPro ? 'Plus' : 'Free'}</Text>
           </View>
         </View>
 
@@ -191,6 +193,9 @@ export default function SettingsTab() {
                 return <SettingsRow key={row.key} {...p} last={rIdx === section.rows.length - 1} />;
               })}
             </View>
+            {section.footer ? (
+              <Text style={[styles.sectionFooter, { color: colors.textMuted }]}>{section.footer}</Text>
+            ) : null}
           </View>
         ))}
 
@@ -211,15 +216,6 @@ export default function SettingsTab() {
   );
 }
 
-interface SettingsRowProps {
-  icon: string;
-  title: string;
-  subtitle?: string;
-  value?: string;
-  badge?: string;
-  destructive?: boolean;
-  onPress?: () => void;
-}
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
@@ -237,8 +233,8 @@ const styles = StyleSheet.create({
   },
   avatar: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontFamily: Typography.title2.fontFamily, fontSize: 22 },
-  plusPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  plusText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 10, fontWeight: '700', letterSpacing: 1 },
+  plusPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999 },
+  plusText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
   section: { marginBottom: 22, paddingHorizontal: 18 },
   sectionTitle: {
     fontFamily: Typography.captionBold.fontFamily,
@@ -249,5 +245,6 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   sectionCard: { borderRadius: 14, overflow: 'hidden', borderWidth: 0.5 },
+  sectionFooter: { fontFamily: Typography.caption.fontFamily, fontSize: 12, lineHeight: 17, paddingHorizontal: 6, paddingTop: 8 },
   footer: { fontFamily: Typography.caption.fontFamily, fontSize: 11, textAlign: 'center', paddingVertical: 16 },
 });

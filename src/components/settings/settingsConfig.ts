@@ -1,7 +1,13 @@
+import type { GoodPartsIconName } from '../iconGlyphs';
+
+/** Semantic icon tints, resolved against the active theme in SettingsRow. */
+export type SettingsIconTint = 'accent' | 'manager' | 'success' | 'selfEnergy';
+
 export interface SettingsRowConfig {
   /** Stable id used to attach dynamic subtitle/value/badge/onPress in the screen. */
   readonly key: string;
-  readonly icon: string;
+  readonly icon?: GoodPartsIconName;
+  readonly iconColor?: SettingsIconTint;
   readonly title: string;
   readonly subtitle?: string;
   readonly value?: string;
@@ -13,6 +19,8 @@ export interface SettingsRowConfig {
 
 export interface SettingsSection {
   readonly title?: string;
+  /** Optional muted help text below the group (matches the handoff spec). */
+  readonly footer?: string;
   readonly rows: readonly SettingsRowConfig[];
 }
 
@@ -23,41 +31,42 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     title: 'Practice',
     rows: [
-      { key: 'reminders', icon: '🔔', title: 'Reminders & rhythms', subtitle: 'Off', route: '/settings/reminders' },
-      { key: 'parts', icon: '👤', title: 'Parts management', subtitle: 'Browse your parts', route: '/settings/parts' },
+      { key: 'reminders', icon: 'bell', iconColor: 'accent', title: 'Reminders & rhythms', subtitle: 'Off', route: '/settings/reminders' },
+      { key: 'parts', icon: 'people', iconColor: 'manager', title: 'Parts management', subtitle: 'Browse your parts', route: '/settings/parts' },
     ],
   },
   {
     title: 'Appearance',
     rows: [
-      { key: 'theme', icon: '🌙', title: 'Theme', value: 'System', route: '/settings/theme' },
-      { key: 'display', icon: '✏️', title: 'Display & typography', subtitle: 'Text size', route: '/settings/display' },
+      { key: 'theme', icon: 'feather', title: 'Theme', value: 'System', route: '/settings/theme' },
+      { key: 'display', icon: 'pencil', title: 'Display & typography', subtitle: 'Text size', route: '/settings/display' },
     ],
   },
   {
     title: 'Privacy & data',
+    footer: 'Audio is processed on-device by default. AI analysis is opt-in and uses anonymized text only.',
     rows: [
-      { key: 'privacy', icon: '🛡', title: 'Privacy & data', subtitle: 'On-device · encrypted', route: '/settings/privacy' },
-      { key: 'sync', icon: '☁️', title: 'Sync & backup', value: '—' },
-      { key: 'applock', icon: '🔒', title: 'App lock', value: 'Off', route: '/settings/app-lock' },
-      { key: 'export', icon: '📥', title: 'Export your data', subtitle: 'JSON · transcripts', route: '/settings/export' },
+      { key: 'privacy', icon: 'check', iconColor: 'success', title: 'Privacy & data', subtitle: 'On-device · encrypted', route: '/settings/privacy' },
+      { key: 'sync', icon: 'cloud', title: 'Sync & backup', value: '—' },
+      { key: 'applock', icon: 'gear', title: 'App lock', value: 'Off', route: '/settings/app-lock' },
+      { key: 'export', icon: 'layers', title: 'Export your data', subtitle: 'JSON · transcripts', route: '/settings/export' },
     ],
   },
   {
     title: 'Subscription',
     rows: [
-      { key: 'subscription', icon: '✦', title: 'GoodParts Plus', subtitle: 'Loading…' },
-      { key: 'restore', icon: '♻️', title: 'Restore purchases' },
+      { key: 'subscription', icon: 'sparkles', iconColor: 'accent', title: 'GoodParts Plus', subtitle: 'Loading…' },
+      { key: 'restore', icon: 'refresh', title: 'Restore purchases' },
     ],
   },
   {
     title: 'Support',
     rows: [
-      { key: 'feedback', icon: '💜', title: 'Send feedback' },
-      { key: 'help', icon: '❓', title: 'Help & guides' },
+      { key: 'feedback', icon: 'feather', title: 'Send feedback' },
+      { key: 'help', icon: 'book', title: 'Help & guides' },
     ],
   },
   {
-    rows: [{ key: 'auth', icon: '🚪', title: 'Sign in' }],
+    rows: [{ key: 'auth', title: 'Sign in' }],
   },
 ];

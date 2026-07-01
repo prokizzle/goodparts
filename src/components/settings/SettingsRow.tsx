@@ -1,9 +1,13 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { Typography } from '../../design-tokens/typography';
+import { GoodPartsIcon } from '../GoodPartsIcon';
+import type { GoodPartsIconName } from '../iconGlyphs';
+import type { SettingsIconTint } from './settingsConfig';
 
 export interface SettingsRowProps {
-  icon: string;
+  icon?: GoodPartsIconName;
+  iconColor?: SettingsIconTint;
   title: string;
   subtitle?: string;
   value?: string;
@@ -14,8 +18,9 @@ export interface SettingsRowProps {
   onPress?: () => void;
 }
 
-export function SettingsRow({ icon, title, subtitle, value, toggle, destructive, last, badge, onPress }: SettingsRowProps) {
+export function SettingsRow({ icon, iconColor, title, subtitle, value, toggle, destructive, last, badge, onPress }: SettingsRowProps) {
   const { colors } = useTheme();
+  const tint = iconColor ? colors[iconColor] : colors.textSecondary;
   return (
     <TouchableOpacity
       style={[styles.row, !last && { borderBottomWidth: 0.5, borderBottomColor: colors.hairline }]}
@@ -23,9 +28,11 @@ export function SettingsRow({ icon, title, subtitle, value, toggle, destructive,
       activeOpacity={onPress ? 0.7 : 1}
       disabled={!onPress && toggle === undefined}
     >
-      <View style={[styles.rowIcon, { backgroundColor: colors.primary + '10' }]}>
-        <Text style={{ fontSize: 14 }}>{icon}</Text>
-      </View>
+      {icon ? (
+        <View style={[styles.rowIcon, { backgroundColor: tint + '1f' }]}>
+          <GoodPartsIcon name={icon} size={15} color={tint} />
+        </View>
+      ) : null}
       <View style={{ flex: 1 }}>
         <Text style={[styles.rowTitle, { color: destructive ? colors.error : colors.textPrimary }]}>{title}</Text>
         {subtitle ? <Text style={[styles.rowSubtitle, { color: colors.textSecondary }]}>{subtitle}</Text> : null}
