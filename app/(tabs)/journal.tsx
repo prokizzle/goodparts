@@ -10,7 +10,7 @@ import { useRevenueCat } from '../../src/revenuecat/provider';
 import { PaywallView } from '../../src/components/PaywallView';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { PermissionsGate, usePermissions } from '../../src/components/PermissionsGate';
-import { InsightBriefCard, JournalEntriesSection, JournalGreeting, JournalInFlightList, JournalTopBar, RecordHeroCard, ThreadPromptCard, type JournalFilter } from '../../src/components/journal';
+import { InsightBriefCard, JournalEntriesSection, JournalGreeting, JournalInFlightList, JournalTopBar, RecordHeroCard, type JournalFilter } from '../../src/components/journal';
 import { SectionHead } from '../../src/components/primitives';
 import { formatTodayLabel } from '../../src/components/journal/journalSelectors';
 import { makeJournalScreenStyles } from '../../src/components/journal/journalScreenStyles';
@@ -166,7 +166,10 @@ export default function JournalTab() {
           partialTranscript={partialTranscript}
           error={error}
           hint={hint}
-          onPress={onRecord}
+          promptText={cardPrompt.text}
+          isServerPrompt={cardPrompt.id !== null}
+          onPress={onRecordPrompt}
+          onRecordFree={onRecord}
         />
         {insight && (
           <>
@@ -174,9 +177,6 @@ export default function JournalTab() {
             <InsightBriefCard insight={insight} onPress={() => router.push('/insights')} />
           </>
         )}
-        <View style={styles.threadSpacer}>
-          <ThreadPromptCard onPress={onRecordPrompt} prompt={cardPrompt.text} />
-        </View>
         <JournalEntriesSection
           entries={entries}
           filter={filter}

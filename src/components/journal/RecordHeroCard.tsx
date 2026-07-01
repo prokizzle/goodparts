@@ -13,7 +13,14 @@ interface RecordHeroCardProps {
   partialTranscript?: string;
   error?: string | null;
   hint?: string | null;
+  /** The gentle prompt shown as the card's context (server prompt or fallback). */
+  promptText: string;
+  /** True when `promptText` is a real server prompt (vs the fallback nudge). */
+  isServerPrompt: boolean;
+  /** Record the shown prompt (mic) — also the stop toggle while recording. */
   onPress: () => void;
+  /** Record a free, prompt-less entry ("or just speak freely"). */
+  onRecordFree: () => void;
 }
 
 export function RecordHeroCard({
@@ -23,7 +30,10 @@ export function RecordHeroCard({
   partialTranscript,
   error,
   hint,
+  promptText,
+  isServerPrompt,
   onPress,
+  onRecordFree,
 }: RecordHeroCardProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
@@ -32,11 +42,21 @@ export function RecordHeroCard({
       <View style={styles.recordWashOne} />
       <View style={styles.recordWashTwo} />
       {recording ? (
-        <RecordHeroRecording durationLabel={durationLabel} partialTranscript={partialTranscript} onPress={onPress} />
+        <RecordHeroRecording
+          durationLabel={durationLabel}
+          partialTranscript={partialTranscript}
+          promptText={isServerPrompt ? promptText : undefined}
+          onPress={onPress}
+        />
       ) : transcribing ? (
         <RecordHeroTranscribing />
       ) : (
-        <RecordHeroIdle onPress={onPress} />
+        <RecordHeroIdle
+          promptText={promptText}
+          isServerPrompt={isServerPrompt}
+          onPress={onPress}
+          onRecordFree={onRecordFree}
+        />
       )}
       <RecordHeroFooter error={error} hint={hint} />
     </SurfaceCard>

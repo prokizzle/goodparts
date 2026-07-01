@@ -11,9 +11,6 @@ export const makeJournalScreenStyles = (colors: ThemeColors) =>
       height: 330,
       backgroundColor: `${colors.accent}14`,
     },
-    threadSpacer: {
-      marginTop: 12,
-    },
     bottomSpacer: {
       height: 26,
     },

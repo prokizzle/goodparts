@@ -8,5 +8,4 @@ export { JournalGreeting } from './JournalGreeting';
 export { JournalInFlightList } from './JournalInFlightList';
 export { JournalTopBar } from './JournalTopBar';
 export { RecordHeroCard } from './RecordHeroCard';
-export { ThreadPromptCard } from './ThreadPromptCard';
 export type { JournalFilter } from './types';

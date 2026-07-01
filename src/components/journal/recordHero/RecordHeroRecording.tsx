@@ -7,16 +7,23 @@ import { GoodPartsIcon } from '../../GoodPartsIcon';
 interface RecordHeroRecordingProps {
   durationLabel: string;
   partialTranscript?: string;
+  /** When set, this entry answers a prompt — shown as a reminder while recording. */
+  promptText?: string;
   onPress: () => void;
 }
 
-export function RecordHeroRecording({ durationLabel, partialTranscript, onPress }: RecordHeroRecordingProps) {
+export function RecordHeroRecording({ durationLabel, partialTranscript, promptText, onPress }: RecordHeroRecordingProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
   const scrollRef = useRef<ScrollView>(null);
   const hasText = !!partialTranscript && partialTranscript.trim().length > 0;
   return (
     <View style={styles.recordContent}>
+      {promptText ? (
+        <Text style={styles.answeringLabel} numberOfLines={2}>
+          {promptText}
+        </Text>
+      ) : null}
       <View style={styles.recordingStateRow}>
         <View style={styles.liveDot} />
         <Text style={styles.recordingLabel}>RECORDING</Text>
@@ -52,6 +59,15 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
   recordContent: {
     alignItems: 'center',
+  },
+  answeringLabel: {
+    fontFamily: Typography.subheadline.fontFamily,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: 10,
+    paddingHorizontal: 8,
   },
   recordingStateRow: {
     minHeight: 28,
