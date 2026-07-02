@@ -1,6 +1,6 @@
 /** Pure copy constants for the onboarding flow. No React dependency. */
 
-export const TOTAL_ONBOARDING_STEPS = 5;
+export const TOTAL_ONBOARDING_STEPS = 6;
 
 export interface OnboardingStepCopy {
   eyebrow: string;
@@ -29,13 +29,14 @@ export interface FirstPartOption {
   dot: string;
 }
 
-/** Step copy for steps 0–4 (welcome … first part). */
+/** Step copy for steps 0–5 (welcome … focus). */
 export const STEP_COPY: readonly OnboardingStepCopy[] = [
   { eyebrow: 'GOODPARTS', headline: 'You are many parts.', subCopy: 'A quiet place to listen to them — speak freely, on your terms.', ctaLabel: 'Begin' },
   { eyebrow: '01 · WHAT IS IFS?', headline: 'There are no bad parts.', subCopy: 'Internal Family Systems sees every voice inside you as having a purpose. Managers keep you organized. Exiles hold old pain. Firefighters react fast to protect you. And Self can lead them all.', ctaLabel: 'Continue' },
   { eyebrow: '02 · HOW IT WORKS', headline: 'Speak, then listen.', subCopy: '', ctaLabel: 'Continue' },
   { eyebrow: '03 · A FEW YESES', headline: "We'll need your mic.", subCopy: 'Everything else is optional. You can change these any time in Settings.', ctaLabel: 'Continue' },
   { eyebrow: '04 · FIRST PART', headline: 'Who shows up for you most often?', subCopy: 'You can rename them later.', ctaLabel: 'Meet them' },
+  { eyebrow: '05 · YOUR FOCUS', headline: 'What brought you here?', subCopy: 'This tunes your very first prompts — you can explore anything later.', ctaLabel: 'Start journaling' },
 ];
 
 export const HOW_IT_WORKS_STEPS: readonly HowItWorksStep[] = [

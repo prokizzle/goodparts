@@ -13,3 +13,6 @@ export {
   type FirstPartOption,
 } from './onboardingStepCopy';
 export { copyForStep, skipOrDoneLabel } from './onboardingCopySelectors';
+// The focus taxonomy is owned by promptGenerator (single source of truth); we
+// re-export it here for onboarding UI ergonomics.
+export { FOCUS_OPTIONS, type FocusKey, type FocusOption } from '../journal/promptGenerator';

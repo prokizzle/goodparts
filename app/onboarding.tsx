@@ -10,6 +10,7 @@ import { OnboardingIFSIntro } from '../src/components/onboarding/OnboardingIFSIn
 import { OnboardingHowItWorks } from '../src/components/onboarding/OnboardingHowItWorks';
 import { OnboardingPermissions } from '../src/components/onboarding/OnboardingPermissions';
 import { OnboardingFirstPart } from '../src/components/onboarding/OnboardingFirstPart';
+import { OnboardingFocus } from '../src/components/onboarding/OnboardingFocus';
 
 interface OnboardingProps { onComplete?: () => void }
 
@@ -18,7 +19,7 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
   const { colors } = useTheme();
   const { state, actions } = useOnboardingFlow(onComplete);
   const { step, completionRequested, whisperPhase, whisperProgress, whisperError } = state;
-  const { advance, skip, goBack, retryWhisperPrep } = actions;
+  const { advance, selectFirstPart, completeWithFocus, skip, goBack, retryWhisperPrep } = actions;
 
   if (completionRequested && whisperPhase !== 'ready' && whisperPhase !== 'idle') {
     return (
@@ -38,7 +39,8 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
         {step === 1 && <OnboardingIFSIntro onNext={advance} />}
         {step === 2 && <OnboardingHowItWorks onNext={advance} />}
         {step === 3 && <OnboardingPermissions onNext={advance} />}
-        {step === 4 && <OnboardingFirstPart onComplete={advance} />}
+        {step === 4 && <OnboardingFirstPart onComplete={selectFirstPart} />}
+        {step === 5 && <OnboardingFocus onComplete={completeWithFocus} />}
       </OnboardingStepShell>
     </View>
   );

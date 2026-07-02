@@ -23,6 +23,7 @@ import {
   selectGeneratedPrompts,
 } from '../../src/store/journalStoreSelectors';
 import { pickPrompt, pickCardPrompt } from '../../src/components/journal/promptGenerator';
+import { getOnboardingProfile, type OnboardingProfile } from '../../src/services/onboardingProfile';
 import { isTrialBlocked, isTrialExhaustedError } from '../../src/data/trial';
 
 export default function JournalTab() {
@@ -44,9 +45,23 @@ export default function JournalTab() {
   const streakDays = useJournalStore(selectStreakDays);
   const lastEntryLabel = useJournalStore(selectLastEntryLabel);
 
-  // A prompt drawn from the user's own parts + people, rotating once per day.
-  // Offset by the local timezone so the day boundary is local midnight, not UTC.
-  const prompts = useJournalStore(selectGeneratedPrompts);
+  // Onboarding answers (archetype + focus) captured before any entry exists. They
+  // seed the daily fallback prompt so a brand-new user gets something personalized;
+  // generatePrompts ignores the seed as soon as a real part/mention lands, and
+  // serverPrompts still win in pickCardPrompt below — so the seed self-retires.
+  const [onboardingSeed, setOnboardingSeed] = useState<OnboardingProfile | null>(null);
+  useEffect(() => {
+    let active = true;
+    getOnboardingProfile()
+      .then((p) => { if (active) setOnboardingSeed(p); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  // A prompt drawn from the user's own parts + people (or the onboarding seed when
+  // none exist yet), rotating once per day. Offset by the local timezone so the day
+  // boundary is local midnight, not UTC.
+  const prompts = useJournalStore((s) => selectGeneratedPrompts(s, onboardingSeed));
   const localDay = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000);
   const dayPrompt = pickPrompt(prompts, localDay);
 

@@ -146,6 +146,19 @@ it('selectGeneratedPrompts weaves parts + mentions into a prompt library', () =>
   expect(prompts.some((p) => p.text.includes('Sam'))).toBe(true);
 });
 
+it('selectGeneratedPrompts seeds from the onboarding profile when no parts/mentions exist', () => {
+  const state = makeState([], [], [], []);
+  const prompts = selectGeneratedPrompts(state, { firstPart: 'Inner Critic', focus: 'stress' });
+  expect(prompts.some((p) => p.text.includes('Inner Critic'))).toBe(true);
+});
+
+it('selectGeneratedPrompts ignores the seed once a real part exists', () => {
+  const state = makeState([], [], [{ id: 'p1', name: 'the Critic', roleCategory: 'manager' }], []);
+  const prompts = selectGeneratedPrompts(state, { firstPart: 'Inner Critic', focus: 'stress' });
+  expect(prompts.some((p) => p.text.includes('Inner Critic'))).toBe(false);
+  expect(prompts.some((p) => p.text.includes('the Critic'))).toBe(true);
+});
+
 it('selectTopInsight returns highest-priority live insight', () => {
   const state = makeState(
     [{ id: 'e1', transcript: '', status: 'enriched' }],

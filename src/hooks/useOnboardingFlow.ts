@@ -1,9 +1,11 @@
 // Coverage excluded: hook composes React state + services (useEffect, useCallback, router).
 // Pure logic (step navigation, copy) is tested in onboardingCopy.test.ts and
 // onboardingNavigation.test.ts.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { markOnboardingComplete } from '../services/onboardingState';
+import { saveOnboardingProfile } from '../services/onboardingProfile';
+import type { FocusKey } from '../components/journal/promptGenerator';
 import { useWhisperModelPreparation } from './useWhisperModelPreparation';
 import { WhisperPrepPhase } from './whisperPrepUtils';
 import { shouldComplete, nextStep, prevStep } from '../components/onboarding/onboardingNavigation';
@@ -19,6 +21,10 @@ export interface OnboardingFlowState {
 
 export interface OnboardingFlowActions {
   advance: () => void;
+  /** Capture the step-4 archetype seed (null = "someone else") and advance. */
+  selectFirstPart: (firstPart: string | null) => void;
+  /** Capture the focus seed and finish onboarding (persists both answers). */
+  completeWithFocus: (focus: FocusKey) => void;
   skip: () => void;
   goBack: () => void;
   retryWhisperPrep: () => void;
@@ -33,12 +39,27 @@ export function useOnboardingFlow(onComplete?: () => void): {
   const router = useRouter();
   const { state: whisperPrep, retry: retryWhisperPrep } = useWhisperModelPreparation(true);
 
+  // The two onboarding answers, held in a ref so finishOnboarding reads the latest
+  // values whether it fires synchronously (whisper already ready) or is deferred
+  // to the effect below (whisper still preparing). These seed the first prompts
+  // only — firstPart NEVER becomes a real IFS part.
+  const answersRef = useRef<{ firstPart: string | null; focus: FocusKey | null }>({
+    firstPart: null,
+    focus: null,
+  });
+
   const finishOnboarding = useCallback(() => {
-    markOnboardingComplete()
+    // Single write of both answers before marking onboarding complete. Best-effort:
+    // a failed persist must never block finishing onboarding.
+    saveOnboardingProfile({ ...answersRef.current, seededAt: null })
       .catch(() => {})
       .finally(() => {
-        if (onComplete) onComplete();
-        else router.replace('/journal');
+        markOnboardingComplete()
+          .catch(() => {})
+          .finally(() => {
+            if (onComplete) onComplete();
+            else router.replace('/journal');
+          });
       });
   }, [onComplete, router]);
 
@@ -56,6 +77,16 @@ export function useOnboardingFlow(onComplete?: () => void): {
     else setStep((s) => nextStep(s, TOTAL_ONBOARDING_STEPS));
   }, [step, handleComplete]);
 
+  const selectFirstPart = useCallback((firstPart: string | null) => {
+    answersRef.current.firstPart = firstPart;
+    advance();
+  }, [advance]);
+
+  const completeWithFocus = useCallback((focus: FocusKey) => {
+    answersRef.current.focus = focus;
+    handleComplete();
+  }, [handleComplete]);
+
   const goBack = useCallback(() => {
     setStep((s) => prevStep(s));
   }, []);
@@ -68,6 +99,6 @@ export function useOnboardingFlow(onComplete?: () => void): {
       whisperProgress: whisperPrep.progress,
       whisperError: whisperPrep.error,
     },
-    actions: { advance, skip: handleComplete, goBack, retryWhisperPrep },
+    actions: { advance, selectFirstPart, completeWithFocus, skip: handleComplete, goBack, retryWhisperPrep },
   };
 }

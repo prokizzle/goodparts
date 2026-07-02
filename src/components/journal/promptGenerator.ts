@@ -19,6 +19,58 @@ export interface PromptPerson {
   name?: string;
 }
 
+// The onboarding "What brought you here?" taxonomy. promptGenerator is the single
+// definitional owner of every focus symbol (FocusKey, FocusOption, FOCUS_OPTIONS,
+// FOCUS_TEMPLATES) so the focus keys, labels, and templates stay cohesive in one
+// import-free, fully-covered module. Downstream: onboardingProfile imports
+// `type FocusKey` only; onboardingCopy re-exports FOCUS_OPTIONS for the UI.
+export type FocusKey = 'stress' | 'relationships' | 'self' | 'habits';
+
+export interface FocusOption {
+  key: FocusKey;
+  label: string;
+}
+
+export const FOCUS_OPTIONS: readonly FocusOption[] = [
+  { key: 'stress', label: 'Stress & overwhelm' },
+  { key: 'relationships', label: 'Relationships' },
+  { key: 'self', label: 'Understanding myself' },
+  { key: 'habits', label: 'Habits & patterns' },
+];
+
+// Standalone, ready-to-use prompt strings per focus (NO name interpolation,
+// unlike PART_TEMPLATES / PERSON_TEMPLATES). Record enforces exhaustiveness over
+// FocusKey at compile time; each value is a non-empty readonly array.
+export const FOCUS_TEMPLATES: Record<FocusKey, readonly string[]> = {
+  stress: [
+    'What is weighing on you most heavily right now?',
+    'When did you last feel overwhelmed — what tipped the balance?',
+  ],
+  relationships: [
+    "Which relationship is asking for your attention right now?",
+    'Who did you think about most today, and why?',
+  ],
+  self: [
+    'What did you notice about yourself today?',
+    'Where do you feel most like yourself lately?',
+  ],
+  habits: [
+    'What pattern in your days do you keep bumping into?',
+    'What is one small thing you keep meaning to change?',
+  ],
+};
+
+/**
+ * A transient onboarding seed for the first prompts, before any entry exists.
+ * Kept structurally minimal (NOT typed as OnboardingProfile) so promptGenerator
+ * never imports onboardingProfile — OnboardingProfile is a superset and is
+ * assignable here, so callers pass the persisted profile object directly.
+ */
+export interface PromptSeed {
+  firstPart: string | null;
+  focus: FocusKey | null;
+}
+
 // Fallback / seed prompts so a brand-new user (no parts or mentions yet) still
 // gets a meaningful nudge.
 export const GENERAL_PROMPTS: readonly string[] = [
@@ -43,10 +95,19 @@ const PERSON_TEMPLATES: ReadonlyArray<(name: string) => string> = [
  * Build the prompt library from the user's parts + people. One prompt per part
  * and per person (rotating the template by index for variety), followed by the
  * general fallback prompts. Entries with blank names are skipped.
+ *
+ * `seed` is an OPTIONAL, NULLABLE onboarding fallback (both `undefined` and
+ * `null` mean "no seed"). Real parts/people always win: seed prompts are emitted
+ * ONLY when no named part and no named person yielded a prompt AND a seed with a
+ * populated firstPart / focus is supplied. In that branch the order is firstPart
+ * prompt, then focus prompts, then the general tail. GENERAL_PROMPTS is always
+ * appended as the tail in every branch. The seed self-retires the moment real
+ * parts (or serverPrompts, which win in pickCardPrompt) exist.
  */
 export function generatePrompts(
   parts: readonly PromptPart[],
   people: readonly PromptPerson[],
+  seed?: PromptSeed | null,
 ): GeneratedPrompt[] {
   const out: GeneratedPrompt[] = [];
 
@@ -63,6 +124,30 @@ export function generatePrompts(
     const tpl = PERSON_TEMPLATES[i % PERSON_TEMPLATES.length];
     out.push({ id: `person:${m.id}`, text: tpl(name), source: 'person' });
   });
+
+  // Onboarding seed fallback — only when the real parts→people templating above
+  // produced nothing. firstPart reuses PART_TEMPLATES with name = the archetype
+  // label; it is a prompt seed ONLY and never becomes a real IFS part. Seed ids
+  // are distinct (`seed:part`, `seed:focus:<i>`) so they never clash with real
+  // `part:<id>` / `person:<id>` / `general:<i>` ids.
+  if (out.length === 0 && seed) {
+    const firstPart = (seed.firstPart ?? '').trim();
+    if (firstPart) {
+      out.push({ id: 'seed:part', text: PART_TEMPLATES[0](firstPart), source: 'part' });
+    }
+    // Look the templates up defensively rather than indexing inline: a persisted
+    // focus value that isn't a known key (external AsyncStorage corruption, or a
+    // future rename leaving a stale value) would otherwise make the lookup
+    // `undefined` and throw on `.forEach` during the journal render. Keeping
+    // generatePrompts total (never throws on any input) matches pickPrompt's
+    // tolerance and preserves onboardingProfile's "never throws" read contract.
+    const focusTemplates = seed.focus ? FOCUS_TEMPLATES[seed.focus] : undefined;
+    if (focusTemplates) {
+      focusTemplates.forEach((text, i) => {
+        out.push({ id: `seed:focus:${i}`, text, source: 'general' });
+      });
+    }
+  }
 
   GENERAL_PROMPTS.forEach((text, i) => {
     out.push({ id: `general:${i}`, text, source: 'general' });

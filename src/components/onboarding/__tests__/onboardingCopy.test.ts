@@ -7,11 +7,12 @@ import {
   PERMISSION_ITEMS,
   FIRST_PART_OPTIONS,
   FIRST_PART_FALLBACK_DOT,
+  FOCUS_OPTIONS,
 } from '../onboardingCopy';
 
 describe('TOTAL_ONBOARDING_STEPS', () => {
-  it('is 5', () => {
-    expect(TOTAL_ONBOARDING_STEPS).toBe(5);
+  it('is 6', () => {
+    expect(TOTAL_ONBOARDING_STEPS).toBe(6);
   });
 });
 
@@ -30,6 +31,11 @@ describe('STEP_COPY', () => {
     expect(STEP_COPY[4].eyebrow).toBe('04 · FIRST PART');
   });
 
+  it('step 5 is the focus step', () => {
+    expect(STEP_COPY[5].headline).toBe('What brought you here?');
+    expect(STEP_COPY[5].eyebrow).toBe('05 · YOUR FOCUS');
+  });
+
   it('intermediate steps have Continue CTA', () => {
     for (let i = 1; i <= 3; i++) {
       expect(STEP_COPY[i].ctaLabel).toBe('Continue');
@@ -45,24 +51,24 @@ describe('copyForStep', () => {
   });
 
   it('returns copy for last step', () => {
-    const copy = copyForStep(4);
-    expect(copy?.ctaLabel).toBe('Meet them');
+    const copy = copyForStep(5);
+    expect(copy?.ctaLabel).toBe('Start journaling');
   });
 
   it('returns undefined for an out-of-range index', () => {
     expect(copyForStep(-1)).toBeUndefined();
-    expect(copyForStep(5)).toBeUndefined();
+    expect(copyForStep(6)).toBeUndefined();
   });
 });
 
 describe('skipOrDoneLabel', () => {
   it('returns Done on the last step', () => {
-    expect(skipOrDoneLabel(4, 5)).toBe('Done');
+    expect(skipOrDoneLabel(5, 6)).toBe('Done');
   });
 
   it('returns Skip on earlier steps', () => {
-    expect(skipOrDoneLabel(0, 5)).toBe('Skip');
-    expect(skipOrDoneLabel(3, 5)).toBe('Skip');
+    expect(skipOrDoneLabel(0, 6)).toBe('Skip');
+    expect(skipOrDoneLabel(4, 6)).toBe('Skip');
   });
 });
 
@@ -110,5 +116,19 @@ describe('FIRST_PART_OPTIONS', () => {
 describe('FIRST_PART_FALLBACK_DOT', () => {
   it('is a non-empty hex string', () => {
     expect(FIRST_PART_FALLBACK_DOT).toMatch(/^#[0-9a-fA-F]{6}$/);
+  });
+});
+
+describe('FOCUS_OPTIONS (re-exported from promptGenerator)', () => {
+  it('exposes a key + label for every focus choice', () => {
+    expect(FOCUS_OPTIONS.length).toBeGreaterThan(0);
+    for (const opt of FOCUS_OPTIONS) {
+      expect(typeof opt.key).toBe('string');
+      expect(opt.label.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('includes the stress focus', () => {
+    expect(FOCUS_OPTIONS.some((o) => o.key === 'stress')).toBe(true);
   });
 });

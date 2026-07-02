@@ -3,7 +3,11 @@ import {
   pickPrompt,
   pickCardPrompt,
   GENERAL_PROMPTS,
+  FOCUS_OPTIONS,
+  FOCUS_TEMPLATES,
   type GeneratedPrompt,
+  type FocusKey,
+  type PromptSeed,
 } from '../promptGenerator';
 
 describe('pickCardPrompt', () => {
@@ -99,5 +103,102 @@ describe('pickPrompt', () => {
 
   it('handles negative seeds', () => {
     expect(pickPrompt(prompts, -1)?.id).toBe('c');
+  });
+});
+
+describe('focus taxonomy', () => {
+  it('exposes the exact FOCUS_OPTIONS contract (keys + labels, in order)', () => {
+    expect(FOCUS_OPTIONS).toEqual([
+      { key: 'stress', label: 'Stress & overwhelm' },
+      { key: 'relationships', label: 'Relationships' },
+      { key: 'self', label: 'Understanding myself' },
+      { key: 'habits', label: 'Habits & patterns' },
+    ]);
+  });
+
+  it('has a non-empty template array for every focus key', () => {
+    FOCUS_OPTIONS.forEach(({ key }) => {
+      expect(FOCUS_TEMPLATES[key].length).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe('generatePrompts — onboarding seed fallback', () => {
+  const seed: PromptSeed = { firstPart: 'Inner Critic', focus: 'stress' };
+
+  it('emits firstPart, then focus, then the general tail when parts/people are empty', () => {
+    const out = generatePrompts([], [], seed);
+    const ids = out.map((p) => p.id);
+
+    // Order: seed:part → seed:focus:* → general:*
+    expect(ids[0]).toBe('seed:part');
+    expect(ids.slice(1, 1 + FOCUS_TEMPLATES.stress.length)).toEqual(
+      FOCUS_TEMPLATES.stress.map((_, i) => `seed:focus:${i}`),
+    );
+    expect(ids.slice(-GENERAL_PROMPTS.length)).toEqual(
+      GENERAL_PROMPTS.map((_, i) => `general:${i}`),
+    );
+
+    // firstPart reuses PART_TEMPLATES[0] with the archetype label as the name.
+    expect(out.find((p) => p.id === 'seed:part')?.text).toContain('Inner Critic');
+    // focus prompts are the standalone FOCUS_TEMPLATES strings verbatim.
+    expect(out.find((p) => p.id === 'seed:focus:0')?.text).toBe(FOCUS_TEMPLATES.stress[0]);
+  });
+
+  it('ignores the seed entirely when a real named part exists', () => {
+    const out = generatePrompts([{ id: 'p1', name: 'the Manager' }], [], seed);
+    expect(out.some((p) => p.id.startsWith('seed:'))).toBe(false);
+    expect(out.find((p) => p.id === 'part:p1')?.text).toContain('the Manager');
+    // Exactly today's behavior: part prompt + general tail, no seed.
+    expect(out).toHaveLength(1 + GENERAL_PROMPTS.length);
+  });
+
+  it('ignores the seed entirely when a real named person exists', () => {
+    const out = generatePrompts([], [{ id: 'm1', name: 'Sam' }], seed);
+    expect(out.some((p) => p.id.startsWith('seed:'))).toBe(false);
+    expect(out.find((p) => p.id === 'person:m1')?.text).toContain('Sam');
+  });
+
+  it('emits only focus prompts when firstPart is null', () => {
+    const out = generatePrompts([], [], { firstPart: null, focus: 'relationships' });
+    expect(out.some((p) => p.id === 'seed:part')).toBe(false);
+    expect(out.filter((p) => p.id.startsWith('seed:focus:'))).toHaveLength(
+      FOCUS_TEMPLATES.relationships.length,
+    );
+  });
+
+  it('emits only the firstPart prompt when focus is null', () => {
+    const out = generatePrompts([], [], { firstPart: 'The Withdrawer', focus: null });
+    expect(out.find((p) => p.id === 'seed:part')?.text).toContain('The Withdrawer');
+    expect(out.some((p) => p.id.startsWith('seed:focus:'))).toBe(false);
+  });
+
+  it('emits no seed prompts when firstPart is blank and focus is null', () => {
+    const out = generatePrompts([], [], { firstPart: '   ', focus: null });
+    expect(out.every((p) => p.source === 'general' && p.id.startsWith('general:'))).toBe(true);
+    expect(out).toHaveLength(GENERAL_PROMPTS.length);
+  });
+
+  it('ignores an explicit null seed (general prompts only)', () => {
+    const out = generatePrompts([], [], null);
+    expect(out).toHaveLength(GENERAL_PROMPTS.length);
+    expect(out.every((p) => p.source === 'general')).toBe(true);
+  });
+
+  it('templates every focus key from FOCUS_TEMPLATES', () => {
+    (FOCUS_OPTIONS.map((o) => o.key) as FocusKey[]).forEach((focus) => {
+      const out = generatePrompts([], [], { firstPart: null, focus });
+      expect(out.filter((p) => p.id.startsWith('seed:focus:')).map((p) => p.text)).toEqual([
+        ...FOCUS_TEMPLATES[focus],
+      ]);
+    });
+  });
+
+  it('does not throw on an unknown focus key (corrupt/stale persisted value)', () => {
+    // A persisted focus that is not a known key must not crash the render — the
+    // defensive lookup drops focus prompts and still yields the general tail.
+    const out = generatePrompts([], [], { firstPart: null, focus: 'bogus' as FocusKey });
+    expect(out.some((p) => p.id.startsWith('seed:focus:'))).toBe(false);
+    expect(out).toHaveLength(GENERAL_PROMPTS.length);
   });
 });

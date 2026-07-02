@@ -8,7 +8,7 @@ import {
   calculateStreakDays,
   formatLastEntryLabel,
 } from '../components/journal/selectors';
-import { generatePrompts } from '../components/journal/promptGenerator';
+import { generatePrompts, type PromptSeed } from '../components/journal/promptGenerator';
 import type { PipelineJob } from '../data/pipeline';
 
 // ---------------------------------------------------------------------------
@@ -83,13 +83,23 @@ export const selectTopInsight = createSelector(
   (insights) => pickInsight(insights),
 );
 
-/** Personalized prompt library woven from the user's parts + mentions. */
+/**
+ * Personalized prompt library woven from the user's parts + mentions. An optional
+ * onboarding `seed` (passed as a prop) supplies fallback prompts before any entry
+ * exists; generatePrompts ignores it the moment a real part/mention is present, so
+ * the seed self-retires. OnboardingProfile is structurally assignable to PromptSeed.
+ */
 export const selectGeneratedPrompts = createSelector(
-  [selectRawParts, selectRawMentions],
-  (parts, mentions) =>
+  [
+    selectRawParts,
+    selectRawMentions,
+    (_state: StoreSlice, seed?: PromptSeed | null) => seed ?? null,
+  ],
+  (parts, mentions, seed) =>
     generatePrompts(
       parts.map((p) => ({ id: p.id, name: p.name, roleCategory: p.roleCategory })),
       mentions.map((m) => ({ id: m.id, name: m.name })),
+      seed,
     ),
 );
 
