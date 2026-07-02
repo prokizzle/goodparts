@@ -5,10 +5,25 @@ import {
   GENERAL_PROMPTS,
   FOCUS_OPTIONS,
   FOCUS_TEMPLATES,
+  isFocusKey,
   type GeneratedPrompt,
   type FocusKey,
   type PromptSeed,
 } from '../promptGenerator';
+
+describe('isFocusKey', () => {
+  it('accepts every taxonomy key', () => {
+    for (const o of FOCUS_OPTIONS) expect(isFocusKey(o.key)).toBe(true);
+  });
+
+  it('rejects unknown strings and non-strings', () => {
+    expect(isFocusKey('bogus')).toBe(false);
+    expect(isFocusKey('')).toBe(false);
+    expect(isFocusKey(null)).toBe(false);
+    expect(isFocusKey(undefined)).toBe(false);
+    expect(isFocusKey(42)).toBe(false);
+  });
+});
 
 describe('pickCardPrompt', () => {
   const server = [

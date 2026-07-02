@@ -5,6 +5,8 @@ import { collection, query, orderBy, limit, getDocs, getDoc, addDoc, Timestamp, 
 import { db, ensureAuthenticated } from '../firebase/config';
 import { USE_SUPABASE, ensureSupabaseAuth } from '../supabase/config';
 import * as sb from '../supabase/journal';
+import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboardingProfile';
+import { shouldSeedPrompts } from './onboardingSeedGate';
 import { isExpectedGateRejection } from '../data/trial';
 import { roleCategoryToColor } from '../design-tokens/colors';
 import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
@@ -64,6 +66,7 @@ interface JournalState {
   serverPrompts: sb.ServerPrompt[];
 
   initialize: () => Promise<void>;
+  maybeSeedOnboardingPrompts: () => Promise<void>;
   addEntry: (transcript: string, duration?: number, promptId?: string | null) => Promise<void>;
   loadAll: () => Promise<void>;
   watchPipeline: (entryId: string) => () => void;
@@ -109,6 +112,13 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       addAppBreadcrumb('auth', USE_SUPABASE ? 'Supabase auth ready' : 'Firebase auth ready');
       await get().loadAll();
       addAppBreadcrumb('journal', 'Journal data loaded');
+      // Fire-and-forget after data loads (entry count is known): a brand-new user
+      // gets backend-personalized prompts. Best-effort — must not block or fail
+      // bootstrap; client-templated prompts already cover the gap. Gate on a
+      // SUCCESSFUL load: loadAll swallows its errors (sets `error`, leaves
+      // `entries` empty), so seeding off a failed load would read a stale empty
+      // entries array and spuriously seed a returning user.
+      if (!get().error) void get().maybeSeedOnboardingPrompts();
     } catch (e) {
       addAppBreadcrumb('auth', 'Journal store bootstrap failed', undefined, 'warning');
       Sentry.captureException(e, {
@@ -120,6 +130,27 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         },
       });
       set({ error: String(e), isLoading: false });
+    }
+  },
+
+  maybeSeedOnboardingPrompts: async () => {
+    // One-shot backend prompt seed for a brand-new user. The gate (pure, tested)
+    // enforces: Supabase path, not already seeded, no entries yet, and a captured
+    // onboarding hint. Stamp seededAt only after the RPC succeeds so a failure
+    // retries next launch; the RPC is itself idempotent server-side.
+    //
+    // Cheap short-circuit BEFORE the AsyncStorage read: this runs on every
+    // bootstrap, but only the Supabase path with a brand-new (entry-less) user can
+    // ever seed, so skip the disk read on the Firebase path / for returning users.
+    if (!USE_SUPABASE || get().entries.length > 0) return;
+    try {
+      const profile = await getOnboardingProfile();
+      if (!shouldSeedPrompts({ useSupabase: USE_SUPABASE, entryCount: get().entries.length, profile })) return;
+      await sb.seedPrompts(profile.firstPart, profile.focus);
+      await saveOnboardingProfile({ ...profile, seededAt: Date.now() });
+    } catch (e) {
+      // Best-effort: client-templated prompts already cover the gap.
+      Sentry.captureException(e, { tags: { module: 'journal', flow: 'seedPrompts' } });
     }
   },
 

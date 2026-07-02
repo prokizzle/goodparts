@@ -38,6 +38,15 @@ export const FOCUS_OPTIONS: readonly FocusOption[] = [
   { key: 'habits', label: 'Habits & patterns' },
 ];
 
+const FOCUS_KEYS = new Set<string>(FOCUS_OPTIONS.map((o) => o.key));
+
+/** Runtime guard for a FocusKey — validates persisted/external values (e.g. a
+ * corrupt or stale AsyncStorage payload) before they gate seeding or reach the
+ * backend. Non-strings and unknown keys are rejected. */
+export function isFocusKey(value: unknown): value is FocusKey {
+  return typeof value === 'string' && FOCUS_KEYS.has(value);
+}
+
 // Standalone, ready-to-use prompt strings per focus (NO name interpolation,
 // unlike PART_TEMPLATES / PERSON_TEMPLATES). Record enforces exhaustiveness over
 // FocusKey at compile time; each value is a non-empty readonly array.

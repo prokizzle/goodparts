@@ -49,6 +49,31 @@ describe('getOnboardingProfile', () => {
     expect(await getOnboardingProfile()).toEqual(EMPTY_ONBOARDING_PROFILE);
   });
 
+  it('trims firstPart and nulls a blank/whitespace value', async () => {
+    getItem.mockResolvedValue(
+      JSON.stringify({ firstPart: '  Inner Critic  ', focus: 'stress', seededAt: null }),
+    );
+    expect(await getOnboardingProfile()).toEqual({
+      firstPart: 'Inner Critic',
+      focus: 'stress',
+      seededAt: null,
+    });
+
+    getItem.mockResolvedValue(JSON.stringify({ firstPart: '   ', focus: null, seededAt: null }));
+    expect((await getOnboardingProfile()).firstPart).toBeNull();
+  });
+
+  it('nulls a focus value outside the known taxonomy', async () => {
+    getItem.mockResolvedValue(
+      JSON.stringify({ firstPart: 'The Withdrawer', focus: 'bogus', seededAt: null }),
+    );
+    expect(await getOnboardingProfile()).toEqual({
+      firstPart: 'The Withdrawer',
+      focus: null,
+      seededAt: null,
+    });
+  });
+
   it('falls back to empty on corrupt JSON', async () => {
     getItem.mockResolvedValue('{not json');
     expect(await getOnboardingProfile()).toEqual(EMPTY_ONBOARDING_PROFILE);

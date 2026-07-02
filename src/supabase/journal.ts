@@ -36,6 +36,22 @@ export async function submitEntry(
   return data;
 }
 
+/**
+ * Fire the onboarding prompt seed: the backend RPC claims the seed (idempotent
+ * via profiles.prompts_seeded_at) and enqueues a job whose worker stage writes a
+ * few personalized `reflect` prompts. Fire-and-forget from the caller's side —
+ * the seeded prompts surface on a later prompt load; client templating covers the
+ * gap meanwhile. The RPC no-ops server-side for already-seeded / returning users.
+ */
+export async function seedPrompts(firstPart: string | null, focus: string | null): Promise<void> {
+  await ensureSupabaseAuth();
+  const { error } = await supabase.rpc('seed_prompts', {
+    p_first_part: firstPart,
+    p_focus: focus,
+  });
+  if (error) throw error;
+}
+
 /** Server-generated typed prompt (the prompt-driven data-quality loop). */
 export interface ServerPrompt {
   id: string;

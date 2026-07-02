@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { FocusKey } from '../components/journal/promptGenerator';
+import { isFocusKey, type FocusKey } from '../components/journal/promptGenerator';
 
 // Two onboarding answers captured on-device (sibling of onboardingState) so a
 // brand-new user gets personalized prompts before any entry exists. This is a
@@ -25,8 +25,9 @@ export const EMPTY_ONBOARDING_PROFILE: OnboardingProfile = {
 /**
  * Default-safe read: never throws. Missing key, corrupt JSON, or a non-object
  * payload all yield an empty profile; individual malformed fields fall back to
- * null. focus is validated only as a string (the taxonomy lives in
- * promptGenerator's FocusKey union; the app is the sole writer).
+ * null. Values are normalized so downstream (the seed gate + the seed_prompts
+ * RPC) never act on garbage: firstPart is trimmed and blank -> null, and focus is
+ * validated against the FocusKey taxonomy (unknown/corrupt key -> null).
  */
 export async function getOnboardingProfile(): Promise<OnboardingProfile> {
   try {
@@ -37,9 +38,10 @@ export async function getOnboardingProfile(): Promise<OnboardingProfile> {
     if (!raw) return { ...EMPTY_ONBOARDING_PROFILE };
     const parsed: unknown = JSON.parse(raw);
     const obj = (typeof parsed === 'object' && parsed !== null ? parsed : {}) as Record<string, unknown>;
+    const firstPart = typeof obj.firstPart === 'string' ? obj.firstPart.trim() : '';
     return {
-      firstPart: typeof obj.firstPart === 'string' ? obj.firstPart : null,
-      focus: typeof obj.focus === 'string' ? (obj.focus as FocusKey) : null,
+      firstPart: firstPart.length > 0 ? firstPart : null,
+      focus: isFocusKey(obj.focus) ? obj.focus : null,
       seededAt: typeof obj.seededAt === 'number' ? obj.seededAt : null,
     };
   } catch {
