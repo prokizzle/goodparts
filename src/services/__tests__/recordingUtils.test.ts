@@ -25,11 +25,18 @@ describe('WHISPER_MODEL_URL', () => {
     expect(WHISPER_MODEL_URL).toContain('huggingface.co/ggerganov/whisper.cpp');
     expect(WHISPER_MODEL_URL).toContain(WHISPER_MODEL_FILENAME);
   });
+
+  it('pins an immutable commit revision, not the moving main ref', () => {
+    // A `resolve/main` URL lets upstream re-uploads change the file size and
+    // break the exact-size cache check (model re-downloads every launch).
+    expect(WHISPER_MODEL_URL).not.toContain('/resolve/main/');
+    expect(WHISPER_MODEL_URL).toMatch(/\/resolve\/[0-9a-f]{40}\//);
+  });
 });
 
 describe('WHISPER_MODEL_BYTES', () => {
-  it('is the known size of ggml-small.en.bin', () => {
-    expect(WHISPER_MODEL_BYTES).toBe(487601967);
+  it('is the known size of ggml-small.en.bin at the pinned revision', () => {
+    expect(WHISPER_MODEL_BYTES).toBe(487614201);
   });
 });
 

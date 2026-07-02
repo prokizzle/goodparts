@@ -1,6 +1,12 @@
 export const WHISPER_MODEL_FILENAME = 'ggml-small.en.bin';
-export const WHISPER_MODEL_URL = `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${WHISPER_MODEL_FILENAME}`;
-export const WHISPER_MODEL_BYTES = 487601967;
+// Pin to an immutable commit SHA, NOT `main`. whisper.cpp periodically re-uploads
+// its ggml files, which changes their byte size. The download cache is validated
+// by exact size (`info.size === WHISPER_MODEL_BYTES`), so when `main` moves the
+// on-disk file no longer matches and the 488 MB model silently re-downloads on
+// every launch. Pinning the revision freezes both the URL and the expected bytes.
+export const WHISPER_MODEL_REVISION = '5359861c739e955e79d9a303bcbc70fb988958b1';
+export const WHISPER_MODEL_URL = `https://huggingface.co/ggerganov/whisper.cpp/resolve/${WHISPER_MODEL_REVISION}/${WHISPER_MODEL_FILENAME}`;
+export const WHISPER_MODEL_BYTES = 487614201;
 export const WHISPER_DOWNLOAD_STATE = 'download-state.json';
 
 /** Hard upper bound for a single recording. Whisper memory + transcription
