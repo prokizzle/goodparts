@@ -297,6 +297,14 @@ export async function reanalyzeEntry(entryId: string): Promise<void> {
  * Subscribe to live status changes for one entry (replaces the Firestore
  * onSnapshot used for pipeline progress). Resolves to an unsubscribe function.
  */
+// Monotonic suffix so each subscription gets a UNIQUE channel topic. supabase-js
+// caches channels by topic; reusing `entry:<id>` (e.g. a retry / re-mount that
+// re-subscribes the same entry before the old channel is torn down) returns the
+// already-subscribed channel, and adding a postgres_changes binding to it throws
+// "cannot add postgres_changes callbacks ... after subscribe()" and CLOSES it. A
+// per-call nonce guarantees a fresh channel every time.
+let channelSeq = 0;
+
 export async function subscribeEntryStatus(
   entryId: string,
   onChange: (entry: EntryRow) => void,
@@ -306,7 +314,7 @@ export async function subscribeEntryStatus(
   // realtime channel subscribes, so RLS doesn't silently drop updates.
   await ensureSupabaseAuth();
   const channel = supabase
-    .channel(`entry:${entryId}`)
+    .channel(`entry:${entryId}:${++channelSeq}`)
     .on(
       'postgres_changes',
       { event: 'UPDATE', schema: 'public', table: 'entries', filter: `id=eq.${entryId}` },
