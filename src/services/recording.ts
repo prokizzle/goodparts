@@ -10,7 +10,19 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { initWhisper } from 'whisper.rn';
 // @ts-ignore - @fugood/react-native-audio-pcm-stream ships types under a different module name.
 import LiveAudioStream from '@fugood/react-native-audio-pcm-stream';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { base64ToBytes, buildWavBase64FromBytes } from './wav';
+import {
+  initialQueueState,
+  enqueue,
+  startNext,
+  complete,
+  fail as failJob,
+  hydrate,
+  orphanWavJobIds,
+  type QueueState,
+  type TranscriptionJob,
+} from './transcriptionQueue';
 
 import {
   WHISPER_MODEL_FILENAME,
@@ -24,6 +36,10 @@ import {
   extractTranscription,
   type WhisperTranscriptionResult,
 } from './recordingUtils';
+// A save gated by the server trial/quota (submit_entry P0001) is an EXPECTED
+// rejection, not a bug: it must not spam Sentry, and its card copy is
+// save-specific (the take transcribed fine) rather than "couldn't transcribe".
+import { isExpectedGateRejection } from '../data/trial';
 
 // Transcription model: stream raw PCM from the mic into an in-memory buffer while
 // recording, then on stop write a single 16 kHz mono WAV and transcribe the WHOLE
@@ -31,9 +47,11 @@ import {
 // full take (no slice-boundary drops, no VAD early-cutoff) and no live preview.
 // (Realtime streaming cut recordings short + missed audio; see the design doc.)
 const PCM_SAMPLE_RATE = 16000;
-// Base name for the per-recording temp WAV. The active recording's generation is
-// appended (`recording-<gen>.wav`) so a finalize still transcribing an earlier
-// take can't collide with — or get its file deleted by — a newer recording.
+// Base name for the per-recording temp WAV. The transcription jobId is appended
+// (`recording-<jobId>.wav`) so each queued take owns a distinct on-disk file:
+// the scoping key is the monotonic jobId (decoupled from recordingGeneration),
+// which also keys the queue's activeId, the pending card, and the persistence
+// record. Exactly one WAV is materialized at a time, bounding memory.
 const RECORDING_WAV_PREFIX = 'recording';
 // Android AudioSource.VOICE_RECOGNITION: a capture profile tuned for speech
 // recognition (skips the telephony AGC / noise suppression that muddies whisper
@@ -55,7 +73,18 @@ interface WhisperContext {
   transcribe: (
     filePath: string,
     options?: { language?: string },
-  ) => { promise: Promise<WhisperTranscriptionResult> };
+  ) => {
+    promise: Promise<WhisperTranscriptionResult>;
+    /**
+     * whisper.rn's abort handle for the in-flight transcription. Invoked when the
+     * JS-side timeout fires so the NATIVE op is cancelled BEFORE the single-flight
+     * drain loop re-enters whisper's one context for the next job — otherwise a
+     * timed-out (but still-running) native transcribe would be re-entered, the
+     * exact single-context invariant single-flight is meant to protect. Optional/
+     * defensively typed: older whisper.rn builds may not expose it.
+     */
+    stop?: () => void | Promise<void>;
+  };
 }
 
 let context: WhisperContext | null = null;
@@ -277,6 +306,452 @@ export interface RecordingResult {
   duration: number;
 }
 
+// ---------------------------------------------------------------------------
+// Background transcription queue
+//
+// Transcription is decoupled from the live recording session. On stop the WAV is
+// written to a jobId-scoped file and a TranscriptionJob is enqueued; a
+// single-flight worker (`drainTranscriptions`) transcribes each job serially on
+// whisper's one context. recording.ts stays store-free — the store learns about
+// pending/transcribed/failed jobs ONLY through the module-level callbacks below,
+// registered once via `configureTranscription`.
+// ---------------------------------------------------------------------------
+
+/**
+ * Module-level callbacks the transcription worker uses to talk to the store,
+ * keeping recording.ts free of store imports. Registered ONCE via
+ * {@link configureTranscription} (not per-recording): a job can finish after a
+ * newer recording has started, so these OUTLIVE any single live session —
+ * unlike `onStateChange`, which stays per-call.
+ */
+export interface TranscriptionCallbacks {
+  /**
+   * Fired synchronously in the stop path right after the WAV is written +
+   * enqueued (and again on Retry / startup rehydrate). `createdAt` is passed so
+   * the pending card shares the job's wall-clock stamp — required for stable
+   * feed ordering and kill-safe rehydrate.
+   */
+  onPending: (
+    jobId: string,
+    durationSec: number,
+    promptId: string | null,
+    createdAt: number,
+  ) => void;
+  /**
+   * Fired when a job transcribes to non-empty text. RETURNS A PROMISE: the
+   * wiring awaits `saveEntry(...)` then resolves the pending card. It RESOLVES on
+   * a successful save and REJECTS if the save throws — the worker routes the
+   * rejection to {@link onFailed}.
+   */
+  onTranscribed: (
+    text: string,
+    durationSec: number,
+    promptId: string | null,
+    jobId: string,
+  ) => Promise<void>;
+  /** Fired on transcribe error, timeout, empty/no-speech, OR save failure. */
+  onFailed: (jobId: string, error: string) => void;
+}
+
+// AsyncStorage key for the durable transcription queue — the set of every
+// enqueued job not yet successfully saved or explicitly discarded. Value is
+// JSON.stringify(TranscriptionJob[]); no separate persistence DTO.
+const TRANSCRIPTION_QUEUE_KEY = 'goodparts.transcriptionQueue.v1';
+// Bound the background transcribe so a wedged native call can't latch the
+// single-flight worker forever (which would freeze every later job's pending
+// card). Generous — 2x the max recording length — so a legitimately slow
+// on-device pass over a long take isn't killed prematurely.
+const TRANSCRIBE_TIMEOUT_MS = RECORDING_MAX_DURATION_SEC * 2 * 1000;
+// The SAVE leg is bounded inside the store's addEntry (it wraps the irreversible
+// submit and treats the post-submit reload as best-effort), so the worker no
+// longer wraps notifyTranscribed in its own timeout — doing so would turn a slow
+// post-submit reload into a false failure and a duplicate entry on retry.
+// Bound the abort handshake after a transcribe timeout: a wedged native stop()
+// must not re-latch the worker. Best-effort — once this elapses we proceed, but
+// stop() has already signalled the native cancel, so re-entrancy is neutralized.
+const TRANSCRIBE_STOP_TIMEOUT_MS = 10_000;
+// User-facing copy for an empty transcript (whisper returned only non-speech
+// markers, or nothing was said). Reused by the stop path and the worker.
+const NO_SPEECH_MESSAGE = "Didn't catch any speech — please try again.";
+// Failed-card copy when the SAVE (not the transcribe) was gated by the server
+// trial/quota. The take is safely on disk — the user subscribes, then taps Retry.
+const SAVE_GATE_MESSAGE =
+  "You're out of free entries — subscribe, then tap Retry to save this one.";
+
+// Runtime FIFO + single-flight state (pure math lives in transcriptionQueue.ts).
+let queueState: QueueState = initialQueueState();
+// In-memory mirror of the persisted durable set (AsyncStorage). Kept in sync so
+// enqueue/complete/discard rewrite the whole array without a read-modify-write
+// race. Diverges from queueState after a fail (runtime drops it; persisted keeps
+// it) — persisted is the durable superset that survives a relaunch.
+let persistedJobs: TranscriptionJob[] = [];
+// Monotonic jobId source — deterministic, no Date.now()/random. Seeded past every
+// surviving jobId at startup so a re-enqueued survivor never collides with a new
+// recording (see runStartupSweep).
+let transcriptionSeq = 0;
+// Single-flight guard for the worker: whisper's one context is never re-entered.
+let transcribeInFlight = false;
+// The store-facing callbacks, or null until configureTranscription runs.
+let transcriptionCallbacks: TranscriptionCallbacks | null = null;
+// Memoizes the one-time startup sweep (queue rehydrate + orphan-WAV cleanup).
+let startupPromise: Promise<void> | null = null;
+
+/** Stringified monotonic counter: "1", "2", "3", … (deterministic id source). */
+function nextJobId(): string {
+  return String(++transcriptionSeq);
+}
+
+/** Absolute file URI for a job's WAV: `${whisperCacheDir()}/recording-<jobId>.wav`. */
+function wavPathForJob(jobId: string): string {
+  return `${whisperCacheDir()}/${RECORDING_WAV_PREFIX}-${jobId}.wav`;
+}
+
+/**
+ * Register the store-facing transcription callbacks (once, on app mount). Also
+ * kicks the one-time startup sweep now that a callback exists to replay pending
+ * cards onto — see {@link ensureTranscriptionStartup}.
+ */
+export function configureTranscription(cb: TranscriptionCallbacks): void {
+  transcriptionCallbacks = cb;
+  void ensureTranscriptionStartup();
+}
+
+function notifyPending(
+  jobId: string,
+  durationSec: number,
+  promptId: string | null,
+  createdAt: number,
+): void {
+  const cb = transcriptionCallbacks;
+  if (!cb) return;
+  try {
+    cb.onPending(jobId, durationSec, promptId, createdAt);
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'onPending' } });
+  }
+}
+
+function notifyFailed(jobId: string, error: string): void {
+  const cb = transcriptionCallbacks;
+  if (!cb) return;
+  try {
+    cb.onFailed(jobId, error);
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'onFailed' } });
+  }
+}
+
+async function notifyTranscribed(
+  text: string,
+  durationSec: number,
+  promptId: string | null,
+  jobId: string,
+): Promise<void> {
+  const cb = transcriptionCallbacks;
+  // No callback ⇒ nothing can save this yet. Reject so the worker retains the
+  // WAV + persisted meta and the job auto-retries on the next launch (once a
+  // callback is wired), rather than being silently dropped.
+  if (!cb) throw new Error('Transcription handler not configured');
+  await cb.onTranscribed(text, durationSec, promptId, jobId);
+}
+
+async function readPersistedJobs(): Promise<TranscriptionJob[]> {
+  try {
+    const raw = await AsyncStorage.getItem(TRANSCRIPTION_QUEUE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as TranscriptionJob[]) : [];
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'readPersistedQueue' } });
+    return [];
+  }
+}
+
+async function writePersistedJobs(jobs: TranscriptionJob[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(TRANSCRIPTION_QUEUE_KEY, JSON.stringify(jobs));
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'writePersistedQueue' } });
+  }
+}
+
+/** Append to the durable set (idempotent by jobId) and rewrite it. */
+// Serialize durable-set writes: persistAddJob (stop path) and persistRemoveJob
+// (background drain) both read-modify-write the shared persistedJobs snapshot,
+// and AsyncStorage.setItem completion order isn't guaranteed — concurrent writes
+// would lose-update and silently drop queued jobs (breaking kill-safety). Chain
+// each op so the read + write run atomically w.r.t. the others.
+let persistChain: Promise<void> = Promise.resolve();
+function serializePersist(op: () => Promise<void>): Promise<void> {
+  const run = persistChain.then(op, op); // run regardless of a prior rejection
+  persistChain = run.catch(() => {});
+  return run;
+}
+
+async function persistAddJob(job: TranscriptionJob): Promise<void> {
+  return serializePersist(async () => {
+    if (persistedJobs.some((j) => j.jobId === job.jobId)) return;
+    persistedJobs = [...persistedJobs, job];
+    await writePersistedJobs(persistedJobs);
+  });
+}
+
+/** Drop a jobId from the durable set and rewrite it (success / discard). */
+async function persistRemoveJob(jobId: string): Promise<void> {
+  return serializePersist(async () => {
+    persistedJobs = persistedJobs.filter((j) => j.jobId !== jobId);
+    await writePersistedJobs(persistedJobs);
+  });
+}
+
+async function deleteWav(wavUri: string): Promise<void> {
+  try {
+    await FileSystem.deleteAsync(wavUri, { idempotent: true });
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'deleteWav' } });
+  }
+}
+
+/** List jobIds of every `recording-*.wav` currently on disk. */
+async function listRecordingWavJobIds(): Promise<string[]> {
+  try {
+    const dir = whisperCacheDir();
+    const info = await FileSystem.getInfoAsync(dir);
+    if (!info.exists) return [];
+    const names = await FileSystem.readDirectoryAsync(dir);
+    const pattern = new RegExp(`^${RECORDING_WAV_PREFIX}-(.+)\\.wav$`);
+    const ids: string[] = [];
+    for (const name of names) {
+      const match = pattern.exec(name);
+      if (match) ids.push(match[1]);
+    }
+    return ids;
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'listRecordingWavs' } });
+    return [];
+  }
+}
+
+/**
+ * Single-flight background worker. Drains the FIFO, transcribing one job at a
+ * time on whisper's one context. On success: save the entry, drop the job +
+ * WAV. On failure (transcribe error / timeout / no-speech / save): retain the
+ * WAV + persisted meta for Retry / relaunch. Re-entrant callers (enqueue, Retry,
+ * startup) no-op while a drain is running; the loop picks up jobs added
+ * mid-flight because it re-reads `queueState` each iteration.
+ */
+async function drainTranscriptions(): Promise<void> {
+  if (transcribeInFlight) return;
+  transcribeInFlight = true;
+  try {
+    for (;;) {
+      const next = startNext(queueState);
+      queueState = next.state;
+      const job = next.job;
+      if (!job) break;
+
+      // Whisper context. Normally set by the recording that produced this job;
+      // on relaunch it may not be initialized yet, so lazily ensure it (bounded)
+      // so rehydrated survivors auto-transcribe rather than instantly failing.
+      let ctx = context;
+      if (!ctx) {
+        try {
+          ctx = await withTimeout(
+            ensureContext(),
+            CONTEXT_READY_TIMEOUT_MS,
+            'Could not start transcription. Please try again.',
+          );
+        } catch {
+          ctx = null;
+        }
+      }
+      if (!ctx) {
+        notifyFailed(job.jobId, 'Could not start transcription. Please try again.');
+        queueState = failJob(queueState, job.jobId);
+        continue;
+      }
+
+      try {
+        // transcribeWav aborts the native op (handle.stop()) if the timeout
+        // fires, so a timed-out transcribe is cancelled before the NEXT job
+        // re-enters whisper's single context.
+        const res = await transcribeWav(ctx, job.wavUri);
+        const text = extractTranscription(res);
+        if (!text) {
+          // No speech is TERMINAL, not retriable: re-transcribing runs whisper
+          // over the same silence for the same empty result, and retaining the
+          // WAV would re-transcribe it on every relaunch forever. Surface the
+          // "no speech" card, then PURGE (drop the WAV + persisted meta) so it
+          // can't loop. Not a Sentry error — silence is a normal outcome.
+          notifyFailed(job.jobId, NO_SPEECH_MESSAGE);
+          queueState = failJob(queueState, job.jobId);
+          await persistRemoveJob(job.jobId);
+          await deleteWav(job.wavUri);
+          continue;
+        }
+        // Save the entry. The save path (store.addEntry) bounds the irreversible
+        // submit itself and treats the post-submit refresh as best-effort, so a
+        // slow reload can't turn a SUCCESSFUL save into a failure->retry->
+        // duplicate. A rejection here means the submit genuinely failed (or the
+        // gate blocked it) -> routed to onFailed below, WAV retained for Retry.
+        await notifyTranscribed(text, job.durationSec, job.promptId, job.jobId);
+        // Success: drop from runtime queue + durable set, then delete the WAV.
+        queueState = complete(queueState, job.jobId);
+        await persistRemoveJob(job.jobId);
+        await deleteWav(job.wavUri);
+      } catch (e) {
+        // A save gated by the server trial/quota is EXPECTED, not a defect: the
+        // take transcribed fine but submit_entry rejected (the user hit the
+        // paywall). Skip the Sentry report and show a save-specific card message
+        // (Retry-after-subscribe), instead of a raw 'trial_exhausted' code under a
+        // misleading "couldn't transcribe". Either way the WAV + meta are RETAINED.
+        const gated = isExpectedGateRejection(e);
+        if (__DEV__) {
+          console.error('[goodparts] background transcription failed:', {
+            jobId: job.jobId,
+            message: (e as Error)?.message ?? String(e),
+          });
+        }
+        if (!gated) {
+          Sentry.captureException(e, { tags: { flow: 'drainTranscriptions' } });
+        }
+        notifyFailed(
+          job.jobId,
+          gated ? SAVE_GATE_MESSAGE : normalizeRecordingError(e, 'Transcription failed'),
+        );
+        // Failure: drop from the runtime queue but RETAIN the WAV + persisted
+        // meta so Retry re-transcribes the same file and relaunch auto-retries.
+        queueState = failJob(queueState, job.jobId);
+      }
+    }
+  } finally {
+    transcribeInFlight = false;
+  }
+}
+
+/**
+ * Write the WAV, enqueue a job, persist it, and emit the pending card — the
+ * synchronous handoff from a stopped recording to the background queue. Kicks
+ * the worker but never awaits transcription.
+ */
+async function enqueueTranscription(
+  chunks: Uint8Array[],
+  durationSec: number,
+  promptId: string | null,
+  onStateChange: (state: Partial<RecordingState>) => void,
+  owns: () => boolean,
+): Promise<void> {
+  const wavBase64 = chunks.length > 0 ? buildWavBase64FromBytes(chunks, PCM_SAMPLE_RATE) : null;
+  if (!wavBase64) {
+    // Nothing captured — surface the transient banner only if we still own the
+    // UI (a newer recording may have claimed it during capture.stop()).
+    if (owns()) {
+      safeNotify(onStateChange, { error: NO_SPEECH_MESSAGE, isRecording: false, isTranscribing: false });
+    }
+    return;
+  }
+
+  // Ensure the startup sweep has seeded transcriptionSeq past any persisted
+  // survivor BEFORE minting a jobId — otherwise a recording stopped before
+  // startup finishes could mint an id that collides with a rehydrated job, and
+  // enqueue's jobId-idempotency would silently drop this recording. Normally
+  // already resolved (startup runs on mount), so this awaits an instant promise.
+  await ensureTranscriptionStartup();
+  const jobId = nextJobId();
+  const wavUri = wavPathForJob(jobId);
+  // The ONLY wall-clock read on the stop path — stamped once and carried onto the
+  // job + pending card so persisted job, card, and feed order share one value.
+  const createdAt = Date.now();
+
+  await FileSystem.makeDirectoryAsync(whisperCacheDir(), { intermediates: true });
+  await FileSystem.writeAsStringAsync(wavUri, wavBase64, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+
+  const job: TranscriptionJob = { jobId, wavUri, durationSec, promptId, createdAt };
+  queueState = enqueue(queueState, job);
+  await persistAddJob(job);
+  notifyPending(jobId, durationSec, promptId, createdAt);
+  void drainTranscriptions();
+}
+
+/**
+ * Re-enqueue a previously failed job (same jobId + on-disk WAV), re-emit its
+ * pending card (upserts it back to 'transcribing'), and kick the worker. The WAV
+ * + persisted meta were retained on failure.
+ */
+export async function retryTranscription(jobId: string): Promise<void> {
+  const job = persistedJobs.find((j) => j.jobId === jobId);
+  if (!job) return;
+  queueState = enqueue(queueState, job);
+  notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt);
+  void drainTranscriptions();
+}
+
+/**
+ * Discard a failed job: drop it from the runtime queue + durable set and delete
+ * its WAV. (The store drops the pending card via resolvePendingTranscription.)
+ */
+export async function discardTranscription(jobId: string): Promise<void> {
+  queueState = failJob(queueState, jobId);
+  const job = persistedJobs.find((j) => j.jobId === jobId);
+  await persistRemoveJob(jobId);
+  await deleteWav(job ? job.wavUri : wavPathForJob(jobId));
+}
+
+/** Runs the startup sweep at most once (memoized). */
+function ensureTranscriptionStartup(): Promise<void> {
+  if (!startupPromise) startupPromise = runStartupSweep();
+  return startupPromise;
+}
+
+/**
+ * Startup rebuild + self-clean (runs once, after a callback is registered):
+ *  1. read the persisted durable set,
+ *  2. seed the jobId counter past every surviving id (collision-safety),
+ *  3. hydrate the queue from persisted jobs whose WAV still exists; purge the
+ *     rest from persistence,
+ *  4. replay a pending card for each survivor so the feed repopulates,
+ *  5. sweep orphaned `recording-*.wav` (on disk but not persisted) to stop
+ *     killed/failed jobs leaking WAV files,
+ *  6. kick the worker to auto-retry survivors.
+ */
+async function runStartupSweep(): Promise<void> {
+  try {
+    persistedJobs = await readPersistedJobs();
+    transcriptionSeq = persistedJobs.reduce(
+      (max, j) => Math.max(max, Number(j.jobId) || 0),
+      0,
+    );
+
+    const existingWavJobIds = await listRecordingWavJobIds();
+    const { state } = hydrate(persistedJobs, existingWavJobIds);
+    // Merge survivors into the live queue additively (enqueue is idempotent by
+    // jobId) rather than clobbering `queueState`, so a job enqueued concurrently
+    // during startup — practically impossible behind startupPromise, but cheap to
+    // defend — isn't dropped.
+    for (const job of state.queue) queueState = enqueue(queueState, job);
+    // Purge persisted jobs whose WAV is gone (dropped survivors).
+    if (state.queue.length !== persistedJobs.length) {
+      persistedJobs = state.queue;
+      await writePersistedJobs(persistedJobs);
+    }
+
+    for (const job of state.queue) {
+      notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt);
+    }
+
+    const survivorIds = state.queue.map((j) => j.jobId);
+    for (const orphanId of orphanWavJobIds(existingWavJobIds, survivorIds)) {
+      await deleteWav(wavPathForJob(orphanId));
+    }
+
+    void drainTranscriptions();
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'transcriptionStartup' } });
+  }
+}
+
 export interface StartRecordingCallbacks {
   /** Fired once when the recording crosses the soft-warn threshold so the UI can hint the user. */
   onApproachingLimit?: (secondsRemaining: number) => void;
@@ -303,7 +778,7 @@ let warnFired = false;
 let isProcessingStop = false;
 let appStateSubscription: { remove: () => void } | null = null;
 let appStateLast: AppStateStatus = 'active';
-let autoStopInFlight: Promise<RecordingResult | null> | null = null;
+let autoStopInFlight: Promise<void> | null = null;
 // Monotonic id for the current recording. Each recording's teardown paths
 // capture this at detach time and no-op when it's stale, so a late auto-stop or
 // finalize can't flip a newer recording's audio session.
@@ -323,6 +798,11 @@ let stopRequested = false;
 // singleton, but start drains any in-flight auto-stop first, so only one capture
 // is ever live at a time.)
 let audioSessionGeneration = 0;
+// Prompt attribution for the CURRENT live recording, captured at START time and
+// copied onto the transcription job at stop (so it reflects the prompt the user
+// was answering when they began, not whatever is active when the background job
+// later saves). Read at detach — covers auto-stop too.
+let activePromptId: string | null = null;
 
 // Bound the native/network awaits in startRecording so a stall can't leave
 // startInFlight latched true forever (which would brick the mic button). The
@@ -356,6 +836,42 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
       (error) => { clearTimeout(t); reject(error); }
     );
   });
+}
+
+/**
+ * Run one background transcription with a hard timeout, cancelling the NATIVE op
+ * on timeout. whisper.rn's `transcribe` returns an abort handle ({ promise, stop
+ * }); on timeout `withTimeout` rejects the JS promise but the native pass keeps
+ * running, so we call `handle.stop()` to cancel it BEFORE the single-flight drain
+ * loop re-enters whisper's one context for the next job. Without this, a timed-out
+ * (still-running) native transcribe would be re-entered — native re-entrancy on
+ * the single context, the exact invariant single-flight protects.
+ *
+ * `stop()` is bounded + best-effort (a wedged abort must not re-latch the worker)
+ * and also fired on a native transcribe error — harmless when the op already
+ * finished, and it guarantees the context is signalled free on every exit path.
+ */
+async function transcribeWav(
+  ctx: WhisperContext,
+  wavUri: string,
+): Promise<WhisperTranscriptionResult> {
+  const handle = ctx.transcribe(wavUri, { language: 'en' });
+  try {
+    return await withTimeout(handle.promise, TRANSCRIBE_TIMEOUT_MS, 'Transcription timed out');
+  } catch (e) {
+    if (typeof handle.stop === 'function') {
+      try {
+        await withTimeout(
+          Promise.resolve(handle.stop()),
+          TRANSCRIBE_STOP_TIMEOUT_MS,
+          'Transcription stop timed out',
+        );
+      } catch (stopErr) {
+        Sentry.captureException(stopErr, { tags: { flow: 'transcribeStop' } });
+      }
+    }
+    throw e;
+  }
 }
 
 /**
@@ -433,6 +949,7 @@ function resetRecorderState(): void {
   isProcessingStop = false;
   trackedDuration = 0;
   warnFired = false;
+  activePromptId = null;
   appStateLast = 'active';
   // Clear any leftover auto-stop promise. If a prior recording's
   // finalize hangs (transcription stuck), leaving this set blocks the
@@ -470,63 +987,43 @@ async function restoreAudioSession(): Promise<void> {
   }
 }
 
+/**
+ * Stop-path finalize (fast, no transcribe await). Detaches capture, frees the
+ * audio session, writes the WAV, enqueues a background job, and emits the
+ * optimistic pending card — then returns. The record button goes idle instantly;
+ * transcription runs later in {@link drainTranscriptions}.
+ *
+ * Transcription is decoupled from the session, so the generation model
+ * (`owns()`) now guards ONLY the live-session concerns — the audio-session
+ * restore and any transient UI error emit — never the enqueue (a superseded stop
+ * still persists its audio; the job's jobId-scoped WAV can't collide).
+ */
 async function finalizeRecording(
   activeCapture: ActiveCapture,
   capturedDuration: number,
+  promptId: string | null,
   onStateChange: (state: Partial<RecordingState>) => void,
   gen: number
-): Promise<RecordingResult | null> {
-  // Show "transcribing" the moment the user stops — file transcription of the
-  // whole take takes a few seconds on device.
-  safeNotify(onStateChange, { isRecording: false, isTranscribing: true });
-  // Fresh check (not a snapshot): a newer recording may claim the session during
-  // the transcribe await, and a superseded finalize must touch neither its UI nor
-  // its session. Keyed on audioSessionGeneration = "who holds the live session".
+): Promise<void> {
+  // Hero returns to idle the instant capture stops — "transcribing" now lives
+  // per-card in the feed, not on the record button.
+  safeNotify(onStateChange, { isRecording: false, isTranscribing: false });
+  // Fresh check (not a snapshot): a newer recording may claim the live session
+  // during the capture.stop() await. Keyed on audioSessionGeneration = "who holds
+  // the live session right now".
   const owns = () => gen === audioSessionGeneration;
-  const notCaught = "Didn't catch any speech — please try again.";
-  let wavUri: string | null = null;
   try {
     const chunks = await activeCapture.stop();
-    if (!owns()) return null;
+    // Free the mic session immediately — but only if a newer recording hasn't
+    // already claimed + re-enabled it (restoring then would flip it off under the
+    // new live recording). The transcription enqueue below proceeds regardless.
+    if (owns()) await restoreAudioSession();
 
-    const ctx = context;
-    const wavBase64 = chunks.length > 0 && ctx ? buildWavBase64FromBytes(chunks, PCM_SAMPLE_RATE) : null;
-    if (!ctx || !wavBase64) {
-      safeNotify(onStateChange, { error: notCaught, isRecording: false, isTranscribing: false });
-      return null;
-    }
-
-    await FileSystem.makeDirectoryAsync(whisperCacheDir(), { intermediates: true });
-    // Generation-scoped filename: if a new recording starts while this finalize
-    // is still transcribing, the two writes/deletes target different files and
-    // can't clobber each other (each finalize cleans up only its own path).
-    wavUri = `${whisperCacheDir()}/${RECORDING_WAV_PREFIX}-${gen}.wav`;
-    await FileSystem.writeAsStringAsync(wavUri, wavBase64, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-
-    const { promise } = ctx.transcribe(wavUri, { language: 'en' });
-    const res = await promise;
-    // A newer recording can claim the session during the transcribe await; a
-    // superseded finalize must discard its (now stale) result rather than return
-    // it for persistence, and must not touch the newer recording's UI/session.
-    if (!owns()) return null;
-    // extractTranscription reads whichever of whisper.rn's `result`/`text` keys
-    // holds real speech and strips non-speech markers ("[BLANK_AUDIO]", "(music)")
-    // — reading `result` alone can drop a valid transcript that landed in `text`.
-    const transcription = extractTranscription(res);
-
-    if (!transcription) {
-      if (owns()) {
-        safeNotify(onStateChange, { error: notCaught, isRecording: false, isTranscribing: false });
-      }
-      return null;
-    }
-    return { transcription, duration: capturedDuration };
+    await enqueueTranscription(chunks, capturedDuration, promptId, onStateChange, owns);
   } catch (e) {
     const err = e as { message?: string; code?: string };
     if (__DEV__) {
-      console.error('[goodparts] transcription failed:', {
+      console.error('[goodparts] stop/enqueue failed:', {
         message: err?.message ?? String(e),
         code: err?.code,
         name: (e as Error)?.name,
@@ -542,20 +1039,8 @@ async function finalizeRecording(
         isTranscribing: false,
       });
     }
-    return null;
   } finally {
     isProcessingStop = false;
-    if (wavUri) {
-      try { await FileSystem.deleteAsync(wavUri, { idempotent: true }); } catch { /* best effort */ }
-    }
-    // Emit the final isTranscribing:false + restore the audio session ONLY if this
-    // recording still owns the live session. A newer recording (live or itself
-    // mid-finalize) has a higher audioSessionGeneration, so this stale finalize
-    // must touch neither its UI nor its session.
-    if (owns()) {
-      safeNotify(onStateChange, { isTranscribing: false });
-      await restoreAudioSession();
-    }
   }
 }
 
@@ -563,9 +1048,15 @@ function detachRunningCapture(): {
   activeCapture: ActiveCapture;
   capturedDuration: number;
   gen: number;
+  promptId: string | null;
 } | null {
   if (!capture) return null;
-  const detached = { activeCapture: capture, capturedDuration: trackedDuration, gen: recordingGeneration };
+  const detached = {
+    activeCapture: capture,
+    capturedDuration: trackedDuration,
+    gen: recordingGeneration,
+    promptId: activePromptId,
+  };
   capture = null;
   isProcessingStop = true;
   if (timer) { clearInterval(timer); timer = null; }
@@ -587,15 +1078,23 @@ async function triggerAutoStop(
     reason,
   });
 
-  autoStopInFlight = finalizeRecording(detached.activeCapture, detached.capturedDuration, onStateChange, detached.gen)
-    .finally(() => {
-      autoStopInFlight = null;
-    });
+  autoStopInFlight = finalizeRecording(
+    detached.activeCapture,
+    detached.capturedDuration,
+    detached.promptId,
+    onStateChange,
+    detached.gen
+  ).finally(() => {
+    autoStopInFlight = null;
+  });
 
-  const result = await autoStopInFlight;
+  await autoStopInFlight;
+  // The entry is saved by the background worker (onTranscribed), not here — the
+  // auto-stop finalize only enqueues. onAutoStop fires with `null` so the caller
+  // can surface a "recording saved, transcribing…" hint without a result.
   if (onAutoStop) {
     try {
-      onAutoStop(result, reason);
+      onAutoStop(null, reason);
     } catch (e) {
       Sentry.captureException(e, { tags: { flow: 'autoStopCallback' } });
     }
@@ -604,7 +1103,8 @@ async function triggerAutoStop(
 
 export async function startRecording(
   onStateChange: (state: Partial<RecordingState>) => void,
-  callbacks: StartRecordingCallbacks = {}
+  callbacks: StartRecordingCallbacks = {},
+  promptId: string | null = null
 ): Promise<void> {
   // Single-flight: bail synchronously (BEFORE the first await) if a start is
   // already running. The UI's isRecording guard can't catch a fast double-tap
@@ -742,8 +1242,10 @@ export async function startRecording(
 
     // Commit: claim the capture and wire the timer + AppState listener as one
     // synchronous block (no await between), so there's no window where the
-    // recording is live but its lifecycle hooks aren't installed.
+    // recording is live but its lifecycle hooks aren't installed. Stash the
+    // prompt attribution now so stop/auto-stop can copy it onto the job.
     capture = active;
+    activePromptId = promptId;
     timer = setInterval(() => {
       trackedDuration++;
       safeNotify(onStateChange, { duration: trackedDuration });
@@ -830,7 +1332,17 @@ export async function stopRecording(
   addAppBreadcrumb('recording', 'Recording stopped', {
     durationSec: detached.capturedDuration,
   });
-  return finalizeRecording(detached.activeCapture, detached.capturedDuration, onStateChange, detached.gen);
+  // Fast path: finalize writes the WAV + enqueues, then returns (no transcribe
+  // await). The result is delivered later via the background worker's
+  // onTranscribed callback, so there's no RecordingResult to return here.
+  await finalizeRecording(
+    detached.activeCapture,
+    detached.capturedDuration,
+    detached.promptId,
+    onStateChange,
+    detached.gen
+  );
+  return null;
 }
 
 export function releaseWhisper(): void {

@@ -1,0 +1,137 @@
+/**
+ * Pure state machine for the background transcription queue.
+ *
+ * Transcription runs off the recording lifecycle: on stop the recorder writes a
+ * jobId-scoped WAV to disk and enqueues a {@link TranscriptionJob}. A
+ * single-flight worker drains the queue, feeding whisper's one context serially
+ * (two entries never transcribe at once). This module is the FIFO + single-flight
+ * brain: it holds NO I/O, does NO wall-clock reads (`Date.now`) or `Math.random`,
+ * and every export returns NEW state rather than mutating its input — so it can be
+ * unit-tested to 100% and reasoned about deterministically. All the impure edges
+ * (writing/deleting WAVs, AsyncStorage persistence, invoking `ctx.transcribe`)
+ * live in `recording.ts`, which is coverage-excluded.
+ */
+
+export interface TranscriptionJob {
+  /**
+   * Stringified monotonic counter (see recording.ts `nextJobId`). Single scoping
+   * key for the WAV filename, {@link QueueState.activeId}, the pending-card key,
+   * and the persistence record.
+   */
+  jobId: string;
+  /** Absolute file URI: `${whisperCacheDir()}/recording-${jobId}.wav`. */
+  wavUri: string;
+  /** Captured (tracked) duration in seconds at stop. */
+  durationSec: number;
+  /** Prompt attribution captured at recording START, carried on the job. */
+  promptId: string | null;
+  /**
+   * Epoch ms stamped ONCE by recording.ts's synchronous stop path (the impure
+   * boundary). The reducers only carry it — never generate it — so the persisted
+   * job, the pending card, and the feed ordering all share one `createdAt` that
+   * is stable across a kill + rehydrate.
+   */
+  createdAt: number;
+}
+
+export interface QueueState {
+  /** FIFO of jobs. The active job (if any) REMAINS at index 0 while running. */
+  queue: TranscriptionJob[];
+  /** jobId of the in-flight job, or null when idle (single-flight gate). */
+  activeId: string | null;
+}
+
+/** Empty queue, nothing running. */
+export function initialQueueState(): QueueState {
+  return { queue: [], activeId: null };
+}
+
+/**
+ * Append `job` to the queue (FIFO). Idempotent by jobId: if a job with the same
+ * jobId is already queued, the state is returned unchanged (no duplicate ids).
+ * Never sets `activeId` — enqueue never starts work; the worker's `startNext`
+ * does.
+ */
+export function enqueue(state: QueueState, job: TranscriptionJob): QueueState {
+  if (state.queue.some((existing) => existing.jobId === job.jobId)) {
+    return state;
+  }
+  return { ...state, queue: [...state.queue, job] };
+}
+
+/**
+ * Single-flight gate. Returns the job the worker should transcribe next, or
+ * null when it must not start one:
+ *  - `activeId` already set  → something is running → { state, job: null }.
+ *  - queue empty             → nothing to do        → { state, job: null }.
+ * Otherwise pick the head, mark it active (it stays at queue[0] while running),
+ * and return it.
+ */
+export function startNext(state: QueueState): {
+  state: QueueState;
+  job: TranscriptionJob | null;
+} {
+  if (state.activeId !== null) return { state, job: null };
+  if (state.queue.length === 0) return { state, job: null };
+  const head = state.queue[0];
+  return { state: { ...state, activeId: head.jobId }, job: head };
+}
+
+/**
+ * Success path. Remove the job with `jobId` from the queue and, if it was the
+ * active one, clear `activeId` so the worker can start the next job. The caller
+ * deletes the WAV + drops the job from persistence.
+ */
+export function complete(state: QueueState, jobId: string): QueueState {
+  return {
+    queue: state.queue.filter((job) => job.jobId !== jobId),
+    activeId: state.activeId === jobId ? null : state.activeId,
+  };
+}
+
+/**
+ * Failure path. Structurally identical to {@link complete} (remove from queue +
+ * clear a matching `activeId`), but kept a DISTINCT export to document that the
+ * caller RETAINS the WAV + persisted meta for Retry / relaunch. Separated so the
+ * worker's success vs failure branches read clearly and each is independently
+ * unit-testable.
+ */
+export function fail(state: QueueState, jobId: string): QueueState {
+  return {
+    queue: state.queue.filter((job) => job.jobId !== jobId),
+    activeId: state.activeId === jobId ? null : state.activeId,
+  };
+}
+
+/**
+ * Startup rebuild. Partition the persisted jobs by whether their WAV still
+ * exists on disk:
+ *  - survivors (WAV present) → the rebuilt {@link QueueState} (nothing active),
+ *  - the rest               → `dropped` (WAV gone; caller purges from persistence).
+ */
+export function hydrate(
+  persisted: TranscriptionJob[],
+  existingWavJobIds: string[]
+): { state: QueueState; dropped: TranscriptionJob[] } {
+  const present = new Set(existingWavJobIds);
+  const survivors: TranscriptionJob[] = [];
+  const dropped: TranscriptionJob[] = [];
+  for (const job of persisted) {
+    if (present.has(job.jobId)) survivors.push(job);
+    else dropped.push(job);
+  }
+  return { state: { queue: survivors, activeId: null }, dropped };
+}
+
+/**
+ * Startup sweep. Return the jobIds whose WAV is present on disk but NOT in the
+ * persisted set — leftover `recording-*.wav` from killed/failed jobs that the
+ * caller must delete to avoid file leaks.
+ */
+export function orphanWavJobIds(
+  allWavJobIds: string[],
+  persistedJobIds: string[]
+): string[] {
+  const persisted = new Set(persistedJobIds);
+  return allWavJobIds.filter((jobId) => !persisted.has(jobId));
+}

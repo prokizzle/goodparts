@@ -21,10 +21,13 @@ export function messageForAutoStop(
   hasResult: boolean
 ): RecordingFlowMessage {
   if (hasResult) {
+    // The entry is transcribed + saved in the BACKGROUND after an auto-stop, so
+    // at this point it's captured but not yet saved — surface a pending "saving"
+    // hint rather than claiming success prematurely.
     return {
       hint: reason === 'capped'
-        ? `Reached the ${Math.round(RECORDING_MAX_DURATION_SEC / 60)} minute limit — your entry was saved.`
-        : 'Recording stopped when the app went to the background — your entry was saved.',
+        ? `Reached the ${Math.round(RECORDING_MAX_DURATION_SEC / 60)} minute limit — saving your entry…`
+        : 'Recording stopped when the app went to the background — saving your entry…',
       error: null,
     };
   }

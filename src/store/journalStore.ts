@@ -10,6 +10,17 @@ import { shouldSeedPrompts } from './onboardingSeedGate';
 import { isExpectedGateRejection } from '../data/trial';
 import { roleCategoryToColor } from '../design-tokens/colors';
 import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
+import {
+  add as addPending,
+  fail as failPending,
+  resolve as resolvePending,
+  type PendingTranscription,
+} from './pendingTranscriptions';
+
+// Re-export the pending-transcription types through the store so consumers can
+// pull them from one place (the pure reducer stays store-decoupled; the store is
+// the public surface). See src/store/pendingTranscriptions.ts for the reducer.
+export type { PendingTranscription, FeedItem } from './pendingTranscriptions';
 
 export interface PipelineStatusRecord {
   status: string;
@@ -64,10 +75,23 @@ interface JournalState {
   subscriptionStatus: string | null;
   /** Server-generated typed prompts, ranked — the client shows the top one. */
   serverPrompts: sb.ServerPrompt[];
+  /**
+   * Optimistic cards for takes still transcribing (or that failed) in the
+   * background queue. Keyed by the job's `jobId`, ordered/deduped for the feed by
+   * `mergeForFeed`. NOT persisted — rebuilt from the durable transcription queue
+   * via the `onPending` replay on launch (see recording.ts startup sweep).
+   */
+  pendingTranscriptions: PendingTranscription[];
 
   initialize: () => Promise<void>;
   maybeSeedOnboardingPrompts: () => Promise<void>;
   addEntry: (transcript: string, duration?: number, promptId?: string | null) => Promise<void>;
+  /** Upsert a pending card by `jobId` (append new, or replace in place for Retry). */
+  addPendingTranscription: (pending: PendingTranscription) => void;
+  /** Flip the card matching `jobId` to `status: 'failed'` with the given error. */
+  failPendingTranscription: (jobId: string, error: string) => void;
+  /** Drop the card matching `jobId` — the success handoff AND the Discard drop. */
+  resolvePendingTranscription: (jobId: string) => void;
   loadAll: () => Promise<void>;
   watchPipeline: (entryId: string) => () => void;
   retryEntry: (entryId: string) => Promise<void>;
@@ -94,6 +118,25 @@ interface JournalState {
   loadMention: (personId: string) => Promise<FSMention | null>;
 }
 
+// The entry save runs on the decoupled background-transcription worker, which has
+// no timeout of its own (removing that avoids turning a slow post-submit reload
+// into a false failure + duplicate). So bound the two legs HERE: the irreversible
+// SUBMIT is bounded so a hung network can't wedge the single-flight worker; the
+// post-submit REFRESH is bounded AND swallowed so a slow reload never fails an
+// already-succeeded save. Generous on submit so a genuinely slow (not hung)
+// network isn't turned into a spurious retry/duplicate.
+const SUBMIT_TIMEOUT_MS = 45_000;
+const RELOAD_TIMEOUT_MS = 30_000;
+function withStoreTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (v) => { clearTimeout(timer); resolve(v); },
+      (e) => { clearTimeout(timer); reject(e); },
+    );
+  });
+}
+
 export const useJournalStore = create<JournalState>((set, get) => ({
   uid: null, isAuthenticated: false, isLoading: true,
   entries: [], parts: [], mentions: [], insights: [],
@@ -101,6 +144,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   trialEntriesUsed: 0,
   subscriptionStatus: null,
   serverPrompts: [],
+  pendingTranscriptions: [],
   error: null,
 
   initialize: async () => {
@@ -159,9 +203,17 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!uid) throw new Error('Not authenticated');
     const trimmed = transcript.trim();
     if (!trimmed) throw new Error('Cannot save an empty entry');
+    // Capture the server-assigned id from whichever backend admits the entry. It
+    // is the reconciliation key for the kill-safe guard below (both submit_entry
+    // and Firestore addDoc return the new id).
+    let entryId: string;
     if (USE_SUPABASE) {
       try {
-        await sb.submitEntry(trimmed, audioDuration, promptId);
+        entryId = await withStoreTimeout(
+          sb.submitEntry(trimmed, audioDuration, promptId),
+          SUBMIT_TIMEOUT_MS,
+          'Saving timed out — please try again.',
+        );
       } catch (e) {
         // Expected gate rejections (trial/quota) are handled by the paywall, not
         // bugs — only capture genuine save failures.
@@ -186,19 +238,63 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         throw e;
       }
     } else {
-      await addDoc(collection(db, 'users', uid, 'entries'), {
-        transcript: trimmed,
-        status: 'received',
-        audioDuration: audioDuration ?? null,
-        promptId: promptId ?? null,
-        createdAt: Timestamp.now(),
-      });
+      const ref = await withStoreTimeout(
+        addDoc(collection(db, 'users', uid, 'entries'), {
+          transcript: trimmed,
+          status: 'received',
+          audioDuration: audioDuration ?? null,
+          promptId: promptId ?? null,
+          createdAt: Timestamp.now(),
+        }),
+        SUBMIT_TIMEOUT_MS,
+        'Saving timed out — please try again.',
+      );
+      entryId = ref.id;
     }
-    // The entry is already saved. loadAll handles its own errors internally
-    // (sets store error, never rethrows), so this best-effort refresh can't
-    // surface as a save failure.
-    await get().loadAll();
+    // The entry is already saved. Bound the refresh AND swallow a timeout: the
+    // submit already succeeded, so a slow/hung reload must never surface as a save
+    // failure (which the worker would retry, duplicating the entry). loadAll also
+    // swallows its own errors internally.
+    await withStoreTimeout(get().loadAll(), RELOAD_TIMEOUT_MS, 'Reload timed out').catch(() => {});
+    // Kill-safe reconciliation guarantee. The background-transcription worker
+    // resolves the pending card on the line right after `await saveEntry(...)`
+    // resolves (see useRecordingFlow.onTranscribed). That resolve MUST see the
+    // just-saved entry already in local `entries` — otherwise the take vanishes
+    // from the feed (saved server-side, but no pending card AND no row) until a
+    // later full load, and mergeForFeed does no pending<->entry cross-dedup to
+    // recover it. `loadAll` can miss the row two ways: its read threw (swallowed
+    // internally, never rethrown), OR an eventual-consistency read succeeded but
+    // omitted the just-inserted row. Either way, if the id isn't present, insert
+    // an optimistic 'received' placeholder so the row is guaranteed local when
+    // resolve fires. A later loadAll / realtime update replaces `entries`
+    // wholesale and dedups by id, so the real row supersedes this placeholder —
+    // never a duplicate. This runs in the same macrotask as loadAll's `set`, so
+    // React batching still coalesces "entry present + card gone" into one render.
+    if (!get().entries.some((e) => e.id === entryId)) {
+      set((s) => ({
+        entries: [
+          { id: entryId, transcript: trimmed, status: 'received', createdAt: new Date() },
+          ...s.entries,
+        ].sort(sortByCreatedAtDesc),
+      }));
+    }
   },
+
+  // --- Background-transcription pending cards ---------------------------------
+  // Thin wrappers over the PURE pendingTranscriptions.ts reducer (add/fail/
+  // resolve). The transcribe->save->resolve sequence is orchestrated by
+  // useRecordingFlow's onTranscribed wiring: `await saveEntry(...)` runs addEntry
+  // (submit_entry + loadAll INSERTS the real entry), THEN resolvePendingTranscription
+  // fires on the next line. Both store writes (loadAll's `set({ entries })` and the
+  // resolve's `set({ pendingTranscriptions })`) land in the same macrotask with no
+  // awaited I/O between them, so React batching coalesces them into ONE render —
+  // the real entry present AND the pending card gone, never a duplicate frame.
+  addPendingTranscription: (pending) =>
+    set((s) => ({ pendingTranscriptions: addPending(s.pendingTranscriptions, pending) })),
+  failPendingTranscription: (jobId, error) =>
+    set((s) => ({ pendingTranscriptions: failPending(s.pendingTranscriptions, jobId, error) })),
+  resolvePendingTranscription: (jobId) =>
+    set((s) => ({ pendingTranscriptions: resolvePending(s.pendingTranscriptions, jobId) })),
 
   loadAll: async () => {
     const { uid } = get();

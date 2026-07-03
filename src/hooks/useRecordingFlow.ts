@@ -7,41 +7,67 @@
 // `messageForAutoStop`, `formatApproachingLimitMessage`,
 // `emptyFlowMessage`, `normalizeRecordingError`, and
 // `extractTranscription`. The hook itself is thin glue.
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { startRecording, stopRecording, type RecordingState, type RecordingResult } from '../services/recording';
+import {
+  configureTranscription,
+  startRecording,
+  stopRecording,
+  type RecordingState,
+} from '../services/recording';
 import {
   emptyFlowMessage,
   formatApproachingLimitMessage,
   messageForAutoStop,
 } from '../services/recordingFlowMessages';
-import { normalizeRecordingError } from '../services/recordingUtils';
+import type { PendingTranscription } from '../store/pendingTranscriptions';
 
 interface UseRecordingFlowOptions {
-  /** Persist a finished recording. Throws on failure so the hook can surface a message. */
-  saveEntry: (transcription: string, duration: number) => Promise<unknown>;
+  /**
+   * Persist a finished transcription. `promptId` flows from the job (captured at
+   * record START), not a live ref read at save time. Throws on failure so the
+   * background worker can route the take to a 'failed' card.
+   */
+  saveEntry: (
+    transcription: string,
+    duration: number,
+    promptId: string | null,
+  ) => Promise<unknown>;
+  /** Store action: add/upsert the optimistic pending card when a job is enqueued. */
+  addPendingTranscription: (pending: PendingTranscription) => void;
+  /** Store action: flip a pending card to 'failed' (transcribe/timeout/no-speech/save). */
+  failPendingTranscription: (jobId: string, error: string) => void;
+  /** Store action: drop a pending card (successful save handoff, or Discard). */
+  resolvePendingTranscription: (jobId: string) => void;
 }
 
 interface RecordingFlow {
   isRecording: boolean;
-  isTranscribing: boolean;
   duration: number;
-  /** Live transcript text, growing as slices transcribe during recording. */
+  /** Retained for the record-hero shape; always '' — transcription happens off the session now. */
   partialTranscript: string;
   hint: string | null;
   error: string | null;
-  handleMic: () => Promise<void>;
+  /** Toggle the mic. On a fresh start, `promptId` is stashed onto the take for save attribution. */
+  handleMic: (promptId?: string | null) => Promise<void>;
 }
 
 /**
  * React hook around `services/recording`. Owns the UI-facing state for
- * the record-button + transcript flow and routes events from the
- * service (manual stop, max-duration cap, app backgrounding) into the
- * right hint vs error slot.
+ * the record button and, once on mount, wires the background
+ * transcription worker's callbacks into the store: a take is captured,
+ * written to disk, and enqueued on stop; the worker transcribes it later
+ * and hands the text back through `onTranscribed` to be saved. The record
+ * button returns to idle the instant capture stops — "transcribing" now
+ * lives per-card in the feed, not on the hero.
  */
-export function useRecordingFlow({ saveEntry }: UseRecordingFlowOptions): RecordingFlow {
+export function useRecordingFlow({
+  saveEntry,
+  addPendingTranscription,
+  failPendingTranscription,
+  resolvePendingTranscription,
+}: UseRecordingFlowOptions): RecordingFlow {
   const [isRecording, setIsRecording] = useState(false);
-  const [isTranscribing, setIsTranscribing] = useState(false);
   const [duration, setDuration] = useState(0);
   const [partialTranscript, setPartialTranscript] = useState('');
   const [hint, setHint] = useState<string | null>(null);
@@ -49,79 +75,86 @@ export function useRecordingFlow({ saveEntry }: UseRecordingFlowOptions): Record
 
   const applyState = useCallback((s: Partial<RecordingState>) => {
     if (s.isRecording !== undefined) setIsRecording(s.isRecording);
-    if (s.isTranscribing !== undefined) setIsTranscribing(s.isTranscribing);
     if (s.duration !== undefined) setDuration(s.duration);
     if (s.partialTranscript !== undefined) setPartialTranscript(s.partialTranscript);
     if (s.error !== undefined) setError(s.error);
   }, []);
 
-  const persistResult = useCallback(
-    async (
-      result: RecordingResult | null,
-      fallback: { hint?: string | null; error?: string | null }
-    ) => {
-      if (result) {
-        try {
-          await saveEntry(result.transcription, result.duration);
-          // Successful save — clear any in-flight error from the
-          // recording phase (e.g. auto-stop transitional messages) and
-          // surface the optional success hint. Always clear the prior
-          // hint too, so an approaching-limit warning doesn't linger
-          // after a successful stop.
-          setError(null);
-          setHint(fallback.hint ?? null);
-        } catch (e: unknown) {
-          setHint(null);
-          setError(normalizeRecordingError(e, 'Failed to save entry'));
-        }
-      } else if (fallback.error !== undefined) {
-        setHint(null);
-        setError(fallback.error);
-      }
-    },
-    [saveEntry]
-  );
+  // The background transcription worker OUTLIVES any single recording (a job can
+  // finish after a newer recording started), so its callbacks are registered
+  // ONCE at module level in recording.ts. We register through this ref so the
+  // one-time closure always reads the LATEST saveEntry + store actions instead of
+  // a stale render's copy — no re-registration churn.
+  const wiring = useRef({
+    saveEntry,
+    addPendingTranscription,
+    failPendingTranscription,
+    resolvePendingTranscription,
+  });
+  wiring.current = {
+    saveEntry,
+    addPendingTranscription,
+    failPendingTranscription,
+    resolvePendingTranscription,
+  };
 
-  // Tracks whether an auto-stop's onAutoStop callback fired between
-  // when handleMic awaited stopRecording and when stopRecording resolved.
-  // If so, the auto-stop already persisted the result — suppress the
-  // manual branch's redundant persistResult so we don't double-fire an
-  // error on top of the auto-stop's hint.
-  const autoStopJustFired = useRef(false);
+  useEffect(() => {
+    configureTranscription({
+      onPending: (jobId, durationSec, promptId, createdAt) =>
+        wiring.current.addPendingTranscription({
+          jobId,
+          durationSec,
+          promptId,
+          createdAt,
+          status: 'transcribing',
+        }),
+      onTranscribed: async (text, durationSec, promptId, jobId) => {
+        // Resolve-after-insert: saveEntry inserts the real entry (submit_entry +
+        // loadAll) and only THEN do we drop the pending card — same macrotask, no
+        // awaited I/O between the two store writes — so React 18 batches "entry
+        // present + card gone" into a single render (no double-show, no gap).
+        await wiring.current.saveEntry(text, durationSec, promptId);
+        wiring.current.resolvePendingTranscription(jobId);
+      },
+      onFailed: (jobId, err) => wiring.current.failPendingTranscription(jobId, err),
+    });
+  }, []);
 
-  const handleMic = useCallback(async () => {
-    if (isRecording) {
-      autoStopJustFired.current = false;
-      const result = await stopRecording(applyState);
-      if (autoStopJustFired.current) {
-        // Auto-stop intervened during our await; its callback already
-        // routed hint/error and persisted any successful entry.
-        autoStopJustFired.current = false;
+  const handleMic = useCallback(
+    async (promptId: string | null = null) => {
+      if (isRecording) {
+        // Fast stop: recording.ts writes the WAV, enqueues the job, and frees the
+        // mic immediately. Transcription + save run in the background worker (wired
+        // above), so there is no result to persist here — the hero goes idle now.
+        await stopRecording(applyState);
         return;
       }
-      // Don't clobber a specific service-set error (e.g. "Didn't catch any
-      // speech", a transcription failure message) with a generic one when the
-      // result is null — finalizeRecording already set the right message.
-      await persistResult(result, {});
-      return;
-    }
 
-    const reset = emptyFlowMessage();
-    setError(reset.error);
-    setHint(reset.hint);
-    setDuration(0);
+      const reset = emptyFlowMessage();
+      setError(reset.error);
+      setHint(reset.hint);
+      setDuration(0);
 
-    await startRecording(applyState, {
-      onAutoStop: (result, reason) => {
-        autoStopJustFired.current = true;
-        const msg = messageForAutoStop(reason, result !== null);
-        void persistResult(result, msg);
-      },
-      onApproachingLimit: (secondsRemaining) => {
-        setHint(formatApproachingLimitMessage(secondsRemaining));
-      },
-    });
-  }, [isRecording, applyState, persistResult]);
+      await startRecording(
+        applyState,
+        {
+          onAutoStop: (_result, reason) => {
+            // Cap/background auto-stop now enqueues the take like a manual stop and
+            // saves it via onTranscribed, so surface a soft hint about WHY recording
+            // ended (not a failure — the entry is queued and its pending card shows
+            // the live transcribing state).
+            setError(null);
+            setHint(messageForAutoStop(reason, true).hint);
+          },
+          onApproachingLimit: (secondsRemaining) => {
+            setHint(formatApproachingLimitMessage(secondsRemaining));
+          },
+        },
+        promptId,
+      );
+    },
+    [isRecording, applyState],
+  );
 
-  return { isRecording, isTranscribing, duration, partialTranscript, hint, error, handleMic };
+  return { isRecording, duration, partialTranscript, hint, error, handleMic };
 }

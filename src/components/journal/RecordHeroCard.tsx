@@ -4,11 +4,9 @@ import { SurfaceCard } from '../primitives';
 import { RecordHeroFooter } from './recordHero/RecordHeroFooter';
 import { RecordHeroIdle } from './recordHero/RecordHeroIdle';
 import { RecordHeroRecording } from './recordHero/RecordHeroRecording';
-import { RecordHeroTranscribing } from './recordHero/RecordHeroTranscribing';
 
 interface RecordHeroCardProps {
   recording: boolean;
-  transcribing: boolean;
   durationLabel: string;
   partialTranscript?: string;
   error?: string | null;
@@ -25,7 +23,6 @@ interface RecordHeroCardProps {
 
 export function RecordHeroCard({
   recording,
-  transcribing,
   durationLabel,
   partialTranscript,
   error,
@@ -48,9 +45,9 @@ export function RecordHeroCard({
           promptText={isServerPrompt ? promptText : undefined}
           onPress={onPress}
         />
-      ) : transcribing ? (
-        <RecordHeroTranscribing />
       ) : (
+        // The hero returns to idle the instant capture stops — transcription now
+        // runs in the background and shows per-card in the feed (no blocking state).
         <RecordHeroIdle
           promptText={promptText}
           isServerPrompt={isServerPrompt}

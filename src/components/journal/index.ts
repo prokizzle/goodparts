@@ -7,5 +7,6 @@ export { JournalFilterRail } from './JournalFilterRail';
 export { JournalGreeting } from './JournalGreeting';
 export { JournalInFlightList } from './JournalInFlightList';
 export { JournalTopBar } from './JournalTopBar';
+export { PendingEntryCard } from './PendingEntryCard';
 export { RecordHeroCard } from './RecordHeroCard';
 export type { JournalFilter } from './types';

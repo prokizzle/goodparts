@@ -9,14 +9,14 @@ describe('messageForAutoStop', () => {
   it('returns a hint when the cap fired and transcription succeeded', () => {
     const msg = messageForAutoStop('capped', true);
     expect(msg.hint).toContain('30 minute limit');
-    expect(msg.hint).toContain('your entry was saved');
+    expect(msg.hint).toContain('saving your entry…');
     expect(msg.error).toBeNull();
   });
 
   it('returns a hint when backgrounded and transcription succeeded', () => {
     const msg = messageForAutoStop('backgrounded', true);
     expect(msg.hint).toContain('background');
-    expect(msg.hint).toContain('your entry was saved');
+    expect(msg.hint).toContain('saving your entry…');
     expect(msg.error).toBeNull();
   });
 
