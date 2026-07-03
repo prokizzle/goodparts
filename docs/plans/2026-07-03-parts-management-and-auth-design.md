@@ -112,13 +112,30 @@ Flow:
 - Apple + Google providers configured for **native** (id-token) sign-in.
 - Keep `enable_anonymous_sign_ins = true` (already required for the app to work).
 
-### ⚠️ External steps the USER handles (consoles) — status: native enabled
-1. **Apple:** Sign in with Apple (native) — app-bound. ✅ (user enabled native)
-2. **Google:** native Google Sign-In client (iOS) — id token audience. ✅ (native)
-3. **Supabase dashboard (`leedktubqleobkmejral`):** Apple + Google providers on;
-   **`enable_manual_linking = true`** (CONFIRM — needed for linkIdentity);
-   anonymous sign-ins on.
-   No web redirect URLs needed for the native token flow.
+### Status — client BUILT (slice 4)
+Implemented: `src/supabase/auth.ts` (native token acquisition → `linkIdentity`
+in-place upgrade with `signInWithIdToken` fallback → `updateUser` name), a
+testable `accountAuth.ts` orchestrator (`deriveAccount` mapping, 100% covered),
+the real `app/settings/sign-in.tsx` (official Apple + Google buttons), and a
+store re-`initialize()` after sign-in/out. `expo-apple-authentication` +
+`@react-native-google-signin/google-signin` installed; app.json wired
+(`ios.usesAppleSignIn`, both config plugins). Ships once the config below is done
++ a dev-client rebuild (native modules).
+
+### ⚠️ External steps the USER must complete before it works
+1. **app.json:** replace `iosUrlScheme` placeholder
+   `com.googleusercontent.apps.REPLACE_WITH_REVERSED_IOS_CLIENT_ID` with the real
+   reversed iOS client ID from the Google console.
+2. **Env vars** (`.env.local` / EAS): `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`
+   (the audience Supabase validates the id_token against) and
+   `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`.
+3. **Apple:** Sign in with Apple (native) — app-bound. ✅ (user enabled native)
+4. **Google:** native Google Sign-In client (iOS) — id token audience. ✅ (native)
+5. **Supabase dashboard (`leedktubqleobkmejral`):** Apple + Google providers on;
+   **`enable_manual_linking = true`** (REQUIRED for the native `linkIdentity`
+   in-place upgrade — without it the anon→permanent conversion fails); anonymous
+   sign-ins on. No web redirect URLs needed for the native token flow.
+6. **Dev-client rebuild:** `eas build --profile development` (native modules added).
 
 ---
 

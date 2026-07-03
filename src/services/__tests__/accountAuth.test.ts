@@ -1,76 +1,149 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getAccount, signIn, signOut, SIGNED_OUT } from '../accountAuth';
+import type { User } from '@supabase/supabase-js';
 
-jest.mock('@react-native-async-storage/async-storage', () => ({
-  getItem: jest.fn(),
-  setItem: jest.fn(),
-  removeItem: jest.fn(),
-}));
+// accountAuth is a pure mapping over the Supabase session; the native/Supabase
+// side effects live behind ../../supabase/auth, mocked here. USE_SUPABASE is a
+// module-load constant, so each case re-imports with the flag it needs.
 
-const getItem = AsyncStorage.getItem as jest.Mock;
-const setItem = AsyncStorage.setItem as jest.Mock;
-const removeItem = AsyncStorage.removeItem as jest.Mock;
+interface AuthMocks {
+  currentUser: jest.Mock;
+  nativeSignIn: jest.Mock;
+  nativeSignOut: jest.Mock;
+}
 
-beforeEach(() => {
-  getItem.mockReset();
-  setItem.mockReset();
-  removeItem.mockReset();
+function load(useSupabase: boolean): { mod: typeof import('../accountAuth'); auth: AuthMocks } {
+  let mod!: typeof import('../accountAuth');
+  const auth: AuthMocks = {
+    currentUser: jest.fn(),
+    nativeSignIn: jest.fn(),
+    nativeSignOut: jest.fn(),
+  };
+  jest.isolateModules(() => {
+    jest.doMock('../../supabase/config', () => ({ USE_SUPABASE: useSupabase }));
+    jest.doMock('../../supabase/auth', () => ({
+      ...auth,
+      AuthCancelledError: class AuthCancelledError extends Error {},
+    }));
+    mod = require('../accountAuth');
+  });
+  return { mod, auth };
+}
+
+function mkUser(partial: Partial<User>): User {
+  return partial as unknown as User;
+}
+
+describe('deriveAccount', () => {
+  const { mod } = load(true);
+
+  it('is signed out for a null user', () => {
+    expect(mod.deriveAccount(null)).toEqual(mod.SIGNED_OUT);
+  });
+
+  it('is signed out for the anonymous session', () => {
+    expect(mod.deriveAccount(mkUser({ is_anonymous: true, identities: [{ provider: 'apple' }] as never }))).toEqual(
+      mod.SIGNED_OUT,
+    );
+  });
+
+  it('maps an Apple identity with a full_name', () => {
+    const user = mkUser({
+      identities: [{ provider: 'apple' }] as never,
+      user_metadata: { full_name: 'Nick Prokesch' },
+    });
+    expect(mod.deriveAccount(user)).toEqual({ signedIn: true, provider: 'apple', name: 'Nick Prokesch' });
+  });
+
+  it('falls back to the name field and trims it', () => {
+    const user = mkUser({
+      identities: [{ provider: 'google' }] as never,
+      user_metadata: { full_name: '   ', name: '  Jane  ' },
+    });
+    expect(mod.deriveAccount(user)).toEqual({ signedIn: true, provider: 'google', name: 'Jane' });
+  });
+
+  it('ignores a non-string full_name and reads app_metadata provider when no identity matches', () => {
+    const user = mkUser({
+      app_metadata: { provider: 'google' },
+      user_metadata: { full_name: 42 as never },
+    });
+    expect(mod.deriveAccount(user)).toEqual({ signedIn: true, provider: 'google', name: null });
+  });
+
+  it('signs in with a null name when the user has no metadata', () => {
+    const user = mkUser({ identities: [{ provider: 'apple' }] as never });
+    expect(mod.deriveAccount(user)).toEqual({ signedIn: true, provider: 'apple', name: null });
+  });
+
+  it('is signed out when no known provider is attached', () => {
+    const user = mkUser({
+      identities: [{ provider: 'facebook' }] as never,
+      app_metadata: {},
+    });
+    expect(mod.deriveAccount(user)).toEqual(mod.SIGNED_OUT);
+  });
 });
 
 describe('getAccount', () => {
-  it('is signed out when nothing stored', async () => {
-    getItem.mockResolvedValue(null);
-    expect(await getAccount()).toEqual(SIGNED_OUT);
+  it('is signed out (and reads nothing) when Supabase is disabled', async () => {
+    const { mod, auth } = load(false);
+    expect(await mod.getAccount()).toEqual(mod.SIGNED_OUT);
+    expect(auth.currentUser).not.toHaveBeenCalled();
   });
 
-  it('returns a stored signed-in account', async () => {
-    getItem.mockResolvedValue(JSON.stringify({ signedIn: true, provider: 'apple', name: 'Nick' }));
-    expect(await getAccount()).toEqual({ signedIn: true, provider: 'apple', name: 'Nick' });
+  it('derives the account from the live user', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(
+      mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
+    );
+    expect(await mod.getAccount()).toEqual({ signedIn: true, provider: 'apple', name: 'Nick' });
   });
 
-  it('defaults a missing name to null', async () => {
-    getItem.mockResolvedValue(JSON.stringify({ signedIn: true, provider: 'google' }));
-    expect(await getAccount()).toEqual({ signedIn: true, provider: 'google', name: null });
-  });
-
-  it('treats an unknown provider as signed out', async () => {
-    getItem.mockResolvedValue(JSON.stringify({ signedIn: true, provider: 'facebook' }));
-    expect(await getAccount()).toEqual(SIGNED_OUT);
-  });
-
-  it('treats signedIn:false as signed out', async () => {
-    getItem.mockResolvedValue(JSON.stringify({ signedIn: false, provider: 'google' }));
-    expect(await getAccount()).toEqual(SIGNED_OUT);
-  });
-
-  it('falls back to signed out on corrupt JSON', async () => {
-    getItem.mockResolvedValue('{broken');
-    expect(await getAccount()).toEqual(SIGNED_OUT);
-  });
-
-  it('falls back when parsed value is not an object', async () => {
-    getItem.mockResolvedValue('7');
-    expect(await getAccount()).toEqual(SIGNED_OUT);
+  it('falls back to signed out when the read fails', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockRejectedValue(new Error('network'));
+    expect(await mod.getAccount()).toEqual(mod.SIGNED_OUT);
   });
 });
 
 describe('signIn', () => {
-  it('persists and returns the account with a default null name', async () => {
-    const account = await signIn('google');
-    expect(account).toEqual({ signedIn: true, provider: 'google', name: null });
-    expect(setItem).toHaveBeenCalledWith('goodparts:account', JSON.stringify(account));
+  it('rejects when Supabase is disabled', async () => {
+    const { mod, auth } = load(false);
+    await expect(mod.signIn('apple')).rejects.toThrow('Sign-in requires the Supabase backend');
+    expect(auth.nativeSignIn).not.toHaveBeenCalled();
   });
 
-  it('persists a provided name', async () => {
-    const account = await signIn('apple', 'Nick');
-    expect(account).toEqual({ signedIn: true, provider: 'apple', name: 'Nick' });
-    expect(setItem).toHaveBeenCalledWith('goodparts:account', JSON.stringify(account));
+  it('runs the native flow and maps the returned user', async () => {
+    const { mod, auth } = load(true);
+    auth.nativeSignIn.mockResolvedValue(mkUser({ identities: [{ provider: 'google' }] as never, user_metadata: {} }));
+    expect(await mod.signIn('google')).toEqual({ signedIn: true, provider: 'google', name: null });
+    expect(auth.nativeSignIn).toHaveBeenCalledWith('google');
+  });
+
+  it('is signed out when the native flow returns no user', async () => {
+    const { mod, auth } = load(true);
+    auth.nativeSignIn.mockResolvedValue(null);
+    expect(await mod.signIn('apple')).toEqual(mod.SIGNED_OUT);
   });
 });
 
 describe('signOut', () => {
-  it('clears storage and returns signed-out', async () => {
-    expect(await signOut()).toEqual(SIGNED_OUT);
-    expect(removeItem).toHaveBeenCalledWith('goodparts:account');
+  it('signs out of Supabase and returns signed-out', async () => {
+    const { mod, auth } = load(true);
+    auth.nativeSignOut.mockResolvedValue(undefined);
+    expect(await mod.signOut()).toEqual(mod.SIGNED_OUT);
+    expect(auth.nativeSignOut).toHaveBeenCalled();
+  });
+
+  it('returns signed-out without a Supabase call when disabled', async () => {
+    const { mod, auth } = load(false);
+    expect(await mod.signOut()).toEqual(mod.SIGNED_OUT);
+    expect(auth.nativeSignOut).not.toHaveBeenCalled();
+  });
+});
+
+describe('AuthCancelledError re-export', () => {
+  it('is exposed for callers to branch on', () => {
+    const { mod } = load(true);
+    expect(typeof mod.AuthCancelledError).toBe('function');
   });
 });

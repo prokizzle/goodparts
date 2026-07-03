@@ -101,6 +101,9 @@ export default function SettingsTab() {
     if (account.signedIn) {
       const next = await accountSignOut();
       setAccount(next);
+      // Drop to a fresh anonymous session so the app keeps working post-sign-out.
+      // initialize() self-handles errors (Sentry + store.error, no rethrow).
+      await useJournalStore.getState().initialize();
     } else {
       router.push('/settings/sign-in');
     }

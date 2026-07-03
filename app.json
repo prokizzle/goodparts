@@ -45,10 +45,18 @@
           "organization": "feeling-mindful"
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "expo-apple-authentication",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.REPLACE_WITH_REVERSED_IOS_CLIENT_ID"
+        }
+      ]
     ],
     "ios": {
       "supportsTablet": true,
+      "usesAppleSignIn": true,
       "bundleIdentifier": "com.feelingmindful.goodparts",
       "icon": "./assets/app-icon.icon",
       "infoPlist": {

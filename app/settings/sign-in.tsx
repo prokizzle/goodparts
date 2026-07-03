@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -8,14 +10,17 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import { GoogleSigninButton } from '@react-native-google-signin/google-signin';
 
 import { useTheme } from '../../src/theme/ThemeContext';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { Typography } from '../../src/design-tokens/typography';
-import { signIn, type AuthProvider } from '../../src/services/accountAuth';
+import { signIn, AuthCancelledError, type AuthProvider } from '../../src/services/accountAuth';
+import { useJournalStore } from '../../src/store/journalStore';
 
 export default function SignInScreen() {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [pending, setPending] = useState<AuthProvider | null>(null);
@@ -24,8 +29,25 @@ export default function SignInScreen() {
     if (pending) return;
     setPending(provider);
     try {
-      await signIn(provider);
+      const account = await signIn(provider);
+      // signIn resolves without throwing even if the session didn't end up
+      // permanent (deriveAccount → signed-out). Don't navigate away as if it
+      // worked — surface a failure and stay put.
+      if (!account.signedIn) {
+        Alert.alert('Sign-in failed', 'We couldn’t sign you in. Please try again.');
+        return;
+      }
+      // Re-bootstrap: on a new device the fallback path switches uid, so reload
+      // the store from the now-permanent session to surface the account's data.
+      // initialize() handles its own errors (captures to Sentry, sets store.error,
+      // never rethrows), so no catch is needed here.
+      await useJournalStore.getState().initialize();
       router.back();
+    } catch (e) {
+      // Dismissing the native sheet is not an error — stay on the screen.
+      if (!(e instanceof AuthCancelledError)) {
+        Alert.alert('Sign-in failed', 'We couldn’t sign you in. Please try again.');
+      }
     } finally {
       setPending(null);
     }
@@ -59,53 +81,55 @@ export default function SignInScreen() {
         </Text>
 
         <View style={styles.buttons}>
-          <Pressable
-            onPress={() => handleSignIn('apple')}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Continue with Apple"
-            style={({ pressed }) => [
-              styles.pill,
-              { backgroundColor: '#000000', opacity: busy && pending !== 'apple' ? 0.5 : pressed ? 0.85 : 1 },
-            ]}
-          >
-            {pending === 'apple' ? (
-              <ActivityIndicator color={colors.white} />
-            ) : (
-              <Text style={[Typography.body, styles.pillLabel, { color: colors.white }]}>
-                 Continue with Apple
-              </Text>
-            )}
-          </Pressable>
+          {Platform.OS === 'ios' && (
+            <View
+              style={[styles.appleWrap, busy && pending !== 'apple' && { opacity: 0.4 }]}
+              pointerEvents={busy ? 'none' : 'auto'}
+            >
+              {pending === 'apple' ? (
+                <View style={[styles.appleBusy, { backgroundColor: '#000000' }]}>
+                  <ActivityIndicator color={colors.white} />
+                </View>
+              ) : (
+                <AppleAuthentication.AppleAuthenticationButton
+                  buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+                  buttonStyle={
+                    scheme === 'dark'
+                      ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
+                      : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
+                  }
+                  cornerRadius={14}
+                  style={styles.appleButton}
+                  onPress={() => handleSignIn('apple')}
+                />
+              )}
+            </View>
+          )}
 
-          <Pressable
-            onPress={() => handleSignIn('google')}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Continue with Google"
-            style={({ pressed }) => [
-              styles.pill,
-              styles.pillBordered,
-              {
-                backgroundColor: colors.white,
-                borderColor: colors.hairline,
-                opacity: busy && pending !== 'google' ? 0.5 : pressed ? 0.85 : 1,
-              },
-            ]}
-          >
+          <View style={styles.googleWrap}>
             {pending === 'google' ? (
-              <ActivityIndicator color="#1a1a1a" />
+              <View style={[styles.googleBusy, { borderColor: colors.hairline, backgroundColor: colors.white }]}>
+                <ActivityIndicator color="#1a1a1a" />
+              </View>
             ) : (
-              <Text style={[Typography.body, styles.pillLabel, { color: '#1a1a1a' }]}>
-                Continue with Google
-              </Text>
+              <GoogleSigninButton
+                size={GoogleSigninButton.Size.Wide}
+                color={
+                  scheme === 'dark'
+                    ? GoogleSigninButton.Color.Dark
+                    : GoogleSigninButton.Color.Light
+                }
+                disabled={busy}
+                onPress={() => handleSignIn('google')}
+                style={styles.googleButton}
+              />
             )}
-          </Pressable>
+          </View>
         </View>
 
         <Text style={[Typography.caption, styles.disclaimer, { color: colors.textMuted }]}>
-          Demo sign-in — connects a placeholder account. Real Apple & Google sign-in is
-          coming soon.
+          Signing in links this journal to your account so your parts sync across devices.
+          Your entries stay on the same account.
         </Text>
       </View>
     </View>
@@ -145,20 +169,37 @@ const styles = StyleSheet.create({
   },
   buttons: {
     alignSelf: 'stretch',
+    alignItems: 'center',
     gap: 14,
   },
-  pill: {
+  appleWrap: {
+    alignSelf: 'stretch',
+  },
+  appleButton: {
+    height: 52,
+    alignSelf: 'stretch',
+  },
+  appleBusy: {
     height: 52,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 20,
   },
-  pillBordered: {
+  googleWrap: {
+    alignSelf: 'stretch',
+    alignItems: 'center',
+  },
+  googleButton: {
+    height: 52,
+    width: 240,
+  },
+  googleBusy: {
+    height: 52,
+    alignSelf: 'stretch',
+    borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
-  },
-  pillLabel: {
-    fontWeight: '600',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   disclaimer: {
     textAlign: 'center',
