@@ -293,6 +293,65 @@ export async function reanalyzeEntry(entryId: string): Promise<void> {
   if (error) throw error;
 }
 
+/** Result of rename_part. `collision` = the new name maps to a DIFFERENT existing
+ *  part; the client should offer to merge into `collisionPartId` instead of a
+ *  failed rename. When false, the rename applied. */
+export interface RenamePartResult {
+  id: string;
+  canonicalName: string;
+  collision: boolean;
+  collisionPartId: string | null;
+}
+
+/** Rename a part (server recomputes canonical_name). On a canonical collision the
+ *  RPC does NOT mutate and returns collision info so the UI can offer a merge. */
+export async function renamePart(partId: string, name: string): Promise<RenamePartResult> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase.rpc('rename_part', { p_part_id: partId, p_name: name });
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { id: string; canonical_name: string; collision: boolean; collision_part_id: string | null }
+    | undefined;
+  if (!row || typeof row.id !== 'string') {
+    throw new Error('rename_part returned an unexpected response');
+  }
+  return {
+    id: row.id,
+    canonicalName: row.canonical_name,
+    collision: row.collision,
+    collisionPartId: row.collision_part_id,
+  };
+}
+
+/** Delete a part. entry_parts history survives (FK SET NULL); relationships cascade. */
+export async function deletePart(partId: string): Promise<void> {
+  await ensureSupabaseAuth();
+  const { error } = await supabase.rpc('delete_part', { p_part_id: partId });
+  if (error) throw error;
+}
+
+/** Fold `secondaryId` into `primaryId` (the survivor). Optional merged name/desc.
+ *  Returns the surviving primary id. */
+export async function mergeParts(
+  primaryId: string,
+  secondaryId: string,
+  name?: string | null,
+  description?: string | null,
+): Promise<string> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase.rpc('merge_parts', {
+    p_primary_part_id: primaryId,
+    p_secondary_part_id: secondaryId,
+    p_name: name ?? null,
+    p_description: description ?? null,
+  });
+  if (error) throw error;
+  if (typeof data !== 'string' || data.length === 0) {
+    throw new Error('merge_parts returned an unexpected response');
+  }
+  return data;
+}
+
 /**
  * Subscribe to live status changes for one entry (replaces the Firestore
  * onSnapshot used for pipeline progress). Resolves to an unsubscribe function.

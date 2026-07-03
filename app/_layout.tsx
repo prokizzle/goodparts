@@ -110,6 +110,7 @@ function RootLayout() {
                     route that owns /settings). */}
                 <Stack.Screen name="settings/reminders" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="settings/parts" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="settings/part/[id]" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="settings/theme" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="settings/display" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="settings/privacy" options={{ animation: 'slide_from_right' }} />

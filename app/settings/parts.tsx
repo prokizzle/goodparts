@@ -67,7 +67,7 @@ export default function PartsSettingsScreen() {
               <Pressable
                 key={part.id}
                 onPress={() =>
-                  router.push({ pathname: '/part/[id]', params: { id: part.id } })
+                  router.push({ pathname: '/settings/part/[id]', params: { id: part.id } })
                 }
                 style={({ pressed }) => [
                   styles.row,

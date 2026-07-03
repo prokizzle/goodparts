@@ -1,0 +1,350 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ScrollView,
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ActivityIndicator,
+  Alert,
+  Modal,
+  StyleSheet,
+} from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ROLES, type RoleKey } from '../../../src/design-tokens/colors';
+import { Typography } from '../../../src/design-tokens/typography';
+import { useTheme } from '../../../src/theme/ThemeContext';
+import { PartChip, SurfaceCard } from '../../../src/components/primitives';
+import { GoodPartsIcon } from '../../../src/components/GoodPartsIcon';
+import { useJournalStore, type FSPart } from '../../../src/store/journalStore';
+import { loadParts } from '../../../src/supabase/journal';
+
+// Dedicated part-management screen (distinct from the read-only /part/[id]).
+// Rename / merge-into / delete, backed by the server owner-scoped RPCs.
+export default function ManagePart() {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+
+  const parts = useJournalStore((s) => s.parts);
+  const loadPart = useJournalStore((s) => s.loadPart);
+  const renamePart = useJournalStore((s) => s.renamePart);
+  const deletePart = useJournalStore((s) => s.deletePart);
+  const mergeParts = useJournalStore((s) => s.mergeParts);
+
+  const cached = parts.find((p) => p.id === id) ?? null;
+  const [part, setPart] = useState<FSPart | null>(cached);
+  const [name, setName] = useState(cached?.name ?? '');
+  const [busy, setBusy] = useState(false);
+  const [mergeOpen, setMergeOpen] = useState(false);
+
+  // Seed from a direct fetch if the top-N cache didn't include this part.
+  useEffect(() => {
+    if (part || !id) return;
+    let active = true;
+    loadPart(id).then((p) => {
+      if (active && p) {
+        setPart(p);
+        setName(p.name);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [id, part, loadPart]);
+
+  // Full parts list for the "merge into" picker: the store cache is only the
+  // top-N (loadAll limits parts to 20), so load the complete set when the picker
+  // opens so a user with many parts can pick any of them. Falls back to the cache.
+  const [pickerParts, setPickerParts] = useState<FSPart[] | null>(null);
+  useEffect(() => {
+    if (!mergeOpen || pickerParts) return;
+    let active = true;
+    loadParts(500)
+      .then((ps) => {
+        if (active) setPickerParts(ps as unknown as FSPart[]);
+      })
+      .catch(() => {
+        if (active) setPickerParts(parts);
+      });
+    return () => {
+      active = false;
+    };
+  }, [mergeOpen, pickerParts, parts]);
+  const others = useMemo(
+    () => (pickerParts ?? parts).filter((p) => p.id !== id),
+    [pickerParts, parts, id],
+  );
+
+  if (!part) {
+    return (
+      <View style={[styles.center, { paddingTop: insets.top + 60, backgroundColor: colors.background }]}>
+        {parts.length === 0 ? (
+          <ActivityIndicator color={colors.textMuted} />
+        ) : (
+          <Text style={[Typography.title2, { color: colors.textPrimary }]}>Part not found</Text>
+        )}
+      </View>
+    );
+  }
+
+  const role = (part.roleCategory || 'unknown').toLowerCase() as RoleKey;
+  const roleInfo = ROLES[role] ?? ROLES.unknown;
+  const accent = part.color || roleInfo.color;
+  const trimmed = name.trim();
+  const dirty = trimmed.length > 0 && trimmed !== part.name;
+
+  const doMerge = async (primaryId: string, secondaryId: string, mergedName?: string) => {
+    setBusy(true);
+    let navigated = false;
+    try {
+      await mergeParts(primaryId, secondaryId, mergedName ?? null);
+      // If THIS part was absorbed (it was the secondary), leave the screen.
+      if (secondaryId === part.id) {
+        navigated = true;
+        router.back();
+        return;
+      }
+      setMergeOpen(false);
+      // Drop the cached picker list so it re-fetches next open — the just-merged
+      // secondary is gone now, and the stale list would still offer it.
+      setPickerParts(null);
+    } catch {
+      Alert.alert('Merge failed', 'Could not merge these parts. Please try again.');
+    } finally {
+      // Don't setState after router.back() unmounts this screen; only un-freeze
+      // when we're staying (merge into another part, or a failure).
+      if (!navigated) setBusy(false);
+    }
+  };
+
+  const onRename = async () => {
+    if (!dirty) return;
+    setBusy(true);
+    try {
+      const res = await renamePart(part.id, trimmed);
+      if (res.collision) {
+        if (res.collisionPartId) {
+          const other = parts.find((p) => p.id === res.collisionPartId);
+          Alert.alert(
+            'A part with that name exists',
+            `"${other?.name ?? trimmed}" already exists. Merge this part into it?`,
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Merge', onPress: () => void doMerge(res.collisionPartId!, part.id, trimmed) },
+            ],
+          );
+        } else {
+          // collision without a target id shouldn't happen, but never report success.
+          Alert.alert('Rename failed', 'That name conflicts with another part. Please try a different one.');
+        }
+      } else {
+        setPart({ ...part, name: trimmed, canonicalName: res.canonicalName });
+        setName(trimmed); // normalize the field to the saved (trimmed) value
+      }
+    } catch {
+      Alert.alert('Rename failed', 'Could not rename this part. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onDelete = () => {
+    Alert.alert(
+      'Delete part?',
+      `"${part.name}" will be removed. Your entries stay — they just won't be grouped under this part anymore.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setBusy(true);
+            try {
+              await deletePart(part.id);
+              router.back();
+            } catch {
+              Alert.alert('Delete failed', 'Could not delete this part. Please try again.');
+              setBusy(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 60 }}>
+        <View style={styles.header}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} disabled={busy}>
+            <GoodPartsIcon name="chevronLeft" size={22} color={colors.primary} />
+            <Text style={[styles.backText, { color: colors.primary }]}>Parts</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.body}>
+          <View style={styles.hero}>
+            <View style={[styles.avatar, { backgroundColor: accent + '22' }]}>
+              <Text style={[Typography.title2, { color: accent, fontSize: 22 }]}>
+                {(part.name || '?')[0].toUpperCase()}
+              </Text>
+            </View>
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={[Typography.title2, { color: colors.textPrimary }]}>{part.name}</Text>
+              <View style={{ flexDirection: 'row' }}>
+                <PartChip role={role} label={roleInfo.label} tone={accent} compact />
+              </View>
+            </View>
+          </View>
+
+          {/* Rename */}
+          <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>NAME</Text>
+          <SurfaceCard style={styles.card}>
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              placeholder="Part name"
+              placeholderTextColor={colors.textMuted}
+              editable={!busy}
+              style={[styles.input, { color: colors.textPrimary }]}
+              returnKeyType="done"
+              onSubmitEditing={onRename}
+            />
+          </SurfaceCard>
+          <TouchableOpacity
+            onPress={onRename}
+            disabled={!dirty || busy}
+            style={[styles.cta, { backgroundColor: colors.primary, opacity: !dirty || busy ? 0.4 : 1 }]}
+          >
+            <Text style={[styles.ctaText, { color: colors.textOnPrimary }]}>Save name</Text>
+          </TouchableOpacity>
+
+          {/* Merge */}
+          <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>MERGE</Text>
+          <TouchableOpacity
+            onPress={() => setMergeOpen(true)}
+            disabled={busy || others.length === 0}
+            style={[styles.rowBtn, { borderColor: colors.hairline, opacity: others.length === 0 ? 0.4 : 1 }]}
+          >
+            <GoodPartsIcon name="merge" size={18} color={colors.textSecondary} />
+            <Text style={[styles.rowBtnText, { color: colors.textPrimary }]}>
+              Merge another part into this one
+            </Text>
+            <GoodPartsIcon name="chevronRight" size={18} color={colors.textMuted} />
+          </TouchableOpacity>
+
+          {/* Delete */}
+          <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>DANGER</Text>
+          <TouchableOpacity
+            onPress={onDelete}
+            disabled={busy}
+            style={[styles.rowBtn, { borderColor: colors.hairline }]}
+          >
+            <GoodPartsIcon name="alert" size={18} color={colors.error} />
+            <Text style={[styles.rowBtnText, { color: colors.error }]}>Delete this part</Text>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+
+      {busy ? (
+        <View style={styles.busyOverlay} pointerEvents="none">
+          <ActivityIndicator color={colors.primary} />
+        </View>
+      ) : null}
+
+      {/* Merge picker */}
+      <Modal visible={mergeOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setMergeOpen(false)}>
+        <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: 12 }}>
+          <View style={styles.modalHead}>
+            <Text style={[Typography.title2, { color: colors.textPrimary }]}>Merge into “{part.name}”</Text>
+            <TouchableOpacity onPress={() => setMergeOpen(false)}>
+              <GoodPartsIcon name="close" size={18} color={colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
+          <Text style={[Typography.caption, { color: colors.textSecondary, paddingHorizontal: 20, marginBottom: 8 }]}>
+            The part you pick is absorbed into this one and removed.
+          </Text>
+          <ScrollView>
+            {others.map((p) => {
+              const r = (p.roleCategory || 'unknown').toLowerCase() as RoleKey;
+              return (
+                <TouchableOpacity
+                  key={p.id}
+                  disabled={busy}
+                  onPress={() =>
+                    Alert.alert('Merge parts?', `Absorb "${p.name}" into "${part.name}"? This can't be undone.`, [
+                      { text: 'Cancel', style: 'cancel' },
+                      { text: 'Merge', onPress: () => void doMerge(part.id, p.id) },
+                    ])
+                  }
+                  style={[styles.pickRow, { borderBottomColor: colors.hairline }]}
+                >
+                  <View style={[styles.dot, { backgroundColor: (ROLES[r] ?? ROLES.unknown).color }]} />
+                  <Text style={[Typography.body, { color: colors.textPrimary, flex: 1 }]} numberOfLines={1}>
+                    {p.name}
+                  </Text>
+                  <Text style={[Typography.caption, { color: colors.textMuted }]}>
+                    {(ROLES[r] ?? ROLES.unknown).label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    center: { flex: 1, alignItems: 'center' },
+    header: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4 },
+    backBtn: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingVertical: 6 },
+    backText: { fontFamily: Typography.body.fontFamily, fontSize: 16 },
+    body: { paddingHorizontal: 20, gap: 10 },
+    hero: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 8 },
+    avatar: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+    sectionLabel: {
+      fontFamily: Typography.captionBold.fontFamily,
+      fontSize: 11,
+      fontWeight: '600',
+      letterSpacing: 1.2,
+      marginTop: 14,
+    },
+    card: { padding: 4 },
+    input: { fontFamily: Typography.body.fontFamily, fontSize: 16, paddingHorizontal: 12, paddingVertical: 12 },
+    cta: { height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+    ctaText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, fontWeight: '700' },
+    rowBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 15,
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    rowBtnText: { fontFamily: Typography.body.fontFamily, fontSize: 15, flex: 1 },
+    busyOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
+    modalHead: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 20,
+      paddingVertical: 12,
+    },
+    pickRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: 20,
+      paddingVertical: 16,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+    },
+    dot: { width: 10, height: 10, borderRadius: 5 },
+  });

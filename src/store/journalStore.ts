@@ -95,6 +95,11 @@ interface JournalState {
   loadAll: () => Promise<void>;
   watchPipeline: (entryId: string) => () => void;
   retryEntry: (entryId: string) => Promise<void>;
+  /** Rename a part; returns collision info so the caller can offer a merge. */
+  renamePart: (partId: string, name: string) => Promise<sb.RenamePartResult>;
+  deletePart: (partId: string) => Promise<void>;
+  /** Fold `secondaryId` into `primaryId` (survivor); optional merged name. */
+  mergeParts: (primaryId: string, secondaryId: string, name?: string | null) => Promise<void>;
   partById: (id: string) => FSPart | undefined;
   loadEntryParts: (
     entryId: string,
@@ -638,6 +643,27 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       delete nextStatuses[entryId];
       return { pipelineErrors: nextErrors, pipelineStatuses: nextStatuses };
     });
+    await get().loadAll();
+  },
+
+  // Part management (Supabase-only — parts are server-owned; the RPCs are the
+  // owner-scoped write path). Each reloads so the parts list reflects the change.
+  renamePart: async (partId, name) => {
+    if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
+    const result = await sb.renamePart(partId, name);
+    // On collision the server did NOT mutate — leave the list as-is; the caller
+    // decides whether to merge. Only reload when the rename actually applied.
+    if (!result.collision) await get().loadAll();
+    return result;
+  },
+  deletePart: async (partId) => {
+    if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
+    await sb.deletePart(partId);
+    await get().loadAll();
+  },
+  mergeParts: async (primaryId, secondaryId, name) => {
+    if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
+    await sb.mergeParts(primaryId, secondaryId, name ?? null);
     await get().loadAll();
   },
 
