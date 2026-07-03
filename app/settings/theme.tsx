@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { Typography } from '../../src/design-tokens/typography';
+import { GoodPartsIcon, type GoodPartsIconName } from '../../src/components/GoodPartsIcon';
 import {
   SettingsScreen,
   SettingsCard,
@@ -9,10 +10,10 @@ import {
 
 type Scheme = 'light' | 'dark' | 'system';
 
-const OPTIONS: { value: Scheme; icon: string; label: string }[] = [
-  { value: 'system', icon: '🌗', label: 'System' },
-  { value: 'light', icon: '☀️', label: 'Light' },
-  { value: 'dark', icon: '🌙', label: 'Dark' },
+const OPTIONS: { value: Scheme; icon: GoodPartsIconName; label: string }[] = [
+  { value: 'system', icon: 'gear', label: 'System' },
+  { value: 'light', icon: 'sun', label: 'Light' },
+  { value: 'dark', icon: 'moon', label: 'Dark' },
 ];
 
 export default function ThemeSettingsScreen() {
@@ -34,12 +35,12 @@ export default function ThemeSettingsScreen() {
                 !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
               ]}
             >
-              <Text style={styles.icon}>{option.icon}</Text>
+              <GoodPartsIcon name={option.icon} size={20} color={colors.textPrimary} style={styles.icon} />
               <Text style={[Typography.body, styles.label, { color: colors.textPrimary }]}>
                 {option.label}
               </Text>
               {selected ? (
-                <Text style={[styles.check, { color: colors.primary }]}>✓</Text>
+                <GoodPartsIcon name="check" size={18} color={colors.primary} style={styles.check} />
               ) : (
                 <View style={styles.checkSpacer} />
               )}

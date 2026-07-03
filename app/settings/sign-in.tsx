@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
 import { useTheme } from '../../src/theme/ThemeContext';
+import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { Typography } from '../../src/design-tokens/typography';
 import { signIn, type AuthProvider } from '../../src/services/accountAuth';
 
@@ -42,12 +43,12 @@ export default function SignInScreen() {
           accessibilityLabel="Close"
           style={styles.closeButton}
         >
-          <Text style={[styles.closeGlyph, { color: colors.textSecondary }]}>✕</Text>
+          <GoodPartsIcon name="close" size={22} color={colors.textSecondary} />
         </Pressable>
       </View>
 
       <View style={styles.body}>
-        <Text style={styles.glyph}>🌱</Text>
+        <GoodPartsIcon name="sparkles" size={56} color={colors.primary} style={styles.glyph} />
 
         <Text style={[Typography.title, styles.title, { color: colors.textPrimary }]}>
           Create your account
@@ -124,10 +125,6 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     justifyContent: 'center',
   },
-  closeGlyph: {
-    fontSize: 22,
-    fontWeight: '400',
-  },
   body: {
     flex: 1,
     paddingHorizontal: 28,
@@ -135,7 +132,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   glyph: {
-    fontSize: 56,
     marginBottom: 20,
   },
   title: {

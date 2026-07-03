@@ -4,6 +4,7 @@ import { View, Text, TouchableOpacity, Alert, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useJournalStore } from '../../store/journalStore';
 import { PipelineJob } from '../../data/pipeline';
+import { GoodPartsIcon } from '../GoodPartsIcon';
 
 interface JobErrorPanelProps {
   job: PipelineJob;
@@ -44,7 +45,14 @@ export function JobErrorPanel({ job }: JobErrorPanelProps) {
         style={[styles.retryBtn, retrying && styles.retryBtnDisabled]}
         activeOpacity={0.85}
       >
-        <Text style={styles.retryText}>{retrying ? 'Retrying…' : '↻ Try again'}</Text>
+        {retrying ? (
+          <Text style={styles.retryText}>Retrying…</Text>
+        ) : (
+          <View style={styles.retryContent}>
+            <GoodPartsIcon name="refresh" size={14.5} color="#fff" />
+            <Text style={styles.retryText}>Try again</Text>
+          </View>
+        )}
       </TouchableOpacity>
     </View>
   );
@@ -74,5 +82,6 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       shadowRadius: 10,
     },
     retryBtnDisabled: { opacity: 0.6 },
+    retryContent: { flexDirection: 'row', alignItems: 'center', gap: 5 },
     retryText: { color: '#fff', fontWeight: '600', fontSize: 14.5 },
   });

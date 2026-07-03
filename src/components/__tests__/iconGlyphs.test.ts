@@ -2,8 +2,8 @@ import { GLYPHS } from '../iconGlyphs';
 import type { GoodPartsIconName } from '../iconGlyphs';
 
 describe('GLYPHS', () => {
-  it('has 30 entries', () => {
-    expect(Object.keys(GLYPHS)).toHaveLength(30);
+  it('has 35 entries', () => {
+    expect(Object.keys(GLYPHS)).toHaveLength(35);
   });
 
   it('has entries for all common icons', () => {
@@ -12,6 +12,11 @@ describe('GLYPHS', () => {
     expect(GLYPHS.micFill).toBe('●');
     expect(GLYPHS.sparkles).toBe('✺');
     expect(GLYPHS.spinner).toBe('◌');
+    expect(GLYPHS.close).toBe('✕');
+    expect(GLYPHS.chevronLeft).toBe('‹');
+    expect(GLYPHS.lock).toBe('⚿');
+    expect(GLYPHS.sun).toBe('☀');
+    expect(GLYPHS.moon).toBe('☾');
   });
 
   it('every value is a non-empty string', () => {

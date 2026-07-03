@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
+import { GoodPartsIcon } from '../GoodPartsIcon';
 import { STEP_COPY, HOW_IT_WORKS_STEPS } from './onboardingCopy';
 
 interface OnboardingHowItWorksProps {
@@ -29,7 +30,7 @@ export function OnboardingHowItWorks({ onNext }: OnboardingHowItWorksProps) {
             ]}
           >
             <View style={[styles.howStepIcon, i === 0 && { backgroundColor: colors.primary }]}>
-              <Text style={{ fontSize: 20 }}>{s.icon}</Text>
+              <GoodPartsIcon name={s.icon} size={20} color={i === 0 ? colors.textOnPrimary : colors.textPrimary} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[Typography.headline, { color: i === 0 ? colors.primary : colors.textPrimary }]}>

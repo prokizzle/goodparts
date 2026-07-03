@@ -48,7 +48,7 @@ export function SettingsRow({ icon, iconColor, title, subtitle, value, toggle, d
           <View style={[styles.toggleKnob, toggle && styles.toggleKnobOn]} />
         </View>
       ) : null}
-      {onPress && toggle === undefined ? <Text style={[styles.chevron, { color: colors.textMuted }]}>›</Text> : null}
+      {onPress && toggle === undefined ? <GoodPartsIcon name="chevronRight" size={18} color={colors.textMuted} /> : null}
     </TouchableOpacity>
   );
 }
@@ -61,7 +61,6 @@ const styles = StyleSheet.create({
   rowValue: { fontFamily: Typography.caption.fontFamily, fontSize: 14 },
   badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
   badgeText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 10, fontWeight: '600', letterSpacing: 1 },
-  chevron: { fontSize: 18 },
   toggle: { width: 50, height: 30, borderRadius: 15 },
   toggleKnob: { position: 'absolute', top: 2, left: 2, width: 26, height: 26, borderRadius: 13, backgroundColor: '#fff' },
   toggleKnobOn: { left: 22 },

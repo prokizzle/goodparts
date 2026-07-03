@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
+import { GoodPartsIcon } from '../GoodPartsIcon';
 
 /** A single tappable card option. `dot` (optional) paints a small trailing role dot. */
 export interface OnboardingChoiceOption {
@@ -63,7 +64,7 @@ export function OnboardingChoice({
             activeOpacity={0.7}
           >
             <View style={[styles.partRadio, selected === i && styles.partRadioSelected]}>
-              {selected === i && <Text style={styles.partRadioCheck}>✓</Text>}
+              {selected === i && <GoodPartsIcon name="check" size={12} color="#fff" />}
             </View>
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -89,6 +90,5 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet
   partCardSelected: { borderColor: colors.primary, backgroundColor: colors.primary + '08' },
   partRadio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: 'rgba(46,59,42,0.18)', alignItems: 'center', justifyContent: 'center' },
   partRadioSelected: { borderColor: colors.primary, backgroundColor: colors.primary },
-  partRadioCheck: { color: '#fff', fontSize: 12, fontWeight: '700' },
   partDot: { width: 8, height: 8, borderRadius: 4 },
 });

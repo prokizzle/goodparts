@@ -1,5 +1,7 @@
 /** Pure copy constants for the onboarding flow. No React dependency. */
 
+import type { GoodPartsIconName } from '../iconGlyphs';
+
 export const TOTAL_ONBOARDING_STEPS = 6;
 
 export interface OnboardingStepCopy {
@@ -10,13 +12,13 @@ export interface OnboardingStepCopy {
 }
 
 export interface HowItWorksStep {
-  icon: string;
+  icon: GoodPartsIconName;
   title: string;
   desc: string;
 }
 
 export interface PermissionItem {
-  icon: string;
+  icon: GoodPartsIconName;
   title: string;
   desc: string;
   required: boolean;
@@ -40,16 +42,16 @@ export const STEP_COPY: readonly OnboardingStepCopy[] = [
 ];
 
 export const HOW_IT_WORKS_STEPS: readonly HowItWorksStep[] = [
-  { icon: '🎤', title: 'Record', desc: 'Talk freely — a minute or an hour.' },
-  { icon: '✏️', title: 'Transcribe', desc: 'We turn your voice into text, on device.' },
-  { icon: '✨', title: 'Reflect', desc: 'AI gently names the parts it hears.' },
-  { icon: '📖', title: 'Return', desc: 'Revisit them. Get to know them over time.' },
+  { icon: 'mic', title: 'Record', desc: 'Talk freely — a minute or an hour.' },
+  { icon: 'pencil', title: 'Transcribe', desc: 'We turn your voice into text, on device.' },
+  { icon: 'sparkles', title: 'Reflect', desc: 'AI gently names the parts it hears.' },
+  { icon: 'book', title: 'Return', desc: 'Revisit them. Get to know them over time.' },
 ];
 
 export const PERMISSION_ITEMS: readonly PermissionItem[] = [
-  { icon: '🎤', title: 'Microphone', desc: 'To record your entries', required: true },
-  { icon: '🔔', title: 'Notifications', desc: 'Gentle reminders to journal', required: false },
-  { icon: '🔒', title: 'Face ID', desc: 'Keep your entries private', required: false },
+  { icon: 'mic', title: 'Microphone', desc: 'To record your entries', required: true },
+  { icon: 'bell', title: 'Notifications', desc: 'Gentle reminders to journal', required: false },
+  { icon: 'lock', title: 'Face ID', desc: 'Keep your entries private', required: false },
 ];
 
 /**

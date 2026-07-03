@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
 import { Typography } from '../../design-tokens/typography';
+import { GoodPartsIcon } from '../GoodPartsIcon';
 
 // Shared chrome for every settings sub-screen: themed background, a back
 // chevron, a serif title, and a scroll body. Keeps the sub-screens consistent
@@ -29,7 +30,7 @@ export function SettingsScreen({
           accessibilityRole="button"
           accessibilityLabel="Back"
         >
-          <Text style={[styles.chevron, { color: colors.textSecondary }]}>‹</Text>
+          <GoodPartsIcon name="chevronLeft" size={34} color={colors.textSecondary} style={styles.chevron} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={[Typography.title2, { color: colors.textPrimary }]}>{title}</Text>

@@ -2,6 +2,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { PipelineJob, PipelineStage, StageStatus } from '../../../data/pipeline';
 import { useTheme } from '../../../theme/ThemeContext';
 import { StageGlyph } from '../../StageGlyph';
+import { GoodPartsIcon } from '../../GoodPartsIcon';
 import { glyphStatusFor } from '../activityDetailUtils';
 import { SubSteps } from './SubSteps';
 
@@ -36,7 +37,9 @@ export function SpineRow({ stage, status, isLast, job, isRunning, stageBelowIsDo
             <Text style={[styles.stageName, status === 'upcoming' && styles.stageNameGhost]}>
               {stage.gentle}
             </Text>
-            {status === 'active' && isRunning && <Text style={styles.spinner}>◌</Text>}
+            {status === 'active' && isRunning && (
+              <GoodPartsIcon name="spinner" size={14} color={colors.accent} style={styles.spinner} />
+            )}
           </View>
           {status === 'active' && isRunning && <SubSteps stage={stage} job={job} />}
           {status === 'failed' && (

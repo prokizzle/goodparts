@@ -1,6 +1,7 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { PipelineJob, PipelineStage } from '../../../data/pipeline';
 import { useTheme } from '../../../theme/ThemeContext';
+import { GoodPartsIcon } from '../../GoodPartsIcon';
 
 interface SubStepsProps {
   stage: PipelineStage;
@@ -17,9 +18,16 @@ export function SubSteps({ stage, job }: SubStepsProps) {
         const subActive = si === clampedActive;
         return (
           <View key={sub} style={[styles.subStep, si > clampedActive && { opacity: 0.4 }]}>
-            <Text style={[styles.subDot, { color: subActive ? stage.tone : colors.textMuted }]}>
-              {subDone ? '✓' : '·'}
-            </Text>
+            {subDone ? (
+              <GoodPartsIcon
+                name="check"
+                size={12}
+                color={subActive ? stage.tone : colors.textMuted}
+                style={styles.subDot}
+              />
+            ) : (
+              <Text style={[styles.subDot, { color: subActive ? stage.tone : colors.textMuted }]}>·</Text>
+            )}
             <Text
               style={[
                 styles.subText,

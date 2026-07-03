@@ -20,6 +20,10 @@ export function GoodPartsIcon({ name, size = 18, color, style }: Props) {
       accessibilityElementsHidden
       importantForAccessibility="no"
       style={[
+        // Computed metrics are the DEFAULTS; caller `style` last so it stays an
+        // escape hatch — a caller can override cosmetics like fontWeight (e.g. the
+        // thin back chevron passes fontWeight:'300') or add layout. Sizing is
+        // normally driven by the `size` prop, not `style`, so this doesn't clip.
         {
           color: resolvedColor,
           fontSize: size,

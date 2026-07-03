@@ -5,6 +5,7 @@ import { useTheme } from '../../src/theme/ThemeContext';
 import { Typography } from '../../src/design-tokens/typography';
 import { roleCategoryToColor, ROLES } from '../../src/design-tokens/colors';
 import { useJournalStore } from '../../src/store/journalStore';
+import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import {
   SettingsScreen,
   SettingsCard,
@@ -100,7 +101,7 @@ export default function PartsSettingsScreen() {
                     {roleLabel(part.roleCategory)}
                   </Text>
                 </View>
-                <Text style={[styles.chevron, { color: colors.textMuted }]}>›</Text>
+                <GoodPartsIcon name="chevronRight" size={22} color={colors.textMuted} style={styles.chevron} />
               </Pressable>
             );
           })}

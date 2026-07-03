@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
+import { GoodPartsIcon } from '../GoodPartsIcon';
 import { canGoBack, dotCount, activeDotIndex } from './onboardingNavigation';
 import { skipOrDoneLabel, TOTAL_ONBOARDING_STEPS } from './onboardingCopy';
 
@@ -29,7 +30,7 @@ export function OnboardingStepShell({
       <View style={styles.topBar}>
         {showBack ? (
           <TouchableOpacity onPress={onBack}>
-            <Text style={[styles.backText, { color: colors.primary }]}>‹</Text>
+            <GoodPartsIcon name="chevronLeft" size={28} color={colors.primary} style={styles.backText} />
           </TouchableOpacity>
         ) : (
           <View style={styles.backPlaceholder} />

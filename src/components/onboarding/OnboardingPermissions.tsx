@@ -4,6 +4,7 @@ import { AudioModule } from 'expo-audio';
 import * as Notifications from 'expo-notifications';
 import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
+import { GoodPartsIcon } from '../GoodPartsIcon';
 import { STEP_COPY, PERMISSION_ITEMS } from './onboardingCopy';
 
 interface OnboardingPermissionsProps {
@@ -44,7 +45,7 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
       <View style={{ marginTop: 24, gap: 12 }}>
         {PERMISSION_ITEMS.map((p, i) => (
           <View key={i} style={[styles.permCard, granted[i] && { borderColor: colors.success }]}>
-            <View style={styles.permIcon}><Text style={{ fontSize: 20 }}>{p.icon}</Text></View>
+            <View style={styles.permIcon}><GoodPartsIcon name={p.icon} size={20} color={colors.textPrimary} /></View>
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Text style={Typography.headline}>{p.title}</Text>
@@ -57,7 +58,7 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
               <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>{p.desc}</Text>
             </View>
             {granted[i] ? (
-              <View style={styles.permCheck}><Text style={{ color: '#fff', fontSize: 12 }}>✓</Text></View>
+              <View style={styles.permCheck}><GoodPartsIcon name="check" size={12} color="#fff" /></View>
             ) : (
               <TouchableOpacity style={styles.allowBtn} onPress={() => handleAllow(i)}>
                 <Text style={styles.allowText}>Allow</Text>

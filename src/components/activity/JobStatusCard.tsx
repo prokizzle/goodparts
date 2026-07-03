@@ -1,6 +1,7 @@
 import { View, Text } from 'react-native';
 import { PipelineJob, PipelineStage, jobProgress, elapsedText } from '../../data/pipeline';
 import { StageGlyph } from '../StageGlyph';
+import { GoodPartsIcon } from '../GoodPartsIcon';
 import { statusTone, headlineStatus, headlineSubtext } from './activityDetailUtils';
 import { makeStyles } from './JobStatusCard.styles';
 import { useTheme } from '../../theme/ThemeContext';
@@ -35,9 +36,11 @@ export function JobStatusCard({ job, stage }: JobStatusCardProps) {
           <StageGlyph stage={stage} status="active" size={42} />
         ) : (
           <View style={[styles.statusIcon, { backgroundColor: `${tone}1c`, borderColor: `${tone}55`, borderWidth: 1 }]}>
-            <Text style={{ fontSize: 20, color: tone, fontWeight: '800' }}>
-              {job.state === 'failed' ? '!' : job.state === 'done' ? '✓' : '◌'}
-            </Text>
+            {job.state === 'failed' ? (
+              <Text style={{ fontSize: 20, color: tone, fontWeight: '800' }}>!</Text>
+            ) : (
+              <GoodPartsIcon name={job.state === 'done' ? 'check' : 'spinner'} size={20} color={tone} />
+            )}
           </View>
         )}
         <View style={{ flex: 1 }}>

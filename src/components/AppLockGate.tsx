@@ -4,6 +4,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { getAppLock } from '../services/appLockPreferences';
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../design-tokens/typography';
+import { GoodPartsIcon } from './GoodPartsIcon';
 
 // Gates the app behind a biometric prompt when App lock is enabled. Re-locks
 // whenever the app leaves the foreground, so returning to it requires Face ID /
@@ -91,7 +92,7 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <Text style={styles.glyph}>🔒</Text>
+      <GoodPartsIcon name="lock" size={44} color={colors.textPrimary} style={styles.glyph} />
       <Text style={[Typography.title2, { color: colors.textPrimary, marginBottom: 8 }]}>GoodParts is locked</Text>
       <Text style={[Typography.body, { color: colors.textSecondary, marginBottom: 28, textAlign: 'center' }]}>
         Unlock to continue your practice.
@@ -112,6 +113,6 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40 },
-  glyph: { fontSize: 44, marginBottom: 18 },
+  glyph: { marginBottom: 18 },
   button: { paddingHorizontal: 32, paddingVertical: 14, borderRadius: 999 },
 });

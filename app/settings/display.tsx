@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { SettingsScreen, SettingsCard, SettingsGroupLabel } from '../../src/components/settings/SettingsScreen';
+import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { Typography } from '../../src/design-tokens/typography';
 
@@ -42,7 +43,7 @@ export default function DisplaySettingsScreen() {
                 {option.label}
               </Text>
               {selected ? (
-                <Text style={[Typography.body, styles.check, { color: colors.primary }]}>✓</Text>
+                <GoodPartsIcon name="check" size={16} color={colors.primary} style={styles.check} />
               ) : null}
             </TouchableOpacity>
           );

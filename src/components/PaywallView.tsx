@@ -9,6 +9,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { PRO_FEATURES } from './paywallCopy';
 import { PaywallFeatureRow } from './paywall/PaywallFeatureRow';
 import { PaywallCTAButton } from './paywall/PaywallCTAButton';
+import { GoodPartsIcon } from './GoodPartsIcon';
 import { makeStyles } from './PaywallView.styles';
 
 interface PaywallViewProps { onDismiss: () => void }
@@ -44,7 +45,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
       <View style={{ height: insets.top }} />
       <View style={styles.header}>
         <TouchableOpacity onPress={onDismiss} style={styles.closeBtn}>
-          <Text style={styles.closeIcon}>✕</Text>
+          <GoodPartsIcon name="close" size={16} color={colors.textSecondary} />
         </TouchableOpacity>
         <View style={{ flex: 1 }} />
         <TouchableOpacity onPress={handleRestore} style={styles.restoreBtn}>

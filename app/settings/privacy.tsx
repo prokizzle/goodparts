@@ -3,31 +3,32 @@ import { View, Text, StyleSheet } from 'react-native';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { Typography } from '../../src/design-tokens/typography';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
+import { GoodPartsIcon, type GoodPartsIconName } from '../../src/components/GoodPartsIcon';
 
 type PrivacyBlock = {
-  emoji: string;
+  icon: GoodPartsIconName;
   heading: string;
   body: string;
 };
 
 const BLOCKS: PrivacyBlock[] = [
   {
-    emoji: '🎙️',
+    icon: 'mic',
     heading: 'On-device transcription',
     body: 'Your voice is transcribed locally on your phone with an on-device model. Audio is not uploaded for transcription.',
   },
   {
-    emoji: '🔒',
+    icon: 'lock',
     heading: 'Encrypted in transit',
     body: 'Entries sync to your private cloud space over an encrypted connection, readable only by your account.',
   },
   {
-    emoji: '🧠',
+    icon: 'sparkles',
     heading: 'Your data, your call',
     body: 'You can export everything as JSON at any time from Settings → Export your data.',
   },
   {
-    emoji: '🚫',
+    icon: 'alert',
     heading: 'No ads, no selling',
     body: 'GoodParts is funded by subscriptions. We never sell your data or show ads.',
   },
@@ -42,7 +43,7 @@ export default function PrivacyScreen() {
         <SettingsCard key={block.heading}>
           <View style={styles.cardBody}>
             <View style={styles.headingRow}>
-              <Text style={styles.emoji}>{block.emoji}</Text>
+              <GoodPartsIcon name={block.icon} size={22} color={colors.accent} />
               <Text style={[Typography.headline, styles.heading, { color: colors.textPrimary }]}>
                 {block.heading}
               </Text>
@@ -58,6 +59,5 @@ export default function PrivacyScreen() {
 const styles = StyleSheet.create({
   cardBody: { padding: 18 },
   headingRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
-  emoji: { fontSize: 22, lineHeight: 26 },
   heading: { flex: 1 },
 });
