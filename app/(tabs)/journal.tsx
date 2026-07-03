@@ -82,7 +82,10 @@ export default function JournalTab() {
   // prompt drops off on its own — no client answer tracking.
   const serverPrompts = useJournalStore((s) => s.serverPrompts);
   const cardPrompt = pickCardPrompt(
-    serverPrompts,
+    // `disambiguate` (duplicate-part) prompts aren't answerable by recording —
+    // they're surfaced as a merge suggestion on the Parts screen — so keep them
+    // out of the record nudge even though their priority outranks reflect ones.
+    serverPrompts.filter((p) => p.type !== 'disambiguate'),
     dayPrompt?.text ?? "What's asking for your attention right now?",
   );
 

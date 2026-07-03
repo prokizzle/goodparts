@@ -52,6 +52,13 @@ export async function seedPrompts(firstPart: string | null, focus: string | null
   if (error) throw error;
 }
 
+/** Payload carried by a `disambiguate` prompt (the duplicate-part suggestion). */
+export interface DisambiguatePayload {
+  suggestedName?: string;
+  confidence?: number;
+  reason?: string;
+}
+
 /** Server-generated typed prompt (the prompt-driven data-quality loop). */
 export interface ServerPrompt {
   id: string;
@@ -59,7 +66,23 @@ export interface ServerPrompt {
   text: string;
   targetKind: string | null;
   targetId: string | null;
+  /** Second target — the other part id for a `disambiguate` (merge) suggestion. */
+  targetId2: string | null;
+  /** Free-form jsonb; for `disambiguate` it's a DisambiguatePayload. */
+  payload: DisambiguatePayload | null;
   priority: number;
+}
+
+function toPayload(value: unknown): DisambiguatePayload | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  // Normalize per-field so a malformed jsonb (e.g. suggestedName: 123) can't
+  // reach the UI and crash on `.trim()`; downstream code can trust the types.
+  const v = value as Record<string, unknown>;
+  return {
+    suggestedName: typeof v.suggestedName === 'string' ? v.suggestedName : undefined,
+    confidence: typeof v.confidence === 'number' ? v.confidence : undefined,
+    reason: typeof v.reason === 'string' ? v.reason : undefined,
+  };
 }
 
 /** The user's open server prompts, highest priority first. */
@@ -67,22 +90,46 @@ export async function loadPrompts(limit = 20): Promise<ServerPrompt[]> {
   await ensureSupabaseAuth();
   const { data, error } = await supabase
     .from('prompts')
-    .select('id,type,text,target_kind,target_id,priority')
+    .select('id,type,text,target_kind,target_id,target_id_2,payload,priority')
     .eq('status', 'open')
     .order('priority', { ascending: false })
     .order('created_at', { ascending: false })
     .limit(limit);
   if (error) throw error;
   return (
-    data as { id: string; type: string; text: string; target_kind: string | null; target_id: string | null; priority: number }[]
+    data as {
+      id: string;
+      type: string;
+      text: string;
+      target_kind: string | null;
+      target_id: string | null;
+      target_id_2: string | null;
+      payload: unknown;
+      priority: number;
+    }[]
   ).map((r) => ({
     id: r.id,
     type: r.type,
     text: r.text,
     targetKind: r.target_kind,
     targetId: r.target_id,
+    targetId2: r.target_id_2,
+    payload: toPayload(r.payload),
     priority: r.priority,
   }));
+}
+
+/** Retire one of the user's open prompts: 'answered' (acted on) or 'dismissed'. */
+export async function resolvePrompt(
+  promptId: string,
+  status: 'answered' | 'dismissed',
+): Promise<void> {
+  await ensureSupabaseAuth();
+  const { error } = await supabase.rpc('resolve_prompt', {
+    p_prompt_id: promptId,
+    p_status: status,
+  });
+  if (error) throw error;
 }
 
 /** The current user's trial usage + subscription state (own row via RLS). */

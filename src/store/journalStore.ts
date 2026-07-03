@@ -100,6 +100,8 @@ interface JournalState {
   deletePart: (partId: string) => Promise<void>;
   /** Fold `secondaryId` into `primaryId` (survivor); optional merged name. */
   mergeParts: (primaryId: string, secondaryId: string, name?: string | null) => Promise<void>;
+  /** Retire a server prompt (e.g. a duplicate suggestion): answered or dismissed. */
+  resolvePrompt: (promptId: string, status: 'answered' | 'dismissed') => Promise<void>;
   partById: (id: string) => FSPart | undefined;
   loadEntryParts: (
     entryId: string,
@@ -665,6 +667,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
     await sb.mergeParts(primaryId, secondaryId, name ?? null);
     await get().loadAll();
+  },
+  resolvePrompt: async (promptId, status) => {
+    if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
+    await sb.resolvePrompt(promptId, status);
+    // Drop the retired prompt locally so the suggestion clears immediately,
+    // without waiting for the next loadAll. Functional set so a concurrent
+    // loadAll() finishing during the await can't clobber the filtered list.
+    set((state) => ({ serverPrompts: state.serverPrompts.filter((p) => p.id !== promptId) }));
   },
 
   partById: (id: string) => {

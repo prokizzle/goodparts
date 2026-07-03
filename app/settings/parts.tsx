@@ -1,11 +1,13 @@
-import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { View, Text, Pressable, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import * as Sentry from '@sentry/react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { Typography } from '../../src/design-tokens/typography';
 import { roleCategoryToColor, ROLES } from '../../src/design-tokens/colors';
 import { useJournalStore } from '../../src/store/journalStore';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
+import type { ServerPrompt } from '../../src/supabase/journal';
 import {
   SettingsScreen,
   SettingsCard,
@@ -37,15 +39,159 @@ function roleLabel(roleCategory: string): string {
   return known ? known.label : humanizeRole(roleCategory);
 }
 
+/** One "these two look like the same part — merge?" suggestion with actions. */
+function DuplicateRow({
+  prompt,
+  primary,
+  secondary,
+  isLast,
+}: {
+  prompt: ServerPrompt;
+  primary: Part;
+  secondary: Part;
+  isLast: boolean;
+}) {
+  const { colors } = useTheme();
+  const mergeParts = useJournalStore((s) => s.mergeParts);
+  const resolvePrompt = useJournalStore((s) => s.resolvePrompt);
+  const [busy, setBusy] = useState<'merge' | 'dismiss' | null>(null);
+
+  const suggestedName = prompt.payload?.suggestedName?.trim() || primary.name;
+
+  const onMerge = async () => {
+    if (busy) return;
+    setBusy('merge');
+    try {
+      await mergeParts(primary.id, secondary.id, suggestedName);
+      // The merge succeeded — retiring the prompt is best-effort cleanup, not
+      // part of the merge's success. Don't let its failure surface a misleading
+      // "Merge failed"; the stale suggestion self-heals anyway (the worker
+      // rewrites the open disambiguate set, and this screen filters out prompts
+      // whose parts don't both still exist). Report the failure so it's not silent.
+      await resolvePrompt(prompt.id, 'answered').catch((e) => Sentry.captureException(e));
+    } catch {
+      Alert.alert('Merge failed', 'We couldn’t merge these parts. Please try again.');
+    } finally {
+      // Always un-freeze the buttons. On success the row usually unmounts as
+      // `parts` reloads (React 18 no-ops setState then); if it doesn't, or on
+      // any failure, the user can still retry.
+      setBusy(null);
+    }
+  };
+
+  const onDismiss = async () => {
+    if (busy) return;
+    setBusy('dismiss');
+    try {
+      await resolvePrompt(prompt.id, 'dismissed');
+    } catch {
+      Alert.alert('Something went wrong', 'Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <View
+      style={[
+        styles.dupRow,
+        !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
+      ]}
+    >
+      <Text style={[Typography.body, { color: colors.textPrimary }]}>
+        <Text style={styles.dupName}>{primary.name}</Text>
+        {' and '}
+        <Text style={styles.dupName}>{secondary.name}</Text>
+        {' look like the same part.'}
+      </Text>
+      {prompt.payload?.reason ? (
+        <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 4 }]}>
+          {prompt.payload.reason}
+        </Text>
+      ) : null}
+      <Text style={[Typography.caption, { color: colors.textMuted, marginTop: 4 }]}>
+        Merging keeps “{suggestedName}” and moves all entries onto it.
+      </Text>
+
+      <View style={styles.dupActions}>
+        <Pressable
+          onPress={onDismiss}
+          disabled={busy !== null}
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss duplicate suggestion"
+          style={({ pressed }) => [styles.dupBtn, { opacity: busy && busy !== 'dismiss' ? 0.4 : pressed ? 0.7 : 1 }]}
+        >
+          {busy === 'dismiss' ? (
+            <ActivityIndicator size="small" color={colors.textSecondary} />
+          ) : (
+            <Text style={[Typography.body, { color: colors.textSecondary }]}>Not now</Text>
+          )}
+        </Pressable>
+        <Pressable
+          onPress={onMerge}
+          disabled={busy !== null}
+          accessibilityRole="button"
+          accessibilityLabel={`Merge ${primary.name} and ${secondary.name}`}
+          style={({ pressed }) => [
+            styles.dupBtn,
+            styles.dupBtnPrimary,
+            { backgroundColor: colors.primary, opacity: busy && busy !== 'merge' ? 0.4 : pressed ? 0.85 : 1 },
+          ]}
+        >
+          {busy === 'merge' ? (
+            <ActivityIndicator size="small" color={colors.white} />
+          ) : (
+            <Text style={[Typography.body, styles.dupMergeLabel, { color: colors.white }]}>Merge</Text>
+          )}
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 export default function PartsSettingsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const parts = useJournalStore((s) => s.parts) as Part[];
+  const serverPrompts = useJournalStore((s) => s.serverPrompts);
 
   const subtitle = `${parts.length} ${parts.length === 1 ? 'part' : 'parts'}`;
 
+  // Duplicate suggestions whose BOTH parts still exist (a stale suggestion whose
+  // part was already merged/deleted is silently dropped — its targets are soft refs).
+  const duplicates = useMemo(() => {
+    const byId = new Map(parts.map((p) => [p.id, p]));
+    const out: { prompt: ServerPrompt; primary: Part; secondary: Part }[] = [];
+    for (const p of serverPrompts) {
+      if (p.type !== 'disambiguate' || !p.targetId || !p.targetId2) continue;
+      const primary = byId.get(p.targetId);
+      const secondary = byId.get(p.targetId2);
+      if (primary && secondary) out.push({ prompt: p, primary, secondary });
+    }
+    return out;
+  }, [parts, serverPrompts]);
+
   return (
     <SettingsScreen title="Parts" subtitle={subtitle}>
+      {duplicates.length > 0 && (
+        <>
+          <Text style={[Typography.sectionEyebrow, styles.dupHeader, { color: colors.textSecondary }]}>
+            POSSIBLE DUPLICATES
+          </Text>
+          <SettingsCard>
+            {duplicates.map((d, index) => (
+              <DuplicateRow
+                key={d.prompt.id}
+                prompt={d.prompt}
+                primary={d.primary}
+                secondary={d.secondary}
+                isLast={index === duplicates.length - 1}
+              />
+            ))}
+          </SettingsCard>
+        </>
+      )}
+
       {parts.length === 0 ? (
         <SettingsCard>
           <View style={styles.emptyState}>
@@ -137,5 +283,38 @@ const styles = StyleSheet.create({
     fontSize: 22,
     lineHeight: 22,
     marginLeft: 8,
+  },
+  dupHeader: {
+    marginTop: 4,
+    marginBottom: 8,
+    marginLeft: 4,
+  },
+  dupRow: {
+    paddingVertical: 16,
+    paddingHorizontal: 16,
+  },
+  dupName: {
+    fontWeight: '600',
+  },
+  dupActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 14,
+  },
+  dupBtn: {
+    minWidth: 84,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  dupBtnPrimary: {
+    paddingHorizontal: 22,
+  },
+  dupMergeLabel: {
+    fontWeight: '600',
   },
 });
