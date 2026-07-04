@@ -12,6 +12,7 @@ import {
   SettingsScreen,
   SettingsCard,
 } from '../../src/components/settings/SettingsScreen';
+import { selectRenameSuggestions } from '../../src/components/settings/renamePrompts';
 
 type Part = {
   id: string;
@@ -149,6 +150,148 @@ function DuplicateRow({
   );
 }
 
+/** One "your part could use a clearer name" suggestion with rename / dismiss actions. */
+function RenameSuggestionRow({
+  prompt,
+  part,
+  suggestedName,
+  isLast,
+}: {
+  prompt: ServerPrompt;
+  part: Part;
+  suggestedName: string;
+  isLast: boolean;
+}) {
+  const { colors } = useTheme();
+  const renamePart = useJournalStore((s) => s.renamePart);
+  const mergeParts = useJournalStore((s) => s.mergeParts);
+  const resolvePrompt = useJournalStore((s) => s.resolvePrompt);
+  const [busy, setBusy] = useState<'rename' | 'dismiss' | null>(null);
+
+  // Retiring the prompt is best-effort cleanup, not part of the rename's success —
+  // the worker rewrites the open rename set and this screen drops prompts whose
+  // part is gone, so a stale one self-heals. Report the failure so it's not silent.
+  const retire = () =>
+    resolvePrompt(prompt.id, 'answered').catch((e) => Sentry.captureException(e));
+
+  const onRename = async () => {
+    if (busy) return;
+    setBusy('rename');
+    try {
+      const res = await renamePart(part.id, suggestedName);
+      if (!res.collision) {
+        await retire();
+        setBusy(null);
+        return;
+      }
+      if (!res.collisionPartId) {
+        // Collision without a target id shouldn't happen; never report success.
+        Alert.alert('Rename failed', 'That name conflicts with another part. Please try a different one.');
+        setBusy(null);
+        return;
+      }
+      // The suggested name already belongs to another part — offer to merge this
+      // part into it (mirrors the part-detail collision→merge flow). `busy` stays
+      // set so the row's buttons remain disabled while the alert is open AND while
+      // the merge is in flight; every terminal action (cancel, dismiss, merge
+      // done/failed) clears it, so a second tap can't re-enter mid-merge.
+      const otherId = res.collisionPartId;
+      Alert.alert(
+        'Name already used',
+        `Another part already uses “${suggestedName}”. Merge “${part.name}” into it?`,
+        [
+          { text: 'Not now', style: 'cancel', onPress: () => setBusy(null) },
+          {
+            text: 'Merge',
+            onPress: () =>
+              void (async () => {
+                try {
+                  await mergeParts(otherId, part.id, suggestedName);
+                  await retire();
+                } catch {
+                  Alert.alert('Merge failed', 'We couldn’t merge these parts. Please try again.');
+                } finally {
+                  setBusy(null);
+                }
+              })(),
+          },
+        ],
+        { cancelable: true, onDismiss: () => setBusy(null) },
+      );
+    } catch {
+      Alert.alert('Rename failed', 'We couldn’t rename this part. Please try again.');
+      setBusy(null);
+    }
+  };
+
+  const onDismiss = async () => {
+    if (busy) return;
+    setBusy('dismiss');
+    try {
+      await resolvePrompt(prompt.id, 'dismissed');
+    } catch {
+      Alert.alert('Something went wrong', 'Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <View
+      style={[
+        styles.dupRow,
+        !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
+      ]}
+    >
+      <Text style={[Typography.body, { color: colors.textPrimary }]}>
+        <Text style={styles.dupName}>{part.name}</Text>
+        {' could use a clearer name.'}
+      </Text>
+      {prompt.payload?.reason ? (
+        <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 4 }]}>
+          {prompt.payload.reason}
+        </Text>
+      ) : null}
+      <Text style={[Typography.caption, { color: colors.textMuted, marginTop: 4 }]}>
+        Rename to “{suggestedName}”?
+      </Text>
+
+      <View style={styles.dupActions}>
+        <Pressable
+          onPress={onDismiss}
+          disabled={busy !== null}
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss rename suggestion"
+          style={({ pressed }) => [styles.dupBtn, { opacity: busy && busy !== 'dismiss' ? 0.4 : pressed ? 0.7 : 1 }]}
+        >
+          {busy === 'dismiss' ? (
+            <ActivityIndicator size="small" color={colors.textSecondary} />
+          ) : (
+            <Text style={[Typography.body, { color: colors.textSecondary }]}>Not now</Text>
+          )}
+        </Pressable>
+        <Pressable
+          onPress={onRename}
+          disabled={busy !== null}
+          accessibilityRole="button"
+          accessibilityLabel={`Rename ${part.name} to ${suggestedName}`}
+          style={({ pressed }) => [
+            styles.dupBtn,
+            styles.dupBtnPrimary,
+            { backgroundColor: colors.primary, opacity: busy && busy !== 'rename' ? 0.4 : pressed ? 0.85 : 1 },
+          ]}
+        >
+          {busy === 'rename' ? (
+            <ActivityIndicator size="small" color={colors.white} />
+          ) : (
+            <Text style={[Typography.body, styles.dupMergeLabel, { color: colors.white }]}>Rename</Text>
+          )}
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 export default function PartsSettingsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
@@ -171,6 +314,12 @@ export default function PartsSettingsScreen() {
     return out;
   }, [parts, serverPrompts]);
 
+  // Rename suggestions (weak/generic part names) whose target part still exists.
+  const renameSuggestions = useMemo(
+    () => selectRenameSuggestions(serverPrompts, parts),
+    [serverPrompts, parts],
+  );
+
   return (
     <SettingsScreen title="Parts" subtitle={subtitle}>
       {duplicates.length > 0 && (
@@ -186,6 +335,25 @@ export default function PartsSettingsScreen() {
                 primary={d.primary}
                 secondary={d.secondary}
                 isLast={index === duplicates.length - 1}
+              />
+            ))}
+          </SettingsCard>
+        </>
+      )}
+
+      {renameSuggestions.length > 0 && (
+        <>
+          <Text style={[Typography.sectionEyebrow, styles.dupHeader, { color: colors.textSecondary }]}>
+            SUGGESTED RENAMES
+          </Text>
+          <SettingsCard>
+            {renameSuggestions.map((s, index) => (
+              <RenameSuggestionRow
+                key={s.prompt.id}
+                prompt={s.prompt}
+                part={s.part}
+                suggestedName={s.suggestedName}
+                isLast={index === renameSuggestions.length - 1}
               />
             ))}
           </SettingsCard>
