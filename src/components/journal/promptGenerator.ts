@@ -192,3 +192,26 @@ export function pickCardPrompt(
   const top = serverPrompts[0];
   return top ? { text: top.text, id: top.id } : { text: fallbackText, id: null };
 }
+
+/**
+ * Prompt `type` values a *recording* answers — `reflect` / `gap_fill` / `enrich`.
+ * The record-hero card must surface ONLY these. `disambiguate` (merge duplicate
+ * parts) and `rename` (GOO-296) prompts are acted on from the Parts screen, not
+ * by recording an entry, so they must never reach the card. An ALLOWLIST (rather
+ * than the old `!== 'disambiguate'` denylist) keeps any current or future
+ * non-record-answerable type out even when its priority outranks a reflect prompt.
+ */
+export const RECORD_ANSWERABLE_PROMPT_TYPES = ['reflect', 'gap_fill', 'enrich'] as const;
+
+const RECORD_ANSWERABLE_SET = new Set<string>(RECORD_ANSWERABLE_PROMPT_TYPES);
+
+/**
+ * Keep only the prompts a recording can answer (see
+ * RECORD_ANSWERABLE_PROMPT_TYPES), preserving input order. Total — tolerates
+ * unknown `type` values (dropped) and an empty list.
+ */
+export function filterRecordAnswerablePrompts<T extends { type: string }>(
+  prompts: readonly T[],
+): T[] {
+  return prompts.filter((p) => RECORD_ANSWERABLE_SET.has(p.type));
+}

@@ -2,6 +2,8 @@ import {
   generatePrompts,
   pickPrompt,
   pickCardPrompt,
+  filterRecordAnswerablePrompts,
+  RECORD_ANSWERABLE_PROMPT_TYPES,
   GENERAL_PROMPTS,
   FOCUS_OPTIONS,
   FOCUS_TEMPLATES,
@@ -40,6 +42,35 @@ describe('pickCardPrompt', () => {
       text: 'Tell me more about The Critic.',
       id: 'pr1',
     });
+  });
+});
+
+describe('filterRecordAnswerablePrompts', () => {
+  const prompts = [
+    { id: 'a', text: 'reflect', type: 'reflect' },
+    { id: 'b', text: 'gap', type: 'gap_fill' },
+    { id: 'c', text: 'enrich', type: 'enrich' },
+    { id: 'd', text: 'dup', type: 'disambiguate' },
+    { id: 'e', text: 'rename', type: 'rename' },
+    { id: 'f', text: 'unknown', type: 'mystery' },
+  ];
+
+  it('keeps only record-answerable types, preserving input order', () => {
+    expect(filterRecordAnswerablePrompts(prompts).map((p) => p.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('excludes disambiguate and rename — acted on from the Parts screen, not by recording', () => {
+    const ids = filterRecordAnswerablePrompts(prompts).map((p) => p.id);
+    expect(ids).not.toContain('d');
+    expect(ids).not.toContain('e');
+  });
+
+  it('drops unknown/future types (allowlist, not denylist)', () => {
+    expect(filterRecordAnswerablePrompts([{ id: 'x', text: '', type: 'mystery' }])).toEqual([]);
+  });
+
+  it('exposes the reflect/gap_fill/enrich set', () => {
+    expect([...RECORD_ANSWERABLE_PROMPT_TYPES].sort()).toEqual(['enrich', 'gap_fill', 'reflect']);
   });
 });
 

@@ -24,7 +24,11 @@ import {
   selectPartitionedJobs,
   selectGeneratedPrompts,
 } from '../../src/store/journalStoreSelectors';
-import { pickPrompt, pickCardPrompt } from '../../src/components/journal/promptGenerator';
+import {
+  pickPrompt,
+  pickCardPrompt,
+  filterRecordAnswerablePrompts,
+} from '../../src/components/journal/promptGenerator';
 import { getOnboardingProfile, type OnboardingProfile } from '../../src/services/onboardingProfile';
 import { isTrialBlocked, isTrialExhaustedError } from '../../src/data/trial';
 
@@ -82,10 +86,11 @@ export default function JournalTab() {
   // prompt drops off on its own — no client answer tracking.
   const serverPrompts = useJournalStore((s) => s.serverPrompts);
   const cardPrompt = pickCardPrompt(
-    // `disambiguate` (duplicate-part) prompts aren't answerable by recording —
-    // they're surfaced as a merge suggestion on the Parts screen — so keep them
-    // out of the record nudge even though their priority outranks reflect ones.
-    serverPrompts.filter((p) => p.type !== 'disambiguate'),
+    // Only prompts a recording answers (reflect / gap_fill / enrich) belong on the
+    // card. `disambiguate` (merge) and `rename` (GOO-296) prompts are acted on from
+    // the Parts screen, so allowlist the record-answerable types rather than
+    // denylisting one — otherwise a rename prompt would outrank + hijack the nudge.
+    filterRecordAnswerablePrompts(serverPrompts),
     dayPrompt?.text ?? "What's asking for your attention right now?",
   );
 
