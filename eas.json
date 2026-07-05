@@ -21,7 +21,9 @@
       "channel": "preview"
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "channel": "production",
+      "environment": "production"
     },
     "development-tf": {
       "developmentClient": true,
@@ -47,6 +49,10 @@
     "production": {
       "ios": {
         "ascAppId": "6757692886"
+      },
+      "android": {
+        "serviceAccountKeyPath": "./play-service-account.json",
+        "track": "production"
       }
     },
     "development-tf": {

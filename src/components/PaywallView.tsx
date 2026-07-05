@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Linking, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRevenueCat } from '../revenuecat/provider';
 import { ENTITLEMENT_ID } from '../revenuecat/config';
@@ -30,6 +30,14 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
     } catch (e: any) {
       if (!isPurchaseUserCancelled(e)) Alert.alert('Purchase failed', 'Purchase could not be completed. Please try again.');
     } finally { setPurchasing(false); }
+  };
+
+  const openLink = (url: string) => {
+    // Handle the openURL promise — a failure (no handler for the scheme, etc.)
+    // would otherwise be an unhandled rejection / redbox instead of a message.
+    Linking.openURL(url).catch(() =>
+      Alert.alert("Couldn't open link", 'Please try again, or visit feelingmindful.com.'),
+    );
   };
 
   const handleRestore = async () => {
@@ -78,8 +86,26 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
           <Text style={[Typography.caption, { marginTop: 40, textAlign: 'center', color: colors.textMuted }]}>Loading products...</Text>
         )}
         <Text style={[Typography.caption, { marginTop: 24, textAlign: 'center', color: colors.textMuted }]}>
-          Payment will be charged to your Apple ID account. Subscription automatically renews unless canceled at least 24 hours before the end of the current period.
+          Payment will be charged to your {Platform.OS === 'android' ? 'Google Play' : 'Apple ID'} account. Subscription automatically renews unless canceled at least 24 hours before the end of the current period.
         </Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 20, marginTop: 12 }}>
+          <TouchableOpacity
+            onPress={() => openLink('https://feelingmindful.com/apps/good-parts/privacy')}
+            accessibilityRole="link"
+          >
+            <Text style={[Typography.caption, { color: colors.textSecondary, textDecorationLine: 'underline' }]}>
+              Privacy Policy
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => openLink('https://feelingmindful.com/terms')}
+            accessibilityRole="link"
+          >
+            <Text style={[Typography.caption, { color: colors.textSecondary, textDecorationLine: 'underline' }]}>
+              Terms of Use
+            </Text>
+          </TouchableOpacity>
+        </View>
       </ScrollView>
     </View>
   );

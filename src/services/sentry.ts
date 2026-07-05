@@ -71,9 +71,12 @@ export function buildSentryIntegrations(defaults: Integration[]): Integration[] 
       sentry: true,
     }),
     navigationIntegration,
+    // Mask all text + images in session replay: this is a mental-health journaling
+    // app, so replays must never carry the user's private entries, parts, or
+    // people to a third party (Sentry). Pair with attachScreenshot:false in init.
     Sentry.mobileReplayIntegration({
-      maskAllText: false,
-      maskAllImages: false,
+      maskAllText: true,
+      maskAllImages: true,
     }),
   ];
 }

@@ -34,7 +34,11 @@ Sentry.init({
   sessionTrackingIntervalMillis: 30000,
   tracesSampleRate: 1.0,
   profilesSampleRate: 1.0,
-  attachScreenshot: true,
+  // Never attach a screenshot to error events — this is a mental-health journaling
+  // app, so a crash on an entry screen would ship the user's private writing to a
+  // third party (Sentry). Session-replay masking is enforced separately in
+  // buildSentryIntegrations (maskAllText/maskAllImages).
+  attachScreenshot: false,
   attachStacktrace: true,
   enableNativeCrashHandling: !!sentryDsn,
   enableNative: !!sentryDsn,

@@ -24,7 +24,7 @@
         "expo-build-properties",
         {
           "ios": {
-            "deploymentTarget": "26.0",
+            "deploymentTarget": "18.0",
             "useFrameworks": "static",
             "newArchEnabled": true
           }
@@ -35,7 +35,11 @@
         {
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
-          "backgroundColor": "#f4f1ec"
+          "backgroundColor": "#f4f1ec",
+          "dark": {
+            "image": "./assets/splash-icon.png",
+            "backgroundColor": "#1a1e18"
+          }
         }
       ],
       [
