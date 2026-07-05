@@ -67,6 +67,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     ],
   },
   {
-    rows: [{ key: 'auth', title: 'Sign in' }],
+    rows: [
+      { key: 'auth', title: 'Sign in' },
+      { key: 'delete-account', title: 'Delete account', destructive: true },
+    ],
   },
 ];

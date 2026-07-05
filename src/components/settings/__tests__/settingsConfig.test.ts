@@ -14,7 +14,7 @@ describe('SETTINGS_SECTIONS', () => {
 
   it('groups rows under each section as expected', () => {
     const counts = SETTINGS_SECTIONS.map((s) => s.rows.length);
-    expect(counts).toEqual([2, 2, 4, 2, 2, 1]);
+    expect(counts).toEqual([2, 2, 4, 2, 2, 2]);
   });
 
   it('the final untitled section is the auth row', () => {

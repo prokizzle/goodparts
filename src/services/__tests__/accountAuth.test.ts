@@ -8,6 +8,7 @@ interface AuthMocks {
   currentUser: jest.Mock;
   nativeSignIn: jest.Mock;
   nativeSignOut: jest.Mock;
+  deleteAccount: jest.Mock;
 }
 
 function load(useSupabase: boolean): { mod: typeof import('../accountAuth'); auth: AuthMocks } {
@@ -16,6 +17,7 @@ function load(useSupabase: boolean): { mod: typeof import('../accountAuth'); aut
     currentUser: jest.fn(),
     nativeSignIn: jest.fn(),
     nativeSignOut: jest.fn(),
+    deleteAccount: jest.fn(),
   };
   jest.isolateModules(() => {
     jest.doMock('../../supabase/config', () => ({ USE_SUPABASE: useSupabase }));
@@ -138,6 +140,21 @@ describe('signOut', () => {
     const { mod, auth } = load(false);
     expect(await mod.signOut()).toEqual(mod.SIGNED_OUT);
     expect(auth.nativeSignOut).not.toHaveBeenCalled();
+  });
+});
+
+describe('deleteAccount', () => {
+  it('deletes the account via Supabase and returns signed-out', async () => {
+    const { mod, auth } = load(true);
+    auth.deleteAccount.mockResolvedValue(undefined);
+    expect(await mod.deleteAccount()).toEqual(mod.SIGNED_OUT);
+    expect(auth.deleteAccount).toHaveBeenCalled();
+  });
+
+  it('returns signed-out without a Supabase call when disabled', async () => {
+    const { mod, auth } = load(false);
+    expect(await mod.deleteAccount()).toEqual(mod.SIGNED_OUT);
+    expect(auth.deleteAccount).not.toHaveBeenCalled();
   });
 });
 

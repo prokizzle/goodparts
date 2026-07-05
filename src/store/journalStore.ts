@@ -84,6 +84,10 @@ interface JournalState {
   pendingTranscriptions: PendingTranscription[];
 
   initialize: () => Promise<void>;
+  /** Clear all in-memory user data + auth back to the empty initial state (used on
+   *  account deletion so a re-init failure can't leave the deleted user's data on
+   *  screen). */
+  reset: () => void;
   maybeSeedOnboardingPrompts: () => Promise<void>;
   addEntry: (transcript: string, duration?: number, promptId?: string | null) => Promise<void>;
   /** Upsert a pending card by `jobId` (append new, or replace in place for Retry). */
@@ -153,6 +157,24 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   serverPrompts: [],
   pendingTranscriptions: [],
   error: null,
+
+  reset: () =>
+    set({
+      uid: null,
+      isAuthenticated: false,
+      entries: [],
+      parts: [],
+      mentions: [],
+      insights: [],
+      pipelineStatuses: {},
+      pipelineErrors: {},
+      entryIds: [],
+      trialEntriesUsed: 0,
+      subscriptionStatus: null,
+      serverPrompts: [],
+      pendingTranscriptions: [],
+      error: null,
+    }),
 
   initialize: async () => {
     addAppBreadcrumb('auth', 'Journal store bootstrap started');

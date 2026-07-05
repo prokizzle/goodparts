@@ -6,6 +6,7 @@ import {
   currentUser,
   nativeSignIn,
   nativeSignOut,
+  deleteAccount as authDeleteAccount,
 } from '../supabase/auth';
 
 // Account state derived from the live Supabase session. A user is "signed in"
@@ -71,5 +72,13 @@ export async function signIn(provider: AuthProvider): Promise<Account> {
 
 export async function signOut(): Promise<Account> {
   if (USE_SUPABASE) await nativeSignOut();
+  return { ...SIGNED_OUT };
+}
+
+/** Permanently delete the account + all its data (server-side cascade), then
+ *  drop to the signed-out (fresh anonymous) state. No-op backend call when
+ *  Supabase is disabled. */
+export async function deleteAccount(): Promise<Account> {
+  if (USE_SUPABASE) await authDeleteAccount();
   return { ...SIGNED_OUT };
 }

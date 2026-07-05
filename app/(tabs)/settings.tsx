@@ -18,7 +18,8 @@ import { PaywallView } from '../../src/components/PaywallView';
 import { getReminders, formatReminderSummary, DEFAULT_REMINDERS } from '../../src/services/reminderPreferences';
 import { getAppLock, DEFAULT_APP_LOCK } from '../../src/services/appLockPreferences';
 import { getAppearance, DEFAULT_APPEARANCE, type ThemeScheme, type TextSize } from '../../src/services/appearancePreferences';
-import { getAccount, signOut as accountSignOut, type Account, SIGNED_OUT } from '../../src/services/accountAuth';
+import { getAccount, signOut as accountSignOut, deleteAccount as accountDeleteAccount, type Account, SIGNED_OUT } from '../../src/services/accountAuth';
+import { USE_SUPABASE } from '../../src/supabase/config';
 
 const FEEDBACK_EMAIL = 'mailto:support@goodparts.app?subject=GoodParts%20feedback';
 const HELP_URL = 'https://goodparts.app/help';
@@ -109,6 +110,35 @@ export default function SettingsTab() {
     }
   }, [account.signedIn, router]);
 
+  const handleDeleteAccount = useCallback(() => {
+    Alert.alert(
+      'Delete account?',
+      'This permanently deletes your account and all of your journal entries, parts, and insights. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () =>
+            void (async () => {
+              try {
+                await accountDeleteAccount();
+                setAccount(SIGNED_OUT);
+                // Clear the deleted user's in-memory data immediately, THEN re-bootstrap
+                // as a fresh anon user — so even if initialize() fails (transient network)
+                // the just-deleted data can't linger on screen. Land on a clean slate.
+                useJournalStore.getState().reset();
+                await useJournalStore.getState().initialize();
+                router.replace('/');
+              } catch {
+                Alert.alert('Delete failed', 'We couldn’t delete your account. Please try again.');
+              }
+            })(),
+        },
+      ],
+    );
+  }, [router]);
+
   const ent = customerInfo?.entitlements.active[ENTITLEMENT_ID];
   const sub = formatSubscription({
     isPro,
@@ -147,6 +177,8 @@ export default function SettingsTab() {
           destructive: account.signedIn,
           onPress: handleAuth,
         };
+      case 'delete-account':
+        return { ...base, destructive: true, onPress: handleDeleteAccount };
       default:
         return { ...base, onPress: nav };
     }
@@ -191,10 +223,14 @@ export default function SettingsTab() {
               <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>{section.title.toUpperCase()}</Text>
             ) : null}
             <View style={[styles.sectionCard, { backgroundColor: colors.surfaceCard, borderColor: colors.hairline }]}>
-              {section.rows.map((row, rIdx) => {
-                const p = resolveRow(row);
-                return <SettingsRow key={row.key} {...p} last={rIdx === section.rows.length - 1} />;
-              })}
+              {section.rows
+                // Account deletion only works on the Supabase backend; hide the row
+                // in Firebase mode where accountAuth.deleteAccount() is a no-op.
+                .filter((row) => row.key !== 'delete-account' || USE_SUPABASE)
+                .map((row, rIdx, rows) => {
+                  const p = resolveRow(row);
+                  return <SettingsRow key={row.key} {...p} last={rIdx === rows.length - 1} />;
+                })}
             </View>
             {section.footer ? (
               <Text style={[styles.sectionFooter, { color: colors.textMuted }]}>{section.footer}</Text>

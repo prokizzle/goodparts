@@ -205,3 +205,18 @@ export async function nativeSignOut(): Promise<void> {
   const { error } = await supabase.auth.signOut();
   if (error) throw error;
 }
+
+/** Permanently delete the user's account. The delete_account RPC removes the
+ *  caller's auth.users row; every user-owned table is ON DELETE CASCADE, so all
+ *  their data is purged server-side. Then sign out locally — the next
+ *  ensureSupabaseAuth() lazily creates a fresh anonymous user, so the app keeps
+ *  working as a new, empty account. */
+export async function deleteAccount(): Promise<void> {
+  const { error } = await supabase.rpc('delete_account');
+  if (error) throw error;
+  // The account is gone server-side now; local sign-out is best-effort cleanup — a
+  // failure here must NOT surface as "delete failed" and make the user retry a
+  // deletion that already succeeded. The stale/invalid session is replaced by a
+  // fresh anonymous one on the next ensureSupabaseAuth() regardless.
+  await nativeSignOut().catch(() => {});
+}
