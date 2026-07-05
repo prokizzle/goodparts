@@ -98,7 +98,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            onPress={() => openLink('https://feelingmindful.com/terms')}
+            onPress={() => openLink('https://feelingmindful.com/apps/good-parts/terms')}
             accessibilityRole="link"
           >
             <Text style={[Typography.caption, { color: colors.textSecondary, textDecorationLine: 'underline' }]}>
