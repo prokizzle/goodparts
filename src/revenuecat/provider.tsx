@@ -3,7 +3,7 @@ import * as Sentry from '@sentry/react-native';
 import Purchases, { CustomerInfo, PurchasesPackage, PurchasesStoreProduct } from 'react-native-purchases';
 import { addAppBreadcrumb } from '../services/sentry';
 import { configureRevenueCat, identifyRevenueCatUser, ENTITLEMENT_ID, PRODUCT_IDS } from './config';
-import { isPurchaseUserCancelled } from './errors';
+import { isPurchaseUserCancelled, isBillingNotAllowedError } from './errors';
 import { useJournalStore } from '../store/journalStore';
 
 interface RCContextValue {
@@ -55,15 +55,19 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
           packageCount: allOfferings.current?.availablePackages.length ?? 0,
         });
       } catch (e) {
-        addAppBreadcrumb('purchases', 'RevenueCat bootstrap failed', undefined, 'warning');
-        Sentry.captureException(e, {
-          tags: {
-            module: 'revenuecat',
-            phase: 'bootstrap',
-            operation: 'provider_setup',
-            flow: 'revenuecat',
-          },
-        });
+        if (isBillingNotAllowedError(e)) {
+          addAppBreadcrumb('purchases', 'RevenueCat unavailable: billing not supported on this device', undefined, 'info');
+        } else {
+          addAppBreadcrumb('purchases', 'RevenueCat bootstrap failed', undefined, 'warning');
+          Sentry.captureException(e, {
+            tags: {
+              module: 'revenuecat',
+              phase: 'bootstrap',
+              operation: 'provider_setup',
+              flow: 'revenuecat',
+            },
+          });
+        }
         if (!cancelled) setError(String(e));
       } finally {
         if (!cancelled) setIsReady(true);
