@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as Sentry from '@sentry/react-native';
+import { toError } from '../utils/errors';
 import { isWhisperModelDownloaded, prefetchWhisperModel } from '../services/recording';
 import {
   initialWhisperPrepState,
@@ -43,7 +44,10 @@ export function useWhisperModelPreparation(enabled: boolean) {
         }
         if (!cancelled) setState(readyWhisperState());
       } catch (error) {
-        Sentry.captureException(error, {
+        // whisper.rn rejects with a plain { message } object, not an Error;
+        // normalize so Sentry groups on the real message (GOODPARTS-IOS-W)
+        // instead of "Object captured as exception with keys: message".
+        Sentry.captureException(toError(error), {
           tags: {
             module: 'whisper',
             phase: 'prep',

@@ -3,6 +3,7 @@ import * as Sentry from '@sentry/react-native';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 import { getReminders, buildWeeklyTriggers, type ReminderPrefs } from './reminderPreferences';
+import { toError, isUnsupportedPushEnvironmentError } from '../utils/errors';
 
 const SILENT_PUSH_TASK = 'SILENT_PUSH_TASK';
 const ENTRY_PROCESSING_TASK = 'ENTRY_PROCESSING_TASK';
@@ -91,7 +92,27 @@ export async function registerForPushNotifications(): Promise<string | null> {
     if (__DEV__) console.log('Expo push token:', tokenData.data);
     return tokenData.data;
   } catch (e) {
-    Sentry.captureException(e, {
+    // Android builds without an FCM `googleServicesFile` can't mint a push
+    // token — `getExpoPushTokenAsync` throws "Default FirebaseApp is not
+    // initialized". That's an expected config gap (local reminders still work),
+    // not an actionable crash, so record it at warning level rather than
+    // spamming the error stream on every launch (GOODPARTS-IOS-M).
+    if (isUnsupportedPushEnvironmentError(e)) {
+      Sentry.captureMessage('Push token unavailable: FCM not configured for this platform', {
+        level: 'warning',
+        tags: {
+          module: 'notifications',
+          phase: 'register',
+          operation: 'push_token',
+          flow: 'notifications',
+        },
+        // Keep the original message so a misclassification (or an upstream
+        // wording change) is still diagnosable without re-raising to error.
+        extra: { originalMessage: toError(e).message },
+      });
+      return null;
+    }
+    Sentry.captureException(toError(e), {
       tags: {
         module: 'notifications',
         phase: 'register',
