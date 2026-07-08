@@ -89,6 +89,7 @@
       "!src/hooks/useOnboardingFlow.ts",
       "!src/hooks/useWhisperModelPreparation.ts",
       "!src/hooks/useNetworkStatus.ts",
+      "!src/hooks/usePromptSync.ts",
       "!src/revenuecat/config.ts",
       "!src/services/notifications.ts",
       "!src/services/recording.ts",

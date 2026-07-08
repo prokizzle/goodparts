@@ -109,6 +109,9 @@ interface JournalState {
   /** Fetch the next page for the feed's infinite scroll (Supabase path). */
   loadMoreEntries: () => Promise<void>;
   watchPipeline: (entryId: string) => () => void;
+  /** Keep serverPrompts live: subscribe to prompt changes and reload on any
+   *  (catches the post-enrichment suggest-prompts write). Returns unsubscribe. */
+  subscribeServerPrompts: () => () => void;
   retryEntry: (entryId: string) => Promise<void>;
   /** Rename a part; returns collision info so the caller can offer a merge. */
   renamePart: (partId: string, name: string) => Promise<sb.RenamePartResult>;
@@ -526,6 +529,44 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // Keep the loaded entries visible; the feed footer surfaces a retry.
       set({ isLoadingMore: false, entriesPageError: 'Could not load more entries.' });
     }
+  },
+
+  subscribeServerPrompts: () => {
+    // Supabase-only realtime; the legacy Firestore path doesn't sync prompts live.
+    if (!USE_SUPABASE) return () => {};
+    let unsub: (() => void) | null = null;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let reqGen = 0;
+    const reloadPrompts = () => {
+      // Catches the post-enrichment suggest-prompts write that lands after the
+      // entry is already 'enriched'. A generation guard drops out-of-order
+      // responses so an overlapping reload can't apply stale prompts. Keep
+      // current prompts on failure (no error state).
+      const gen = ++reqGen;
+      void sb.loadPrompts(20)
+        .then((prompts) => { if (!cancelled && gen === reqGen) set({ serverPrompts: prompts }); })
+        .catch(() => {});
+    };
+    const scheduleReload = () => {
+      if (cancelled) return;
+      // Trailing debounce: the worker writes several prompt rows in a burst, so
+      // reset on each change and fire once, 500ms after the last one.
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; reloadPrompts(); }, 500);
+    };
+    sb.subscribePrompts(scheduleReload)
+      .then((fn) => { if (cancelled) fn(); else unsub = fn; })
+      .catch((e) => {
+        Sentry.captureException(e instanceof Error ? e : new Error(String(e)), {
+          tags: { module: 'journal', operation: 'subscribe_prompts', flow: 'prompts' },
+        });
+      });
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      unsub?.();
+    };
   },
 
   watchPipeline: (entryId) => {
