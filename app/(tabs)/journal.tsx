@@ -41,6 +41,7 @@ export default function JournalTab() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const addEntry = useJournalStore((s) => s.addEntry);
+  const retireServerPrompt = useJournalStore((s) => s.retireServerPrompt);
   // Optimistic pending-transcription cards + their store actions. The cards are
   // rebuilt purely from the durable transcription queue (recording.ts replays
   // onPending on launch), so this array is never persisted directly.
@@ -116,6 +117,13 @@ export default function JournalTab() {
   // that `recording` flipping true already triggers — so there's no second,
   // unbatched setState racing the recording flag.
   const recordingIsFreeRef = useRef(false);
+  // The server-prompt id the in-flight take is answering (null for a free take or
+  // the daily fallback). Retired from the pool when the take stops so the card
+  // advances to a fresh prompt instead of repeating it (GOO-318).
+  const activePromptIdRef = useRef<string | null>(null);
+  // Tracks the previous `recording` value so we retire the prompt only on a real
+  // stop (true→false), never on a failed start where recording never flipped true.
+  const wasRecordingRef = useRef(false);
   // Tracks whether THIS screen is focused. saveEntry runs on the background
   // transcription worker, which can resolve while the user is on another tab —
   // only surface the paywall (an app-level Modal) when the journal screen is
@@ -167,8 +175,21 @@ export default function JournalTab() {
   // background per-card concern, so the hero (and this guard) no longer wait on
   // it. The next entry can record the instant `recording` flips false.
   useEffect(() => {
-    if (!recording) startPendingRef.current = false;
-  }, [recording, error]);
+    if (!recording) {
+      startPendingRef.current = false;
+      // Retire the answered prompt ONLY on a real stop (recording was active and
+      // just flipped false) so the card advances to a fresh prompt rather than
+      // repeating the one used (GOO-318). A failed start never flips recording
+      // true — the effect still fires on `error`, but wasRecordingRef gates it out,
+      // so the prompt isn't consumed (the next start overwrites the ref anyway).
+      // Null id (free take / daily fallback) leaves the pool untouched.
+      if (wasRecordingRef.current) {
+        if (activePromptIdRef.current) retireServerPrompt(activePromptIdRef.current);
+        activePromptIdRef.current = null;
+      }
+    }
+    wasRecordingRef.current = recording;
+  }, [recording, error, retireServerPrompt]);
 
   // Subscribed = RevenueCat entitlement OR the server's subscription status
   // (the latter covers the window where isPro is still false mid-bootstrap).
@@ -199,6 +220,7 @@ export default function JournalTab() {
       // the prompt, so the now-recording card doesn't show a prompt a free entry
       // isn't answering (GOO-322).
       recordingIsFreeRef.current = isFree;
+      activePromptIdRef.current = promptId;
       startPendingRef.current = true;
       onStart?.();
     }

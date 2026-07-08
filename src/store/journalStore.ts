@@ -120,6 +120,10 @@ interface JournalState {
   mergeParts: (primaryId: string, secondaryId: string, name?: string | null) => Promise<void>;
   /** Retire a server prompt (e.g. a duplicate suggestion): answered or dismissed. */
   resolvePrompt: (promptId: string, status: 'answered' | 'dismissed') => Promise<void>;
+  /** Drop a prompt from serverPrompts locally only (no server call) — used when a
+   *  recording answers it so the card advances to a fresh prompt immediately; the
+   *  server marks it answered via submit_entry (GOO-318). */
+  retireServerPrompt: (promptId: string) => void;
   partById: (id: string) => FSPart | undefined;
   loadEntryParts: (
     entryId: string,
@@ -824,6 +828,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // loadAll() finishing during the await can't clobber the filtered list.
     set((state) => ({ serverPrompts: state.serverPrompts.filter((p) => p.id !== promptId) }));
   },
+  retireServerPrompt: (promptId) =>
+    set((state) => ({ serverPrompts: state.serverPrompts.filter((p) => p.id !== promptId) })),
 
   partById: (id: string) => {
     return get().parts.find((p) => p.id === id);
