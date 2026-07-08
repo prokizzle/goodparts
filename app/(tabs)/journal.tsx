@@ -111,6 +111,11 @@ export default function JournalTab() {
   // so a second tap can't re-enter the start path and clobber the captured prompt
   // attribution. Cleared once the flow returns fully idle (after save, or abort).
   const startPendingRef = useRef(false);
+  // Whether the in-flight take was started via "Just speak freely" (no prompt). A
+  // ref, not state: it's set synchronously at record-start and read on the render
+  // that `recording` flipping true already triggers — so there's no second,
+  // unbatched setState racing the recording flag.
+  const recordingIsFreeRef = useRef(false);
   // Tracks whether THIS screen is focused. saveEntry runs on the background
   // transcription worker, which can resolve while the user is on another tab —
   // only surface the paywall (an app-level Modal) when the journal screen is
@@ -182,7 +187,7 @@ export default function JournalTab() {
   // scroll) only once the start actually commits — never when the paywall blocks
   // it or a start is already in flight. A tap while recording is a stop, which
   // passes straight through (promptId ignored on the stop toggle).
-  const beginRecord = (promptId: string | null, onStart?: () => void) => {
+  const beginRecord = (promptId: string | null, isFree: boolean, onStart?: () => void) => {
     const idle = !recording;
     if (idle) {
       if (startPendingRef.current) return; // a start is already in flight — ignore
@@ -190,16 +195,20 @@ export default function JournalTab() {
         setPaywallVisible(true);
         return;
       }
+      // Remember whether THIS take was started free ("Just speak freely") vs from
+      // the prompt, so the now-recording card doesn't show a prompt a free entry
+      // isn't answering (GOO-322).
+      recordingIsFreeRef.current = isFree;
       startPendingRef.current = true;
       onStart?.();
     }
     void handleMic(idle ? promptId : null);
   };
-  const onRecord = () => beginRecord(null);
+  const onRecord = () => beginRecord(null, true);
   // The record card sits above the prompt card — scroll it into view (only when
   // recording actually begins) so the user sees the live transcript.
   const onRecordPrompt = () =>
-    beginRecord(cardPrompt.id, () => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
+    beginRecord(cardPrompt.id, false, () => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
 
   // Failed-card actions. Retry re-enqueues the SAME on-disk WAV (recording.ts
   // re-fires onPending → the card upserts back to 'transcribing'). Discard drops
@@ -267,6 +276,7 @@ export default function JournalTab() {
               hint={hint}
               promptText={cardPrompt.text}
               isServerPrompt={cardPrompt.id !== null}
+              recordingIsFree={recordingIsFreeRef.current}
               onPress={onRecordPrompt}
               onRecordFree={onRecord}
             />

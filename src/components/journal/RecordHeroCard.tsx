@@ -15,6 +15,9 @@ interface RecordHeroCardProps {
   promptText: string;
   /** True when `promptText` is a real server prompt (vs the fallback nudge). */
   isServerPrompt: boolean;
+  /** True when the in-flight take was started via "Just speak freely" — the
+   *  recording card then shows no prompt, since a free entry answers none. */
+  recordingIsFree: boolean;
   /** Record the shown prompt (mic) — also the stop toggle while recording. */
   onPress: () => void;
   /** Record a free, prompt-less entry ("or just speak freely"). */
@@ -29,6 +32,7 @@ export function RecordHeroCard({
   hint,
   promptText,
   isServerPrompt,
+  recordingIsFree,
   onPress,
   onRecordFree,
 }: RecordHeroCardProps) {
@@ -42,7 +46,9 @@ export function RecordHeroCard({
         <RecordHeroRecording
           durationLabel={durationLabel}
           partialTranscript={partialTranscript}
-          promptText={isServerPrompt ? promptText : undefined}
+          // A free ("just speak freely") take answers no prompt, so show none —
+          // otherwise only a real server prompt is shown as a reminder (GOO-322).
+          promptText={!recordingIsFree && isServerPrompt ? promptText : undefined}
           onPress={onPress}
         />
       ) : (
