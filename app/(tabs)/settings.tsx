@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, Modal, Linking, Alert } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, Modal, Linking, Alert, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import Constants from 'expo-constants';
@@ -192,6 +192,14 @@ export default function SettingsTab() {
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }}>
         <View style={styles.header}>
+          <TouchableOpacity
+            onPress={() => router.back()}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+          >
+            <GoodPartsIcon name="chevronLeft" size={34} color={colors.textSecondary} style={styles.backChevron} />
+          </TouchableOpacity>
           <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>SETTINGS</Text>
         </View>
 
@@ -258,7 +266,8 @@ export default function SettingsTab() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  header: { paddingHorizontal: 24, paddingBottom: 16 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 24, paddingBottom: 16 },
+  backChevron: { fontSize: 34, lineHeight: 34, marginTop: -6 },
   profileCard: {
     marginHorizontal: 18,
     marginBottom: 22,
