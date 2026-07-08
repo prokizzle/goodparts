@@ -68,9 +68,37 @@ describe('rowToEntry', () => {
     expect(e.analysis).toEqual({ mood: undefined, themes: [], summary: 'a summary' });
   });
 
-  it('reads partsCount from the embedded entry_parts count, defaulting to 0', () => {
-    expect(rowToEntry({ ...baseEntry, entry_parts: [{ count: 4 }] }).partsCount).toBe(4);
-    expect(rowToEntry(baseEntry).partsCount).toBe(0);
+  it('counts entry_parts links and maps their roles (lowercased) for the filter pills', () => {
+    const e = rowToEntry({
+      ...baseEntry,
+      entry_parts: [
+        { parts: { role_category: 'Manager', name: 'The Planner' } },
+        { parts: { role_category: 'exile', name: 'Little One' } },
+        { parts: null }, // orphaned link (part deleted, FK SET NULL) — counts, no role
+      ],
+    });
+    expect(e.partsCount).toBe(3);
+    expect(e.parts).toEqual([
+      { name: 'The Planner', roleCategory: 'manager' },
+      { name: 'Little One', roleCategory: 'exile' },
+    ]);
+  });
+
+  it('defaults partsCount to 0 and omits parts when there are no links', () => {
+    const e = rowToEntry(baseEntry);
+    expect(e.partsCount).toBe(0);
+    expect(e.parts).toBeUndefined();
+  });
+
+  it('still counts links but omits parts when every linked part was deleted', () => {
+    const e = rowToEntry({ ...baseEntry, entry_parts: [{ parts: null }, { parts: null }] });
+    expect(e.partsCount).toBe(2);
+    expect(e.parts).toBeUndefined();
+  });
+
+  it('falls back to the "unknown" role when a linked part has an empty role_category', () => {
+    const e = rowToEntry({ ...baseEntry, entry_parts: [{ parts: { role_category: '', name: 'X' } }] });
+    expect(e.parts).toEqual([{ name: 'X', roleCategory: 'unknown' }]);
   });
 
   it('keeps a redacted (empty) cleaned_transcript instead of using the raw transcript', () => {

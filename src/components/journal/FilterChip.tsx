@@ -21,7 +21,11 @@ export function FilterChip({ label, active, tone, onPress }: FilterChipProps) {
       accessibilityState={{ selected: active }}
     >
       <View style={[styles.filterDot, { backgroundColor: active ? colors.white : resolvedTone }]} />
-      <Text style={[styles.filterText, active && styles.filterTextActive]}>
+      <Text
+        style={[styles.filterText, active && styles.filterTextActive]}
+        numberOfLines={1}
+        ellipsizeMode="tail"
+      >
         {label}
       </Text>
     </TouchableOpacity>
@@ -32,8 +36,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     filterChip: {
       minHeight: 36,
-      // No width cap: the rail scrolls horizontally, so each chip sizes to its
-      // full label instead of truncating.
+      maxWidth: 160,
       paddingHorizontal: 13,
       borderRadius: 999,
       backgroundColor: c.surfaceCard,
@@ -52,6 +55,9 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       fontSize: 13,
       fontWeight: '700',
       color: c.textSecondary,
+      // Shrink the label (not the whole chip) so long names ellipsize inside the
+      // pill, keeping the dot + padding intact — matches PartChip's convention.
+      flexShrink: 1,
     },
     filterTextActive: {
       color: c.white,

@@ -348,7 +348,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         ]);
         const sbEntries: FSEntry[] = e.map((x) => ({
           id: x.id, transcript: x.transcript, status: x.status, title: x.title,
-          partsCount: x.partsCount, parts: undefined,
+          // Carry per-entry parts (loadEntries now embeds their roles) so the
+          // role filter pills actually match entries (GOO-311).
+          partsCount: x.partsCount, parts: x.parts,
           analysis: x.analysis, createdAt: x.createdAt, updatedAt: x.updatedAt,
           analysisError: x.analysisError,
         }));

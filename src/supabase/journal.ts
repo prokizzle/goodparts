@@ -151,11 +151,14 @@ export async function loadEntries(limit = 50): Promise<JournalEntry[]> {
   await ensureSupabaseAuth();
   const { data, error } = await supabase
     .from('entries')
-    .select('id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,created_at,updated_at,entry_parts(count)')
+    .select('id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,created_at,updated_at,entry_parts(parts(role_category,name))')
     .order('created_at', { ascending: false })
     .limit(limit);
   if (error) throw error;
-  return (data as EntryRow[]).map(rowToEntry);
+  // supabase-js infers the to-one `parts` embed as an array; PostgREST returns a
+  // single object at runtime (entry_parts → parts is many-to-one), which EntryRow
+  // models — cast through unknown to bridge the inference mismatch.
+  return (data as unknown as EntryRow[]).map(rowToEntry);
 }
 
 export async function loadParts(limit = 200): Promise<Part[]> {

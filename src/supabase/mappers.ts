@@ -16,8 +16,10 @@ export interface EntryRow {
   summary: string | null;
   created_at: string | null;
   updated_at: string | null;
-  // Embedded aggregate from supabase-js: `entry_parts(count)` → [{ count }].
-  entry_parts?: { count: number }[] | null;
+  // Embedded from supabase-js: one row per entry_parts link, each carrying its
+  // linked part's role (null when the part was deleted — FK SET NULL). Drives
+  // both partsCount (row count) and per-entry role filtering.
+  entry_parts?: { parts: { role_category: string; name: string } | null }[] | null;
 }
 
 export interface PartRow {
@@ -62,12 +64,20 @@ function toDate(value: string | null): Date | undefined {
 }
 
 export function rowToEntry(r: EntryRow): JournalEntry {
+  const links = r.entry_parts ?? [];
+  // Per-entry parts drive the role filter pills; skip links whose part was
+  // deleted (parts === null). Lowercase to match the RoleKey filter values.
+  const parts = links
+    .map((link) => link.parts)
+    .filter((p): p is { role_category: string; name: string } => p != null)
+    .map((p) => ({ name: p.name, roleCategory: (p.role_category || 'unknown').toLowerCase() }));
   return {
     id: r.id,
     transcript: r.cleaned_transcript ?? r.transcript,
     status: r.status || 'unknown',
     title: r.title ?? undefined,
-    partsCount: r.entry_parts?.[0]?.count ?? 0,
+    partsCount: links.length,
+    parts: parts.length > 0 ? parts : undefined,
     createdAt: toDate(r.created_at),
     updatedAt: toDate(r.updated_at),
     analysis:

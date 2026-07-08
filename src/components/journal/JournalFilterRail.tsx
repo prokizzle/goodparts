@@ -33,7 +33,7 @@ export function JournalFilterRail({ activeFilter, onChange }: JournalFilterRailP
           label={STATUS_FILTERS[key].label}
           tone={statusTones[key]}
           active={activeFilter === key}
-          onPress={() => onChange(key)}
+          onPress={() => onChange(activeFilter === key ? 'all' : key)}
         />
       ))}
       <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
