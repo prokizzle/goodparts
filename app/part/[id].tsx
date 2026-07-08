@@ -7,6 +7,7 @@ import { Typography } from '../../src/design-tokens/typography';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
+import { partRoleGlyph } from '../../src/components/partRoleGlyph';
 import { useJournalStore, type FSPart } from '../../src/store/journalStore';
 import { formatEntryDate } from '../../src/components/journal/journalEntrySelectors';
 
@@ -122,10 +123,9 @@ export default function PartDetail() {
 
       <View style={styles.body}>
         <View style={styles.hero}>
+          {/* Part names all start with "The"; show the role glyph, not a monogram. */}
           <View style={[styles.avatar, { backgroundColor: accent + '22' }]}>
-            <Text style={[Typography.title2, { color: accent, fontSize: 22 }]}>
-              {(part.name || '?')[0].toUpperCase()}
-            </Text>
+            <GoodPartsIcon name={partRoleGlyph(role)} size={24} color={accent} />
           </View>
           <View style={{ flex: 1, gap: 6 }}>
             <Text style={Typography.title2}>{part.name}</Text>
