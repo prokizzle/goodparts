@@ -1,0 +1,59 @@
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useTheme } from '../../theme/ThemeContext';
+
+/** Shown in the feed header while the device is offline — entries already loaded
+ *  stay visible; infinite scroll pauses until the connection returns. */
+export function OfflineBanner() {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.banner, { backgroundColor: colors.surfaceDeep }]}>
+      <Text style={[styles.bannerText, { color: colors.textSecondary }]}>
+        {"You're offline — reconnect to load more entries."}
+      </Text>
+    </View>
+  );
+}
+
+interface FeedFooterProps {
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}
+
+/** Feed footer: a spinner while a page loads, or a retry affordance if the last
+ *  page failed (existing entries stay on screen either way). */
+export function FeedFooter({ loading, error, onRetry }: FeedFooterProps) {
+  const { colors } = useTheme();
+  if (loading) {
+    return (
+      <View style={styles.footer}>
+        <ActivityIndicator color={colors.primary} />
+      </View>
+    );
+  }
+  if (error) {
+    return (
+      <View style={styles.footer}>
+        <Text style={[styles.errorText, { color: colors.textSecondary }]}>{error}</Text>
+        <TouchableOpacity onPress={onRetry} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Text style={[styles.retry, { color: colors.primary }]}>Retry</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+  return null;
+}
+
+const styles = StyleSheet.create({
+  banner: {
+    marginHorizontal: 20,
+    marginBottom: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+  },
+  bannerText: { fontSize: 13, textAlign: 'center' },
+  footer: { alignItems: 'center', paddingVertical: 18, gap: 8 },
+  errorText: { fontSize: 13 },
+  retry: { fontSize: 14, fontWeight: '700' },
+});

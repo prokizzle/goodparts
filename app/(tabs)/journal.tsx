@@ -1,4 +1,4 @@
-import { ScrollView, View, Modal } from 'react-native';
+import { FlatList, View, Modal } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -12,9 +12,11 @@ import { useRevenueCat } from '../../src/revenuecat/provider';
 import { PaywallView } from '../../src/components/PaywallView';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { PermissionsGate, usePermissions } from '../../src/components/PermissionsGate';
-import { InsightBriefCard, JournalEntriesSection, JournalGreeting, JournalInFlightList, JournalTopBar, PendingEntryCard, RecordHeroCard, type JournalFilter } from '../../src/components/journal';
-import { SectionHead } from '../../src/components/primitives';
-import { formatTodayLabel } from '../../src/components/journal/journalSelectors';
+import { InsightBriefCard, JournalDayHeader, JournalEntryCard, JournalFilterRail, JournalGreeting, JournalInFlightList, JournalTopBar, PendingEntryCard, RecordHeroCard, type JournalFilter } from '../../src/components/journal';
+import { FeedFooter, OfflineBanner } from '../../src/components/journal/FeedStatus';
+import { EmptyPrompt, SectionHead } from '../../src/components/primitives';
+import { filterEntries, formatDayHeaderTitle, formatTodayLabel } from '../../src/components/journal/journalSelectors';
+import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
 import { makeJournalScreenStyles } from '../../src/components/journal/journalScreenStyles';
 import {
   selectDisplayEntries,
@@ -31,6 +33,7 @@ import {
 } from '../../src/components/journal/promptGenerator';
 import { getOnboardingProfile, type OnboardingProfile } from '../../src/services/onboardingProfile';
 import { isTrialBlocked, isTrialExhaustedError } from '../../src/data/trial';
+import type { JournalEntry } from '../../src/data/model';
 
 export default function JournalTab() {
   const { colors } = useTheme();
@@ -57,6 +60,15 @@ export default function JournalTab() {
   const insight = useJournalStore(selectTopInsight);
   const streakDays = useJournalStore(selectStreakDays);
   const lastEntryLabel = useJournalStore(selectLastEntryLabel);
+
+  // Feed pagination (infinite scroll) + live network state. Filters stay
+  // client-side over the loaded set; onEndReached pulls the next page when online.
+  const loadMoreEntries = useJournalStore((s) => s.loadMoreEntries);
+  const hasMoreEntries = useJournalStore((s) => s.hasMoreEntries);
+  const isLoadingMore = useJournalStore((s) => s.isLoadingMore);
+  const entriesPageError = useJournalStore((s) => s.entriesPageError);
+  const online = useNetworkStatus();
+  const filtered = filterEntries(entries, filter);
 
   // Onboarding answers (archetype + focus) captured before any entry exists. They
   // seed the daily fallback prompt so a brand-new user gets something personalized;
@@ -94,7 +106,7 @@ export default function JournalTab() {
     dayPrompt?.text ?? "What's asking for your attention right now?",
   );
 
-  const scrollRef = useRef<ScrollView>(null);
+  const listRef = useRef<FlatList<JournalEntry>>(null);
   // Guards the brief window between "start tapped" and `recording` flipping true,
   // so a second tap can't re-enter the start path and clobber the captured prompt
   // attribution. Cleared once the flow returns fully idle (after save, or abort).
@@ -187,7 +199,7 @@ export default function JournalTab() {
   // The record card sits above the prompt card — scroll it into view (only when
   // recording actually begins) so the user sees the live transcript.
   const onRecordPrompt = () =>
-    beginRecord(cardPrompt.id, () => scrollRef.current?.scrollTo({ y: 0, animated: true }));
+    beginRecord(cardPrompt.id, () => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
 
   // Failed-card actions. Retry re-enqueues the SAME on-disk WAV (recording.ts
   // re-fires onPending → the card upserts back to 'transcribing'). Discard drops
@@ -204,69 +216,111 @@ export default function JournalTab() {
 
   return (
     <>
-      <ScrollView
-        ref={scrollRef}
-        contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }}
+      <FlatList
+        ref={listRef}
+        data={filtered}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => (
+          <JournalEntryCard
+            entry={item}
+            onPress={() => router.push({ pathname: '/entry/[id]', params: { id: item.id } })}
+          />
+        )}
         showsVerticalScrollIndicator={false}
         style={{ backgroundColor: colors.background }}
-      >
-        <View style={styles.backgroundWash} />
-        <JournalTopBar
-          isPro={isPro}
-          activityCount={activityCount}
-          inFlightCount={inFlight.length}
-          failedCount={failedCount}
-          onOpenPro={() => setPaywallVisible(true)}
-          onOpenSettings={() => router.push('/settings')}
-          onOpenActivity={() => router.push('/activity')}
-        />
-        <JournalGreeting
-          todayLabel={formatTodayLabel()}
-          streakDays={streakDays}
-          lastEntryLabel={lastEntryLabel}
-        />
-        <JournalInFlightList jobs={inFlight} onOpenActivity={() => router.push('/activity')} />
-        <RecordHeroCard
-          recording={recording}
-          durationLabel={formatRecordingDuration(duration)}
-          partialTranscript={partialTranscript}
-          error={error}
-          hint={hint}
-          promptText={cardPrompt.text}
-          isServerPrompt={cardPrompt.id !== null}
-          onPress={onRecordPrompt}
-          onRecordFree={onRecord}
-        />
-        {insight && (
+        contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }}
+        onEndReachedThreshold={0.5}
+        onEndReached={() => {
+          // Only auto-paginate the UNFILTERED feed. Filters are client-side over
+          // the loaded set; under an active filter, auto-loading every page to
+          // hunt for sparse matches would spam the network (and FlatList fires
+          // onEndReached on a short/empty filtered list) — clearing the filter
+          // resumes infinite scroll. Also paused offline / after a page error
+          // (the footer Retry drives it then).
+          if (filter === 'all' && online && hasMoreEntries && !isLoadingMore && !entriesPageError) {
+            void loadMoreEntries();
+          }
+        }}
+        ListHeaderComponent={
           <>
-            <SectionHead title="Today's brief" action="See all" onAction={() => router.push('/insights')} />
-            <InsightBriefCard insight={insight} onPress={() => router.push('/insights')} />
-          </>
-        )}
-        {/* Optimistic pending-transcription cards sit ABOVE the entries feed
-            (newest recording on top, deduped by jobId — the mergeForFeed rule).
-            A card resolves to the real entry when its save completes. Only the
-            'pending' kind is drawn here; the real entries render in
-            JournalEntriesSection below, so we pass no entries to the merge. */}
-        {mergeForFeed(pendingTranscriptions, []).map((item) =>
-          item.kind === 'pending' ? (
-            <PendingEntryCard
-              key={item.value.jobId}
-              pending={item.value}
-              onRetry={() => onRetryPending(item.value.jobId)}
-              onDiscard={() => onDiscardPending(item.value.jobId)}
+            <View style={styles.backgroundWash} />
+            <JournalTopBar
+              isPro={isPro}
+              activityCount={activityCount}
+              inFlightCount={inFlight.length}
+              failedCount={failedCount}
+              onOpenPro={() => setPaywallVisible(true)}
+              onOpenSettings={() => router.push('/settings')}
+              onOpenActivity={() => router.push('/activity')}
             />
-          ) : null,
-        )}
-        <JournalEntriesSection
-          entries={entries}
-          filter={filter}
-          onFilterChange={setFilter}
-          onEmptyPress={onRecord}
-          onOpenEntry={(entryId) => router.push({ pathname: '/entry/[id]', params: { id: entryId } })}
-        />
-        <View style={styles.bottomSpacer} />
-      </ScrollView>
+            <JournalGreeting
+              todayLabel={formatTodayLabel()}
+              streakDays={streakDays}
+              lastEntryLabel={lastEntryLabel}
+            />
+            <JournalInFlightList jobs={inFlight} onOpenActivity={() => router.push('/activity')} />
+            <RecordHeroCard
+              recording={recording}
+              durationLabel={formatRecordingDuration(duration)}
+              partialTranscript={partialTranscript}
+              error={error}
+              hint={hint}
+              promptText={cardPrompt.text}
+              isServerPrompt={cardPrompt.id !== null}
+              onPress={onRecordPrompt}
+              onRecordFree={onRecord}
+            />
+            {insight && (
+              <>
+                <SectionHead title="Today's brief" action="See all" onAction={() => router.push('/insights')} />
+                <InsightBriefCard insight={insight} onPress={() => router.push('/insights')} />
+              </>
+            )}
+            {/* Optimistic pending-transcription cards sit ABOVE the entries feed
+                (deduped by jobId — the mergeForFeed rule); a card resolves to the
+                real entry when its save completes. */}
+            {mergeForFeed(pendingTranscriptions, []).map((item) =>
+              item.kind === 'pending' ? (
+                <PendingEntryCard
+                  key={item.value.jobId}
+                  pending={item.value}
+                  onRetry={() => onRetryPending(item.value.jobId)}
+                  onDiscard={() => onDiscardPending(item.value.jobId)}
+                />
+              ) : null,
+            )}
+            {!online && <OfflineBanner />}
+            <SectionHead title="Your journal" />
+            <JournalFilterRail activeFilter={filter} onChange={setFilter} />
+            {filtered.length > 0 && (
+              <JournalDayHeader title={formatDayHeaderTitle(filter)} count={filtered.length} />
+            )}
+          </>
+        }
+        ListEmptyComponent={
+          entries.length === 0 ? (
+            <EmptyPrompt text="Nothing here yet. Speak when you're ready." onPress={onRecord} />
+          ) : (
+            // Entries exist but none match the active filter — don't imply the
+            // journal is empty; tapping clears the filter back to all.
+            <EmptyPrompt text="No entries match this filter." onPress={() => setFilter('all')} />
+          )
+        }
+        ListFooterComponent={
+          <>
+            <FeedFooter
+              loading={isLoadingMore}
+              error={entriesPageError}
+              // Retry is a no-op while offline (infinite scroll is paused too);
+              // the offline banner already explains the state.
+              onRetry={() => {
+                if (online) void loadMoreEntries();
+              }}
+            />
+            <View style={styles.bottomSpacer} />
+          </>
+        }
+      />
       <Modal
         visible={paywallVisible}
         animationType="slide"

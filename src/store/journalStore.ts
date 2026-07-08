@@ -9,7 +9,9 @@ import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboard
 import { shouldSeedPrompts } from './onboardingSeedGate';
 import { isExpectedGateRejection } from '../data/trial';
 import { roleCategoryToColor } from '../design-tokens/colors';
+import type { JournalEntry } from '../data/model';
 import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
+import { nextCursor, appendPage, computeHasMore } from './entriesPagination';
 import {
   add as addPending,
   fail as failPending,
@@ -58,6 +60,8 @@ interface FSEntry {
   parts?: Array<{ name: string; roleCategory: string }>;
   analysis?: { mood?: { primary?: string }; themes?: string[]; summary?: string };
   createdAt?: Date;
+  /** Raw DB created_at string — the pagination cursor (see nextCursor). */
+  createdAtIso?: string;
   updatedAt?: Date;
   analysisError?: string;
 }
@@ -68,6 +72,11 @@ interface JournalState {
   pipelineStatuses: Record<string, PipelineStatusRecord>;
   pipelineErrors: Record<string, string>;
   error: string | null;
+  /** Feed pagination: whether another page likely exists, whether a page is in
+   *  flight, and the last page-load error (entries stay visible on error). */
+  hasMoreEntries: boolean;
+  isLoadingMore: boolean;
+  entriesPageError: string | null;
   entryIds: string[];
   /** Free-trial entries used (server counter); gates recording before the paywall. */
   trialEntriesUsed: number;
@@ -97,6 +106,8 @@ interface JournalState {
   /** Drop the card matching `jobId` — the success handoff AND the Discard drop. */
   resolvePendingTranscription: (jobId: string) => void;
   loadAll: () => Promise<void>;
+  /** Fetch the next page for the feed's infinite scroll (Supabase path). */
+  loadMoreEntries: () => Promise<void>;
   watchPipeline: (entryId: string) => () => void;
   retryEntry: (entryId: string) => Promise<void>;
   /** Rename a part; returns collision info so the caller can offer a merge. */
@@ -148,10 +159,28 @@ function withStoreTimeout<T>(promise: Promise<T>, ms: number, message: string): 
   });
 }
 
+// Feed page size for the initial load and each infinite-scroll page.
+const PAGE_SIZE = 20;
+// Cap how many entries a full reload re-fetches, so a deeply-scrolled feed
+// doesn't refetch hundreds/thousands on every loadAll (save / pipeline-complete).
+const MAX_RELOAD = 200;
+
+// JournalEntry (from the loaders) → the store's FSEntry shape. Shared by the
+// initial load and loadMoreEntries so the mapping stays in one place.
+function toFSEntry(x: JournalEntry): FSEntry {
+  return {
+    id: x.id, transcript: x.transcript, status: x.status, title: x.title,
+    partsCount: x.partsCount, parts: x.parts,
+    analysis: x.analysis, createdAt: x.createdAt, createdAtIso: x.createdAtIso,
+    updatedAt: x.updatedAt, analysisError: x.analysisError,
+  };
+}
+
 export const useJournalStore = create<JournalState>((set, get) => ({
   uid: null, isAuthenticated: false, isLoading: true,
   entries: [], parts: [], mentions: [], insights: [],
   pipelineStatuses: {}, pipelineErrors: {}, entryIds: [],
+  hasMoreEntries: false, isLoadingMore: false, entriesPageError: null,
   trialEntriesUsed: 0,
   subscriptionStatus: null,
   serverPrompts: [],
@@ -169,6 +198,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       pipelineStatuses: {},
       pipelineErrors: {},
       entryIds: [],
+      hasMoreEntries: false,
+      isLoadingMore: false,
+      entriesPageError: null,
       trialEntriesUsed: 0,
       subscriptionStatus: null,
       serverPrompts: [],
@@ -332,8 +364,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       set({ isLoading: true });
 
       if (USE_SUPABASE) {
+        // Reload at least as many entries as are currently loaded, so a refresh
+        // after the user has scrolled (loadMoreEntries) doesn't snap the feed
+        // back to the first page and discard the pages they paged in.
+        const reloadLimit = Math.min(Math.max(PAGE_SIZE, get().entries.length), MAX_RELOAD);
         const [e, p, m, i, prof, prompts] = await Promise.all([
-          sb.loadEntries(50),
+          // Fetch one extra row so hasMore is exact: a full page equal to the
+          // total would otherwise look like "more remain". The probe is trimmed off.
+          sb.loadEntries(reloadLimit + 1),
           sb.loadParts(20),
           sb.loadMentions(20),
           sb.loadInsights(20),
@@ -346,14 +384,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           // Prompts are non-critical; keep the current set on a fetch failure.
           sb.loadPrompts(20).catch(() => get().serverPrompts),
         ]);
-        const sbEntries: FSEntry[] = e.map((x) => ({
-          id: x.id, transcript: x.transcript, status: x.status, title: x.title,
-          // Carry per-entry parts (loadEntries now embeds their roles) so the
-          // role filter pills actually match entries (GOO-311).
-          partsCount: x.partsCount, parts: x.parts,
-          analysis: x.analysis, createdAt: x.createdAt, updatedAt: x.updatedAt,
-          analysisError: x.analysisError,
-        }));
+        // More pages remain iff the probe row came back; trim it before mapping.
+        const hasMore = e.length > reloadLimit;
+        const reloaded = hasMore ? e.slice(0, reloadLimit) : e;
+        // toFSEntry carries per-entry parts (loadEntries embeds their roles) so
+        // the role filter pills actually match entries (GOO-311).
+        const sbEntries: FSEntry[] = reloaded.map(toFSEntry);
         const sbParts: FSPart[] = p.map((x) => ({
           id: x.id, name: x.name, canonicalName: x.canonicalName, roleCategory: x.roleCategory,
           description: x.description, summary: x.summary, frequency: x.frequency,
@@ -375,6 +411,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           trialEntriesUsed: prof.trialEntriesUsed,
           subscriptionStatus: prof.subscriptionStatus,
           serverPrompts: prompts,
+          hasMoreEntries: hasMore,
+          isLoadingMore: false, entriesPageError: null,
           isLoading: false, error: null,
         });
         return;
@@ -438,10 +476,55 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         });
       });
 
-      set({ entries: entries.sort(sortByCreatedAtDesc), parts, mentions, insights, isLoading: false, error: null });
+      set({
+        entries: entries.sort(sortByCreatedAtDesc), parts, mentions, insights,
+        // The legacy Firestore path loads a single page and does not paginate.
+        hasMoreEntries: false, isLoadingMore: false, entriesPageError: null,
+        isLoading: false, error: null,
+      });
     } catch (e) {
       Sentry.captureException(e, { tags: { flow: 'loadAll' } });
-      set({ error: String(e), isLoading: false });
+      // A full reload supersedes any prior pagination state: clear the load-more
+      // spinner AND the stale page error (the failure is surfaced via `error`),
+      // so the footer retry doesn't linger alongside the full-reload error.
+      set({ error: String(e), isLoading: false, isLoadingMore: false, entriesPageError: null });
+    }
+  },
+
+  loadMoreEntries: async () => {
+    // Supabase-only (the legacy Firestore path doesn't paginate). The UI gates
+    // this on network state, so no offline guard is needed here.
+    const { entries, isLoadingMore, hasMoreEntries } = get();
+    if (!USE_SUPABASE || isLoadingMore || !hasMoreEntries) return;
+    const cursor = nextCursor(entries);
+    if (!cursor) return;
+    set({ isLoadingMore: true, entriesPageError: null });
+    try {
+      const page = (await sb.loadMoreEntries(cursor, PAGE_SIZE)).map(toFSEntry);
+      const current = get().entries;
+      // A concurrent loadAll (e.g. pipeline completion) may have replaced the feed
+      // while this page was in flight. If the tail cursor moved, our page was
+      // fetched against a stale position — drop it rather than append onto a
+      // different list (loadAll already reset isLoadingMore).
+      if (nextCursor(current) !== cursor) {
+        set({ isLoadingMore: false });
+        return;
+      }
+      const merged = appendPage(current, page);
+      set({
+        entries: merged,
+        // More remain only if a FULL page came back that actually added rows. The
+        // precise created_at cursor means no re-fetched duplicates; appendPage
+        // still dedups defensively, and requiring net-new rows guards termination.
+        hasMoreEntries: merged.length > current.length && computeHasMore(page.length, PAGE_SIZE),
+        isLoadingMore: false,
+      });
+    } catch (e) {
+      Sentry.captureException(e instanceof Error ? e : new Error(String(e)), {
+        tags: { module: 'journal', operation: 'load_more', flow: 'feed' },
+      });
+      // Keep the loaded entries visible; the feed footer surfaces a retry.
+      set({ isLoadingMore: false, entriesPageError: 'Could not load more entries.' });
     }
   },
 

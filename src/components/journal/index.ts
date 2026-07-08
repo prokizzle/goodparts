@@ -1,7 +1,6 @@
 export { FilterChip } from './FilterChip';
 export { InsightBriefCard } from './InsightBriefCard';
 export { JournalDayHeader } from './JournalDayHeader';
-export { JournalEntriesSection } from './JournalEntriesSection';
 export { JournalEntryCard } from './JournalEntryCard';
 export { JournalFilterRail } from './JournalFilterRail';
 export { JournalGreeting } from './JournalGreeting';

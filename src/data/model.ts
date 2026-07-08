@@ -8,6 +8,10 @@ export interface JournalEntry {
   partsCount: number;
   parts?: Array<{ name: string; roleCategory: string }>;
   createdAt?: Date;
+  /** Raw DB created_at (full timestamptz precision) — the feed's pagination
+   *  cursor. A JS Date only keeps milliseconds, so the string is kept verbatim
+   *  to avoid skipping sub-millisecond neighbours in `.lt(created_at, cursor)`. */
+  createdAtIso?: string;
   updatedAt?: Date;
   analysis?: {
     mood?: { primary?: string };

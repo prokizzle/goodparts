@@ -79,6 +79,8 @@ export function rowToEntry(r: EntryRow): JournalEntry {
     partsCount: links.length,
     parts: parts.length > 0 ? parts : undefined,
     createdAt: toDate(r.created_at),
+    // Keep the raw string for the pagination cursor (full timestamptz precision).
+    createdAtIso: r.created_at ?? undefined,
     updatedAt: toDate(r.updated_at),
     analysis:
       r.mood_primary || r.summary || (r.themes && r.themes.length > 0)

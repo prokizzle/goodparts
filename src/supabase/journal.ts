@@ -147,17 +147,37 @@ export async function loadProfile(): Promise<{ trialEntriesUsed: number; subscri
   };
 }
 
+// entry_parts(parts(...)) embeds each entry's part roles so the role filter pills
+// can match paged-in entries (GOO-311). supabase-js infers the to-one `parts`
+// embed as an array; PostgREST returns a single object at runtime (entry_parts →
+// parts is many-to-one), which EntryRow models — hence the cast-through-unknown.
+const ENTRIES_SELECT =
+  'id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,created_at,updated_at,entry_parts(parts(role_category,name))';
+
 export async function loadEntries(limit = 50): Promise<JournalEntry[]> {
   await ensureSupabaseAuth();
   const { data, error } = await supabase
     .from('entries')
-    .select('id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,created_at,updated_at,entry_parts(parts(role_category,name))')
+    .select(ENTRIES_SELECT)
     .order('created_at', { ascending: false })
     .limit(limit);
   if (error) throw error;
-  // supabase-js infers the to-one `parts` embed as an array; PostgREST returns a
-  // single object at runtime (entry_parts → parts is many-to-one), which EntryRow
-  // models — cast through unknown to bridge the inference mismatch.
+  return (data as unknown as EntryRow[]).map(rowToEntry);
+}
+
+/** Next page for the feed's infinite scroll: entries strictly older than the
+ *  cursor (the last loaded entry's created_at ISO string), newest-first. Cursor
+ *  paging is insert-safe — a new entry added while scrolling can't shift the
+ *  window the way an offset would. */
+export async function loadMoreEntries(beforeCreatedAt: string, limit = 20): Promise<JournalEntry[]> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase
+    .from('entries')
+    .select(ENTRIES_SELECT)
+    .lt('created_at', beforeCreatedAt)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
   return (data as unknown as EntryRow[]).map(rowToEntry);
 }
 
