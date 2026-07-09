@@ -117,6 +117,7 @@ export function rowToMention(r: PersonRow): Mention {
     canonicalName: r.canonical_name ?? undefined,
     // The backend only detects people; places/situations are a future extension.
     type: 'person',
+    relationship: r.relationship?.trim() || undefined,
     frequency: r.frequency ?? undefined,
     summary: r.summary ?? undefined,
     firstMentioned: toDate(r.first_mentioned),

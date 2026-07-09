@@ -6,6 +6,7 @@ import { Typography } from '../../src/design-tokens/typography';
 import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph } from '../../src/components/partRoleGlyph';
+import { mentionSubtypeLabel } from '../../src/components/mention/mentionLabel';
 import { roleCategoryToColor } from '../../src/design-tokens/colors';
 import { useJournalStore, type FSMention } from '../../src/store/journalStore';
 import { formatEntryDate } from '../../src/components/journal/journalEntrySelectors';
@@ -142,7 +143,7 @@ export default function MentionDetail() {
           <View style={{ flex: 1, gap: 6 }}>
             <Text style={Typography.title2}>{mention.name || mention.canonicalName}</Text>
             <View style={styles.chipRow}>
-              <PartChip label={mention.type} tone={colors.accent} compact />
+              <PartChip label={mentionSubtypeLabel(mention)} tone={colors.accent} compact />
             </View>
           </View>
         </View>

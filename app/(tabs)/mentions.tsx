@@ -6,6 +6,7 @@ import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
 import { CollectionStatsCard } from '../../src/components/CollectionStatsCard';
 import { mentionsStats } from '../../src/components/collectionStats';
+import { mentionSubtypeLabel } from '../../src/components/mention/mentionLabel';
 import { useTheme } from '../../src/theme/ThemeContext';
 
 export default function MentionsTab() {
@@ -46,7 +47,7 @@ export default function MentionsTab() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[Typography.title2, { fontSize: 18 }]}>{m.name || m.canonicalName}</Text>
-                <Text style={[Typography.caption, { color: colors.textMuted, marginTop: 2 }]}>{m.type || 'person'}{m.frequency != null ? ` · ${m.frequency} entries` : ''}</Text>
+                <Text style={[Typography.caption, { color: colors.textMuted, marginTop: 2 }]}>{mentionSubtypeLabel(m)}{m.frequency != null ? ` · ${m.frequency} entries` : ''}</Text>
               </View>
             </View>
           </TouchableOpacity>
