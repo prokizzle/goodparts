@@ -11,7 +11,7 @@ import { formatRecordingDuration } from '../../src/services/recordingFlowMessage
 import { useRevenueCat } from '../../src/revenuecat/provider';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { PermissionsGate, usePermissions } from '../../src/components/PermissionsGate';
-import { InsightBriefCard, JournalDayHeader, JournalEntryCard, JournalFilterRail, JournalGreeting, JournalInFlightList, JournalTopBar, PendingEntryCard, RecordHeroCard, type JournalFilter } from '../../src/components/journal';
+import { InsightBriefCard, JournalDayHeader, JournalEntryCard, JournalFilterRail, JournalGreeting, JournalInFlightList, JournalTopBar, MergeCandidateBanner, PendingEntryCard, RecordHeroCard, type JournalFilter } from '../../src/components/journal';
 import { FeedFooter, OfflineBanner } from '../../src/components/journal/FeedStatus';
 import { EmptyPrompt, SectionHead } from '../../src/components/primitives';
 import { filterEntries, formatDayHeaderTitle, formatTodayLabel } from '../../src/components/journal/journalSelectors';
@@ -226,6 +226,9 @@ export default function JournalTab() {
               lastEntryLabel={lastEntryLabel}
             />
             <JournalInFlightList jobs={inFlight} onOpenActivity={() => router.push('/activity')} />
+            {/* Surfaces a "these parts might be the same" merge candidate here so it's
+                actionable without opening Parts management (GOO-305). */}
+            <MergeCandidateBanner />
             <RecordHeroCard
               recording={recording}
               durationLabel={formatRecordingDuration(duration)}

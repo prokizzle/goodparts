@@ -8,6 +8,7 @@ import { roleCategoryToColor, ROLES } from '../../src/design-tokens/colors';
 import { useJournalStore } from '../../src/store/journalStore';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { offerMergeUndo } from '../../src/components/part/mergeUndo';
+import { selectMergeCandidates } from '../../src/components/part/mergeCandidates';
 import type { ServerPrompt } from '../../src/supabase/journal';
 import {
   SettingsScreen,
@@ -311,17 +312,7 @@ export default function PartsSettingsScreen() {
 
   // Duplicate suggestions whose BOTH parts still exist (a stale suggestion whose
   // part was already merged/deleted is silently dropped — its targets are soft refs).
-  const duplicates = useMemo(() => {
-    const byId = new Map(parts.map((p) => [p.id, p]));
-    const out: { prompt: ServerPrompt; primary: Part; secondary: Part }[] = [];
-    for (const p of serverPrompts) {
-      if (p.type !== 'disambiguate' || !p.targetId || !p.targetId2) continue;
-      const primary = byId.get(p.targetId);
-      const secondary = byId.get(p.targetId2);
-      if (primary && secondary) out.push({ prompt: p, primary, secondary });
-    }
-    return out;
-  }, [parts, serverPrompts]);
+  const duplicates = useMemo(() => selectMergeCandidates(serverPrompts, parts), [parts, serverPrompts]);
 
   // Rename suggestions (weak/generic part names) whose target part still exists.
   const renameSuggestions = useMemo(

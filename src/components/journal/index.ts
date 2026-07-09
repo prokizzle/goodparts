@@ -8,4 +8,5 @@ export { JournalInFlightList } from './JournalInFlightList';
 export { JournalTopBar } from './JournalTopBar';
 export { PendingEntryCard } from './PendingEntryCard';
 export { RecordHeroCard } from './RecordHeroCard';
+export { MergeCandidateBanner } from './MergeCandidateBanner';
 export type { JournalFilter } from './types';
