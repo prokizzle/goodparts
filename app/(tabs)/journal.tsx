@@ -175,8 +175,23 @@ export default function JournalTab() {
   if (!allGranted) return <PermissionsGate />;
 
   return (
-    <FlatList
-      ref={listRef}
+    <View style={styles.screen}>
+      {/* Pinned home top bar — stays put while the feed scrolls so app nav and the
+          live processing ring remain reachable (GOO-321). It owns the safe-area
+          top inset, so the list below no longer adds it. */}
+      <View style={[styles.fixedHeader, { paddingTop: insets.top }]}>
+        <JournalTopBar
+          isPro={isPro}
+          activityCount={activityCount}
+          inFlightCount={inFlight.length}
+          failedCount={failedCount}
+          onOpenPro={showPaywall}
+          onOpenSettings={() => router.push('/settings')}
+          onOpenActivity={() => router.push('/activity')}
+        />
+      </View>
+      <FlatList
+        ref={listRef}
         data={filtered}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
@@ -186,8 +201,10 @@ export default function JournalTab() {
           />
         )}
         showsVerticalScrollIndicator={false}
-        style={{ backgroundColor: colors.background }}
-        contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }}
+        // flex: 1 so the list fills the space below the fixed header — without it
+        // a FlatList nested in a flex column can collapse to zero height.
+        style={{ flex: 1, backgroundColor: colors.background }}
+        contentContainerStyle={{ paddingTop: 10, paddingBottom: 120 }}
         onEndReachedThreshold={0.5}
         onEndReached={() => {
           // Only auto-paginate the UNFILTERED feed. Filters are client-side over
@@ -203,15 +220,6 @@ export default function JournalTab() {
         ListHeaderComponent={
           <>
             <View style={styles.backgroundWash} />
-            <JournalTopBar
-              isPro={isPro}
-              activityCount={activityCount}
-              inFlightCount={inFlight.length}
-              failedCount={failedCount}
-              onOpenPro={showPaywall}
-              onOpenSettings={() => router.push('/settings')}
-              onOpenActivity={() => router.push('/activity')}
-            />
             <JournalGreeting
               todayLabel={formatTodayLabel()}
               streakDays={streakDays}
@@ -284,5 +292,6 @@ export default function JournalTab() {
           </>
         }
       />
+    </View>
   );
 }
