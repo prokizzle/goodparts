@@ -40,6 +40,7 @@ export interface PersonRow {
   name: string;
   canonical_name: string | null;
   relationship: string | null;
+  valence: number | null;
   frequency: number | null;
   summary: string | null;
   first_mentioned: string | null;
@@ -118,6 +119,7 @@ export function rowToMention(r: PersonRow): Mention {
     // The backend only detects people; places/situations are a future extension.
     type: 'person',
     relationship: r.relationship?.trim() || undefined,
+    valence: typeof r.valence === 'number' ? r.valence : undefined,
     frequency: r.frequency ?? undefined,
     summary: r.summary ?? undefined,
     firstMentioned: toDate(r.first_mentioned),

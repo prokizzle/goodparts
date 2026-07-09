@@ -143,18 +143,20 @@ describe('rowToPart', () => {
 describe('rowToMention', () => {
   it('maps a person row', () => {
     const r: PersonRow = {
-      id: 'm1', name: 'Mom', canonical_name: 'mom', relationship: 'parent',
+      id: 'm1', name: 'Mom', canonical_name: 'mom', relationship: 'parent', valence: -0.6,
       frequency: 3, summary: 's', first_mentioned: '2026-06-20T00:00:00.000Z', last_mentioned: null,
     };
     const m = rowToMention(r);
-    expect(m).toMatchObject({ id: 'm1', name: 'Mom', canonicalName: 'mom', type: 'person', frequency: 3, summary: 's' });
+    expect(m).toMatchObject({ id: 'm1', name: 'Mom', canonicalName: 'mom', type: 'person', relationship: 'parent', valence: -0.6, frequency: 3, summary: 's' });
     expect(m.firstMentioned).toEqual(new Date('2026-06-20T00:00:00.000Z'));
     expect(m.lastMentioned).toBeUndefined();
   });
 
   it('defaults nullable fields', () => {
-    const m = rowToMention({ id: 'm2', name: 'X', canonical_name: null, relationship: null, frequency: null, summary: null, first_mentioned: null, last_mentioned: null });
+    const m = rowToMention({ id: 'm2', name: 'X', canonical_name: null, relationship: null, valence: null, frequency: null, summary: null, first_mentioned: null, last_mentioned: null });
     expect(m.canonicalName).toBeUndefined();
+    expect(m.relationship).toBeUndefined();
+    expect(m.valence).toBeUndefined();
     expect(m.frequency).toBeUndefined();
     expect(m.summary).toBeUndefined();
   });

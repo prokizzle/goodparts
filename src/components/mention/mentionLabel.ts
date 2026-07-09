@@ -9,3 +9,17 @@ export function mentionSubtypeLabel(mention: {
   if (relationship) return relationship.charAt(0).toUpperCase() + relationship.slice(1);
   return mention.type?.trim() || 'person';
 }
+
+export interface ValenceTone {
+  label: string;
+  tone: 'warm' | 'neutral' | 'tense';
+}
+
+/** The warm/neutral/tense reading of a person's emotional valence (GOO-331), or null
+ *  when there's no (finite) valence to show. Valence runs -1 (tense) .. 1 (warm). */
+export function valenceLabel(valence: number | null | undefined): ValenceTone | null {
+  if (typeof valence !== 'number' || !Number.isFinite(valence)) return null;
+  if (valence > 0.33) return { label: 'Warm', tone: 'warm' };
+  if (valence < -0.33) return { label: 'Tense', tone: 'tense' };
+  return { label: 'Neutral', tone: 'neutral' };
+}

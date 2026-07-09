@@ -43,6 +43,8 @@ export interface Mention {
   /** The detected relationship to the speaker (e.g. parent, coworker, friend) — a
    *  free-text subtype from the person-detection pipeline (GOO-320). */
   relationship?: string;
+  /** How the speaker feels toward this person: -1 (tense) .. 1 (warm) (GOO-331). */
+  valence?: number;
   frequency?: number;
   firstMentioned?: Date;
   lastMentioned?: Date;

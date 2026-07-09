@@ -50,7 +50,7 @@ export interface FSPart {
 export interface FSMention {
   id: string; name: string; canonicalName: string;
   type: 'person' | 'place' | 'situation' | 'scenario';
-  relationship?: string;
+  relationship?: string; valence?: number;
   frequency?: number; associatedPartIds?: string[];
   firstMentioned?: Date; lastMentioned?: Date; summary?: string;
 }
@@ -413,7 +413,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         }));
         const sbMentions: FSMention[] = m.map((x) => ({
           id: x.id, name: x.name, canonicalName: x.canonicalName || x.name,
-          type: x.type, relationship: x.relationship, frequency: x.frequency,
+          type: x.type, relationship: x.relationship, valence: x.valence, frequency: x.frequency,
           firstMentioned: x.firstMentioned, lastMentioned: x.lastMentioned, summary: x.summary,
         }));
         const sbInsights: FSInsight[] = i.map((x) => ({
@@ -477,6 +477,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           // hold a non-string, which would throw when mentionSubtypeLabel trims it.
           type: (typeof data.type === 'string' ? data.type : 'person') as FSMention['type'],
           relationship: typeof data.relationship === 'string' ? data.relationship.trim() || undefined : undefined,
+          valence: typeof data.valence === 'number' ? data.valence : undefined,
           frequency: data.frequency,
           associatedPartIds: data.associatedPartIds,
           firstMentioned: dateFromTimestamp(data.firstMentioned),
@@ -1016,6 +1017,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
               canonicalName: m.canonicalName || m.name,
               type: m.type,
               relationship: m.relationship,
+              valence: m.valence,
               frequency: m.frequency,
               firstMentioned: m.firstMentioned,
               lastMentioned: m.lastMentioned,
@@ -1041,6 +1043,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           | 'situation'
           | 'scenario',
         relationship: typeof data.relationship === 'string' ? data.relationship.trim() || undefined : undefined,
+        valence: typeof data.valence === 'number' ? data.valence : undefined,
         frequency: typeof data.frequency === 'number' ? data.frequency : undefined,
         firstMentioned: dateFromTimestamp(data.firstMentioned) ?? undefined,
         lastMentioned: dateFromTimestamp(data.lastMentioned) ?? undefined,
