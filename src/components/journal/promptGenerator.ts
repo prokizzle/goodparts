@@ -178,19 +178,25 @@ export function pickPrompt(
   return prompts[idx];
 }
 
+export interface PromptOption {
+  /** The server-prompt id, or null for the local daily fallback (records as a
+   *  plain entry). A server-prompt id is attached to the take so the server marks
+   *  it answered + feeds it to analysis. */
+  id: string | null;
+  text: string;
+}
+
 /**
- * The journal card's prompt: the top-ranked server prompt (callers pass them
- * priority-ordered) wins over the daily reflective fallback. Returns the `id`
- * too so a tap can attach it to the recording (the server marks it answered +
- * feeds it to analysis); `id` is null for the local fallback, which records as a
- * plain entry. An answered server prompt drops off on the next reload on its own.
+ * The ordered prompt options for the record card's swipe pager (GOO-316): the
+ * record-answerable server prompts (callers pass them priority-ordered) followed
+ * by the daily reflective fallback. The fallback is always included, so there is
+ * at least one option, and options[0] is the top-ranked prompt shown by default.
  */
-export function pickCardPrompt(
+export function buildPromptOptions(
   serverPrompts: readonly { id: string; text: string }[],
   fallbackText: string,
-): { text: string; id: string | null } {
-  const top = serverPrompts[0];
-  return top ? { text: top.text, id: top.id } : { text: fallbackText, id: null };
+): PromptOption[] {
+  return [...serverPrompts.map((p) => ({ id: p.id, text: p.text })), { id: null, text: fallbackText }];
 }
 
 /**

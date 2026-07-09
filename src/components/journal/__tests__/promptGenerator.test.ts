@@ -1,7 +1,7 @@
 import {
   generatePrompts,
   pickPrompt,
-  pickCardPrompt,
+  buildPromptOptions,
   filterRecordAnswerablePrompts,
   RECORD_ANSWERABLE_PROMPT_TYPES,
   GENERAL_PROMPTS,
@@ -27,21 +27,24 @@ describe('isFocusKey', () => {
   });
 });
 
-describe('pickCardPrompt', () => {
-  const server = [
-    { id: 'pr1', text: 'Tell me more about The Critic.' },
-    { id: 'pr2', text: "What's alive with Mom?" },
-  ];
-
-  it('falls back to the reflective text (no id) when there are no server prompts', () => {
-    expect(pickCardPrompt([], 'reflect text')).toEqual({ text: 'reflect text', id: null });
+describe('buildPromptOptions', () => {
+  it('lists the server prompts (priority order) then the daily fallback', () => {
+    expect(
+      buildPromptOptions(
+        [{ id: 'pr1', text: 'A' }, { id: 'pr2', text: 'B' }],
+        'Daily reflection',
+      ),
+    ).toEqual([
+      { id: 'pr1', text: 'A' },
+      { id: 'pr2', text: 'B' },
+      { id: null, text: 'Daily reflection' },
+    ]);
   });
 
-  it('prefers the top-ranked server prompt and returns its id', () => {
-    expect(pickCardPrompt(server, 'reflect text')).toEqual({
-      text: 'Tell me more about The Critic.',
-      id: 'pr1',
-    });
+  it('returns just the fallback (one option) when there are no server prompts', () => {
+    expect(buildPromptOptions([], 'Daily reflection')).toEqual([
+      { id: null, text: 'Daily reflection' },
+    ]);
   });
 });
 

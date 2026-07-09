@@ -27,7 +27,7 @@ import {
 } from '../../src/store/journalStoreSelectors';
 import {
   pickPrompt,
-  pickCardPrompt,
+  buildPromptOptions,
   filterRecordAnswerablePrompts,
 } from '../../src/components/journal/promptGenerator';
 import { getOnboardingProfile, type OnboardingProfile } from '../../src/services/onboardingProfile';
@@ -70,7 +70,7 @@ export default function JournalTab() {
   // Onboarding answers (archetype + focus) captured before any entry exists. They
   // seed the daily fallback prompt so a brand-new user gets something personalized;
   // generatePrompts ignores the seed as soon as a real part/mention lands, and
-  // serverPrompts still win in pickCardPrompt below — so the seed self-retires.
+  // server prompts still lead the pager options below — so the seed self-retires.
   const [onboardingSeed, setOnboardingSeed] = useState<OnboardingProfile | null>(null);
   useEffect(() => {
     let active = true;
@@ -91,14 +91,25 @@ export default function JournalTab() {
   // reflective one. The server regenerates the set each entry, so an answered
   // prompt drops off on its own — no client answer tracking.
   const serverPrompts = useJournalStore((s) => s.serverPrompts);
-  const cardPrompt = pickCardPrompt(
-    // Only prompts a recording answers (reflect / gap_fill / enrich) belong on the
-    // card. `disambiguate` (merge) and `rename` (GOO-296) prompts are acted on from
-    // the Parts screen, so allowlist the record-answerable types rather than
-    // denylisting one — otherwise a rename prompt would outrank + hijack the nudge.
+  // The record card's swipeable prompt options: the record-answerable server
+  // prompts (priority order) + the daily reflective fallback (GOO-316). Only
+  // prompts a recording answers (reflect / gap_fill / enrich) belong on the card —
+  // disambiguate (merge) and rename (GOO-296) prompts are acted on from the Parts
+  // screen, so allowlist the record-answerable types.
+  const promptOptions = buildPromptOptions(
     filterRecordAnswerablePrompts(serverPrompts),
     dayPrompt?.text ?? "What's asking for your attention right now?",
   );
+  // Which option is selected for recording. The derived clamp keeps the first
+  // render valid; the effect then writes the clamp back into state so a later
+  // regrow of the pool doesn't spring the pager back to a stale index (e.g. a
+  // prompt retires and the selection was past its new end, GOO-318).
+  const [promptIndex, setPromptIndex] = useState(0);
+  const selectedIndex = Math.min(promptIndex, promptOptions.length - 1);
+  const cardPrompt = promptOptions[selectedIndex];
+  useEffect(() => {
+    setPromptIndex((i) => Math.min(i, promptOptions.length - 1));
+  }, [promptOptions.length]);
 
   const listRef = useRef<FlatList<JournalEntry>>(null);
   // Whether the in-flight take was started via "Just speak freely" (no prompt). A
@@ -216,6 +227,9 @@ export default function JournalTab() {
               promptText={cardPrompt.text}
               isServerPrompt={cardPrompt.id !== null}
               recordingIsFree={recordingIsFreeRef.current}
+              promptOptions={promptOptions}
+              promptIndex={selectedIndex}
+              onPromptIndexChange={setPromptIndex}
               onPress={onRecordPrompt}
               onRecordFree={onRecord}
             />

@@ -4,6 +4,7 @@ import { SurfaceCard } from '../primitives';
 import { RecordHeroFooter } from './recordHero/RecordHeroFooter';
 import { RecordHeroIdle } from './recordHero/RecordHeroIdle';
 import { RecordHeroRecording } from './recordHero/RecordHeroRecording';
+import type { PromptOption } from './promptGenerator';
 
 interface RecordHeroCardProps {
   recording: boolean;
@@ -18,6 +19,12 @@ interface RecordHeroCardProps {
   /** True when the in-flight take was started via "Just speak freely" — the
    *  recording card then shows no prompt, since a free entry answers none. */
   recordingIsFree: boolean;
+  /** Swipeable prompt options for the idle card (GOO-316). */
+  promptOptions: PromptOption[];
+  /** The selected option index. */
+  promptIndex: number;
+  /** Change the selected option (swipe). */
+  onPromptIndexChange: (index: number) => void;
   /** Record the shown prompt (mic) — also the stop toggle while recording. */
   onPress: () => void;
   /** Record a free, prompt-less entry ("or just speak freely"). */
@@ -33,6 +40,9 @@ export function RecordHeroCard({
   promptText,
   isServerPrompt,
   recordingIsFree,
+  promptOptions,
+  promptIndex,
+  onPromptIndexChange,
   onPress,
   onRecordFree,
 }: RecordHeroCardProps) {
@@ -55,8 +65,9 @@ export function RecordHeroCard({
         // The hero returns to idle the instant capture stops — transcription now
         // runs in the background and shows per-card in the feed (no blocking state).
         <RecordHeroIdle
-          promptText={promptText}
-          isServerPrompt={isServerPrompt}
+          options={promptOptions}
+          index={promptIndex}
+          onIndexChange={onPromptIndexChange}
           onPress={onPress}
           onRecordFree={onRecordFree}
         />
