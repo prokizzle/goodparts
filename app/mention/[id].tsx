@@ -5,14 +5,22 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Typography } from '../../src/design-tokens/typography';
 import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
+import { partRoleGlyph } from '../../src/components/partRoleGlyph';
+import { roleCategoryToColor } from '../../src/design-tokens/colors';
 import { useJournalStore, type FSMention } from '../../src/store/journalStore';
 import { formatEntryDate } from '../../src/components/journal/journalEntrySelectors';
 import { useTheme } from '../../src/theme/ThemeContext';
+import type { RelatedPart } from '../../src/supabase/journal';
 
 type Appearance = { entryId: string; context: string | null; createdAt: string | null };
 
 // Max appearances loaded + rendered (passed to loadMentionAppearances as the limit).
 const APPEARANCE_CAP = 100;
+
+// The chip tone gets a 2-char alpha suffix appended (`tone + '22'`), so it must be a
+// 6-digit #RRGGBB hex — then #RRGGBBAA is valid. Anything else falls back to the role
+// color (a shorthand #RGB or an already-aliased #RRGGBBAA would produce garbage).
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 export default function MentionDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -24,10 +32,12 @@ export default function MentionDetail() {
   const storeMention = useJournalStore((s) => s.mentions.find((m) => m.id === id));
   const loadMention = useJournalStore((s) => s.loadMention);
   const loadMentionAppearances = useJournalStore((s) => s.loadMentionAppearances);
+  const loadRelatedParts = useJournalStore((s) => s.loadRelatedParts);
 
   // Direct-fetch result keyed by id, so a stale fetch can't show for another mention.
   const [resolved, setResolved] = useState<{ id: string; mention: FSMention | null } | null>(null);
   const [appearances, setAppearances] = useState<Appearance[]>([]);
+  const [relatedParts, setRelatedParts] = useState<RelatedPart[]>([]);
   const [loading, setLoading] = useState(false);
 
   const mention = storeMention ?? (resolved && resolved.id === id ? resolved.mention : null);
@@ -69,6 +79,22 @@ export default function MentionDetail() {
       alive = false;
     };
   }, [id, loadMentionAppearances]);
+
+  // Related parts (parts co-occurring in this person's entries, GOO-307). Cleared on
+  // id change so a previous mention's parts don't linger.
+  useEffect(() => {
+    setRelatedParts([]);
+    if (!id) return;
+    let alive = true;
+    loadRelatedParts(id)
+      .then((r) => {
+        if (alive) setRelatedParts(r);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [id, loadRelatedParts]);
 
   if (!mention) {
     return (
@@ -148,6 +174,33 @@ export default function MentionDetail() {
           )}
         </View>
 
+        {relatedParts.length > 0 && (
+          <>
+            <SectionHead title="Related parts" style={styles.section} />
+            <View style={styles.relatedList}>
+              {relatedParts.map((p) => {
+                const tone =
+                  p.color && HEX_COLOR.test(p.color) ? p.color : roleCategoryToColor(p.roleCategory);
+                return (
+                  <TouchableOpacity
+                    key={p.id}
+                    style={[styles.relatedChip, { borderColor: tone + '55' }]}
+                    activeOpacity={0.74}
+                    onPress={() => router.push({ pathname: '/part/[id]', params: { id: p.id } })}
+                    accessibilityLabel={`Open the ${p.name} part`}
+                    accessibilityRole="button"
+                  >
+                    <View style={[styles.relatedGlyph, { backgroundColor: tone + '22' }]}>
+                      <GoodPartsIcon name={partRoleGlyph(p.roleCategory)} size={15} color={tone} />
+                    </View>
+                    <Text style={styles.relatedName} numberOfLines={1}>{p.name}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </>
+        )}
+
         <SectionHead title="Where they came up" style={styles.section} />
         {loading ? (
           <View style={styles.loading}>
@@ -208,6 +261,20 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     statValue: { fontFamily: Typography.title2.fontFamily, fontSize: 18, color: colors.textPrimary },
     statLabel: { ...Typography.caption, textTransform: 'uppercase', letterSpacing: 0.5 },
     section: { paddingHorizontal: 0, paddingTop: 24, paddingBottom: 8 },
+    relatedList: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    relatedChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      maxWidth: '100%',
+      paddingVertical: 7,
+      paddingHorizontal: 11,
+      borderRadius: 999,
+      borderWidth: 1,
+      backgroundColor: colors.surfaceCard,
+    },
+    relatedGlyph: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+    relatedName: { flexShrink: 1, fontSize: 13.5, fontWeight: '700', color: colors.textPrimary },
     loading: { paddingVertical: 12, alignItems: 'flex-start' },
     empty: { marginTop: 2 },
     appearanceList: { gap: 10 },

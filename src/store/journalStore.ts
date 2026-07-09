@@ -151,6 +151,8 @@ interface JournalState {
     limit?: number,
   ) => Promise<Array<{ entryId: string; context: string | null; createdAt: string | null }>>;
   loadMention: (personId: string) => Promise<FSMention | null>;
+  /** Parts co-occurring with a person across their entries (GOO-307). */
+  loadRelatedParts: (personId: string) => Promise<sb.RelatedPart[]>;
 }
 
 // The entry save runs on the decoupled background-transcription worker, which has
@@ -983,6 +985,17 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     }
     // No efficient reverse entry_persons lookup in Firestore — Supabase-only.
     return [];
+  },
+
+  loadRelatedParts: async (personId: string) => {
+    const { uid } = get();
+    if (!uid || !USE_SUPABASE) return [];
+    try {
+      return await sb.loadRelatedParts(personId);
+    } catch (e) {
+      Sentry.captureException(e, { tags: { flow: 'loadRelatedParts', personId } });
+      return [];
+    }
   },
 
   loadMention: async (personId: string) => {

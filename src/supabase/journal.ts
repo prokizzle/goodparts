@@ -356,6 +356,37 @@ export async function loadMention(personId: string): Promise<Mention | null> {
   return data ? rowToMention(data as PersonRow) : null;
 }
 
+/** A part that co-occurs with a person across their entries (GOO-307). */
+export interface RelatedPart {
+  id: string;
+  name: string;
+  roleCategory: string;
+  color: string | null;
+  coOccurrences: number;
+}
+
+/** Parts detected in the same entries a person appears in, ranked by shared-entry
+ *  count (GOO-307). Owner-scoped via the RPC. Response is normalized defensively. */
+export async function loadRelatedParts(personId: string, limit?: number): Promise<RelatedPart[]> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase.rpc('related_parts_for_mention', {
+    p_person_id: personId,
+    ...(limit != null ? { p_limit: limit } : {}),
+  });
+  if (error) throw error;
+  return (Array.isArray(data) ? data : [])
+    .filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null)
+    .map((r) => ({
+      id: typeof r.part_id === 'string' ? r.part_id : '',
+      name: typeof r.name === 'string' ? r.name : '',
+      // Lower-cased to match the rest of the model (rowToPart / loadEntryParts).
+      roleCategory: (typeof r.role_category === 'string' ? r.role_category : 'unknown').toLowerCase(),
+      color: typeof r.color === 'string' ? r.color : null,
+      coOccurrences: typeof r.co_occurrences === 'number' ? r.co_occurrences : 0,
+    }))
+    .filter((r) => r.id && r.name);
+}
+
 /** Re-run the pipeline for an existing entry (resets status + re-enqueues, server-side). */
 export async function reanalyzeEntry(entryId: string): Promise<void> {
   await ensureSupabaseAuth();
