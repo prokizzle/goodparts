@@ -273,24 +273,6 @@ describe('filterEntries', () => {
     expect(filterEntries(entries, 'all')).toHaveLength(4);
   });
 
-  it('returns processing entries', () => {
-    const result = filterEntries(entries, 'processing');
-    expect(result.every((e) => e.status !== 'enriched' && e.status !== 'failed')).toBe(true);
-    expect(result).toHaveLength(1);
-  });
-
-  it('returns complete entries', () => {
-    const result = filterEntries(entries, 'complete');
-    expect(result.every((e) => e.status === 'enriched')).toBe(true);
-    expect(result).toHaveLength(2);
-  });
-
-  it('returns failed entries', () => {
-    const result = filterEntries(entries, 'failed');
-    expect(result.every((e) => e.status === 'failed')).toBe(true);
-    expect(result).toHaveLength(1);
-  });
-
   it('filters by role category (manager)', () => {
     const result = filterEntries(entries, 'manager');
     expect(result).toHaveLength(1);
@@ -351,18 +333,6 @@ describe('pickInsight', () => {
 describe('formatDayHeaderTitle', () => {
   it('returns "Recent" for "all"', () => {
     expect(formatDayHeaderTitle('all')).toBe('Recent');
-  });
-
-  it('returns "Processing" for "processing"', () => {
-    expect(formatDayHeaderTitle('processing')).toBe('Processing');
-  });
-
-  it('returns "Complete" for "complete"', () => {
-    expect(formatDayHeaderTitle('complete')).toBe('Complete');
-  });
-
-  it('returns "Failed" for "failed"', () => {
-    expect(formatDayHeaderTitle('failed')).toBe('Failed');
   });
 
   it('returns ROLES label for a known role key', () => {

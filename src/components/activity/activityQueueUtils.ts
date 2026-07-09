@@ -1,4 +1,5 @@
 import { PipelineJob, stagesFor, isSameLocalDay } from '../../data/pipeline';
+import { StatusFilter } from '../../design-tokens/colors';
 import { currentStage } from './activityDetailUtils';
 
 export interface QueueGroup {
@@ -32,4 +33,27 @@ export function queueRowSub(job: PipelineJob): string {
 
 export function hasAnyQueuedJobs(jobs: readonly PipelineJob[]): boolean {
   return QUEUE_GROUPS.some((group) => jobs.some(group.filter));
+}
+
+// Which QUEUE_GROUPS a status filter spans. Defining the filter in terms of the
+// same groups QueueList renders keeps them from diverging — e.g. 'complete' maps
+// to the "Done today" group, so it can't surface done jobs that QueueList would
+// then drop (and leave the screen looking empty). GOO-310.
+const STATUS_FILTER_GROUPS: Record<Exclude<StatusFilter, 'all'>, readonly string[]> = {
+  processing: ['running', 'waiting'],
+  complete: ['done'],
+  failed: ['failed'],
+};
+
+/** Narrows the activity queue to a pipeline-status filter (GOO-310, moved here
+ *  from the journal feed). 'processing' spans the in-flight states (running /
+ *  queued / paused); 'complete' is done-today; 'failed' is failed; 'all' passes
+ *  everything. Returns a new array so callers can treat it as immutable. */
+export function filterJobsByStatus(
+  jobs: readonly PipelineJob[],
+  filter: StatusFilter,
+): PipelineJob[] {
+  if (filter === 'all') return [...jobs];
+  const groups = QUEUE_GROUPS.filter((g) => STATUS_FILTER_GROUPS[filter].includes(g.key));
+  return jobs.filter((j) => groups.some((g) => g.filter(j)));
 }

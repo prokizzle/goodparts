@@ -1,4 +1,4 @@
-import { QUEUE_GROUPS, queueRowSub, hasAnyQueuedJobs } from '../activityQueueUtils';
+import { QUEUE_GROUPS, queueRowSub, hasAnyQueuedJobs, filterJobsByStatus } from '../activityQueueUtils';
 import { PipelineJob } from '../../../data/pipeline';
 
 function makeJob(overrides: Partial<PipelineJob>): PipelineJob {
@@ -137,5 +137,49 @@ describe('hasAnyQueuedJobs', () => {
   it('returns false when only done job finished yesterday', () => {
     const yesterday = Date.now() - 24 * 60 * 60 * 1000;
     expect(hasAnyQueuedJobs([makeJob({ state: 'done', finishedAt: yesterday })])).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// filterJobsByStatus
+// ---------------------------------------------------------------------------
+
+describe('filterJobsByStatus', () => {
+  const now = Date.now();
+  const jobs: PipelineJob[] = [
+    makeJob({ id: 'r', state: 'running' }),
+    makeJob({ id: 'q', state: 'queued' }),
+    makeJob({ id: 'p', state: 'paused' }),
+    makeJob({ id: 'f', state: 'failed' }),
+    makeJob({ id: 'd', state: 'done', finishedAt: now }),
+  ];
+
+  it('returns every job for "all"', () => {
+    expect(filterJobsByStatus(jobs, 'all').map((j) => j.id)).toEqual(['r', 'q', 'p', 'f', 'd']);
+  });
+
+  it('treats running, queued and paused as "processing"', () => {
+    expect(filterJobsByStatus(jobs, 'processing').map((j) => j.id)).toEqual(['r', 'q', 'p']);
+  });
+
+  it('maps "complete" to done-today jobs (matches the QueueList "Done today" group)', () => {
+    expect(filterJobsByStatus(jobs, 'complete').map((j) => j.id)).toEqual(['d']);
+  });
+
+  it('excludes done jobs that QueueList would not render (no finishedAt / not today)', () => {
+    const yesterday = now - 24 * 60 * 60 * 1000;
+    const stale = [
+      makeJob({ id: 'no-ts', state: 'done', finishedAt: undefined }),
+      makeJob({ id: 'old', state: 'done', finishedAt: yesterday }),
+    ];
+    expect(filterJobsByStatus(stale, 'complete')).toHaveLength(0);
+  });
+
+  it('maps "failed" to failed jobs', () => {
+    expect(filterJobsByStatus(jobs, 'failed').map((j) => j.id)).toEqual(['f']);
+  });
+
+  it('returns a new array, not the input reference', () => {
+    expect(filterJobsByStatus(jobs, 'all')).not.toBe(jobs);
   });
 });

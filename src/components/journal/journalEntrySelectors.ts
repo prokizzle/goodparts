@@ -23,3 +23,16 @@ export function statusBadge(status: string): { label: string; color: string } {
   if (isRunningStatus(status)) return { label: 'Processing', color: Colors.accent };
   return { label: 'Saved', color: Colors.textMuted };
 }
+
+/** The journal feed card's subtle, non-pill status hint (GOO-310). Completed
+ *  entries are the norm, so they get no indicator — the pill on every row was
+ *  clutter. Only the states that ask something of the reader surface: a failed
+ *  entry (error tone) and one still processing (muted tone). `tone` is a semantic
+ *  key the card maps to a theme color, so it stays correct in dark mode. */
+export function entryStatusHint(
+  status: string,
+): { label: string; tone: 'muted' | 'error' } | null {
+  if (status === 'failed') return { label: 'Needs attention', tone: 'error' };
+  if (isRunningStatus(status)) return { label: 'Still processing', tone: 'muted' };
+  return null;
+}

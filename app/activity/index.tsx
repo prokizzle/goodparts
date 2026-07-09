@@ -1,20 +1,37 @@
+import { useState } from 'react';
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Typography } from '../../src/design-tokens/typography';
+import { STATUS_FILTERS, StatusFilter } from '../../src/design-tokens/colors';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { QueueList } from '../../src/components/activity/QueueList';
-import { hasAnyQueuedJobs } from '../../src/components/activity/activityQueueUtils';
+import { FilterChip } from '../../src/components/journal';
+import { hasAnyQueuedJobs, filterJobsByStatus } from '../../src/components/activity/activityQueueUtils';
+
+const makeStatusTones = (
+  colors: ReturnType<typeof useTheme>['colors'],
+): Record<StatusFilter, string> => ({
+  all: colors.primary,
+  processing: colors.accent,
+  complete: colors.success,
+  failed: colors.error,
+});
 
 // Single activity screen: the grouped Working / Waiting / Complete queue. Reached
 // from the journal (top-bar button + pipeline banner); job cards open the detail.
+// The pipeline-status filter lives here (moved off the journal feed, GOO-310) —
+// tracking a job's progress is what it's actually for.
 export default function ActivityScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const jobs = usePipelineJobs();
   const { colors } = useTheme();
   const styles = makeStyles(colors);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const statusTones = makeStatusTones(colors);
+  const filteredJobs = filterJobsByStatus(jobs, statusFilter);
 
   return (
     <ScrollView
@@ -34,16 +51,34 @@ export default function ActivityScreen() {
         <Text style={[Typography.display, { fontSize: 32, marginTop: 6 }]}>What&apos;s tending</Text>
       </View>
 
-      {!hasAnyQueuedJobs(jobs) && (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filterRail}
+      >
+        {(Object.keys(STATUS_FILTERS) as StatusFilter[]).map((key) => (
+          <FilterChip
+            key={`status-${key}`}
+            label={STATUS_FILTERS[key].label}
+            tone={statusTones[key]}
+            active={statusFilter === key}
+            onPress={() => setStatusFilter(key)}
+          />
+        ))}
+      </ScrollView>
+
+      {!hasAnyQueuedJobs(filteredJobs) && (
         <View style={styles.emptyState}>
           <Text style={styles.emptyTitle}>All settled</Text>
           <Text style={styles.emptyBody}>
-            Nothing is being processed and no entries have completed today.
+            {statusFilter === 'all'
+              ? 'Nothing is being processed and no entries have completed today.'
+              : 'Nothing here right now. Try another filter.'}
           </Text>
         </View>
       )}
 
-      <QueueList jobs={jobs} />
+      <QueueList jobs={filteredJobs} />
     </ScrollView>
   );
 }
@@ -60,6 +95,13 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     headerButton: { paddingVertical: 4, minWidth: 52 },
     headerButtonText: { fontSize: 14, color: colors.primary, fontWeight: '600' },
     titleSection: { paddingHorizontal: 24, paddingBottom: 14 },
+    filterRail: {
+      paddingHorizontal: 20,
+      paddingBottom: 12,
+      gap: 8,
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
     emptyState: {
       marginHorizontal: 24,
       marginTop: 16,

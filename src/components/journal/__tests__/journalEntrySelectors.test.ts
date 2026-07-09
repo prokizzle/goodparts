@@ -1,4 +1,4 @@
-import { formatEntryDate, entrySnippet, statusBadge } from '../journalEntrySelectors';
+import { formatEntryDate, entrySnippet, statusBadge, entryStatusHint } from '../journalEntrySelectors';
 import { Colors } from '../../../design-tokens/colors';
 
 // ---------------------------------------------------------------------------
@@ -91,5 +91,27 @@ describe('statusBadge', () => {
     const result = statusBadge('something_else');
     expect(result.label).toBe('Saved');
     expect(result.color).toBe(Colors.textMuted);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// entryStatusHint
+// ---------------------------------------------------------------------------
+
+describe('entryStatusHint', () => {
+  it('returns null for a completed (enriched) entry — the common case shows no clutter', () => {
+    expect(entryStatusHint('enriched')).toBeNull();
+  });
+
+  it('returns null for a saved/unknown status', () => {
+    expect(entryStatusHint('something_else')).toBeNull();
+  });
+
+  it('flags a failed entry with the error tone', () => {
+    expect(entryStatusHint('failed')).toEqual({ label: 'Needs attention', tone: 'error' });
+  });
+
+  it('flags an in-flight entry with the muted tone', () => {
+    expect(entryStatusHint('received')).toEqual({ label: 'Still processing', tone: 'muted' });
   });
 });

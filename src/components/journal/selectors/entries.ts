@@ -32,17 +32,15 @@ export function mapEntriesForDisplay(
   }));
 }
 
-/** Filters entries by the active JournalFilter. */
+/** Filters entries by the active JournalFilter — 'all' or an IFS part role
+ *  (GOO-310; pipeline-status filtering moved to the Activity view). */
 export function filterEntries(entries: JournalEntry[], filter: JournalFilter): JournalEntry[] {
   if (filter === 'all') return entries;
-  return entries.filter((entry) => {
-    if (filter === 'processing') return entry.status !== 'enriched' && entry.status !== 'failed';
-    if (filter === 'complete') return entry.status === 'enriched';
-    if (filter === 'failed') return entry.status === 'failed';
-    return (entry.parts || []).some(
+  return entries.filter((entry) =>
+    (entry.parts || []).some(
       (p: { roleCategory: string }) => p.roleCategory.toLowerCase() === filter,
-    );
-  });
+    ),
+  );
 }
 
 /** Returns the highest-priority live insight, or undefined when there are none — the UI hides the card rather than showing demo data. */
@@ -54,9 +52,6 @@ export function pickInsight(storeInsights: Insight[]): Insight | undefined {
 /** Section title for the day-header above the entry list. */
 export function formatDayHeaderTitle(filter: JournalFilter): string {
   if (filter === 'all') return 'Recent';
-  if (filter === 'processing') return 'Processing';
-  if (filter === 'complete') return 'Complete';
-  if (filter === 'failed') return 'Failed';
   return ROLES[filter as RoleKey]?.label ?? filter;
 }
 

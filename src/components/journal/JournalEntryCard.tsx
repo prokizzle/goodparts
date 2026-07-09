@@ -3,7 +3,7 @@ import { JournalEntry } from '../../data/model';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { PressableSurface, SurfaceCard } from '../primitives';
-import { formatEntryDate, entrySnippet, statusBadge } from './journalEntrySelectors';
+import { formatEntryDate, entrySnippet, entryStatusHint } from './journalEntrySelectors';
 
 interface JournalEntryCardProps {
   entry: JournalEntry;
@@ -14,14 +14,16 @@ export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
   const fmt = formatEntryDate(entry.createdAt);
-  const badge = statusBadge(entry.status);
+  // No status pill on the feed card (GOO-310) — status filtering moved to the
+  // Activity view. Only a still-processing or failed entry gets a quiet inline
+  // hint; a completed entry (the common case) shows nothing.
+  const hint = entryStatusHint(entry.status);
+  const hintColor = hint?.tone === 'error' ? colors.error : colors.textMuted;
   const body = (
     <>
       <View style={styles.entryMetaRow}>
         <Text style={styles.entryMeta}>{fmt.date} · {fmt.time}</Text>
-        <View style={[styles.statusBadge, { backgroundColor: badge.color + '22' }]}>
-          <Text style={[styles.statusBadgeText, { color: badge.color }]}>{badge.label}</Text>
-        </View>
+        {hint && <Text style={[styles.statusHint, { color: hintColor }]}>{hint.label}</Text>}
         {onPress && <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />}
       </View>
       {entry.title ? (
@@ -80,15 +82,10 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       fontWeight: '700',
       color: colors.textMuted,
     },
-    statusBadge: {
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: 6,
-    },
-    statusBadgeText: {
-      fontSize: 10,
-      fontWeight: '700',
-      textTransform: 'uppercase',
+    statusHint: {
+      fontSize: 11.5,
+      fontWeight: '600',
+      fontStyle: 'italic',
     },
     entryTitle: {
       marginTop: 8,
