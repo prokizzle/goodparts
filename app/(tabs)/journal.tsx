@@ -1,15 +1,14 @@
-import { FlatList, View, Modal } from 'react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { FlatList, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { useJournalStore } from '../../src/store/journalStore';
-import { useRecordingFlow } from '../../src/hooks/useRecordingFlow';
+import { useRecording } from '../../src/components/recording/RecordingProvider';
 import { discardTranscription, retryTranscription } from '../../src/services/recording';
 import { mergeForFeed } from '../../src/store/pendingTranscriptions';
 import { formatRecordingDuration } from '../../src/services/recordingFlowMessages';
 import { useRevenueCat } from '../../src/revenuecat/provider';
-import { PaywallView } from '../../src/components/PaywallView';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { PermissionsGate, usePermissions } from '../../src/components/PermissionsGate';
 import { InsightBriefCard, JournalDayHeader, JournalEntryCard, JournalFilterRail, JournalGreeting, JournalInFlightList, JournalTopBar, PendingEntryCard, RecordHeroCard, type JournalFilter } from '../../src/components/journal';
@@ -32,7 +31,6 @@ import {
   filterRecordAnswerablePrompts,
 } from '../../src/components/journal/promptGenerator';
 import { getOnboardingProfile, type OnboardingProfile } from '../../src/services/onboardingProfile';
-import { isTrialBlocked, isTrialExhaustedError } from '../../src/data/trial';
 import type { JournalEntry } from '../../src/data/model';
 
 export default function JournalTab() {
@@ -40,18 +38,16 @@ export default function JournalTab() {
   const styles = makeJournalScreenStyles(colors);
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const addEntry = useJournalStore((s) => s.addEntry);
   const retireServerPrompt = useJournalStore((s) => s.retireServerPrompt);
-  // Optimistic pending-transcription cards + their store actions. The cards are
-  // rebuilt purely from the durable transcription queue (recording.ts replays
-  // onPending on launch), so this array is never persisted directly.
+  // Optimistic pending-transcription cards. Rebuilt purely from the durable
+  // transcription queue (recording.ts replays onPending on launch); never persisted.
   const pendingTranscriptions = useJournalStore((s) => s.pendingTranscriptions);
-  const addPendingTranscription = useJournalStore((s) => s.addPendingTranscription);
-  const failPendingTranscription = useJournalStore((s) => s.failPendingTranscription);
   const resolvePendingTranscription = useJournalStore((s) => s.resolvePendingTranscription);
-  const { isPro, isReady: rcReady, error: rcError } = useRevenueCat();
+  const { isPro } = useRevenueCat();
   const { allGranted } = usePermissions();
-  const [paywallVisible, setPaywallVisible] = useState(false);
+  // The single app-wide recording flow (owned by RecordingProvider) + the paywall.
+  const { recording, duration, partialTranscript, error, hint, beginRecord: beginRecordCtx, showPaywall } =
+    useRecording();
   const [filter, setFilter] = useState<JournalFilter>('all');
 
   const jobs = usePipelineJobs();
@@ -91,9 +87,6 @@ export default function JournalTab() {
   const localDay = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000);
   const dayPrompt = pickPrompt(prompts, localDay);
 
-  const trialEntriesUsed = useJournalStore((s) => s.trialEntriesUsed);
-  const subscriptionStatus = useJournalStore((s) => s.subscriptionStatus);
-
   // The top-ranked server prompt (gap_fill / enrich) wins over the daily
   // reflective one. The server regenerates the set each entry, so an answered
   // prompt drops off on its own — no client answer tracking.
@@ -108,10 +101,6 @@ export default function JournalTab() {
   );
 
   const listRef = useRef<FlatList<JournalEntry>>(null);
-  // Guards the brief window between "start tapped" and `recording` flipping true,
-  // so a second tap can't re-enter the start path and clobber the captured prompt
-  // attribution. Cleared once the flow returns fully idle (after save, or abort).
-  const startPendingRef = useRef(false);
   // Whether the in-flight take was started via "Just speak freely" (no prompt). A
   // ref, not state: it's set synchronously at record-start and read on the render
   // that `recording` flipping true already triggers — so there's no second,
@@ -124,59 +113,10 @@ export default function JournalTab() {
   // Tracks the previous `recording` value so we retire the prompt only on a real
   // stop (true→false), never on a failed start where recording never flipped true.
   const wasRecordingRef = useRef(false);
-  // Tracks whether THIS screen is focused. saveEntry runs on the background
-  // transcription worker, which can resolve while the user is on another tab —
-  // only surface the paywall (an app-level Modal) when the journal screen is
-  // actually focused, so it can't pop up over an unrelated screen.
-  const focusedRef = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      focusedRef.current = true;
-      return () => {
-        focusedRef.current = false;
-      };
-    }, []),
-  );
-
-  // Backstop: if the client trial pre-check was stale and submit_entry rejects
-  // with the server trial gate, show the paywall instead of a "failed to save".
-  // `promptId` now arrives from the background job (captured at record start),
-  // not a save-time ref read, so it survives the decoupled transcribe→save hop.
-  //
-  // CRITICAL: this runs on the DECOUPLED background-save path (onTranscribed).
-  // The take is already transcribed and its WAV is still on disk. If we swallowed
-  // the gate rejection here (returned normally), onTranscribed would treat it as a
-  // successful save, resolve the pending card, and the drain worker's SUCCESS
-  // branch would delete the WAV + purge the durable queue — silently destroying an
-  // unsaved recording. So show the paywall, but RE-THROW: onTranscribed then
-  // rejects, the worker routes to onFailed, the WAV + queue meta are RETAINED, and
-  // a 'failed' card appears so the user can subscribe and Retry the same take.
-  const saveEntry = async (transcript: string, audioDuration: number, promptId: string | null) => {
-    try {
-      await addEntry(transcript, audioDuration, promptId);
-    } catch (e) {
-      // Only pop the paywall if the journal screen is focused — this runs on the
-      // background worker and may fire while the user is elsewhere (the failed
-      // card still carries the gate message + Retry for when they return).
-      if (isTrialExhaustedError(e) && focusedRef.current) setPaywallVisible(true);
-      throw e;
-    }
-  };
-
-  const { isRecording: recording, duration, partialTranscript, error, hint, handleMic } =
-    useRecordingFlow({
-      saveEntry,
-      addPendingTranscription,
-      failPendingTranscription,
-      resolvePendingTranscription,
-    });
-
-  // Release the start guard once capture stops — transcription is now a
-  // background per-card concern, so the hero (and this guard) no longer wait on
-  // it. The next entry can record the instant `recording` flips false.
+  // Retire the just-answered prompt when a take stops, so the card advances to a
+  // fresh prompt rather than repeating the one used (GOO-318).
   useEffect(() => {
     if (!recording) {
-      startPendingRef.current = false;
       // Retire the answered prompt ONLY on a real stop (recording was active and
       // just flipped false) so the card advances to a fresh prompt rather than
       // repeating the one used (GOO-318). A failed start never flips recording
@@ -191,40 +131,18 @@ export default function JournalTab() {
     wasRecordingRef.current = recording;
   }, [recording, error, retireServerPrompt]);
 
-  // Subscribed = RevenueCat entitlement OR the server's subscription status
-  // (the latter covers the window where isPro is still false mid-bootstrap).
-  const subscribed = isPro || subscriptionStatus === 'active' || subscriptionStatus === 'inGracePeriod';
-  // Only trust the gate once RevenueCat has settled (ready, no bootstrap error);
-  // otherwise fail open — server-side submit_entry + the saveEntry backstop still
-  // enforce, so we never block a real subscriber during boot.
-  const rcSettled = rcReady && !rcError;
-
-  // Gate at the START of a recording: show the paywall instead of letting a
-  // trial-exhausted user speak + transcribe only to be rejected by submit_entry.
-  // (Stopping an in-flight recording always passes through.)
-  // Start (or stop) recording. On a fresh start, carry which prompt drove it
-  // (null = free entry) INTO the take via handleMic → startRecording, so the
-  // background job saves with the right attribution; run `onStart` (e.g. the
-  // scroll) only once the start actually commits — never when the paywall blocks
-  // it or a start is already in flight. A tap while recording is a stop, which
-  // passes straight through (promptId ignored on the stop toggle).
+  // Journal-card start: remember this take's card-display state — free vs prompted
+  // (GOO-322) and the answered-prompt id (GOO-318) — then hand off to the shared
+  // flow, which owns the trial gate, single-start guard, and paywall. A tap while
+  // recording is a stop (promptId ignored on the toggle).
   const beginRecord = (promptId: string | null, isFree: boolean, onStart?: () => void) => {
-    const idle = !recording;
-    if (idle) {
-      if (startPendingRef.current) return; // a start is already in flight — ignore
-      if (rcSettled && isTrialBlocked(trialEntriesUsed, subscribed)) {
-        setPaywallVisible(true);
-        return;
-      }
-      // Remember whether THIS take was started free ("Just speak freely") vs from
-      // the prompt, so the now-recording card doesn't show a prompt a free entry
-      // isn't answering (GOO-322).
+    // Set the card-display refs ONLY when a fresh start actually commits (the
+    // shared flow owns the trial gate + single-start guard), so a blocked or
+    // double-tap start can't corrupt them.
+    if (beginRecordCtx(promptId, { onStart })) {
       recordingIsFreeRef.current = isFree;
       activePromptIdRef.current = promptId;
-      startPendingRef.current = true;
-      onStart?.();
     }
-    void handleMic(idle ? promptId : null);
   };
   const onRecord = () => beginRecord(null, true);
   // The record card sits above the prompt card — scroll it into view (only when
@@ -246,9 +164,8 @@ export default function JournalTab() {
   if (!allGranted) return <PermissionsGate />;
 
   return (
-    <>
-      <FlatList
-        ref={listRef}
+    <FlatList
+      ref={listRef}
         data={filtered}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
@@ -280,7 +197,7 @@ export default function JournalTab() {
               activityCount={activityCount}
               inFlightCount={inFlight.length}
               failedCount={failedCount}
-              onOpenPro={() => setPaywallVisible(true)}
+              onOpenPro={showPaywall}
               onOpenSettings={() => router.push('/settings')}
               onOpenActivity={() => router.push('/activity')}
             />
@@ -353,14 +270,5 @@ export default function JournalTab() {
           </>
         }
       />
-      <Modal
-        visible={paywallVisible}
-        animationType="slide"
-        presentationStyle="fullScreen"
-        onRequestClose={() => setPaywallVisible(false)}
-      >
-        <PaywallView onDismiss={() => setPaywallVisible(false)} />
-      </Modal>
-    </>
   );
 }

@@ -5,7 +5,7 @@ import { Typography } from '../../src/design-tokens/typography';
 import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
-import { partRoleGlyph } from '../../src/components/partRoleGlyph';
+import { partRoleGlyph, partRoleLabel } from '../../src/components/partRoleGlyph';
 import { useTheme } from '../../src/theme/ThemeContext';
 
 export default function PartsTab() {
@@ -37,7 +37,7 @@ export default function PartsTab() {
             style={[styles.card, { backgroundColor: colors.surfaceCard, borderColor: colors.hairline }]}
             activeOpacity={0.74}
             onPress={() => router.push({ pathname: '/part/[id]', params: { id: p.id } })}
-            accessibilityLabel={`Open the ${p.name} part, ${p.roleCategory}`}
+            accessibilityLabel={`Open the ${p.name} part, ${partRoleLabel(p.roleCategory)}`}
           >
             <View style={styles.row}>
               {/* Part names all start with "The"; show the role glyph, not a monogram. */}

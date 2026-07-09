@@ -1,4 +1,5 @@
 import type { GoodPartsIconName } from './iconGlyphs';
+import { ROLES } from '../design-tokens/colors';
 
 // Part names all start with "The", so a letter monogram is useless in list rows
 // and detail avatars. Show a glyph for the part's IFS role instead. The taxonomy
@@ -11,7 +12,17 @@ const ROLE_GLYPHS: Record<string, GoodPartsIconName> = {
   protector: 'lock',
 };
 
-/** The list/avatar glyph for a part's role, with a neutral fallback. */
-export function partRoleGlyph(roleCategory: string): GoodPartsIconName {
-  return ROLE_GLYPHS[roleCategory.toLowerCase()] ?? 'tag';
+/** The list/avatar glyph for a part's role, with a neutral fallback. Tolerates a
+ *  null/undefined role (the Supabase path doesn't guarantee it). */
+export function partRoleGlyph(roleCategory: string | null | undefined): GoodPartsIconName {
+  return (roleCategory ? ROLE_GLYPHS[roleCategory.toLowerCase()] : undefined) ?? 'tag';
+}
+
+/** A human-readable role label (Manager / Firefighter / …) for display and a11y,
+ *  so a raw snake_case taxonomy value isn't read literally. Falls back to the raw
+ *  role with separators spaced, or "part" when the role is missing. */
+export function partRoleLabel(roleCategory: string | null | undefined): string {
+  if (!roleCategory) return 'part';
+  const role = roleCategory.toLowerCase();
+  return ROLES[role as keyof typeof ROLES]?.label ?? roleCategory.replace(/[_-]+/g, ' ');
 }
