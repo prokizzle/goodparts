@@ -4,6 +4,8 @@ import { useRouter } from 'expo-router';
 import { Typography } from '../../src/design-tokens/typography';
 import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
+import { CollectionStatsCard } from '../../src/components/CollectionStatsCard';
+import { partsStats } from '../../src/components/collectionStats';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph, partRoleLabel } from '../../src/components/partRoleGlyph';
 import { useTheme } from '../../src/theme/ThemeContext';
@@ -20,6 +22,7 @@ export default function PartsTab() {
         <Text style={[Typography.display, { fontSize: 32, marginTop: 4 }]}>{isLoading && parts.length === 0 ? 'Parts' : `${parts.length} parts`}<Text style={{ color: colors.accent }}>.</Text></Text>
         <Text style={[Typography.subheadline, { marginTop: 4, color: colors.textSecondary }]}>Each carries something. Tap to explore.</Text>
       </View>
+      {parts.length > 0 && <CollectionStatsCard stats={partsStats(parts)} />}
       {error && parts.length > 0 && (
         <RefreshErrorBanner onRetry={() => { void useJournalStore.getState().initialize(); }} />
       )}

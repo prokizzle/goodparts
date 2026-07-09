@@ -4,6 +4,8 @@ import { useRouter } from 'expo-router';
 import { Typography } from '../../src/design-tokens/typography';
 import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
+import { CollectionStatsCard } from '../../src/components/CollectionStatsCard';
+import { mentionsStats } from '../../src/components/collectionStats';
 import { useTheme } from '../../src/theme/ThemeContext';
 
 export default function MentionsTab() {
@@ -18,6 +20,7 @@ export default function MentionsTab() {
         <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>MENTIONS</Text>
         <Text style={[Typography.display, { fontSize: 32, marginTop: 4 }]}>{isLoading && mentions.length === 0 ? 'Mentions' : `${mentions.length} mentions`}<Text style={{ color: colors.accent }}>.</Text></Text>
       </View>
+      {mentions.length > 0 && <CollectionStatsCard stats={mentionsStats(mentions)} />}
       {error && mentions.length > 0 && (
         <RefreshErrorBanner onRetry={() => { void useJournalStore.getState().initialize(); }} />
       )}
