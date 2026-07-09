@@ -8,6 +8,7 @@ import { useTheme } from '../../src/theme/ThemeContext';
 import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph } from '../../src/components/partRoleGlyph';
+import { SuggestNameCard } from '../../src/components/part/SuggestNameCard';
 import { useJournalStore, type FSPart } from '../../src/store/journalStore';
 import { formatEntryDate } from '../../src/components/journal/journalEntrySelectors';
 
@@ -134,6 +135,8 @@ export default function PartDetail() {
             </View>
           </View>
         </View>
+
+        <SuggestNameCard partId={part.id} partName={part.name} entryCount={part.frequency} />
 
         {(part.summary || part.description) ? (
           <SurfaceCard style={styles.card}>

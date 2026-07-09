@@ -115,6 +115,8 @@ interface JournalState {
   retryEntry: (entryId: string) => Promise<void>;
   /** Rename a part; returns collision info so the caller can offer a merge. */
   renamePart: (partId: string, name: string) => Promise<sb.RenamePartResult>;
+  /** Fetch on-demand AI name ideas for a part (GOO-315). */
+  suggestPartNames: (partId: string, limit?: number) => Promise<sb.PartNameSuggestions>;
   deletePart: (partId: string) => Promise<void>;
   /** Fold `secondaryId` into `primaryId` (survivor); optional merged name. */
   mergeParts: (primaryId: string, secondaryId: string, name?: string | null) => Promise<void>;
@@ -809,6 +811,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // decides whether to merge. Only reload when the rename actually applied.
     if (!result.collision) await get().loadAll();
     return result;
+  },
+  suggestPartNames: async (partId, limit) => {
+    if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
+    // Read-only (no store mutation) — the caller applies a pick via renamePart.
+    return sb.suggestPartNames(partId, limit);
   },
   deletePart: async (partId) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');

@@ -373,6 +373,61 @@ export interface RenamePartResult {
   collisionPartId: string | null;
 }
 
+/** One AI-suggested name for a part (GOO-315). */
+export interface PartNameSuggestion {
+  name: string;
+  confidence?: number;
+  reason?: string;
+}
+
+/** Response of the suggest-part-names edge function. `source: 'insufficient'`
+ *  means the part has nothing to ground a name in yet (no quotes/description) —
+ *  the UI shows a "journal more entries" state rather than empty suggestions. */
+export interface PartNameSuggestions {
+  suggestions: PartNameSuggestion[];
+  source: 'ai' | 'insufficient';
+}
+
+/** Ask the backend for on-demand name ideas for a part (GOO-315). Unlike the other
+ *  part mutations this calls a Supabase edge function (the LLM work runs there).
+ *  The response is untrusted, so normalize every field defensively. */
+export async function suggestPartNames(
+  partId: string,
+  limit?: number,
+): Promise<PartNameSuggestions> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase.functions.invoke('suggest-part-names', {
+    body: { partId, ...(limit != null ? { limit } : {}) },
+  });
+  if (error) throw error;
+  // A malformed payload (not an object, or missing the suggestions array when the
+  // source isn't the deliberate "insufficient" signal) is a real failure — throw so
+  // the caller shows an error/retry, not a misleading empty state.
+  if (typeof data !== 'object' || data === null) {
+    throw new Error('suggest-part-names returned a malformed response');
+  }
+  const d = data as { suggestions?: unknown; source?: unknown };
+  const source = d.source === 'insufficient' ? 'insufficient' : 'ai';
+  if (source !== 'insufficient' && !Array.isArray(d.suggestions)) {
+    throw new Error('suggest-part-names returned no suggestions array');
+  }
+  const suggestions = Array.isArray(d.suggestions)
+    ? d.suggestions
+        .filter((s): s is Record<string, unknown> => typeof s === 'object' && s !== null)
+        .map((s) => ({
+          name: typeof s.name === 'string' ? s.name.trim() : '',
+          // Reject NaN/Infinity (both typeof 'number') and clamp into [0, 1].
+          confidence:
+            typeof s.confidence === 'number' && Number.isFinite(s.confidence)
+              ? Math.max(0, Math.min(1, s.confidence))
+              : undefined,
+          reason: typeof s.reason === 'string' ? s.reason : undefined,
+        }))
+        .filter((s) => s.name.length > 0)
+    : [];
+  return { suggestions, source };
+}
+
 /** Rename a part (server recomputes canonical_name). On a canonical collision the
  *  RPC does NOT mutate and returns collision info so the UI can offer a merge. */
 export async function renamePart(partId: string, name: string): Promise<RenamePartResult> {
