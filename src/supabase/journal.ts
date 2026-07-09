@@ -477,6 +477,39 @@ export async function mergeParts(
   return data;
 }
 
+/** The most recent still-undoable merge whose survivor is `primaryId`, or null.
+ *  Lets the UI offer an Undo affordance right after a merge (GOO-312). */
+export interface UndoableMerge {
+  mergeId: string;
+  secondaryName: string;
+}
+
+export async function getUndoableMerge(primaryId: string): Promise<UndoableMerge | null> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase.rpc('get_undoable_merge', { p_primary_part_id: primaryId });
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { merge_id?: unknown; secondary_name?: unknown }
+    | undefined;
+  if (!row || typeof row.merge_id !== 'string') return null;
+  return {
+    mergeId: row.merge_id,
+    secondaryName: typeof row.secondary_name === 'string' ? row.secondary_name : '',
+  };
+}
+
+/** Reverse a merge (GOO-312): restores both parts to their pre-merge state.
+ *  Returns the restored secondary part id. */
+export async function undoMerge(mergeId: string): Promise<string> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase.rpc('undo_merge', { p_merge_id: mergeId });
+  if (error) throw error;
+  if (typeof data !== 'string' || data.length === 0) {
+    throw new Error('undo_merge returned an unexpected response');
+  }
+  return data;
+}
+
 /**
  * Subscribe to live status changes for one entry (replaces the Firestore
  * onSnapshot used for pipeline progress). Resolves to an unsubscribe function.

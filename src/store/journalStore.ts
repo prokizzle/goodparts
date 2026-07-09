@@ -120,6 +120,10 @@ interface JournalState {
   deletePart: (partId: string) => Promise<void>;
   /** Fold `secondaryId` into `primaryId` (survivor); optional merged name. */
   mergeParts: (primaryId: string, secondaryId: string, name?: string | null) => Promise<void>;
+  /** The most recent undoable merge whose survivor is `primaryId`, or null (GOO-312). */
+  getUndoableMerge: (primaryId: string) => Promise<sb.UndoableMerge | null>;
+  /** Reverse a merge, restoring both parts; reloads on success (GOO-312). */
+  undoMerge: (mergeId: string) => Promise<void>;
   /** Retire a server prompt (e.g. a duplicate suggestion): answered or dismissed. */
   resolvePrompt: (promptId: string, status: 'answered' | 'dismissed') => Promise<void>;
   /** Drop a prompt from serverPrompts locally only (no server call) — used when a
@@ -825,6 +829,15 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   mergeParts: async (primaryId, secondaryId, name) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
     await sb.mergeParts(primaryId, secondaryId, name ?? null);
+    await get().loadAll();
+  },
+  getUndoableMerge: async (primaryId) => {
+    if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
+    return sb.getUndoableMerge(primaryId);
+  },
+  undoMerge: async (mergeId) => {
+    if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
+    await sb.undoMerge(mergeId);
     await get().loadAll();
   },
   resolvePrompt: async (promptId, status) => {

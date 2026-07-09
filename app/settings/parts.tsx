@@ -7,6 +7,7 @@ import { Typography } from '../../src/design-tokens/typography';
 import { roleCategoryToColor, ROLES } from '../../src/design-tokens/colors';
 import { useJournalStore } from '../../src/store/journalStore';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
+import { offerMergeUndo } from '../../src/components/part/mergeUndo';
 import type { ServerPrompt } from '../../src/supabase/journal';
 import {
   SettingsScreen,
@@ -55,6 +56,8 @@ function DuplicateRow({
   const { colors } = useTheme();
   const mergeParts = useJournalStore((s) => s.mergeParts);
   const resolvePrompt = useJournalStore((s) => s.resolvePrompt);
+  const getUndoableMerge = useJournalStore((s) => s.getUndoableMerge);
+  const undoMerge = useJournalStore((s) => s.undoMerge);
   const [busy, setBusy] = useState<'merge' | 'dismiss' | null>(null);
 
   const suggestedName = prompt.payload?.suggestedName?.trim() || primary.name;
@@ -70,6 +73,9 @@ function DuplicateRow({
       // rewrites the open disambiguate set, and this screen filters out prompts
       // whose parts don't both still exist). Report the failure so it's not silent.
       await resolvePrompt(prompt.id, 'answered').catch((e) => Sentry.captureException(e));
+      // Offer a one-tap Undo (GOO-312) — fire-and-forget so the extra lookup doesn't
+      // keep the row busy after the merge already succeeded.
+      void offerMergeUndo(primary.id, { getUndoableMerge, undoMerge });
     } catch {
       Alert.alert('Merge failed', 'We couldn’t merge these parts. Please try again.');
     } finally {
@@ -166,6 +172,8 @@ function RenameSuggestionRow({
   const renamePart = useJournalStore((s) => s.renamePart);
   const mergeParts = useJournalStore((s) => s.mergeParts);
   const resolvePrompt = useJournalStore((s) => s.resolvePrompt);
+  const getUndoableMerge = useJournalStore((s) => s.getUndoableMerge);
+  const undoMerge = useJournalStore((s) => s.undoMerge);
   const [busy, setBusy] = useState<'rename' | 'dismiss' | null>(null);
 
   // Retiring the prompt is best-effort cleanup, not part of the rename's success —
@@ -208,6 +216,7 @@ function RenameSuggestionRow({
                 try {
                   await mergeParts(otherId, part.id, suggestedName);
                   await retire();
+                  void offerMergeUndo(otherId, { getUndoableMerge, undoMerge });
                 } catch {
                   Alert.alert('Merge failed', 'We couldn’t merge these parts. Please try again.');
                 } finally {
