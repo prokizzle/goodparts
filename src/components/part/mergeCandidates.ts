@@ -8,21 +8,30 @@ export interface MergeCandidate<P> {
 }
 
 /**
- * Merge candidates (`type === 'disambiguate'`, from the detect-duplicates worker
- * stage): pairs of parts the pipeline thinks are the same. Both targets are soft
- * refs by id, so a prompt is dropped when either of its parts no longer exists in the
- * live parts list (e.g. it was merged or deleted away).
- * Pure so the Parts screen and the journal banner agree on the same set. Input
- * order is preserved (loadPrompts already sorts by priority).
+ * Merge candidates (`type === 'disambiguate'`, from the detect-duplicates /
+ * detect-person-duplicates worker stages): pairs the pipeline thinks are the same.
+ * `targetKind` selects parts ('part', default) or people ('person') — the two share
+ * the disambiguate type but differ by kind, so a person prompt's ids never resolve
+ * against parts (or vice versa). A null target_kind (legacy rows, from before the
+ * person stage existed) counts as 'part', the historical default. Both targets are
+ * soft refs by id, so a prompt is dropped when either item no longer exists.
+ * Pure so every surface agrees on the same set. Input order is preserved (loadPrompts
+ * already sorts by priority).
  */
 export function selectMergeCandidates<P extends { id: string }>(
   serverPrompts: readonly ServerPrompt[],
-  parts: readonly P[],
+  items: readonly P[],
+  targetKind: 'part' | 'person' = 'part',
 ): MergeCandidate<P>[] {
-  const byId = new Map(parts.map((p) => [p.id, p] as const));
+  const byId = new Map(items.map((p) => [p.id, p] as const));
   const out: MergeCandidate<P>[] = [];
   for (const prompt of serverPrompts) {
-    if (prompt.type !== 'disambiguate' || !prompt.targetId || !prompt.targetId2) continue;
+    // Legacy rows (before the person stage) have a null target_kind; treat them as
+    // 'part', the historical default — so old part prompts still surface, and a
+    // 'person' query never picks them up.
+    const kind = prompt.targetKind ?? 'part';
+    if (prompt.type !== 'disambiguate' || kind !== targetKind) continue;
+    if (!prompt.targetId || !prompt.targetId2) continue;
     const primary = byId.get(prompt.targetId);
     const secondary = byId.get(prompt.targetId2);
     if (primary && secondary) out.push({ prompt, primary, secondary });

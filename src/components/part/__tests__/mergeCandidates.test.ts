@@ -35,6 +35,28 @@ describe('selectMergeCandidates', () => {
     expect(selectMergeCandidates([prompt({ targetId2: 'gone' })], parts)).toEqual([]);
   });
 
+  it('filters by targetKind — a person prompt is ignored by the default (part) selector', () => {
+    expect(selectMergeCandidates([prompt({ targetKind: 'person' })], parts)).toEqual([]);
+  });
+
+  it('treats a legacy null targetKind as a part (backward compat)', () => {
+    const out = selectMergeCandidates([prompt({ targetKind: null })], parts);
+    expect(out).toHaveLength(1);
+    expect(out[0].primary.id).toBe('a');
+  });
+
+  it('does not surface a legacy null-targetKind prompt under the person selector', () => {
+    const people = [{ id: 'a', name: 'Mom' }, { id: 'b', name: 'my mother' }];
+    expect(selectMergeCandidates([prompt({ targetKind: null })], people, 'person')).toEqual([]);
+  });
+
+  it('resolves person prompts when asked for the person kind', () => {
+    const people = [{ id: 'a', name: 'Mom' }, { id: 'b', name: 'my mother' }];
+    const out = selectMergeCandidates([prompt({ targetKind: 'person' })], people, 'person');
+    expect(out).toHaveLength(1);
+    expect(out[0].primary.id).toBe('a');
+  });
+
   it('preserves input order across multiple candidates', () => {
     const out = selectMergeCandidates(
       [prompt({ id: 'p1' }), prompt({ id: 'p2', targetId: 'b', targetId2: 'a' })],

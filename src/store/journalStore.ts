@@ -121,6 +121,8 @@ interface JournalState {
   deletePart: (partId: string) => Promise<void>;
   /** Fold `secondaryId` into `primaryId` (survivor); optional merged name. */
   mergeParts: (primaryId: string, secondaryId: string, name?: string | null) => Promise<void>;
+  /** Fold `secondaryId` person into `primaryId` (survivor); reloads (GOO-330). */
+  mergePersons: (primaryId: string, secondaryId: string) => Promise<void>;
   /** The most recent undoable merge whose survivor is `primaryId`, or null (GOO-312). */
   getUndoableMerge: (primaryId: string) => Promise<sb.UndoableMerge | null>;
   /** Reverse a merge, restoring both parts; reloads on success (GOO-312). */
@@ -837,6 +839,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   mergeParts: async (primaryId, secondaryId, name) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
     await sb.mergeParts(primaryId, secondaryId, name ?? null);
+    await get().loadAll();
+  },
+  mergePersons: async (primaryId, secondaryId) => {
+    if (!USE_SUPABASE) throw new Error('Merging people requires the Supabase backend');
+    await sb.mergePersons(primaryId, secondaryId);
     await get().loadAll();
   },
   getUndoableMerge: async (primaryId) => {

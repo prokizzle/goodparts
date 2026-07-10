@@ -7,6 +7,7 @@ import { CollectionStateView, RefreshErrorBanner } from '../../src/components/pr
 import { CollectionStatsCard } from '../../src/components/CollectionStatsCard';
 import { mentionsStats } from '../../src/components/collectionStats';
 import { mentionSubtypeLabel } from '../../src/components/mention/mentionLabel';
+import { PersonMergeCandidateBanner } from '../../src/components/mention/PersonMergeCandidateBanner';
 import { useTheme } from '../../src/theme/ThemeContext';
 
 export default function MentionsTab() {
@@ -21,6 +22,9 @@ export default function MentionsTab() {
         <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>MENTIONS</Text>
         <Text style={[Typography.display, { fontSize: 32, marginTop: 4 }]}>{isLoading && mentions.length === 0 ? 'Mentions' : `${mentions.length} mentions`}<Text style={{ color: colors.accent }}>.</Text></Text>
       </View>
+      {/* "These two might be the same person — merge?" (GOO-330), surfaced here so
+          it's actionable without opening a mention. */}
+      <PersonMergeCandidateBanner />
       {mentions.length > 0 && <CollectionStatsCard stats={mentionsStats(mentions)} />}
       {error && mentions.length > 0 && (
         <RefreshErrorBanner onRetry={() => { void useJournalStore.getState().initialize(); }} />

@@ -508,6 +508,21 @@ export async function mergeParts(
   return data;
 }
 
+/** Fold `secondaryId` person into `primaryId` (the survivor keeps its name). Used to
+ *  resolve a person disambiguation prompt (GOO-330). Returns the surviving id. */
+export async function mergePersons(primaryId: string, secondaryId: string): Promise<string> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase.rpc('merge_persons', {
+    p_primary_person_id: primaryId,
+    p_secondary_person_id: secondaryId,
+  });
+  if (error) throw error;
+  if (typeof data !== 'string' || data.length === 0) {
+    throw new Error('merge_persons returned an unexpected response');
+  }
+  return data;
+}
+
 /** The most recent still-undoable merge whose survivor is `primaryId`, or null.
  *  Lets the UI offer an Undo affordance right after a merge (GOO-312). */
 export interface UndoableMerge {
