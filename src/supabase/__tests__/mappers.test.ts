@@ -2,6 +2,7 @@ import {
   rowToEntry,
   rowToPart,
   rowToMention,
+  normalizeMentionKind,
   rowToInsight,
   isInsightActive,
   type EntryRow,
@@ -143,7 +144,7 @@ describe('rowToPart', () => {
 describe('rowToMention', () => {
   it('maps a person row', () => {
     const r: PersonRow = {
-      id: 'm1', name: 'Mom', canonical_name: 'mom', relationship: 'parent', valence: -0.6,
+      id: 'm1', name: 'Mom', canonical_name: 'mom', relationship: 'parent', kind: 'person', valence: -0.6,
       frequency: 3, summary: 's', first_mentioned: '2026-06-20T00:00:00.000Z', last_mentioned: null,
     };
     const m = rowToMention(r);
@@ -152,13 +153,35 @@ describe('rowToMention', () => {
     expect(m.lastMentioned).toBeUndefined();
   });
 
-  it('defaults nullable fields', () => {
-    const m = rowToMention({ id: 'm2', name: 'X', canonical_name: null, relationship: null, valence: null, frequency: null, summary: null, first_mentioned: null, last_mentioned: null });
+  it('maps the stored kind through to the mention type (GOO-328)', () => {
+    const base = { id: 'm3', name: 'Rex', canonical_name: 'rex', relationship: null, valence: null, frequency: 1, summary: null, first_mentioned: null, last_mentioned: null };
+    expect(rowToMention({ ...base, kind: 'pet' }).type).toBe('pet');
+    expect(rowToMention({ ...base, kind: 'place' }).type).toBe('place');
+  });
+
+  it('defaults nullable fields (kind null → person)', () => {
+    const m = rowToMention({ id: 'm2', name: 'X', canonical_name: null, relationship: null, kind: null, valence: null, frequency: null, summary: null, first_mentioned: null, last_mentioned: null });
     expect(m.canonicalName).toBeUndefined();
     expect(m.relationship).toBeUndefined();
+    expect(m.type).toBe('person');
     expect(m.valence).toBeUndefined();
     expect(m.frequency).toBeUndefined();
     expect(m.summary).toBeUndefined();
+  });
+});
+
+describe('normalizeMentionKind', () => {
+  it('keeps pet and place (case-insensitive, trimmed)', () => {
+    expect(normalizeMentionKind('pet')).toBe('pet');
+    expect(normalizeMentionKind('  Place ')).toBe('place');
+  });
+
+  it('maps person, unknown, empty, null, and undefined to person', () => {
+    expect(normalizeMentionKind('person')).toBe('person');
+    expect(normalizeMentionKind('organization')).toBe('person');
+    expect(normalizeMentionKind('')).toBe('person');
+    expect(normalizeMentionKind(null)).toBe('person');
+    expect(normalizeMentionKind(undefined)).toBe('person');
   });
 });
 

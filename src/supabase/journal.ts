@@ -196,7 +196,7 @@ export async function loadMentions(limit = 200): Promise<Mention[]> {
   await ensureSupabaseAuth();
   const { data, error } = await supabase
     .from('persons')
-    .select('id,name,canonical_name,relationship,valence,frequency,summary,first_mentioned,last_mentioned')
+    .select('id,name,canonical_name,relationship,kind,valence,frequency,summary,first_mentioned,last_mentioned')
     .order('frequency', { ascending: false })
     .limit(limit);
   if (error) throw error;
@@ -349,7 +349,7 @@ export async function loadMention(personId: string): Promise<Mention | null> {
   await ensureSupabaseAuth();
   const { data, error } = await supabase
     .from('persons')
-    .select('id,name,canonical_name,relationship,valence,frequency,summary,first_mentioned,last_mentioned')
+    .select('id,name,canonical_name,relationship,kind,valence,frequency,summary,first_mentioned,last_mentioned')
     .eq('id', personId)
     .maybeSingle();
   if (error) throw error;

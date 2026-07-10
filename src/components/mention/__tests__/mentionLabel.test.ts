@@ -10,15 +10,26 @@ describe('mentionSubtypeLabel', () => {
     expect(mentionSubtypeLabel({ type: 'person', relationship: '  coworker ' })).toBe('Coworker');
   });
 
-  it('falls back to the type when there is no relationship', () => {
-    expect(mentionSubtypeLabel({ type: 'place', relationship: null })).toBe('place');
-    expect(mentionSubtypeLabel({ type: 'person', relationship: '   ' })).toBe('person');
-    expect(mentionSubtypeLabel({ type: 'situation' })).toBe('situation');
+  it('falls back to the capitalized type when there is no relationship (GOO-328)', () => {
+    expect(mentionSubtypeLabel({ type: 'place', relationship: null })).toBe('Place');
+    expect(mentionSubtypeLabel({ type: 'pet' })).toBe('Pet');
+    expect(mentionSubtypeLabel({ type: 'person', relationship: '   ' })).toBe('Person');
+    expect(mentionSubtypeLabel({ type: 'situation' })).toBe('Situation');
   });
 
-  it('falls back to "person" when neither is present', () => {
-    expect(mentionSubtypeLabel({})).toBe('person');
-    expect(mentionSubtypeLabel({ type: '  ' })).toBe('person');
+  it('normalizes an all-caps value rather than leaking it through', () => {
+    expect(mentionSubtypeLabel({ type: 'PLACE', relationship: null })).toBe('Place');
+    expect(mentionSubtypeLabel({ type: 'person', relationship: 'COWORKER' })).toBe('Coworker');
+  });
+
+  it('preserves an intentionally mixed-case relationship (only all-caps is normalized)', () => {
+    expect(mentionSubtypeLabel({ type: 'person', relationship: 'Close Friend' })).toBe('Close Friend');
+    expect(mentionSubtypeLabel({ type: 'person', relationship: 'ex-Partner' })).toBe('Ex-Partner');
+  });
+
+  it('falls back to "Person" when neither is present (title-cased for consistency)', () => {
+    expect(mentionSubtypeLabel({})).toBe('Person');
+    expect(mentionSubtypeLabel({ type: '  ' })).toBe('Person');
   });
 });
 

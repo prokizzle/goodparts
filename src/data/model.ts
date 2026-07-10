@@ -39,7 +39,7 @@ export interface Mention {
   id: string;
   name: string;
   canonicalName?: string;
-  type: 'person' | 'place' | 'situation' | 'scenario';
+  type: 'person' | 'pet' | 'place' | 'situation' | 'scenario';
   /** The detected relationship to the speaker (e.g. parent, coworker, friend) — a
    *  free-text subtype from the person-detection pipeline (GOO-320). */
   relationship?: string;

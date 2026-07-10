@@ -40,6 +40,11 @@ export interface PersonRow {
   name: string;
   canonical_name: string | null;
   relationship: string | null;
+  // Optional at the type level so a query or row shape that omits kind stays valid;
+  // normalizeMentionKind then reads the historical 'person' default. The backend
+  // column is NOT NULL DEFAULT 'person' (backend-first rollout), so a *selected* kind
+  // is always present — this only tolerates shapes that leave it out (GOO-328).
+  kind?: string | null;
   valence: number | null;
   frequency: number | null;
   summary: string | null;
@@ -111,13 +116,20 @@ export function rowToPart(r: PartRow): Part {
   };
 }
 
+/** Coerce the backend's persons.kind to a Mention.type. Only 'pet'/'place' are
+ *  populated so far (GOO-328); anything missing/unknown (incl. legacy rows before
+ *  the kind column) reads as 'person', the historical default. */
+export function normalizeMentionKind(kind: string | null | undefined): Mention['type'] {
+  const k = kind?.trim().toLowerCase();
+  return k === 'pet' || k === 'place' ? k : 'person';
+}
+
 export function rowToMention(r: PersonRow): Mention {
   return {
     id: r.id,
     name: r.name,
     canonicalName: r.canonical_name ?? undefined,
-    // The backend only detects people; places/situations are a future extension.
-    type: 'person',
+    type: normalizeMentionKind(r.kind),
     relationship: r.relationship?.trim() || undefined,
     valence: typeof r.valence === 'number' ? r.valence : undefined,
     frequency: r.frequency ?? undefined,

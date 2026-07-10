@@ -49,7 +49,7 @@ export interface FSPart {
 
 export interface FSMention {
   id: string; name: string; canonicalName: string;
-  type: 'person' | 'place' | 'situation' | 'scenario';
+  type: 'person' | 'pet' | 'place' | 'situation' | 'scenario';
   relationship?: string; valence?: number;
   frequency?: number; associatedPartIds?: string[];
   firstMentioned?: Date; lastMentioned?: Date; summary?: string;
@@ -1046,6 +1046,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         canonicalName: data.canonicalName || data.name || '',
         type: (typeof data.type === 'string' ? data.type : 'person') as
           | 'person'
+          | 'pet'
           | 'place'
           | 'situation'
           | 'scenario',

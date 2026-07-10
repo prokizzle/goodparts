@@ -8,6 +8,8 @@ import { CollectionStatsCard } from '../../src/components/CollectionStatsCard';
 import { mentionsStats } from '../../src/components/collectionStats';
 import { mentionSubtypeLabel } from '../../src/components/mention/mentionLabel';
 import { PersonMergeCandidateBanner } from '../../src/components/mention/PersonMergeCandidateBanner';
+import { mentionTypeGlyph } from '../../src/components/mentionTypeGlyph';
+import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { useTheme } from '../../src/theme/ThemeContext';
 
 export default function MentionsTab() {
@@ -37,7 +39,9 @@ export default function MentionsTab() {
           onRetry={() => { void useJournalStore.getState().initialize(); }}
         />
       ) : (
-        mentions.map((m) => (
+        mentions.map((m) => {
+          const kindGlyph = mentionTypeGlyph(m.type);
+          return (
           <TouchableOpacity
             key={m.id}
             style={styles.card}
@@ -47,7 +51,11 @@ export default function MentionsTab() {
           >
             <View style={styles.row}>
               <View style={[styles.avatar, { backgroundColor: colors.accent + '28' }]}>
-                <Text style={[Typography.title2, { color: colors.accent }]}>{(m.name || '?')[0]}</Text>
+                {kindGlyph ? (
+                  <GoodPartsIcon name={kindGlyph} size={18} color={colors.accent} />
+                ) : (
+                  <Text style={[Typography.title2, { color: colors.accent }]}>{(m.name || m.canonicalName || '?')[0].toUpperCase()}</Text>
+                )}
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[Typography.title2, { fontSize: 18 }]}>{m.name || m.canonicalName}</Text>
@@ -55,7 +63,8 @@ export default function MentionsTab() {
               </View>
             </View>
           </TouchableOpacity>
-        ))
+          );
+        })
       )}
     </ScrollView>
   );

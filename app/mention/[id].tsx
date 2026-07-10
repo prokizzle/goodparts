@@ -6,6 +6,7 @@ import { Typography } from '../../src/design-tokens/typography';
 import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph } from '../../src/components/partRoleGlyph';
+import { mentionTypeGlyph } from '../../src/components/mentionTypeGlyph';
 import { mentionSubtypeLabel, valenceLabel } from '../../src/components/mention/mentionLabel';
 import { roleCategoryToColor } from '../../src/design-tokens/colors';
 import { useJournalStore, type FSMention } from '../../src/store/journalStore';
@@ -121,6 +122,7 @@ export default function MentionDetail() {
 
   const firstSeen = mention.firstMentioned ? formatEntryDate(mention.firstMentioned).date : null;
   const lastSeen = mention.lastMentioned ? formatEntryDate(mention.lastMentioned).date : null;
+  const kindGlyph = mentionTypeGlyph(mention.type);
 
   return (
     <ScrollView
@@ -136,9 +138,13 @@ export default function MentionDetail() {
       <View style={styles.body}>
         <View style={styles.hero}>
           <View style={styles.avatar}>
-            <Text style={[Typography.title2, { color: colors.accent, fontSize: 22 }]}>
-              {(mention.name || mention.canonicalName || '?')[0].toUpperCase()}
-            </Text>
+            {kindGlyph ? (
+              <GoodPartsIcon name={kindGlyph} size={22} color={colors.accent} />
+            ) : (
+              <Text style={[Typography.title2, { color: colors.accent, fontSize: 22 }]}>
+                {(mention.name || mention.canonicalName || '?')[0].toUpperCase()}
+              </Text>
+            )}
           </View>
           <View style={{ flex: 1, gap: 6 }}>
             <Text style={Typography.title2}>{mention.name || mention.canonicalName}</Text>
