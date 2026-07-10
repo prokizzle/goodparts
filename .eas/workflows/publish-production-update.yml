@@ -1,0 +1,21 @@
+# Publishes an OTA update to the production channel whenever main is updated.
+# Runs on EAS Workflows (requires the GitHub repo to be linked to the EAS
+# project). The `environment: production` param inlines the production
+# EXPO_PUBLIC_* env vars into the published bundle, matching production builds.
+#
+# Updates only reach builds with a matching runtime version
+# (runtimeVersion.policy: appVersion) — native changes still need a new
+# store build.
+name: Publish production OTA update
+
+on:
+  push:
+    branches: ['main']
+
+jobs:
+  publish_update:
+    name: Publish update
+    type: update
+    environment: production
+    params:
+      channel: production

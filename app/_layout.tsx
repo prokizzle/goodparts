@@ -11,6 +11,7 @@ import { useJournalStore } from '../src/store/journalStore';
 import { setupNotifications, registerForPushNotifications } from '../src/services/notifications';
 import { restoreScheduledReminders } from '../src/services/notifications';
 import { ErrorBoundary } from '../src/components/ErrorBoundary';
+import { useOTAUpdates } from '../src/hooks/useOTAUpdates';
 import { AppLockGate } from '../src/components/AppLockGate';
 import { isRunningInExpoGo } from 'expo';
 import {
@@ -59,6 +60,7 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 function RootLayout() {
   const navigationRef = useNavigationContainerRef();
   const rootNavigationState = useRootNavigationState();
+  useOTAUpdates();
 
   useEffect(() => {
     if (navigationRef?.current) {

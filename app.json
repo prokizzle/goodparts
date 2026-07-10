@@ -58,7 +58,8 @@
         {
           "iosUrlScheme": "com.googleusercontent.apps.775330661162-uue2tvqeb5qt55s00ijc2phnulaq83oc"
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "ios": {
       "supportsTablet": true,
@@ -67,7 +68,8 @@
       "icon": "./assets/app-icon.icon",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
-      }
+      },
+      "appleTeamId": "ABCDE12345"
     },
     "android": {
       "adaptiveIcon": {
@@ -97,6 +99,7 @@
     },
     "runtimeVersion": {
       "policy": "appVersion"
-    }
+    },
+    "backgroundColor": "#f4f1ec"
   }
 }

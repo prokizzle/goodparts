@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useColorScheme } from 'react-native';
+import * as SystemUI from 'expo-system-ui';
 import { Colors, ColorsDark, type ThemeColors } from '../design-tokens/colors';
 import {
   getAppearance,
@@ -68,6 +69,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setTextSizeState(next);
     persistTextSize(next).catch(() => {});
   }, []);
+
+  // Keep the native root view background in sync with the theme so overscroll
+  // and screen transitions don't flash the wrong color (white in dark mode).
+  useEffect(() => {
+    const resolved = resolveScheme(scheme, system);
+    const palette = resolved === 'dark' ? ColorsDark : Colors;
+    SystemUI.setBackgroundColorAsync(palette.background).catch(() => {});
+  }, [scheme, system]);
 
   const value = useMemo<ThemeContextValue>(() => {
     const resolved = resolveScheme(scheme, system);
