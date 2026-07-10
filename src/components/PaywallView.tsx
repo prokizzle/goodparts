@@ -17,7 +17,7 @@ interface PaywallViewProps { onDismiss: () => void }
 export function PaywallView({ onDismiss }: PaywallViewProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
-  const { offerings, purchasePackage, purchaseProduct, activeProducts, restorePurchases, isReady } = useRevenueCat();
+  const { offerings, purchasePackage, purchaseProduct, activeProducts, restorePurchases, isReady, error, productsUnavailable, retryLoadProducts } = useRevenueCat();
   const [purchasing, setPurchasing] = useState(false);
   const insets = useSafeAreaInsets();
   const products = offerings || [];
@@ -82,8 +82,21 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
               <PaywallCTAButton key={p.identifier} identifier={p.identifier} priceString={p.priceString} purchasing={purchasing} onPress={() => handlePurchase(p)} />
             ))}
           </View>
+        ) : error ? (
+          <Text style={[Typography.caption, { marginTop: 40, textAlign: 'center', color: colors.textMuted }]}>
+            Purchases aren't available right now. Please try again later.
+          </Text>
+        ) : productsUnavailable ? (
+          <View style={{ marginTop: 40, alignItems: 'center', gap: 12 }}>
+            <Text style={[Typography.caption, { textAlign: 'center', color: colors.textMuted }]}>
+              Plans couldn't be loaded right now. Check your connection and try again.
+            </Text>
+            <TouchableOpacity onPress={retryLoadProducts} accessibilityRole="button" style={styles.restoreBtn}>
+              <Text style={[styles.restoreText, { color: colors.primary }]}>Try Again</Text>
+            </TouchableOpacity>
+          </View>
         ) : (
-          <Text style={[Typography.caption, { marginTop: 40, textAlign: 'center', color: colors.textMuted }]}>Loading products...</Text>
+          <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
         )}
         <Text style={[Typography.caption, { marginTop: 24, textAlign: 'center', color: colors.textMuted }]}>
           Payment will be charged to your {Platform.OS === 'android' ? 'Google Play' : 'Apple ID'} account. Subscription automatically renews unless canceled at least 24 hours before the end of the current period.

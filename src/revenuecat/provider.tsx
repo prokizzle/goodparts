@@ -2,8 +2,9 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import * as Sentry from '@sentry/react-native';
 import Purchases, { CustomerInfo, PurchasesPackage, PurchasesStoreProduct } from 'react-native-purchases';
 import { addAppBreadcrumb } from '../services/sentry';
-import { configureRevenueCat, identifyRevenueCatUser, ENTITLEMENT_ID, PRODUCT_IDS } from './config';
+import { configureRevenueCat, identifyRevenueCatUser, ENTITLEMENT_ID } from './config';
 import { isPurchaseUserCancelled, isBillingNotAllowedError } from './errors';
+import { loadPaywallProducts, hasPurchasableContent, nextProductRetryDelay } from './loadPaywallProducts';
 import { useJournalStore } from '../store/journalStore';
 
 interface RCContextValue {
@@ -14,6 +15,10 @@ interface RCContextValue {
   error: string | null;
   offerings: PurchasesPackage[] | null;
   activeProducts: PurchasesStoreProduct[] | null;
+  /** True when product loading has given up (retries exhausted) with nothing to sell. */
+  productsUnavailable: boolean;
+  /** Restarts the product-load retry cycle (e.g. from the paywall's Try Again). */
+  retryLoadProducts: () => void;
   refreshCustomerInfo: () => Promise<CustomerInfo>;
   purchasePackage: (pkg: PurchasesPackage) => Promise<CustomerInfo>;
   purchaseProduct: (product: PurchasesStoreProduct) => Promise<CustomerInfo>;
@@ -28,32 +33,84 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
   const [activeProducts, setActiveProducts] = useState<PurchasesStoreProduct[] | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [productsUnavailable, setProductsUnavailable] = useState(false);
   const uid = useJournalStore((s) => s.uid);
   const identifiedUidRef = useRef<string | null>(null);
   const identifyRef = useRef<{ uid: string; promise: Promise<CustomerInfo> } | null>(null);
+  const cancelledRef = useRef(false);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Monotonic token identifying the current load cycle. Starting a new cycle
+  // (initial load or Try Again) bumps it, which turns any in-flight load or
+  // already-scheduled retry from an older cycle into a no-op — so at most one
+  // cycle is live and retryTimerRef only ever holds the live cycle's timer.
+  const loadGenRef = useRef(0);
+
+  // Loads offerings/products with backoff retries. A failed or empty load never
+  // sets the provider-level `error` — the store may just not be serving the
+  // products yet (new products propagate for hours after ASC creation), so we
+  // retry and let the paywall show a recoverable state instead of killing
+  // purchases until the next app launch.
+  const runProductLoad = useCallback(async (attempt: number, gen: number) => {
+    // Check staleness before the fetch too — a stale timer firing shouldn't
+    // hit the store just to have its result discarded.
+    if (cancelledRef.current || gen !== loadGenRef.current) return;
+    const result = await loadPaywallProducts();
+    if (cancelledRef.current || gen !== loadGenRef.current) return;
+    if (result.offerings) setOfferings(result.offerings);
+    if (result.products) setActiveProducts(result.products);
+    if (hasPurchasableContent(result)) {
+      setProductsUnavailable(false);
+      addAppBreadcrumb('purchases', 'RevenueCat products loaded', {
+        packageCount: result.offerings?.length ?? 0,
+        productCount: result.products?.length ?? 0,
+        attempt,
+      });
+      return;
+    }
+    const delay = nextProductRetryDelay(attempt);
+    if (delay !== null) {
+      addAppBreadcrumb('purchases', 'RevenueCat products empty, retrying', { attempt, delay }, 'warning');
+      retryTimerRef.current = setTimeout(() => {
+        runProductLoad(attempt + 1, gen).catch(() => {});
+      }, delay);
+      return;
+    }
+    setProductsUnavailable(true);
+    addAppBreadcrumb('purchases', 'RevenueCat products unavailable after retries', { error: result.error ?? 'empty' }, 'warning');
+    // One capture at exhaustion (not per attempt) so a store outage or
+    // misconfiguration is visible in Sentry without per-retry noise.
+    Sentry.captureMessage('RevenueCat offerings unavailable after retries', {
+      level: 'warning',
+      tags: { module: 'revenuecat', phase: 'bootstrap', operation: 'load_products', flow: 'revenuecat' },
+      extra: { error: result.error },
+    });
+  }, []);
+
+  // Starts a fresh load cycle: invalidates any in-flight cycle via the
+  // generation bump, cancels the live timer, and begins at attempt 0.
+  const retryLoadProducts = useCallback(() => {
+    loadGenRef.current += 1;
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    setProductsUnavailable(false);
+    runProductLoad(0, loadGenRef.current).catch(() => {});
+  }, [runProductLoad]);
 
   useEffect(() => {
-    let cancelled = false;
+    cancelledRef.current = false;
     const setup = async () => {
       try {
         configureRevenueCat();
         const info = await Purchases.getCustomerInfo();
-        if (cancelled) return;
+        if (cancelledRef.current) return;
         setCustomerInfo(info);
-        const allOfferings = await Purchases.getOfferings();
-        if (cancelled) return;
-        if (allOfferings.current) {
-          setOfferings(allOfferings.current.availablePackages);
-        } else if (__DEV__) {
-          console.warn('No current RevenueCat offering configured');
-        }
-        const products = await Purchases.getProducts([PRODUCT_IDS.annual, PRODUCT_IDS.monthly]);
-        if (cancelled) return;
-        setActiveProducts(products);
-        addAppBreadcrumb('purchases', 'RevenueCat configured', {
-          hasOffering: Boolean(allOfferings.current),
-          packageCount: allOfferings.current?.availablePackages.length ?? 0,
-        });
+        addAppBreadcrumb('purchases', 'RevenueCat configured');
+        // Product loading is deliberately outside the fatal path: configure
+        // succeeded, so purchases/identify/restore all work even if the
+        // catalog is temporarily unfetchable.
+        retryLoadProducts();
       } catch (e) {
         if (isBillingNotAllowedError(e)) {
           addAppBreadcrumb('purchases', 'RevenueCat unavailable: billing not supported on this device', undefined, 'info');
@@ -68,14 +125,17 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
             },
           });
         }
-        if (!cancelled) setError(String(e));
+        if (!cancelledRef.current) setError(String(e));
       } finally {
-        if (!cancelled) setIsReady(true);
+        if (!cancelledRef.current) setIsReady(true);
       }
     };
     setup();
-    return () => { cancelled = true; };
-  }, []);
+    return () => {
+      cancelledRef.current = true;
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    };
+  }, [retryLoadProducts]);
 
   // Aliases the RevenueCat customer to the Firebase uid, de-duplicated: if a
   // logIn for this uid is already in flight (e.g. the effect and a purchase race),
@@ -190,6 +250,11 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
   }, [ensureIdentified, error]);
 
   const restorePurchases = useCallback(async () => {
+    // Fast-fail like ensureIdentified: with bootstrap failed the SDK isn't
+    // configured, so calling into it just produces a deep error + Sentry noise.
+    if (error) {
+      throw new Error('Purchases are unavailable right now. Please try again later.');
+    }
     try {
       const info = await Purchases.restorePurchases();
       setCustomerInfo(info); return info;
@@ -204,10 +269,10 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
       });
       throw e;
     }
-  }, []);
+  }, [error]);
 
   return (
-    <RCContext.Provider value={{ customerInfo, isPro, isReady, error, offerings, activeProducts, refreshCustomerInfo, purchasePackage, purchaseProduct, restorePurchases }}>
+    <RCContext.Provider value={{ customerInfo, isPro, isReady, error, offerings, activeProducts, productsUnavailable, retryLoadProducts, refreshCustomerInfo, purchasePackage, purchaseProduct, restorePurchases }}>
       {children}
     </RCContext.Provider>
   );
