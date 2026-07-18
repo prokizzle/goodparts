@@ -107,6 +107,26 @@ function downloadStatePath(): string {
   return `${whisperCacheDir()}/${WHISPER_DOWNLOAD_STATE}`;
 }
 
+// Reclaim disk from a superseded model file (e.g. the old ~488MB ggml-small.en.bin
+// left behind after switching to base.en). Best-effort: any failure must never block
+// preparing the current model. Removes every ggml-*.bin in the cache dir that isn't
+// the current WHISPER_MODEL_FILENAME.
+async function purgeStaleModels(): Promise<void> {
+  try {
+    const dir = whisperCacheDir();
+    const info = await FileSystem.getInfoAsync(dir);
+    if (!info.exists) return;
+    const names = await FileSystem.readDirectoryAsync(dir);
+    for (const name of names) {
+      if (/^ggml-.*\.bin$/.test(name) && name !== WHISPER_MODEL_FILENAME) {
+        await FileSystem.deleteAsync(`${dir}/${name}`, { idempotent: true }).catch(() => {});
+      }
+    }
+  } catch {
+    // best-effort cleanup — never block model prep on it
+  }
+}
+
 export async function isWhisperModelDownloaded(): Promise<boolean> {
   const info = await FileSystem.getInfoAsync(modelCachePath());
   return info.exists && info.size === WHISPER_MODEL_BYTES;
@@ -196,6 +216,7 @@ async function ensureModelDownloaded(
       }
 
       await FileSystem.makeDirectoryAsync(whisperCacheDir(), { intermediates: true });
+      await purgeStaleModels();
       const resumeData = await readDownloadResumeData();
       if (info.exists && info.size !== WHISPER_MODEL_BYTES && !resumeData) {
         await FileSystem.deleteAsync(cached, { idempotent: true });
@@ -212,12 +233,11 @@ async function ensureModelDownloaded(
         },
         resumeData
       );
+      let downloadedUri: string;
       try {
         const result = await downloadable.downloadAsync();
         if (!result?.uri) throw new Error('Whisper model download returned no URI');
-        await clearDownloadPauseState();
-        emitDownloadProgress(1);
-        return result.uri;
+        downloadedUri = result.uri;
       } catch (e) {
         Sentry.captureException(e, { tags: { flow: 'downloadResume' } });
         try {
@@ -234,6 +254,21 @@ async function ensureModelDownloaded(
         }
         throw e;
       }
+
+      // Integrity gate on a COMPLETED download. A truncated / throttled / redirected
+      // body can finish the native task with the wrong size; initWhisper on that file
+      // then throws the opaque "Failed to load the model" (GOODPARTS-IOS-W) — the exact
+      // App Review 2.1 failure. On a size mismatch, delete the file + clear any pause
+      // state so the retry re-downloads cleanly instead of re-loading (or caching) it.
+      const finalInfo = await FileSystem.getInfoAsync(downloadedUri);
+      if (!finalInfo.exists || finalInfo.size !== WHISPER_MODEL_BYTES) {
+        await FileSystem.deleteAsync(downloadedUri, { idempotent: true });
+        await clearDownloadPauseState();
+        throw new Error('The voice model download was incomplete. Please try again on Wi-Fi.');
+      }
+      await clearDownloadPauseState();
+      emitDownloadProgress(1);
+      return downloadedUri;
     } finally {
       downloadInFlight = null;
     }
@@ -255,7 +290,17 @@ async function ensureContext(
   contextInFlight = (async () => {
     try {
       const filePath = await ensureModelDownloaded(onDownloadProgress);
-      const ctx: unknown = await initWhisper({ model: WHISPER_MODEL_FILENAME, filePath });
+      // whisper.rn 0.6's initWhisper takes { filePath } (there is no `model` key). A
+      // load failure here ("Failed to load the model") almost always means the on-disk
+      // file is unusable, so purge it — the next attempt re-downloads fresh instead of
+      // re-loading the same bad bytes and trapping the user on an endless Retry.
+      let ctx: unknown;
+      try {
+        ctx = await initWhisper({ filePath });
+      } catch (initError) {
+        await FileSystem.deleteAsync(modelCachePath(), { idempotent: true }).catch(() => {});
+        throw initError;
+      }
       if (
         !ctx ||
         typeof ctx !== 'object' ||
@@ -806,9 +851,10 @@ let activePromptId: string | null = null;
 
 // Bound the native/network awaits in startRecording so a stall can't leave
 // startInFlight latched true forever (which would brick the mic button). The
-// model download itself is NOT bounded here — it's pre-fetched by
-// ModelDownloadGate/onboarding, so a slow ensureContext() at record time means
-// something is wrong and the user should get a retryable error, not a hang.
+// model download itself is NOT bounded here — it's warmed in the background by
+// RecordingProvider + onboarding (and the record affordance gates on readiness), so a
+// slow ensureContext() at record time means something is wrong and the user should get
+// a retryable error, not a hang.
 const CONTEXT_READY_TIMEOUT_MS = 60_000;
 const AUDIO_SESSION_TIMEOUT_MS = 10_000;
 const CAPTURE_START_TIMEOUT_MS = 15_000;
@@ -1172,8 +1218,8 @@ export async function startRecording(
       return;
     }
 
-    // Model must be ready (ModelDownloadGate covers the first-run download, but
-    // call defensively — returns the cached context if already initialized).
+    // Model must be ready (RecordingProvider warms it + the record affordance gates on
+    // readiness, but call defensively — returns the cached context if already inited).
     // Init FIRST so a slow first-run init doesn't hold the global iOS audio
     // session in record mode while nothing is recording yet.
     const ctx = await withTimeout(

@@ -2,7 +2,6 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../src/theme/ThemeContext';
-import { WhisperModelLoadingScreen } from '../src/components/WhisperModelLoadingScreen';
 import { useOnboardingFlow } from '../src/hooks/useOnboardingFlow';
 import { OnboardingStepShell } from '../src/components/onboarding/OnboardingStepShell';
 import { OnboardingWelcome } from '../src/components/onboarding/OnboardingWelcome';
@@ -18,20 +17,12 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { state, actions } = useOnboardingFlow(onComplete);
-  const { step, completionRequested, whisperPhase, whisperProgress, whisperError } = state;
-  const { advance, selectFirstPart, completeWithFocus, skip, goBack, retryWhisperPrep } = actions;
+  const { step } = state;
+  const { advance, selectFirstPart, completeWithFocus, skip, goBack } = actions;
 
-  if (completionRequested && whisperPhase !== 'ready' && whisperPhase !== 'idle') {
-    return (
-      <WhisperModelLoadingScreen
-        phase={whisperPhase}
-        progress={whisperProgress}
-        error={whisperError}
-        onRetry={retryWhisperPrep}
-      />
-    );
-  }
-
+  // No model-download wall here anymore: onboarding completes immediately and the
+  // voice model warms in the background (see useOnboardingFlow). A prep failure is
+  // handled at the retry-able record affordance, never as an onboarding dead end.
   return (
     <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <OnboardingStepShell step={step} onBack={goBack} onSkip={skip}>

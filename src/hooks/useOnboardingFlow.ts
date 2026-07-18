@@ -5,18 +5,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { markOnboardingComplete } from '../services/onboardingState';
 import { saveOnboardingProfile } from '../services/onboardingProfile';
+import { prefetchWhisperModel } from '../services/recording';
 import type { FocusKey } from '../components/journal/promptGenerator';
-import { useWhisperModelPreparation } from './useWhisperModelPreparation';
-import { WhisperPrepPhase } from './whisperPrepUtils';
 import { shouldComplete, nextStep, prevStep } from '../components/onboarding/onboardingNavigation';
 import { TOTAL_ONBOARDING_STEPS } from '../components/onboarding/onboardingCopy';
 
 export interface OnboardingFlowState {
   step: number;
-  completionRequested: boolean;
-  whisperPhase: WhisperPrepPhase;
-  whisperProgress: number;
-  whisperError?: string;
 }
 
 export interface OnboardingFlowActions {
@@ -27,7 +22,6 @@ export interface OnboardingFlowActions {
   completeWithFocus: (focus: FocusKey) => void;
   skip: () => void;
   goBack: () => void;
-  retryWhisperPrep: () => void;
 }
 
 export function useOnboardingFlow(onComplete?: () => void): {
@@ -35,14 +29,20 @@ export function useOnboardingFlow(onComplete?: () => void): {
   actions: OnboardingFlowActions;
 } {
   const [step, setStep] = useState(0);
-  const [completionRequested, setCompletionRequested] = useState(false);
   const router = useRouter();
-  const { state: whisperPrep, retry: retryWhisperPrep } = useWhisperModelPreparation(true);
+
+  // Warm the on-device voice model in the background the moment onboarding starts, so
+  // it's usually ready by the time the user reaches the journal. NON-BLOCKING and
+  // best-effort: finishing onboarding NEVER waits on this (the old flow hung the Done
+  // tap until prep reached 'ready', trapping the user when the download failed — the
+  // App-Review 2.1 dead end). Any failure now surfaces later at the retry-able record
+  // affordance instead.
+  useEffect(() => {
+    prefetchWhisperModel().catch(() => {});
+  }, []);
 
   // The two onboarding answers, held in a ref so finishOnboarding reads the latest
-  // values whether it fires synchronously (whisper already ready) or is deferred
-  // to the effect below (whisper still preparing). These seed the first prompts
-  // only — firstPart NEVER becomes a real IFS part.
+  // values. These seed the first prompts only — firstPart NEVER becomes a real IFS part.
   const answersRef = useRef<{ firstPart: string | null; focus: FocusKey | null }>({
     firstPart: null,
     focus: null,
@@ -63,19 +63,10 @@ export function useOnboardingFlow(onComplete?: () => void): {
       });
   }, [onComplete, router]);
 
-  const handleComplete = useCallback(() => {
-    if (whisperPrep.phase === 'ready') finishOnboarding();
-    else setCompletionRequested(true);
-  }, [whisperPrep.phase, finishOnboarding]);
-
-  useEffect(() => {
-    if (completionRequested && whisperPrep.phase === 'ready') finishOnboarding();
-  }, [completionRequested, finishOnboarding, whisperPrep.phase]);
-
   const advance = useCallback(() => {
-    if (shouldComplete(step, TOTAL_ONBOARDING_STEPS)) handleComplete();
+    if (shouldComplete(step, TOTAL_ONBOARDING_STEPS)) finishOnboarding();
     else setStep((s) => nextStep(s, TOTAL_ONBOARDING_STEPS));
-  }, [step, handleComplete]);
+  }, [step, finishOnboarding]);
 
   const selectFirstPart = useCallback((firstPart: string | null) => {
     answersRef.current.firstPart = firstPart;
@@ -84,21 +75,15 @@ export function useOnboardingFlow(onComplete?: () => void): {
 
   const completeWithFocus = useCallback((focus: FocusKey) => {
     answersRef.current.focus = focus;
-    handleComplete();
-  }, [handleComplete]);
+    finishOnboarding();
+  }, [finishOnboarding]);
 
   const goBack = useCallback(() => {
     setStep((s) => prevStep(s));
   }, []);
 
   return {
-    state: {
-      step,
-      completionRequested,
-      whisperPhase: whisperPrep.phase,
-      whisperProgress: whisperPrep.progress,
-      whisperError: whisperPrep.error,
-    },
-    actions: { advance, selectFirstPart, completeWithFocus, skip: handleComplete, goBack, retryWhisperPrep },
+    state: { step },
+    actions: { advance, selectFirstPart, completeWithFocus, skip: finishOnboarding, goBack },
   };
 }

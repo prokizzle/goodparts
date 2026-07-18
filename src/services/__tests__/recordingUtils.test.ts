@@ -15,8 +15,8 @@ import {
 } from '../recordingUtils';
 
 describe('WHISPER_MODEL_FILENAME', () => {
-  it('is the small English Whisper model', () => {
-    expect(WHISPER_MODEL_FILENAME).toBe('ggml-small.en.bin');
+  it('is the base English Whisper model', () => {
+    expect(WHISPER_MODEL_FILENAME).toBe('ggml-base.en.bin');
   });
 });
 
@@ -35,8 +35,8 @@ describe('WHISPER_MODEL_URL', () => {
 });
 
 describe('WHISPER_MODEL_BYTES', () => {
-  it('is the known size of ggml-small.en.bin at the pinned revision', () => {
-    expect(WHISPER_MODEL_BYTES).toBe(487614201);
+  it('is the known size of ggml-base.en.bin at the pinned revision', () => {
+    expect(WHISPER_MODEL_BYTES).toBe(147964211);
   });
 });
 

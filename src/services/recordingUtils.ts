@@ -1,12 +1,18 @@
-export const WHISPER_MODEL_FILENAME = 'ggml-small.en.bin';
+// base.en (≈148 MB) over small.en (≈488 MB): the large first-run download was the
+// single biggest reliability risk — timeouts + OOM on cellular/low-RAM devices and a
+// dead-end during App Review (Guideline 2.1). base.en downloads ~3.3x faster/more
+// reliably with accuracy that stays strong for English journaling.
+export const WHISPER_MODEL_FILENAME = 'ggml-base.en.bin';
 // Pin to an immutable commit SHA, NOT `main`. whisper.cpp periodically re-uploads
 // its ggml files, which changes their byte size. The download cache is validated
 // by exact size (`info.size === WHISPER_MODEL_BYTES`), so when `main` moves the
-// on-disk file no longer matches and the 488 MB model silently re-downloads on
-// every launch. Pinning the revision freezes both the URL and the expected bytes.
+// on-disk file no longer matches and the model silently re-downloads on every
+// launch. Pinning the revision freezes both the URL and the expected bytes.
 export const WHISPER_MODEL_REVISION = '5359861c739e955e79d9a303bcbc70fb988958b1';
 export const WHISPER_MODEL_URL = `https://huggingface.co/ggerganov/whisper.cpp/resolve/${WHISPER_MODEL_REVISION}/${WHISPER_MODEL_FILENAME}`;
-export const WHISPER_MODEL_BYTES = 487614201;
+// Exact Content-Length of ggml-base.en.bin at the pinned revision. The download
+// cache + post-download integrity check both validate against this exact value.
+export const WHISPER_MODEL_BYTES = 147964211;
 export const WHISPER_DOWNLOAD_STATE = 'download-state.json';
 
 /** Hard upper bound for a single recording. Whisper memory + transcription

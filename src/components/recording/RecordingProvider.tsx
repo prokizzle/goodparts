@@ -6,6 +6,8 @@ import { useRevenueCat } from '../../revenuecat/provider';
 import { PaywallView } from '../PaywallView';
 import { isTrialBlocked, isTrialExhaustedError } from '../../data/trial';
 import type { Insight } from '../../data/model';
+import { useWhisperModelPreparation } from '../../hooks/useWhisperModelPreparation';
+import { recordModelStatus } from './recordModelStatus';
 import { RecordModal } from './RecordModal';
 
 interface BeginRecordOptions {
@@ -82,6 +84,21 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const { isRecording: recording, duration, partialTranscript, error, hint, handleMic } =
     useRecordingFlow({ saveEntry, addPendingTranscription, failPendingTranscription, resolvePendingTranscription });
 
+  // The on-device voice model warms here (non-blocking) and gates recording. Until it
+  // reports ready, a mic tap surfaces a preparing/retry line instead of starting a
+  // doomed take — the non-blocking replacement for the old full-screen download wall
+  // that could dead-end App Review (Guideline 2.1).
+  const { state: whisperPrep, retry: retryModel } = useWhisperModelPreparation(true);
+  const model = recordModelStatus(whisperPrep);
+
+  // Only surface the model's preparing/retry line AFTER the user taps record while it
+  // isn't ready — otherwise the idle journal footer would show a passive
+  // "getting ready…" on every cold launch before any interaction. Cleared once ready.
+  const [recordBlockedByModel, setRecordBlockedByModel] = useState(false);
+  useEffect(() => {
+    if (model.ready) setRecordBlockedByModel(false);
+  }, [model.ready]);
+
   // Release the single-start guard once capture stops. Keyed on `error` too so a
   // FAILED start (recording never flips true, but error changes) still clears the
   // guard — otherwise a permission denial would lock out further recording.
@@ -96,6 +113,14 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         return false;
       }
       if (startPendingRef.current) return false; // a start is already in flight
+      if (!model.ready) {
+        // Voice model still preparing (or failed): don't start a doomed take. The tap is
+        // the interaction that makes the status relevant, so surface it now; on a failed
+        // prep, retry the download. The rest of the app stays usable.
+        setRecordBlockedByModel(true);
+        if (model.error) retryModel();
+        return false;
+      }
       if (rcSettled && isTrialBlocked(trialEntriesUsed, subscribed)) {
         setPaywallVisible(true);
         return false;
@@ -105,7 +130,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       void handleMic(promptId);
       return true;
     },
-    [recording, rcSettled, trialEntriesUsed, subscribed, handleMic],
+    [recording, rcSettled, trialEntriesUsed, subscribed, handleMic, model.ready, model.error, retryModel],
   );
 
   // Only one take at a time: don't open the insight modal over an in-flight
@@ -120,9 +145,17 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   );
   const showPaywall = useCallback(() => setPaywallVisible(true), []);
 
+  // Surface the model's preparing/retry line through the same hint/error channel the
+  // record surfaces already render — but ONLY once the user has tapped record while it
+  // wasn't ready, so the idle footer stays quiet on launch. Live recording-flow
+  // messages always take precedence.
+  const showModelStatus = recordBlockedByModel && !model.ready;
+  const mergedError = error ?? (showModelStatus ? model.error : null);
+  const mergedHint = hint ?? (showModelStatus ? model.hint : null);
+
   const value = useMemo(
-    () => ({ recording, duration, partialTranscript, error, hint, beginRecord, openInsightRecord, showPaywall }),
-    [recording, duration, partialTranscript, error, hint, beginRecord, openInsightRecord, showPaywall],
+    () => ({ recording, duration, partialTranscript, error: mergedError, hint: mergedHint, beginRecord, openInsightRecord, showPaywall }),
+    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, openInsightRecord, showPaywall],
   );
 
   return (
@@ -141,8 +174,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         recording={recording}
         duration={duration}
         partialTranscript={partialTranscript}
-        error={error}
-        hint={hint}
+        error={mergedError}
+        hint={mergedHint}
         beginRecord={beginRecord}
         onClose={() => setInsightRecord(null)}
       />

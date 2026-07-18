@@ -60,8 +60,8 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
             {granted[i] ? (
               <View style={styles.permCheck}><GoodPartsIcon name="check" size={12} color="#fff" /></View>
             ) : (
-              <TouchableOpacity style={styles.allowBtn} onPress={() => handleAllow(i)}>
-                <Text style={styles.allowText}>Allow</Text>
+              <TouchableOpacity style={styles.enableBtn} onPress={() => handleAllow(i)}>
+                <Text style={styles.enableText}>Enable</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -83,6 +83,6 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet
   requiredBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: colors.primary + '14' },
   requiredText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 9, fontWeight: '600', color: colors.primary, letterSpacing: 1 },
   permCheck: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.success, alignItems: 'center', justifyContent: 'center' },
-  allowBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.primary + '14' },
-  allowText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 11, fontWeight: '600', color: colors.primary },
+  enableBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.primary + '14' },
+  enableText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 11, fontWeight: '600', color: colors.primary },
 });
