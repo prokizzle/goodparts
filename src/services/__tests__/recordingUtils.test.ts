@@ -3,6 +3,9 @@ import {
   WHISPER_MODEL_URL,
   WHISPER_MODEL_BYTES,
   WHISPER_DOWNLOAD_STATE,
+  WHISPER_DOWNLOAD_MAX_ATTEMPTS,
+  WHISPER_DOWNLOAD_BACKOFF_BASE_MS,
+  WHISPER_DOWNLOAD_BACKOFF_MAX_MS,
   RECORDING_MAX_DURATION_SEC,
   RECORDING_WARN_THRESHOLD_SEC,
   clampFraction,
@@ -12,6 +15,9 @@ import {
   normalizeRecordingError,
   extractTranscription,
   stripNonSpeechMarkers,
+  isTransientHttpStatus,
+  isRetryableDownloadError,
+  whisperDownloadBackoffMs,
 } from '../recordingUtils';
 
 describe('WHISPER_MODEL_FILENAME', () => {
@@ -247,5 +253,141 @@ describe('stripNonSpeechMarkers', () => {
 
   it('leaves plain speech untouched', () => {
     expect(stripNonSpeechMarkers('just talking')).toBe('just talking');
+  });
+});
+
+describe('whisper download retry constants', () => {
+  it('allows more than one attempt so a single transient failure is not fatal', () => {
+    expect(WHISPER_DOWNLOAD_MAX_ATTEMPTS).toBeGreaterThan(1);
+  });
+
+  it('caps the backoff at or above the base delay', () => {
+    expect(WHISPER_DOWNLOAD_BACKOFF_BASE_MS).toBeGreaterThan(0);
+    expect(WHISPER_DOWNLOAD_BACKOFF_MAX_MS).toBeGreaterThanOrEqual(
+      WHISPER_DOWNLOAD_BACKOFF_BASE_MS,
+    );
+  });
+});
+
+describe('isTransientHttpStatus', () => {
+  it('treats gateway/server errors (5xx) as transient', () => {
+    expect(isTransientHttpStatus(500)).toBe(true);
+    expect(isTransientHttpStatus(502)).toBe(true);
+    expect(isTransientHttpStatus(503)).toBe(true);
+    expect(isTransientHttpStatus(504)).toBe(true); // the GOODPARTS-IOS-12 HF timeout
+    expect(isTransientHttpStatus(599)).toBe(true);
+  });
+
+  it('treats request-timeout, too-early, and rate-limit as transient', () => {
+    expect(isTransientHttpStatus(408)).toBe(true);
+    expect(isTransientHttpStatus(425)).toBe(true);
+    expect(isTransientHttpStatus(429)).toBe(true);
+  });
+
+  it('treats range-not-satisfiable (416) as transient — a stale-resume mismatch that a fresh re-download clears', () => {
+    expect(isTransientHttpStatus(416)).toBe(true);
+  });
+
+  it('treats client errors and success as non-transient', () => {
+    expect(isTransientHttpStatus(200)).toBe(false);
+    expect(isTransientHttpStatus(301)).toBe(false);
+    expect(isTransientHttpStatus(404)).toBe(false);
+    expect(isTransientHttpStatus(499)).toBe(false);
+    expect(isTransientHttpStatus(600)).toBe(false);
+  });
+});
+
+describe('isRetryableDownloadError', () => {
+  it('retries network-ish failures regardless of Error casing', () => {
+    expect(isRetryableDownloadError(new Error('Network request failed'))).toBe(true);
+    expect(isRetryableDownloadError(new Error('The request timed out'))).toBe(true);
+    expect(isRetryableDownloadError(new Error('connection reset by peer'))).toBe(true);
+    expect(isRetryableDownloadError(new Error('502 Bad Gateway'))).toBe(true);
+  });
+
+  it('retries the iOS NSURL connection/DNS transport faults (GOODPARTS-IOS-12)', () => {
+    // The strings RN wraps from NSError.description under CDN/DNS hiccups.
+    expect(
+      isRetryableDownloadError(new Error('Unable to download file: Could not connect to the server.')),
+    ).toBe(true);
+    expect(
+      isRetryableDownloadError(
+        new Error('A server with the specified hostname could not be found.'),
+      ),
+    ).toBe(true);
+    expect(isRetryableDownloadError(new Error('The network connection was lost.'))).toBe(true);
+    expect(isRetryableDownloadError(new Error('The Internet connection appears to be offline.'))).toBe(
+      true,
+    );
+  });
+
+  it('retries the Android java.net connection/DNS transport faults', () => {
+    expect(
+      isRetryableDownloadError(new Error('Failed to connect to huggingface.co/13.33.1.2:443')),
+    ).toBe(true);
+    expect(
+      isRetryableDownloadError(new Error('Unable to resolve host "huggingface.co": No address associated with hostname')),
+    ).toBe(true);
+  });
+
+  it('retries a plain (non-Error) rejection whose text is network-ish', () => {
+    expect(isRetryableDownloadError('socket hang up')).toBe(true);
+  });
+
+  it('retries an incomplete-download failure so a truncated body re-downloads', () => {
+    expect(
+      isRetryableDownloadError(
+        new Error('The voice model download was incomplete. Please try again on Wi-Fi.'),
+      ),
+    ).toBe(true);
+  });
+
+  it('does not retry a fatal or unrecognized error', () => {
+    expect(isRetryableDownloadError(new Error('No space left on device'))).toBe(false);
+    // Resume-onto-missing-file native faults must stay terminal, not loop — the
+    // stale-state fix prevents them at the source rather than retrying them.
+    expect(isRetryableDownloadError(new Error('cannot open file'))).toBe(false);
+    expect(isRetryableDownloadError(new Error('no such file or directory'))).toBe(false);
+    expect(isRetryableDownloadError(new Error('resume data is invalid'))).toBe(false);
+    expect(isRetryableDownloadError(new Error(''))).toBe(false);
+    expect(isRetryableDownloadError(null)).toBe(false);
+    expect(isRetryableDownloadError({ code: 42 })).toBe(false);
+  });
+});
+
+describe('whisperDownloadBackoffMs', () => {
+  it('grows exponentially from the base delay (zero jitter → full delay)', () => {
+    const noJitter = () => 1;
+    expect(whisperDownloadBackoffMs(1, noJitter, 1000, 60000)).toBe(1000);
+    expect(whisperDownloadBackoffMs(2, noJitter, 1000, 60000)).toBe(2000);
+    expect(whisperDownloadBackoffMs(3, noJitter, 1000, 60000)).toBe(4000);
+  });
+
+  it('caps the exponential growth at the max delay', () => {
+    const noJitter = () => 1;
+    expect(whisperDownloadBackoffMs(10, noJitter, 1000, 5000)).toBe(5000);
+  });
+
+  it('applies full jitter within [0, capped]', () => {
+    expect(whisperDownloadBackoffMs(3, () => 0, 1000, 60000)).toBe(0);
+    expect(whisperDownloadBackoffMs(3, () => 0.5, 1000, 60000)).toBe(2000);
+  });
+
+  it('clamps an out-of-range jitter source into the window', () => {
+    expect(whisperDownloadBackoffMs(1, () => 5, 1000, 60000)).toBe(1000);
+    expect(whisperDownloadBackoffMs(1, () => -5, 1000, 60000)).toBe(0);
+  });
+
+  it('defaults to the module backoff window', () => {
+    const value = whisperDownloadBackoffMs(1, () => 1);
+    expect(value).toBe(
+      Math.min(WHISPER_DOWNLOAD_BACKOFF_BASE_MS, WHISPER_DOWNLOAD_BACKOFF_MAX_MS),
+    );
+  });
+
+  it('uses Math.random by default, staying within the first-attempt window', () => {
+    const value = whisperDownloadBackoffMs(1);
+    expect(value).toBeGreaterThanOrEqual(0);
+    expect(value).toBeLessThanOrEqual(WHISPER_DOWNLOAD_BACKOFF_BASE_MS);
   });
 });

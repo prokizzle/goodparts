@@ -29,11 +29,15 @@ import {
   WHISPER_MODEL_URL,
   WHISPER_MODEL_BYTES,
   WHISPER_DOWNLOAD_STATE,
+  WHISPER_DOWNLOAD_MAX_ATTEMPTS,
   RECORDING_MAX_DURATION_SEC,
   classifyRecordingDuration,
   shouldStopRecordingOnAppState,
   normalizeRecordingError,
   extractTranscription,
+  isTransientHttpStatus,
+  isRetryableDownloadError,
+  whisperDownloadBackoffMs,
   type WhisperTranscriptionResult,
 } from './recordingUtils';
 // A save gated by the server trial/quota (submit_entry P0001) is an EXPECTED
@@ -163,6 +167,17 @@ async function readDownloadResumeData(): Promise<string | undefined> {
     if (state.url !== WHISPER_MODEL_URL || state.fileUri !== modelCachePath()) {
       return undefined;
     }
+    // Resume data is only usable while the partial file it references still exists.
+    // A prior exhausted run may have deleted the partial (error-page body / size
+    // mismatch) yet left this state file behind; resuming onto a missing file
+    // wedges the download into a self-perpetuating single-attempt failure. Drop the
+    // orphaned state so the next attempt restarts fresh. (A valid resume partial is
+    // SMALLER than the full model, so only missing/empty disqualifies it here.)
+    const partial = await FileSystem.getInfoAsync(state.fileUri);
+    if (!partial.exists || partial.size === 0) {
+      await clearDownloadPauseState();
+      return undefined;
+    }
     return state.resumeData;
   } catch (e) {
     Sentry.captureException(e, { tags: { flow: 'readDownloadResumeData' } });
@@ -174,10 +189,128 @@ async function writeDownloadPauseState(state: WhisperDownloadPauseState): Promis
   await FileSystem.writeAsStringAsync(downloadStatePath(), JSON.stringify(state));
 }
 
+// Best-effort: clearing the pause-state file must NEVER abort the caller. It runs on
+// the success path (a completed download must not fail because state cleanup did),
+// per-attempt in the retry loop, and on the cached-model fast path — a filesystem
+// error here is reported but swallowed.
 async function clearDownloadPauseState(): Promise<void> {
-  const path = downloadStatePath();
-  const info = await FileSystem.getInfoAsync(path);
-  if (info.exists) await FileSystem.deleteAsync(path, { idempotent: true });
+  try {
+    const path = downloadStatePath();
+    const info = await FileSystem.getInfoAsync(path);
+    if (info.exists) await FileSystem.deleteAsync(path, { idempotent: true });
+  } catch (fsError) {
+    Sentry.captureException(fsError, { tags: { flow: 'downloadPauseStateClear' } });
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Result of a single download attempt. `uri` present => success. Otherwise the
+// attempt failed: `retryable` says whether the outer loop should back off and
+// try again, and `resumeData` carries forward a partial (undefined => the next
+// attempt must restart fresh, e.g. after an error-page body or size mismatch).
+type ModelDownloadAttempt =
+  | { ok: true; uri: string }
+  | { ok: false; error: unknown; retryable: boolean; resumeData: string | undefined };
+
+// One download attempt. Inspects the resolved HTTP status (a 5xx/429 RESOLVES
+// with an error-page body, GOODPARTS-IOS-12) and the completed-file size, and
+// maps a mid-stream rejection to resume data so the next attempt continues the
+// partial 148MB file instead of re-downloading it.
+async function attemptModelDownload(
+  cached: string,
+  resumeData: string | undefined,
+): Promise<ModelDownloadAttempt> {
+  const downloadable = FileSystem.createDownloadResumable(
+    WHISPER_MODEL_URL,
+    cached,
+    {},
+    (progress) => {
+      if (progress.totalBytesExpectedToWrite <= 0) return;
+      emitDownloadProgress(
+        progress.totalBytesWritten / progress.totalBytesExpectedToWrite
+      );
+    },
+    resumeData
+  );
+
+  try {
+    const result = await downloadable.downloadAsync();
+    if (!result?.uri) throw new Error('Whisper model download returned no URI');
+
+    // HTTP status gate. downloadAsync() resolves (does not reject) on ANY non-2xx
+    // and writes the response BODY to disk. Accept only a real 2xx (200, or 206 when
+    // a resume returns partial content); treat everything else — 3xx redirect pages,
+    // 4xx, 5xx, or a missing status — as a failed attempt. Discard the body and drop
+    // resumeData so the retry starts fresh rather than resuming onto a wrong body.
+    // Only isTransientHttpStatus (5xx/408/425/429) is worth retrying; a 3xx/4xx is
+    // terminal, so it surfaces immediately instead of burning the retry budget. A
+    // MISSING/non-numeric status is an ambiguous native hiccup, not a definitive
+    // rejection — retry it (bounded) rather than dead-end onboarding on unknown state.
+    const status = result.status;
+    const hasNumericStatus = typeof status === 'number';
+    if (!hasNumericStatus || status < 200 || status >= 300) {
+      await FileSystem.deleteAsync(cached, { idempotent: true });
+      return {
+        ok: false,
+        error: new Error(
+          `The voice model download failed (HTTP ${hasNumericStatus ? status : 'unknown'}).`
+        ),
+        retryable: !hasNumericStatus || isTransientHttpStatus(status),
+        resumeData: undefined,
+      };
+    }
+
+    // Integrity gate on a COMPLETED 2xx download. A truncated / throttled body can
+    // finish with the wrong size; initWhisper on it throws the opaque "Failed to
+    // load the model" (GOODPARTS-IOS-W). Delete + restart fresh on the next attempt.
+    const finalInfo = await FileSystem.getInfoAsync(result.uri);
+    if (!finalInfo.exists || finalInfo.size !== WHISPER_MODEL_BYTES) {
+      await FileSystem.deleteAsync(result.uri, { idempotent: true });
+      return {
+        ok: false,
+        error: new Error('The voice model download was incomplete. Please try again on Wi-Fi.'),
+        retryable: true,
+        resumeData: undefined,
+      };
+    }
+
+    return { ok: true, uri: result.uri };
+  } catch (e) {
+    // A mid-stream network fault. Pause to capture resumeData so the next attempt
+    // RESUMES the partial file; pause can fail once the native task has ended, in
+    // which case the next attempt simply restarts.
+    let nextResume: string | undefined;
+    try {
+      const paused = await downloadable.pauseAsync();
+      nextResume = paused?.resumeData ?? undefined;
+    } catch {
+      // native task already ended — no resume data available
+    }
+    return { ok: false, error: e, retryable: isRetryableDownloadError(e), resumeData: nextResume };
+  }
+}
+
+// Keep the persisted resume state in lock-step with the current in-memory resume
+// data. Called after EVERY attempt (not just on exhaustion) so a background/kill
+// between retries can resume the partial 148MB file on the next launch instead of
+// restarting. A falsy resumeData means the partial was deleted (error-page body /
+// size mismatch), so clear any stale state to avoid resuming onto a missing file.
+async function persistDownloadResumeState(
+  cached: string,
+  resumeData: string | undefined
+): Promise<void> {
+  if (resumeData) {
+    try {
+      await writeDownloadPauseState({ url: WHISPER_MODEL_URL, fileUri: cached, resumeData });
+    } catch (fsError) {
+      Sentry.captureException(fsError, { tags: { flow: 'downloadResumeStateWrite' } });
+    }
+  } else {
+    await clearDownloadPauseState();
+  }
 }
 
 async function ensureModelDownloaded(
@@ -217,58 +350,76 @@ async function ensureModelDownloaded(
 
       await FileSystem.makeDirectoryAsync(whisperCacheDir(), { intermediates: true });
       await purgeStaleModels();
-      const resumeData = await readDownloadResumeData();
+      let resumeData = await readDownloadResumeData();
       if (info.exists && info.size !== WHISPER_MODEL_BYTES && !resumeData) {
         await FileSystem.deleteAsync(cached, { idempotent: true });
       }
-      const downloadable = FileSystem.createDownloadResumable(
-        WHISPER_MODEL_URL,
-        cached,
-        {},
-        (progress) => {
-          if (progress.totalBytesExpectedToWrite <= 0) return;
-          emitDownloadProgress(
-            progress.totalBytesWritten / progress.totalBytesExpectedToWrite
-          );
-        },
-        resumeData
+
+      // Bounded retry with exponential backoff + jitter. Hugging Face's CDN throws
+      // transient 5xx/timeouts under load (GOODPARTS-IOS-12); a single attempt then
+      // dead-ends onboarding. Each attempt resumes the partial file when it can, or
+      // restarts fresh after an error-page body / size mismatch.
+      let lastError: unknown = new Error(
+        'The voice model download failed. Please try again on Wi-Fi.'
       );
-      let downloadedUri: string;
-      try {
-        const result = await downloadable.downloadAsync();
-        if (!result?.uri) throw new Error('Whisper model download returned no URI');
-        downloadedUri = result.uri;
-      } catch (e) {
-        Sentry.captureException(e, { tags: { flow: 'downloadResume' } });
-        try {
-          const paused = await downloadable.pauseAsync();
-          if (paused.resumeData) {
-            try {
-              await writeDownloadPauseState(paused);
-            } catch (fsError) {
-              Sentry.captureException(fsError, { tags: { flow: 'downloadResumeStateWrite' } });
-            }
-          }
-        } catch {
-          // pause may fail once the native task has already ended
+      let attemptsMade = 0;
+      // Whether the LAST failure was transient (loop exhausted its retries) vs
+      // terminal (broke early on a non-retryable error). Drives which user-facing
+      // message we surface — a 404 / disk-full shouldn't tell the user to check
+      // their connection.
+      let lastFailureRetryable = false;
+      for (let attempt = 1; attempt <= WHISPER_DOWNLOAD_MAX_ATTEMPTS; attempt++) {
+        attemptsMade = attempt;
+        const outcome = await attemptModelDownload(cached, resumeData);
+        if (outcome.ok) {
+          await clearDownloadPauseState();
+          emitDownloadProgress(1);
+          return outcome.uri;
         }
-        throw e;
+        lastError = outcome.error;
+        lastFailureRetryable = outcome.retryable;
+        resumeData = outcome.resumeData;
+        // Persist (or clear) the resume state after EACH attempt so a background/kill
+        // between retries resumes the partial file next launch instead of restarting.
+        await persistDownloadResumeState(cached, resumeData);
+        if (!outcome.retryable || attempt >= WHISPER_DOWNLOAD_MAX_ATTEMPTS) break;
+        addAppBreadcrumb(
+          'whisper.download',
+          'Retrying whisper model download after a transient failure',
+          {
+            attempt,
+            maxAttempts: WHISPER_DOWNLOAD_MAX_ATTEMPTS,
+            resuming: resumeData != null,
+          },
+          'warning'
+        );
+        await sleep(whisperDownloadBackoffMs(attempt));
       }
 
-      // Integrity gate on a COMPLETED download. A truncated / throttled / redirected
-      // body can finish the native task with the wrong size; initWhisper on that file
-      // then throws the opaque "Failed to load the model" (GOODPARTS-IOS-W) — the exact
-      // App Review 2.1 failure. On a size mismatch, delete the file + clear any pause
-      // state so the retry re-downloads cleanly instead of re-loading (or caching) it.
-      const finalInfo = await FileSystem.getInfoAsync(downloadedUri);
-      if (!finalInfo.exists || finalInfo.size !== WHISPER_MODEL_BYTES) {
-        await FileSystem.deleteAsync(downloadedUri, { idempotent: true });
-        await clearDownloadPauseState();
-        throw new Error('The voice model download was incomplete. Please try again on Wi-Fi.');
-      }
-      await clearDownloadPauseState();
-      emitDownloadProgress(1);
-      return downloadedUri;
+      // Every attempt failed. Resume state is already persisted/cleared per-attempt
+      // above. Capture the REAL error (which may be a raw NSError/network string) to
+      // Sentry — tagged with the ACTUAL attempts made, not the max, so an early break
+      // on a fatal error is visible — but throw a STABLE user-facing message. The
+      // recording/transcription flow feeds a thrown error's `.message` straight into
+      // card copy via normalizeRecordingError, so surfacing "Network request failed"
+      // verbatim would leak a technical string; this keeps the diagnostic in Sentry.
+      // Distinguish an exhausted TRANSIENT outage (retry-worthy → suggest connection)
+      // from a TERMINAL failure (404 / disk-full → don't blame the network) so the
+      // copy stays honest and terminal errors aren't masked as connection blips.
+      const finalError =
+        lastError instanceof Error ? lastError : new Error(String(lastError));
+      Sentry.captureException(finalError, {
+        tags: {
+          flow: 'downloadResume',
+          attempts: attemptsMade,
+          terminal: !lastFailureRetryable,
+        },
+      });
+      throw new Error(
+        lastFailureRetryable
+          ? 'The voice model download keeps failing. Please check your connection and try again.'
+          : 'The voice model could not be prepared. Please try again later.'
+      );
     } finally {
       downloadInFlight = null;
     }
