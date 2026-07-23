@@ -40,6 +40,8 @@ import {
   whisperDownloadBackoffMs,
   type WhisperTranscriptionResult,
 } from './recordingUtils';
+import type { Transcriber, TranscribeOptions } from './transcription/types';
+import { activeTranscriberId } from './transcription/registry';
 // A save gated by the server trial/quota (submit_entry P0001) is an EXPECTED
 // rejection, not a bug: it must not spam Sentry, and its card copy is
 // save-specific (the take transcribed fine) rather than "couldn't transcribe".
@@ -484,7 +486,7 @@ async function ensureContext(
 export async function prefetchWhisperModel(
   onDownloadProgress?: (fraction: number) => void
 ): Promise<void> {
-  await ensureContext(onDownloadProgress);
+  await getActiveTranscriber().prepare(onDownloadProgress);
 }
 
 export interface RecordingState {
@@ -768,11 +770,10 @@ async function drainTranscriptions(): Promise<void> {
       }
 
       try {
-        // transcribeWav aborts the native op (handle.stop()) if the timeout
-        // fires, so a timed-out transcribe is cancelled before the NEXT job
-        // re-enters whisper's single context.
-        const res = await transcribeWav(ctx, job.wavUri);
-        const text = extractTranscription(res);
+        // getActiveTranscriber().transcribe() aborts the native op
+        // (handle.stop()) if the timeout fires, so a timed-out transcribe is
+        // cancelled before the NEXT job re-enters whisper's single context.
+        const text = await getActiveTranscriber().transcribe(job.wavUri, { language: 'en' });
         if (!text) {
           // No speech is TERMINAL, not retriable: re-transcribing runs whisper
           // over the same silence for the same empty result, and retaining the
@@ -1048,13 +1049,19 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
  * and also fired on a native transcribe error — harmless when the op already
  * finished, and it guarantees the context is signalled free on every exit path.
  */
-async function transcribeWav(
-  ctx: WhisperContext,
+// Whisper transcription leaf. Body moved verbatim from the former inline
+// transcribe path (ensureContext -> ctx.transcribe -> extractTranscription);
+// only the signature (wavUri/opts, matching the Transcriber port) and the
+// hardcoded 'en' -> opts.language changed.
+async function transcribeWithWhisper(
   wavUri: string,
-): Promise<WhisperTranscriptionResult> {
-  const handle = ctx.transcribe(wavUri, { language: 'en' });
+  opts: TranscribeOptions,
+): Promise<string> {
+  const ctx = await ensureContext();
+  const handle = ctx.transcribe(wavUri, { language: opts.language });
+  let res: WhisperTranscriptionResult;
   try {
-    return await withTimeout(handle.promise, TRANSCRIBE_TIMEOUT_MS, 'Transcription timed out');
+    res = await withTimeout(handle.promise, TRANSCRIBE_TIMEOUT_MS, 'Transcription timed out');
   } catch (e) {
     if (typeof handle.stop === 'function') {
       try {
@@ -1068,6 +1075,32 @@ async function transcribeWav(
       }
     }
     throw e;
+  }
+  return extractTranscription(res);
+}
+
+// The on-device Whisper engine as a Transcriber. Wraps existing internals; no
+// logic change. Phase 2 adds a sibling cloud impl and getActiveTranscriber()
+// selects between them.
+const whisperTranscriber: Transcriber = {
+  id: 'whisperOnDevice',
+  isReady: isWhisperModelDownloaded,
+  prepare: async (onProgress) => {
+    await ensureContext(onProgress);
+  },
+  transcribe: transcribeWithWhisper,
+  release: () => {
+    context = null;
+  },
+};
+
+// Phase 1: whisper is the only implemented engine, so the selector always
+// resolves to it. Phase 3 threads the user's stored choice in as the first arg.
+function getActiveTranscriber(): Transcriber {
+  switch (activeTranscriberId()) {
+    case 'whisperOnDevice':
+    default:
+      return whisperTranscriber;
   }
 }
 
@@ -1543,5 +1576,5 @@ export async function stopRecording(
 }
 
 export function releaseWhisper(): void {
-  context = null;
+  getActiveTranscriber().release();
 }
