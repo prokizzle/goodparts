@@ -35,3 +35,19 @@ export function isBillingNotAllowedError(error: unknown): boolean {
   const message = messageOf(error);
   return message !== null && message.toLowerCase().includes('not allowed to make the purchase');
 }
+
+/**
+ * Returns true for RevenueCat's ConfigurationError ("There is an issue with your
+ * configuration. Check the underlying error…"), thrown during bootstrap when no
+ * valid products/offerings resolve — the EXPECTED state of a `__DEV__` build using
+ * the test API-key fallback with no Test Store products (GOODPARTS-IOS-Y / -K).
+ * Callers gate Sentry reporting on `__DEV__` so a genuine PRODUCTION
+ * misconfiguration (bad key, missing live products) still surfaces.
+ */
+export function isRevenueCatConfigurationError(error: unknown): boolean {
+  const message = messageOf(error);
+  return (
+    message !== null &&
+    message.toLowerCase().includes('there is an issue with your configuration')
+  );
+}

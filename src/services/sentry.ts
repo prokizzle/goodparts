@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/react-native';
-import type { Breadcrumb, BreadcrumbHint, Integration } from '@sentry/core';
+import type { Breadcrumb, BreadcrumbHint, Integration, Event } from '@sentry/core';
 import { isRunningInExpoGo } from 'expo';
 
 const SENSITIVE_QUERY_KEYS = new Set([
@@ -79,6 +79,31 @@ export function buildSentryIntegrations(defaults: Integration[]): Integration[] 
       maskAllImages: true,
     }),
   ];
+}
+
+// Signatures of a "native module missing from the binary" crash. These come from a
+// STALE DEV BUILD (JS ahead of the native binary — a package added without a fresh
+// dev/prod build) and never happen in a self-consistent production build, so
+// `beforeSend` drops them in `__DEV__` ONLY. A production OTA that ships JS
+// referencing a native module absent from the installed binary still reports.
+const DEV_ONLY_NATIVE_MODULE_SIGNATURES = [
+  'cannot find native module', // e.g. "Cannot find native module 'ExpoNetwork'" (IOS-P)
+  'turbomoduleregistry.getenforcing', // RNGoogleSignin TurboModule (IOS-T)
+  'verify that a module by this name is registered', // TurboModule not-registered tail
+];
+
+/**
+ * True when a Sentry event is a stale-dev-build "native module missing" crash
+ * (GOODPARTS-IOS-P / -T). Pure over the event shape so `beforeSend` can drop it in
+ * `__DEV__` without leaking dev-workflow noise into production Sentry.
+ */
+export function isDevOnlyNativeModuleError(event: Event): boolean {
+  const values = event.exception?.values;
+  if (!values) return false;
+  return values.some((entry) => {
+    const message = typeof entry?.value === 'string' ? entry.value.toLowerCase() : '';
+    return DEV_ONLY_NATIVE_MODULE_SIGNATURES.some((signature) => message.includes(signature));
+  });
 }
 
 export type AppBreadcrumbLevel = 'debug' | 'info' | 'warning' | 'error';

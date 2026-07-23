@@ -1,4 +1,8 @@
-import { isPurchaseUserCancelled, isBillingNotAllowedError } from '../errors';
+import {
+  isPurchaseUserCancelled,
+  isBillingNotAllowedError,
+  isRevenueCatConfigurationError,
+} from '../errors';
 
 describe('isPurchaseUserCancelled', () => {
   it('returns true when userCancelled is true', () => {
@@ -80,5 +84,36 @@ describe('isBillingNotAllowedError', () => {
     expect(isBillingNotAllowedError(null)).toBe(false);
     expect(isBillingNotAllowedError(undefined)).toBe(false);
     expect(isBillingNotAllowedError(42)).toBe(false);
+  });
+});
+
+describe('isRevenueCatConfigurationError', () => {
+  it('matches the RevenueCat ConfigurationError shape (GOODPARTS-IOS-Y / -K)', () => {
+    expect(
+      isRevenueCatConfigurationError({
+        code: 'CONFIGURATION_ERROR',
+        message: 'There is an issue with your configuration. Check the underlying error for more details.',
+      }),
+    ).toBe(true);
+  });
+
+  it('matches an Error instance and is case-insensitive', () => {
+    expect(
+      isRevenueCatConfigurationError(new Error('THERE IS AN ISSUE WITH YOUR CONFIGURATION.')),
+    ).toBe(true);
+  });
+
+  it('matches a raw string', () => {
+    expect(
+      isRevenueCatConfigurationError('there is an issue with your configuration'),
+    ).toBe(true);
+  });
+
+  it('returns false for an unrelated error and non-message values', () => {
+    expect(isRevenueCatConfigurationError(new Error('Network error'))).toBe(false);
+    expect(isRevenueCatConfigurationError('some other failure')).toBe(false);
+    expect(isRevenueCatConfigurationError({ code: 'X' })).toBe(false);
+    expect(isRevenueCatConfigurationError(null)).toBe(false);
+    expect(isRevenueCatConfigurationError(42)).toBe(false);
   });
 });

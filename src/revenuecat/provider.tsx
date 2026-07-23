@@ -3,7 +3,7 @@ import * as Sentry from '@sentry/react-native';
 import Purchases, { CustomerInfo, PurchasesPackage, PurchasesStoreProduct } from 'react-native-purchases';
 import { addAppBreadcrumb } from '../services/sentry';
 import { configureRevenueCat, identifyRevenueCatUser, ENTITLEMENT_ID } from './config';
-import { isPurchaseUserCancelled, isBillingNotAllowedError } from './errors';
+import { isPurchaseUserCancelled, isBillingNotAllowedError, isRevenueCatConfigurationError } from './errors';
 import { loadPaywallProducts, hasPurchasableContent, nextProductRetryDelay } from './loadPaywallProducts';
 import { useJournalStore } from '../store/journalStore';
 
@@ -114,6 +114,11 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
       } catch (e) {
         if (isBillingNotAllowedError(e)) {
           addAppBreadcrumb('purchases', 'RevenueCat unavailable: billing not supported on this device', undefined, 'info');
+        } else if (__DEV__ && isRevenueCatConfigurationError(e)) {
+          // Expected in a dev build using the test API-key fallback with no Test
+          // Store products (GOODPARTS-IOS-Y / -K) — breadcrumb only, don't report.
+          // A PRODUCTION ConfigurationError still falls through to Sentry below.
+          addAppBreadcrumb('purchases', 'RevenueCat not configured in dev (no products) — not reported', undefined, 'info');
         } else {
           addAppBreadcrumb('purchases', 'RevenueCat bootstrap failed', undefined, 'warning');
           Sentry.captureException(e, {

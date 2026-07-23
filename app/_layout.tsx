@@ -18,6 +18,7 @@ import {
   beforeBreadcrumb,
   buildSentryIntegrations,
   navigationIntegration,
+  isDevOnlyNativeModuleError,
 } from '../src/services/sentry';
 
 // Without a DSN (e.g. running the dev client against local Metro, which doesn't
@@ -49,6 +50,12 @@ Sentry.init({
   beforeBreadcrumb,
   beforeSend(event) {
     if (__DEV__ && Platform.OS === 'ios' && process.env.JEST_WORKER_ID) {
+      return null;
+    }
+    // Drop stale-dev-build "native module missing" crashes (GOODPARTS-IOS-P / -T)
+    // in dev only — a self-consistent production build can't produce them, and a
+    // production OTA that references a missing native module still reports.
+    if (__DEV__ && isDevOnlyNativeModuleError(event)) {
       return null;
     }
     return event;

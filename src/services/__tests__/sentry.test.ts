@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/react-native';
-import type { Breadcrumb } from '@sentry/core';
-import { filterAppBreadcrumb, sanitizeBreadcrumbUrl, beforeBreadcrumb, addAppBreadcrumb, buildSentryIntegrations } from '../sentry';
+import type { Breadcrumb, Event } from '@sentry/core';
+import { filterAppBreadcrumb, sanitizeBreadcrumbUrl, beforeBreadcrumb, addAppBreadcrumb, buildSentryIntegrations, isDevOnlyNativeModuleError } from '../sentry';
 
 jest.mock('@sentry/react-native', () => ({
   addBreadcrumb: jest.fn(),
@@ -163,5 +163,49 @@ describe('buildSentryIntegrations', () => {
     const result = buildSentryIntegrations(defaults);
     expect(result.some((i) => i.name === 'Dedupe')).toBe(true);
     expect(result.some((i) => i.name === 'FunctionToString')).toBe(true);
+  });
+});
+
+describe('isDevOnlyNativeModuleError', () => {
+  const eventWith = (value: unknown): Event =>
+    ({ exception: { values: [{ value } as never] } }) as Event;
+
+  it('matches a missing Expo native module (GOODPARTS-IOS-P)', () => {
+    expect(
+      isDevOnlyNativeModuleError(eventWith("Cannot find native module 'ExpoNetwork'")),
+    ).toBe(true);
+  });
+
+  it('matches a missing TurboModule (GOODPARTS-IOS-T), case-insensitively', () => {
+    expect(
+      isDevOnlyNativeModuleError(
+        eventWith(
+          "Invariant Violation: TurboModuleRegistry.getEnforcing(...): 'RNGoogleSignin' could not be found. Verify that a module by this name is registered in the native binary.",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it('scans every exception value, not just the first', () => {
+    const event = {
+      exception: { values: [{ value: 'Some wrapper' }, { value: 'Cannot find native module X' }] },
+    } as Event;
+    expect(isDevOnlyNativeModuleError(event)).toBe(true);
+  });
+
+  it('returns false for an unrelated error', () => {
+    expect(isDevOnlyNativeModuleError(eventWith('TypeError: undefined is not a function'))).toBe(
+      false,
+    );
+  });
+
+  it('returns false when the event has no exception values', () => {
+    expect(isDevOnlyNativeModuleError({} as Event)).toBe(false);
+    expect(isDevOnlyNativeModuleError({ exception: {} } as Event)).toBe(false);
+  });
+
+  it('returns false for a non-string exception value', () => {
+    expect(isDevOnlyNativeModuleError(eventWith(undefined))).toBe(false);
+    expect(isDevOnlyNativeModuleError(eventWith(42))).toBe(false);
   });
 });
