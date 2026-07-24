@@ -42,6 +42,7 @@ import {
 } from './recordingUtils';
 import type { Transcriber, TranscribeOptions } from './transcription/types';
 import { activeTranscriberId } from './transcription/registry';
+import { cloudAssemblyAITranscriber } from './transcription/cloudAssemblyAI';
 // A save gated by the server trial/quota (submit_entry P0001) is an EXPECTED
 // rejection, not a bug: it must not spam Sentry, and its card copy is
 // save-specific (the take transcribed fine) rather than "couldn't transcribe".
@@ -748,22 +749,29 @@ async function drainTranscriptions(): Promise<void> {
       const job = next.job;
       if (!job) break;
 
-      // Whisper context. Normally set by the recording that produced this job;
-      // on relaunch it may not be initialized yet, so lazily ensure it (bounded)
-      // so rehydrated survivors auto-transcribe rather than instantly failing.
-      let ctx = context;
-      if (!ctx) {
-        try {
-          ctx = await withTimeout(
-            ensureContext(),
-            CONTEXT_READY_TIMEOUT_MS,
-            'Could not start transcription. Please try again.',
-          );
-        } catch {
-          ctx = null;
-        }
+      // Active transcriber must be ready before we hand it the job. Routed
+      // through the Transcriber port (not the whisper-specific ensureContext())
+      // so a cloud-active build never touches the whisper model here. Normally
+      // already prepared by the recording that produced this job; on relaunch
+      // it may not be initialized yet, so lazily prepare it (bounded) so
+      // rehydrated survivors auto-transcribe rather than instantly failing. For
+      // whisper, prepare() IS ensureContext() and already short-circuits
+      // instantly once the context is cached in memory, so this is
+      // behavior-identical to the previous ad-hoc context-variable fast path.
+      // Resolve the active engine ONCE per job so prepare() and transcribe() below
+      // are guaranteed the same transcriber (and to avoid repeated selector calls).
+      const transcriber = getActiveTranscriber();
+      let ready = true;
+      try {
+        await withTimeout(
+          transcriber.prepare(),
+          CONTEXT_READY_TIMEOUT_MS,
+          'Could not start transcription. Please try again.',
+        );
+      } catch {
+        ready = false;
       }
-      if (!ctx) {
+      if (!ready) {
         notifyFailed(job.jobId, 'Could not start transcription. Please try again.');
         queueState = failJob(queueState, job.jobId);
         continue;
@@ -773,7 +781,7 @@ async function drainTranscriptions(): Promise<void> {
         // getActiveTranscriber().transcribe() aborts the native op
         // (handle.stop()) if the timeout fires, so a timed-out transcribe is
         // cancelled before the NEXT job re-enters whisper's single context.
-        const text = await getActiveTranscriber().transcribe(job.wavUri, { language: 'en' });
+        const text = await transcriber.transcribe(job.wavUri, { language: 'en' });
         if (!text) {
           // No speech is TERMINAL, not retriable: re-transcribing runs whisper
           // over the same silence for the same empty result, and retaining the
@@ -1098,6 +1106,8 @@ const whisperTranscriber: Transcriber = {
 // resolves to it. Phase 3 threads the user's stored choice in as the first arg.
 function getActiveTranscriber(): Transcriber {
   switch (activeTranscriberId()) {
+    case 'cloudAssemblyAI':
+      return cloudAssemblyAITranscriber;
     case 'whisperOnDevice':
     default:
       return whisperTranscriber;
@@ -1402,24 +1412,24 @@ export async function startRecording(
       return;
     }
 
-    // Model must be ready (RecordingProvider warms it + the record affordance gates on
-    // readiness, but call defensively — returns the cached context if already inited).
+    // The active transcriber must be ready (RecordingProvider warms it + the
+    // record affordance gates on readiness, but call defensively — returns
+    // immediately if already prepared). Routed through the port, not the
+    // whisper-specific ensureContext(), so a cloud-active build never triggers
+    // a whisper model download here; for whisper prepare() IS ensureContext().
     // Init FIRST so a slow first-run init doesn't hold the global iOS audio
     // session in record mode while nothing is recording yet.
-    const ctx = await withTimeout(
-      ensureContext(),
+    //
+    // Deliberately NOT locally try/caught: prepare() resolves or throws (never
+    // resolves falsy, so there's no separate "not ready" case to branch on),
+    // and letting the rejection propagate to the outer catch (below) preserves
+    // its Sentry report + myGen-guarded UI reset — a local catch here would
+    // silently skip both.
+    await withTimeout(
+      getActiveTranscriber().prepare(),
       CONTEXT_READY_TIMEOUT_MS,
       'Could not start transcription. Please try again.'
     );
-    // ensureContext sets the module `context` singleton used by finalize; keep a
-    // local reference too so an early failure surfaces clearly.
-    if (!ctx) {
-      // Same terminal-state reset as the permission-denied path: this start is now
-      // the UI owner and must clear any leftover isTranscribing from a superseded
-      // finalize so the UI can't get stuck.
-      safeNotify(onStateChange, { error: 'Could not start transcription. Please try again.', isRecording: false, isTranscribing: false });
-      return;
-    }
 
     // SDK 56 requires the global audio session to allow recording BEFORE the mic
     // stream starts — otherwise iOS throws RecordingDisabledException. The PCM
@@ -1427,9 +1437,9 @@ export async function startRecording(
     // Claim session ownership BEFORE enabling it, so an orphan finalize that
     // resolves DURING the setAudioModeAsync(true) await sees the bumped
     // generation and skips its restore instead of flipping the session off under
-    // us. Claimed only after permission + ensureContext pass, so an early bail
-    // still leaves ownership with the prior recording; if the enable throws, the
-    // catch restores.
+    // us. Claimed only after permission + the transcriber's prepare() pass, so
+    // an early bail still leaves ownership with the prior recording; if the
+    // enable throws, the catch restores.
     audioSessionGeneration = myGen;
     await withTimeout(
       setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true }),
