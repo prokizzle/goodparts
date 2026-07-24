@@ -7,9 +7,11 @@ import { OnboardingStepShell } from '../src/components/onboarding/OnboardingStep
 import { OnboardingWelcome } from '../src/components/onboarding/OnboardingWelcome';
 import { OnboardingIFSIntro } from '../src/components/onboarding/OnboardingIFSIntro';
 import { OnboardingHowItWorks } from '../src/components/onboarding/OnboardingHowItWorks';
+import { OnboardingTranscription } from '../src/components/onboarding/OnboardingTranscription';
 import { OnboardingPermissions } from '../src/components/onboarding/OnboardingPermissions';
 import { OnboardingFirstPart } from '../src/components/onboarding/OnboardingFirstPart';
 import { OnboardingFocus } from '../src/components/onboarding/OnboardingFocus';
+import { cloudTranscriptionEnabled } from '../src/services/transcription/registry';
 
 interface OnboardingProps { onComplete?: () => void }
 
@@ -23,15 +25,31 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
   // No model-download wall here anymore: onboarding completes immediately and the
   // voice model warms in the background (see useOnboardingFlow). A prep failure is
   // handled at the retry-able record affordance, never as an onboarding dead end.
+  // The transcription engine-select step only appears once cloud transcription is
+  // enabled; with the flag off the flow is the original 6 steps — zero behavior change.
+  const steps = cloudTranscriptionEnabled()
+    ? [
+        <OnboardingWelcome onNext={advance} />,
+        <OnboardingIFSIntro onNext={advance} />,
+        <OnboardingHowItWorks onNext={advance} />,
+        <OnboardingTranscription onNext={advance} />,
+        <OnboardingPermissions onNext={advance} />,
+        <OnboardingFirstPart onComplete={selectFirstPart} />,
+        <OnboardingFocus onComplete={completeWithFocus} />,
+      ]
+    : [
+        <OnboardingWelcome onNext={advance} />,
+        <OnboardingIFSIntro onNext={advance} />,
+        <OnboardingHowItWorks onNext={advance} />,
+        <OnboardingPermissions onNext={advance} />,
+        <OnboardingFirstPart onComplete={selectFirstPart} />,
+        <OnboardingFocus onComplete={completeWithFocus} />,
+      ];
+
   return (
     <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <OnboardingStepShell step={step} onBack={goBack} onSkip={skip}>
-        {step === 0 && <OnboardingWelcome onNext={advance} />}
-        {step === 1 && <OnboardingIFSIntro onNext={advance} />}
-        {step === 2 && <OnboardingHowItWorks onNext={advance} />}
-        {step === 3 && <OnboardingPermissions onNext={advance} />}
-        {step === 4 && <OnboardingFirstPart onComplete={selectFirstPart} />}
-        {step === 5 && <OnboardingFocus onComplete={completeWithFocus} />}
+        {steps[step]}
       </OnboardingStepShell>
     </View>
   );

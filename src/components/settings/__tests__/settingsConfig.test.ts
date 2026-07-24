@@ -14,7 +14,7 @@ describe('SETTINGS_SECTIONS', () => {
 
   it('groups rows under each section as expected', () => {
     const counts = SETTINGS_SECTIONS.map((s) => s.rows.length);
-    expect(counts).toEqual([2, 2, 4, 2, 2, 2]);
+    expect(counts).toEqual([2, 2, 5, 2, 2, 2]);
   });
 
   it('the final untitled section is the auth row', () => {
@@ -26,7 +26,7 @@ describe('SETTINGS_SECTIONS', () => {
   it('navigable rows point at /settings/* routes', () => {
     const routed = SETTINGS_SECTIONS.flatMap((s) => s.rows).filter((r) => r.route);
     expect(routed.map((r) => r.key).sort()).toEqual(
-      ['applock', 'display', 'export', 'parts', 'privacy', 'reminders', 'theme'],
+      ['applock', 'display', 'export', 'parts', 'privacy', 'reminders', 'theme', 'transcription'],
     );
     for (const r of routed) expect(r.route!.startsWith('/settings/')).toBe(true);
   });

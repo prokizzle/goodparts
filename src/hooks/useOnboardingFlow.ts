@@ -6,6 +6,7 @@ import { useRouter } from 'expo-router';
 import { markOnboardingComplete } from '../services/onboardingState';
 import { saveOnboardingProfile } from '../services/onboardingProfile';
 import { prefetchWhisperModel } from '../services/recording';
+import { activeTranscriberId, cloudTranscriptionEnabled } from '../services/transcription/registry';
 import type { FocusKey } from '../components/journal/promptGenerator';
 import { shouldComplete, nextStep, prevStep } from '../components/onboarding/onboardingNavigation';
 import { TOTAL_ONBOARDING_STEPS } from '../components/onboarding/onboardingCopy';
@@ -38,7 +39,13 @@ export function useOnboardingFlow(onComplete?: () => void): {
   // App-Review 2.1 dead end). Any failure now surfaces later at the retry-able record
   // affordance instead.
   useEffect(() => {
-    prefetchWhisperModel().catch(() => {});
+    // Only pre-warm the ~148 MB on-device model when the effective engine resolves to
+    // whisper. Cloud flag OFF ⇒ always whisper ⇒ unchanged behavior. Cloud ON with no
+    // explicit on-device choice yet ⇒ cloud is the default ⇒ skip the download; the
+    // transcription onboarding step pre-warms if the user picks Private.
+    if (activeTranscriberId() === 'whisperOnDevice') {
+      prefetchWhisperModel().catch(() => {});
+    }
   }, []);
 
   // The two onboarding answers, held in a ref so finishOnboarding reads the latest
@@ -64,8 +71,11 @@ export function useOnboardingFlow(onComplete?: () => void): {
   }, [onComplete, router]);
 
   const advance = useCallback(() => {
-    if (shouldComplete(step, TOTAL_ONBOARDING_STEPS)) finishOnboarding();
-    else setStep((s) => nextStep(s, TOTAL_ONBOARDING_STEPS));
+    // One fewer step when cloud transcription is off (the transcription select step is
+    // hidden — see app/onboarding.tsx), so the flow completes at the right final step.
+    const total = cloudTranscriptionEnabled() ? TOTAL_ONBOARDING_STEPS : TOTAL_ONBOARDING_STEPS - 1;
+    if (shouldComplete(step, total)) finishOnboarding();
+    else setStep((s) => nextStep(s, total));
   }, [step, finishOnboarding]);
 
   const selectFirstPart = useCallback((firstPart: string | null) => {

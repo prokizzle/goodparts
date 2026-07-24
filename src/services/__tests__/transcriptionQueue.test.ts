@@ -6,6 +6,7 @@ import {
   startNext,
   complete,
   fail,
+  defer,
   hydrate,
   orphanWavJobIds,
 } from '../transcriptionQueue';
@@ -154,6 +155,24 @@ describe('fail', () => {
     const next = fail(input, 'missing');
     expect(next.queue.map((j) => j.jobId)).toEqual(['1']);
     expect(next.activeId).toBe('1');
+  });
+});
+
+describe('defer', () => {
+  it('clears a matching activeId but KEEPS the job in the queue (re-drainable)', () => {
+    const a = makeJob('1');
+    const b = makeJob('2');
+    const input: QueueState = { queue: [a, b], activeId: '1' };
+    const next = defer(input, '1');
+    expect(next.queue).toEqual([a, b]); // job retained, still at the head
+    expect(next.activeId).toBeNull();
+  });
+
+  it('leaves activeId untouched when it does not match', () => {
+    const input: QueueState = { queue: [makeJob('1'), makeJob('2')], activeId: '1' };
+    const next = defer(input, '2');
+    expect(next.activeId).toBe('1');
+    expect(next.queue.map((j) => j.jobId)).toEqual(['1', '2']);
   });
 });
 

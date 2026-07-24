@@ -37,6 +37,8 @@ interface UseRecordingFlowOptions {
   addPendingTranscription: (pending: PendingTranscription) => void;
   /** Store action: flip a pending card to 'failed' (transcribe/timeout/no-speech/save). */
   failPendingTranscription: (jobId: string, error: string) => void;
+  /** Store action: flip a pending card to 'offline' — a cloud take waiting for network. */
+  markOfflineTranscription: (jobId: string) => void;
   /** Store action: drop a pending card (successful save handoff, or Discard). */
   resolvePendingTranscription: (jobId: string) => void;
 }
@@ -65,6 +67,7 @@ export function useRecordingFlow({
   saveEntry,
   addPendingTranscription,
   failPendingTranscription,
+  markOfflineTranscription,
   resolvePendingTranscription,
 }: UseRecordingFlowOptions): RecordingFlow {
   const [isRecording, setIsRecording] = useState(false);
@@ -89,12 +92,14 @@ export function useRecordingFlow({
     saveEntry,
     addPendingTranscription,
     failPendingTranscription,
+    markOfflineTranscription,
     resolvePendingTranscription,
   });
   wiring.current = {
     saveEntry,
     addPendingTranscription,
     failPendingTranscription,
+    markOfflineTranscription,
     resolvePendingTranscription,
   };
 
@@ -117,6 +122,7 @@ export function useRecordingFlow({
         wiring.current.resolvePendingTranscription(jobId);
       },
       onFailed: (jobId, err) => wiring.current.failPendingTranscription(jobId, err),
+      onOffline: (jobId) => wiring.current.markOfflineTranscription(jobId),
     });
   }, []);
 

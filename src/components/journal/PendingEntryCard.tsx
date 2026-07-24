@@ -27,7 +27,9 @@ export function PendingEntryCard({ pending, onRetry, onDiscard }: PendingEntryCa
   const fmt = formatEntryDate(new Date(pending.createdAt));
   const durationLabel = formatRecordingDuration(pending.durationSec);
   const isFailed = pending.status === 'failed';
+  const isOffline = pending.status === 'offline';
   const badgeColor = isFailed ? colors.error : colors.accent;
+  const badgeLabel = isFailed ? 'Failed' : isOffline ? 'Waiting' : 'Transcribing';
 
   return (
     <SurfaceCard elevated={false} style={styles.card}>
@@ -37,7 +39,7 @@ export function PendingEntryCard({ pending, onRetry, onDiscard }: PendingEntryCa
         </Text>
         <View style={[styles.badge, { backgroundColor: badgeColor + '22' }]}>
           <Text style={[styles.badgeText, { color: badgeColor }]}>
-            {isFailed ? 'Failed' : 'Transcribing'}
+            {badgeLabel}
           </Text>
         </View>
       </View>
@@ -69,6 +71,10 @@ export function PendingEntryCard({ pending, onRetry, onDiscard }: PendingEntryCa
             </TouchableOpacity>
           </View>
         </>
+      ) : isOffline ? (
+        <Text style={[styles.transcribingText, styles.offlineText]}>
+          Saved. We'll transcribe this when you're back online.
+        </Text>
       ) : (
         <View style={styles.transcribingRow}>
           <ActivityIndicator size="small" color={colors.accent} />
@@ -119,6 +125,9 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       fontSize: 15,
       lineHeight: 22,
       color: colors.textPrimary,
+    },
+    offlineText: {
+      marginTop: 12,
     },
     failedTitle: {
       marginTop: 10,

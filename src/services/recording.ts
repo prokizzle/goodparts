@@ -18,6 +18,7 @@ import {
   startNext,
   complete,
   fail as failJob,
+  defer as deferJob,
   hydrate,
   orphanWavJobIds,
   type QueueState,
@@ -43,6 +44,8 @@ import {
 import type { Transcriber, TranscribeOptions } from './transcription/types';
 import { activeTranscriberId } from './transcription/registry';
 import { cloudAssemblyAITranscriber } from './transcription/cloudAssemblyAI';
+import { shouldQueueForLater } from './transcriptionOfflineState';
+import { isOnline } from './network';
 // A save gated by the server trial/quota (submit_entry P0001) is an EXPECTED
 // rejection, not a bug: it must not spam Sentry, and its card copy is
 // save-specific (the take transcribed fine) rather than "couldn't transcribe".
@@ -550,6 +553,9 @@ export interface TranscriptionCallbacks {
   ) => Promise<void>;
   /** Fired on transcribe error, timeout, empty/no-speech, OR save failure. */
   onFailed: (jobId: string, error: string) => void;
+  /** Fired when a cloud upload can't proceed because the device is offline — the
+   *  take is queued (not failed) and auto-retries on reconnect. */
+  onOffline: (jobId: string) => void;
 }
 
 // AsyncStorage key for the durable transcription queue — the set of every
@@ -637,6 +643,16 @@ function notifyFailed(jobId: string, error: string): void {
     cb.onFailed(jobId, error);
   } catch (e) {
     Sentry.captureException(e, { tags: { flow: 'onFailed' } });
+  }
+}
+
+function notifyOffline(jobId: string): void {
+  const cb = transcriptionCallbacks;
+  if (!cb) return;
+  try {
+    cb.onOffline(jobId);
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'onOffline' } });
   }
 }
 
@@ -732,6 +748,54 @@ async function listRecordingWavJobIds(): Promise<string[]> {
 }
 
 /**
+ * expo-network resolves its native module at import-eval time, so a static import
+ * takes the bundle down when the module is absent (see useNetworkStatus). Lazy-require
+ * inside try/catch so a missing module degrades to "assume online" instead of wedging
+ * the queue as permanently-offline.
+ */
+function loadNetwork(): typeof import('expo-network') | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('expo-network');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Best-effort connectivity check for the background worker. Defaults to ONLINE when
+ * expo-network is unavailable or the probe throws, so a missing module can never queue
+ * every take offline forever (it degrades to the pre-existing fail-on-upload path).
+ */
+async function isOnlineNow(): Promise<boolean> {
+  const Network = loadNetwork();
+  if (!Network) return true;
+  try {
+    return isOnline(await Network.getNetworkStateAsync());
+  } catch {
+    return true;
+  }
+}
+
+// One-shot reconnect listener: registered when a cloud job is deferred offline, it
+// re-drains the queue the moment connectivity returns, then removes itself so it never
+// leaks or fires again for an already-drained queue.
+let reconnectSub: { remove: () => void } | null = null;
+function registerReconnectDrain(): void {
+  if (reconnectSub) return; // already waiting for reconnect
+  const Network = loadNetwork();
+  if (!Network) return;
+  reconnectSub = Network.addNetworkStateListener((state) => {
+    if (!isOnline(state)) return;
+    if (reconnectSub) {
+      reconnectSub.remove();
+      reconnectSub = null;
+    }
+    void drainTranscriptions();
+  });
+}
+
+/**
  * Single-flight background worker. Drains the FIFO, transcribing one job at a
  * time on whisper's one context. On success: save the entry, drop the job +
  * WAV. On failure (transcribe error / timeout / no-speech / save): retain the
@@ -761,6 +825,21 @@ async function drainTranscriptions(): Promise<void> {
       // Resolve the active engine ONCE per job so prepare() and transcribe() below
       // are guaranteed the same transcriber (and to avoid repeated selector calls).
       const transcriber = getActiveTranscriber();
+
+      // Offline gate (§9.5): a cloud upload needs connectivity. When offline, don't
+      // attempt a doomed upload — mark the card 'offline' (not failed), leave the job at
+      // the head of the queue via defer(), register a one-shot reconnect re-drain, and
+      // stop this pass. On-device whisper never needs the network, so it never queues.
+      if (
+        transcriber.id === 'cloudAssemblyAI' &&
+        shouldQueueForLater({ engine: 'cloudAssemblyAI', online: await isOnlineNow() })
+      ) {
+        notifyOffline(job.jobId);
+        queueState = deferJob(queueState, job.jobId);
+        registerReconnectDrain();
+        break;
+      }
+
       let ready = true;
       try {
         await withTimeout(

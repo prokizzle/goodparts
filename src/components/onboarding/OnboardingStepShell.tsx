@@ -5,6 +5,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { canGoBack, dotCount, activeDotIndex } from './onboardingNavigation';
 import { skipOrDoneLabel, TOTAL_ONBOARDING_STEPS } from './onboardingCopy';
+import { cloudTranscriptionEnabled } from '../../services/transcription/registry';
 
 interface OnboardingStepShellProps {
   step: number;
@@ -20,9 +21,12 @@ export function OnboardingStepShell({
   children,
 }: OnboardingStepShellProps) {
   const { colors } = useTheme();
-  const skipLabel = skipOrDoneLabel(step, TOTAL_ONBOARDING_STEPS);
+  // One fewer step when cloud transcription is off (the transcription select step is
+  // hidden — see app/onboarding.tsx), so the dots + Done label track the real length.
+  const total = cloudTranscriptionEnabled() ? TOTAL_ONBOARDING_STEPS : TOTAL_ONBOARDING_STEPS - 1;
+  const skipLabel = skipOrDoneLabel(step, total);
   const showBack = canGoBack(step);
-  const numDots = dotCount(TOTAL_ONBOARDING_STEPS);
+  const numDots = dotCount(total);
   const activeIndex = activeDotIndex(step);
 
   return (

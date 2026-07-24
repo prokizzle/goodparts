@@ -11,7 +11,7 @@ interface OnboardingFirstPartProps {
   onComplete: (firstPart: string | null) => void;
 }
 
-const copy = STEP_COPY[4];
+const copy = STEP_COPY[5];
 
 // The "Someone else" option has no role, so it renders without a dot and seeds no
 // specific archetype.

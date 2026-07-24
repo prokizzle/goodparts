@@ -15,6 +15,7 @@ import { nextCursor, appendPage, computeHasMore } from './entriesPagination';
 import {
   add as addPending,
   fail as failPending,
+  markOffline as markOfflinePending,
   resolve as resolvePending,
   type PendingTranscription,
 } from './pendingTranscriptions';
@@ -104,6 +105,8 @@ interface JournalState {
   addPendingTranscription: (pending: PendingTranscription) => void;
   /** Flip the card matching `jobId` to `status: 'failed'` with the given error. */
   failPendingTranscription: (jobId: string, error: string) => void;
+  /** Flip a pending card to 'offline' — a cloud take waiting for connectivity. */
+  markOfflineTranscription: (jobId: string) => void;
   /** Drop the card matching `jobId` — the success handoff AND the Discard drop. */
   resolvePendingTranscription: (jobId: string) => void;
   loadAll: () => Promise<void>;
@@ -372,6 +375,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     set((s) => ({ pendingTranscriptions: addPending(s.pendingTranscriptions, pending) })),
   failPendingTranscription: (jobId, error) =>
     set((s) => ({ pendingTranscriptions: failPending(s.pendingTranscriptions, jobId, error) })),
+  markOfflineTranscription: (jobId) =>
+    set((s) => ({ pendingTranscriptions: markOfflinePending(s.pendingTranscriptions, jobId) })),
   resolvePendingTranscription: (jobId) =>
     set((s) => ({ pendingTranscriptions: resolvePending(s.pendingTranscriptions, jobId) })),
 

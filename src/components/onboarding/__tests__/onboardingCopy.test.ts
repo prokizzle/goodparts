@@ -11,8 +11,8 @@ import {
 } from '../onboardingCopy';
 
 describe('TOTAL_ONBOARDING_STEPS', () => {
-  it('is 6', () => {
-    expect(TOTAL_ONBOARDING_STEPS).toBe(6);
+  it('is 7', () => {
+    expect(TOTAL_ONBOARDING_STEPS).toBe(7);
   });
 });
 
@@ -26,18 +26,23 @@ describe('STEP_COPY', () => {
     expect(STEP_COPY[0].eyebrow).toBe('GOODPARTS');
   });
 
-  it('step 4 is the first-part step with Meet them CTA', () => {
-    expect(STEP_COPY[4].ctaLabel).toBe('Meet them');
-    expect(STEP_COPY[4].eyebrow).toBe('04 · FIRST PART');
+  it('step 3 is the transcription step', () => {
+    expect(STEP_COPY[3].eyebrow).toBe('YOUR WORDS');
+    expect(STEP_COPY[3].ctaLabel).toBe('Continue');
   });
 
-  it('step 5 is the focus step', () => {
-    expect(STEP_COPY[5].headline).toBe('What brought you here?');
-    expect(STEP_COPY[5].eyebrow).toBe('05 · YOUR FOCUS');
+  it('step 5 is the first-part step with Meet them CTA', () => {
+    expect(STEP_COPY[5].ctaLabel).toBe('Meet them');
+    expect(STEP_COPY[5].eyebrow).toBe('FIRST PART');
+  });
+
+  it('step 6 is the focus step', () => {
+    expect(STEP_COPY[6].headline).toBe('What brought you here?');
+    expect(STEP_COPY[6].eyebrow).toBe('YOUR FOCUS');
   });
 
   it('intermediate steps have Continue CTA', () => {
-    for (let i = 1; i <= 3; i++) {
+    for (let i = 1; i <= 4; i++) {
       expect(STEP_COPY[i].ctaLabel).toBe('Continue');
     }
   });
@@ -51,24 +56,24 @@ describe('copyForStep', () => {
   });
 
   it('returns copy for last step', () => {
-    const copy = copyForStep(5);
+    const copy = copyForStep(6);
     expect(copy?.ctaLabel).toBe('Start journaling');
   });
 
   it('returns undefined for an out-of-range index', () => {
     expect(copyForStep(-1)).toBeUndefined();
-    expect(copyForStep(6)).toBeUndefined();
+    expect(copyForStep(7)).toBeUndefined();
   });
 });
 
 describe('skipOrDoneLabel', () => {
   it('returns Done on the last step', () => {
-    expect(skipOrDoneLabel(5, 6)).toBe('Done');
+    expect(skipOrDoneLabel(6, 7)).toBe('Done');
   });
 
   it('returns Skip on earlier steps', () => {
-    expect(skipOrDoneLabel(0, 6)).toBe('Skip');
-    expect(skipOrDoneLabel(4, 6)).toBe('Skip');
+    expect(skipOrDoneLabel(0, 7)).toBe('Skip');
+    expect(skipOrDoneLabel(5, 7)).toBe('Skip');
   });
 });
 

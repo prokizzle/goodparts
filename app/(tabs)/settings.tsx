@@ -20,6 +20,9 @@ import { getAppLock, DEFAULT_APP_LOCK } from '../../src/services/appLockPreferen
 import { getAppearance, DEFAULT_APPEARANCE, type ThemeScheme, type TextSize } from '../../src/services/appearancePreferences';
 import { getAccount, signOut as accountSignOut, deleteAccount as accountDeleteAccount, type Account, SIGNED_OUT } from '../../src/services/accountAuth';
 import { USE_SUPABASE } from '../../src/supabase/config';
+import { cloudTranscriptionEnabled } from '../../src/services/transcription/registry';
+import { cachedTranscriptionPreference } from '../../src/services/transcriptionPreference';
+import type { TranscriptionChoice } from '../../src/services/transcriptionPreferenceState';
 
 const FEEDBACK_EMAIL = 'mailto:support@goodparts.app?subject=GoodParts%20feedback';
 const HELP_URL = 'https://goodparts.app/help';
@@ -39,6 +42,12 @@ export default function SettingsTab() {
   const [reminderSummary, setReminderSummary] = useState('Off');
   const [appLockOn, setAppLockOn] = useState(false);
   const [textSize, setTextSize] = useState<TextSize>('medium');
+  // The transcription choice lives in a module cache (not AsyncStorage-loaded here), so
+  // mirror it into state and refresh on focus — otherwise the row subtitle can stay stale
+  // after the sub-screen changes it without any other focus-loaded value changing.
+  const [transcriptionChoice, setTranscriptionChoice] = useState<TranscriptionChoice | null>(
+    cachedTranscriptionPreference().choice,
+  );
   const [paywallVisible, setPaywallVisible] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
@@ -47,6 +56,8 @@ export default function SettingsTab() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
+      // Synchronous cache read — reflects a choice changed in the transcription sub-screen.
+      setTranscriptionChoice(cachedTranscriptionPreference().choice);
       // Each read falls back to its default so one rejected AsyncStorage call
       // can't blank the whole screen.
       Promise.all([
@@ -177,6 +188,12 @@ export default function SettingsTab() {
           destructive: account.signedIn,
           onPress: handleAuth,
         };
+      case 'transcription':
+        return {
+          ...base,
+          subtitle: transcriptionChoice === 'onDevice' ? 'Private · on-device' : 'Cloud',
+          onPress: nav,
+        };
       case 'delete-account':
         return { ...base, destructive: true, onPress: handleDeleteAccount };
       default:
@@ -235,6 +252,9 @@ export default function SettingsTab() {
                 // Account deletion only works on the Supabase backend; hide the row
                 // in Firebase mode where accountAuth.deleteAccount() is a no-op.
                 .filter((row) => row.key !== 'delete-account' || USE_SUPABASE)
+                // The transcription engine choice only matters when cloud is enabled;
+                // hide the row entirely while the flag is off (zero behavior change).
+                .filter((row) => row.key !== 'transcription' || cloudTranscriptionEnabled())
                 .map((row, rIdx, rows) => {
                   const p = resolveRow(row);
                   return <SettingsRow key={row.key} {...p} last={rIdx === rows.length - 1} />;

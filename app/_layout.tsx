@@ -14,6 +14,7 @@ import { ErrorBoundary } from '../src/components/ErrorBoundary';
 import { useOTAUpdates } from '../src/hooks/useOTAUpdates';
 import { AppLockGate } from '../src/components/AppLockGate';
 import { isRunningInExpoGo } from 'expo';
+import { loadTranscriptionPreference } from '../src/services/transcriptionPreference';
 import {
   beforeBreadcrumb,
   buildSentryIntegrations,
@@ -84,6 +85,9 @@ function RootLayout() {
   const initialize = useJournalStore((s) => s.initialize);
   useEffect(() => {
     initialize();
+    // Hydrate the transcription-preference cache before the first recording so the
+    // synchronous engine selector (getActiveTranscriber) sees the user's choice.
+    void loadTranscriptionPreference();
     Promise.resolve(setupNotifications()).catch(() => {});
     Promise.resolve(registerForPushNotifications()).catch(() => {});
     Promise.resolve(restoreScheduledReminders()).catch(() => {});
@@ -129,6 +133,7 @@ function RootLayout() {
                 <Stack.Screen name="settings/privacy" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="settings/app-lock" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="settings/export" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="settings/transcription" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="settings/sign-in" options={{ presentation: 'modal' }} />
               </Stack>
             </AppLockGate>

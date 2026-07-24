@@ -104,6 +104,20 @@ export function fail(state: QueueState, jobId: string): QueueState {
 }
 
 /**
+ * Offline deferral. Clear a matching `activeId` (so the single-flight worker can
+ * stop cleanly) but KEEP the job in the queue — unlike {@link fail}, the job stays
+ * at the head of the runtime queue so a re-drain on reconnect picks it up again.
+ * Used when a cloud upload can't proceed because the device is offline: the take is
+ * neither lost nor failed, just waiting for connectivity.
+ */
+export function defer(state: QueueState, jobId: string): QueueState {
+  return {
+    queue: state.queue,
+    activeId: state.activeId === jobId ? null : state.activeId,
+  };
+}
+
+/**
  * Startup rebuild. Partition the persisted jobs by whether their WAV still
  * exists on disk:
  *  - survivors (WAV present) → the rebuilt {@link QueueState} (nothing active),

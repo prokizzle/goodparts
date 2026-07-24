@@ -44,9 +44,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   },
   {
     title: 'Privacy & data',
-    footer: 'Audio is processed on-device by default. AI analysis is opt-in and uses anonymized text only.',
+    footer: 'Your recordings are transcribed into text and never used to train AI. AI analysis is opt-in and uses anonymized text only.',
     rows: [
-      { key: 'privacy', icon: 'check', iconColor: 'success', title: 'Privacy & data', subtitle: 'On-device · encrypted', route: '/settings/privacy' },
+      { key: 'privacy', icon: 'check', iconColor: 'success', title: 'Privacy & data', subtitle: 'Encrypted · never trains AI', route: '/settings/privacy' },
+      // Shown only when cloud transcription is enabled (filtered at runtime in
+      // app/(tabs)/settings.tsx); the choice has no effect while the flag is off.
+      { key: 'transcription', icon: 'mic', title: 'Transcription', subtitle: 'Cloud', route: '/settings/transcription' },
       { key: 'sync', icon: 'cloud', title: 'Sync & backup', value: '—' },
       { key: 'applock', icon: 'gear', title: 'App lock', value: 'Off', route: '/settings/app-lock' },
       { key: 'export', icon: 'layers', title: 'Export your data', subtitle: 'JSON · transcripts', route: '/settings/export' },

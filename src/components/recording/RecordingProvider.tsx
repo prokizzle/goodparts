@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Modal } from 'react-native';
 import { useRecordingFlow } from '../../hooks/useRecordingFlow';
 import { useJournalStore } from '../../store/journalStore';
@@ -9,6 +9,14 @@ import type { Insight } from '../../data/model';
 import { useWhisperModelPreparation } from '../../hooks/useWhisperModelPreparation';
 import { recordModelStatus } from './recordModelStatus';
 import { RecordModal } from './RecordModal';
+import { TranscriptionConsentModal } from './TranscriptionConsentModal';
+import { activeTranscriberId } from '../../services/transcription/registry';
+import { shouldPromptCloudConsent } from '../../services/transcriptionPreferenceState';
+import {
+  cachedTranscriptionPreference,
+  saveCloudConsent,
+  saveTranscriptionChoice,
+} from '../../services/transcriptionPreference';
 
 interface BeginRecordOptions {
   /** Run when a fresh start is dispatched — gate + single-start guard passed (e.g.
@@ -54,6 +62,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const addEntry = useJournalStore((s) => s.addEntry);
   const addPendingTranscription = useJournalStore((s) => s.addPendingTranscription);
   const failPendingTranscription = useJournalStore((s) => s.failPendingTranscription);
+  const markOfflineTranscription = useJournalStore((s) => s.markOfflineTranscription);
   const resolvePendingTranscription = useJournalStore((s) => s.resolvePendingTranscription);
   const trialEntriesUsed = useJournalStore((s) => s.trialEntriesUsed);
   const subscriptionStatus = useJournalStore((s) => s.subscriptionStatus);
@@ -61,7 +70,12 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
 
   const [paywallVisible, setPaywallVisible] = useState(false);
   const [insightRecord, setInsightRecord] = useState<Insight | null>(null);
+  const [consentVisible, setConsentVisible] = useState(false);
   const startPendingRef = useRef(false);
+  // The take (promptId + begin options) held while the cloud-consent modal is open, so
+  // the consent handlers can start it exactly as a normal dispatch would (incl. onStart).
+  const pendingPromptIdRef = useRef<string | null>(null);
+  const pendingOptsRef = useRef<BeginRecordOptions | null>(null);
 
   const subscribed = isPro || subscriptionStatus === 'active' || subscriptionStatus === 'inGracePeriod';
   const rcSettled = rcReady && !rcError;
@@ -82,13 +96,20 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   );
 
   const { isRecording: recording, duration, partialTranscript, error, hint, handleMic } =
-    useRecordingFlow({ saveEntry, addPendingTranscription, failPendingTranscription, resolvePendingTranscription });
+    useRecordingFlow({ saveEntry, addPendingTranscription, failPendingTranscription, markOfflineTranscription, resolvePendingTranscription });
 
   // The on-device voice model warms here (non-blocking) and gates recording. Until it
   // reports ready, a mic tap surfaces a preparing/retry line instead of starting a
   // doomed take — the non-blocking replacement for the old full-screen download wall
   // that could dead-end App Review (Guideline 2.1).
-  const { state: whisperPrep, retry: retryModel } = useWhisperModelPreparation(true);
+  // The cloud engine needs no on-device model; only prepare whisper when it is the
+  // effective engine. Cloud flag OFF ⇒ always whisper ⇒ unchanged behavior.
+  const cloudEngine = activeTranscriberId() === 'cloudAssemblyAI';
+  const { state: whisperPrep, retry: retryModel } = useWhisperModelPreparation(!cloudEngine);
+  // Force a re-render after a local transcription-choice change (the choice lives in a
+  // module cache, not React state), so `cloudEngine` + the whisper-prep hook above re-sync
+  // to the new engine — e.g. after a consent decline switches cloud → on-device.
+  const [, bumpChoice] = useReducer((n: number) => n + 1, 0);
   const model = recordModelStatus(whisperPrep);
 
   // Only surface the model's preparing/retry line AFTER the user taps record while it
@@ -113,7 +134,11 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         return false;
       }
       if (startPendingRef.current) return false; // a start is already in flight
-      if (!model.ready) {
+
+      // The cloud engine records without a local model; only the on-device engine
+      // needs whisper ready before starting a take.
+      const cloud = activeTranscriberId() === 'cloudAssemblyAI';
+      if (!cloud && !model.ready) {
         // Voice model still preparing (or failed): don't start a doomed take. The tap is
         // the interaction that makes the status relevant, so surface it now; on a failed
         // prep, retry the download. The rest of the app stays usable.
@@ -121,8 +146,29 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         if (model.error) retryModel();
         return false;
       }
+
+      // Trial gate BEFORE the consent gate: a trial-blocked user must hit the paywall,
+      // never the consent modal (else they could start a take from the modal handlers
+      // without ever passing the trial check).
       if (rcSettled && isTrialBlocked(trialEntriesUsed, subscribed)) {
         setPaywallVisible(true);
+        return false;
+      }
+
+      // Just-in-time consent safety net: a cloud upload with no recorded consent
+      // (residual case — onboarding/Settings are the primary consent surfaces). Hold the
+      // take (promptId + opts) until the user answers the modal; the consent handlers
+      // start it, running opts.onStart just like a normal dispatch.
+      if (
+        cloud &&
+        shouldPromptCloudConsent({
+          engine: 'cloudAssemblyAI',
+          consentGrantedAt: cachedTranscriptionPreference().cloudConsentGrantedAt,
+        })
+      ) {
+        pendingPromptIdRef.current = promptId;
+        pendingOptsRef.current = opts ?? null;
+        setConsentVisible(true);
         return false;
       }
       startPendingRef.current = true;
@@ -144,6 +190,36 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     [recording],
   );
   const showPaywall = useCallback(() => setPaywallVisible(true), []);
+
+  // Resolve the consent modal by starting the held take. Accept stamps consent and
+  // records via cloud; decline switches to on-device and records with whisper (the
+  // background worker downloads the model on demand if it isn't present yet).
+  const handleConsentAccept = useCallback(() => {
+    setConsentVisible(false);
+    void saveCloudConsent(Date.now());
+    const promptId = pendingPromptIdRef.current;
+    const opts = pendingOptsRef.current;
+    pendingPromptIdRef.current = null;
+    pendingOptsRef.current = null;
+    startPendingRef.current = true;
+    opts?.onStart?.();
+    void handleMic(promptId);
+  }, [handleMic]);
+
+  const handleConsentDecline = useCallback(() => {
+    // Decline → transcribe on-device from now on. The whisper model may still need to
+    // download, so don't start a take with no feedback: clear the held take, free the
+    // start guard, surface the existing "getting ready" hint, and force a re-render so the
+    // model-prep hook re-enables for the now-effective whisper engine. The user records
+    // once it's ready.
+    setConsentVisible(false);
+    pendingPromptIdRef.current = null;
+    pendingOptsRef.current = null;
+    startPendingRef.current = false;
+    void saveTranscriptionChoice('onDevice');
+    setRecordBlockedByModel(true);
+    bumpChoice();
+  }, []);
 
   // Surface the model's preparing/retry line through the same hint/error channel the
   // record surfaces already render — but ONLY once the user has tapped record while it
@@ -178,6 +254,11 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         hint={mergedHint}
         beginRecord={beginRecord}
         onClose={() => setInsightRecord(null)}
+      />
+      <TranscriptionConsentModal
+        visible={consentVisible}
+        onAccept={handleConsentAccept}
+        onDecline={handleConsentDecline}
       />
     </RecordingContext.Provider>
   );

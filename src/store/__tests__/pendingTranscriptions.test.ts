@@ -1,6 +1,7 @@
 import {
   add,
   fail,
+  markOffline,
   resolve,
   mergeForFeed,
   type FeedItem,
@@ -59,6 +60,22 @@ describe('fail', () => {
   });
 });
 
+describe('markOffline', () => {
+  it('flips the matching card to offline, leaving others untouched', () => {
+    const list = [card({ jobId: '1' }), card({ jobId: '2' })];
+    const next = markOffline(list, '1');
+    expect(next[0]).toEqual({ ...list[0], status: 'offline' });
+    expect(next[1]).toBe(list[1]); // non-matching untouched (same ref)
+    expect(next).not.toBe(list);
+  });
+
+  it('returns the SAME list reference when jobId is absent', () => {
+    const list = [card({ jobId: '1' })];
+    const next = markOffline(list, 'missing');
+    expect(next).toBe(list);
+  });
+});
+
 describe('resolve', () => {
   it('removes the matching card (success handoff / discard)', () => {
     const list = [card({ jobId: '1' }), card({ jobId: '2' })];
@@ -112,17 +129,19 @@ describe('mergeForFeed', () => {
     expect(feed[0]).toEqual({ kind: 'pending', value: first });
   });
 
-  it('keeps transcribing and failed cards but drops any other status', () => {
-    const transcribing = card({ jobId: 't', createdAt: 300 });
-    const failed = card({ jobId: 'f', createdAt: 200, status: 'failed', error: 'x' });
+  it('keeps transcribing, failed, and offline cards but drops any other status', () => {
+    const transcribing = card({ jobId: 't', createdAt: 400 });
+    const failed = card({ jobId: 'f', createdAt: 300, status: 'failed', error: 'x' });
+    const offline = card({ jobId: 'o', createdAt: 200, status: 'offline' });
     // Simulate a stray status that must be filtered out (defensive branch).
     const done = { ...card({ jobId: 'd', createdAt: 100 }), status: 'done' } as unknown as PendingTranscription;
 
-    const feed = mergeForFeed([transcribing, failed, done], [] as { id: string }[]);
+    const feed = mergeForFeed([transcribing, failed, offline, done], [] as { id: string }[]);
 
     expect(feed).toEqual<FeedItem<{ id: string }>[]>([
       { kind: 'pending', value: transcribing },
       { kind: 'pending', value: failed },
+      { kind: 'pending', value: offline },
     ]);
   });
 });

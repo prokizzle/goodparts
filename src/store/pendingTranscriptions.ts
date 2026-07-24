@@ -3,8 +3,9 @@
  *
  * A pending card mirrors a background {@link TranscriptionJob} by `jobId` and
  * lives in the journal feed from the moment capture stops until the entry is
- * saved (resolve) or the user discards a failed take. It is ONLY ever
- * 'transcribing' or 'failed' — a successful transcription is REMOVED (the real
+ * saved (resolve) or the user discards a failed take. Its status is only ever
+ * 'transcribing', 'failed', or 'offline' (a cloud take queued while the device is
+ * offline, awaiting reconnect) — a successful transcription is REMOVED (the real
  * entry replaces it), never marked "done".
  *
  * These functions are pure: no I/O, no `Date.now()`/`Math.random()`, and they
@@ -23,7 +24,7 @@ export interface PendingTranscription {
   promptId: string | null;
   /** == the job's `createdAt` (shared source of truth, drives feed order). */
   createdAt: number;
-  status: 'transcribing' | 'failed';
+  status: 'transcribing' | 'failed' | 'offline';
   /** Set only when `status === 'failed'`. */
   error?: string;
 }
@@ -72,6 +73,21 @@ export function fail(
 }
 
 /**
+ * Flip the card matching `jobId` to `{ ...card, status: 'offline' }` — a cloud take
+ * held because the device is offline (neither running nor failed; it auto-retries on
+ * reconnect). Same-reference when nothing matches so a no-op doesn't churn subscribers.
+ */
+export function markOffline(
+  list: PendingTranscription[],
+  jobId: string,
+): PendingTranscription[] {
+  if (!list.some((card) => card.jobId === jobId)) return list;
+  return list.map((card) =>
+    card.jobId === jobId ? { ...card, status: 'offline' as const } : card,
+  );
+}
+
+/**
  * Remove the card matching `jobId`; if absent, return `list` unchanged. This is
  * BOTH the success handoff (entry saved) and the Discard drop.
  */
@@ -89,7 +105,7 @@ export function resolve(
  * DISPLAY ORDER + DEDUP for the journal feed.
  *
  * Pending cards come FIRST — deduped to a unique `jobId` (first-wins), filtered
- * to `status` in {'transcribing','failed'}, and sorted by `createdAt` DESC
+ * to `status` in {'transcribing','failed','offline'}, and sorted by `createdAt` DESC
  * (newest recording on top). Then `entries` are appended in the GIVEN order.
  * Result = `[ ...orderedPendingCards, ...entryItems ]` — pending ALWAYS above
  * entries.
@@ -106,7 +122,12 @@ export function mergeForFeed<E>(
   const seen = new Set<string>();
   const pendingItems: FeedItem<E>[] = pending
     .filter((card) => {
-      if (card.status !== 'transcribing' && card.status !== 'failed') return false;
+      if (
+        card.status !== 'transcribing' &&
+        card.status !== 'failed' &&
+        card.status !== 'offline'
+      )
+        return false;
       if (seen.has(card.jobId)) return false;
       seen.add(card.jobId);
       return true;

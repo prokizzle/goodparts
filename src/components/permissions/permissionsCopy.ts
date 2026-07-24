@@ -10,7 +10,7 @@ export interface PermissionItem {
 const PERMISSIONS_COPY: Record<PermissionKey, PermissionItem> = {
   mic: {
     label: 'Microphone access',
-    body: 'GoodParts needs your microphone to record journal entries. Your voice stays on-device and is never stored in the cloud as audio.',
+    body: 'GoodParts needs your microphone to record journal entries. Recordings are transcribed into text and the audio is never used to train AI.',
     iconName: 'mic',
     iconFillName: 'micFill',
   },

@@ -11,7 +11,7 @@ interface OnboardingPermissionsProps {
   onNext: () => void;
 }
 
-const copy = STEP_COPY[3];
+const copy = STEP_COPY[4];
 
 export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
   const { colors } = useTheme();

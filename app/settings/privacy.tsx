@@ -14,8 +14,8 @@ type PrivacyBlock = {
 const BLOCKS: PrivacyBlock[] = [
   {
     icon: 'mic',
-    heading: 'On-device transcription',
-    body: 'Your voice is transcribed locally on your phone with an on-device model. Audio is not uploaded for transcription.',
+    heading: 'Your recordings',
+    body: 'Your voice is transcribed into text and is never used to train AI. On-device transcription keeps your audio on your phone and works offline.',
   },
   {
     icon: 'lock',
