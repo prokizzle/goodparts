@@ -26,9 +26,24 @@ export const cloudAssemblyAITranscriber: Transcriber = {
       // atob() isn't reliably available across Hermes/JSC — use the
       // self-contained decoder shared with the WAV assembly path instead.
       const bytes = base64ToBytes(base64);
+      // MUST be an ArrayBuffer, not the Uint8Array view. supabase-js forwards a body
+      // verbatim ONLY for Blob / ArrayBuffer / FormData / string; everything else falls
+      // through to `body = JSON.stringify(functionArgs)` (@supabase/functions-js
+      // FunctionsClient). A Uint8Array is a TypedArray, not `instanceof ArrayBuffer`, so
+      // it was being serialized to `{"0":82,"1":73,...}` and uploaded to AssemblyAI as
+      // the audio file — which rejected it as `text/plain (ASCII text, with very long
+      // lines, with no line terminators)`. The explicit content-type header below does
+      // NOT prevent this: it sets the header, not the serialization.
+      // Built explicitly rather than reaching for `bytes.buffer`: that is typed
+      // ArrayBufferLike (it may be a SharedArrayBuffer, which supabase-js would NOT
+      // treat as a raw body either) and can be longer than the view when the array is
+      // a subarray. This is exact by construction. The extra copy is bounded by the
+      // sync path's own size cap and is dwarfed by the base64 string already in memory.
+      const audio = new ArrayBuffer(bytes.byteLength);
+      new Uint8Array(audio).set(bytes);
       await ensureSupabaseAuth();
       const { data, error } = await supabase.functions.invoke('transcribe', {
-        body: bytes,
+        body: audio,
         headers: { 'content-type': 'application/octet-stream' },
       });
       return parseTranscribeResponse(data, error);
