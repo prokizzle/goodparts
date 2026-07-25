@@ -36,6 +36,126 @@ export async function submitEntry(
   return data;
 }
 
+/** A signed upload target for one `entry-audio` object: where to PUT the file
+ *  bytes (`signedUrl`) and the resulting object path (`path`) to hand to
+ *  `submitAudioEntry`. Returned by {@link createEntryAudioUploadUrl}. */
+export interface EntryAudioUploadTarget {
+  path: string;
+  signedUrl: string;
+}
+
+/**
+ * Mint a signed upload URL for a recording's WAV in the private `entry-audio`
+ * bucket ahead of an audio-first submit, instead of handing this module the
+ * file's bytes: a 30-minute take is up to ~57 MB, and reading + base64-decoding
+ * that into the JS heap just to hand it to `supabase-js` would risk an OOM on
+ * exactly the long recordings this feature exists to support. The caller
+ * (recording.ts) uploads the LOCAL FILE directly to the returned `signedUrl`
+ * via `expo-file-system`'s `uploadAsync`, which streams from disk on the
+ * native side and never materializes the file in JS.
+ *
+ * `objectKey` MUST be unique per submission but IDENTICAL across a retry of
+ * the same job — callers should derive it via
+ * `transcriptionQueue.storageObjectKey(job)` (jobId alone collides across app
+ * restarts; see that helper's doc for why). This function does not
+ * synthesize a key itself: it stays a thin Storage wrapper so the
+ * collision-safety logic lives in one pure, unit-tested place.
+ *
+ * `upsert: true` is passed to `createSignedUploadUrl` (not to the later PUT —
+ * per supabase-js's docs the upsert option only takes effect at mint time for
+ * the signed-URL flow) so a retry of the same job, which re-derives the SAME
+ * objectKey, overwrites the earlier attempt's object cleanly instead of the
+ * mint (or the later upload) failing on a conflict.
+ *
+ * Minting requires only INSERT on `storage.objects` under the RLS policy
+ * scoping writes to the caller's own `{uid}/…` prefix — the same policy the
+ * previous direct-upload path relied on — so the per-user prefix enforcement
+ * is unchanged.
+ */
+export async function createEntryAudioUploadUrl(
+  objectKey: string,
+): Promise<EntryAudioUploadTarget> {
+  // Derive the uid from the session we just validated rather than taking it as a
+  // parameter, mirroring submitEntry/submitAudioEntry. A caller-supplied uid can
+  // disagree with the authenticated session (stale value, store-derived copy),
+  // and the only symptom would be an opaque RLS/403 on a prefix the caller isn't
+  // allowed to write. Deriving it here makes that state unrepresentable.
+  const uid = await ensureSupabaseAuth();
+  const path = `${uid}/${objectKey}.wav`;
+  const { data, error } = await supabase.storage
+    .from('entry-audio')
+    .createSignedUploadUrl(path, { upsert: true });
+  if (error) throw error;
+  // Validate the payload rather than trusting it, like the other wrappers here.
+  // supabase-js types `data` as non-null once `error` is null, but a `{ data:
+  // null, error: null }` or reshaped response would otherwise surface as a bare
+  // "cannot read property of null" from deep inside the upload path.
+  if (typeof data?.signedUrl !== 'string' || data.signedUrl.length === 0) {
+    throw new Error('createSignedUploadUrl returned an unexpected response');
+  }
+  return { path, signedUrl: data.signedUrl };
+}
+
+/**
+ * Remove an `entry-audio` object that no entry ended up claiming — the cleanup
+ * counterpart to {@link createEntryAudioUploadUrl}.
+ *
+ * The bucket is transient by design: the worker deletes each object as soon as
+ * it has handed the audio to the transcription provider. That contract only
+ * covers objects an entry actually references, so when the upload succeeds but
+ * the following `submit_audio_entry` admit fails in a way that proves no entry
+ * was created, nothing server-side will ever collect the object. The caller
+ * deletes it here instead, best-effort — a retry of the same job re-uploads to
+ * the SAME key (see `transcriptionQueue.storageObjectKey`), so removing it is
+ * safe and never strands a pending retry.
+ *
+ * Callers MUST gate this on `services/audioCleanupPolicy.shouldDiscardUploadedAudio`.
+ * A timeout or dropped connection does NOT prove the admit failed — the RPC can
+ * still commit after the client gives up — and deleting there would strand a
+ * real entry on audio that no longer exists.
+ *
+ * Rejects on a Storage error like the other wrappers in this file; callers on a
+ * cleanup path are responsible for swallowing that so it can't displace the
+ * original failure.
+ */
+export async function deleteEntryAudio(path: string): Promise<void> {
+  // Trim once and use the trimmed value: validating one string and sending a
+  // different one would let stray whitespace pass the guard and then fail as an
+  // opaque Storage "not found".
+  const objectPath = path.trim();
+  if (objectPath.length === 0) throw new Error('Cannot delete without a storage path');
+  await ensureSupabaseAuth();
+  const { error } = await supabase.storage.from('entry-audio').remove([objectPath]);
+  if (error) throw error;
+}
+
+/** Admit an audio-first entry: the server transcribes the uploaded WAV async
+ *  and streams status via Realtime. Returns the new entry id. */
+export async function submitAudioEntry(
+  storagePath: string,
+  audioDuration?: number,
+  promptId?: string | null,
+): Promise<string> {
+  // Submit the trimmed value, matching submitEntry's handling of the transcript
+  // — validating one string and sending another would let stray whitespace pass
+  // the guard and then trip the server's own path-ownership check.
+  const objectPath = storagePath.trim();
+  if (objectPath.length === 0) {
+    throw new Error('Cannot submit an entry without a storage path');
+  }
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase.rpc('submit_audio_entry', {
+    p_storage_path: objectPath,
+    p_audio_duration: audioDuration ?? null,
+    p_prompt_id: promptId ?? null,
+  });
+  if (error) throw error;
+  if (typeof data !== 'string' || data.length === 0) {
+    throw new Error('submit_audio_entry returned an unexpected response');
+  }
+  return data;
+}
+
 /**
  * Fire the onboarding prompt seed: the backend RPC claims the seed (idempotent
  * via profiles.prompts_seeded_at) and enqueues a job whose worker stage writes a

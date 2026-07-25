@@ -5,6 +5,7 @@ import {
   BACKEND_STAGE_NAME_TO_KEY,
   failedStageIndexFromError,
 } from '../pipelineUtils';
+import { ENTRY_STAGES } from '../pipeline';
 
 describe('STATUS_TO_STATE', () => {
   it('maps processing statuses to running', () => {
@@ -29,6 +30,7 @@ describe('STATUS_TO_STATE', () => {
 describe('STATUS_BASELINE_FRACTION', () => {
   it('provides fractions that increase monotonically through the pipeline', () => {
     const values = [
+      STATUS_BASELINE_FRACTION.transcribing,
       STATUS_BASELINE_FRACTION.received,
       STATUS_BASELINE_FRACTION.cleaning,
       STATUS_BASELINE_FRACTION.analyzing,
@@ -36,6 +38,7 @@ describe('STATUS_BASELINE_FRACTION', () => {
       STATUS_BASELINE_FRACTION.mapping,
       STATUS_BASELINE_FRACTION.forecasting,
       STATUS_BASELINE_FRACTION.synthesizing,
+      STATUS_BASELINE_FRACTION.enriched,
     ];
     for (let i = 1; i < values.length; i++) {
       expect(values[i]).toBeGreaterThan(values[i - 1]);
@@ -44,6 +47,48 @@ describe('STATUS_BASELINE_FRACTION', () => {
 
   it('maps enriched to 1', () => {
     expect(STATUS_BASELINE_FRACTION.enriched).toBe(1);
+  });
+
+  it('carries a fraction for every ENTRY_STAGES key', () => {
+    for (const stage of ENTRY_STAGES) {
+      expect(typeof STATUS_BASELINE_FRACTION[stage.key]).toBe('number');
+    }
+  });
+
+  it('places each fraction inside its own stage band of the ENTRY_STAGES sequence', () => {
+    // usePipelineJobs treats these as OVERALL progress and converts back to
+    // within-stage progress. A fraction outside its own band clamps away, which
+    // is exactly how the values silently went stale when 'transcribing' was
+    // prepended without respacing the rest.
+    const total = ENTRY_STAGES.length;
+    ENTRY_STAGES.forEach((stage, index) => {
+      const fraction = STATUS_BASELINE_FRACTION[stage.key];
+      expect(fraction).toBeGreaterThanOrEqual(index / total);
+      expect(fraction).toBeLessThan((index + 1) / total);
+    });
+  });
+
+  it('converts to a usable within-stage progress the way usePipelineJobs does', () => {
+    const total = ENTRY_STAGES.length;
+    ENTRY_STAGES.forEach((stage, index) => {
+      const stageProgress = STATUS_BASELINE_FRACTION[stage.key] * total - index;
+      expect(stageProgress).toBeGreaterThanOrEqual(0);
+      expect(stageProgress).toBeLessThan(1);
+    });
+  });
+
+  it('pins the exact canonical fractions', () => {
+    expect(STATUS_BASELINE_FRACTION).toEqual({
+      transcribing: 0.02,
+      received: 0.15,
+      cleaning: 0.3,
+      analyzing: 0.45,
+      detecting_persons: 0.55,
+      mapping: 0.7,
+      forecasting: 0.85,
+      synthesizing: 0.95,
+      enriched: 1,
+    });
   });
 });
 
@@ -64,7 +109,12 @@ describe('isRunningStatus', () => {
   it('returns false for unknown statuses', () => {
     expect(isRunningStatus('unknown')).toBe(false);
     expect(isRunningStatus('')).toBe(false);
-    expect(isRunningStatus('transcribing')).toBe(false);
+  });
+
+  it('maps transcribing to a running state with a live listener', () => {
+    expect(STATUS_TO_STATE.transcribing).toBe('running');
+    expect(isRunningStatus('transcribing')).toBe(true);
+    expect(STATUS_BASELINE_FRACTION.transcribing).toBeLessThan(STATUS_BASELINE_FRACTION.received);
   });
 });
 
@@ -103,18 +153,18 @@ describe('failedStageIndexFromError', () => {
   it('returns the correct stage index for a known backend stage', () => {
     const idx = failedStageIndexFromError('cleanup: transcript was empty');
     expect(idx).toBeGreaterThanOrEqual(0);
-    // cleanup → cleaning → index 1 in ENTRY_STAGES
-    expect(idx).toBe(1);
+    // cleanup → cleaning → index 2 in ENTRY_STAGES (transcribing, received, cleaning, ...)
+    expect(idx).toBe(2);
   });
 
   it('returns the correct index for later pipeline stages', () => {
-    expect(failedStageIndexFromError('analyze: model error')).toBe(2);
-    expect(failedStageIndexFromError('forecast: timeout')).toBe(5);
-    expect(failedStageIndexFromError('synthesize_memory: embedding failed')).toBe(6);
+    expect(failedStageIndexFromError('analyze: model error')).toBe(3);
+    expect(failedStageIndexFromError('forecast: timeout')).toBe(6);
+    expect(failedStageIndexFromError('synthesize_memory: embedding failed')).toBe(7);
   });
 
   it('handles stage names with underscores', () => {
     const idx = failedStageIndexFromError('detect_persons: no persons found');
-    expect(idx).toBe(3);
+    expect(idx).toBe(4);
   });
 });

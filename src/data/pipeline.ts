@@ -57,7 +57,19 @@ export const JOB_STATES: Record<JobState, { label: string; icon: string; tone: s
 };
 
 export const ENTRY_STAGES: readonly PipelineStage[] = [
-  { key: 'received',          gentle: 'Received',              tech: 'Audio saved to Cloud Storage',                  fn: 'onEntryCreated',    icon: 'cloud',    tone: '#8a9385', sub: ['Uploading audio', 'Writing entry document'] },
+  // Sub-steps describe the SERVER-side async leg only: the entry row (and so
+  // this stage) exists only after the client upload + submit_audio_entry have
+  // already succeeded, so naming the client upload here would show a finished
+  // step as in-flight.
+  { key: 'transcribing',      gentle: 'Transcribing',          tech: 'AssemblyAI · async',                            fn: 'transcribeAudio',   icon: 'feather',  tone: '#8a9385', sub: ['Queued for transcription', 'Transcribing in the cloud'] },
+  // Same constraint as 'transcribing' above, on BOTH submit paths: no client
+  // upload is ever in flight here. `submit_entry` stores a transcript with no
+  // audio at all, and an audio-first entry only reaches 'received' once the
+  // provider's transcript has been written to the row. What is actually true at
+  // this point is "transcript stored, pipeline queued" (both RPCs end in a
+  // pgmq.send), so the copy says that rather than describing a Cloud Storage
+  // upload that already finished — or never happened.
+  { key: 'received',          gentle: 'Received',              tech: 'Transcript stored · queued for the pipeline',   fn: 'onEntryCreated',    icon: 'cloud',    tone: '#8a9385', sub: ['Saving your entry', 'Queuing the pipeline'] },
   { key: 'cleaning',          gentle: 'Tidying the words',     tech: 'cleanupTranscript · gemini-2.0-flash',          fn: 'cleanupTranscript', icon: 'feather',  tone: '#7a8b6e', sub: ['Removing filler and false starts', 'Restoring punctuation'] },
   { key: 'analyzing',         gentle: 'Listening for parts',   tech: 'decisionEngine → detectParts → upsertParts',    fn: 'analyzeEntry',      icon: 'people',   tone: '#5c6b5a', sub: ['Pre-screening against your parts library', 'Asking the model', 'Reconciling with known parts'] },
   { key: 'detecting_persons', gentle: 'Noticing who came up',  tech: 'detectPersons · summarizePersons',              fn: 'detectPersons',     icon: 'tag',      tone: '#a07259', sub: ['Scanning for people, places & situations', 'Summarizing each mention'] },

@@ -21,6 +21,7 @@ import {
   defer as deferJob,
   hydrate,
   orphanWavJobIds,
+  storageObjectKey,
   type QueueState,
   type TranscriptionJob,
 } from './transcriptionQueue';
@@ -46,10 +47,25 @@ import { activeTranscriberId } from './transcription/registry';
 import { cloudAssemblyAITranscriber } from './transcription/cloudAssemblyAI';
 import { shouldQueueForLater } from './transcriptionOfflineState';
 import { isOnline } from './network';
+import { shouldUseAsyncTranscription } from './transcription/asyncTranscriptionState';
 // A save gated by the server trial/quota (submit_entry P0001) is an EXPECTED
 // rejection, not a bug: it must not spam Sentry, and its card copy is
 // save-specific (the take transcribed fine) rather than "couldn't transcribe".
 import { isExpectedGateRejection } from '../data/trial';
+import {
+  TRANSCRIPTION_HANDLER_UNCONFIGURED,
+  shouldDiscardUploadedAudio,
+} from './audioCleanupPolicy';
+// `supabase/journal.ts` IS a new module-graph edge: cloudAssemblyAI.ts only
+// imports `ensureSupabaseAuth` from `supabase/config.ts` and never touches
+// `supabase/journal.ts`, so recording.ts is the only importer of it under
+// src/services/. That's fine: `supabase/journal.ts` is a data-access module
+// (RPC/Storage wrappers), not the Zustand store, so it doesn't violate the
+// store-free rule below — recording.ts still never imports the store directly
+// (see TranscriptionCallbacks below for how the store IS reached: the callback
+// wiring registered via configureTranscription). Auth is not imported here at
+// all any more: both wrappers resolve the session themselves.
+import { createEntryAudioUploadUrl, deleteEntryAudio } from '../supabase/journal';
 
 // Transcription model: stream raw PCM from the mic into an in-memory buffer while
 // recording, then on stop write a single 16 kHz mono WAV and transcribe the WHOLE
@@ -556,6 +572,28 @@ export interface TranscriptionCallbacks {
   /** Fired when a cloud upload can't proceed because the device is offline — the
    *  take is queued (not failed) and auto-retries on reconnect. */
   onOffline: (jobId: string) => void;
+  /**
+   * Fired for a long cloud take INSTEAD OF {@link onTranscribed}: there is no
+   * local transcript to hand over. `storagePath` is the just-uploaded WAV's
+   * object path in the `entry-audio` bucket (from `createEntryAudioUploadUrl`
+   * + the direct-to-Storage upload below). RETURNS A PROMISE: the wiring
+   * admits an audio-first entry via `submit_audio_entry`,
+   * then resolves the pending card — the entry's pipeline card takes over from
+   * here. The store action deliberately does NOT open a Realtime subscription
+   * of its own (it has no lifecycle to unsubscribe on, so the channel would
+   * leak); live tracking is owned by `usePipelineJobs`'s ref-counted
+   * acquire/release, which picks the row up from its 'transcribing' status like
+   * any other running entry. Mirrors onTranscribed's save-then-resolve shape.
+   * REJECTS on an RPC failure, routed to {@link onFailed} by the worker (WAV +
+   * persisted job retained for Retry; the uploaded Storage object is cleaned up
+   * — see discardUploadedAudio).
+   */
+  onAudioUploaded: (
+    storagePath: string,
+    durationSec: number,
+    promptId: string | null,
+    jobId: string,
+  ) => Promise<void>;
 }
 
 // AsyncStorage key for the durable transcription queue — the set of every
@@ -575,6 +613,24 @@ const TRANSCRIBE_TIMEOUT_MS = RECORDING_MAX_DURATION_SEC * 2 * 1000;
 // must not re-latch the worker. Best-effort — once this elapses we proceed, but
 // stop() has already signalled the native cancel, so re-entrancy is neutralized.
 const TRANSCRIBE_STOP_TIMEOUT_MS = 10_000;
+// Bound the Storage upload for a long (async-path) cloud take. This leg runs
+// inside the SAME single-flight lock as whisper transcription: an unbounded
+// upload would wedge every later queued job — including unrelated short
+// on-device takes — until the OS/network eventually gives up on its own. The
+// WAV is raw 16 kHz mono PCM (~32 KB/s), so the async path (jobs at/above
+// ASYNC_TRANSCRIPTION_THRESHOLD_SEC = 180s) uploads ~5.76 MB at minimum, up to
+// ~57 MB for a full RECORDING_MAX_DURATION_SEC (30 min) take. 10 minutes is
+// generous for that range — even a slow mobile connection sustaining as little
+// as ~100 KB/s finishes the largest take in well under 10 minutes — while still
+// eventually freeing a genuinely stalled upload back to the failure path
+// (WAV + persisted job retained for Retry) instead of hanging forever.
+const UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
+// Bound the orphan-audio cleanup delete (see discardUploadedAudio). It runs on
+// an already-failing path inside the single-flight lock, so it gets a short
+// leash: the job is going to the failure path either way, and a wedged delete
+// must not hold up every later queued job just to tidy one object. Short enough
+// to be invisible, long enough for a single Storage DELETE on a slow link.
+const AUDIO_CLEANUP_TIMEOUT_MS = 15_000;
 // User-facing copy for an empty transcript (whisper returned only non-speech
 // markers, or nothing was said). Reused by the stop path and the worker.
 const NO_SPEECH_MESSAGE = "Didn't catch any speech — please try again.";
@@ -668,6 +724,99 @@ async function notifyTranscribed(
   // callback is wired), rather than being silently dropped.
   if (!cb) throw new Error('Transcription handler not configured');
   await cb.onTranscribed(text, durationSec, promptId, jobId);
+}
+
+async function notifyAudioUploaded(
+  storagePath: string,
+  durationSec: number,
+  promptId: string | null,
+  jobId: string,
+): Promise<void> {
+  const cb = transcriptionCallbacks;
+  // Same reasoning as notifyTranscribed: no callback ⇒ reject so the WAV +
+  // persisted meta are retained and the job auto-retries once wired, instead of
+  // silently dropping a long cloud take. Thrown with the shared constant because
+  // shouldDiscardUploadedAudio matches on it — this rejection happens before any
+  // RPC is issued, so it's one of the cases where deleting the object is safe.
+  if (!cb) throw new Error(TRANSCRIPTION_HANDLER_UNCONFIGURED);
+  await cb.onAudioUploaded(storagePath, durationSec, promptId, jobId);
+}
+
+/**
+ * Delete a just-uploaded `entry-audio` object after the admit that was supposed
+ * to claim it failed. Callers MUST gate this on `shouldDiscardUploadedAudio` —
+ * it is only safe for failures that prove no entry was admitted (gate
+ * rejection, a server rejection raised before the entries insert, no callback
+ * wired), never for a timeout or dropped connection whose outcome is unknown.
+ *
+ * Without this the WAV sits in the private bucket with no entry pointing at it
+ * and no worker that will ever collect it — the bucket's residency contract is
+ * "transient until the worker hands the audio to the provider", which only
+ * holds for objects an admitted entry references. Orphans would otherwise
+ * persist indefinitely.
+ *
+ * STRICTLY best-effort: bounded, and every failure is swallowed after a Sentry
+ * report. The caller rethrows the ORIGINAL admit error immediately after, so a
+ * cleanup problem can never mask or replace the real reason the job failed, and
+ * the job still lands in the existing failure path with its local WAV +
+ * persisted meta retained for Retry. Retry re-uploads to the SAME object key
+ * (`storageObjectKey` is stable per job), so deleting here costs a retry
+ * nothing.
+ */
+async function discardUploadedAudio(storagePath: string): Promise<void> {
+  try {
+    await withTimeout(
+      deleteEntryAudio(storagePath),
+      AUDIO_CLEANUP_TIMEOUT_MS,
+      'Audio cleanup timed out.',
+    );
+  } catch (e) {
+    if (__DEV__) {
+      console.error('[goodparts] orphaned entry-audio cleanup failed:', {
+        storagePath,
+        message: (e as Error)?.message ?? String(e),
+      });
+    }
+    // Worth knowing about — a failed cleanup means audio at rest with no entry
+    // — but never worth failing the job over, so it stops here.
+    Sentry.captureException(e, { tags: { flow: 'discardUploadedAudio' } });
+  }
+}
+
+/**
+ * PUT a job's completed WAV straight from disk to a signed Storage upload URL
+ * via `expo-file-system`'s native `uploadAsync` (BINARY_CONTENT): on both iOS
+ * (`URLSessionUploadTask(fromFile:)`) and Android (OkHttp `File.asRequestBody`)
+ * this streams the file from disk to the network entirely on the native side —
+ * the bytes are NEVER read into the JS heap.
+ *
+ * This replaces an earlier implementation that read the WAV into a base64
+ * string (`FileSystem.readAsStringAsync`) and decoded it to a `Uint8Array`
+ * before handing it to supabase-js's `upload()`. For a 30-minute take (the cap
+ * this feature exists to support) that held a ~76 MB base64 JS string AND a
+ * ~57 MB byte array alive simultaneously — real OOM risk on mid-range Android,
+ * on exactly the long recordings the async-upload path exists to serve.
+ */
+async function uploadWavFile(signedUrl: string, wavUri: string): Promise<void> {
+  // Cheap metadata-only equivalent of the old `bytes.length === 0` guard — a
+  // size probe, not a read, so it doesn't reintroduce a heap load. Guards a
+  // missing/empty WAV (e.g. concurrent cleanup) rather than uploading garbage.
+  const info = await FileSystem.getInfoAsync(wavUri);
+  if (!info.exists || info.size === 0) {
+    throw new Error('Cannot upload empty audio');
+  }
+  const result = await FileSystem.uploadAsync(signedUrl, wavUri, {
+    httpMethod: 'PUT',
+    uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+    headers: { 'Content-Type': 'audio/wav' },
+  });
+  // The signed-upload endpoint resolves (doesn't reject) on a non-2xx same as
+  // the model-download HTTP gate above — a non-2xx status must be treated as a
+  // failed upload so it falls into the SAME retain-WAV/retry path as a thrown
+  // network error, not silently treated as success.
+  if (result.status < 200 || result.status >= 300) {
+    throw new Error(`Audio upload failed (HTTP ${result.status}).`);
+  }
 }
 
 async function readPersistedJobs(): Promise<TranscriptionJob[]> {
@@ -857,6 +1006,67 @@ async function drainTranscriptions(): Promise<void> {
       }
 
       try {
+        if (
+          shouldUseAsyncTranscription({
+            engine: transcriber.id,
+            durationSec: job.durationSec,
+          })
+        ) {
+          // Long cloud take: upload the WAV to Storage and admit an audio-first
+          // entry instead of transcribing locally — AssemblyAI transcribes it
+          // async server-side and the transcript arrives through the entry's
+          // own Realtime pipeline (status 'transcribing' -> ... -> 'enriched').
+          // Any failure here (missing uid, upload, RPC) falls through to the
+          // SAME catch below: WAV + persisted job retained for Retry, exactly
+          // like a failed local transcribe.
+          // storageObjectKey mixes createdAt into the key so a jobId that
+          // recurs after an app restart (transcriptionSeq resets when the
+          // queue is empty at startup) can never upsert over an unrelated
+          // take's still-pending audio — see its doc in transcriptionQueue.ts.
+          // createEntryAudioUploadUrl derives the uid from the session itself,
+          // so the `{uid}/…` prefix can never disagree with the authenticated
+          // user; a rejection there (USE_SUPABASE off, a genuine auth failure)
+          // is the "no uid" case and lands in the SAME catch below.
+          // Mint + transfer share ONE timeout budget (not one each) so the
+          // whole async-upload leg stays bounded by UPLOAD_TIMEOUT_MS, same as
+          // the single-call byte-upload this replaced.
+          const path = await withTimeout(
+            (async () => {
+              const target = await createEntryAudioUploadUrl(storageObjectKey(job));
+              await uploadWavFile(target.signedUrl, job.wavUri);
+              return target.path;
+            })(),
+            UPLOAD_TIMEOUT_MS,
+            'Upload timed out. Please try again.',
+          );
+          try {
+            await notifyAudioUploaded(path, job.durationSec, job.promptId, job.jobId);
+          } catch (e) {
+            // The WAV may be in Storage with no entry claiming it (typically the
+            // RPC hit the trial/quota gate). Nothing server-side will ever
+            // collect an unreferenced object, so remove it here before falling
+            // into the shared failure path below — but ONLY when the failure
+            // proves no entry was admitted. A timeout or dropped connection
+            // doesn't: the RPC can still commit after the client gives up, and
+            // deleting then would strand a real entry on missing audio. See
+            // shouldDiscardUploadedAudio for the full rationale. Best-effort
+            // either way, and the original error is rethrown untouched so the
+            // card copy + retain/retry semantics for the LOCAL WAV and the
+            // persisted job are exactly as before.
+            if (shouldDiscardUploadedAudio(e)) {
+              await discardUploadedAudio(path);
+            }
+            throw e;
+          }
+          // Handoff complete: drop the pending card + the local WAV exactly
+          // like a successful transcribe — the entry's own pipeline card takes
+          // over from here.
+          queueState = complete(queueState, job.jobId);
+          await persistRemoveJob(job.jobId);
+          await deleteWav(job.wavUri);
+          continue;
+        }
+
         // getActiveTranscriber().transcribe() aborts the native op
         // (handle.stop()) if the timeout fires, so a timed-out transcribe is
         // cancelled before the NEXT job re-enters whisper's single context.

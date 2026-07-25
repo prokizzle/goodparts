@@ -1,8 +1,9 @@
 import { JobState } from './pipeline';
 import { ENTRY_STAGES } from './pipeline';
 
-/** Maps Firestore entry statuses to pipeline job states. */
+/** Maps backend entry statuses (Supabase or Firestore) to pipeline job states. */
 export const STATUS_TO_STATE: Record<string, JobState> = {
+  transcribing: 'running',
   received: 'running',
   cleaning: 'running',
   analyzing: 'running',
@@ -14,11 +15,30 @@ export const STATUS_TO_STATE: Record<string, JobState> = {
   failed: 'failed',
 };
 
-/** Canonical overall progress (0-1) per status for baseline fraction before live snapshot. */
+/**
+ * Canonical overall progress (0-1) per status for baseline fraction before live snapshot.
+ * `journalStore.watchPipeline` reads the same table for its live snapshots, so the two can
+ * never drift.
+ *
+ * INVARIANT — applies ONLY to statuses that are themselves `ENTRY_STAGES` keys. The
+ * terminal statuses below (`enriched`, and `failed` if ever added) are not stages —
+ * `pipelineStatusToStageIndex` returns -1 for them — so they sit outside the banding
+ * rule and `enriched` is pinned to 1 rather than to a band.
+ *
+ * For each stage status, its fraction must fall inside that stage's own band of the
+ * `ENTRY_STAGES` sequence: `i / N <= fraction < (i + 1) / N`, where `i` is the status's
+ * index in ENTRY_STAGES and `N` is ENTRY_STAGES.length. `usePipelineJobs` converts this
+ * OVERALL fraction back into within-stage progress with `fraction * N - stageIndex`, so a
+ * value below its own band clamps to 0 and the baseline is silently discarded (the bar
+ * pins to the stage floor and the sub-step never advances). Adding or removing an
+ * ENTRY_STAGES entry changes N and therefore every band — respace these values with it.
+ * Enforced by `STATUS_BASELINE_FRACTION` tests in __tests__/pipelineUtils.test.ts.
+ */
 export const STATUS_BASELINE_FRACTION: Record<string, number> = {
-  received: 0.05,
-  cleaning: 0.15,
-  analyzing: 0.35,
+  transcribing: 0.02,
+  received: 0.15,
+  cleaning: 0.3,
+  analyzing: 0.45,
   detecting_persons: 0.55,
   mapping: 0.7,
   forecasting: 0.85,

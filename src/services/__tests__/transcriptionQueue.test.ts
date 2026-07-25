@@ -9,6 +9,7 @@ import {
   defer,
   hydrate,
   orphanWavJobIds,
+  storageObjectKey,
 } from '../transcriptionQueue';
 
 /** Deterministic job builder — no Date.now/random; createdAt is passed in. */
@@ -222,5 +223,33 @@ describe('orphanWavJobIds', () => {
 
   it('returns nothing when there are no WAVs on disk', () => {
     expect(orphanWavJobIds([], ['1'])).toEqual([]);
+  });
+});
+
+describe('storageObjectKey', () => {
+  it('combines jobId and createdAt with a hyphen', () => {
+    expect(storageObjectKey(makeJob('1'))).toBe('1-1000');
+  });
+
+  it('produces DISTINCT keys for the SAME jobId recurring across app restarts', () => {
+    // transcriptionSeq resets to 0 on a relaunch when the durable queue is
+    // empty, so nextJobId() mints "1" again for an unrelated later take. The
+    // two submissions must not collide in Storage even though jobId matches.
+    const firstSessionTake = makeJob('1', { createdAt: 1_000 });
+    const secondSessionTake = makeJob('1', { createdAt: 2_000 });
+    expect(storageObjectKey(firstSessionTake)).not.toBe(storageObjectKey(secondSessionTake));
+  });
+
+  it('is deterministic for a RETRY of the same persisted job', () => {
+    // A retry re-enqueues the exact same persisted TranscriptionJob object
+    // (same jobId + same createdAt) — the derived key must be identical so
+    // the re-upload upserts the SAME Storage object rather than orphaning
+    // the first attempt's.
+    const job = makeJob('7', { createdAt: 123456 });
+    expect(storageObjectKey(job)).toBe(storageObjectKey({ ...job }));
+  });
+
+  it('accepts a minimal object carrying only jobId and createdAt', () => {
+    expect(storageObjectKey({ jobId: '42', createdAt: 999 })).toBe('42-999');
   });
 });

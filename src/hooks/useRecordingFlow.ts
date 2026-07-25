@@ -33,6 +33,16 @@ interface UseRecordingFlowOptions {
     duration: number,
     promptId: string | null,
   ) => Promise<unknown>;
+  /**
+   * Store action: admit an audio-first entry from an already-uploaded WAV (a
+   * long cloud take routed through the async transcription path). Mirrors
+   * `saveEntry`'s shape but takes a Storage path instead of transcript text.
+   */
+  submitAudioEntry: (
+    storagePath: string,
+    duration: number,
+    promptId: string | null,
+  ) => Promise<unknown>;
   /** Store action: add/upsert the optimistic pending card when a job is enqueued. */
   addPendingTranscription: (pending: PendingTranscription) => void;
   /** Store action: flip a pending card to 'failed' (transcribe/timeout/no-speech/save). */
@@ -65,6 +75,7 @@ interface RecordingFlow {
  */
 export function useRecordingFlow({
   saveEntry,
+  submitAudioEntry,
   addPendingTranscription,
   failPendingTranscription,
   markOfflineTranscription,
@@ -90,6 +101,7 @@ export function useRecordingFlow({
   // a stale render's copy — no re-registration churn.
   const wiring = useRef({
     saveEntry,
+    submitAudioEntry,
     addPendingTranscription,
     failPendingTranscription,
     markOfflineTranscription,
@@ -97,6 +109,7 @@ export function useRecordingFlow({
   });
   wiring.current = {
     saveEntry,
+    submitAudioEntry,
     addPendingTranscription,
     failPendingTranscription,
     markOfflineTranscription,
@@ -123,6 +136,17 @@ export function useRecordingFlow({
       },
       onFailed: (jobId, err) => wiring.current.failPendingTranscription(jobId, err),
       onOffline: (jobId) => wiring.current.markOfflineTranscription(jobId),
+      onAudioUploaded: async (storagePath, durationSec, promptId, jobId) => {
+        // Same resolve-after-insert shape as onTranscribed: admit the
+        // audio-first entry (submit_audio_entry + loadAll) first, THEN drop the
+        // pending card — the entry is already in local `entries` by the time it
+        // replaces the pending one. The store action does NOT subscribe to
+        // Realtime itself (that would leak a channel it can never unsubscribe);
+        // `usePipelineJobs` ref-counts the subscription for this entry off its
+        // 'transcribing' status, exactly as for every other running entry.
+        await wiring.current.submitAudioEntry(storagePath, durationSec, promptId);
+        wiring.current.resolvePendingTranscription(jobId);
+      },
     });
   }, []);
 

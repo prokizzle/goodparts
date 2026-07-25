@@ -8,6 +8,7 @@ import * as sb from '../supabase/journal';
 import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboardingProfile';
 import { shouldSeedPrompts } from './onboardingSeedGate';
 import { isExpectedGateRejection } from '../data/trial';
+import { STATUS_BASELINE_FRACTION } from '../data/pipelineUtils';
 import { roleCategoryToColor } from '../design-tokens/colors';
 import type { JournalEntry } from '../data/model';
 import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
@@ -101,6 +102,14 @@ interface JournalState {
   reset: () => void;
   maybeSeedOnboardingPrompts: () => Promise<void>;
   addEntry: (transcript: string, duration?: number, promptId?: string | null) => Promise<void>;
+  /**
+   * Admit an audio-first entry from an already-uploaded WAV (long cloud takes
+   * routed through the async transcription path — see `recording.ts`'s
+   * `drainTranscriptions`). Mirrors `addEntry`'s submit+reload shape, but by
+   * Storage path instead of transcript text: the server transcribes async via
+   * AssemblyAI and reports progress through the entry's own Realtime pipeline.
+   */
+  submitAudioEntry: (storagePath: string, audioDuration?: number, promptId?: string | null) => Promise<void>;
   /** Upsert a pending card by `jobId` (append new, or replace in place for Retry). */
   addPendingTranscription: (pending: PendingTranscription) => void;
   /** Flip the card matching `jobId` to `status: 'failed'` with the given error. */
@@ -362,6 +371,77 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     }
   },
 
+  submitAudioEntry: async (storagePath: string, audioDuration?: number, promptId?: string | null) => {
+    const { uid } = get();
+    if (!uid) throw new Error('Not authenticated');
+    if (!USE_SUPABASE) throw new Error('Audio-first entries require the Supabase backend');
+    let entryId: string;
+    try {
+      entryId = await withStoreTimeout(
+        sb.submitAudioEntry(storagePath, audioDuration, promptId),
+        SUBMIT_TIMEOUT_MS,
+        'Saving timed out — please try again.',
+      );
+    } catch (e) {
+      // Same gate-rejection handling as addEntry: a trial/quota rejection is
+      // EXPECTED (the paywall handles it), not a bug worth a Sentry report.
+      if (!isExpectedGateRejection(e)) {
+        const pgErr = e as { message?: string; code?: string; details?: string; hint?: string };
+        if (__DEV__) {
+          console.error('[goodparts] submitAudioEntry failed:', {
+            message: pgErr?.message,
+            code: pgErr?.code,
+            details: pgErr?.details,
+            hint: pgErr?.hint,
+          });
+        }
+        Sentry.captureException(e, {
+          tags: { flow: 'submitAudioEntry', code: pgErr?.code },
+          extra: { message: pgErr?.message, details: pgErr?.details, hint: pgErr?.hint },
+        });
+      }
+      throw e;
+    }
+    // Deliberately NOT calling get().watchPipeline(entryId) here. Doing so
+    // would hand back an unsubscribe closure with nowhere to go — this action
+    // has no React lifecycle to tie cleanup to, so the subscription would leak
+    // for the rest of the app session (one open Realtime channel per
+    // async-uploaded entry). Live tracking for this entry is instead owned by
+    // `usePipelineJobs`'s ref-counted acquire/release, the same as every other
+    // entry: it starts polling/subscribing once the entry's status is a
+    // recognized "running" state. `STATUS_TO_STATE` (src/data/pipelineUtils.ts)
+    // and `watchPipeline`'s local `stages` map both carry a 'transcribing'
+    // entry, so this row is tracked from admission onward — `usePipelineJobs`
+    // acquires the listener as soon as the row lands via the `loadAll()`
+    // below. This path and `usePipelineJobs` can never double-subscribe,
+    // because this action never acquires a subscription of its own.
+    // The entry is already admitted server-side. Bound the refresh AND swallow
+    // a timeout — the submit already succeeded, so a slow/hung reload must
+    // never surface as a failure (the worker would retry, re-uploading the
+    // WAV). loadAll also swallows its own errors internally.
+    await withStoreTimeout(get().loadAll(), RELOAD_TIMEOUT_MS, 'Reload timed out').catch(() => {});
+    // Same kill-safe reconciliation guarantee as addEntry's placeholder above
+    // (see there for the full rationale) — useRecordingFlow's onAudioUploaded
+    // resolves the pending card on the line right after `await
+    // submitAudioEntry(...)` resolves, and that resolve MUST see the
+    // just-admitted entry already in local `entries` or the take vanishes from
+    // the feed until a later full load. The seed status here is 'transcribing',
+    // not 'received': that's the status the server actually assigns an
+    // audio-first entry, and a 'received' placeholder would misrepresent its
+    // real stage — 'transcribing' has its own STATUS_TO_STATE mapping and
+    // leading ENTRY_STAGES entry, so it renders correctly. There's no
+    // transcript text yet either — the server transcribes this one
+    // asynchronously — so it seeds empty.
+    if (!get().entries.some((e) => e.id === entryId)) {
+      set((s) => ({
+        entries: [
+          { id: entryId, transcript: '', status: 'transcribing', createdAt: new Date() },
+          ...s.entries,
+        ].sort(sortByCreatedAtDesc),
+      }));
+    }
+  },
+
   // --- Background-transcription pending cards ---------------------------------
   // Thin wrappers over the PURE pendingTranscriptions.ts reducer (add/fail/
   // resolve). The transcribe->save->resolve sequence is orchestrated by
@@ -597,15 +677,21 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   watchPipeline: (entryId) => {
     const { uid } = get();
     if (!uid) return () => {};
+    // Fractions come from STATUS_BASELINE_FRACTION rather than being restated
+    // here: usePipelineJobs uses the SAME number whether it came from a live
+    // snapshot (this map) or the pre-snapshot baseline, and it must satisfy that
+    // table's stage-band invariant either way. Two hand-maintained copies drifted
+    // once already when a stage was added — one source of truth.
     const stages: Record<string, { displayName: string; fraction: number | null }> = {
-      received: { displayName: 'Preparing', fraction: 0.05 },
-      cleaning: { displayName: 'Cleaning', fraction: 0.15 },
-      analyzing: { displayName: 'Analyzing', fraction: 0.35 },
-      detecting_persons: { displayName: 'Detecting', fraction: 0.55 },
-      mapping: { displayName: 'Mapping', fraction: 0.7 },
-      forecasting: { displayName: 'Forecast', fraction: 0.85 },
-      synthesizing: { displayName: 'Synthesizing', fraction: 0.95 },
-      enriched: { displayName: 'Complete', fraction: 1.0 },
+      transcribing: { displayName: 'Transcribing', fraction: STATUS_BASELINE_FRACTION.transcribing },
+      received: { displayName: 'Preparing', fraction: STATUS_BASELINE_FRACTION.received },
+      cleaning: { displayName: 'Cleaning', fraction: STATUS_BASELINE_FRACTION.cleaning },
+      analyzing: { displayName: 'Analyzing', fraction: STATUS_BASELINE_FRACTION.analyzing },
+      detecting_persons: { displayName: 'Detecting', fraction: STATUS_BASELINE_FRACTION.detecting_persons },
+      mapping: { displayName: 'Mapping', fraction: STATUS_BASELINE_FRACTION.mapping },
+      forecasting: { displayName: 'Forecast', fraction: STATUS_BASELINE_FRACTION.forecasting },
+      synthesizing: { displayName: 'Synthesizing', fraction: STATUS_BASELINE_FRACTION.synthesizing },
+      enriched: { displayName: 'Complete', fraction: STATUS_BASELINE_FRACTION.enriched },
       failed: { displayName: 'Failed', fraction: null },
     };
 

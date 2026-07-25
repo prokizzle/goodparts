@@ -46,8 +46,9 @@ describe('stagesFor', () => {
 
 describe('pipelineStatusToStageIndex', () => {
   it('returns the matching index for known statuses', () => {
-    expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'received')).toBe(0);
-    expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'cleaning')).toBe(1);
+    expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'transcribing')).toBe(0);
+    expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'received')).toBe(1);
+    expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'cleaning')).toBe(2);
     expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'synthesizing')).toBe(ENTRY_STAGES.length - 1);
   });
 
@@ -55,7 +56,6 @@ describe('pipelineStatusToStageIndex', () => {
     expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'unknown')).toBe(-1);
     expect(pipelineStatusToStageIndex(ENTRY_STAGES, '')).toBe(-1);
     expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'enriched')).toBe(-1);
-    expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'transcribing')).toBe(-1);
   });
 });
 

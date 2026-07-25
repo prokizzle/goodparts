@@ -149,3 +149,29 @@ export function orphanWavJobIds(
   const persisted = new Set(persistedJobIds);
   return allWavJobIds.filter((jobId) => !persisted.has(jobId));
 }
+
+/**
+ * Deterministic, per-submission Storage object-key suffix for a long cloud
+ * take's `entry-audio` upload. recording.ts passes the key straight to
+ * `createEntryAudioUploadUrl` (supabase/journal.ts), which is what prefixes
+ * `${uid}/` and appends the `.wav` extension to form the final object path.
+ *
+ * `jobId` ALONE is not safe as the key: it's `transcriptionSeq`, a per-app-
+ * session monotonic counter seeded from whatever survives in the persisted
+ * queue at startup (see recording.ts `runStartupSweep`). In the common case
+ * the queue is empty at startup, so the counter resets to 0 and `nextJobId()`
+ * mints "1" again after every relaunch — a brand-new take can collide with an
+ * unrelated earlier take's jobId if the worker hasn't drained it yet. Because
+ * the upload is `upsert: true`, a collision silently overwrites the earlier
+ * take's pending audio in Storage.
+ *
+ * Mixing in `createdAt` (stamped once by recording.ts's synchronous stop path,
+ * carried on the persisted job, never regenerated) makes the key unique per
+ * submission while staying IDENTICAL across a retry of the SAME job: a retry
+ * re-enqueues the same persisted `TranscriptionJob` (same jobId + same
+ * createdAt), so it re-derives the same key and re-upserts the SAME object
+ * instead of orphaning the first attempt's.
+ */
+export function storageObjectKey(job: Pick<TranscriptionJob, 'jobId' | 'createdAt'>): string {
+  return `${job.jobId}-${job.createdAt}`;
+}

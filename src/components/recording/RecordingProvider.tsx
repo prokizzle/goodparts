@@ -60,6 +60,7 @@ export function useRecording(): RecordingContextValue {
  */
 export function RecordingProvider({ children }: { children: ReactNode }) {
   const addEntry = useJournalStore((s) => s.addEntry);
+  const storeSubmitAudioEntry = useJournalStore((s) => s.submitAudioEntry);
   const addPendingTranscription = useJournalStore((s) => s.addPendingTranscription);
   const failPendingTranscription = useJournalStore((s) => s.failPendingTranscription);
   const markOfflineTranscription = useJournalStore((s) => s.markOfflineTranscription);
@@ -95,8 +96,30 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     [addEntry],
   );
 
+  // Long cloud takes route through submit_audio_entry instead of submit_entry,
+  // but it's gated by the same trial/quota check server-side — same paywall
+  // backstop as saveEntry above.
+  const submitAudioEntry = useCallback(
+    async (storagePath: string, audioDuration: number, promptId: string | null) => {
+      try {
+        await storeSubmitAudioEntry(storagePath, audioDuration, promptId);
+      } catch (e) {
+        if (isTrialExhaustedError(e)) setPaywallVisible(true);
+        throw e;
+      }
+    },
+    [storeSubmitAudioEntry],
+  );
+
   const { isRecording: recording, duration, partialTranscript, error, hint, handleMic } =
-    useRecordingFlow({ saveEntry, addPendingTranscription, failPendingTranscription, markOfflineTranscription, resolvePendingTranscription });
+    useRecordingFlow({
+      saveEntry,
+      submitAudioEntry,
+      addPendingTranscription,
+      failPendingTranscription,
+      markOfflineTranscription,
+      resolvePendingTranscription,
+    });
 
   // The on-device voice model warms here (non-blocking) and gates recording. Until it
   // reports ready, a mic tap surfaces a preparing/retry line instead of starting a
