@@ -9,6 +9,9 @@ import type { Insight } from '../../data/model';
 import { useWhisperModelPreparation } from '../../hooks/useWhisperModelPreparation';
 import { recordModelStatus } from './recordModelStatus';
 import { RecordModal } from './RecordModal';
+import { RecordingSheet } from './RecordingSheet';
+import { shouldShowRecordingSheet } from './recordingSheetState';
+import { formatRecordingDuration } from '../../services/recordingFlowMessages';
 import { TranscriptionConsentModal } from './TranscriptionConsentModal';
 import { activeTranscriberId } from '../../services/transcription/registry';
 import { shouldPromptCloudConsent } from '../../services/transcriptionPreferenceState';
@@ -278,6 +281,18 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         beginRecord={beginRecord}
         onClose={() => setInsightRecord(null)}
       />
+      {/* Global recording surface. Docked above the tab bar so a live take stays
+          visible and stoppable from EVERY tab — the recorder is module-level and
+          survives navigation, so before this it could run with no indicator and no
+          stop control once you left the journal. Gated on the insight modal, which
+          renders its own recording UI for that flow. */}
+      {shouldShowRecordingSheet({ recording, insightModalOpen: !!insightRecord }) ? (
+        <RecordingSheet
+          durationLabel={formatRecordingDuration(duration)}
+          partialTranscript={partialTranscript}
+          onStop={() => beginRecord(null)}
+        />
+      ) : null}
       <TranscriptionConsentModal
         visible={consentVisible}
         onAccept={handleConsentAccept}

@@ -3,6 +3,7 @@ import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { TAB_CONFIG, makeTabColors } from './tabConfig';
 import { NativeTabBarProps, navigateToTab, selectedTabName, visibleTabRoutes } from './tabBarUtils';
+import { TAB_BAR_HEIGHT, TAB_BAR_BASE_MARGIN_BOTTOM } from './tabBarMetrics';
 
 export function NativeTabBar(props: NativeTabBarProps) {
   const { colors } = useTheme();
@@ -39,9 +40,9 @@ const makeStyles = (
 ) =>
   StyleSheet.create({
     bar: {
-      height: 68,
+      height: TAB_BAR_HEIGHT.base,
       marginHorizontal: 16,
-      marginBottom: 18,
+      marginBottom: TAB_BAR_BASE_MARGIN_BOTTOM,
       borderRadius: 32,
       backgroundColor: tabColors.surface,
       borderWidth: 0.5,

@@ -3,8 +3,8 @@ import { useTheme } from '../../theme/ThemeContext';
 import { SurfaceCard } from '../primitives';
 import { RecordHeroFooter } from './recordHero/RecordHeroFooter';
 import { RecordHeroIdle } from './recordHero/RecordHeroIdle';
-import { RecordHeroRecording } from './recordHero/RecordHeroRecording';
 import type { PromptOption } from './promptGenerator';
+import { RECORDING_SHEET_COLLAPSED_HEIGHT } from '../recording/recordingSheetState';
 
 interface RecordHeroCardProps {
   recording: boolean;
@@ -53,14 +53,11 @@ export function RecordHeroCard({
       <View style={styles.recordWashOne} />
       <View style={styles.recordWashTwo} />
       {recording ? (
-        <RecordHeroRecording
-          durationLabel={durationLabel}
-          partialTranscript={partialTranscript}
-          // A free ("just speak freely") take answers no prompt, so show none —
-          // otherwise only a real server prompt is shown as a reminder (GOO-322).
-          promptText={!recordingIsFree && isServerPrompt ? promptText : undefined}
-          onPress={onPress}
-        />
+        // The hero yields while a take is live: RecordingSheet owns the recording UI
+        // app-wide now, so rendering it here too would put two live timers and two stop
+        // buttons on the journal tab. The sheet is docked above the tab bar and stays
+        // reachable from every screen, which the hero never was.
+        <View style={styles.recordYielded} />
       ) : (
         // The hero returns to idle the instant capture stops — transcription now
         // runs in the background and shows per-card in the feed (no blocking state).
@@ -79,6 +76,12 @@ export function RecordHeroCard({
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
+    // Reserves exactly the docked sheet's height while the hero yields to it, so the
+    // feed does not jump as a take starts and stops. Shared constant rather than a
+    // matching literal — duplicated, the two silently drift apart.
+    recordYielded: {
+      minHeight: RECORDING_SHEET_COLLAPSED_HEIGHT,
+    },
     recordHero: {
       position: 'relative',
       overflow: 'hidden',

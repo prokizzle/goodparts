@@ -4,6 +4,7 @@ import { tabViewStyle, tint } from '@expo/ui/swift-ui/modifiers';
 import { useTheme } from '../../theme/ThemeContext';
 import { TAB_CONFIG, makeTabColors } from './tabConfig';
 import { NativeTabBarProps, navigateToTab, selectedTabName, visibleTabRoutes } from './tabBarUtils';
+import { TAB_BAR_HEIGHT } from './tabBarMetrics';
 
 export function NativeTabBar(props: NativeTabBarProps) {
   const { colors, resolved } = useTheme();
@@ -40,7 +41,7 @@ export function NativeTabBar(props: NativeTabBarProps) {
 
 const styles = StyleSheet.create({
   host: {
-    height: 88,
+    height: TAB_BAR_HEIGHT.ios,
     backgroundColor: 'transparent',
   },
 });
