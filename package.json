@@ -8,6 +8,7 @@
   "dependencies": {
     "@expo/ui": "~57.0.4",
     "@fugood/react-native-audio-pcm-stream": "^1.1.4",
+    "@gorhom/bottom-sheet": "^5.2.14",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-google-signin/google-signin": "^16.1.2",
     "@sentry/react-native": "~7.11.0",
@@ -37,10 +38,13 @@
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.0",
+    "react-native-gesture-handler": "~2.32.0",
     "react-native-purchases": "^10.2.0",
     "react-native-purchases-ui": "^10.2.0",
+    "react-native-reanimated": "4.5.0",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-url-polyfill": "^3.0.0",
+    "react-native-worklets": "0.10.0",
     "reselect": "^5.2.0",
     "whisper.rn": "^0.6.0",
     "zustand": "^5.0.14"
@@ -68,6 +72,7 @@
   },
   "jest": {
     "preset": "jest-expo",
+    "resolver": "react-native-worklets/jest/resolver.js",
     "transformIgnorePatterns": [
       "node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@unimodules/.*|unimodules|sentry-expo|@sentry/.*|native-base|react-native-svg|firebase|@firebase/.*))"
     ],

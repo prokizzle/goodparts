@@ -5,6 +5,7 @@ import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Sentry from '@sentry/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { RevenueCatProvider } from '../src/revenuecat/provider';
 import { ThemeProvider } from '../src/theme/ThemeContext';
 import { useJournalStore } from '../src/store/journalStore';
@@ -111,9 +112,18 @@ function RootLayout() {
 
   return (
     <ErrorBoundary>
-      <ThemeProvider>
-        <RevenueCatProvider>
-          <SafeAreaProvider>
+      {/* react-native-gesture-handler needs its root view above every gesture consumer,
+          and it must carry flex:1 or descendants collapse to zero height.
+          Inside ErrorBoundary, not outside: a render error anywhere below — including in
+          the gesture root itself — is then caught and shown as our fallback. The boundary
+          REPLACES its children when it does that, so the gesture root is unmounted while
+          the fallback is up; that is fine only because ErrorFallback renders plain RN
+          (View/Text/TouchableOpacity) and consumes no gesture-handler component. If the
+          fallback ever gains one, this must move outside the boundary. */}
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <ThemeProvider>
+          <RevenueCatProvider>
+            <SafeAreaProvider>
             <AppLockGate>
               <Stack screenOptions={{ headerShown: false }}>
                 <Stack.Screen name="(tabs)" />
@@ -135,11 +145,12 @@ function RootLayout() {
                 <Stack.Screen name="settings/export" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="settings/transcription" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="settings/sign-in" options={{ presentation: 'modal' }} />
-              </Stack>
-            </AppLockGate>
-          </SafeAreaProvider>
-        </RevenueCatProvider>
-      </ThemeProvider>
+                </Stack>
+              </AppLockGate>
+            </SafeAreaProvider>
+          </RevenueCatProvider>
+        </ThemeProvider>
+      </GestureHandlerRootView>
     </ErrorBoundary>
   );
 }
