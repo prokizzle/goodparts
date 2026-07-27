@@ -11,6 +11,7 @@ import {
   RECORDING_SHEET_EXPANDED_HEIGHT,
   RECORDING_SHEET_FOREGROUND_NOTE,
   RECORDING_SHEET_INITIAL_INDEX,
+  isRecordingSheetExpanded,
   recordingSheetAccessibilityLabel,
 } from './recordingSheetState';
 
@@ -55,9 +56,11 @@ export function RecordingSheet({
 }: RecordingSheetProps) {
   const { colors } = useTheme();
   const sheetRef = useRef<BottomSheet>(null);
-  // Drives the status row's screen-reader label only — the row itself stays mounted at
-  // both snap points, so the label has to say which one we are at.
-  const [expanded, setExpanded] = useState(false);
+  // Seeded through the same predicate onChange uses, rather than a comparison written out
+  // here. It gates the expanded content's mount AND the status row's screen-reader label,
+  // so any disagreement between the seed and the handler shows up as an expanded sheet
+  // with nothing in it, announcing a swipe hint for a gesture already performed.
+  const [expanded, setExpanded] = useState(isRecordingSheetExpanded(RECORDING_SHEET_INITIAL_INDEX));
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   // Content-only. The sheet is lifted clear of the tab bar by detached + bottomInset
@@ -84,7 +87,7 @@ export function RecordingSheet({
       detached
       bottomInset={TAB_BAR_OCCUPIED_HEIGHT}
       style={styles.detachedSheet}
-      onChange={(index) => setExpanded(index > RECORDING_SHEET_INITIAL_INDEX)}
+      onChange={(index) => setExpanded(isRecordingSheetExpanded(index))}
       // A live take must never be swipe-dismissible: losing the sheet would strand the
       // recording with no stop control, which is the exact bug this component fixes.
       enablePanDownToClose={false}

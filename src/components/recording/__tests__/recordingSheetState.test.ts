@@ -1,8 +1,10 @@
 import {
   RECORDING_SHEET_COLLAPSED_HEIGHT,
+  RECORDING_SHEET_COLLAPSED_INDEX,
   RECORDING_SHEET_EXPANDED_HEIGHT,
   RECORDING_SHEET_FOREGROUND_NOTE,
   RECORDING_SHEET_INITIAL_INDEX,
+  isRecordingSheetExpanded,
   recordingSheetAccessibilityLabel,
   shouldShowRecordingSheet,
 } from '../recordingSheetState';
@@ -26,8 +28,41 @@ describe('shouldShowRecordingSheet', () => {
 });
 
 describe('RECORDING_SHEET_INITIAL_INDEX', () => {
-  it('opens docked, not expanded — recording must not yank the screen open', () => {
-    expect(RECORDING_SHEET_INITIAL_INDEX).toBe(0);
+  // Deliberately expanded: the docked bar shows only a timer, so the live transcript was
+  // hidden behind a gesture with nothing prompting it. Pinned because the component
+  // seeds its `expanded` state from this value — they must agree, or the sheet opens
+  // expanded with no content mounted.
+  it('opens expanded so the live transcript is visible without a gesture', () => {
+    expect(RECORDING_SHEET_INITIAL_INDEX).toBe(1);
+  });
+
+  it('is a valid index into the two snap points', () => {
+    expect(RECORDING_SHEET_INITIAL_INDEX).toBeGreaterThanOrEqual(0);
+    expect(RECORDING_SHEET_INITIAL_INDEX).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('isRecordingSheetExpanded', () => {
+  it('reads index 0 as collapsed and index 1 as expanded', () => {
+    expect(isRecordingSheetExpanded(RECORDING_SHEET_COLLAPSED_INDEX)).toBe(false);
+    expect(isRecordingSheetExpanded(1)).toBe(true);
+  });
+
+  // The regression this predicate exists to prevent. The check used to be written inline
+  // against RECORDING_SHEET_INITIAL_INDEX, which was only ever correct while that constant
+  // happened to be 0 — moving the sheet's opening position to 1 turned it into `index > 1`,
+  // false at BOTH snap points, so re-expanding after a collapse left the sheet open with no
+  // content mounted. Pinned as a round trip because the opening state alone still looked right.
+  it('stays correct across a collapse then re-expand, whatever the sheet opens at', () => {
+    expect(isRecordingSheetExpanded(RECORDING_SHEET_INITIAL_INDEX)).toBe(true);
+    expect(isRecordingSheetExpanded(RECORDING_SHEET_COLLAPSED_INDEX)).toBe(false);
+    expect(isRecordingSheetExpanded(RECORDING_SHEET_INITIAL_INDEX)).toBe(true);
+  });
+
+  // enablePanDownToClose={false} should stop the sheet ever reaching the library's closed
+  // index, but treating it as collapsed is the safe reading if it ever does.
+  it('treats the library closed index (-1) as collapsed', () => {
+    expect(isRecordingSheetExpanded(-1)).toBe(false);
   });
 });
 

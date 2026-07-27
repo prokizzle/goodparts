@@ -40,10 +40,49 @@ export const RECORDING_SHEET_COLLAPSED_HEIGHT = 96;
  *  browsing while a take runs. */
 export const RECORDING_SHEET_EXPANDED_HEIGHT = 420;
 
-/** Snap index for a freshly-shown sheet: docked, never opened expanded. Expanding is
- *  the user's choice — a recording that yanks the screen open is worse than one that
- *  waits to be asked. */
-export const RECORDING_SHEET_INITIAL_INDEX = 0;
+/**
+ * Snap index a freshly-shown sheet opens at: EXPANDED.
+ *
+ * This reverses the original choice. The sheet first shipped opening docked, on the
+ * reasoning that a recording which yanks the screen open is worse than one that waits
+ * to be asked. Seen on device that was wrong in practice: the docked bar shows only a
+ * timer, so the live transcript — the thing worth watching while you speak — was hidden
+ * behind a gesture nobody had a reason to discover. Opening expanded is a deliberate
+ * product decision to surface it, taken after looking at the real thing.
+ *
+ * Collapsing remains one swipe away, and the sheet still never covers the tab bar, so
+ * the "keep browsing while recording" property this component exists for is intact.
+ */
+export const RECORDING_SHEET_INITIAL_INDEX = 1;
+
+/**
+ * Snap index of the collapsed (docked) sheet — index 0 of `snapPoints`.
+ *
+ * Deliberately a separate constant from RECORDING_SHEET_INITIAL_INDEX even though the two
+ * held the same value once. Where the sheet OPENS is a product decision that has already
+ * changed once; which index MEANS collapsed is a fact about the snapPoints array and does
+ * not change with it. Reading "expanded" off the opening position conflated them, so
+ * moving the opening position to 1 silently rewrote the check into `index > 1` — false at
+ * both snap points — and re-expanding after a collapse produced an expanded sheet with no
+ * content in it.
+ */
+export const RECORDING_SHEET_COLLAPSED_INDEX = 0;
+
+/**
+ * Whether a snap index means the sheet is expanded.
+ *
+ * The single predicate behind both derivations of the component's `expanded` state — the
+ * initial seed and every subsequent onChange — so the two cannot disagree. That state
+ * gates the expanded content's mount AND the status row's screen-reader label, which is
+ * what makes a disagreement visible rather than cosmetic.
+ *
+ * Written as a comparison rather than `index === 1` so a future third snap point is
+ * expanded by default; the library's -1 (closed) reads as collapsed, which is the safe
+ * side even though enablePanDownToClose={false} should prevent it.
+ */
+export function isRecordingSheetExpanded(index: number): boolean {
+  return index > RECORDING_SHEET_COLLAPSED_INDEX;
+}
 
 /**
  * Screen-reader label for the status row. Announces the elapsed time rather than just
