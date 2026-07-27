@@ -102,7 +102,7 @@
       "url": "https://u.expo.dev/d9f1ca4c-4f44-46b7-99a7-d0ccda143e02"
     },
     "runtimeVersion": {
-      "policy": "appVersion"
+      "policy": "fingerprint"
     },
     "backgroundColor": "#f4f1ec"
   }

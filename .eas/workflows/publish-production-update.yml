@@ -3,9 +3,27 @@
 # project). The `environment: production` param inlines the production
 # EXPO_PUBLIC_* env vars into the published bundle, matching production builds.
 #
-# Updates only reach builds with a matching runtime version
-# (runtimeVersion.policy: appVersion) — native changes still need a new
-# store build.
+# Publishing on every main push is safe ONLY because app.json sets
+# runtimeVersion.policy: fingerprint. The fingerprint is derived from the native
+# inputs (dependencies, config plugins, SDK), so a commit that changes the native
+# layer publishes under a runtime version no existing binary has — the update
+# simply finds no eligible build, and a new store build is required to pick it up.
+#
+# This comment previously claimed the same protection under
+# runtimeVersion.policy: appVersion. That was wrong, and it broke production:
+# appVersion derives the runtime version from `expo.version`, which is a number a
+# human has to remember to bump. Adopting reanimated + gesture-handler +
+# bottom-sheet (#173) added native modules without a version bump, so this workflow
+# published JS that hard-required them under runtime version "1.0.0" — the same
+# runtime version as builds 72-76, which had none of those pods. app/_layout.tsx
+# imports GestureHandlerRootView at module scope and gesture-handler calls
+# TurboModuleRegistry.getEnforcing at module scope, so those builds crashed during
+# bundle init, before the ErrorBoundary could mount. Recovered with
+# `eas update:roll-back-to-embedded --branch production --runtime-version 1.0.0`.
+#
+# Do NOT move back to appVersion (or any policy whose value a commit can leave
+# unchanged while the native layer changes) without also gating this job on
+# native-input changes.
 name: Publish production OTA update
 
 on:
