@@ -4,8 +4,10 @@ import {
   RECORDING_SHEET_EXPANDED_HEIGHT,
   RECORDING_SHEET_FOREGROUND_NOTE,
   RECORDING_SHEET_INITIAL_INDEX,
+  RECORDING_SHEET_SNAP_POINTS,
   isRecordingSheetExpanded,
   recordingSheetAccessibilityLabel,
+  recordingSheetLayoutProps,
   shouldShowRecordingSheet,
 } from '../recordingSheetState';
 
@@ -66,6 +68,44 @@ describe('isRecordingSheetExpanded', () => {
   });
 });
 
+describe('recordingSheetLayoutProps', () => {
+  const TAB_BAR = 88; // iOS value; the helper just passes it through
+  const props = recordingSheetLayoutProps(TAB_BAR);
+
+  // The one that regressed. @gorhom/bottom-sheet v5 defaults enableDynamicSizing to TRUE,
+  // and with it on useAnimatedDetents appends a content-derived detent to snapPoints and
+  // re-sorts, so `index` stops selecting the detent it names. Previously a JSX literal with
+  // a comment above it, which meant deleting it kept every test green.
+  it('disables dynamic sizing so the declared snap points stay authoritative', () => {
+    expect(props.enableDynamicSizing).toBe(false);
+  });
+
+  // Losing the sheet strands a live recording with no stop control anywhere on screen —
+  // the exact bug this component exists to fix.
+  it('refuses swipe-to-close while a take is live', () => {
+    expect(props.enablePanDownToClose).toBe(false);
+  });
+
+  // detached is what makes bottomInset lift the sheet rather than only scale percentage
+  // detents, so neither is meaningful alone. Both must be present together.
+  it('floats clear of the tab bar via detached + bottomInset together', () => {
+    expect(props.detached).toBe(true);
+    expect(props.bottomInset).toBe(TAB_BAR);
+  });
+
+  it('opens at the declared initial index, on the declared snap points', () => {
+    expect(props.index).toBe(RECORDING_SHEET_INITIAL_INDEX);
+    expect(props.snapPoints).toEqual([...RECORDING_SHEET_SNAP_POINTS]);
+  });
+
+  // The component spreads these onto BottomSheet, so a shared array reference would let the
+  // library's own normalisation mutate the module constant for every later render.
+  it('hands out a fresh snapPoints array, not the shared constant', () => {
+    expect(props.snapPoints).not.toBe(RECORDING_SHEET_SNAP_POINTS);
+    expect(recordingSheetLayoutProps(TAB_BAR).snapPoints).not.toBe(props.snapPoints);
+  });
+});
+
 describe('recordingSheetAccessibilityLabel', () => {
   it('announces elapsed time, which is what the status row conveys visually', () => {
     expect(recordingSheetAccessibilityLabel('1:07', false)).toBe(
@@ -94,6 +134,34 @@ describe('RECORDING_SHEET_FOREGROUND_NOTE', () => {
   // turn the sheet into a promise the app cannot keep.
   it('warns that leaving the app stops recording', () => {
     expect(RECORDING_SHEET_FOREGROUND_NOTE).toMatch(/stops if you leave the app/i);
+  });
+});
+
+describe('RECORDING_SHEET_SNAP_POINTS', () => {
+  // The index constants are indices into this array, but lived in a different file from
+  // it, so nothing checked they were in range. Asserting the relationship rather than the
+  // values means adding or removing a snap point fails here instead of silently
+  // re-pointing INITIAL_INDEX at a different detent.
+  it('contains every index constant', () => {
+    expect(RECORDING_SHEET_SNAP_POINTS[RECORDING_SHEET_COLLAPSED_INDEX]).toBe(
+      RECORDING_SHEET_COLLAPSED_HEIGHT,
+    );
+    expect(RECORDING_SHEET_SNAP_POINTS[RECORDING_SHEET_INITIAL_INDEX]).toBe(
+      RECORDING_SHEET_EXPANDED_HEIGHT,
+    );
+  });
+
+  // @gorhom/bottom-sheet v5 defaults enableDynamicSizing to TRUE, which appends a
+  // content-derived detent and re-sorts — making index 1 mean whatever sorted second that
+  // frame. The component passes enableDynamicSizing={false} so this list stays authoritative;
+  // this pins the count that assumption rests on.
+  it('has exactly two detents, which the index semantics depend on', () => {
+    expect(RECORDING_SHEET_SNAP_POINTS).toHaveLength(2);
+  });
+
+  it('is ordered smallest first, as the library requires', () => {
+    const ascending = [...RECORDING_SHEET_SNAP_POINTS].sort((a, b) => a - b);
+    expect([...RECORDING_SHEET_SNAP_POINTS]).toEqual(ascending);
   });
 });
 

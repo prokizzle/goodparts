@@ -41,6 +41,24 @@ export const RECORDING_SHEET_COLLAPSED_HEIGHT = 96;
 export const RECORDING_SHEET_EXPANDED_HEIGHT = 420;
 
 /**
+ * The sheet's snap points, in order. Exactly two, and that count is load-bearing:
+ * every index constant and predicate below is an index into THIS array.
+ *
+ * Lives here rather than inline in the component so the indices and the array they
+ * index are checked against each other by a test. They were separated by a file, which
+ * is how RECORDING_SHEET_INITIAL_INDEX came to be a number nothing verified was in range.
+ *
+ * The component must pass `enableDynamicSizing={false}` alongside these. @gorhom/bottom-sheet
+ * v5 defaults that prop to TRUE, in which case useAnimatedDetents measures the content,
+ * pushes a third content-derived detent into this list and re-sorts it — so index 1 stops
+ * meaning "expanded" and starts meaning "whichever detent sorted second this frame".
+ */
+export const RECORDING_SHEET_SNAP_POINTS: readonly number[] = [
+  RECORDING_SHEET_COLLAPSED_HEIGHT,
+  RECORDING_SHEET_EXPANDED_HEIGHT,
+];
+
+/**
  * Snap index a freshly-shown sheet opens at: EXPANDED.
  *
  * This reverses the original choice. The sheet first shipped opening docked, on the
@@ -82,6 +100,55 @@ export const RECORDING_SHEET_COLLAPSED_INDEX = 0;
  */
 export function isRecordingSheetExpanded(index: number): boolean {
   return index > RECORDING_SHEET_COLLAPSED_INDEX;
+}
+
+/**
+ * The BottomSheet layout props whose values are load-bearing invariants rather than
+ * styling choices.
+ *
+ * These lived as literals in the JSX, each with a comment explaining why it must not
+ * change — which is worth nothing, because a comment cannot fail CI. Removing any one of
+ * them left every test passing. Assembled here so the reasons are assertions.
+ *
+ * `bottomInset` is a parameter rather than an import so this stays pure and testable;
+ * the component passes TAB_BAR_OCCUPIED_HEIGHT.
+ */
+export interface RecordingSheetLayoutProps {
+  index: number;
+  snapPoints: number[];
+  /** Literal `false`: see below — also stops a refactor typing it as plain boolean. */
+  enableDynamicSizing: false;
+  enablePanDownToClose: false;
+  detached: true;
+  bottomInset: number;
+}
+
+export function recordingSheetLayoutProps(
+  tabBarOccupiedHeight: number,
+): RecordingSheetLayoutProps {
+  return {
+    index: RECORDING_SHEET_INITIAL_INDEX,
+    snapPoints: [...RECORDING_SHEET_SNAP_POINTS],
+
+    // @gorhom/bottom-sheet v5 defaults this to TRUE, and with it on useAnimatedDetents
+    // measures the content, appends a content-derived detent to snapPoints and re-sorts —
+    // so the list gains a third entry whose position depends on how tall the content
+    // rendered, and `index` stops selecting the detent it names.
+    enableDynamicSizing: false,
+
+    // A live take must never be swipe-dismissible: losing the sheet strands the recording
+    // with no stop control anywhere on screen, which is the exact bug this component fixes.
+    enablePanDownToClose: false,
+
+    // detached + bottomInset is the library's mechanism for floating above something — here
+    // the tab bar. detached is what makes bottomInset lift the sheet rather than only scale
+    // percentage detents, so the two only work together.
+    detached: true,
+
+    // Anything that makes the sheet span the tab bar also makes its touch area cover it, so
+    // the tabs stop responding while a take runs — defeating the point of staying browsable.
+    bottomInset: tabBarOccupiedHeight,
+  };
 }
 
 /**

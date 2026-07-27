@@ -7,12 +7,11 @@ import { GoodPartsIcon } from '../GoodPartsIcon';
 import { RecordHeroRecording } from '../journal/recordHero/RecordHeroRecording';
 import { TAB_BAR_OCCUPIED_HEIGHT } from '../navigation/tabBarMetrics';
 import {
-  RECORDING_SHEET_COLLAPSED_HEIGHT,
-  RECORDING_SHEET_EXPANDED_HEIGHT,
   RECORDING_SHEET_FOREGROUND_NOTE,
   RECORDING_SHEET_INITIAL_INDEX,
   isRecordingSheetExpanded,
   recordingSheetAccessibilityLabel,
+  recordingSheetLayoutProps,
 } from './recordingSheetState';
 
 interface RecordingSheetProps {
@@ -63,14 +62,12 @@ export function RecordingSheet({
   const [expanded, setExpanded] = useState(isRecordingSheetExpanded(RECORDING_SHEET_INITIAL_INDEX));
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
-  // Content-only. The sheet is lifted clear of the tab bar by detached + bottomInset
-  // below, NOT by growing into the bar's space: anything that makes the sheet span the
-  // bar also makes its touch area cover the bar, so the tabs stop working while a take
-  // runs — which would defeat the whole point of recording staying browsable.
-  const snapPoints = useMemo(
-    () => [RECORDING_SHEET_COLLAPSED_HEIGHT, RECORDING_SHEET_EXPANDED_HEIGHT],
-    [],
-  );
+  // Every load-bearing layout prop comes from one covered helper rather than being written
+  // out here. Each was previously a literal guarded only by a comment explaining why it
+  // must not change, which meant removing any of them kept the whole suite green — the
+  // failure that put enableDynamicSizing back to its library default of true. The reasons
+  // now live next to assertions; see recordingSheetLayoutProps.
+  const layoutProps = useMemo(() => recordingSheetLayoutProps(TAB_BAR_OCCUPIED_HEIGHT), []);
 
   const handleStop = useCallback(() => {
     onStop();
@@ -79,18 +76,9 @@ export function RecordingSheet({
   return (
     <BottomSheet
       ref={sheetRef}
-      index={RECORDING_SHEET_INITIAL_INDEX}
-      snapPoints={snapPoints}
-      // detached + bottomInset is the library's mechanism for a sheet that floats above
-      // something — here the tab bar, at its real per-platform height. detached is what
-      // makes bottomInset lift the sheet rather than only scale percentage detents.
-      detached
-      bottomInset={TAB_BAR_OCCUPIED_HEIGHT}
+      {...layoutProps}
       style={styles.detachedSheet}
       onChange={(index) => setExpanded(isRecordingSheetExpanded(index))}
-      // A live take must never be swipe-dismissible: losing the sheet would strand the
-      // recording with no stop control, which is the exact bug this component fixes.
-      enablePanDownToClose={false}
       backgroundStyle={styles.sheetBackground}
       handleIndicatorStyle={styles.handle}
     >
