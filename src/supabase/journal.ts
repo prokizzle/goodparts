@@ -17,6 +17,17 @@ export async function submitEntry(
   transcript: string,
   audioDuration?: number,
   promptId?: string | null,
+  /**
+   * Idempotency key. `${jobId}-${createdAt}` from the persisted transcription job, so a
+   * Retry of the same take sends the identical value and the server returns the entry it
+   * already admitted rather than creating a second one
+   * (20260729000001_submit_entry_idempotent_key).
+   *
+   * The 45s timeout below is a bare Promise.race with no AbortController: it cannot
+   * cancel the RPC and cannot learn whether the server committed, so the client can never
+   * decide this on its own — the key is what makes the retry resolvable at all.
+   */
+  clientKey?: string,
 ): Promise<string> {
   const trimmed = transcript.trim();
   if (trimmed.length === 0) throw new Error('Cannot submit an empty entry');
@@ -24,10 +35,16 @@ export async function submitEntry(
   // Answering a prompt: the RPC stores entries.prompt_id and flips the prompt to
   // 'answered' (retires it from suggest-prompts); the worker uses it as analysis
   // context. Omitted/null = a plain, prompt-less entry.
+  // p_client_key is omitted entirely when absent rather than sent as null. The 3-arg and
+  // 4-arg overloads are distinct signatures (the key has NO default, deliberately, so
+  // neither call shape is ambiguous), and omitting the property is what selects the
+  // 3-arg form — which is exactly the pre-key behaviour and the only form an old
+  // database would have.
   const { data, error } = await supabase.rpc('submit_entry', {
     p_transcript: trimmed,
     p_audio_duration: audioDuration ?? null,
     p_prompt_id: promptId ?? null,
+    ...(clientKey ? { p_client_key: clientKey } : {}),
   });
   if (error) throw error;
   if (typeof data !== 'string' || data.length === 0) {

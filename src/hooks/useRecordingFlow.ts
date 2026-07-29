@@ -32,6 +32,10 @@ interface UseRecordingFlowOptions {
     transcription: string,
     duration: number,
     promptId: string | null,
+    jobId: string,
+    /** Idempotency key for submit_entry, derived from the persisted job by
+     *  recording.ts so a Retry of the same take re-sends the identical value. */
+    clientKey: string,
   ) => Promise<unknown>;
   /**
    * Store action: admit an audio-first entry from an already-uploaded WAV (a
@@ -42,6 +46,7 @@ interface UseRecordingFlowOptions {
     storagePath: string,
     duration: number,
     promptId: string | null,
+    jobId: string,
   ) => Promise<unknown>;
   /** Store action: add/upsert the optimistic pending card when a job is enqueued. */
   addPendingTranscription: (pending: PendingTranscription) => void;
@@ -51,6 +56,12 @@ interface UseRecordingFlowOptions {
   markOfflineTranscription: (jobId: string) => void;
   /** Store action: drop a pending card (successful save handoff, or Discard). */
   resolvePendingTranscription: (jobId: string) => void;
+  /**
+   * Store action: reload entries. Needed by `onAlreadySubmitted`, which finishes a
+   * handoff for an entry committed on a PREVIOUS run — nothing else on that path has
+   * put it into local `entries`, and the card must not be dropped before it is there.
+   */
+  reloadEntries: () => Promise<void>;
 }
 
 interface RecordingFlow {
@@ -80,6 +91,7 @@ export function useRecordingFlow({
   failPendingTranscription,
   markOfflineTranscription,
   resolvePendingTranscription,
+  reloadEntries,
 }: UseRecordingFlowOptions): RecordingFlow {
   const [isRecording, setIsRecording] = useState(false);
   const [duration, setDuration] = useState(0);
@@ -106,6 +118,7 @@ export function useRecordingFlow({
     failPendingTranscription,
     markOfflineTranscription,
     resolvePendingTranscription,
+    reloadEntries,
   });
   wiring.current = {
     saveEntry,
@@ -114,6 +127,7 @@ export function useRecordingFlow({
     failPendingTranscription,
     markOfflineTranscription,
     resolvePendingTranscription,
+    reloadEntries,
   };
 
   useEffect(() => {
@@ -126,16 +140,24 @@ export function useRecordingFlow({
           createdAt,
           status: 'transcribing',
         }),
-      onTranscribed: async (text, durationSec, promptId, jobId) => {
+      onTranscribed: async (text, durationSec, promptId, jobId, clientKey) => {
         // Resolve-after-insert: saveEntry inserts the real entry (submit_entry +
         // loadAll) and only THEN do we drop the pending card — same macrotask, no
         // awaited I/O between the two store writes — so React 18 batches "entry
         // present + card gone" into a single render (no double-show, no gap).
-        await wiring.current.saveEntry(text, durationSec, promptId);
+        await wiring.current.saveEntry(text, durationSec, promptId, jobId, clientKey);
         wiring.current.resolvePendingTranscription(jobId);
       },
       onFailed: (jobId, err) => wiring.current.failPendingTranscription(jobId, err),
       onOffline: (jobId) => wiring.current.markOfflineTranscription(jobId),
+      // Same resolve-after-insert ordering as onTranscribed: the entry was already
+      // committed on a previous run, so load it into `entries` FIRST and only then
+      // drop the pending card. On the dominant path — relaunch after a kill — the
+      // store starts empty, so resolving first would blank the take out of the feed.
+      onAlreadySubmitted: async (jobId) => {
+        await wiring.current.reloadEntries();
+        wiring.current.resolvePendingTranscription(jobId);
+      },
       onAudioUploaded: async (storagePath, durationSec, promptId, jobId) => {
         // Same resolve-after-insert shape as onTranscribed: admit the
         // audio-first entry (submit_audio_entry + loadAll) first, THEN drop the
@@ -144,7 +166,7 @@ export function useRecordingFlow({
         // Realtime itself (that would leak a channel it can never unsubscribe);
         // `usePipelineJobs` ref-counts the subscription for this entry off its
         // 'transcribing' status, exactly as for every other running entry.
-        await wiring.current.submitAudioEntry(storagePath, durationSec, promptId);
+        await wiring.current.submitAudioEntry(storagePath, durationSec, promptId, jobId);
         wiring.current.resolvePendingTranscription(jobId);
       },
     });

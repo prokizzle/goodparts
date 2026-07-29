@@ -12,6 +12,7 @@ import { RecordModal } from './RecordModal';
 import { RecordingSheet } from './RecordingSheet';
 import { shouldShowRecordingSheet } from './recordingSheetState';
 import { formatRecordingDuration } from '../../services/recordingFlowMessages';
+import { markJobSubmitted } from '../../services/recording';
 import { TranscriptionConsentModal } from './TranscriptionConsentModal';
 import { activeTranscriberId } from '../../services/transcription/registry';
 import { shouldPromptCloudConsent } from '../../services/transcriptionPreferenceState';
@@ -68,6 +69,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const failPendingTranscription = useJournalStore((s) => s.failPendingTranscription);
   const markOfflineTranscription = useJournalStore((s) => s.markOfflineTranscription);
   const resolvePendingTranscription = useJournalStore((s) => s.resolvePendingTranscription);
+  const reloadEntries = useJournalStore((s) => s.loadAll);
   const trialEntriesUsed = useJournalStore((s) => s.trialEntriesUsed);
   const subscriptionStatus = useJournalStore((s) => s.subscriptionStatus);
   const { isPro, isReady: rcReady, error: rcError } = useRevenueCat();
@@ -88,9 +90,18 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // with the server trial gate, show the paywall. Re-throw so the background
   // worker routes the take to a 'failed' card (the WAV + queue meta are retained).
   const saveEntry = useCallback(
-    async (transcript: string, audioDuration: number, promptId: string | null) => {
+    async (
+      transcript: string,
+      audioDuration: number,
+      promptId: string | null,
+      jobId: string,
+      clientKey: string,
+    ) => {
       try {
-        await addEntry(transcript, audioDuration, promptId);
+        return await addEntry(transcript, audioDuration, promptId, {
+          onEntrySubmitted: (entryId) => markJobSubmitted(jobId, entryId),
+          clientKey,
+        });
       } catch (e) {
         if (isTrialExhaustedError(e)) setPaywallVisible(true);
         throw e;
@@ -103,9 +114,16 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // but it's gated by the same trial/quota check server-side — same paywall
   // backstop as saveEntry above.
   const submitAudioEntry = useCallback(
-    async (storagePath: string, audioDuration: number, promptId: string | null) => {
+    async (
+      storagePath: string,
+      audioDuration: number,
+      promptId: string | null,
+      jobId: string,
+    ) => {
       try {
-        await storeSubmitAudioEntry(storagePath, audioDuration, promptId);
+        return await storeSubmitAudioEntry(storagePath, audioDuration, promptId, {
+          onEntrySubmitted: (entryId) => markJobSubmitted(jobId, entryId),
+        });
       } catch (e) {
         if (isTrialExhaustedError(e)) setPaywallVisible(true);
         throw e;
@@ -122,6 +140,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       failPendingTranscription,
       markOfflineTranscription,
       resolvePendingTranscription,
+      reloadEntries,
     });
 
   // The on-device voice model warms here (non-blocking) and gates recording. Until it

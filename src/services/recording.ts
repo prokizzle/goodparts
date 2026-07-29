@@ -22,6 +22,7 @@ import {
   hydrate,
   orphanWavJobIds,
   storageObjectKey,
+  isAlreadySubmitted,
   type QueueState,
   type TranscriptionJob,
 } from './transcriptionQueue';
@@ -566,6 +567,13 @@ export interface TranscriptionCallbacks {
     durationSec: number,
     promptId: string | null,
     jobId: string,
+    /**
+     * Idempotency key for submit_entry, derived from the persisted job so it is
+     * IDENTICAL across a retry of the same take. Supplied here rather than rebuilt
+     * downstream because only this module holds the job; `jobId` alone is not enough
+     * (it is a per-session counter that resets on relaunch — see storageObjectKey).
+     */
+    clientKey: string,
   ) => Promise<void>;
   /** Fired on transcribe error, timeout, empty/no-speech, OR save failure. */
   onFailed: (jobId: string, error: string) => void;
@@ -594,6 +602,10 @@ export interface TranscriptionCallbacks {
     promptId: string | null,
     jobId: string,
   ) => Promise<void>;
+  /** Fired when a persisted job already has `submittedEntryId` — finish handoff
+   *  without re-transcribing or re-submitting. Must load the entry before it
+   *  resolves the pending card; see completeSubmittedJob. */
+  onAlreadySubmitted: (jobId: string) => Promise<void>;
 }
 
 // AsyncStorage key for the durable transcription queue — the set of every
@@ -717,13 +729,14 @@ async function notifyTranscribed(
   durationSec: number,
   promptId: string | null,
   jobId: string,
+  clientKey: string,
 ): Promise<void> {
   const cb = transcriptionCallbacks;
   // No callback ⇒ nothing can save this yet. Reject so the worker retains the
   // WAV + persisted meta and the job auto-retries on the next launch (once a
   // callback is wired), rather than being silently dropped.
   if (!cb) throw new Error('Transcription handler not configured');
-  await cb.onTranscribed(text, durationSec, promptId, jobId);
+  await cb.onTranscribed(text, durationSec, promptId, jobId, clientKey);
 }
 
 async function notifyAudioUploaded(
@@ -740,6 +753,32 @@ async function notifyAudioUploaded(
   // RPC is issued, so it's one of the cases where deleting the object is safe.
   if (!cb) throw new Error(TRANSCRIPTION_HANDLER_UNCONFIGURED);
   await cb.onAudioUploaded(storagePath, durationSec, promptId, jobId);
+}
+
+async function notifyAlreadySubmitted(jobId: string): Promise<void> {
+  const cb = transcriptionCallbacks;
+  if (!cb) return;
+  try {
+    await cb.onAlreadySubmitted(jobId);
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'onAlreadySubmitted' } });
+  }
+}
+
+/**
+ * A job whose submit RPC already succeeded but queue cleanup did not finish.
+ * Resolve the pending card and drop the WAV without re-transcribing or re-submitting.
+ */
+async function completeSubmittedJob(job: TranscriptionJob): Promise<void> {
+  // Awaited, because onAlreadySubmitted reloads entries BEFORE dropping the pending
+  // card — the resolve-after-insert ordering onTranscribed and onAudioUploaded already
+  // follow. The dominant path here is a relaunch after a kill, where the store starts
+  // empty (no persist middleware): resolving the card first would take the pending row
+  // away with nothing yet in its place, so the take would blink out of the feed.
+  await notifyAlreadySubmitted(job.jobId);
+  queueState = complete(queueState, job.jobId);
+  await persistRemoveJob(job.jobId);
+  await deleteWav(job.wavUri);
 }
 
 /**
@@ -868,6 +907,27 @@ async function persistRemoveJob(jobId: string): Promise<void> {
   });
 }
 
+/** Stamp the server entry id onto a queued job immediately after submit succeeds. */
+async function persistMarkSubmitted(jobId: string, entryId: string): Promise<void> {
+  return serializePersist(async () => {
+    persistedJobs = persistedJobs.map((job) =>
+      job.jobId === jobId ? { ...job, submittedEntryId: entryId } : job,
+    );
+    queueState = {
+      ...queueState,
+      queue: queueState.queue.map((job) =>
+        job.jobId === jobId ? { ...job, submittedEntryId: entryId } : job,
+      ),
+    };
+    await writePersistedJobs(persistedJobs);
+  });
+}
+
+/** Called from the save path as soon as submit_entry / submit_audio_entry returns. */
+export async function markJobSubmitted(jobId: string, entryId: string): Promise<void> {
+  await persistMarkSubmitted(jobId, entryId);
+}
+
 async function deleteWav(wavUri: string): Promise<void> {
   try {
     await FileSystem.deleteAsync(wavUri, { idempotent: true });
@@ -961,6 +1021,23 @@ async function drainTranscriptions(): Promise<void> {
       queueState = next.state;
       const job = next.job;
       if (!job) break;
+
+      if (isAlreadySubmitted(job)) {
+        try {
+          await completeSubmittedJob(job);
+        } catch (e) {
+          if (__DEV__) {
+            console.error('[goodparts] submitted-job cleanup failed:', {
+              jobId: job.jobId,
+              message: (e as Error)?.message ?? String(e),
+            });
+          }
+          Sentry.captureException(e, { tags: { flow: 'completeSubmittedJob' } });
+          notifyFailed(job.jobId, 'Could not finish saving — please try again.');
+          queueState = failJob(queueState, job.jobId);
+        }
+        continue;
+      }
 
       // Active transcriber must be ready before we hand it the job. Routed
       // through the Transcriber port (not the whisper-specific ensureContext())
@@ -1088,7 +1165,18 @@ async function drainTranscriptions(): Promise<void> {
         // slow reload can't turn a SUCCESSFUL save into a failure->retry->
         // duplicate. A rejection here means the submit genuinely failed (or the
         // gate blocked it) -> routed to onFailed below, WAV retained for Retry.
-        await notifyTranscribed(text, job.durationSec, job.promptId, job.jobId);
+        // storageObjectKey is reused as the submit idempotency key, not just as an
+        // audio object name: it is `${jobId}-${createdAt}`, both stamped once and
+        // persisted on the job, so a Retry of THIS job re-derives the identical value
+        // and the server resolves it to the entry already admitted. The audio path
+        // already relies on that property for its own upload key.
+        await notifyTranscribed(
+          text,
+          job.durationSec,
+          job.promptId,
+          job.jobId,
+          storageObjectKey(job),
+        );
         // Success: drop from runtime queue + durable set, then delete the WAV.
         queueState = complete(queueState, job.jobId);
         await persistRemoveJob(job.jobId);

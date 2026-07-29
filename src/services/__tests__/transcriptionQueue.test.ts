@@ -10,6 +10,7 @@ import {
   hydrate,
   orphanWavJobIds,
   storageObjectKey,
+  isAlreadySubmitted,
 } from '../transcriptionQueue';
 
 /** Deterministic job builder — no Date.now/random; createdAt is passed in. */
@@ -251,5 +252,26 @@ describe('storageObjectKey', () => {
 
   it('accepts a minimal object carrying only jobId and createdAt', () => {
     expect(storageObjectKey({ jobId: '42', createdAt: 999 })).toBe('42-999');
+  });
+});
+
+describe('isAlreadySubmitted', () => {
+  // The branch that decides whether an entry gets submitted a SECOND time. It lives
+  // here rather than inline in the drain because recording.ts is coverage-excluded,
+  // which would have left the one decision in this feature that nothing could test.
+  it('is false for a job that has never reached the submit RPC', () => {
+    expect(isAlreadySubmitted({})).toBe(false);
+    expect(isAlreadySubmitted({ submittedEntryId: undefined })).toBe(false);
+  });
+
+  it('is true once a real entry id has been stamped on the job', () => {
+    expect(isAlreadySubmitted({ submittedEntryId: 'entry-123' })).toBe(true);
+  });
+
+  // submittedEntryId round-trips through AsyncStorage and readPersistedJobs does no
+  // field validation, so '' is representable. Treating it as submitted would skip the
+  // submit for a take that was never saved — the take would be silently discarded.
+  it('rejects an empty string rather than treating it as submitted', () => {
+    expect(isAlreadySubmitted({ submittedEntryId: '' })).toBe(false);
   });
 });

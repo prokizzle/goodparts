@@ -20,6 +20,31 @@ import {
   resolve as resolvePending,
   type PendingTranscription,
 } from './pendingTranscriptions';
+/** Shared so both submit paths reject with the identical, user-facing wording. */
+const SUBMIT_TIMEOUT_MESSAGE = 'Saving timed out — please try again.';
+
+/**
+ * Bound on the caller's post-submit hook. Short on purpose: by the time it runs the
+ * entry is already committed, so this is bookkeeping, and a hung hook must never turn
+ * a successful save into a rejection the worker would retry.
+ */
+const SUBMIT_HOOK_TIMEOUT_MS = 5_000;
+
+export interface EntrySubmitOptions {
+  /**
+   * Idempotency key forwarded to submit_entry as `p_client_key`. Derived from the
+   * persisted transcription job (`${jobId}-${createdAt}`), so a Retry of the same take
+   * re-sends the identical value and the server resolves it to the entry it already
+   * admitted instead of creating a second one.
+   *
+   * Omitted for callers with no durable job to key on. The server treats a missing or
+   * blank key as absent and behaves exactly as it did before the key existed, so this
+   * is safe to leave unset — it just forfeits the protection.
+   */
+  clientKey?: string;
+  /** Called immediately after the irreversible submit RPC succeeds, before reload. */
+  onEntrySubmitted?: (entryId: string) => void | Promise<void>;
+}
 
 // Re-export the pending-transcription types through the store so consumers can
 // pull them from one place (the pure reducer stays store-decoupled; the store is
@@ -101,7 +126,12 @@ interface JournalState {
    *  screen). */
   reset: () => void;
   maybeSeedOnboardingPrompts: () => Promise<void>;
-  addEntry: (transcript: string, duration?: number, promptId?: string | null) => Promise<void>;
+  addEntry: (
+    transcript: string,
+    duration?: number,
+    promptId?: string | null,
+    hooks?: EntrySubmitOptions,
+  ) => Promise<string>;
   /**
    * Admit an audio-first entry from an already-uploaded WAV (long cloud takes
    * routed through the async transcription path — see `recording.ts`'s
@@ -109,7 +139,12 @@ interface JournalState {
    * Storage path instead of transcript text: the server transcribes async via
    * AssemblyAI and reports progress through the entry's own Realtime pipeline.
    */
-  submitAudioEntry: (storagePath: string, audioDuration?: number, promptId?: string | null) => Promise<void>;
+  submitAudioEntry: (
+    storagePath: string,
+    audioDuration?: number,
+    promptId?: string | null,
+    hooks?: EntrySubmitOptions,
+  ) => Promise<string>;
   /** Upsert a pending card by `jobId` (append new, or replace in place for Retry). */
   addPendingTranscription: (pending: PendingTranscription) => void;
   /** Flip the card matching `jobId` to `status: 'failed'` with the given error. */
@@ -289,7 +324,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     }
   },
 
-  addEntry: async (transcript: string, audioDuration?: number, promptId?: string | null) => {
+  addEntry: async (transcript, audioDuration, promptId, hooks) => {
     const { uid } = get();
     if (!uid) throw new Error('Not authenticated');
     const trimmed = transcript.trim();
@@ -301,11 +336,26 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (USE_SUPABASE) {
       try {
         entryId = await withStoreTimeout(
-          sb.submitEntry(trimmed, audioDuration, promptId),
+          sb.submitEntry(trimmed, audioDuration, promptId, hooks?.clientKey),
           SUBMIT_TIMEOUT_MS,
-          'Saving timed out — please try again.',
+          SUBMIT_TIMEOUT_MESSAGE,
         );
       } catch (e) {
+        // Deliberately NOT reconciling a timeout against an existing entry here.
+        // withStoreTimeout is a bare Promise.race with no AbortController, so it can
+        // neither cancel the RPC nor learn whether the server committed — a timeout
+        // proves nothing. Matching a timed-out submit to an entry by transcript text
+        // would resolve this promise, which makes the drain take its SUCCESS path and
+        // delete the WAV (services/recording.ts), where throwing retains it for Retry.
+        // Trading a recoverable duplicate for an unrecoverable deletion is the wrong
+        // direction, and it inverts the rule audioCleanupPolicy.ts sets for this exact
+        // decision: destroy a take only on proof, never on inference.
+        //
+        // The duplicate this guards against is instead prevented upstream, by the
+        // submittedEntryId stamped on the durable job the moment submit returns. The
+        // remaining window (submit committed, client saw a timeout) needs a real
+        // idempotency key on submit_entry to close — see the PR discussion.
+
         // Expected gate rejections (trial/quota) are handled by the paywall, not
         // bugs — only capture genuine save failures.
         if (!isExpectedGateRejection(e)) {
@@ -338,9 +388,22 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           createdAt: Timestamp.now(),
         }),
         SUBMIT_TIMEOUT_MS,
-        'Saving timed out — please try again.',
+        SUBMIT_TIMEOUT_MESSAGE,
       );
       entryId = ref.id;
+    }
+    // Bounded and swallowed for the same reason as the reload below: the submit has
+    // already committed, so a slow or throwing hook must never surface as a save
+    // failure — the worker retries those, which is precisely what duplicates the entry.
+    // Failing to stamp submittedEntryId degrades to the pre-existing behaviour (a
+    // possible duplicate if the take is retried), which is strictly better than
+    // manufacturing one here.
+    if (hooks?.onEntrySubmitted) {
+      await withStoreTimeout(
+        Promise.resolve(hooks.onEntrySubmitted(entryId)),
+        SUBMIT_HOOK_TIMEOUT_MS,
+        'Submit hook timed out',
+      ).catch(() => {});
     }
     // The entry is already saved. Bound the refresh AND swallow a timeout: the
     // submit already succeeded, so a slow/hung reload must never surface as a save
@@ -369,9 +432,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         ].sort(sortByCreatedAtDesc),
       }));
     }
+    return entryId;
   },
 
-  submitAudioEntry: async (storagePath: string, audioDuration?: number, promptId?: string | null) => {
+  submitAudioEntry: async (storagePath, audioDuration, promptId, hooks) => {
     const { uid } = get();
     if (!uid) throw new Error('Not authenticated');
     if (!USE_SUPABASE) throw new Error('Audio-first entries require the Supabase backend');
@@ -380,7 +444,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       entryId = await withStoreTimeout(
         sb.submitAudioEntry(storagePath, audioDuration, promptId),
         SUBMIT_TIMEOUT_MS,
-        'Saving timed out — please try again.',
+        SUBMIT_TIMEOUT_MESSAGE,
       );
     } catch (e) {
       // Same gate-rejection handling as addEntry: a trial/quota rejection is
@@ -401,6 +465,19 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         });
       }
       throw e;
+    }
+    // Bounded and swallowed for the same reason as the reload below: the submit has
+    // already committed, so a slow or throwing hook must never surface as a save
+    // failure — the worker retries those, which is precisely what duplicates the entry.
+    // Failing to stamp submittedEntryId degrades to the pre-existing behaviour (a
+    // possible duplicate if the take is retried), which is strictly better than
+    // manufacturing one here.
+    if (hooks?.onEntrySubmitted) {
+      await withStoreTimeout(
+        Promise.resolve(hooks.onEntrySubmitted(entryId)),
+        SUBMIT_HOOK_TIMEOUT_MS,
+        'Submit hook timed out',
+      ).catch(() => {});
     }
     // Deliberately NOT calling get().watchPipeline(entryId) here. Doing so
     // would hand back an unsubscribe closure with nowhere to go — this action
@@ -440,6 +517,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         ].sort(sortByCreatedAtDesc),
       }));
     }
+    return entryId;
   },
 
   // --- Background-transcription pending cards ---------------------------------

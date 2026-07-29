@@ -32,6 +32,12 @@ export interface TranscriptionJob {
    * is stable across a kill + rehydrate.
    */
   createdAt: number;
+  /**
+   * Set once the irreversible submit RPC succeeds, before queue cleanup. Lets a
+   * kill or a spurious submit-timeout retry finish handoff without re-submitting.
+   */
+  submittedEntryId?: string;
+  // (predicate for this field lives at the bottom of the file: isAlreadySubmitted)
 }
 
 export interface QueueState {
@@ -174,4 +180,20 @@ export function orphanWavJobIds(
  */
 export function storageObjectKey(job: Pick<TranscriptionJob, 'jobId' | 'createdAt'>): string {
   return `${job.jobId}-${job.createdAt}`;
+}
+
+/**
+ * Whether a drained job's irreversible work is already done, so the drain must finish
+ * the handoff instead of transcribing and submitting again.
+ *
+ * A predicate rather than the inline truthiness check it replaces, for two reasons.
+ * It is the branch that decides whether an entry gets submitted a second time, and
+ * `recording.ts` is excluded from `collectCoverageFrom` — so written inline it was the
+ * one decision in this feature that nothing could test. And it rejects an empty string
+ * explicitly: `submittedEntryId` is persisted to AsyncStorage and read back with no
+ * field validation, so `""` is representable, and treating it as "submitted" would
+ * strand a take that was never actually saved.
+ */
+export function isAlreadySubmitted(job: Pick<TranscriptionJob, 'submittedEntryId'>): boolean {
+  return typeof job.submittedEntryId === 'string' && job.submittedEntryId.length > 0;
 }
