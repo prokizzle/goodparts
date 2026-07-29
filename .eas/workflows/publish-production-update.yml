@@ -24,6 +24,16 @@
 # Do NOT move back to appVersion (or any policy whose value a commit can leave
 # unchanged while the native layer changes) without also gating this job on
 # native-input changes.
+#
+# The fingerprint policy stops a JS bundle reaching a binary that cannot run it. It
+# does nothing about a JS bundle that is simply broken, which still reaches every
+# eligible install the moment main moves. `verify` below is that second gate: the
+# publish cannot run unless the MERGED commit typechecks and passes the suite.
+#
+# GitHub's own CI does not cover this. Branch protection requires the `ci` check, but
+# with strict:false a PR may pass against a stale base and merge anyway, and the
+# post-merge `ci` run races this workflow rather than gating it. Only a job inside
+# this run, with `needs`, can actually block the publish.
 name: Publish production OTA update
 
 on:
@@ -31,9 +41,72 @@ on:
     branches: ['main']
 
 jobs:
+  # Runs against the merged commit, immediately before publishing. Duplicating what
+  # GitHub CI already ran on the PR is the point — that ran on a different tree, at a
+  # different time, and cannot stop this job.
+  # Left on the default `auto` image rather than pinned. GitHub CI pins Node 22 and this
+  # repo declares no engines field, so the worker's Node may differ — accepted because
+  # this gate fails safe: a toolchain difference that breaks the suite blocks a publish,
+  # which is a nuisance, not an outage. The dangerous direction is passing when it should
+  # not, and a Node version cannot cause that.
+  verify:
+    name: Typecheck and test the merged commit
+    steps:
+      - uses: eas/checkout
+      - uses: eas/install_node_modules
+      - name: Typecheck
+        run: npx tsc --noEmit
+      # test:ci enforces the 100% coverage threshold, so a drop blocks the publish too.
+      - name: Test
+        run: npm run test:ci
+
+  # Separate from `verify` because it needs the opposite environment. The unit suite must
+  # NOT run with production values — src/services/transcription/__tests__/registry.test.ts
+  # deletes EXPO_PUBLIC_CLOUD_TRANSCRIBE and EXPO_PUBLIC_USE_SUPABASE in beforeEach, noting
+  # that inheriting the real ones would flip its expectations. Running the suite under
+  # `environment: production` would not test what ships; it would make unit tests depend on
+  # EAS environment state. So the config gets its own job that checks the contract itself.
+  #
+  # Invoked as a direct `node` call rather than an npm script ON PURPOSE. @expo/fingerprint
+  # hashes package.json contents, so adding a script entry changes the fingerprint, which
+  # changes runtimeVersion, which orphans every existing build from OTA updates. Measured:
+  # baseline 9ca4f0bc…, with an added npm script 79e955de…. Adding the scripts/ directory
+  # alone does not move it. Do not "tidy" this into `npm run check:env`.
+  verify_config:
+    name: Assert production configuration
+    environment: production
+    steps:
+      - uses: eas/checkout
+      # No install_node_modules — the script has no dependencies, so this stays cheap.
+      - name: Assert required EXPO_PUBLIC_* variables
+        run: node scripts/assert-production-env.mjs
+
   publish_update:
     name: Publish update
+    needs: [verify, verify_config]
     type: update
     environment: production
     params:
       channel: production
+
+# Not added, and why:
+#
+# github-comment — cannot be used here. It only posts to pull requests; the docs are
+# explicit that it does not comment on workflows triggered by a push to a branch,
+# which is this workflow's only trigger.
+#
+# slack — works on any trigger but needs a webhook. To enable, add SLACK_WEBHOOK_URL
+# to the production environment and append:
+#
+#   announce:
+#     needs: [publish_update]
+#     type: slack
+#     params:
+#       webhook_url: ${{ env.SLACK_WEBHOOK_URL }}
+#       message: "Production OTA published from main"
+#
+# rollout_percentage — deliberately omitted. Only one rollout can be active per branch
+# at a time, and it must be ended before the next update on the same runtime version
+# publishes, so a canary on an every-merge trigger blocks the following merge. It also
+# buys little pre-launch: 10% of a handful of testers is a rounding error. Revisit at
+# launch, together with a require-approval job, since the two only work as a pair.
