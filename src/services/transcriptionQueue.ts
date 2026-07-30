@@ -37,6 +37,19 @@ export interface TranscriptionJob {
    * kill or a spurious submit-timeout retry finish handoff without re-submitting.
    */
   submittedEntryId?: string;
+  /**
+   * The Supabase/Firebase uid of the session that recorded this take.
+   *
+   * The queue is a single AsyncStorage record shared by every session on the device, so
+   * without an owner a take recorded before a sign-out would be drained and admitted
+   * under whatever uid happens to be current when the worker next runs — leaking one
+   * user's audio into another account on a shared device.
+   *
+   * Optional because jobs persisted by builds before this field exists have no owner.
+   * {@link adoptOwnerlessJobs} assigns those on the next hydrate rather than stranding
+   * them; see its doc for why that is the safe direction.
+   */
+  uid?: string | null;
   // (predicate for this field lives at the bottom of the file: isAlreadySubmitted)
 }
 
@@ -196,4 +209,77 @@ export function storageObjectKey(job: Pick<TranscriptionJob, 'jobId' | 'createdA
  */
 export function isAlreadySubmitted(job: Pick<TranscriptionJob, 'submittedEntryId'>): boolean {
   return typeof job.submittedEntryId === 'string' && job.submittedEntryId.length > 0;
+}
+
+
+/**
+ * Whether the worker may transcribe and submit this job right now.
+ *
+ * The leak this closes is structural rather than remedial: a foreign job is never
+ * eligible, so nothing has to be deleted to keep it from being admitted under the wrong
+ * account. That matters because the alternative — purging the queue on sign-out — destroys
+ * takes the app has explicitly told the user it is holding for them (the trial-gate
+ * failure path says "subscribe, then tap Retry to save this one"), and it destroys them
+ * before the sign-out that justified it is known to have succeeded.
+ *
+ * A job whose owner is unknown (`undefined`) is NOT drainable here. Ownership is assigned
+ * once, at hydrate, by {@link adoptOwnerlessJobs} — keeping this predicate a pure question
+ * about a stamped job rather than a place where a missing owner silently becomes the
+ * current one.
+ *
+ * A null `currentUid` (signed out, or before bootstrap) drains nothing: there is no
+ * account to admit into.
+ */
+export function isDrainableBy(
+  job: Pick<TranscriptionJob, 'uid'>,
+  currentUid: string | null,
+): boolean {
+  if (!currentUid) return false;
+  if (typeof job.uid !== 'string' || job.uid.length === 0) return false;
+  return job.uid === currentUid;
+}
+
+/**
+ * One-time ownership migration, applied at hydrate.
+ *
+ * Jobs persisted by a build without the `uid` field carry no owner, and a predicate that
+ * refused them outright would strand every take queued across the upgrade — including the
+ * failed ones the app is holding for Retry. Assigning the CURRENT uid is the safe
+ * direction: in the overwhelming case no sign-out happened across the upgrade, so the
+ * current session is the one that recorded them.
+ *
+ * The residual is narrow and strictly no worse than the behaviour being replaced: if the
+ * user signed out between recording and upgrading, one pre-existing take is adopted by
+ * the new account — exactly what the old code did for every take, once, for jobs that
+ * predate the field. Every job stamped from here on is scoped correctly.
+ *
+ * Returns the same array identity when nothing needs adopting, so a hydrate that changes
+ * nothing does not trigger a persistence write.
+ */
+export function adoptOwnerlessJobs(
+  jobs: TranscriptionJob[],
+  currentUid: string | null,
+): TranscriptionJob[] {
+  if (!currentUid) return jobs;
+  if (!jobs.some((job) => typeof job.uid !== 'string' || job.uid.length === 0)) return jobs;
+  return jobs.map((job) =>
+    typeof job.uid === 'string' && job.uid.length > 0 ? job : { ...job, uid: currentUid },
+  );
+}
+
+/**
+ * Remove a job from the RUNTIME queue while KEEPING its WAV and persisted record.
+ *
+ * Structurally identical to {@link fail} and {@link complete}, and kept a distinct export
+ * for the same reason they are distinct from each other: the caller's obligation differs.
+ * A parked job is not failed — it belongs to a different account and must not surface as
+ * an error, must not delete its WAV, and must become drainable again if that account
+ * signs back in. Without this the drain would meet a foreign job at the queue head,
+ * decline it, and loop on it forever.
+ */
+export function park(state: QueueState, jobId: string): QueueState {
+  return {
+    queue: state.queue.filter((job) => job.jobId !== jobId),
+    activeId: state.activeId === jobId ? null : state.activeId,
+  };
 }

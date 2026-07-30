@@ -253,6 +253,13 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   error: null,
 
   reset: () =>
+    // Deliberately does NOT touch the durable transcription queue. Ownership is enforced
+    // structurally instead: each job carries the uid that recorded it and the worker
+    // refuses to drain a job for a different session (transcriptionQueue.isDrainableBy).
+    // Purging here would give a synchronous store method an un-awaitable, irreversible
+    // filesystem side effect, and would destroy takes the app is explicitly holding for
+    // Retry — before the sign-out that justified destroying them is known to have
+    // succeeded.
     set({
       uid: null,
       isAuthenticated: false,

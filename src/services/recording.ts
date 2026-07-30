@@ -23,6 +23,9 @@ import {
   orphanWavJobIds,
   storageObjectKey,
   isAlreadySubmitted,
+  isDrainableBy,
+  adoptOwnerlessJobs,
+  park as parkJob,
   type QueueState,
   type TranscriptionJob,
 } from './transcriptionQueue';
@@ -606,6 +609,13 @@ export interface TranscriptionCallbacks {
    *  without re-transcribing or re-submitting. Must load the entry before it
    *  resolves the pending card; see completeSubmittedJob. */
   onAlreadySubmitted: (jobId: string) => Promise<void>;
+  /**
+   * The uid of the CURRENT session, read at call time rather than captured, because the
+   * worker outlives any single session — a take can finish draining after a sign-out.
+   * Jobs are stamped with their recording session's uid and only drained for a matching
+   * one, so a prior user's audio can never be admitted into a later account.
+   */
+  currentUid: () => string | null;
 }
 
 // AsyncStorage key for the durable transcription queue — the set of every
@@ -753,6 +763,11 @@ async function notifyAudioUploaded(
   // RPC is issued, so it's one of the cases where deleting the object is safe.
   if (!cb) throw new Error(TRANSCRIPTION_HANDLER_UNCONFIGURED);
   await cb.onAudioUploaded(storagePath, durationSec, promptId, jobId);
+}
+
+/** Null when no callbacks are wired yet, which drains nothing — the safe direction. */
+function activeUid(): string | null {
+  return transcriptionCallbacks?.currentUid() ?? null;
 }
 
 async function notifyAlreadySubmitted(jobId: string): Promise<void> {
@@ -1022,6 +1037,29 @@ async function drainTranscriptions(): Promise<void> {
       const job = next.job;
       if (!job) break;
 
+      // "No session yet" and "not this session's job" are different conditions and must
+      // not share a branch. Parking is TERMINAL for this process — a parked job leaves the
+      // runtime queue and nothing re-enqueues it until the next launch — so parking on a
+      // merely-unknown uid would strand every queued take on every cold start, since the
+      // startup sweep runs on mount before auth bootstrap has resolved a uid.
+      const uid = activeUid();
+      if (!uid) {
+        // Defer: keep the job in the queue and stop the pass. No job can drain without a
+        // session, so there is nothing further to try. resumeTranscriptionForSession()
+        // re-kicks this once a uid exists.
+        queueState = deferJob(queueState, job.jobId);
+        break;
+      }
+      if (!isDrainableBy(job, uid)) {
+        // Known to belong to someone else: admitting it would file a prior user's audio
+        // under the current account. Parked, not failed — WAV and persisted record kept,
+        // no error card — and drainable again if that account returns. Parking also takes
+        // it out of the runtime queue, without which the drain would meet it at the head
+        // and loop on it forever.
+        queueState = parkJob(queueState, job.jobId);
+        continue;
+      }
+
       if (isAlreadySubmitted(job)) {
         try {
           await completeSubmittedJob(job);
@@ -1250,7 +1288,10 @@ async function enqueueTranscription(
     encoding: FileSystem.EncodingType.Base64,
   });
 
-  const job: TranscriptionJob = { jobId, wavUri, durationSec, promptId, createdAt };
+  // Stamped at creation, from the session that actually recorded it. Never re-derived
+  // later: by the time the worker drains this job the current uid may have rotated, and
+  // reading it then is exactly the leak this field exists to prevent.
+  const job: TranscriptionJob = { jobId, wavUri, durationSec, promptId, createdAt, uid: activeUid() };
   queueState = enqueue(queueState, job);
   await persistAddJob(job);
   notifyPending(jobId, durationSec, promptId, createdAt);
@@ -1281,6 +1322,54 @@ export async function discardTranscription(jobId: string): Promise<void> {
   await deleteWav(job ? job.wavUri : wavPathForJob(jobId));
 }
 
+/**
+ * Do the session-dependent half of startup, and re-do it whenever the session changes.
+ *
+ * Split out of {@link runStartupSweep} because that runs on app mount, before auth has
+ * resolved a uid, and three of its steps only make sense once one exists:
+ *
+ *  - **Ownership adoption** for jobs persisted before the `uid` field. With no uid there
+ *    is nobody to adopt them to, and the sweep is memoized, so doing it there would
+ *    strand every legacy take permanently.
+ *  - **Pending cards.** A card replayed before attribution could show the next user a
+ *    previous user's take, on a card the drain then never resolves.
+ *  - **The drain**, which declines everything while the uid is unknown.
+ *
+ * Idempotent and safe to call repeatedly: `enqueue` is keyed by jobId, `notifyPending`
+ * upserts its card, and the drain is single-flight. Called after the sweep and again on
+ * every uid change (see RecordingProvider), which is what lets a parked take resume when
+ * its account signs back in.
+ */
+export async function resumeTranscriptionForSession(): Promise<void> {
+  const uid = activeUid();
+  if (!uid) return;
+
+  try {
+    await ensureTranscriptionStartup();
+
+    // Adopt jobs written before `uid` existed. Returns the same array when there is
+    // nothing to adopt, so a normal launch performs no write.
+    const adopted = adoptOwnerlessJobs(persistedJobs, uid);
+    if (adopted !== persistedJobs) {
+      persistedJobs = adopted;
+      await writePersistedJobs(persistedJobs);
+    }
+
+    // Only this session's takes re-enter the runtime queue and get a card. A foreign job
+    // stays in `persistedJobs` — recoverable if that account returns — but is invisible
+    // and inert here.
+    for (const job of persistedJobs) {
+      if (!isDrainableBy(job, uid)) continue;
+      queueState = enqueue(queueState, job);
+      notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt);
+    }
+
+    void drainTranscriptions();
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'resumeTranscriptionForSession' } });
+  }
+}
+
 /** Runs the startup sweep at most once (memoized). */
 function ensureTranscriptionStartup(): Promise<void> {
   if (!startupPromise) startupPromise = runStartupSweep();
@@ -1308,27 +1397,35 @@ async function runStartupSweep(): Promise<void> {
 
     const existingWavJobIds = await listRecordingWavJobIds();
     const { state } = hydrate(persistedJobs, existingWavJobIds);
-    // Merge survivors into the live queue additively (enqueue is idempotent by
-    // jobId) rather than clobbering `queueState`, so a job enqueued concurrently
-    // during startup — practically impossible behind startupPromise, but cheap to
-    // defend — isn't dropped.
-    for (const job of state.queue) queueState = enqueue(queueState, job);
+    // Deliberately does NOT populate `queueState`. resumeTranscriptionForSession() does
+    // that, from the ADOPTED persistedJobs, and it must be the only writer here: `enqueue`
+    // is idempotent by jobId, so a pre-adoption copy placed in the queue now would WIN
+    // over the adopted one later. The stale copy still carries no uid, isDrainableBy
+    // rejects it, and the drain parks it — defeating adoption entirely and stranding the
+    // legacy take this migration exists to rescue.
+    //
+    // `state.queue` is still used below, for the persistence purge and the orphan-WAV
+    // survivor set. Both are uid-independent and neither needs the runtime queue.
     // Purge persisted jobs whose WAV is gone (dropped survivors).
     if (state.queue.length !== persistedJobs.length) {
       persistedJobs = state.queue;
       await writePersistedJobs(persistedJobs);
     }
 
-    for (const job of state.queue) {
-      notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt);
-    }
+    // Pending cards and the drain are BOTH session-dependent, so neither happens here:
+    // this runs on mount, before auth has resolved a uid. Replaying a card for a job we
+    // cannot yet attribute would show the next user a previous user's take (its duration,
+    // prompt and timestamp) on a card that then never resolves, because the drain would
+    // decline the job. resumeTranscriptionForSession() does both once a uid exists.
 
     const survivorIds = state.queue.map((j) => j.jobId);
     for (const orphanId of orphanWavJobIds(existingWavJobIds, survivorIds)) {
       await deleteWav(wavPathForJob(orphanId));
     }
 
-    void drainTranscriptions();
+    // Orphan cleanup above is uid-independent (a WAV with no persisted job belongs to
+    // nobody), so it stays here. Everything session-dependent is deferred.
+    void resumeTranscriptionForSession();
   } catch (e) {
     Sentry.captureException(e, { tags: { flow: 'transcriptionStartup' } });
   }

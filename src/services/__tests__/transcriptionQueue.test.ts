@@ -11,6 +11,9 @@ import {
   orphanWavJobIds,
   storageObjectKey,
   isAlreadySubmitted,
+  isDrainableBy,
+  adoptOwnerlessJobs,
+  park,
 } from '../transcriptionQueue';
 
 /** Deterministic job builder — no Date.now/random; createdAt is passed in. */
@@ -273,5 +276,102 @@ describe('isAlreadySubmitted', () => {
   // submit for a take that was never saved — the take would be silently discarded.
   it('rejects an empty string rather than treating it as submitted', () => {
     expect(isAlreadySubmitted({ submittedEntryId: '' })).toBe(false);
+  });
+});
+
+
+describe('isDrainableBy', () => {
+  // The privacy rule this PR exists for: the durable queue is one AsyncStorage record
+  // shared by every session on the device, so a take recorded before a sign-out must
+  // never be admitted under whatever account is current when the worker next runs.
+  it('drains a job only for the session that recorded it', () => {
+    expect(isDrainableBy({ uid: 'alice' }, 'alice')).toBe(true);
+    expect(isDrainableBy({ uid: 'alice' }, 'bob')).toBe(false);
+  });
+
+  // Signed out, or before bootstrap: there is no account to admit into, so nothing runs.
+  it('drains nothing when there is no current session', () => {
+    expect(isDrainableBy({ uid: 'alice' }, null)).toBe(false);
+    expect(isDrainableBy({ uid: 'alice' }, '')).toBe(false);
+  });
+
+  // An unowned job is NOT silently adopted here. Ownership is assigned once, at hydrate,
+  // by adoptOwnerlessJobs — keeping this a pure question about a stamped job rather than
+  // a second place where a missing owner quietly becomes the current one.
+  it('refuses a job with no owner rather than assuming the current session', () => {
+    expect(isDrainableBy({}, 'alice')).toBe(false);
+    expect(isDrainableBy({ uid: undefined }, 'alice')).toBe(false);
+    expect(isDrainableBy({ uid: null }, 'alice')).toBe(false);
+    expect(isDrainableBy({ uid: '' }, 'alice')).toBe(false);
+  });
+});
+
+describe('adoptOwnerlessJobs', () => {
+  const owned = (jobId: string, uid: string): TranscriptionJob => ({
+    jobId, wavUri: `f-${jobId}.wav`, durationSec: 1, promptId: null, createdAt: 1, uid,
+  });
+  const ownerless = (jobId: string): TranscriptionJob => ({
+    jobId, wavUri: `f-${jobId}.wav`, durationSec: 1, promptId: null, createdAt: 1,
+  });
+
+  // Jobs persisted before `uid` existed would otherwise be permanently undrainable —
+  // stranding the failed takes the app explicitly holds for Retry.
+  it('adopts jobs persisted before the field existed', () => {
+    const out = adoptOwnerlessJobs([ownerless('1')], 'alice');
+    expect(out[0].uid).toBe('alice');
+    expect(isDrainableBy(out[0], 'alice')).toBe(true);
+  });
+
+  // Adoption must never re-home a take that already has an owner — that would be the
+  // exact leak, performed by the migration itself.
+  it('never reassigns a job that already has an owner', () => {
+    const out = adoptOwnerlessJobs([owned('1', 'bob'), ownerless('2')], 'alice');
+    expect(out[0].uid).toBe('bob');
+    expect(out[1].uid).toBe('alice');
+  });
+
+  it('adopts nothing when there is no current session', () => {
+    const jobs = [ownerless('1')];
+    expect(adoptOwnerlessJobs(jobs, null)).toBe(jobs);
+  });
+
+  // Identity is the signal recording.ts uses to decide whether to write persistence back,
+  // so a no-op hydrate must not trigger a disk write on every launch.
+  it('returns the same array when nothing needs adopting', () => {
+    const jobs = [owned('1', 'alice')];
+    expect(adoptOwnerlessJobs(jobs, 'alice')).toBe(jobs);
+  });
+
+  it('does not mutate its input', () => {
+    const jobs = [ownerless('1')];
+    adoptOwnerlessJobs(jobs, 'alice');
+    expect(jobs[0].uid).toBeUndefined();
+  });
+});
+
+describe('park', () => {
+  const job = (jobId: string): TranscriptionJob => ({
+    jobId, wavUri: `f-${jobId}.wav`, durationSec: 1, promptId: null, createdAt: 1, uid: 'bob',
+  });
+
+  // Without removing the foreign job from the RUNTIME queue, the drain meets it at the
+  // head, declines it, and loops on it forever.
+  it('removes the job from the runtime queue so the drain can move past it', () => {
+    const state: QueueState = { queue: [job('1'), job('2')], activeId: '1' };
+    const out = park(state, '1');
+    expect(out.queue.map((j) => j.jobId)).toEqual(['2']);
+    expect(out.activeId).toBeNull();
+  });
+
+  it('leaves an unrelated activeId alone', () => {
+    const state: QueueState = { queue: [job('1'), job('2')], activeId: '2' };
+    expect(park(state, '1').activeId).toBe('2');
+  });
+
+  it('does not mutate its input', () => {
+    const state: QueueState = { queue: [job('1')], activeId: '1' };
+    park(state, '1');
+    expect(state.queue).toHaveLength(1);
+    expect(state.activeId).toBe('1');
   });
 });

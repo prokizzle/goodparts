@@ -57,6 +57,12 @@ interface UseRecordingFlowOptions {
   /** Store action: drop a pending card (successful save handoff, or Discard). */
   resolvePendingTranscription: (jobId: string) => void;
   /**
+   * Read the CURRENT session uid. A getter, not a value: the background worker outlives
+   * any single session, so this must be read when a job is stamped or drained rather than
+   * captured at render.
+   */
+  currentUid: () => string | null;
+  /**
    * Store action: reload entries. Needed by `onAlreadySubmitted`, which finishes a
    * handoff for an entry committed on a PREVIOUS run — nothing else on that path has
    * put it into local `entries`, and the card must not be dropped before it is there.
@@ -92,6 +98,7 @@ export function useRecordingFlow({
   markOfflineTranscription,
   resolvePendingTranscription,
   reloadEntries,
+  currentUid,
 }: UseRecordingFlowOptions): RecordingFlow {
   const [isRecording, setIsRecording] = useState(false);
   const [duration, setDuration] = useState(0);
@@ -119,6 +126,7 @@ export function useRecordingFlow({
     markOfflineTranscription,
     resolvePendingTranscription,
     reloadEntries,
+    currentUid,
   });
   wiring.current = {
     saveEntry,
@@ -128,6 +136,7 @@ export function useRecordingFlow({
     markOfflineTranscription,
     resolvePendingTranscription,
     reloadEntries,
+    currentUid,
   };
 
   useEffect(() => {
@@ -149,6 +158,9 @@ export function useRecordingFlow({
         wiring.current.resolvePendingTranscription(jobId);
       },
       onFailed: (jobId, err) => wiring.current.failPendingTranscription(jobId, err),
+      // Read through the ref so the worker always sees the LIVE uid. A job stamped by one
+      // session must never be drained by another; see transcriptionQueue.isDrainableBy.
+      currentUid: () => wiring.current.currentUid(),
       onOffline: (jobId) => wiring.current.markOfflineTranscription(jobId),
       // Same resolve-after-insert ordering as onTranscribed: the entry was already
       // committed on a previous run, so load it into `entries` FIRST and only then

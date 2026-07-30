@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import { Modal } from 'react-native';
 import { useRecordingFlow } from '../../hooks/useRecordingFlow';
 import { useJournalStore } from '../../store/journalStore';
+import { resumeTranscriptionForSession } from '../../services/recording';
 import { useRevenueCat } from '../../revenuecat/provider';
 import { PaywallView } from '../PaywallView';
 import { isTrialBlocked, isTrialExhaustedError } from '../../data/trial';
@@ -70,9 +71,21 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const markOfflineTranscription = useJournalStore((s) => s.markOfflineTranscription);
   const resolvePendingTranscription = useJournalStore((s) => s.resolvePendingTranscription);
   const reloadEntries = useJournalStore((s) => s.loadAll);
+  const uid = useJournalStore((s) => s.uid);
   const trialEntriesUsed = useJournalStore((s) => s.trialEntriesUsed);
   const subscriptionStatus = useJournalStore((s) => s.subscriptionStatus);
   const { isPro, isReady: rcReady, error: rcError } = useRevenueCat();
+
+  // Queued takes are owned by the session that recorded them, and the startup sweep runs
+  // on mount BEFORE auth resolves a uid — so the session-dependent half of startup (adopt
+  // legacy jobs, replay pending cards, drain) has to wait for one. Re-running on every uid
+  // change is also what lets a take parked under another account resume when that account
+  // signs back in. Idempotent: enqueue is keyed by jobId, the card upserts, the drain is
+  // single-flight.
+  useEffect(() => {
+    if (!uid) return;
+    void resumeTranscriptionForSession();
+  }, [uid]);
 
   const [paywallVisible, setPaywallVisible] = useState(false);
   const [insightRecord, setInsightRecord] = useState<Insight | null>(null);
@@ -141,6 +154,9 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       markOfflineTranscription,
       resolvePendingTranscription,
       reloadEntries,
+      // getState(), not a subscribed selector: read when a job is stamped or drained,
+      // which can happen long after the render that wired it.
+      currentUid: () => useJournalStore.getState().uid,
     });
 
   // The on-device voice model warms here (non-blocking) and gates recording. Until it
