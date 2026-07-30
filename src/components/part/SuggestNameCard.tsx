@@ -226,7 +226,7 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
   if (phase === 'empty') {
     return (
       <View style={styles.rowStart}>
-        <Text style={[Typography.caption, styles.hint]}>No name ideas yet — journal a bit more.</Text>
+        <Text style={[Typography.caption, styles.hint]}>No name ideas yet. Journal a bit more.</Text>
         <TouchableOpacity
           onPress={fetchSuggestions}
           accessibilityLabel="Try suggesting a name again"

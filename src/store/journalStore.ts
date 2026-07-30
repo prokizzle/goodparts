@@ -21,7 +21,7 @@ import {
   type PendingTranscription,
 } from './pendingTranscriptions';
 /** Shared so both submit paths reject with the identical, user-facing wording. */
-const SUBMIT_TIMEOUT_MESSAGE = 'Saving timed out — please try again.';
+const SUBMIT_TIMEOUT_MESSAGE = 'Saving timed out. Please try again.';
 
 /**
  * Bound on the caller's post-submit hook. Short on purpose: by the time it runs the

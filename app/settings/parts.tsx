@@ -369,7 +369,7 @@ export default function PartsSettingsScreen() {
                 { color: colors.textSecondary, textAlign: 'center' },
               ]}
             >
-              No parts yet — they'll appear as you journal.
+              No parts yet. They'll appear as you journal.
             </Text>
           </View>
         </SettingsCard>

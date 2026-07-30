@@ -28,7 +28,7 @@ describe('shouldDiscardUploadedAudio', () => {
 
   describe('keeps the audio when the admit may have succeeded', () => {
     it('keeps it on a client timeout — the RPC is not cancelled by the timer', () => {
-      expect(shouldDiscardUploadedAudio(new Error('Saving timed out — please try again.'))).toBe(
+      expect(shouldDiscardUploadedAudio(new Error('Saving timed out. Please try again.'))).toBe(
         false,
       );
     });

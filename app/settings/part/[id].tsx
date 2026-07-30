@@ -156,7 +156,7 @@ export default function ManagePart() {
   const onDelete = () => {
     Alert.alert(
       'Delete part?',
-      `"${part.name}" will be removed. Your entries stay — they just won't be grouped under this part anymore.`,
+      `"${part.name}" will be removed. Your entries stay. They just won't be grouped under this part anymore.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {

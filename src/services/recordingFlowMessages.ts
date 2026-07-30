@@ -26,8 +26,8 @@ export function messageForAutoStop(
     // hint rather than claiming success prematurely.
     return {
       hint: reason === 'capped'
-        ? `Reached the ${Math.round(RECORDING_MAX_DURATION_SEC / 60)} minute limit — saving your entry…`
-        : 'Recording stopped when the app went to the background — saving your entry…',
+        ? `Reached the ${Math.round(RECORDING_MAX_DURATION_SEC / 60)} minute limit. Saving your entry…`
+        : 'Recording stopped when the app went to the background. Saving your entry…',
       error: null,
     };
   }
@@ -47,7 +47,7 @@ export function messageForAutoStop(
 export function formatApproachingLimitMessage(secondsRemaining: number): string {
   const mins = Math.max(1, Math.round(secondsRemaining / 60));
   const total = Math.round(RECORDING_MAX_DURATION_SEC / 60);
-  return `Heads up — about ${mins} min until the ${total} minute limit.`;
+  return `Heads up: about ${mins} min until the ${total} minute limit.`;
 }
 
 /** Format a seconds count as M:SS for the recording timer display. */

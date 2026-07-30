@@ -118,7 +118,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
           // Expected in a dev build using the test API-key fallback with no Test
           // Store products (GOODPARTS-IOS-Y / -K) — breadcrumb only, don't report.
           // A PRODUCTION ConfigurationError still falls through to Sentry below.
-          addAppBreadcrumb('purchases', 'RevenueCat not configured in dev (no products) — not reported', undefined, 'info');
+          addAppBreadcrumb('purchases', 'RevenueCat not configured in dev (no products), not reported', undefined, 'info');
         } else {
           addAppBreadcrumb('purchases', 'RevenueCat bootstrap failed', undefined, 'warning');
           Sentry.captureException(e, {

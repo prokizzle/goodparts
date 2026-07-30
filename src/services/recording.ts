@@ -655,11 +655,11 @@ const UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 const AUDIO_CLEANUP_TIMEOUT_MS = 15_000;
 // User-facing copy for an empty transcript (whisper returned only non-speech
 // markers, or nothing was said). Reused by the stop path and the worker.
-const NO_SPEECH_MESSAGE = "Didn't catch any speech — please try again.";
+const NO_SPEECH_MESSAGE = "Didn't catch any speech. Please try again.";
 // Failed-card copy when the SAVE (not the transcribe) was gated by the server
 // trial/quota. The take is safely on disk — the user subscribes, then taps Retry.
 const SAVE_GATE_MESSAGE =
-  "You're out of free entries — subscribe, then tap Retry to save this one.";
+  "You're out of free entries. Subscribe, then tap Retry to save this one.";
 
 // Runtime FIFO + single-flight state (pure math lives in transcriptionQueue.ts).
 let queueState: QueueState = initialQueueState();
@@ -1071,7 +1071,7 @@ async function drainTranscriptions(): Promise<void> {
             });
           }
           Sentry.captureException(e, { tags: { flow: 'completeSubmittedJob' } });
-          notifyFailed(job.jobId, 'Could not finish saving — please try again.');
+          notifyFailed(job.jobId, 'Could not finish saving. Please try again.');
           queueState = failJob(queueState, job.jobId);
         }
         continue;

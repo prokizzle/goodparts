@@ -48,7 +48,7 @@ export function PendingEntryCard({ pending, onRetry, onDiscard }: PendingEntryCa
         <>
           <Text style={styles.failedTitle}>Couldn't finish this entry</Text>
           <Text style={styles.failedSub} numberOfLines={2}>
-            {pending.error ?? 'Something went wrong. Your recording is safe — try again.'}
+            {pending.error ?? 'Something went wrong. Your recording is safe. Try again.'}
           </Text>
           <View style={styles.actionRow}>
             <TouchableOpacity

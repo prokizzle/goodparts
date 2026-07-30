@@ -195,4 +195,4 @@ export function recordingSheetAccessibilityLabel(
  * the sheet says so plainly instead of letting the user infer otherwise.
  */
 export const RECORDING_SHEET_FOREGROUND_NOTE =
-  'Keep GoodParts open — recording stops if you leave the app.';
+  'Keep GoodParts open. Recording stops if you leave the app.';

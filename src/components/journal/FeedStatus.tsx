@@ -8,7 +8,7 @@ export function OfflineBanner() {
   return (
     <View style={[styles.banner, { backgroundColor: colors.surfaceDeep }]}>
       <Text style={[styles.bannerText, { color: colors.textSecondary }]}>
-        {"You're offline — reconnect to load more entries."}
+        {"You're offline. Reconnect to load more entries."}
       </Text>
     </View>
   );

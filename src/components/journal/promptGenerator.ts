@@ -53,7 +53,7 @@ export function isFocusKey(value: unknown): value is FocusKey {
 export const FOCUS_TEMPLATES: Record<FocusKey, readonly string[]> = {
   stress: [
     'What is weighing on you most heavily right now?',
-    'When did you last feel overwhelmed — what tipped the balance?',
+    'When did you last feel overwhelmed, and what tipped the balance?',
   ],
   relationships: [
     "Which relationship is asking for your attention right now?",
@@ -91,7 +91,7 @@ export const GENERAL_PROMPTS: readonly string[] = [
 
 const PART_TEMPLATES: ReadonlyArray<(name: string) => string> = [
   (n) => `What is ${n} trying to protect you from?`,
-  (n) => `When did ${n} show up recently — and what set it off?`,
+  (n) => `When did ${n} show up recently, and what set it off?`,
   (n) => `If ${n} could speak, what would it say it needs?`,
 ];
 

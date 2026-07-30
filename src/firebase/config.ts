@@ -33,7 +33,7 @@ function createAuth(): Auth {
       return getAuth(app);
     }
     console.warn(
-      'Firebase Auth: RN persistence unavailable — falling back to in-memory auth.',
+      'Firebase Auth: RN persistence unavailable, falling back to in-memory auth.',
       error
     );
     return getAuth(app);

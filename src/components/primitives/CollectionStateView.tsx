@@ -53,7 +53,7 @@ export function RefreshErrorBanner({ onRetry }: { onRetry: () => void }) {
   const styles = makeStyles(colors);
   return (
     <TouchableOpacity onPress={onRetry} style={styles.banner} accessibilityRole="button">
-      <Text style={styles.bannerText}>Couldn’t refresh — showing saved data. Tap to retry.</Text>
+      <Text style={styles.bannerText}>Couldn’t refresh. Showing saved data. Tap to retry.</Text>
     </TouchableOpacity>
   );
 }

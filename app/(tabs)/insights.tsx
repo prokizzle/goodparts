@@ -28,7 +28,7 @@ export default function InsightsTab() {
         <CollectionStateView
           isLoading={isLoading}
           error={error}
-          emptyText="No insights yet. Keep journaling — patterns will surface here as your entries are analyzed."
+          emptyText="No insights yet. Keep journaling and patterns will surface here as your entries are analyzed."
           onRetry={() => { void useJournalStore.getState().initialize(); }}
         />
       ) : (
