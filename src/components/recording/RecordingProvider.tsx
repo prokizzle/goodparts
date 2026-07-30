@@ -28,6 +28,12 @@ interface BeginRecordOptions {
    *  scroll the record card up). Not run for a stop, a blocked gate, or an in-flight
    *  start. The async native start may still fail afterward. */
   onStart?: () => void;
+  /**
+   * Text of the prompt this take answers, echoed on the recording sheet. Passed by the
+   * caller rather than resolved from the store by id: the journal card also offers local
+   * fallback prompts with no server id, and an id lookup would show nothing for those.
+   */
+  promptText?: string;
 }
 
 interface RecordingContextValue {
@@ -95,6 +101,9 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // the consent handlers can start it exactly as a normal dispatch would (incl. onStart).
   const pendingPromptIdRef = useRef<string | null>(null);
   const pendingOptsRef = useRef<BeginRecordOptions | null>(null);
+  // The prompt the in-flight take answers, held for the life of the take so the sheet can
+  // echo it. State, not a ref: the sheet has to re-render when it is set.
+  const [activePromptText, setActivePromptText] = useState<string | undefined>(undefined);
 
   const subscribed = isPro || subscriptionStatus === 'active' || subscriptionStatus === 'inGracePeriod';
   const rcSettled = rcReady && !rcError;
@@ -188,6 +197,14 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     if (!recording) startPendingRef.current = false;
   }, [recording, error]);
 
+  // Drop the echoed prompt when the take ends. Deliberately keyed on `recording` ALONE,
+  // unlike the guard above: handleMic resets `error` as part of starting, so an effect
+  // that also watched `error` could fire while a start is still in flight — recording not
+  // yet true — and clear the prompt the dispatch just set.
+  useEffect(() => {
+    if (!recording) setActivePromptText(undefined);
+  }, [recording]);
+
   const beginRecord = useCallback(
     (promptId: string | null, opts?: BeginRecordOptions): boolean => {
       if (recording) {
@@ -233,6 +250,10 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         return false;
       }
       startPendingRef.current = true;
+      // Always assign, never conditionally: a free take must CLEAR the prompt a previous
+      // prompted take left behind, or the sheet would echo a prompt this take is not
+      // answering.
+      setActivePromptText(opts?.promptText);
       opts?.onStart?.();
       void handleMic(promptId);
       return true;
@@ -263,6 +284,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     pendingPromptIdRef.current = null;
     pendingOptsRef.current = null;
     startPendingRef.current = true;
+    setActivePromptText(opts?.promptText);
     opts?.onStart?.();
     void handleMic(promptId);
   }, [handleMic]);
@@ -324,7 +346,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       {shouldShowRecordingSheet({ recording, insightModalOpen: !!insightRecord }) ? (
         <RecordingSheet
           durationLabel={formatRecordingDuration(duration)}
-          partialTranscript={partialTranscript}
+          promptText={activePromptText}
           onStop={() => beginRecord(null)}
         />
       ) : null}

@@ -4,10 +4,10 @@ import BottomSheet, { BottomSheetView } from '@gorhom/bottom-sheet';
 import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
-import { RecordHeroRecording } from '../journal/recordHero/RecordHeroRecording';
 import { TAB_BAR_OCCUPIED_HEIGHT } from '../navigation/tabBarMetrics';
 import {
   RECORDING_SHEET_FOREGROUND_NOTE,
+  RECORDING_SHEET_PROMPT_LABEL,
   RECORDING_SHEET_INITIAL_INDEX,
   isRecordingSheetExpanded,
   recordingSheetAccessibilityLabel,
@@ -17,13 +17,13 @@ import {
 interface RecordingSheetProps {
   /** Elapsed time, pre-formatted by the caller (formatRecordingDuration). */
   durationLabel: string;
-  /** Live partial transcript, shown in the expanded view. '' while there is none. */
-  partialTranscript: string;
   /**
-   * Prompt this take answers, shown in the expanded view when supplied. Optional and
-   * currently NOT passed: the selected prompt lives in the journal screen (cardPrompt),
-   * not in RecordingProvider, so wiring it here would mean threading new state through
-   * the provider. The prop exists so that stays a one-line change.
+   * Prompt this take answers, echoed in the expanded view. Undefined for a free take
+   * ("just speak freely"), which answers no prompt and so shows nothing.
+   *
+   * Supplied by the caller rather than looked up from the store by id, because the
+   * journal card also offers local fallback prompts that have no server id — an id-based
+   * lookup would silently show nothing for exactly those.
    */
   promptText?: string;
   /** Stop the take. Same fast-stop path the hero used: writes the WAV, enqueues, returns. */
@@ -42,14 +42,14 @@ interface RecordingSheetProps {
  * the mic running with no indicator and no stop control anywhere, while the duration cap
  * kept counting. The journal hero now collapses while recording and this owns the UI.
  *
- * Expanded content reuses RecordHeroRecording — the exact component the hero used to
- * render — so there is one visual language for "a take is running" rather than a second
- * implementation that drifts. RecordModal still renders its own copy for the insight
- * flow, which is why the caller gates this sheet on that modal being closed.
+ * Expanded adds ONLY what the collapsed bar cannot show: the prompt this take answers,
+ * and the foreground-only warning. It used to embed RecordHeroRecording, which brought a
+ * second timer, a second stop control, and a transcript box that never fills — see the
+ * comment at the expanded block. RecordModal still renders its own recording UI for the
+ * insight flow, which is why the caller gates this sheet on that modal being closed.
  */
 export function RecordingSheet({
   durationLabel,
-  partialTranscript,
   promptText,
   onStop,
 }: RecordingSheetProps) {
@@ -121,19 +121,26 @@ export function RecordingSheet({
           </TouchableOpacity>
         </View>
 
-        {/* Mounted only while expanded. Rendering it collapsed put a SECOND Stop button
-            in the accessibility tree off-screen — the same class of bug as the
-            `accessible` container above — and kept RecordHeroRecording's ScrollView
-            auto-scrolling on every partial-transcript update for a view nobody could
-            see. */}
+        {/* Mounted only while expanded — rendering it collapsed would put its contents in
+            the accessibility tree off-screen.
+
+            This deliberately no longer reuses RecordHeroRecording. That component renders
+            its own timer and its own stop orb, and the status bar above stays mounted when
+            the sheet expands, so expanding showed the elapsed time TWICE and offered two
+            stop controls. It also renders a transcript box that can never fill: whisper
+            transcribes the whole WAV after stop, so `partialTranscript` is never populated
+            during a take — see the "Transcription model" comment in
+            src/services/recording.ts, which is the authority on this. What was left was a
+            tall panel duplicating the bar. Expanded now adds only what the bar cannot
+            show. */}
         {expanded ? (
           <View style={styles.expanded}>
-            <RecordHeroRecording
-              durationLabel={durationLabel}
-              partialTranscript={partialTranscript}
-              promptText={promptText}
-              onPress={handleStop}
-            />
+            {promptText ? (
+              <>
+                <Text style={styles.promptLabel}>{RECORDING_SHEET_PROMPT_LABEL}</Text>
+                <Text style={styles.promptText}>{promptText}</Text>
+              </>
+            ) : null}
             <Text style={styles.foregroundNote}>{RECORDING_SHEET_FOREGROUND_NOTE}</Text>
           </View>
         ) : null}
@@ -194,10 +201,24 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'center',
     },
     expanded: {
-      paddingTop: 8,
+      paddingTop: 10,
+    },
+    promptLabel: {
+      fontFamily: Typography.captionBold.fontFamily,
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.textMuted,
+      letterSpacing: 1.2,
+      marginBottom: 6,
+    },
+    promptText: {
+      fontFamily: Typography.display.fontFamily,
+      fontSize: 19,
+      lineHeight: 26,
+      color: colors.textPrimary,
     },
     foregroundNote: {
-      marginTop: 14,
+      marginTop: 16,
       fontSize: 12.5,
       lineHeight: 18,
       color: colors.textSecondary,

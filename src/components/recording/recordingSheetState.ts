@@ -35,10 +35,23 @@ export function shouldShowRecordingSheet(input: RecordingSheetVisibilityInput): 
  */
 export const RECORDING_SHEET_COLLAPSED_HEIGHT = 96;
 
-/** Height of the expanded sheet: timer, prompt echo, live transcript and stop orb.
- *  Deliberately not full-screen — covering the app would defeat being able to keep
- *  browsing while a take runs. */
-export const RECORDING_SHEET_EXPANDED_HEIGHT = 420;
+/**
+ * Height of the expanded sheet: the status bar, the prompt echo, and the foreground note.
+ *
+ * Reduced from 420 when the expanded view stopped embedding RecordHeroRecording. That
+ * component contributed a second timer, a second stop orb and a transcript box that never
+ * fills — transcription is whole-file, after stop; the "Transcription model" comment in
+ * src/services/recording.ts is the authority — so 420 was sized for content that was
+ * duplicated or empty.
+ *
+ * Still not full-screen: covering the app would defeat being able to keep browsing while a
+ * take runs. NOT yet confirmed on a device — spatial calls in this component have been
+ * wrong before, so treat this number as provisional.
+ */
+export const RECORDING_SHEET_EXPANDED_HEIGHT = 260;
+
+/** Label above the prompt echo. Short and quiet — the prompt itself is the content. */
+export const RECORDING_SHEET_PROMPT_LABEL = 'ANSWERING';
 
 /**
  * The sheet's snap points, in order. Exactly two, and that count is load-bearing:
@@ -61,12 +74,14 @@ export const RECORDING_SHEET_SNAP_POINTS: readonly number[] = [
 /**
  * Snap index a freshly-shown sheet opens at: EXPANDED.
  *
- * This reverses the original choice. The sheet first shipped opening docked, on the
- * reasoning that a recording which yanks the screen open is worse than one that waits
- * to be asked. Seen on device that was wrong in practice: the docked bar shows only a
- * timer, so the live transcript — the thing worth watching while you speak — was hidden
- * behind a gesture nobody had a reason to discover. Opening expanded is a deliberate
- * product decision to surface it, taken after looking at the real thing.
+ * This reverses the original choice, which was to open docked.
+ *
+ * The reversal was originally argued on a false premise — that the docked bar hid "the
+ * live transcript", which does not exist, since transcription runs on the whole WAV after
+ * stop. What expanded actually adds is the prompt the take answers and the foreground-only
+ * warning; the docked bar already carries the timer and the stop control. That is the real
+ * case for opening expanded, and it is weaker than the original one. Revisit it on a
+ * device rather than treating it as settled.
  *
  * Collapsing remains one swipe away, and the sheet still never covers the tab bar, so
  * the "keep browsing while recording" property this component exists for is intact.

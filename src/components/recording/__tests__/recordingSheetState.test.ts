@@ -3,6 +3,7 @@ import {
   RECORDING_SHEET_COLLAPSED_INDEX,
   RECORDING_SHEET_EXPANDED_HEIGHT,
   RECORDING_SHEET_FOREGROUND_NOTE,
+  RECORDING_SHEET_PROMPT_LABEL,
   RECORDING_SHEET_INITIAL_INDEX,
   RECORDING_SHEET_SNAP_POINTS,
   isRecordingSheetExpanded,
@@ -30,11 +31,12 @@ describe('shouldShowRecordingSheet', () => {
 });
 
 describe('RECORDING_SHEET_INITIAL_INDEX', () => {
-  // Deliberately expanded: the docked bar shows only a timer, so the live transcript was
-  // hidden behind a gesture with nothing prompting it. Pinned because the component
-  // seeds its `expanded` state from this value — they must agree, or the sheet opens
-  // expanded with no content mounted.
-  it('opens expanded so the live transcript is visible without a gesture', () => {
+  // Opens expanded so the prompt this take answers is visible without a gesture nobody
+  // had reason to discover. NOTE: the original justification for this reversal cited a
+  // "live transcript", which does not exist — transcription runs on the whole WAV after
+  // stop. Pinned because the component seeds its `expanded` state from this value; they
+  // must agree, or the sheet opens expanded with no content mounted.
+  it('opens expanded so the prompt echo is visible without a gesture', () => {
     expect(RECORDING_SHEET_INITIAL_INDEX).toBe(1);
   });
 
@@ -165,6 +167,15 @@ describe('RECORDING_SHEET_SNAP_POINTS', () => {
   });
 });
 
+describe('RECORDING_SHEET_PROMPT_LABEL', () => {
+  // The expanded sheet's only content besides the foreground note. Pinned because the
+  // prompt echo is the reason expanded exists at all now — the bar already carries the
+  // timer and the stop control, so an empty expanded view has no purpose.
+  it('labels the prompt echo without competing with the prompt itself', () => {
+    expect(RECORDING_SHEET_PROMPT_LABEL).toBe('ANSWERING');
+  });
+});
+
 describe('sheet heights', () => {
   // The hero reserves RECORDING_SHEET_COLLAPSED_HEIGHT while it yields, so these two
   // must stay one value. They were literals in two files first, which is exactly the
@@ -175,5 +186,14 @@ describe('sheet heights', () => {
 
   it('expanded is taller than collapsed — otherwise the snap points invert', () => {
     expect(RECORDING_SHEET_EXPANDED_HEIGHT).toBeGreaterThan(RECORDING_SHEET_COLLAPSED_HEIGHT);
+  });
+
+  // Expanded shrank from 420 to 260 when it stopped embedding RecordHeroRecording (a
+  // duplicate timer, a duplicate stop control, and a transcript box that never fills).
+  // Bounded rather than pinned to an exact number: the value is provisional until it has
+  // been seen on a device, but it should not silently drift back to sizing for content
+  // that is no longer there.
+  it('stays sized for the bar, a prompt echo, and one note', () => {
+    expect(RECORDING_SHEET_EXPANDED_HEIGHT).toBeLessThan(320);
   });
 });

@@ -146,20 +146,35 @@ export default function JournalTab() {
   // (GOO-322) and the answered-prompt id (GOO-318) — then hand off to the shared
   // flow, which owns the trial gate, single-start guard, and paywall. A tap while
   // recording is a stop (promptId ignored on the toggle).
-  const beginRecord = (promptId: string | null, isFree: boolean, onStart?: () => void) => {
+  const beginRecord = (
+    promptId: string | null,
+    isFree: boolean,
+    onStart?: () => void,
+    promptText?: string,
+  ) => {
     // Set the card-display refs ONLY when a fresh start actually commits (the
     // shared flow owns the trial gate + single-start guard), so a blocked or
     // double-tap start can't corrupt them.
-    if (beginRecordCtx(promptId, { onStart })) {
+    if (beginRecordCtx(promptId, { onStart, promptText })) {
       recordingIsFreeRef.current = isFree;
       activePromptIdRef.current = promptId;
     }
   };
   const onRecord = () => beginRecord(null, true);
-  // The record card sits above the prompt card — scroll it into view (only when
-  // recording actually begins) so the user sees the live transcript.
+  // The record card sits above the prompt card — scroll it into view (only when recording
+  // actually begins) so the take's own card is what the user is looking at, rather than
+  // the prompt list they just left. Nothing streams into it: transcription runs on the
+  // whole WAV after stop (see the "Transcription model" comment in
+  // src/services/recording.ts), so the card shows elapsed time, not words.
+  // cardPrompt.text, not a store lookup by id: the card also offers local fallback
+  // prompts whose id is null, and those would echo nothing under an id-based lookup.
   const onRecordPrompt = () =>
-    beginRecord(cardPrompt.id, false, () => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
+    beginRecord(
+      cardPrompt.id,
+      false,
+      () => listRef.current?.scrollToOffset({ offset: 0, animated: true }),
+      cardPrompt.text,
+    );
 
   // Failed-card actions. Retry re-enqueues the SAME on-disk WAV (recording.ts
   // re-fires onPending → the card upserts back to 'transcribing'). Discard drops
