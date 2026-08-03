@@ -209,6 +209,9 @@ export default function SettingsTab() {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
+      {/* Raw inset, not appTopBarContentOffset: shouldRenderAppTopBar stands the app
+          bar down on this route because the screen owns the header below, so there is
+          no bar above to clear. */}
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }}>
         <View style={styles.header}>
           <TouchableOpacity

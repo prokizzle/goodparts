@@ -3,8 +3,6 @@ import {
   fail,
   markOffline,
   resolve,
-  mergeForFeed,
-  type FeedItem,
   type PendingTranscription,
 } from '../pendingTranscriptions';
 
@@ -88,60 +86,5 @@ describe('resolve', () => {
     const list = [card({ jobId: '1' })];
     const next = resolve(list, 'missing');
     expect(next).toBe(list);
-  });
-});
-
-describe('mergeForFeed', () => {
-  it('returns entries only when pending is empty', () => {
-    const entries = [{ id: 'e1' }, { id: 'e2' }];
-    const feed = mergeForFeed([], entries);
-    expect(feed).toEqual<FeedItem<{ id: string }>[]>([
-      { kind: 'entry', value: { id: 'e1' } },
-      { kind: 'entry', value: { id: 'e2' } },
-    ]);
-  });
-
-  it('returns empty for empty pending and empty entries', () => {
-    expect(mergeForFeed<{ id: string }>([], [])).toEqual([]);
-  });
-
-  it('sorts pending by createdAt DESC and places them above entries', () => {
-    const older = card({ jobId: 'old', createdAt: 100 });
-    const newer = card({ jobId: 'new', createdAt: 300 });
-    const middle = card({ jobId: 'mid', createdAt: 200 });
-    const entries = [{ id: 'e1' }];
-
-    const feed = mergeForFeed([older, newer, middle], entries);
-
-    expect(feed).toEqual<FeedItem<{ id: string }>[]>([
-      { kind: 'pending', value: newer },
-      { kind: 'pending', value: middle },
-      { kind: 'pending', value: older },
-      { kind: 'entry', value: { id: 'e1' } },
-    ]);
-  });
-
-  it('dedups pending by jobId, first-wins', () => {
-    const first = card({ jobId: 'dup', createdAt: 100, durationSec: 1 });
-    const second = card({ jobId: 'dup', createdAt: 100, durationSec: 999 });
-    const feed = mergeForFeed([first, second], [] as { id: string }[]);
-    expect(feed).toHaveLength(1);
-    expect(feed[0]).toEqual({ kind: 'pending', value: first });
-  });
-
-  it('keeps transcribing, failed, and offline cards but drops any other status', () => {
-    const transcribing = card({ jobId: 't', createdAt: 400 });
-    const failed = card({ jobId: 'f', createdAt: 300, status: 'failed', error: 'x' });
-    const offline = card({ jobId: 'o', createdAt: 200, status: 'offline' });
-    // Simulate a stray status that must be filtered out (defensive branch).
-    const done = { ...card({ jobId: 'd', createdAt: 100 }), status: 'done' } as unknown as PendingTranscription;
-
-    const feed = mergeForFeed([transcribing, failed, offline, done], [] as { id: string }[]);
-
-    expect(feed).toEqual<FeedItem<{ id: string }>[]>([
-      { kind: 'pending', value: transcribing },
-      { kind: 'pending', value: failed },
-      { kind: 'pending', value: offline },
-    ]);
   });
 });

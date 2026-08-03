@@ -9,6 +9,8 @@ interface IconButtonProps {
   label: string;
   tone?: string;
   children?: ReactNode;
+  /** Set only by controls that expand something in place, so VoiceOver announces the state. */
+  expanded?: boolean;
 }
 
 export function IconButton({
@@ -17,6 +19,7 @@ export function IconButton({
   label,
   tone,
   children,
+  expanded,
 }: IconButtonProps) {
   const { colors } = useTheme();
   return (
@@ -26,6 +29,7 @@ export function IconButton({
       activeOpacity={0.7}
       accessibilityLabel={label}
       accessibilityRole="button"
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
     >
       <GoodPartsIcon name={icon} size={17} color={tone ?? colors.textSecondary} />
       {children}

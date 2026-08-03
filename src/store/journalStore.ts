@@ -47,10 +47,10 @@ export interface EntrySubmitOptions {
   onEntrySubmitted?: (entryId: string) => void | Promise<void>;
 }
 
-// Re-export the pending-transcription types through the store so consumers can
-// pull them from one place (the pure reducer stays store-decoupled; the store is
+// Re-export the pending-transcription type through the store so consumers can
+// pull it from one place (the pure reducer stays store-decoupled; the store is
 // the public surface). See src/store/pendingTranscriptions.ts for the reducer.
-export type { PendingTranscription, FeedItem } from './pendingTranscriptions';
+export type { PendingTranscription } from './pendingTranscriptions';
 
 export interface PipelineStatusRecord {
   status: string;
@@ -116,8 +116,8 @@ interface JournalState {
   /**
    * Optimistic cards for takes still transcribing (or that failed) in the
    * background queue. Keyed by the job's `jobId`, ordered/deduped for the feed by
-   * `mergeForFeed`. NOT persisted — rebuilt from the durable transcription queue
-   * via the `onPending` replay on launch (see recording.ts startup sweep).
+   * `buildJournalFeed`. NOT persisted — rebuilt from the durable transcription
+   * queue via the `onPending` replay on launch (see recording.ts startup sweep).
    */
   pendingTranscriptions: PendingTranscription[];
 
@@ -425,7 +425,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // resolves (see useRecordingFlow.onTranscribed). That resolve MUST see the
     // just-saved entry already in local `entries` — otherwise the take vanishes
     // from the feed (saved server-side, but no pending card AND no row) until a
-    // later full load, and mergeForFeed does no pending<->entry cross-dedup to
+    // later full load, and buildJournalFeed does no pending<->entry cross-dedup to
     // recover it. `loadAll` can miss the row two ways: its read threw (swallowed
     // internally, never rethrown), OR an eventual-consistency read succeeded but
     // omitted the just-inserted row. Either way, if the id isn't present, insert

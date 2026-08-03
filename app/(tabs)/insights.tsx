@@ -1,5 +1,6 @@
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { appTopBarContentOffset } from '../../src/components/navigation/appTopBarMetrics';
 import { Typography } from '../../src/design-tokens/typography';
 import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
@@ -16,7 +17,7 @@ export default function InsightsTab() {
   const { openInsightRecord } = useRecording();
 
   return (
-    <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }} style={{ backgroundColor: colors.background }}>
+    <ScrollView contentContainerStyle={{ paddingTop: appTopBarContentOffset(insets.top) + 10, paddingBottom: 120 }} style={{ backgroundColor: colors.background }}>
       <View style={{ paddingHorizontal: 24, paddingBottom: 16 }}>
         <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>INSIGHTS</Text>
         <Text style={[Typography.display, { fontSize: 32, marginTop: 4 }]}>Quiet observations<Text style={{ color: colors.accent }}>.</Text></Text>

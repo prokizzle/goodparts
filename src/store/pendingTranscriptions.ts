@@ -13,8 +13,7 @@
  * stamped once at the impure stop-path boundary in `recording.ts` and merely
  * carried through here, so the card, the persisted job, and the feed ordering
  * all share one wall-clock value (stable across a kill/rehydrate). Kept
- * store-decoupled — `mergeForFeed` is generic over the entry shape so this
- * module imports NOTHING from the store.
+ * store-decoupled — this module imports NOTHING from the store.
  */
 
 export interface PendingTranscription {
@@ -28,14 +27,6 @@ export interface PendingTranscription {
   /** Set only when `status === 'failed'`. */
   error?: string;
 }
-
-/**
- * Tagged union returned by {@link mergeForFeed}. Generic over the entry shape
- * `E` so the pure reducer stays decoupled from the store's `JournalEntry`.
- */
-export type FeedItem<E> =
-  | { kind: 'pending'; value: PendingTranscription }
-  | { kind: 'entry'; value: E };
 
 /**
  * UPSERT by `jobId`: if a card with `pending.jobId` already exists, REPLACE it
@@ -99,46 +90,4 @@ export function resolve(
   // resolve/discard doesn't churn subscribers.
   if (!list.some((card) => card.jobId === jobId)) return list;
   return list.filter((card) => card.jobId !== jobId);
-}
-
-/**
- * DISPLAY ORDER + DEDUP for the journal feed.
- *
- * Pending cards come FIRST — deduped to a unique `jobId` (first-wins), filtered
- * to `status` in {'transcribing','failed','offline'}, and sorted by `createdAt` DESC
- * (newest recording on top). Then `entries` are appended in the GIVEN order.
- * Result = `[ ...orderedPendingCards, ...entryItems ]` — pending ALWAYS above
- * entries.
- *
- * No cross-array (pending↔entry) dedup is attempted: pending (`jobId`) and
- * entry (`entryId`) are disjoint id spaces. "One card per recording across the
- * transition" is guaranteed by the temporal resolve-after-insert handoff, not
- * by this merge.
- */
-export function mergeForFeed<E>(
-  pending: PendingTranscription[],
-  entries: E[],
-): FeedItem<E>[] {
-  const seen = new Set<string>();
-  const pendingItems: FeedItem<E>[] = pending
-    .filter((card) => {
-      if (
-        card.status !== 'transcribing' &&
-        card.status !== 'failed' &&
-        card.status !== 'offline'
-      )
-        return false;
-      if (seen.has(card.jobId)) return false;
-      seen.add(card.jobId);
-      return true;
-    })
-    .sort((a, b) => b.createdAt - a.createdAt)
-    .map((value) => ({ kind: 'pending' as const, value }));
-
-  const entryItems: FeedItem<E>[] = entries.map((value) => ({
-    kind: 'entry' as const,
-    value,
-  }));
-
-  return [...pendingItems, ...entryItems];
 }

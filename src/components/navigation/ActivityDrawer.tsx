@@ -1,0 +1,85 @@
+import { useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import { useTheme } from '../../theme/ThemeContext';
+import { JobStatusCard } from '../activity/JobStatusCard';
+import { ACTIVITY_DRAWER_MAX_ROWS, stageForJob } from './activityDrawerState';
+import type { PipelineJob } from '../../data/pipeline';
+
+interface ActivityDrawerProps {
+  open: boolean;
+  jobs: readonly PipelineJob[];
+  onOpenJob: (id: string) => void;
+  onSeeAll: () => void;
+}
+
+/**
+ * The tap-to-expand activity panel. Deliberately NOT a gesture-driven sheet:
+ * @gorhom/bottom-sheet is bottom-anchored and cannot serve a top drawer, so a
+ * draggable version would mean hand-rolling snap physics and a backdrop, and a
+ * downward drag near the top edge competes with the OS. Tap gives the whole
+ * benefit (preview without a route push) with none of that.
+ *
+ * The open height is MEASURED, not computed from per-row constants. Rows are
+ * JobStatusCards, whose height comes from that card's own padding, icon size and
+ * progress track. A constant here would have to track those numbers from another
+ * module, and would silently clip rows against `overflow: 'hidden'` the moment
+ * any of them changed.
+ */
+export function ActivityDrawer({ open, jobs, onOpenJob, onSeeAll }: ActivityDrawerProps) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
+  const visible = jobs.slice(0, ACTIVITY_DRAWER_MAX_ROWS);
+  // Laid out at natural size even while the drawer is collapsed, because the
+  // clipped parent constrains what is painted, not what the child measures.
+  const [contentHeight, setContentHeight] = useState(0);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    height: withTiming(open ? contentHeight : 0, { duration: 220 }),
+    opacity: withTiming(open ? 1 : 0, { duration: 160 }),
+  }));
+
+  return (
+    <Animated.View style={[styles.drawer, animatedStyle]} pointerEvents={open ? 'auto' : 'none'}>
+      <View onLayout={(e) => setContentHeight(e.nativeEvent.layout.height)}>
+        {visible.map((job) => (
+          // A plain touchable, not PressableSurface: JobStatusCard already draws its
+          // own background, border and radius, so wrapping it in another surface
+          // renders a card inside a card.
+          <TouchableOpacity
+            key={job.id}
+            onPress={() => onOpenJob(job.id)}
+            activeOpacity={0.74}
+            accessibilityLabel={`Open background job: ${job.title}`}
+            accessibilityRole="button"
+            style={styles.row}
+          >
+            <JobStatusCard job={job} stage={stageForJob(job)} />
+          </TouchableOpacity>
+        ))}
+        <TouchableOpacity
+          onPress={onSeeAll}
+          activeOpacity={0.74}
+          accessibilityLabel="See all activity"
+          accessibilityRole="button"
+          style={styles.footer}
+        >
+          <Text style={styles.footerText}>See all activity</Text>
+        </TouchableOpacity>
+      </View>
+    </Animated.View>
+  );
+}
+
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    drawer: {
+      overflow: 'hidden',
+      backgroundColor: colors.background,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.hairline,
+    },
+    row: { paddingHorizontal: 18, paddingTop: 10 },
+    footer: { height: 44, alignItems: 'center', justifyContent: 'center' },
+    footerText: { fontSize: 13, fontWeight: '600', color: colors.accentDeep },
+  });

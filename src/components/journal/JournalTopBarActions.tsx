@@ -3,6 +3,7 @@ import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { IconButton } from '../primitives';
+import type { ActivityControlMode } from '../navigation/activityDrawerState';
 import { ProcessingRing } from './ProcessingRing';
 import { activityBadgeCopy } from './journalTopBarSelectors';
 
@@ -11,6 +12,7 @@ interface JournalTopBarActionsProps {
   activityCount: number;
   inFlightCount: number;
   failedCount: number;
+  activityMode: ActivityControlMode;
   onOpenPro: () => void;
   onOpenSettings: () => void;
   onOpenActivity: () => void;
@@ -21,6 +23,7 @@ export function JournalTopBarActions({
   activityCount,
   inFlightCount,
   failedCount,
+  activityMode,
   onOpenPro,
   onOpenSettings,
   onOpenActivity,
@@ -47,11 +50,12 @@ export function JournalTopBarActions({
         <IconButton
           icon="activity"
           onPress={onOpenActivity}
-          label={activityBadgeCopy(activityCount, inFlightCount, failedCount)}
+          label={activityBadgeCopy(activityCount, inFlightCount, failedCount, activityMode)}
+          expanded={activityMode === 'navigate' ? undefined : activityMode === 'expanded'}
         >
-          {activityCount > 0 && (
+          {failedCount > 0 && (
             <View style={styles.iconBadge}>
-              <Text style={styles.iconBadgeText}>{activityCount}</Text>
+              <Text style={styles.iconBadgeText}>{failedCount}</Text>
             </View>
           )}
         </IconButton>

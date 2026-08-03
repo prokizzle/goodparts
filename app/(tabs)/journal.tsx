@@ -6,12 +6,12 @@ import { useTheme } from '../../src/theme/ThemeContext';
 import { useJournalStore } from '../../src/store/journalStore';
 import { useRecording } from '../../src/components/recording/RecordingProvider';
 import { discardTranscription, retryTranscription } from '../../src/services/recording';
-import { mergeForFeed } from '../../src/store/pendingTranscriptions';
 import { formatRecordingDuration } from '../../src/services/recordingFlowMessages';
-import { useRevenueCat } from '../../src/revenuecat/provider';
-import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
+import { usePipelineJobsContext } from '../../src/components/navigation/PipelineJobsProvider';
+import { appTopBarContentOffset } from '../../src/components/navigation/appTopBarMetrics';
 import { PermissionsGate, usePermissions } from '../../src/components/PermissionsGate';
-import { InsightBriefCard, JournalDayHeader, JournalEntryCard, JournalFilterRail, JournalGreeting, JournalInFlightList, JournalTopBar, MergeCandidateBanner, PendingEntryCard, RecordHeroCard, type JournalFilter } from '../../src/components/journal';
+import { InsightBriefCard, JournalDayHeader, JournalFeedRow, JournalFilterRail, JournalGreeting, MergeCandidateBanner, RecordHeroCard, type JournalFilter } from '../../src/components/journal';
+import { buildJournalFeed, type JournalFeedItem } from '../../src/components/journal/journalFeedItems';
 import { FeedFooter, OfflineBanner } from '../../src/components/journal/FeedStatus';
 import { EmptyPrompt, SectionHead } from '../../src/components/primitives';
 import { filterEntries, formatDayHeaderTitle, formatTodayLabel } from '../../src/components/journal/journalSelectors';
@@ -43,15 +43,14 @@ export default function JournalTab() {
   // transcription queue (recording.ts replays onPending on launch); never persisted.
   const pendingTranscriptions = useJournalStore((s) => s.pendingTranscriptions);
   const resolvePendingTranscription = useJournalStore((s) => s.resolvePendingTranscription);
-  const { isPro } = useRevenueCat();
   const { allGranted } = usePermissions();
-  // The single app-wide recording flow (owned by RecordingProvider) + the paywall.
-  const { recording, duration, partialTranscript, error, hint, beginRecord: beginRecordCtx, showPaywall } =
+  // The single app-wide recording flow (owned by RecordingProvider).
+  const { recording, duration, partialTranscript, error, hint, beginRecord: beginRecordCtx } =
     useRecording();
   const [filter, setFilter] = useState<JournalFilter>('all');
 
-  const jobs = usePipelineJobs();
-  const { inFlight, failedCount, activityCount } = selectPartitionedJobs(jobs);
+  const jobs = usePipelineJobsContext();
+  const { inFlight } = selectPartitionedJobs(jobs);
 
   const entries = useJournalStore(selectDisplayEntries);
   const insight = useJournalStore(selectTopInsight);
@@ -111,7 +110,11 @@ export default function JournalTab() {
     setPromptIndex((i) => Math.min(i, promptOptions.length - 1));
   }, [promptOptions.length]);
 
-  const listRef = useRef<FlatList<JournalEntry>>(null);
+  const listRef = useRef<FlatList<JournalFeedItem<JournalEntry>>>(null);
+  // One list for everything: pending takes, entries still in the pipeline (joined
+  // to their entry by id), and finished entries. `filtered` is the user's active
+  // filter applied to entries only — pending takes are never filtered out.
+  const feed = buildJournalFeed(pendingTranscriptions, filtered, inFlight);
   // Whether the in-flight take was started via "Just speak freely" (no prompt). A
   // ref, not state: it's set synchronously at record-start and read on the render
   // that `recording` flipping true already triggers — so there's no second,
@@ -191,35 +194,23 @@ export default function JournalTab() {
 
   return (
     <View style={styles.screen}>
-      {/* Pinned home top bar — stays put while the feed scrolls so app nav and the
-          live processing ring remain reachable (GOO-321). It owns the safe-area
-          top inset, so the list below no longer adds it. */}
-      <View style={[styles.fixedHeader, { paddingTop: insets.top }]}>
-        <JournalTopBar
-          isPro={isPro}
-          activityCount={activityCount}
-          inFlightCount={inFlight.length}
-          failedCount={failedCount}
-          onOpenPro={showPaywall}
-          onOpenSettings={() => router.push('/settings')}
-          onOpenActivity={() => router.push('/activity')}
-        />
-      </View>
       <FlatList
         ref={listRef}
-        data={filtered}
-        keyExtractor={(item) => item.id}
+        data={feed}
+        keyExtractor={(item) => item.key}
         renderItem={({ item }) => (
-          <JournalEntryCard
-            entry={item}
-            onPress={() => router.push({ pathname: '/entry/[id]', params: { id: item.id } })}
+          <JournalFeedRow
+            item={item}
+            onOpenEntry={(id) => router.push({ pathname: '/entry/[id]', params: { id } })}
+            onRetryPending={onRetryPending}
+            onDiscardPending={onDiscardPending}
           />
         )}
         showsVerticalScrollIndicator={false}
-        // flex: 1 so the list fills the space below the fixed header — without it
+        // flex: 1 so the list fills the space below the app top bar, without it
         // a FlatList nested in a flex column can collapse to zero height.
         style={{ flex: 1, backgroundColor: colors.background }}
-        contentContainerStyle={{ paddingTop: 10, paddingBottom: 120 }}
+        contentContainerStyle={{ paddingTop: appTopBarContentOffset(insets.top) + 10, paddingBottom: 120 }}
         onEndReachedThreshold={0.5}
         onEndReached={() => {
           // Only auto-paginate the UNFILTERED feed. Filters are client-side over
@@ -240,7 +231,6 @@ export default function JournalTab() {
               streakDays={streakDays}
               lastEntryLabel={lastEntryLabel}
             />
-            <JournalInFlightList jobs={inFlight} onOpenActivity={() => router.push('/activity')} />
             {/* Surfaces a "these parts might be the same" merge candidate here so it's
                 actionable without opening Parts management (GOO-305). */}
             <MergeCandidateBanner />
@@ -265,19 +255,6 @@ export default function JournalTab() {
                 <InsightBriefCard insight={insight} onPress={() => router.push('/insights')} />
               </>
             )}
-            {/* Optimistic pending-transcription cards sit ABOVE the entries feed
-                (deduped by jobId — the mergeForFeed rule); a card resolves to the
-                real entry when its save completes. */}
-            {mergeForFeed(pendingTranscriptions, []).map((item) =>
-              item.kind === 'pending' ? (
-                <PendingEntryCard
-                  key={item.value.jobId}
-                  pending={item.value}
-                  onRetry={() => onRetryPending(item.value.jobId)}
-                  onDiscard={() => onDiscardPending(item.value.jobId)}
-                />
-              ) : null,
-            )}
             {!online && <OfflineBanner />}
             <SectionHead title="Your journal" />
             <JournalFilterRail activeFilter={filter} onChange={setFilter} />
@@ -287,7 +264,7 @@ export default function JournalTab() {
           </>
         }
         ListEmptyComponent={
-          entries.length === 0 ? (
+          entries.length === 0 && pendingTranscriptions.length === 0 ? (
             <EmptyPrompt text="Nothing here yet. Speak when you're ready." onPress={onRecord} />
           ) : (
             // Entries exist but none match the active filter — don't imply the
