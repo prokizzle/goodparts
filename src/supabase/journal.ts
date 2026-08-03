@@ -345,14 +345,22 @@ export async function loadInsights(limit = 20): Promise<Insight[]> {
   const nowIso = new Date().toISOString();
   const { data, error } = await supabase
     .from('insights')
-    .select('id,type,title,body,icon,accent_color,priority,is_read,created_at,expires_at')
+    // insight_entries carries the evidence behind each claim. Embedded rather than
+    // fetched per-insight so opening the tab stays one round trip; the join is tiny
+    // (at most a handful of rows per insight) and RLS scopes both sides to the owner.
+    .select(
+      'id,type,title,body,icon,accent_color,priority,is_read,created_at,expires_at,' +
+        'insight_entries(entries(id,title,summary,created_at))',
+    )
     // Filter expiry server-side so `limit` counts active rows, not expired ones.
     .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
     .order('created_at', { ascending: false })
     .limit(limit);
   if (error) throw error;
   // isInsightActive guards the edge where expiry passes between query and render.
-  return (data as InsightRow[]).filter((r) => isInsightActive(r)).map(rowToInsight);
+  // `as unknown as` for the same reason as the entry loaders above: supabase-js cannot
+  // type an embedded relation from a runtime select string.
+  return (data as unknown as InsightRow[]).filter((r) => isInsightActive(r)).map(rowToInsight);
 }
 
 /** Mark an insight read (RLS + column grant allow only this field). */

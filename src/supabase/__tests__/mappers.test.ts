@@ -197,6 +197,102 @@ describe('rowToInsight', () => {
     expect(i.createdAt).toEqual(new Date('2026-06-21T00:00:00.000Z'));
   });
 
+  it('maps the cited entries as evidence, newest first', () => {
+    // The order the join returns is unspecified; the user reads these as a little
+    // chronology of the claim, so it must not shuffle between renders.
+    const i = rowToInsight({
+      ...base,
+      insight_entries: [
+        { entries: { id: 'e-old', title: 'March', summary: 's1', created_at: '2026-03-04T00:00:00.000Z' } },
+        { entries: { id: 'e-new', title: 'May', summary: 's2', created_at: '2026-05-19T00:00:00.000Z' } },
+      ],
+    });
+    expect(i.evidence.map((e) => e.id)).toEqual(['e-new', 'e-old']);
+    expect(i.evidence[0]).toMatchObject({ id: 'e-new', title: 'May', summary: 's2' });
+    expect(i.evidence[0].createdAt).toEqual(new Date('2026-05-19T00:00:00.000Z'));
+  });
+
+  it('has empty evidence when the insight cited nothing', () => {
+    // The common case: no echoes retrieved, or the model attributed none.
+    expect(rowToInsight(base).evidence).toEqual([]);
+    expect(rowToInsight({ ...base, insight_entries: null }).evidence).toEqual([]);
+    expect(rowToInsight({ ...base, insight_entries: [] }).evidence).toEqual([]);
+  });
+
+  it('drops a cited entry the user has since deleted', () => {
+    // The FK cascades, but a row can still arrive with a null embed if the delete
+    // lands between the query and the read. A receipt must never render as a blank.
+    const i = rowToInsight({
+      ...base,
+      insight_entries: [
+        { entries: null },
+        { entries: { id: 'e1', title: null, summary: null, created_at: null } },
+      ],
+    });
+    expect(i.evidence).toHaveLength(1);
+    expect(i.evidence[0]).toEqual({ id: 'e1', title: undefined, summary: undefined, createdAt: undefined });
+  });
+
+  it('sorts an undated cited entry last rather than dropping it', () => {
+    // Legacy entries can have no created_at. They are still real evidence, so they
+    // sort to the bottom instead of disappearing or destabilising the order.
+    const i = rowToInsight({
+      ...base,
+      insight_entries: [
+        { entries: { id: 'undated', title: 'No date', summary: null, created_at: null } },
+        { entries: { id: 'dated', title: 'Dated', summary: null, created_at: '2026-04-01T00:00:00.000Z' } },
+      ],
+    });
+    expect(i.evidence.map((e) => e.id)).toEqual(['dated', 'undated']);
+
+    // Same result from the opposite input order — the join's row order must not leak
+    // into what the user sees.
+    const reversed = rowToInsight({
+      ...base,
+      insight_entries: [
+        { entries: { id: 'dated', title: 'Dated', summary: null, created_at: '2026-04-01T00:00:00.000Z' } },
+        { entries: { id: 'undated', title: 'No date', summary: null, created_at: null } },
+      ],
+    });
+    expect(reversed.evidence.map((e) => e.id)).toEqual(['dated', 'undated']);
+  });
+
+  it('sorts a pre-1970 cited entry above an undated one', () => {
+    // The reason "undated sorts last" is a rule rather than a 0 substitution: a
+    // negative epoch would rank BELOW the substituted 0 and push a real, dated entry
+    // underneath one that has no date at all.
+    const i = rowToInsight({
+      ...base,
+      insight_entries: [
+        { entries: { id: 'undated', title: 'No date', summary: null, created_at: null } },
+        { entries: { id: 'ancient', title: 'Old', summary: null, created_at: '1969-07-20T00:00:00.000Z' } },
+      ],
+    });
+    expect(i.evidence.map((e) => e.id)).toEqual(['ancient', 'undated']);
+  });
+
+  it('keeps two undated cited entries in a stable order', () => {
+    const i = rowToInsight({
+      ...base,
+      insight_entries: [
+        { entries: { id: 'first', title: 'A', summary: null, created_at: null } },
+        { entries: { id: 'second', title: 'B', summary: null, created_at: null } },
+      ],
+    });
+    expect(i.evidence.map((e) => e.id)).toEqual(['first', 'second']);
+  });
+
+  it('dedupes a cited entry that appears twice', () => {
+    const i = rowToInsight({
+      ...base,
+      insight_entries: [
+        { entries: { id: 'dup', title: 'A', summary: null, created_at: '2026-04-01T00:00:00.000Z' } },
+        { entries: { id: 'dup', title: 'A', summary: null, created_at: '2026-04-01T00:00:00.000Z' } },
+      ],
+    });
+    expect(i.evidence).toHaveLength(1);
+  });
+
   it('defaults nullable fields', () => {
     const i = rowToInsight({ ...base, icon: null, accent_color: null, priority: null, created_at: null });
     expect(i.priority).toBe(0);

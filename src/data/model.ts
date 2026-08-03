@@ -51,6 +51,14 @@ export interface Mention {
   summary?: string;
 }
 
+/** A past entry an insight was drawn from — the evidence behind the claim. */
+export interface InsightEvidenceEntry {
+  id: string;
+  title?: string;
+  summary?: string;
+  createdAt?: Date;
+}
+
 export interface Insight {
   id: string;
   type: string;
@@ -61,4 +69,6 @@ export interface Insight {
   icon?: string;
   isRead: boolean;
   createdAt?: Date;
+  /** The entries the model cited when it made this claim. Empty when it cited none. */
+  evidence: InsightEvidenceEntry[];
 }

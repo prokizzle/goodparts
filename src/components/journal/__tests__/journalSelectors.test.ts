@@ -36,6 +36,7 @@ function makeInsight(overrides: Partial<Insight> = {}): Insight {
     body: 'B',
     priority: 1,
     isRead: false,
+    evidence: [],
     ...overrides,
   };
 }

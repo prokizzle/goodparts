@@ -10,7 +10,7 @@ import { shouldSeedPrompts } from './onboardingSeedGate';
 import { isExpectedGateRejection } from '../data/trial';
 import { STATUS_BASELINE_FRACTION } from '../data/pipelineUtils';
 import { roleCategoryToColor } from '../design-tokens/colors';
-import type { JournalEntry } from '../data/model';
+import type { JournalEntry, InsightEvidenceEntry } from '../data/model';
 import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
 import { nextCursor, appendPage, computeHasMore } from './entriesPagination';
 import {
@@ -66,6 +66,8 @@ interface FSInsight {
   id: string; type: string; title: string; body: string;
   icon: string; accentColor: string; priority: number;
   isRead: boolean; createdAt?: Date;
+  /** Entries the model cited for this insight. Always [] on the Firestore path. */
+  evidence: InsightEvidenceEntry[];
 }
 
 export interface FSPart {
@@ -599,6 +601,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           id: x.id, type: x.type, title: x.title, body: x.body,
           icon: x.icon ?? '', accentColor: x.accentColor ?? '#c4956a',
           priority: x.priority, isRead: x.isRead, createdAt: x.createdAt,
+          evidence: x.evidence,
         }));
         set({
           entries: sbEntries.sort(sortByCreatedAtDesc),
@@ -673,6 +676,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           body: data.body || '', icon: data.icon || '', accentColor: data.accentColor || '#c4956a',
           priority: data.priority || 0, isRead: data.isRead || false,
           createdAt: dateFromTimestamp(data.createdAt),
+          // The legacy Firestore path has no insight_entries equivalent, so insights
+          // there simply carry no evidence and render as they always have.
+          evidence: [],
         });
       });
 

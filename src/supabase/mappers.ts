@@ -1,7 +1,7 @@
 // Pure mappers: Supabase (snake_case Postgres) rows → the app's model types.
 // Kept separate from the network client so they're unit-testable + covered.
 
-import type { JournalEntry, Part, Mention, Insight } from '../data/model';
+import type { JournalEntry, Part, Mention, Insight, InsightEvidenceEntry } from '../data/model';
 import { roleCategoryToColor } from '../design-tokens/colors';
 
 export interface EntryRow {
@@ -63,6 +63,16 @@ export interface InsightRow {
   is_read: boolean;
   created_at: string | null;
   expires_at: string | null;
+  // Embedded from supabase-js: one row per insight_entries link, each carrying the
+  // cited entry (null when that entry was deleted between query and read).
+  insight_entries?: { entries: InsightEvidenceRow | null }[] | null;
+}
+
+export interface InsightEvidenceRow {
+  id: string;
+  title: string | null;
+  summary: string | null;
+  created_at: string | null;
 }
 
 function toDate(value: string | null): Date | undefined {
@@ -150,7 +160,42 @@ export function rowToInsight(r: InsightRow): Insight {
     icon: r.icon ?? undefined,
     isRead: r.is_read,
     createdAt: toDate(r.created_at),
+    evidence: rowToInsightEvidence(r.insight_entries),
   };
+}
+
+/**
+ * The cited entries behind an insight, newest first.
+ *
+ * The join returns rows in no guaranteed order, and the user reads these as a small
+ * chronology of the claim ("March, then May"), so the sort is part of the meaning rather
+ * than cosmetic. Links whose entry has been deleted are dropped instead of rendered blank.
+ */
+function rowToInsightEvidence(
+  links: { entries: InsightEvidenceRow | null }[] | null | undefined,
+): InsightEvidenceEntry[] {
+  const byId = new Map<string, InsightEvidenceEntry>();
+  for (const link of links ?? []) {
+    const e = link.entries;
+    if (!e || byId.has(e.id)) continue;
+    byId.set(e.id, {
+      id: e.id,
+      title: e.title ?? undefined,
+      summary: e.summary ?? undefined,
+      createdAt: toDate(e.created_at),
+    });
+  }
+  // Undated evidence sorts last as a stated rule rather than as a side effect of
+  // arithmetic. Substituting 0 for a missing date only works while every real
+  // timestamp is post-1970, and substituting -Infinity yields NaN once two undated
+  // entries are compared with each other.
+  return [...byId.values()].sort((a, b) => {
+    const at = a.createdAt?.getTime();
+    const bt = b.createdAt?.getTime();
+    if (at === undefined) return bt === undefined ? 0 : 1;
+    if (bt === undefined) return -1;
+    return bt - at;
+  });
 }
 
 /** Whether an insight is still active (expired insights must not be shown). */

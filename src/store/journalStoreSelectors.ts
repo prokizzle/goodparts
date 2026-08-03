@@ -10,6 +10,7 @@ import {
 } from '../components/journal/selectors';
 import { generatePrompts, type PromptSeed } from '../components/journal/promptGenerator';
 import type { PipelineJob } from '../data/pipeline';
+import type { InsightEvidenceEntry } from '../data/model';
 
 // ---------------------------------------------------------------------------
 // Zustand state shape (minimal slice we select from)
@@ -31,6 +32,7 @@ interface StoreSlice {
     id: string; type: string; title: string; body: string;
     icon: string; accentColor: string; priority: number;
     isRead: boolean; createdAt?: Date;
+    evidence: InsightEvidenceEntry[];
   }>;
   parts: Array<{ id: string; name: string; roleCategory: string }>;
   mentions: Array<{ id: string; name: string }>;

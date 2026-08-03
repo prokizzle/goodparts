@@ -1,6 +1,9 @@
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { appTopBarContentOffset } from '../../src/components/navigation/appTopBarMetrics';
+import { evidenceLabel, evidenceCaption } from '../../src/components/journal/insightEvidenceSelectors';
+import { addAppBreadcrumb } from '../../src/services/sentry';
 import { Typography } from '../../src/design-tokens/typography';
 import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
@@ -10,6 +13,7 @@ import { useTheme } from '../../src/theme/ThemeContext';
 
 export default function InsightsTab() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const { colors } = useTheme();
   const styles = makeStyles(colors);
   const { insights, isLoading, error } = useJournalStore();
@@ -34,22 +38,59 @@ export default function InsightsTab() {
         />
       ) : (
         insights.map((insight) => (
-          <TouchableOpacity
-            key={insight.id}
-            style={[styles.card]}
-            activeOpacity={0.74}
-            onPress={() => openInsightRecord(insight)}
-            accessibilityRole="button"
-            accessibilityLabel={`Reflect on: ${insight.title}`}
-          >
-            <Text style={[Typography.sectionEyebrow, { color: insight.accentColor || colors.accent, marginBottom: 4 }]}>{insight.type.toUpperCase()}</Text>
-            <Text style={[Typography.title2, { fontSize: 20 }]}>{insight.title}</Text>
-            <Text style={[Typography.subheadline, { marginTop: 6, color: colors.textSecondary }]}>{insight.body}</Text>
-            <View style={styles.reflectRow}>
-              <GoodPartsIcon name="micFill" size={13} color={colors.accent} />
-              <Text style={[Typography.caption, { color: colors.accent }]}>Reflect on this</Text>
-            </View>
-          </TouchableOpacity>
+          // The card is a plain View so the evidence rows below are their own tap
+          // targets rather than touchables nested inside the reflect action.
+          <View key={insight.id} style={styles.card}>
+            <TouchableOpacity
+              activeOpacity={0.74}
+              onPress={() => openInsightRecord(insight)}
+              accessibilityRole="button"
+              accessibilityLabel={`Reflect on: ${insight.title}`}
+            >
+              <Text style={[Typography.sectionEyebrow, { color: insight.accentColor || colors.accent, marginBottom: 4 }]}>{insight.type.toUpperCase()}</Text>
+              <Text style={[Typography.title2, { fontSize: 20 }]}>{insight.title}</Text>
+              <Text style={[Typography.subheadline, { marginTop: 6, color: colors.textSecondary }]}>{insight.body}</Text>
+              <View style={styles.reflectRow}>
+                <GoodPartsIcon name="micFill" size={13} color={colors.accent} />
+                <Text style={[Typography.caption, { color: colors.accent }]}>Reflect on this</Text>
+              </View>
+            </TouchableOpacity>
+
+            {/* Absent, not empty, when the model cited nothing — which is the norm for
+                new users and for any synthesis with no older entries to draw on. */}
+            {insight.evidence.length > 0 && (
+              <View style={styles.evidence}>
+                <Text style={[Typography.caption, { color: colors.textMuted }]}>WHERE THIS CAME FROM</Text>
+                {insight.evidence.map((entry) => (
+                  <TouchableOpacity
+                    key={entry.id}
+                    style={styles.evidenceRow}
+                    activeOpacity={0.74}
+                    onPress={() => {
+                      // The signal that decides whether the push-based and pull-based
+                      // recall surfaces are worth building (GOO-332).
+                      addAppBreadcrumb('insight', 'Insight evidence tapped', {
+                        insightType: insight.type,
+                        evidenceCount: insight.evidence.length,
+                      });
+                      router.push({ pathname: '/entry/[id]', params: { id: entry.id } });
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open the entry: ${evidenceLabel(entry)}`}
+                  >
+                    <Text style={[Typography.subheadline, { color: colors.textPrimary }]} numberOfLines={2}>
+                      {evidenceLabel(entry)}
+                    </Text>
+                    {evidenceCaption(entry) ? (
+                      <Text style={[Typography.caption, { color: colors.textMuted, marginTop: 2 }]}>
+                        {evidenceCaption(entry)}
+                      </Text>
+                    ) : null}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </View>
         ))
       )}
     </ScrollView>
@@ -58,4 +99,7 @@ export default function InsightsTab() {
 const makeStyles = (c: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
   card: { marginHorizontal: 18, marginBottom: 12, padding: 18, borderRadius: 18, backgroundColor: c.surfaceCard, borderWidth: 0.5, borderColor: c.hairline },
   reflectRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 },
+  evidence: { marginTop: 14, paddingTop: 12, borderTopWidth: 0.5, borderTopColor: c.hairline, gap: 8 },
+  // 44 is HitTarget — an evidence row is a real navigation target, not a caption.
+  evidenceRow: { minHeight: 44, justifyContent: 'center' },
 });
