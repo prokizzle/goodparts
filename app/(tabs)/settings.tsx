@@ -113,8 +113,10 @@ export default function SettingsTab() {
     if (account.signedIn) {
       const next = await accountSignOut();
       setAccount(next);
-      // Drop to a fresh anonymous session so the app keeps working post-sign-out.
-      // initialize() self-handles errors (Sentry + store.error, no rethrow).
+      // Clear in-memory journal state immediately (same as account deletion), then
+      // bootstrap a fresh anonymous session. initialize() alone left stale pending
+      // transcription cards from the signed-out user on screen.
+      useJournalStore.getState().reset();
       await useJournalStore.getState().initialize();
     } else {
       router.push('/settings/sign-in');

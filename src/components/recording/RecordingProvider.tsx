@@ -90,6 +90,11 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // single-flight.
   useEffect(() => {
     if (!uid) return;
+    // Optimistic pending cards are not uid-scoped. Without clearing on rotation, a
+    // sign-out → fresh anon session (or account switch) would keep the prior user's
+    // failed/transcribing cards on screen even though the worker correctly refuses to
+    // drain foreign jobs — and Retry would strand the card in 'transcribing' forever.
+    useJournalStore.getState().clearPendingTranscriptions();
     void resumeTranscriptionForSession();
   }, [uid]);
 

@@ -20,6 +20,7 @@ import {
   resolve as resolvePending,
   type PendingTranscription,
 } from './pendingTranscriptions';
+import { pendingTranscriptionsAfterSessionChange } from './pendingTranscriptionSession';
 /** Shared so both submit paths reject with the identical, user-facing wording. */
 const SUBMIT_TIMEOUT_MESSAGE = 'Saving timed out. Please try again.';
 
@@ -145,6 +146,8 @@ interface JournalState {
     promptId?: string | null,
     hooks?: EntrySubmitOptions,
   ) => Promise<string>;
+  /** Drop every optimistic pending card (session rotation — queue replay re-adds). */
+  clearPendingTranscriptions: () => void;
   /** Upsert a pending card by `jobId` (append new, or replace in place for Retry). */
   addPendingTranscription: (pending: PendingTranscription) => void;
   /** Flip the card matching `jobId` to `status: 'failed'` with the given error. */
@@ -536,6 +539,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   // resolve's `set({ pendingTranscriptions })`) land in the same macrotask with no
   // awaited I/O between them, so React batching coalesces them into ONE render —
   // the real entry present AND the pending card gone, never a duplicate frame.
+  clearPendingTranscriptions: () =>
+    set((s) => ({
+      pendingTranscriptions: pendingTranscriptionsAfterSessionChange(s.pendingTranscriptions),
+    })),
   addPendingTranscription: (pending) =>
     set((s) => ({ pendingTranscriptions: addPending(s.pendingTranscriptions, pending) })),
   failPendingTranscription: (jobId, error) =>
