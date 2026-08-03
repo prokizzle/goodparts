@@ -108,27 +108,105 @@ describe('liveActivity', () => {
     expect(currentPushToken()).toBe('token-2');
   });
 
-  it('adopts a cold-start activity exactly once per module context', async () => {
-    const adopted = makeActivity();
-    const getInstances = jest.fn().mockReturnValue([adopted]);
-    const start = jest.fn();
+  it('replaces a leftover activity rather than updating it, since it may be a corpse', async () => {
+    // ActivityKit lists ENDED activities for up to four hours and exposes no state
+    // accessor, so a leftover cannot be told apart from a live one. Updating it would
+    // resolve silently against a dead activity and leave real work with nothing on the
+    // Lock Screen — so it is ended and replaced instead.
+    const leftover = makeActivity();
+    const fresh = makeActivity();
+    const getInstances = jest.fn().mockReturnValue([leftover]);
+    const start = jest.fn().mockReturnValue(fresh);
+    const { startOrUpdate } = loadModule({ start, getInstances });
+
+    await startOrUpdate(content());
+
+    expect(leftover.end).toHaveBeenCalledWith('immediate', undefined);
+    expect(leftover.update).not.toHaveBeenCalled();
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends every leftover, not just the first', async () => {
+    const first = makeActivity();
+    const second = makeActivity();
+    const getInstances = jest.fn().mockReturnValue([first, second]);
+    const start = jest.fn().mockReturnValue(makeActivity());
+    const { startOrUpdate } = loadModule({ start, getInstances });
+
+    await startOrUpdate(content());
+
+    expect(first.end).toHaveBeenCalledTimes(1);
+    expect(second.end).toHaveBeenCalledTimes(1);
+  });
+
+  it('reclaims at most once per module context', async () => {
+    const leftover = makeActivity();
+    const getInstances = jest.fn().mockReturnValue([leftover]);
+    const start = jest.fn().mockReturnValue(makeActivity());
     const { startOrUpdate, end: endActivity } = loadModule({ start, getInstances });
 
     await startOrUpdate(content());
-    expect(getInstances).toHaveBeenCalledTimes(1);
-    expect(adopted.update).toHaveBeenCalledTimes(1);
-    expect(start).not.toHaveBeenCalled();
-
     await endActivity(content({ isTerminal: true }));
 
-    // Native state now "shows" a different instance, simulating ActivityKit still
-    // listing an ended activity. Adoption must not run a second time: a later
-    // submit should start a brand new activity instead of re-adopting a dead one.
-    const stillListed = makeActivity();
-    getInstances.mockReturnValue([stillListed]);
+    // Native state still lists something, simulating ActivityKit retaining the ended
+    // activity. A later submit must start fresh, not re-scan and end the activity it
+    // is about to create.
+    getInstances.mockReturnValue([makeActivity()]);
     await startOrUpdate(content());
 
     expect(getInstances).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends a previous session leftover with the terminal content, so the outcome is seen', async () => {
+    const leftover = makeActivity();
+    const getInstances = jest.fn().mockReturnValue([leftover]);
+    const { end: endActivity } = loadModule({ getInstances });
+    const terminal = content({ isTerminal: true, progress: 1, label: 'Your entry is ready' });
+
+    await endActivity(terminal);
+
+    expect(leftover.end).toHaveBeenCalledWith('default', { label: terminal.label, progress: 1 });
+  });
+
+  it('retries reclamation when listing the leftovers throws', async () => {
+    // The `reclaimed` latch must not be spent by a listing that never happened: one
+    // transient native failure would otherwise disable reclamation for the whole JS
+    // context, and every later start would add an activity beside leftovers nothing
+    // ever cleared.
+    const leftover = makeActivity();
+    const getInstances = jest
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error('native module unavailable');
+      })
+      .mockReturnValue([leftover]);
+    const start = jest.fn().mockReturnValue(makeActivity());
+    const { startOrUpdate } = loadModule({ start, getInstances });
+
+    await expect(startOrUpdate(content())).resolves.toBeUndefined();
+    expect(start).not.toHaveBeenCalled();
+
+    await startOrUpdate(content());
+
+    expect(getInstances).toHaveBeenCalledTimes(2);
+    expect(leftover.end).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps reclaiming when leftovers refuse to end, whatever they reject with', async () => {
+    // Two rejection shapes, because the breadcrumb reads `.message` off an Error and
+    // native modules reject with plain values often enough to matter.
+    const stubborn = makeActivity({ end: jest.fn().mockRejectedValue(new Error('boom')) });
+    const weird = makeActivity({ end: jest.fn().mockRejectedValue('not-an-error') });
+    const cooperative = makeActivity();
+    const getInstances = jest.fn().mockReturnValue([stubborn, weird, cooperative]);
+    const start = jest.fn().mockReturnValue(makeActivity());
+    const { startOrUpdate } = loadModule({ start, getInstances });
+
+    await expect(startOrUpdate(content())).resolves.toBeUndefined();
+
+    expect(cooperative.end).toHaveBeenCalledTimes(1);
     expect(start).toHaveBeenCalledTimes(1);
   });
 
@@ -220,12 +298,13 @@ describe('liveActivity', () => {
     await expect(endActivity(content({ isTerminal: true }))).resolves.toBeUndefined();
   });
 
-  it('listens on the activity it started even if end() clears the handle mid-await', async () => {
-    // Reproduces a real race: end()'s `finally` nulls the module handle while
-    // startOrUpdate is suspended on getPushToken(). Reading the module slot after the
-    // await would pass null into attachTokenListener. The resulting TypeError is
-    // caught, but the catch then clears state for an activity still live on the Lock
-    // Screen, with adoption already spent, so nothing could ever end it again.
+  it('drops its results when end() supersedes it mid-await', async () => {
+    // Reproduces a real race: end() runs to completion while startOrUpdate is
+    // suspended on getPushToken(), and its `finally` clears the module handle, the
+    // token and the subscription. Committing afterwards would resurrect state for an
+    // already-ended activity — a non-null currentPushToken() with a null activity, and
+    // a listener nothing will ever remove, since the only remover is the end() that
+    // already ran.
     const activity = makeActivity();
     const start = jest.fn().mockReturnValue(activity);
     const mod = loadModule({ start });
@@ -238,8 +317,7 @@ describe('liveActivity', () => {
 
     await mod.startOrUpdate(content());
 
-    // The listener must be bound to the activity that was actually started, not to
-    // whatever the module slot happened to hold once the await resumed.
-    expect(activity.addPushTokenListener).toHaveBeenCalledTimes(1);
+    expect(activity.addPushTokenListener).not.toHaveBeenCalled();
+    expect(mod.currentPushToken()).toBeNull();
   });
 });

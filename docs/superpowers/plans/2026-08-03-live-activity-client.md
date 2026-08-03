@@ -395,7 +395,9 @@ class LiveActivity<T> {
 Three consequences:
 - `LiveActivityFactory` is a CLASS, and `createLiveActivity()` returns an instance of it. That instance is the default export of the widget file. There is no importable singleton on `expo-widgets` to call `start` on.
 - `start()` does NOT return a Promise. Do not `await` it.
-- `getInstances()` closes a hole this plan previously had. Module-level state does not survive an app relaunch, but an OS Live Activity does. Without adopting an existing instance on cold start, a relaunch mid-pipeline would start a SECOND activity while the first is still live, breaking the one-activity rule that the concurrency design depends on.
+- `getInstances()` closes a hole this plan previously had. Module-level state does not survive an app relaunch, but an OS Live Activity does. Without reconciling against existing instances on cold start, a relaunch mid-pipeline would start a SECOND activity while the first is still live, breaking the one-activity rule that the concurrency design depends on.
+
+> **Superseded during review.** The code below adopts a leftover instance and updates it. That is not safe, and the shipped implementation ends and replaces leftovers instead. `getInstances()` maps `Activity.activities` with no state filter (`LiveActivityFactory.swift:45`), ActivityKit retains ENDED activities in that list for up to four hours, and the JS API exposes no activity-state accessor — so a leftover cannot be told apart from a corpse. `update()` on a corpse resolves normally (`LiveActivity.swift:18-23`), which would leave real work with nothing on the Lock Screen. See `src/services/liveActivity.ts` for the `reclaimLeftovers` form that replaced this.
 
 This file is the ONLY place that knows the platform, that a native module may be absent, or that an activity instance exists. Callers stay ignorant of all three.
 

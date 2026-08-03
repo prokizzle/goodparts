@@ -18,17 +18,28 @@ let pushToken: string | null = null;
 let tokenSubscription: { remove: () => void } | null = null;
 
 /**
- * Whether a cold-start adoption has already been attempted in this JS context.
+ * Whether this JS context has already reconciled with activities left behind by a
+ * previous one.
  *
- * `getInstances()[0]` can return an activity that is already in the `.ended` state:
- * ActivityKit keeps ended activities around for up to four hours under the
- * `'default'` dismissal policy. Adoption exists solely to recover a handle across a
- * JS context boundary (an app relaunch mid-pipeline), so it must run at most once
- * per context. Without this guard, ending activity 1 and then starting activity 2
- * would re-adopt activity 1's now-ended native handle, `update()` would silently
- * succeed against it, and entry 2 would never get a visible activity at all.
+ * Module state dies with the JS context; an OS Live Activity outlives it. So a
+ * relaunch mid-pipeline can find an activity still on the Lock Screen that this
+ * context has no handle for, and starting a second one beside it would break the
+ * single-activity rule the whole design rests on.
+ *
+ * Leftovers are ended and replaced rather than reused, because a leftover CANNOT BE
+ * INSPECTED. `getInstances()` maps `Activity<LiveActivityAttributes>.activities` with
+ * no state filter (`LiveActivityFactory.swift:45`), ActivityKit keeps ENDED activities
+ * in that list for up to four hours under the `'default'` dismissal policy, and the JS
+ * API exposes no activity-state accessor — `LiveActivity` is `update` / `end` /
+ * `getPushToken` / `addPushTokenListener` and nothing else. Reusing a handle therefore
+ * means gambling on whether it is live, and losing that bet is silent: `update()`
+ * resolves normally against an ended activity (`LiveActivity.swift:18-23` finds it by
+ * id, then ActivityKit ignores the update), so real work would show no activity at all.
+ *
+ * Ending is the safe move in both directions — a no-op on a corpse, and correct on a
+ * live leftover, which is being replaced anyway.
  */
-let adoptionAttempted = false;
+let reclaimed = false;
 
 /**
  * Live Activities are iOS-only. The check lives here once so that call sites never
@@ -47,29 +58,43 @@ function propsFor(content: LiveActivityContent): ActivityProps {
 }
 
 /**
- * Adopt an activity left running by a previous app session.
+ * End every activity left behind by a previous JS context. See `reclaimed`.
  *
- * Module state dies with the JS context, but an OS Live Activity outlives it. Without
- * this, relaunching mid-pipeline would start a SECOND activity alongside the one still
- * on the Lock Screen, breaking the single-activity rule the whole design rests on.
+ * Runs at most once per context: afterwards this module owns the only activity that
+ * can exist, so a later call finding no in-memory handle means nothing is running,
+ * without re-scanning native state that may list corpses.
  *
- * Runs at most once per JS context (see `adoptionAttempted`), so a later call in the
- * same context that finds no in-memory handle is trusted to mean "nothing is running"
- * rather than re-scanning native state that may include an already-ended activity.
+ * Failures are swallowed per activity. A leftover that will not end is not a reason
+ * to abandon the ones that will, nor to fail the caller. Each one leaves a breadcrumb,
+ * because the symptom it produces — a duplicate or stuck row on the Lock Screen — is
+ * otherwise indistinguishable in the field from the feature simply misbehaving.
  */
-function adoptExisting(): Activity | null {
-  if (adoptionAttempted) return null;
-  adoptionAttempted = true;
-  return EntryProgressActivity.getInstances()[0] ?? null;
+async function reclaimLeftovers(
+  dismissalPolicy: 'default' | 'immediate',
+  props?: ActivityProps,
+): Promise<void> {
+  if (reclaimed) return;
+  // Latch only AFTER the listing succeeds. Marking it before would mean one transient
+  // native failure disables reclamation for the entire JS context, and every later
+  // start would add an activity beside the leftovers it never got to clear.
+  const leftovers = EntryProgressActivity.getInstances();
+  reclaimed = true;
+  for (const leftover of leftovers) {
+    await leftover.end(dismissalPolicy, props).catch((e: unknown) => {
+      addAppBreadcrumb('live-activity', 'Leftover Live Activity could not be cleared', {
+        reason: e instanceof Error ? e.message : 'unknown',
+      }, 'warning');
+    });
+  }
 }
 
 /**
- * Attach the push-token listener for a freshly obtained activity handle.
+ * Attach the push-token listener for a freshly started activity.
  *
- * Both call sites below only reach this function when `activity` was null on entry,
- * which only happens right after `end()` or the catch block cleared `activity` and
- * `tokenSubscription` together. So a handle never gets a second subscription: there
- * is nothing left to guard against here without duplicating that invariant.
+ * The one call site below only reaches this function when `activity` was null on
+ * entry, which only happens right after `end()` or the catch block cleared `activity`
+ * and `tokenSubscription` together. So a handle never gets a second subscription:
+ * there is nothing left to guard against here without duplicating that invariant.
  */
 function attachTokenListener(target: Activity): void {
   tokenSubscription = target.addPushTokenListener((event) => {
@@ -89,36 +114,36 @@ export async function startOrUpdate(content: LiveActivityContent): Promise<void>
   if (!SUPPORTED) return;
   const props = propsFor(content);
   try {
-    if (!activity) {
-      const adopted = adoptExisting();
-      activity = adopted;
-      if (adopted) {
-        // An adopted activity already has a push token; recover it too, or a cold
-        // start would leave currentPushToken() reporting null for an activity that
-        // has one. ActivityKit populates the token asynchronously, so this one-shot
-        // read is a fast path only: the listener attached below is what actually
-        // keeps `pushToken` current once the real token arrives.
-        //
-        // Read through the local, not the module slot, for the same reason as the
-        // start path below: `end()` can null the slot during this await.
-        pushToken = await adopted.getPushToken();
-        attachTokenListener(adopted);
-      }
-    }
     if (activity) {
       await activity.update(props);
       return;
     }
+    // 'immediate' rather than 'default': a leftover is being replaced right now, so
+    // letting it linger next to the activity started below is exactly the duplicate
+    // this call exists to prevent.
+    await reclaimLeftovers('immediate');
     // Synchronous by design in expo-widgets. Do not await.
     //
     // Held in a local as well as the module slot: `end()` can run during the await
     // below and its `finally` nulls the module slot, so reading it afterwards would
     // pass null into attachTokenListener. The resulting TypeError is caught, but the
     // catch then clears state for an activity that is still live on the Lock Screen,
-    // and adoption is already spent, so nothing could ever end it again.
+    // and reclamation is already spent, so nothing could ever end it again.
     const started = EntryProgressActivity.start(props, 'goodparts://activity');
     activity = started;
-    pushToken = await started.getPushToken();
+    const token = await started.getPushToken();
+    // `end()` can run to completion during that await, and its `finally` clears
+    // `activity`, `pushToken` and `tokenSubscription`. Committing anyway would
+    // resurrect state for an activity that is already ended: `currentPushToken()`
+    // would report a token while `activity` is null, and the listener attached below
+    // would never be removed, because the only thing that removes it is the `end()`
+    // that already ran.
+    //
+    // The module slot is the authority on which activity is current. If it no longer
+    // points at the one this call started, this call has been superseded — drop its
+    // results rather than writing them over a newer decision.
+    if (activity !== started) return;
+    pushToken = token;
     attachTokenListener(started);
   } catch (e) {
     addAppBreadcrumb('live-activity', 'Live Activity could not start or update', {
@@ -135,8 +160,14 @@ export async function startOrUpdate(content: LiveActivityContent): Promise<void>
 export async function end(content: LiveActivityContent): Promise<void> {
   if (!SUPPORTED) return;
   try {
-    if (!activity) activity = adoptExisting();
-    if (!activity) return;
+    if (!activity) {
+      // Nothing in memory, so anything running belongs to a previous JS context —
+      // the cold-start-after-completion case. 'default' with the terminal content so
+      // the user actually sees "Your entry is ready" before it clears, rather than
+      // the row vanishing without ever reporting the outcome.
+      await reclaimLeftovers('default', propsFor(content));
+      return;
+    }
     await activity.end('default', propsFor(content));
   } catch (e) {
     addAppBreadcrumb('live-activity', 'Live Activity could not end cleanly', {
