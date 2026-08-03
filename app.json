@@ -45,6 +45,12 @@
         }
       ],
       [
+        "expo-widgets",
+        {
+          "enablePushNotifications": true
+        }
+      ],
+      [
         "@sentry/react-native",
         {
           "project": "goodparts-ios",

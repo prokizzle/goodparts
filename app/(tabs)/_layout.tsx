@@ -2,6 +2,7 @@ import { Tabs } from 'expo-router';
 import { useMemo } from 'react';
 import { NativeTabBar } from '../../src/components/navigation/NativeTabBar';
 import { AppTopBar } from '../../src/components/navigation/AppTopBar';
+import { LiveActivityBridge } from '../../src/components/navigation/LiveActivityBridge';
 import { PipelineJobsProvider } from '../../src/components/navigation/PipelineJobsProvider';
 import { usePromptSync } from '../../src/hooks/usePromptSync';
 import { RecordingProvider } from '../../src/components/recording/RecordingProvider';
@@ -23,6 +24,7 @@ export default function TabLayout() {
     <RecordingProvider>
       <PipelineJobsProvider>
         <AppTopBar />
+        <LiveActivityBridge />
         <Tabs screenOptions={screenOptions} tabBar={(props) => <NativeTabBar {...props} />}>
           <Tabs.Screen name="journal" options={{ tabBarLabel: 'Journal' }} />
           <Tabs.Screen name="mentions" options={{ tabBarLabel: 'Mentions' }} />
