@@ -9,27 +9,20 @@ import { useTheme } from '../../src/theme/ThemeContext';
 import { Typography } from '../../src/design-tokens/typography';
 import {
   getReminders,
-  setReminders,
   formatTime,
   WEEKDAY_LABELS,
   WEEKDAYS_MASK,
+  DEFAULT_REMINDERS,
   weekdayList,
   type ReminderPrefs,
 } from '../../src/services/reminderPreferences';
-import { scheduleReminders } from '../../src/services/notifications';
-
-const DEFAULT_PREFS: ReminderPrefs = {
-  enabled: false,
-  hour: 7,
-  minute: 30,
-  weekdays: 0b0111110, // Mon–Fri
-};
+import { applyReminders } from '../../src/services/reminderActivation';
 
 const TOGGLE_OFF = 'rgba(120,120,128,0.18)';
 
 export default function RemindersScreen() {
   const { colors } = useTheme();
-  const [prefs, setPrefs] = useState<ReminderPrefs>(DEFAULT_PREFS);
+  const [prefs, setPrefs] = useState<ReminderPrefs>(DEFAULT_REMINDERS);
 
   useEffect(() => {
     let active = true;
@@ -46,8 +39,7 @@ export default function RemindersScreen() {
   // Single funnel for every change: persist, (re)schedule, and update local state.
   const commit = (next: ReminderPrefs) => {
     setPrefs(next);
-    setReminders(next).catch(() => {});
-    scheduleReminders(next).catch(() => {});
+    applyReminders(next).catch(() => {});
   };
 
   const toggleEnabled = () => {

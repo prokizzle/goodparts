@@ -10,6 +10,7 @@ import {
   enableAppLockWithBiometrics,
   APP_LOCK_UNAVAILABLE_MESSAGE,
 } from '../../services/biometricAppLock';
+import { enableRemindersFromPermissionGrant } from '../../services/reminderActivation';
 
 interface OnboardingPermissionsProps {
   onNext: () => void;
@@ -39,7 +40,17 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
     }
     if (i === 1) {
       const notif = await Notifications.requestPermissionsAsync();
-      mark((notif.granted ?? notif.status === 'granted') ? 'granted' : 'idle');
+      // Only a real grant arms the schedule — never a denial, never an
+      // undetermined result. Until this call existed the permission was
+      // requested and then dropped, so nothing was ever sent.
+      if (!(notif.granted ?? notif.status === 'granted')) {
+        mark('idle');
+        return;
+      }
+      // The permission being granted is not the same as the schedule being
+      // armed. If activation failed there is nothing to confirm, so the row
+      // stays actionable rather than claiming a reminder that will not arrive.
+      mark((await enableRemindersFromPermissionGrant()) ? 'granted' : 'idle');
       return;
     }
 

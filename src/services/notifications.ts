@@ -162,9 +162,20 @@ export async function cancelReminders(): Promise<void> {
   }
 }
 
-export async function scheduleReminders(prefs: ReminderPrefs): Promise<void> {
+/**
+ * Returns whether the requested schedule is now in force — true when the
+ * triggers were registered, and true for disabled prefs, where "nothing
+ * scheduled" IS the requested state.
+ *
+ * It reports rather than throws because callers here are fire-and-forget, but a
+ * caller that paints a confirmation needs to know: this function captures its
+ * own exceptions, so without a return value a total scheduling failure is
+ * indistinguishable from success, and onboarding would show a green check over
+ * notifications that will never arrive.
+ */
+export async function scheduleReminders(prefs: ReminderPrefs): Promise<boolean> {
   await cancelReminders();
-  if (!prefs.enabled) return;
+  if (!prefs.enabled) return true;
   try {
     const triggers = buildWeeklyTriggers(prefs);
     await Promise.all(
@@ -184,10 +195,12 @@ export async function scheduleReminders(prefs: ReminderPrefs): Promise<void> {
         }),
       ),
     );
+    return true;
   } catch (e) {
     Sentry.captureException(e, {
       tags: { module: 'notifications', phase: 'reminders', operation: 'schedule', flow: 'reminders' },
     });
+    return false;
   }
 }
 

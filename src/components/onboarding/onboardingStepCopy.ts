@@ -54,7 +54,17 @@ export const HOW_IT_WORKS_STEPS: readonly HowItWorksStep[] = [
 
 export const PERMISSION_ITEMS: readonly PermissionItem[] = [
   { icon: 'mic', title: 'Microphone', desc: 'To record your entries', required: true },
-  { icon: 'bell', title: 'Notifications', desc: 'Gentle reminders to journal', required: false },
+  {
+    icon: 'bell',
+    title: 'Notifications',
+    // States the real schedule, because granting this now actually arms one.
+    // Deliberately a literal: this module is pure copy and importing the
+    // reminder service would pull AsyncStorage into every consumer of it. The
+    // promise is pinned to DEFAULT_REMINDERS by a test instead — see
+    // onboardingStepCopy.test.ts, which fails if the default schedule moves.
+    desc: 'A quiet check-in at 7:30am on weekdays. Change it in Settings.',
+    required: false,
+  },
   { icon: 'lock', title: 'Face ID', desc: 'Keep your entries private', required: false },
 ];
 

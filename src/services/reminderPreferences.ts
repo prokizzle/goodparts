@@ -91,3 +91,17 @@ export function formatReminderSummary(prefs: ReminderPrefs): string {
   if (!prefs.enabled) return 'Off';
   return `${partOfDay(prefs.hour)} · ${formatTime(prefs.hour, prefs.minute)} · ${formatDays(prefs.weekdays)}`;
 }
+
+/**
+ * The schedule a user gets by granting the notification permission during
+ * onboarding, in prose — e.g. "7:30am on weekdays".
+ *
+ * Derived rather than written into the copy so the promise cannot drift from
+ * DEFAULT_REMINDERS. Onboarding is the one place we tell someone a time before
+ * they have seen the Settings screen, so it has to be the real one.
+ */
+export function describeDefaultReminderSchedule(): string {
+  return `${formatTime(DEFAULT_REMINDERS.hour, DEFAULT_REMINDERS.minute)} on ${formatDays(
+    DEFAULT_REMINDERS.weekdays,
+  )}`;
+}

@@ -6,6 +6,7 @@ import {
   buildWeeklyTriggers,
   formatTime,
   formatReminderSummary,
+  describeDefaultReminderSchedule,
   DEFAULT_REMINDERS,
   WEEKDAYS_MASK,
   WEEKENDS_MASK,
@@ -134,6 +135,23 @@ describe('formatReminderSummary', () => {
   it('reports no days when the mask is empty', () => {
     expect(formatReminderSummary({ enabled: true, hour: 9, minute: 0, weekdays: 0 })).toBe(
       'Morning · 9:00am · no days',
+    );
+  });
+});
+
+describe('describeDefaultReminderSchedule', () => {
+  /**
+   * Onboarding's Notifications row renders this, so it is the one place a user
+   * is told a reminder time before they have ever opened the Settings screen.
+   * It has to describe DEFAULT_REMINDERS rather than restate it.
+   */
+  it('describes the schedule a permission grant actually produces', () => {
+    expect(describeDefaultReminderSchedule()).toBe('7:30am on weekdays');
+  });
+
+  it('stays in step with DEFAULT_REMINDERS rather than hardcoding it', () => {
+    expect(describeDefaultReminderSchedule()).toBe(
+      `${formatTime(DEFAULT_REMINDERS.hour, DEFAULT_REMINDERS.minute)} on weekdays`,
     );
   });
 });
