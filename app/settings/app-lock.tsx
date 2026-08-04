@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Switch, Alert, StyleSheet } from 'react-native';
-import * as LocalAuthentication from 'expo-local-authentication';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { Typography } from '../../src/design-tokens/typography';
 import { getAppLock, setAppLockEnabled } from '../../src/services/appLockPreferences';
+import {
+  enableAppLockWithBiometrics,
+  APP_LOCK_UNAVAILABLE_MESSAGE,
+} from '../../src/services/biometricAppLock';
 
 export default function AppLockScreen() {
   const { colors } = useTheme();
@@ -27,21 +30,15 @@ export default function AppLockScreen() {
       return;
     }
 
-    const ok =
-      (await LocalAuthentication.hasHardwareAsync()) &&
-      (await LocalAuthentication.isEnrolledAsync());
-    if (!ok) {
-      Alert.alert('Not available', 'Set up Face ID or a device passcode first.');
+    const result = await enableAppLockWithBiometrics();
+    if (!result.ok) {
+      // A declined prompt needs no explanation — the user just dismissed it.
+      if (result.reason === 'unavailable') {
+        Alert.alert('Not available', APP_LOCK_UNAVAILABLE_MESSAGE);
+      }
       return;
     }
-
-    const res = await LocalAuthentication.authenticateAsync({
-      promptMessage: 'Confirm to enable App lock',
-    });
-    if (res.success) {
-      await setAppLockEnabled(true);
-      setEnabled(true);
-    }
+    setEnabled(true);
   };
 
   return (

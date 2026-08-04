@@ -6,6 +6,10 @@ import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { STEP_COPY, PERMISSION_ITEMS } from './onboardingCopy';
+import {
+  enableAppLockWithBiometrics,
+  APP_LOCK_UNAVAILABLE_MESSAGE,
+} from '../../services/biometricAppLock';
 
 interface OnboardingPermissionsProps {
   onNext: () => void;
@@ -13,22 +17,37 @@ interface OnboardingPermissionsProps {
 
 const copy = STEP_COPY[4];
 
+/**
+ * `unavailable` is kept distinct from the un-acted-on state because the App lock
+ * row is the one permission the user cannot fix by tapping again — no biometric
+ * hardware or nothing enrolled means the tap will never succeed, so the row says
+ * so instead of leaving an Enable button that silently does nothing.
+ */
+type PermissionState = 'idle' | 'granted' | 'unavailable';
+
 export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
   const { colors } = useTheme();
-  const [granted, setGranted] = useState<Record<number, boolean>>({});
+  const [states, setStates] = useState<Record<number, PermissionState>>({});
 
   const handleAllow = async (i: number) => {
-    let ok = false;
+    const mark = (state: PermissionState) => setStates((prev) => ({ ...prev, [i]: state }));
+
     if (i === 0) {
       const mic = await AudioModule.requestRecordingPermissionsAsync();
-      ok = mic.granted;
-    } else if (i === 1) {
-      const notif = await Notifications.requestPermissionsAsync();
-      ok = notif.granted ?? notif.status === 'granted';
-    } else {
-      ok = true;
+      mark(mic.granted ? 'granted' : 'idle');
+      return;
     }
-    setGranted((prev) => ({ ...prev, [i]: ok }));
+    if (i === 1) {
+      const notif = await Notifications.requestPermissionsAsync();
+      mark((notif.granted ?? notif.status === 'granted') ? 'granted' : 'idle');
+      return;
+    }
+
+    // Previously this branch set `ok = true` without calling anything, so the row
+    // painted a green "Keep your entries private" confirmation over an app lock
+    // that was never enabled. Only a written preference earns the check now.
+    const result = await enableAppLockWithBiometrics('Confirm to lock GoodParts');
+    mark(result.ok ? 'granted' : result.reason === 'unavailable' ? 'unavailable' : 'idle');
   };
 
   const styles = makeStyles(colors);
@@ -44,7 +63,7 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
       </Text>
       <View style={{ marginTop: 24, gap: 12 }}>
         {PERMISSION_ITEMS.map((p, i) => (
-          <View key={i} style={[styles.permCard, granted[i] && { borderColor: colors.success }]}>
+          <View key={i} style={[styles.permCard, states[i] === 'granted' && { borderColor: colors.success }]}>
             <View style={styles.permIcon}><GoodPartsIcon name={p.icon} size={20} color={colors.textPrimary} /></View>
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -57,8 +76,10 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
               </View>
               <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>{p.desc}</Text>
             </View>
-            {granted[i] ? (
+            {states[i] === 'granted' ? (
               <View style={styles.permCheck}><GoodPartsIcon name="check" size={12} color="#fff" /></View>
+            ) : states[i] === 'unavailable' ? (
+              <Text style={styles.unavailableText}>{APP_LOCK_UNAVAILABLE_MESSAGE}</Text>
             ) : (
               <TouchableOpacity style={styles.enableBtn} onPress={() => handleAllow(i)}>
                 <Text style={styles.enableText}>Enable</Text>
@@ -85,4 +106,5 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet
   permCheck: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.success, alignItems: 'center', justifyContent: 'center' },
   enableBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.primary + '14' },
   enableText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 11, fontWeight: '600', color: colors.primary },
+  unavailableText: { fontFamily: Typography.caption.fontFamily, fontSize: 11, color: colors.textMuted, flexShrink: 1, textAlign: 'right', maxWidth: 118 },
 });
