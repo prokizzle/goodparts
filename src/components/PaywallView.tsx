@@ -9,6 +9,12 @@ import { useTheme } from '../theme/ThemeContext';
 import { PRO_FEATURES } from './paywallCopy';
 import { PaywallFeatureRow } from './paywall/PaywallFeatureRow';
 import { PaywallCTAButton } from './paywall/PaywallCTAButton';
+import {
+  sortPlansForDisplay,
+  isRecommendedPlan,
+  formatPlanPrice,
+  formatPlanPriceDetail,
+} from './paywall/paywallPlanDisplay';
 import { GoodPartsIcon } from './GoodPartsIcon';
 import { makeStyles } from './PaywallView.styles';
 
@@ -72,14 +78,34 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
           <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
         ) : products.length > 0 ? (
           <View style={styles.productList}>
-            {products.map((pkg: any) => (
-              <PaywallCTAButton key={pkg.identifier} identifier={pkg.identifier} packageType={pkg.packageType} priceString={pkg.product.priceString} purchasing={purchasing} onPress={() => handlePurchase(pkg)} />
-            ))}
+            {sortPlansForDisplay(products, (pkg: any) => pkg.packageType ?? pkg.identifier).map((pkg: any) => {
+              const typeKey = pkg.packageType ?? pkg.identifier;
+              return (
+                <PaywallCTAButton
+                  key={pkg.identifier}
+                  identifier={pkg.identifier}
+                  packageType={pkg.packageType}
+                  priceString={formatPlanPrice(pkg.product.priceString, typeKey, pkg.product.subscriptionPeriod ?? null)}
+                  priceDetail={formatPlanPriceDetail(typeKey, pkg.product.pricePerMonthString ?? null)}
+                  recommended={isRecommendedPlan(typeKey)}
+                  purchasing={purchasing}
+                  onPress={() => handlePurchase(pkg)}
+                />
+              );
+            })}
           </View>
         ) : activeProducts && activeProducts.length > 0 ? (
           <View style={styles.productList}>
-            {activeProducts.map((p: any) => (
-              <PaywallCTAButton key={p.identifier} identifier={p.identifier} priceString={p.priceString} purchasing={purchasing} onPress={() => handlePurchase(p)} />
+            {sortPlansForDisplay(activeProducts, (p: any) => p.identifier).map((p: any) => (
+              <PaywallCTAButton
+                key={p.identifier}
+                identifier={p.identifier}
+                priceString={formatPlanPrice(p.priceString, p.identifier, p.subscriptionPeriod ?? null)}
+                priceDetail={formatPlanPriceDetail(p.identifier, p.pricePerMonthString ?? null)}
+                recommended={isRecommendedPlan(p.identifier)}
+                purchasing={purchasing}
+                onPress={() => handlePurchase(p)}
+              />
             ))}
           </View>
         ) : error ? (

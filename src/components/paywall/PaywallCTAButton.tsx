@@ -7,11 +7,27 @@ interface Props {
   identifier: string;
   packageType?: string;
   priceString: string;
+  /** e.g. "About $2.92 a month". Omitted where it would only restate the price. */
+  priceDetail?: string | null;
+  /**
+   * Exactly one card should set this. Carried entirely by border weight and
+   * button fill — no badge word: "Most popular" would be fabricated social proof
+   * pre-launch, and "Best value" argues in a register this brand avoids.
+   */
+  recommended?: boolean;
   purchasing: boolean;
   onPress: () => void;
 }
 
-export function PaywallCTAButton({ identifier, packageType, priceString, purchasing, onPress }: Props) {
+export function PaywallCTAButton({
+  identifier,
+  packageType,
+  priceString,
+  priceDetail,
+  recommended = false,
+  purchasing,
+  onPress,
+}: Props) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
   const typeKey = packageType ?? identifier;
@@ -19,17 +35,27 @@ export function PaywallCTAButton({ identifier, packageType, priceString, purchas
 
   return (
     <TouchableOpacity
-      style={styles.card}
+      style={[styles.card, recommended && styles.cardRecommended]}
       onPress={onPress}
       disabled={purchasing}
       activeOpacity={0.7}
+      accessibilityRole="button"
+      // Deliberately NO accessibilityLabel. TouchableOpacity is accessible by
+      // default, so the label is derived from the child Text nodes — plan,
+      // price, per-month detail, and the CTA verb. An explicit label overrides
+      // that and silently drops whatever it omits; the one written here left out
+      // "Subscribe" / "Get Lifetime", so the control announced its price but
+      // never its action. Deriving it also cannot drift as the card gains rows.
     >
       <View style={styles.left}>
         <Text style={styles.title}>{label}</Text>
         <Text style={styles.price}>{priceString}</Text>
+        {priceDetail ? <Text style={styles.priceDetail}>{priceDetail}</Text> : null}
       </View>
-      <View style={[styles.btn, { backgroundColor: colors.primary }]}>
-        <Text style={styles.btnText}>{purchasing ? '...' : ctaLabel(typeKey)}</Text>
+      <View style={[styles.btn, recommended ? styles.btnPrimary : styles.btnOutline]}>
+        <Text style={[styles.btnText, !recommended && styles.btnTextOutline]}>
+          {purchasing ? '...' : ctaLabel(typeKey)}
+        </Text>
       </View>
     </TouchableOpacity>
   );
@@ -59,15 +85,45 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       color: colors.textSecondary,
       marginTop: 2,
     },
+    priceDetail: {
+      ...Typography.caption,
+      color: colors.textMuted,
+      marginTop: 2,
+    },
+    // The recommended card is distinguished by border weight alone. Deliberately
+    // no accent background: the sheet is read by someone who was just stopped
+    // mid-thought, and a highlighted panel reads as a sales device.
+    cardRecommended: {
+      borderWidth: 1.5,
+      borderColor: colors.primary,
+    },
     btn: {
       paddingHorizontal: 20,
       paddingVertical: 10,
       borderRadius: 999,
     },
+    btnPrimary: {
+      backgroundColor: colors.primary,
+    },
+    // The non-recommended plans stay fully available — outlined, not disabled.
+    // The hierarchy is about supplying a default, not about steering people away
+    // from the plan they came for.
+    btnOutline: {
+      backgroundColor: 'transparent',
+      borderWidth: 0.5,
+      borderColor: colors.hairline,
+    },
     btnText: {
       fontFamily: Typography.headline.fontFamily,
       fontSize: 14,
       fontWeight: '700',
-      color: colors.white,
+      // textOnPrimary, not white: ColorsDark.primary is a light sage (#a8b5a0),
+      // so raw white lands at 2.15:1 — below even the 3:1 large-text floor, on
+      // the one CTA this sheet steers people toward. The token flips to #1a1e18
+      // in dark (7.87:1) and is #ffffff in light, so light mode is unchanged.
+      color: colors.textOnPrimary,
+    },
+    btnTextOutline: {
+      color: colors.textPrimary,
     },
   });
