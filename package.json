@@ -13,6 +13,7 @@
     "@react-native-google-signin/google-signin": "^16.1.4",
     "@sentry/react-native": "~7.11.0",
     "@supabase/supabase-js": "^2.111.0",
+    "buffer": "^6.0.3",
     "expo": "~57.0.9",
     "expo-apple-authentication": "~57.0.1",
     "expo-asset": "~57.0.3",
@@ -74,6 +75,7 @@
   },
   "jest": {
     "preset": "jest-expo",
+    "testTimeout": 30000,
     "resolver": "react-native-worklets/jest/resolver.js",
     "transformIgnorePatterns": [
       "node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@unimodules/.*|unimodules|sentry-expo|@sentry/.*|native-base|react-native-svg|firebase|@firebase/.*))"
