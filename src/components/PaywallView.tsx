@@ -63,7 +63,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
       <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
         <Text style={[Typography.display, { color: colors.textPrimary }]}>GoodParts<Text style={{ color: colors.accent }}> Pro</Text></Text>
         <Text style={[Typography.subheadline, { marginTop: 8, color: colors.textSecondary, fontStyle: 'normal' }]}>
-          Unlimited journaling, advanced insights, priority support
+          Unlimited entries. Keep meeting the parts of you that show up.
         </Text>
         <View style={styles.featureList}>
           {PRO_FEATURES.map((f) => <PaywallFeatureRow key={f} label={f} />)}

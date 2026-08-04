@@ -1,12 +1,48 @@
 import { PRO_FEATURES, packageTypeLabel, ctaLabel } from '../paywallCopy';
 
 describe('PRO_FEATURES', () => {
-  it('has 5 features', () => {
-    expect(PRO_FEATURES).toHaveLength(5);
+  /**
+   * Exactly one capability is gated behind the entitlement: recording past
+   * TRIAL_LIMIT entries. Every other isPro consumer is UI chrome — the top-bar
+   * pill (JournalTopBarActions.tsx:35), the Settings subtitle
+   * (subscriptionDisplay.ts:25), and the paywall's own auto-dismiss
+   * (PaywallView.tsx:46). The parts, mentions and insights tabs render in full
+   * for free users.
+   *
+   * So every bullet here has to be a consequence of the entry cap. The previous
+   * list claimed "Full parts map" and "Historical insights", both of which a
+   * free user already browses, and the only test guarding it asserted the array
+   * had five elements.
+   */
+  it('describes only what the entitlement actually unlocks', () => {
+    expect(PRO_FEATURES).toEqual([
+      'Speak as often as you need',
+      'Every entry read for the parts inside it',
+    ]);
   });
 
-  it('includes Unlimited voice entries', () => {
-    expect(PRO_FEATURES).toContain('Unlimited voice entries');
+  /**
+   * Words the brand does not use. "Advanced IFS analysis" shipped for months and
+   * broke this on both counts: it was ungated, and "analysis" is the clinical
+   * register this product deliberately avoids.
+   */
+  it.each([
+    ['analy', /\banaly[sz]/i],
+    ['track', /\btrack/i],
+    ['log', /\blog(ging|ged|s)?\b/i],
+    ['optimi', /\boptimi[sz]/i],
+    ['achieve', /\bachieve/i],
+    ['hack', /\bhack/i],
+  ])('avoids off-brand word: %s', (_label, pattern) => {
+    for (const feature of PRO_FEATURES) {
+      expect(feature).not.toMatch(pattern);
+    }
+  });
+
+  it('promises no support tier the product has not committed to staffing', () => {
+    for (const feature of PRO_FEATURES) {
+      expect(feature).not.toMatch(/support/i);
+    }
   });
 });
 

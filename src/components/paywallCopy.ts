@@ -1,9 +1,19 @@
+/**
+ * Two bullets, both consequences of the one thing the entitlement actually
+ * gates: recording past TRIAL_LIMIT entries (src/data/trial.ts, enforced at
+ * RecordingProvider.tsx). Every other isPro consumer is UI chrome — the parts,
+ * mentions and insights tabs render in full for free users today.
+ *
+ * "Every entry" is doing deliberate work in the second line: a free user gets
+ * their first five entries read, a subscriber gets all of them. That is the
+ * real difference, stated without implying a separate feature.
+ *
+ * Two true lines beat five where three are visibly false to anyone who has
+ * opened the app. See paywallCopy.test.ts for what this list may not say.
+ */
 export const PRO_FEATURES = [
-  'Unlimited voice entries',
-  'Advanced IFS analysis',
-  'Priority support',
-  'Full parts map',
-  'Historical insights',
+  'Speak as often as you need',
+  'Every entry read for the parts inside it',
 ];
 
 /** Maps a package type or product identifier to a human-readable label. */
