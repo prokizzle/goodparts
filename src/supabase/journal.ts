@@ -1,4 +1,5 @@
 import { supabase, ensureSupabaseAuth } from './config';
+import { isMissingEmbedError } from './schemaErrors';
 import {
   rowToEntry,
   rowToPart,
@@ -340,22 +341,39 @@ export async function loadMentions(limit = 200): Promise<Mention[]> {
   return (data as PersonRow[]).map(rowToMention);
 }
 
+const INSIGHT_COLUMNS =
+  'id,type,title,body,icon,accent_color,priority,is_read,created_at,expires_at';
+
+// insight_entries carries the evidence behind each claim. Embedded rather than
+// fetched per-insight so opening the tab stays one round trip; the join is tiny
+// (at most a handful of rows per insight) and RLS scopes both sides to the owner.
+const INSIGHT_EVIDENCE_EMBED = 'insight_entries(entries(id,title,summary,created_at))';
+
 export async function loadInsights(limit = 20): Promise<Insight[]> {
   await ensureSupabaseAuth();
   const nowIso = new Date().toISOString();
-  const { data, error } = await supabase
-    .from('insights')
-    // insight_entries carries the evidence behind each claim. Embedded rather than
-    // fetched per-insight so opening the tab stays one round trip; the join is tiny
-    // (at most a handful of rows per insight) and RLS scopes both sides to the owner.
-    .select(
-      'id,type,title,body,icon,accent_color,priority,is_read,created_at,expires_at,' +
-        'insight_entries(entries(id,title,summary,created_at))',
-    )
-    // Filter expiry server-side so `limit` counts active rows, not expired ones.
-    .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
-    .order('created_at', { ascending: false })
-    .limit(limit);
+  const select = (columns: string) =>
+    supabase
+      .from('insights')
+      .select(columns)
+      // Filter expiry server-side so `limit` counts active rows, not expired ones.
+      .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+  let { data, error } = await select(`${INSIGHT_COLUMNS},${INSIGHT_EVIDENCE_EMBED}`);
+
+  // The client and the schema ship from different repos, so this reader can be
+  // ahead of the database. PostgREST rejects the WHOLE select when it cannot
+  // resolve an embed (PGRST200) rather than returning the columns it could, so
+  // an undeployed join table takes the entire insights read down with it — and
+  // via Promise.all in journalStore.initialize, the entries/parts/mentions read
+  // with it. Retry without the evidence join instead: insights render, the
+  // evidence block is already conditional on a non-empty array, and it starts
+  // appearing on its own once the migration lands. No cross-repo coordination.
+  if (error && isMissingEmbedError(error)) {
+    ({ data, error } = await select(INSIGHT_COLUMNS));
+  }
   if (error) throw error;
   // isInsightActive guards the edge where expiry passes between query and render.
   // `as unknown as` for the same reason as the entry loaders above: supabase-js cannot

@@ -571,7 +571,23 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           sb.loadEntries(reloadLimit + 1),
           sb.loadParts(20),
           sb.loadMentions(20),
-          sb.loadInsights(20),
+          // Guarded for the same reason as the two below it, and learned the
+          // hard way: this was the only unguarded member of the Promise.all, so
+          // when loadInsights threw on an undeployed evidence join it rejected
+          // the whole batch and the catch blanked entries, parts and mentions
+          // too. Insights are not more critical than the feed.
+          //
+          // Reported rather than swallowed. loadInsights already absorbs the one
+          // EXPECTED failure itself (PGRST200, the undeployed evidence join), so
+          // anything arriving here is unexpected — an RLS denial, an expired JWT
+          // — and would otherwise be indistinguishable from a user who simply
+          // has no insights yet.
+          sb.loadInsights(20).catch((e) => {
+            Sentry.captureException(e, {
+              tags: { module: 'journal', flow: 'initialize', operation: 'loadInsights' },
+            });
+            return [];
+          }),
           // A profile-fetch failure must not blank the whole screen; keep the
           // current trial count + subscription status for this load.
           sb.loadProfile().catch(() => ({
