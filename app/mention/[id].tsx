@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, TextInput, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Typography } from '../../src/design-tokens/typography';
@@ -8,6 +8,7 @@ import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph } from '../../src/components/partRoleGlyph';
 import { mentionTypeGlyph } from '../../src/components/mentionTypeGlyph';
 import { mentionSubtypeLabel, valenceLabel } from '../../src/components/mention/mentionLabel';
+import { isRenameDirty, planRename } from '../../src/components/mention/mentionRename';
 import { roleCategoryToColor } from '../../src/design-tokens/colors';
 import { useJournalStore, type FSMention } from '../../src/store/journalStore';
 import { formatEntryDate } from '../../src/components/journal/journalEntrySelectors';
@@ -35,12 +36,25 @@ export default function MentionDetail() {
   const loadMention = useJournalStore((s) => s.loadMention);
   const loadMentionAppearances = useJournalStore((s) => s.loadMentionAppearances);
   const loadRelatedParts = useJournalStore((s) => s.loadRelatedParts);
+  const renamePerson = useJournalStore((s) => s.renamePerson);
+  const mergePersons = useJournalStore((s) => s.mergePersons);
+  const mentions = useJournalStore((s) => s.mentions);
 
   // Direct-fetch result keyed by id, so a stale fetch can't show for another mention.
   const [resolved, setResolved] = useState<{ id: string; mention: FSMention | null } | null>(null);
   const [appearances, setAppearances] = useState<Appearance[]>([]);
   const [relatedParts, setRelatedParts] = useState<RelatedPart[]>([]);
   const [loading, setLoading] = useState(false);
+  // Rename is opt-in rather than an always-live field: this screen is mostly read-only,
+  // and a bare TextInput on the title invites edits nobody meant to make.
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  // The rename RPC can still be in flight when the user swipes back, and setState on an
+  // unmounted screen is a React warning plus a leak. Guarded rather than cancelled because
+  // the request itself should still complete — the rename is wanted either way.
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
 
   const mention = storeMention ?? (resolved && resolved.id === id ? resolved.mention : null);
   const mentionResolved = !!storeMention || resolved?.id === id;
@@ -124,6 +138,72 @@ export default function MentionDetail() {
   const lastSeen = mention.lastMentioned ? formatEntryDate(mention.lastMentioned).date : null;
   const kindGlyph = mentionTypeGlyph(mention.type);
 
+  const trimmedDraft = draft.trim();
+  const renameDirty = isRenameDirty(draft, mention);
+
+  // The decision logic lives in mentionRename.ts so it is testable without mounting this
+  // screen; what stays here is the glue it cannot own — the Alert, the navigation, setState.
+  const onRename = async () => {
+    if (!renameDirty || busy) return;
+    setBusy(true);
+    try {
+      const plan = planRename(await renamePerson(mention.id, trimmedDraft), trimmedDraft, mentions);
+      if (!mounted.current) return;
+
+      if (plan.action === 'applied') {
+        setEditing(false);
+        // loadAll() refreshed the store copy; the direct-fetch copy needs the same update or
+        // renaming a mention outside the cached top-N appears to succeed and then snaps back.
+        setResolved((prev) =>
+          prev && prev.id === mention.id && prev.mention
+            ? { ...prev, mention: { ...prev.mention, name: trimmedDraft, canonicalName: plan.canonicalName } }
+            : prev,
+        );
+        return;
+      }
+
+      if (plan.action === 'conflict') {
+        Alert.alert('Rename failed', 'That name conflicts with another mention. Please try a different one.');
+        return;
+      }
+
+      Alert.alert(
+        'A mention with that name exists',
+        `"${plan.existingLabel}" already exists. Merge this one into it?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Merge',
+            onPress: () => {
+              void (async () => {
+                setBusy(true);
+                try {
+                  // The survivor keeps its own name, so this screen's subject is gone
+                  // afterwards — leave rather than render a mention that no longer exists.
+                  await mergePersons(plan.collisionId, mention.id);
+                  // Cleared before navigating: the pop normally unmounts this screen, but if
+                  // it does not complete the screen would be left disabled with a permanent
+                  // "Saving…" and no way back out of it.
+                  if (mounted.current) setBusy(false);
+                  router.back();
+                } catch {
+                  if (!mounted.current) return;
+                  Alert.alert('Merge failed', 'Could not merge these mentions. Please try again.');
+                  setBusy(false);
+                }
+              })();
+            },
+          },
+        ],
+      );
+    } catch {
+      if (!mounted.current) return;
+      Alert.alert('Rename failed', 'Could not rename this mention. Please try again.');
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+
   return (
     <ScrollView
       contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 60 }}
@@ -147,7 +227,49 @@ export default function MentionDetail() {
             )}
           </View>
           <View style={{ flex: 1, gap: 6 }}>
-            <Text style={Typography.title2}>{mention.name || mention.canonicalName}</Text>
+            {editing ? (
+              <View style={{ gap: 8 }}>
+                <TextInput
+                  value={draft}
+                  onChangeText={setDraft}
+                  autoFocus
+                  editable={!busy}
+                  placeholder="Name"
+                  placeholderTextColor={colors.textMuted}
+                  style={styles.nameInput}
+                  accessibilityLabel="Mention name"
+                  onSubmitEditing={() => void onRename()}
+                  returnKeyType="done"
+                />
+                <View style={{ flexDirection: 'row', gap: 12 }}>
+                  <TouchableOpacity onPress={() => setEditing(false)} disabled={busy}>
+                    <Text style={styles.renameAction}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => void onRename()} disabled={busy || !renameDirty}>
+                    <Text style={[styles.renameAction, (busy || !renameDirty) && { opacity: 0.4 }]}>
+                      {busy ? 'Saving…' : 'Save'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Text style={[Typography.title2, { flexShrink: 1 }]}>
+                  {mention.name || mention.canonicalName}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    setDraft(mention.name || mention.canonicalName || '');
+                    setEditing(true);
+                  }}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Rename ${mention.name || mention.canonicalName}`}
+                >
+                  <Text style={styles.renameAction}>Rename</Text>
+                </TouchableOpacity>
+              </View>
+            )}
             <View style={styles.chipRow}>
               <PartChip label={mentionSubtypeLabel(mention)} tone={colors.accent} compact />
               {(() => {
@@ -260,6 +382,19 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
     body: { paddingHorizontal: 18 },
     hero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },
+    renameAction: {
+      fontFamily: Typography.headline.fontFamily,
+      fontSize: 14,
+      color: colors.accent,
+    },
+    nameInput: {
+      fontFamily: Typography.title2.fontFamily,
+      fontSize: Typography.title2.fontSize,
+      color: colors.textPrimary,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.accent,
+      paddingVertical: 4,
+    },
     avatar: {
       width: 52,
       height: 52,

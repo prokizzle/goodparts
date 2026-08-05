@@ -671,6 +671,41 @@ export async function mergeParts(
   return data;
 }
 
+/** Result of rename_person. `collision` = the new name maps to a DIFFERENT existing
+ *  mention; the client should offer to merge into `collisionPersonId` instead of a
+ *  failed rename. When false, the rename applied. Mirrors RenamePartResult — the two
+ *  RPCs share a shape deliberately, so the screens can share a flow. */
+export interface RenamePersonResult {
+  id: string;
+  canonicalName: string;
+  collision: boolean;
+  collisionPersonId: string | null;
+}
+
+/** Rename a mention (server recomputes canonical_name). On a canonical collision the
+ *  RPC does NOT mutate and returns collision info so the UI can offer a merge.
+ *
+ *  The rename also records the previous spelling in `name_aliases`, which is what makes
+ *  it survive re-detection: a later entry still using the old name resolves back to this
+ *  row instead of minting a duplicate (GOO-346). */
+export async function renamePerson(personId: string, name: string): Promise<RenamePersonResult> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase.rpc('rename_person', { p_person_id: personId, p_name: name });
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { id: string; canonical_name: string; collision: boolean; collision_person_id: string | null }
+    | undefined;
+  if (!row || typeof row.id !== 'string') {
+    throw new Error('rename_person returned an unexpected response');
+  }
+  return {
+    id: row.id,
+    canonicalName: row.canonical_name,
+    collision: row.collision,
+    collisionPersonId: row.collision_person_id ?? null,
+  };
+}
+
 /** Fold `secondaryId` person into `primaryId` (the survivor keeps its name). Used to
  *  resolve a person disambiguation prompt (GOO-330). Returns the surviving id. */
 export async function mergePersons(primaryId: string, secondaryId: string): Promise<string> {

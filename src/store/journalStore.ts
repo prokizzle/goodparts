@@ -173,6 +173,9 @@ interface JournalState {
   deletePart: (partId: string) => Promise<void>;
   /** Fold `secondaryId` into `primaryId` (survivor); optional merged name. */
   mergeParts: (primaryId: string, secondaryId: string, name?: string | null) => Promise<void>;
+  /** Rename a mention. On a canonical collision the server does NOT mutate and reports
+   *  the colliding mention, so the caller can offer a merge instead of a failed rename. */
+  renamePerson: (personId: string, name: string) => Promise<sb.RenamePersonResult>;
   /** Fold `secondaryId` person into `primaryId` (survivor); reloads (GOO-330). */
   mergePersons: (primaryId: string, secondaryId: string) => Promise<void>;
   /** The most recent undoable merge whose survivor is `primaryId`, or null (GOO-312). */
@@ -1045,6 +1048,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
     await sb.mergeParts(primaryId, secondaryId, name ?? null);
     await get().loadAll();
+  },
+  renamePerson: async (personId, name) => {
+    if (!USE_SUPABASE) throw new Error('Mentions management requires the Supabase backend');
+    const result = await sb.renamePerson(personId, name);
+    // On collision the server did NOT mutate — leave the list as-is; the caller decides
+    // whether to merge. Same contract as renamePart.
+    if (!result.collision) await get().loadAll();
+    return result;
   },
   mergePersons: async (primaryId, secondaryId) => {
     if (!USE_SUPABASE) throw new Error('Merging people requires the Supabase backend');
