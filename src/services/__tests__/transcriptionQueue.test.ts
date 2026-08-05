@@ -8,6 +8,7 @@ import {
   fail,
   defer,
   hydrate,
+  withCurrentWavPaths,
   orphanWavJobIds,
   storageObjectKey,
   isAlreadySubmitted,
@@ -209,6 +210,64 @@ describe('hydrate', () => {
     const { state, dropped } = hydrate([], ['1']);
     expect(state).toEqual({ queue: [], activeId: null });
     expect(dropped).toEqual([]);
+  });
+});
+
+describe('withCurrentWavPaths', () => {
+  // GOO-353: iOS changes the Documents container UUID on reinstall, so a persisted
+  // absolute wavUri outlives the directory it names. The filename is a pure
+  // function of the jobId, so the current path is always recoverable.
+  const currentPath = (jobId: string) => `file:///NEW-CONTAINER/whisper/recording-${jobId}.wav`;
+
+  it('rewrites a path left behind by a previous install', () => {
+    const stale = makeJob('1', { wavUri: 'file:///OLD-CONTAINER/whisper/recording-1.wav' });
+    const [fixed] = withCurrentWavPaths([stale], currentPath);
+    expect(fixed.wavUri).toBe('file:///NEW-CONTAINER/whisper/recording-1.wav');
+  });
+
+  it('carries every other field through untouched', () => {
+    const stale = makeJob('7', {
+      wavUri: 'file:///OLD/recording-7.wav',
+      submittedEntryId: 'entry-7',
+      uid: 'user-7',
+      promptId: 'prompt-7',
+    });
+    const [fixed] = withCurrentWavPaths([stale], currentPath);
+    expect(fixed).toEqual({ ...stale, wavUri: currentPath('7') });
+  });
+
+  it('never mutates the array it is given', () => {
+    const stale = makeJob('1', { wavUri: 'file:///OLD/recording-1.wav' });
+    const input = [stale];
+    withCurrentWavPaths(input, currentPath);
+    expect(input[0].wavUri).toBe('file:///OLD/recording-1.wav');
+  });
+
+  it('returns the SAME reference when every path is already current', () => {
+    // A no-op read must not churn a fresh array on every hydrate.
+    const jobs = [makeJob('1', { wavUri: currentPath('1') })];
+    expect(withCurrentWavPaths(jobs, currentPath)).toBe(jobs);
+  });
+
+  it('rewrites the whole set when only one path is stale', () => {
+    const fresh = makeJob('1', { wavUri: currentPath('1') });
+    const stale = makeJob('2', { wavUri: 'file:///OLD/recording-2.wav' });
+    const out = withCurrentWavPaths([fresh, stale], currentPath);
+    expect(out.map((j) => j.wavUri)).toEqual([currentPath('1'), currentPath('2')]);
+  });
+
+  it('is a no-op on an empty set', () => {
+    const empty: TranscriptionJob[] = [];
+    expect(withCurrentWavPaths(empty, currentPath)).toBe(empty);
+  });
+
+  it('makes a rehydrated job survive hydrate AND point at a readable file', () => {
+    // The exact GOO-353 sequence: the WAV is on disk under the current container
+    // (so hydrate keeps the job), but the persisted path names the old one.
+    const stale = makeJob('1', { wavUri: 'file:///OLD-CONTAINER/whisper/recording-1.wav' });
+    const { state, dropped } = hydrate(withCurrentWavPaths([stale], currentPath), ['1']);
+    expect(dropped).toEqual([]);
+    expect(state.queue[0].wavUri).toBe(currentPath('1'));
   });
 });
 

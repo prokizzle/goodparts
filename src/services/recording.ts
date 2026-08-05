@@ -20,6 +20,7 @@ import {
   fail as failJob,
   defer as deferJob,
   hydrate,
+  withCurrentWavPaths,
   orphanWavJobIds,
   storageObjectKey,
   isAlreadySubmitted,
@@ -873,12 +874,18 @@ async function uploadWavFile(signedUrl: string, wavUri: string): Promise<void> {
   }
 }
 
+// The ONE place the durable set enters the process, which is why the WAV paths
+// are refreshed here: every later consumer (hydrate, the drain, Retry, Discard)
+// reads from `persistedJobs`, so normalizing at this boundary fixes all of them
+// at once instead of each remembering to re-derive. See withCurrentWavPaths for
+// why a persisted absolute path goes stale (GOO-353).
 async function readPersistedJobs(): Promise<TranscriptionJob[]> {
   try {
     const raw = await AsyncStorage.getItem(TRANSCRIPTION_QUEUE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as TranscriptionJob[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return withCurrentWavPaths(parsed as TranscriptionJob[], wavPathForJob);
   } catch (e) {
     Sentry.captureException(e, { tags: { flow: 'readPersistedQueue' } });
     return [];

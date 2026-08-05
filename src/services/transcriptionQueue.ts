@@ -19,7 +19,14 @@ export interface TranscriptionJob {
    * and the persistence record.
    */
   jobId: string;
-  /** Absolute file URI: `${whisperCacheDir()}/recording-${jobId}.wav`. */
+  /**
+   * Absolute file URI: `${whisperCacheDir()}/recording-${jobId}.wav`.
+   *
+   * Derived, not authoritative. The container segment of that path changes when
+   * the app is reinstalled, so the persisted value is refreshed by
+   * {@link withCurrentWavPaths} the moment the durable set is read — never trust
+   * a `wavUri` that came straight off disk.
+   */
   wavUri: string;
   /** Captured (tracked) duration in seconds at stop. */
   durationSec: number;
@@ -141,6 +148,10 @@ export function defer(state: QueueState, jobId: string): QueueState {
  * exists on disk:
  *  - survivors (WAV present) → the rebuilt {@link QueueState} (nothing active),
  *  - the rest               → `dropped` (WAV gone; caller purges from persistence).
+ *
+ * Expects `persisted` to have been through {@link withCurrentWavPaths} already —
+ * recording.ts normalizes at the single point where the durable set is read, so
+ * every consumer (this, Retry, Discard, the drain) sees current paths.
  */
 export function hydrate(
   persisted: TranscriptionJob[],
@@ -154,6 +165,35 @@ export function hydrate(
     else dropped.push(job);
   }
   return { state: { queue: survivors, activeId: null }, dropped };
+}
+
+/**
+ * Re-derive every job's `wavUri` from its jobId, discarding whatever absolute
+ * path was persisted.
+ *
+ * `wavUri` is stored as an absolute path into the app's Documents container, and
+ * iOS changes that container's UUID on reinstall. A take that outlives an install
+ * then carries a path that no longer resolves — while the file itself sits at the
+ * current path under the same deterministic name, because `wavPathForJob` is a
+ * pure function of the jobId. The persisted absolute path therefore buys nothing
+ * and costs a stranded take.
+ *
+ * That is GOO-353. `recording-1.wav` was still on disk, so the job survived
+ * {@link hydrate}, and the drain then read the OLD container's path: "File ... is
+ * not readable" (GOODPARTS-IOS-14), with cleanup failing the same way twenty
+ * seconds later (GOODPARTS-IOS-15). Retry could never succeed, because Retry
+ * re-reads the same persisted path. Applying this at the read boundary is what
+ * makes Retry work at all.
+ *
+ * Returns the SAME array reference when every path already matches, so the
+ * common case doesn't churn a fresh array on every read.
+ */
+export function withCurrentWavPaths(
+  jobs: TranscriptionJob[],
+  wavPathForJob: (jobId: string) => string
+): TranscriptionJob[] {
+  if (jobs.every((job) => job.wavUri === wavPathForJob(job.jobId))) return jobs;
+  return jobs.map((job) => ({ ...job, wavUri: wavPathForJob(job.jobId) }));
 }
 
 /**
