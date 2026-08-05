@@ -1302,13 +1302,27 @@ async function enqueueTranscription(
  * Re-enqueue a previously failed job (same jobId + on-disk WAV), re-emit its
  * pending card (upserts it back to 'transcribing'), and kick the worker. The WAV
  * + persisted meta were retained on failure.
+ *
+ * Returns FALSE when there is no durable record left to retry — the caller must
+ * handle that rather than assume the retry took. A pending card only ever exists
+ * because a job record existed when it was replayed, so a miss here means the
+ * record was removed since (a discard race, or a corrupt queue): the audio is
+ * gone and no amount of retrying brings it back. Silently returning stranded the
+ * user, and now that the failed take owns a panel in the app-wide top bar rather
+ * than a card they can scroll past, it stranded them on every tab.
  */
-export async function retryTranscription(jobId: string): Promise<void> {
+export async function retryTranscription(jobId: string): Promise<boolean> {
   const job = persistedJobs.find((j) => j.jobId === jobId);
-  if (!job) return;
+  if (!job) {
+    Sentry.captureException(new Error(`retryTranscription: no persisted job for ${jobId}`), {
+      tags: { flow: 'retryTranscription' },
+    });
+    return false;
+  }
   queueState = enqueue(queueState, job);
   notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt);
   void drainTranscriptions();
+  return true;
 }
 
 /**

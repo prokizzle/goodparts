@@ -5,7 +5,6 @@ export { JournalEntryCard } from './JournalEntryCard';
 export { JournalFeedRow } from './JournalFeedRow';
 export { JournalFilterRail } from './JournalFilterRail';
 export { JournalGreeting } from './JournalGreeting';
-export { PendingEntryCard } from './PendingEntryCard';
 export { RecordHeroCard } from './RecordHeroCard';
 export { MergeCandidateBanner } from './MergeCandidateBanner';
 export type { JournalFilter } from './types';

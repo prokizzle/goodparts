@@ -1,18 +1,23 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import Animated, { SlideInUp, SlideOutUp } from 'react-native-reanimated';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
 import { useRevenueCat } from '../../revenuecat/provider';
 import { useRecording } from '../recording/RecordingProvider';
+import { useJournalStore } from '../../store/journalStore';
 import { selectPartitionedJobs } from '../../store/journalStoreSelectors';
+import { discardTranscription, retryTranscription } from '../../services/recording';
 import { LogoMark } from '../primitives';
 import { JournalTopBarActions } from '../journal/JournalTopBarActions';
 import { usePipelineJobsContext } from './PipelineJobsProvider';
 import { APP_TOP_BAR_HEIGHT, shouldRenderAppTopBar } from './appTopBarMetrics';
 import { ActivityPeekStrip } from './ActivityPeekStrip';
 import { ActivityDrawer } from './ActivityDrawer';
-import { activityControlMode, peekSummary, shouldShowPeek } from './activityDrawerState';
+import { PendingTakePeek } from './PendingTakePeek';
+import { activityControlMode, shouldShowPeek } from './activityDrawerState';
+import { activityCounts, resolvePeekSurface } from './peekSurfaceState';
 
 /**
  * The persistent app header. Rendered ONCE above <Tabs> so it never remounts on a
@@ -30,11 +35,19 @@ export function AppTopBar() {
   const { isPro } = useRevenueCat();
   const { showPaywall, recording } = useRecording();
   const jobs = usePipelineJobsContext();
-  const { inFlight, failedCount, activityCount } = selectPartitionedJobs(jobs);
+  const partitioned = selectPartitionedJobs(jobs);
+  const { inFlight } = partitioned;
+  const pending = useJournalStore((s) => s.pendingTranscriptions);
+  const resolvePendingTranscription = useJournalStore((s) => s.resolvePendingTranscription);
+  const { inFlightCount, failedCount, activityCount } = activityCounts(partitioned, pending);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
+  // The peek region holds ONE occupant: a pending take outranks the pipeline
+  // strip, which stays reachable through the drawer.
+  const surface = resolvePeekSurface({ pending, jobs: inFlight, isRecording: recording });
+  // Drawer eligibility tracks the JOBS, not the region — a pending take covering
+  // the strip must not also disable the drawer that lists what follows it.
   const showPeek = shouldShowPeek(inFlight.length, recording);
-  const summary = peekSummary(inFlight);
   // Collapse the drawer whenever the peek is not eligible, so it can't be left
   // open behind a recording take.
   const open = drawerOpen && showPeek;
@@ -45,6 +58,24 @@ export function AppTopBar() {
   useEffect(() => {
     if (!showPeek) setDrawerOpen(false);
   }, [showPeek]);
+
+  // The two controls carried over from the retired feed card, and the only path
+  // back from a failed take: Retry re-enqueues the SAME on-disk WAV (recording.ts
+  // re-fires onPending, which upserts the take back to 'transcribing') rather than
+  // asking the user to speak again; Discard drops it now and deletes the WAV plus
+  // its durable queue record, so the audio is never orphaned.
+  // A retry that finds no durable record cannot ever succeed — the audio is gone.
+  // Clear the take rather than leaving a dead Retry button pinned to every tab;
+  // recording.ts reports the orphan to Sentry, so it is not lost silently.
+  const onRetryPending = (jobId: string) => {
+    void retryTranscription(jobId).then((requeued) => {
+      if (!requeued) resolvePendingTranscription(jobId);
+    });
+  };
+  const onDiscardPending = (jobId: string) => {
+    resolvePendingTranscription(jobId);
+    void discardTranscription(jobId);
+  };
 
   const goToJob = (id: string) => {
     setDrawerOpen(false);
@@ -67,7 +98,7 @@ export function AppTopBar() {
         <JournalTopBarActions
           isPro={isPro}
           activityCount={activityCount}
-          inFlightCount={inFlight.length}
+          inFlightCount={inFlightCount}
           failedCount={failedCount}
           activityMode={activityControlMode(showPeek, open)}
           onOpenPro={showPaywall}
@@ -75,12 +106,30 @@ export function AppTopBar() {
           onOpenActivity={() => (showPeek ? setDrawerOpen((v) => !v) : goToActivity())}
         />
       </View>
-      {showPeek && summary && (
-        <ActivityPeekStrip
-          summary={summary}
-          expanded={open}
-          onPress={() => setDrawerOpen((v) => !v)}
-        />
+      {surface.kind !== 'none' && (
+        // Keyed by occupant so swapping one for the other plays a real exit and
+        // entrance instead of the text swapping in place. It slides out of the bar
+        // above it — the point of the surface is that the user sees it arrive,
+        // which is exactly what the in-page feed card could not do.
+        <Animated.View
+          key={surface.kind}
+          entering={SlideInUp.duration(240)}
+          exiting={SlideOutUp.duration(180)}
+        >
+          {surface.kind === 'pending' ? (
+            <PendingTakePeek
+              content={surface.content}
+              onRetry={onRetryPending}
+              onDiscard={onDiscardPending}
+            />
+          ) : (
+            <ActivityPeekStrip
+              summary={surface.summary}
+              expanded={open}
+              onPress={() => setDrawerOpen((v) => !v)}
+            />
+          )}
+        </Animated.View>
       )}
       <ActivityDrawer open={open} jobs={inFlight} onOpenJob={goToJob} onSeeAll={goToActivity} />
     </View>

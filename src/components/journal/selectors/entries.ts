@@ -55,6 +55,51 @@ export function formatDayHeaderTitle(filter: JournalFilter): string {
   return ROLES[filter as RoleKey]?.label ?? filter;
 }
 
+/** What the feed says when it has no rows to show. */
+export interface JournalEmptyPrompt {
+  text: string;
+  /** What tapping it does — or that it is not tappable at all. */
+  action: 'record' | 'clear-filter' | 'none';
+}
+
+/**
+ * The empty-feed message.
+ *
+ * The pending-take case is the one that is easy to get wrong. A take that has not
+ * finished has no feed row (it lives in the top bar's peek region), so on a
+ * user's FIRST take the feed is genuinely empty while the entry is on its way.
+ * Inviting them to "speak when you're ready" there reads as if the recording was
+ * lost and prompts a duplicate; claiming a filter hid it is simply untrue, since
+ * there is nothing to filter yet.
+ *
+ * It takes the two pending counts SEPARATELY rather than one total, because a
+ * failed take and a running one need opposite messages: describing a failure as
+ * "on its way" tells the user to wait for something that will never arrive, and
+ * the panel it points at is asking them to choose Retry or Discard.
+ */
+export function journalEmptyPrompt(
+  entryCount: number,
+  pendingActiveCount: number,
+  pendingFailedCount: number,
+): JournalEmptyPrompt {
+  if (entryCount > 0) {
+    // Entries exist but none match the active filter — don't imply the journal is
+    // empty; tapping clears the filter back to all.
+    return { text: 'No entries match this filter.', action: 'clear-filter' };
+  }
+  if (pendingFailedCount > 0) {
+    // Ranked above the running case for the same reason the peek ranks it there:
+    // only this one is stuck, and only this one is asking for a decision.
+    return { text: 'Your first entry needs you. See the panel up top.', action: 'none' };
+  }
+  if (pendingActiveCount > 0) {
+    // Deliberately not "transcribing": an offline take is saved and waiting for a
+    // connection, not running. "On its way" is true of both.
+    return { text: "Your first entry is on its way. See the panel up top.", action: 'none' };
+  }
+  return { text: "Nothing here yet. Speak when you're ready.", action: 'record' };
+}
+
 export interface PartitionedJobs {
   inFlight: PipelineJob[];
   failedCount: number;

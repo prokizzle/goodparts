@@ -1,15 +1,28 @@
-import { StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon, GoodPartsIconName } from '../GoodPartsIcon';
 
 interface EmptyPromptProps {
   text: string;
   icon?: GoodPartsIconName;
-  onPress: () => void;
+  /**
+   * Omit for a purely informational prompt. It then renders as plain text rather
+   * than a button, so a screen reader does not offer an action that isn't there.
+   */
+  onPress?: () => void;
 }
 
 export function EmptyPrompt({ text, icon = 'mic', onPress }: EmptyPromptProps) {
   const { colors } = useTheme();
+  const body = (
+    <>
+      <GoodPartsIcon name={icon} size={15} color={colors.textMuted} />
+      <Text style={[styles.emptyPromptText, { color: colors.textSecondary }]}>{text}</Text>
+    </>
+  );
+
+  if (!onPress) return <View style={styles.emptyPrompt}>{body}</View>;
+
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -17,8 +30,7 @@ export function EmptyPrompt({ text, icon = 'mic', onPress }: EmptyPromptProps) {
       activeOpacity={0.74}
       accessibilityRole="button"
     >
-      <GoodPartsIcon name={icon} size={15} color={colors.textMuted} />
-      <Text style={[styles.emptyPromptText, { color: colors.textSecondary }]}>{text}</Text>
+      {body}
     </TouchableOpacity>
   );
 }

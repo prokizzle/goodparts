@@ -1,0 +1,175 @@
+import { useEffect, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+  Easing,
+} from 'react-native-reanimated';
+import { useTheme } from '../../theme/ThemeContext';
+import { HitTarget } from '../../design-tokens/spacing';
+import type { PendingPeekContent } from './peekSurfaceState';
+
+interface PendingTakePeekProps {
+  content: PendingPeekContent;
+  /** Re-enqueue the take's on-disk WAV. */
+  onRetry: (jobId: string) => void;
+  /** Delete the WAV and drop the take. */
+  onDiscard: (jobId: string) => void;
+}
+
+/** How wide the travelling shimmer is, as a fraction of the track. */
+const SHIMMER_WIDTH_RATIO = 0.4;
+
+/**
+ * The peek region's pending-take panel: what happened to the recording the user
+ * just finished, and — when it failed — the two controls that are the only way
+ * back from it.
+ *
+ * Taller than the job strip on purpose. This surface has to hold a status line, a
+ * reason, and two buttons at a real tap size; squeezing that into the one-line
+ * strip would either drop the controls or make them too small to hit.
+ *
+ * What it says and which controls it offers are decided in `peekSurfaceState.ts`
+ * so they are covered by tests; this file only renders and animates.
+ */
+export function PendingTakePeek({ content, onRetry, onDiscard }: PendingTakePeekProps) {
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
+  const reduceMotion = useReducedMotion();
+  const shimmer = useSharedValue(0);
+  // Measured rather than expressed as a percentage. `translateX` accepts a
+  // percentage string in React Native's own types, but that resolution happens in
+  // RN's style processing, not inside a Reanimated worklet — so a percentage here
+  // risks a shimmer that never moves, which reads as a FROZEN progress bar and is
+  // worse than showing no bar at all. Points are unambiguous on both threads.
+  const [trackWidth, setTrackWidth] = useState(0);
+
+  // The cleanup is not optional: `withRepeat(..., -1)` runs on the UI thread until
+  // something cancels it, and this panel is NOT remounted when a take goes from
+  // transcribing to failed (both are the same peek occupant, so React keeps the
+  // instance). Without it the effect would re-run with `indeterminate: false`,
+  // hide the track, and leave the old loop driving the shared value forever.
+  useEffect(() => {
+    if (!content.indeterminate || reduceMotion || trackWidth === 0) return;
+    shimmer.value = 0;
+    shimmer.value = withRepeat(
+      withTiming(1, { duration: 1400, easing: Easing.inOut(Easing.quad) }),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(shimmer);
+  }, [content.indeterminate, reduceMotion, trackWidth, shimmer]);
+
+  // Sweeps from fully off the left edge to fully off the right; `overflow: hidden`
+  // on the track clips both ends. It reads as motion without implying a
+  // percentage — there is none to imply.
+  const shimmerStyle = useAnimatedStyle(() => {
+    const width = trackWidth * SHIMMER_WIDTH_RATIO;
+    return { transform: [{ translateX: -width + shimmer.value * (trackWidth + width) }] };
+  });
+
+  const isFailed = content.status === 'failed';
+  const countLabel = content.extraCount > 0 ? ` · ${content.extraCount} more` : '';
+
+  return (
+    // Deliberately not an `accessible` container: grouping the panel would make it
+    // one focus target and take Retry and Discard out of the accessibility tree,
+    // stranding a screen-reader user with no way to recover a failed take.
+    <View style={styles.panel}>
+      <View style={styles.statusRow}>
+        <View style={[styles.dot, { backgroundColor: isFailed ? colors.error : colors.accent }]} />
+        <Text style={styles.label} numberOfLines={1}>
+          {content.label}
+          {countLabel}
+        </Text>
+      </View>
+
+      {content.detail && (
+        <Text style={styles.detail} numberOfLines={2}>
+          {content.detail}
+        </Text>
+      )}
+
+      {content.indeterminate && (
+        <View
+          style={styles.track}
+          onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Animated.View
+            style={[
+              styles.shimmer,
+              {
+                backgroundColor: colors.accent,
+                width: trackWidth * SHIMMER_WIDTH_RATIO,
+              },
+              shimmerStyle,
+            ]}
+          />
+        </View>
+      )}
+
+      {content.controls === 'retry-discard' && (
+        <View style={styles.actionRow}>
+          <TouchableOpacity
+            onPress={() => onRetry(content.jobId)}
+            activeOpacity={0.74}
+            accessibilityRole="button"
+            accessibilityLabel="Retry transcription"
+            style={[styles.action, { backgroundColor: colors.accent }]}
+          >
+            <Text style={[styles.actionText, { color: colors.textOnPrimary }]}>Retry</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => onDiscard(content.jobId)}
+            activeOpacity={0.74}
+            accessibilityRole="button"
+            accessibilityLabel="Discard recording"
+            style={[styles.action, styles.actionGhost, { borderColor: colors.hairline }]}
+          >
+            <Text style={[styles.actionText, { color: colors.textSecondary }]}>Discard</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    panel: {
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      paddingBottom: 12,
+      gap: 8,
+      backgroundColor: colors.surfaceCard,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.hairline,
+    },
+    statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    dot: { width: 7, height: 7, borderRadius: 4 },
+    label: { fontSize: 13, fontWeight: '700', color: colors.textPrimary, flexShrink: 1 },
+    detail: { fontSize: 12.5, lineHeight: 17, color: colors.textSecondary },
+    track: {
+      height: 3,
+      borderRadius: 2,
+      backgroundColor: colors.hairline,
+      overflow: 'hidden',
+    },
+    shimmer: { height: 3, borderRadius: 2 },
+    actionRow: { flexDirection: 'row', gap: 10, marginTop: 2 },
+    action: {
+      minHeight: HitTarget,
+      paddingHorizontal: 18,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    actionGhost: { backgroundColor: 'transparent', borderWidth: 1 },
+    actionText: { fontSize: 14, fontWeight: '700' },
+  });

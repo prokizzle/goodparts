@@ -5,16 +5,16 @@ import { useRouter } from 'expo-router';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { useJournalStore } from '../../src/store/journalStore';
 import { useRecording } from '../../src/components/recording/RecordingProvider';
-import { discardTranscription, retryTranscription } from '../../src/services/recording';
 import { formatRecordingDuration } from '../../src/services/recordingFlowMessages';
 import { usePipelineJobsContext } from '../../src/components/navigation/PipelineJobsProvider';
 import { appTopBarContentOffset } from '../../src/components/navigation/appTopBarMetrics';
+import { pendingCounts } from '../../src/components/navigation/peekSurfaceState';
 import { PermissionsGate, usePermissions } from '../../src/components/PermissionsGate';
 import { InsightBriefCard, JournalDayHeader, JournalFeedRow, JournalFilterRail, JournalGreeting, MergeCandidateBanner, RecordHeroCard, type JournalFilter } from '../../src/components/journal';
 import { buildJournalFeed, type JournalFeedItem } from '../../src/components/journal/journalFeedItems';
 import { FeedFooter, OfflineBanner } from '../../src/components/journal/FeedStatus';
 import { EmptyPrompt, SectionHead } from '../../src/components/primitives';
-import { filterEntries, formatDayHeaderTitle, formatTodayLabel } from '../../src/components/journal/journalSelectors';
+import { filterEntries, formatDayHeaderTitle, formatTodayLabel, journalEmptyPrompt } from '../../src/components/journal/journalSelectors';
 import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
 import { makeJournalScreenStyles } from '../../src/components/journal/journalScreenStyles';
 import {
@@ -39,10 +39,10 @@ export default function JournalTab() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const retireServerPrompt = useJournalStore((s) => s.retireServerPrompt);
-  // Optimistic pending-transcription cards. Rebuilt purely from the durable
-  // transcription queue (recording.ts replays onPending on launch); never persisted.
+  // Read ONLY for the empty-feed message: a pending take has no row of its own
+  // (it lives in the app top bar's peek region), so without this the very first
+  // take would leave the feed inviting a duplicate recording.
   const pendingTranscriptions = useJournalStore((s) => s.pendingTranscriptions);
-  const resolvePendingTranscription = useJournalStore((s) => s.resolvePendingTranscription);
   const { allGranted } = usePermissions();
   // The single app-wide recording flow (owned by RecordingProvider).
   const { recording, duration, partialTranscript, error, hint, beginRecord: beginRecordCtx } =
@@ -111,10 +111,18 @@ export default function JournalTab() {
   }, [promptOptions.length]);
 
   const listRef = useRef<FlatList<JournalFeedItem<JournalEntry>>>(null);
-  // One list for everything: pending takes, entries still in the pipeline (joined
-  // to their entry by id), and finished entries. `filtered` is the user's active
-  // filter applied to entries only — pending takes are never filtered out.
-  const feed = buildJournalFeed(pendingTranscriptions, filtered, inFlight);
+  // One list for entries in either state: still in the pipeline (job joined to its
+  // entry by id) and finished. A take that is still transcribing has no row — it
+  // lives in the app top bar's peek region, visible from every tab.
+  const feed = buildJournalFeed(filtered, inFlight);
+  // Split by status, not counted as one total: a failed take and a running one
+  // need opposite messages. Same classification the top bar's panel uses.
+  const pendingByStatus = pendingCounts(pendingTranscriptions);
+  const emptyPrompt = journalEmptyPrompt(
+    entries.length,
+    pendingByStatus.activeCount,
+    pendingByStatus.failedCount,
+  );
   // Whether the in-flight take was started via "Just speak freely" (no prompt). A
   // ref, not state: it's set synchronously at record-start and read on the render
   // that `recording` flipping true already triggers — so there's no second,
@@ -179,17 +187,6 @@ export default function JournalTab() {
       cardPrompt.text,
     );
 
-  // Failed-card actions. Retry re-enqueues the SAME on-disk WAV (recording.ts
-  // re-fires onPending → the card upserts back to 'transcribing'). Discard drops
-  // the card now and deletes the WAV + purges it from the durable queue.
-  const onRetryPending = (jobId: string) => {
-    void retryTranscription(jobId);
-  };
-  const onDiscardPending = (jobId: string) => {
-    resolvePendingTranscription(jobId);
-    void discardTranscription(jobId);
-  };
-
   if (!allGranted) return <PermissionsGate />;
 
   return (
@@ -202,8 +199,6 @@ export default function JournalTab() {
           <JournalFeedRow
             item={item}
             onOpenEntry={(id) => router.push({ pathname: '/entry/[id]', params: { id } })}
-            onRetryPending={onRetryPending}
-            onDiscardPending={onDiscardPending}
           />
         )}
         showsVerticalScrollIndicator={false}
@@ -264,13 +259,16 @@ export default function JournalTab() {
           </>
         }
         ListEmptyComponent={
-          entries.length === 0 && pendingTranscriptions.length === 0 ? (
-            <EmptyPrompt text="Nothing here yet. Speak when you're ready." onPress={onRecord} />
-          ) : (
-            // Entries exist but none match the active filter — don't imply the
-            // journal is empty; tapping clears the filter back to all.
-            <EmptyPrompt text="No entries match this filter." onPress={() => setFilter('all')} />
-          )
+          <EmptyPrompt
+            text={emptyPrompt.text}
+            onPress={
+              emptyPrompt.action === 'record'
+                ? onRecord
+                : emptyPrompt.action === 'clear-filter'
+                  ? () => setFilter('all')
+                  : undefined
+            }
+          />
         }
         ListFooterComponent={
           <>

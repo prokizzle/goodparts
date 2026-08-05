@@ -8,6 +8,7 @@ import {
   filterEntries,
   pickInsight,
   formatDayHeaderTitle,
+  journalEmptyPrompt,
   partitionJobs,
 } from '../journalSelectors';
 import { JournalEntry, Insight } from '../../../data/model';
@@ -402,5 +403,45 @@ describe('partitionJobs', () => {
     expect(result.inFlight).toHaveLength(0);
     expect(result.failedCount).toBe(0);
     expect(result.activityCount).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// journalEmptyPrompt
+// ---------------------------------------------------------------------------
+
+describe('journalEmptyPrompt', () => {
+  it('invites a first recording when there is nothing at all', () => {
+    expect(journalEmptyPrompt(0, 0, 0)).toEqual({
+      text: "Nothing here yet. Speak when you're ready.",
+      action: 'record',
+    });
+  });
+
+  it('points at the peek instead of inviting a duplicate while the first take runs', () => {
+    const prompt = journalEmptyPrompt(0, 1, 0);
+    expect(prompt.text).toBe("Your first entry is on its way. See the panel up top.");
+    expect(prompt.action).toBe('none');
+  });
+
+  it('does not promise a failed first take is on its way', () => {
+    const prompt = journalEmptyPrompt(0, 0, 1);
+    expect(prompt.text).toBe('Your first entry needs you. See the panel up top.');
+    expect(prompt.action).toBe('none');
+  });
+
+  it('ranks a failure above a running take, matching the peek', () => {
+    expect(journalEmptyPrompt(0, 1, 1).text).toBe('Your first entry needs you. See the panel up top.');
+  });
+
+  it('blames the filter, not an empty journal, once entries exist', () => {
+    expect(journalEmptyPrompt(3, 0, 0)).toEqual({
+      text: 'No entries match this filter.',
+      action: 'clear-filter',
+    });
+  });
+
+  it('still blames the filter when entries exist and a take is pending', () => {
+    expect(journalEmptyPrompt(3, 1, 1).action).toBe('clear-filter');
   });
 });
