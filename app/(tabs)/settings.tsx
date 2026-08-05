@@ -241,9 +241,9 @@ export default function SettingsTab() {
               {parts.length === 1 ? 'part' : 'parts'}
             </Text>
           </View>
-          <View style={[styles.plusPill, { backgroundColor: colors.accent + '2e' }]}>
+          <View style={[styles.planPill, { backgroundColor: colors.accent + '2e' }]}>
             {isPro ? <GoodPartsIcon name="sparkles" size={11} color={colors.accentDeep} /> : null}
-            <Text style={[styles.plusText, { color: colors.accentDeep }]}>{isPro ? 'Plus' : 'Free'}</Text>
+            <Text style={[styles.planText, { color: colors.accentDeep }]}>{isPro ? 'Pro' : 'Free'}</Text>
           </View>
         </View>
 
@@ -306,8 +306,8 @@ const styles = StyleSheet.create({
   },
   avatar: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontFamily: Typography.title2.fontFamily, fontSize: 22 },
-  plusPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999 },
-  plusText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
+  planPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999 },
+  planText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
   section: { marginBottom: 22, paddingHorizontal: 18 },
   sectionTitle: {
     fontFamily: Typography.captionBold.fontFamily,

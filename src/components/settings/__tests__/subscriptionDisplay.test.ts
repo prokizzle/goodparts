@@ -43,12 +43,32 @@ describe('formatSubscription', () => {
   it('keeps "· Lifetime" suffix when the plan name is not already Lifetime', () => {
     expect(
       formatSubscription({ isPro: true, productIdentifier: null, expirationDate: null }),
-    ).toEqual({ subtitle: 'Plus · Lifetime', badge: 'Active' });
+    ).toEqual({ subtitle: 'Pro · Lifetime', badge: 'Active' });
   });
 
-  it('falls back to "Plus" when the product id is unknown', () => {
+  it('falls back to "Pro" when there is no product id', () => {
     expect(
       formatSubscription({ isPro: true, productIdentifier: null, expirationDate: '2026-06-14T10:00:00Z' }),
-    ).toEqual({ subtitle: 'Plus · Renews Jun 14', badge: 'Active' });
+    ).toEqual({ subtitle: 'Pro · Renews Jun 14', badge: 'Active' });
+  });
+
+  // The case above only covers a MISSING id. This one covers an id we have but cannot
+  // name, which is the one that reaches the user as a raw string if the fallback is
+  // written as a null check: packageTypeLabel returns an unrecognized identifier
+  // unchanged, so a new store product would otherwise render its own id in Settings.
+  it('falls back to "Pro" for a product id it cannot name, rather than showing the raw id', () => {
+    expect(
+      formatSubscription({
+        isPro: true,
+        productIdentifier: 'com.feelingmindful.goodparts.weekly',
+        expirationDate: '2026-06-14T10:00:00Z',
+      }),
+    ).toEqual({ subtitle: 'Pro · Renews Jun 14', badge: 'Active' });
+  });
+
+  it('still names the plans it does recognise', () => {
+    expect(
+      formatSubscription({ isPro: true, productIdentifier: 'MONTHLY', expirationDate: '2026-06-14T10:00:00Z' }),
+    ).toEqual({ subtitle: 'Monthly · Renews Jun 14', badge: 'Active' });
   });
 });

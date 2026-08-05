@@ -58,7 +58,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     title: 'Subscription',
     rows: [
-      { key: 'subscription', icon: 'sparkles', iconColor: 'accent', title: 'GoodParts Plus', subtitle: 'Loading…' },
+      { key: 'subscription', icon: 'sparkles', iconColor: 'accent', title: 'GoodParts Pro', subtitle: 'Loading…' },
       { key: 'restore', icon: 'refresh', title: 'Restore purchases' },
     ],
   },
