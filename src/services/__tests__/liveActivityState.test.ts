@@ -2,6 +2,9 @@ import {
   endedCountFor,
   liveActivityContent,
   STALE_WINDOW_MS,
+  TERMINAL_DISMISS_FAILED_MS,
+  TERMINAL_DISMISS_MS,
+  terminalDismissAt,
   type LiveActivityContent,
 } from '../liveActivityState';
 
@@ -147,5 +150,43 @@ describe('endedCountFor', () => {
 
   it('is zero when nothing ran and nothing failed', () => {
     expect(endedCountFor(0, 0, 0)).toBe(0);
+  });
+});
+
+describe('terminalDismissAt', () => {
+  // GOO-350: 'default' left the finished card up for four hours; 'immediate' removes
+  // it before the outcome can be read. The window is the resolution.
+
+  it('clears a successful run well inside the four hours the default policy allowed', () => {
+    const at = terminalDismissAt(NOW, 0);
+    expect(at).toBeGreaterThan(NOW);
+    expect(at - NOW).toBeLessThan(4 * 60 * 60 * 1000);
+  });
+
+  it('leaves a success up long enough to actually be read', () => {
+    expect(terminalDismissAt(NOW, 0) - NOW).toBe(TERMINAL_DISMISS_MS);
+  });
+
+  it('gives a failure longer than a success, because it asks the user for something', () => {
+    expect(terminalDismissAt(NOW, 1)).toBeGreaterThan(terminalDismissAt(NOW, 0));
+  });
+
+  it('treats any failure count the same, not proportionally', () => {
+    expect(terminalDismissAt(NOW, 5)).toBe(terminalDismissAt(NOW, 1));
+  });
+
+  it('is relative to the passed clock, never a read one', () => {
+    expect(terminalDismissAt(0, 0)).toBe(TERMINAL_DISMISS_MS);
+  });
+});
+
+describe('liveActivityContent dismissAt', () => {
+
+  it('carries the success window on a clean finish', () => {
+    expect(liveActivityContent(0, 1, NOW, 1, 0).dismissAt).toBe(NOW + TERMINAL_DISMISS_MS);
+  });
+
+  it('carries the longer window when something failed', () => {
+    expect(liveActivityContent(0, 1, NOW, 1, 1).dismissAt).toBe(NOW + TERMINAL_DISMISS_FAILED_MS);
   });
 });

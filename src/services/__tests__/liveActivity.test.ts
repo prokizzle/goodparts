@@ -7,6 +7,7 @@ function content(overrides: Partial<LiveActivityContent> = {}): LiveActivityCont
     label: 'Working on your entry',
     progress: 0.5,
     staleAt: NOW,
+    dismissAt: NOW,
     isTerminal: false,
     ...overrides,
   };
@@ -54,6 +55,12 @@ function loadModule(options: LoadOptions = {}): typeof import('../liveActivity')
     default: { start, getInstances },
   }));
   jest.doMock('../sentry', () => ({ addAppBreadcrumb: jest.fn() }));
+  // `expo-widgets` is a native module; importing it for real here drags in
+  // ExpoModulesCore and fails to load under Jest. Only `after` is used, and it is
+  // a plain value factory, so a tagged object is enough to assert the policy.
+  jest.doMock('expo-widgets', () => ({
+    after: (date: Date) => ({ policy: 'after', at: date.getTime() }),
+  }));
   return require('../liveActivity');
 }
 
@@ -166,7 +173,12 @@ describe('liveActivity', () => {
 
     await endActivity(terminal);
 
-    expect(leftover.end).toHaveBeenCalledWith('default', { label: terminal.label, progress: 1 });
+    // Timed, not 'default': the outcome is still shown, but the card clears itself
+    // rather than sitting on the Lock Screen for hours (GOO-350).
+    expect(leftover.end).toHaveBeenCalledWith(
+      { policy: 'after', at: terminal.dismissAt },
+      { label: terminal.label, progress: 1 },
+    );
   });
 
   it('retries reclamation when listing the leftovers throws', async () => {
@@ -219,7 +231,10 @@ describe('liveActivity', () => {
     const endContent = content({ isTerminal: true, progress: 1, label: 'Your entry is ready' });
     await endActivity(endContent);
 
-    expect(activity.end).toHaveBeenCalledWith('default', { label: endContent.label, progress: endContent.progress });
+    expect(activity.end).toHaveBeenCalledWith(
+      { policy: 'after', at: endContent.dismissAt },
+      { label: endContent.label, progress: endContent.progress },
+    );
     expect(currentPushToken()).toBeNull();
   });
 

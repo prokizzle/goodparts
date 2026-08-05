@@ -22,6 +22,15 @@ export interface LiveActivityContent {
    * as evidence that staleness is enforced.
    */
   staleAt: number;
+  /**
+   * Epoch ms at which iOS should clear the card once the activity has ENDED.
+   *
+   * Sits beside `staleAt` because it is the same kind of fact — a time the system
+   * acts on — but unlike `staleAt` this one is actually applied: it becomes the
+   * `after(date)` dismissal policy at the `end()` call site. Meaningless while work
+   * is still in flight, and only read when ending.
+   */
+  dismissAt: number;
   /** True once nothing is in flight, meaning the activity should end. */
   isTerminal: boolean;
 }
@@ -39,6 +48,34 @@ export interface LiveActivityContent {
  * constant is dead weight until the library (or the push path) supports it.
  */
 export const STALE_WINDOW_MS = 900_000;
+
+/**
+ * How long a FINISHED activity stays on the Lock Screen before iOS clears it.
+ *
+ * Ending with the `'default'` policy kept the terminal card there for up to four
+ * hours, which is how a finished run left litter on the Lock Screen long after it
+ * meant anything (GOO-350). Ending `'immediate'` is the opposite mistake: the row
+ * vanishes without ever reporting the outcome, so a user who was not watching at
+ * that moment never learns their entry is ready.
+ *
+ * A timed dismissal is the resolution, and it needs no app process — ActivityKit
+ * clears the card itself, which matters because nothing of ours is running to do
+ * it later.
+ *
+ * A FAILURE is given longer than a success on purpose. "Your entry is ready" is
+ * informational and stale within a minute; "Your entry needs attention" is a
+ * request, and the surface that can act on it (the top bar's Retry/Discard panel)
+ * is inside an app the user has not opened yet. Neither number is load-bearing —
+ * they are a judgement about how long a glance stays useful, and are meant to be
+ * tuned against a real Lock Screen.
+ */
+export const TERMINAL_DISMISS_MS = 30_000;
+export const TERMINAL_DISMISS_FAILED_MS = 300_000;
+
+/** When iOS should clear a just-ended activity, given how it ended. */
+export function terminalDismissAt(now: number, failedCount: number): number {
+  return now + (failedCount > 0 ? TERMINAL_DISMISS_FAILED_MS : TERMINAL_DISMISS_MS);
+}
 
 /**
  * Derive the activity's content.
@@ -70,6 +107,7 @@ export function liveActivityContent(
     label,
     progress: isTerminal ? 1 : clamped,
     staleAt: now + STALE_WINDOW_MS,
+    dismissAt: terminalDismissAt(now, failedCount),
     isTerminal,
   };
 }

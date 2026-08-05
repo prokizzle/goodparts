@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { after, type LiveActivityDismissalPolicy } from 'expo-widgets';
 import EntryProgressActivity from '../widgets/EntryProgressActivity';
 import type { LiveActivityContent } from './liveActivityState';
 import { addAppBreadcrumb } from './sentry';
@@ -70,7 +71,9 @@ function propsFor(content: LiveActivityContent): ActivityProps {
  * otherwise indistinguishable in the field from the feature simply misbehaving.
  */
 async function reclaimLeftovers(
-  dismissalPolicy: 'default' | 'immediate',
+  // Widened from `'default' | 'immediate'`: the library's third policy, `after(date)`,
+  // is what lets a finished activity clear itself, and the old narrowing hid it.
+  dismissalPolicy: LiveActivityDismissalPolicy,
   props?: ActivityProps,
 ): Promise<void> {
   if (reclaimed) return;
@@ -156,19 +159,32 @@ export async function startOrUpdate(content: LiveActivityContent): Promise<void>
   }
 }
 
+/**
+ * Clear the finished card on a timer rather than at either extreme.
+ *
+ * `'default'` leaves an ended activity on the Lock Screen for up to four hours, and
+ * `'immediate'` removes it before the user can read what happened. `after(date)` is
+ * the third policy the library offers, and ActivityKit applies it without needing
+ * this process to still be alive — which is the whole point, since nothing of ours
+ * runs later to tidy up. See `terminalDismissAt` for the windows (GOO-350).
+ */
+function dismissAfter(content: LiveActivityContent) {
+  return after(new Date(content.dismissAt));
+}
+
 /** End the running activity, if any. Safe to call when none is running. */
 export async function end(content: LiveActivityContent): Promise<void> {
   if (!SUPPORTED) return;
   try {
     if (!activity) {
       // Nothing in memory, so anything running belongs to a previous JS context —
-      // the cold-start-after-completion case. 'default' with the terminal content so
-      // the user actually sees "Your entry is ready" before it clears, rather than
-      // the row vanishing without ever reporting the outcome.
-      await reclaimLeftovers('default', propsFor(content));
+      // the cold-start-after-completion case. The terminal content is still shown so
+      // the user learns the outcome rather than watching the row vanish unexplained;
+      // the timed policy is what stops that report becoming litter.
+      await reclaimLeftovers(dismissAfter(content), propsFor(content));
       return;
     }
-    await activity.end('default', propsFor(content));
+    await activity.end(dismissAfter(content), propsFor(content));
   } catch (e) {
     addAppBreadcrumb('live-activity', 'Live Activity could not end cleanly', {
       reason: e instanceof Error ? e.message : 'unknown',
