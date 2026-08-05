@@ -9,13 +9,19 @@ import {
 import type { Session, User } from '@supabase/supabase-js';
 
 import { supabase } from './config';
+import {
+  AnonymousDataWouldBeLostError,
+  shouldBlockExistingAccountSignIn,
+} from '../services/anonymousDataGuard';
+import { pendingTakeCount } from '../services/recording';
 
 // Native (id-token) auth integration. This is device-only, side-effecting glue —
 // it acquires an Apple/Google id token, then converts the CURRENT anonymous
 // Supabase user *in place* via linkIdentity (same uid → journal data preserved),
 // falling back to signInWithIdToken when the identity already belongs to an
-// account (returning user / fresh install). Excluded from unit coverage; the
-// testable state-mapping lives in `services/accountAuth.ts`.
+// account (returning user / fresh install) AND the anonymous session has nothing
+// to strand. Excluded from unit coverage; the testable decisions live in
+// `services/accountAuth.ts` and `services/anonymousDataGuard.ts`.
 
 export type NativeProvider = 'apple' | 'google';
 
@@ -123,10 +129,38 @@ function isIdentityAlreadyLinked(error: unknown): boolean {
 }
 
 /**
+ * Count the entries the CURRENT session owns. Returns null when the count cannot
+ * be read, which the guard treats as "assume there is something to lose".
+ *
+ * `head: true` fetches no rows — this asks how much is at stake, and has no
+ * business reading the user's journal to find out.
+ */
+async function currentSessionEntryCount(): Promise<number | null> {
+  try {
+    const { count, error } = await supabase
+      .from('entries')
+      .select('id', { count: 'exact', head: true });
+    if (error) return null;
+    return typeof count === 'number' ? count : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Convert the current anonymous user to a permanent one via a native id token.
- * linkIdentity keeps the same uid (data preserved); if the identity is already
- * attached to an account, sign into that account instead (the local anon user
- * on this fresh install is empty). Returns the resulting Supabase user.
+ * linkIdentity keeps the same uid, so data is preserved in place.
+ *
+ * If the identity is already attached to an account, linking fails and the only
+ * way to honour the sign-in is to authenticate as that OTHER uid — which strands
+ * everything the anonymous uid owns, because no future session carries that uid
+ * again. This used to proceed on the assumption that "the local anon user on this
+ * fresh install is empty"; it is not, whenever the user journaled before signing
+ * in, and doing it anyway silently destroyed their entries (GOO-354).
+ *
+ * So that branch now refuses when there is anything to strand. Merging the two
+ * accounts is the real fix and is a feature of its own; until it lands, stopping
+ * is the only behaviour that cannot lose a journal.
  */
 export async function nativeSignIn(provider: NativeProvider): Promise<User | null> {
   const { token, accessToken, fullName } =
@@ -145,7 +179,18 @@ export async function nativeSignIn(provider: NativeProvider): Promise<User | nul
   const { data: linkData, error: linkError } = await supabase.auth.linkIdentity(linkCredentials);
   if (linkError) {
     if (!isIdentityAlreadyLinked(linkError)) throw linkError;
-    // Already a real account — authenticate as it (throwaway anon is empty).
+    // Already a real account. Authenticating as it abandons this uid, so check
+    // what that would cost BEFORE switching sessions — afterwards the anonymous
+    // rows are already unreachable and the count would read as the other
+    // account's.
+    const strandedCount = await currentSessionEntryCount();
+    // Queued takes are counted too: they have no entry row yet, so the query above
+    // cannot see them, and they are the MORE fragile half — a WAV on disk whose job
+    // stops being drainable the moment the uid changes.
+    const strandedTakes = await pendingTakeCount();
+    if (shouldBlockExistingAccountSignIn(strandedCount, strandedTakes)) {
+      throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes);
+    }
     const { data, error } = await supabase.auth.signInWithIdToken({
       provider,
       token,

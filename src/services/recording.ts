@@ -879,14 +879,32 @@ async function uploadWavFile(signedUrl: string, wavUri: string): Promise<void> {
 // reads from `persistedJobs`, so normalizing at this boundary fixes all of them
 // at once instead of each remembering to re-derive. See withCurrentWavPaths for
 // why a persisted absolute path goes stale (GOO-353).
+/**
+ * False once the durable set has been read successfully; true when the read or the
+ * parse failed. `readPersistedJobs` degrades to `[]` on error — correct for the
+ * drain, which then simply has nothing to do — but indistinguishable from "no takes"
+ * for anyone asking whether there is data at stake. {@link pendingTakeCount} needs
+ * that distinction, so it is recorded rather than inferred from a length.
+ */
+let persistedJobsUnreadable = false;
+
 async function readPersistedJobs(): Promise<TranscriptionJob[]> {
   try {
     const raw = await AsyncStorage.getItem(TRANSCRIPTION_QUEUE_KEY);
-    if (!raw) return [];
+    if (!raw) {
+      // No key at all is a genuinely empty queue, not a failed read.
+      persistedJobsUnreadable = false;
+      return [];
+    }
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) {
+      persistedJobsUnreadable = true;
+      return [];
+    }
+    persistedJobsUnreadable = false;
     return withCurrentWavPaths(parsed as TranscriptionJob[], wavPathForJob);
   } catch (e) {
+    persistedJobsUnreadable = true;
     Sentry.captureException(e, { tags: { flow: 'readPersistedQueue' } });
     return [];
   }
@@ -1318,6 +1336,33 @@ async function enqueueTranscription(
  * user, and now that the failed take owns a panel in the app-wide top bar rather
  * than a card they can scroll past, it stranded them on every tab.
  */
+/**
+ * How many takes are still on this device without an entry row of their own —
+ * queued, mid-transcription, or failed and awaiting Retry.
+ *
+ * Exposed for the sign-in guard (GOO-354). A queued take is invisible to any
+ * server-side count because no `entries` row exists yet, and it is more fragile
+ * than one that does: the WAV is on disk and the job carries the uid that recorded
+ * it, so a session switch leaves `isDrainableBy` rejecting it forever.
+ *
+ * Counts EVERY persisted job rather than filtering to the current uid. An
+ * over-count only makes the guard more cautious, which is the safe direction; an
+ * under-count loses a recording.
+ */
+export async function pendingTakeCount(): Promise<number | null> {
+  // Await the startup sweep first. `persistedJobs` is empty until it hydrates from
+  // AsyncStorage, so reading it early reports zero takes on a device that has
+  // several — and zero is exactly the answer that lets the sign-in proceed. The
+  // sweep is memoized, so this is a no-op once it has run.
+  await ensureTranscriptionStartup();
+  // null, not 0, when the durable set could not be read. A storage or parse failure
+  // leaves `persistedJobs` empty, which is indistinguishable from a device with no
+  // takes — and answering 0 there waves through the exact session switch this count
+  // exists to stop.
+  if (persistedJobsUnreadable) return null;
+  return persistedJobs.length;
+}
+
 export async function retryTranscription(jobId: string): Promise<boolean> {
   const job = persistedJobs.find((j) => j.jobId === jobId);
   if (!job) {

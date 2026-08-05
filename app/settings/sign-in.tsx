@@ -17,6 +17,10 @@ import { useTheme } from '../../src/theme/ThemeContext';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { Typography } from '../../src/design-tokens/typography';
 import { signIn, AuthCancelledError, type AuthProvider } from '../../src/services/accountAuth';
+import {
+  AnonymousDataWouldBeLostError,
+  anonymousDataWarning,
+} from '../../src/services/anonymousDataGuard';
 import { useJournalStore } from '../../src/store/journalStore';
 
 export default function SignInScreen() {
@@ -44,6 +48,15 @@ export default function SignInScreen() {
       await useJournalStore.getState().initialize();
       router.back();
     } catch (e) {
+      // Refused rather than failed: this device holds entries that signing in to
+      // an existing account would strand, so nothing happened on purpose. Say so
+      // in those terms — "sign-in failed, try again" would invite the user to
+      // retry until it worked, which is exactly what must not happen (GOO-354).
+      if (e instanceof AnonymousDataWouldBeLostError) {
+        const warning = anonymousDataWarning(e.entryCount, e.pendingTakeCount);
+        Alert.alert(warning.title, warning.message);
+        return;
+      }
       // Dismissing the native sheet is not an error — stay on the screen.
       if (!(e instanceof AuthCancelledError)) {
         Alert.alert('Sign-in failed', 'We couldn’t sign you in. Please try again.');
