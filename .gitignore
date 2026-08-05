@@ -51,3 +51,7 @@ play-service-account.json
 
 # subagent-driven-development scratch workspace
 .superpowers/
+
+# Claude Code: share the project hooks, keep machine-local state out
+.claude/scheduled_tasks.lock
+.claude/settings.local.json

@@ -71,7 +71,8 @@
     "web": "expo start --web",
     "test": "jest",
     "test:ci": "jest --forceExit --coverage",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint:copy": "node scripts/lint-copy.mjs"
   },
   "jest": {
     "preset": "jest-expo",
