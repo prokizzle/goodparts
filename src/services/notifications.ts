@@ -4,6 +4,24 @@ import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 import { getReminders, buildWeeklyTriggers, type ReminderPrefs } from './reminderPreferences';
 import { toError, isUnsupportedPushEnvironmentError } from '../utils/errors';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ensureSupabaseAuth, USE_SUPABASE } from '../supabase/config';
+import { registerPushToken } from '../supabase/journal';
+import {
+  pushPlatform,
+  registrationToRemember,
+  shouldRegisterPushToken,
+  type LastRegistration,
+} from './pushTokenRegistration';
+
+/**
+ * Where this install records its last SUCCESSFUL registration.
+ *
+ * AsyncStorage rather than the keychain adapter: an Expo push token is an address, not a
+ * credential. Anyone holding it can send this device a notification, which is a nuisance
+ * and not an account compromise — quite unlike the refresh token that moved in GOO-356.
+ */
+const PUSH_REGISTRATION_KEY = 'goodparts.pushRegistration';
 
 const SILENT_PUSH_TASK = 'SILENT_PUSH_TASK';
 const ENTRY_PROCESSING_TASK = 'ENTRY_PROCESSING_TASK';
@@ -210,4 +228,73 @@ export async function restoreScheduledReminders(): Promise<void> {
   if (prefs.enabled) await scheduleReminders(prefs);
   // Clear any schedule left over from a previous run where reminders were on.
   else await cancelReminders();
+}
+
+/**
+ * Send this launch's push token to the server, if it is worth sending.
+ *
+ * Split from {@link registerForPushNotifications}, which only mints the token, because
+ * the two fail for different reasons and only one of them is worth reporting: minting
+ * fails on a config gap (no FCM) or a declined permission, both expected; sending fails
+ * on a network or auth problem, which is not.
+ *
+ * Best-effort by contract. Every failure here costs a completion notification and
+ * nothing else — the entry still processes, the in-app surfaces still update — so
+ * nothing in this path may propagate into app startup.
+ */
+export async function syncPushTokenToServer(): Promise<void> {
+  if (!USE_SUPABASE) return;
+  const platform = pushPlatform(Platform.OS);
+  // Web and anything else cannot receive these. Not an error, and not worth a round trip.
+  if (!platform) return;
+
+  try {
+    const token = await registerForPushNotifications();
+    // No token means permission was declined or the platform cannot mint one. Return
+    // before touching auth: there is nothing to send, so there is no reason to make the
+    // session do any work on its account.
+    if (!token) return;
+
+    // ensureSupabaseAuth, not a bare getSession read. On a fresh install this runs
+    // alongside the store's own bootstrap, and a plain read would find no session yet,
+    // skip, and leave the install unregistered until its SECOND launch — so a brand new
+    // user's first entry would finish with nothing to tell them. This is de-duped
+    // internally (one in-flight sign-in, no second anonymous user), and registerPushToken
+    // awaits it anyway, so the decision now uses the same uid the RPC will.
+    const uid = await ensureSupabaseAuth();
+    const last = await readLastRegistration();
+    if (!shouldRegisterPushToken(token, uid, last)) return;
+
+    await registerPushToken(token, platform);
+    // Written only after the call succeeds. Recording it optimistically would skip every
+    // future attempt for a token the server never received, and the symptom — no
+    // completion notifications, ever, on this install — is invisible from the client.
+    await AsyncStorage.setItem(
+      PUSH_REGISTRATION_KEY,
+      JSON.stringify(registrationToRemember(token, uid)),
+    );
+  } catch (e) {
+    Sentry.captureException(toError(e), {
+      tags: { module: 'notifications', flow: 'syncPushTokenToServer' },
+    });
+  }
+}
+
+/** The last registration this install completed, or nulls if there has never been one. */
+async function readLastRegistration(): Promise<LastRegistration> {
+  try {
+    const raw = await AsyncStorage.getItem(PUSH_REGISTRATION_KEY);
+    if (!raw) return { token: null, uid: null };
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return { token: null, uid: null };
+    const { token, uid } = parsed as { token?: unknown; uid?: unknown };
+    return {
+      token: typeof token === 'string' ? token : null,
+      uid: typeof uid === 'string' ? uid : null,
+    };
+  } catch {
+    // Unreadable is indistinguishable from never-registered, and the safe reading is
+    // "never" — a redundant RPC costs one round trip, a skipped one costs the feature.
+    return { token: null, uid: null };
+  }
 }

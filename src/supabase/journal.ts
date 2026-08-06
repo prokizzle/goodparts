@@ -181,6 +181,24 @@ export async function submitAudioEntry(
  * the seeded prompts surface on a later prompt load; client templating covers the
  * gap meanwhile. The RPC no-ops server-side for already-seeded / returning users.
  */
+/**
+ * Claim this device's push token for the signed-in user.
+ *
+ * The RPC derives the owner from `auth.uid()` — the token is the only argument that
+ * matters, and a caller cannot register one against somebody else. Keyed on the token
+ * server-side, so signing in as a different account on the same install re-points the
+ * row rather than leaving one behind that would send this user's completions to the
+ * previous one.
+ */
+export async function registerPushToken(token: string, platform: 'ios' | 'android'): Promise<void> {
+  await ensureSupabaseAuth();
+  const { error } = await supabase.rpc('register_push_token', {
+    p_token: token,
+    p_platform: platform,
+  });
+  if (error) throw error;
+}
+
 export async function seedPrompts(firstPart: string | null, focus: string | null): Promise<void> {
   await ensureSupabaseAuth();
   const { error } = await supabase.rpc('seed_prompts', {

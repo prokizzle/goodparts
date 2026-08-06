@@ -9,7 +9,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { RevenueCatProvider } from '../src/revenuecat/provider';
 import { ThemeProvider } from '../src/theme/ThemeContext';
 import { useJournalStore } from '../src/store/journalStore';
-import { setupNotifications, registerForPushNotifications } from '../src/services/notifications';
+import { setupNotifications, syncPushTokenToServer } from '../src/services/notifications';
 import { restoreScheduledReminders } from '../src/services/notifications';
 import { ErrorBoundary } from '../src/components/ErrorBoundary';
 import { useOTAUpdates } from '../src/hooks/useOTAUpdates';
@@ -90,7 +90,11 @@ function RootLayout() {
     // synchronous engine selector (getActiveTranscriber) sees the user's choice.
     void loadTranscriptionPreference();
     Promise.resolve(setupNotifications()).catch(() => {});
-    Promise.resolve(registerForPushNotifications()).catch(() => {});
+    // Mints the token AND sends it to the server, which nothing did before — a token
+    // was minted on every launch and thrown away, so the pipeline had no way to reach a
+    // closed app (GOO-355). Swallows everything: a missing token costs a completion
+    // notification, never a launch.
+    Promise.resolve(syncPushTokenToServer()).catch(() => {});
     Promise.resolve(restoreScheduledReminders()).catch(() => {});
   }, [initialize]);
 
