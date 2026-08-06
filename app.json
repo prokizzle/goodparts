@@ -65,7 +65,8 @@
           "iosUrlScheme": "com.googleusercontent.apps.775330661162-uue2tvqeb5qt55s00ijc2phnulaq83oc"
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "expo-secure-store"
     ],
     "platforms": [
       "ios",

@@ -1,6 +1,7 @@
 import 'react-native-url-polyfill/auto';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
+
+import { secureSessionStorage } from './secureStorage';
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL;
 // Accept either name for the anon (publishable) key.
@@ -18,7 +19,12 @@ if (USE_SUPABASE && (!SUPABASE_URL || !SUPABASE_ANON_KEY)) {
 
 export const supabase = createClient(SUPABASE_URL ?? '', SUPABASE_ANON_KEY ?? '', {
   auth: {
-    storage: AsyncStorage,
+    // Keychain/Keystore, not AsyncStorage. This value carries the refresh token —
+    // ongoing access to the account — and AsyncStorage is unencrypted app-container
+    // storage, readable from an unencrypted backup and outright on a rooted device
+    // (GOO-356). The adapter migrates existing installs on first read rather than
+    // signing them out, and falls back to AsyncStorage rather than ever throwing.
+    storage: secureSessionStorage,
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,

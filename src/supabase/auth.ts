@@ -8,7 +8,7 @@ import {
 } from '@react-native-google-signin/google-signin';
 import type { Session, User } from '@supabase/supabase-js';
 
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { secureSessionStorage } from './secureStorage';
 import * as Sentry from '@sentry/react-native';
 
 import { supabase } from './config';
@@ -157,13 +157,16 @@ async function redeemMergeClaim(claimToken: string): Promise<boolean> {
   return true;
 }
 
-/** Best-effort removal of the stored claim. Never throws; the caller has decided. */
+/**
+ * Best-effort removal of the stored claim. The caller has already decided; a claim left
+ * behind is spent anyway and the redeem path treats it as such.
+ *
+ * No try/catch: `secureSessionStorage.removeItem` cannot reject — it guards its own
+ * SecureStore and AsyncStorage calls and reports failures to Sentry itself. Wrapping it
+ * here would be dead code claiming to handle something that never arrives.
+ */
 async function clearMergeClaim(): Promise<void> {
-  try {
-    await AsyncStorage.removeItem(MERGE_CLAIM_KEY);
-  } catch (e) {
-    Sentry.captureException(toError(e), { tags: { flow: 'clearMergeClaim' } });
-  }
+  await secureSessionStorage.removeItem(MERGE_CLAIM_KEY);
 }
 
 /**
@@ -178,7 +181,7 @@ async function clearMergeClaim(): Promise<void> {
 export async function redeemPendingMergeClaim(): Promise<boolean> {
   let claimToken: string | null = null;
   try {
-    claimToken = await AsyncStorage.getItem(MERGE_CLAIM_KEY);
+    claimToken = await secureSessionStorage.getItem(MERGE_CLAIM_KEY);
   } catch {
     return false;
   }
@@ -288,10 +291,20 @@ export async function nativeSignIn(provider: NativeProvider): Promise<User | nul
     if (shouldBlockExistingAccountSignIn(strandedCount, strandedTakes)) {
       try {
         claimToken = await createMergeClaim();
-        await AsyncStorage.setItem(MERGE_CLAIM_KEY, claimToken);
+        await secureSessionStorage.setItem(MERGE_CLAIM_KEY, claimToken);
+        // Read back rather than trust the write. secureSessionStorage never throws —
+        // it degrades to AsyncStorage and reports, because it sits under sign-in and
+        // an adapter that throws is an app that cannot authenticate. That guarantee
+        // is right for the session and wrong here: this is the one caller whose
+        // SAFETY decision depends on the write having happened, and a swallowed
+        // failure would let sign-in proceed with no claim and strand the journal —
+        // the exact loss GOO-354 exists to prevent. So confirm it directly.
+        if ((await secureSessionStorage.getItem(MERGE_CLAIM_KEY)) !== claimToken) {
+          throw new Error('merge claim was not persisted');
+        }
       } catch (e) {
-        // Without a claim there is no way to carry the journal across, so fall back
-        // to the old behaviour: refuse, rather than sign in and strand it.
+        // Without a stored claim there is no way to carry the journal across, so fall
+        // back to the old behaviour: refuse, rather than sign in and strand it.
         Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
         throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes);
       }
