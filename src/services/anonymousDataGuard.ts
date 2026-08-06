@@ -105,3 +105,32 @@ export function anonymousDataWarning(
       'and sign in on the account these entries already belong to.',
   };
 }
+
+/**
+ * Thrown when the sign-in succeeded but the journal has not moved yet.
+ *
+ * This is a genuinely different outcome from both success and failure, and it is
+ * the one worth being careful about. The session has already switched, so the
+ * user IS signed in to the right account — but their earlier entries are still
+ * owned by the anonymous account and therefore invisible. Nothing is lost: the
+ * claim is unconsumed, the anonymous account is intact, and the token is kept so
+ * the merge can be retried. Saying "sign-in failed" here would be false, and
+ * saying nothing would leave the user staring at a journal that looks emptied.
+ */
+export class AnonymousDataMergeDeferredError extends Error {
+  constructor() {
+    super('Signed in, but this device’s entries have not moved yet');
+    this.name = 'AnonymousDataMergeDeferredError';
+  }
+}
+
+/** What the sign-in screen shows when the merge could not finish. */
+export function mergeDeferredWarning(): AnonymousDataWarning {
+  return {
+    title: 'You are signed in',
+    message:
+      'Your earlier entries from this device have not moved across yet, so they are ' +
+      'not in your journal right now. Nothing has been lost. We will keep trying, and ' +
+      'they will appear once it succeeds.',
+  };
+}

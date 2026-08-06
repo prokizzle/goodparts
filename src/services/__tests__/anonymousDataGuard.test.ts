@@ -1,6 +1,8 @@
 import {
+  AnonymousDataMergeDeferredError,
   AnonymousDataWouldBeLostError,
   anonymousDataWarning,
+  mergeDeferredWarning,
   shouldBlockExistingAccountSignIn,
 } from '../anonymousDataGuard';
 
@@ -126,5 +128,37 @@ describe('an unreadable durable queue is unknown, not empty', () => {
 
   it('carries the unreadable queue as null on the error', () => {
     expect(new AnonymousDataWouldBeLostError(0, null).pendingTakeCount).toBeNull();
+  });
+});
+
+describe('AnonymousDataMergeDeferredError', () => {
+  it('is its own type, because it is neither success nor failure', () => {
+    const error = new AnonymousDataMergeDeferredError();
+    expect(error instanceof AnonymousDataMergeDeferredError).toBe(true);
+    expect(error instanceof AnonymousDataWouldBeLostError).toBe(false);
+  });
+
+  it('names itself so a Sentry report is not an anonymous "Error"', () => {
+    expect(new AnonymousDataMergeDeferredError().name).toBe('AnonymousDataMergeDeferredError');
+  });
+});
+
+describe('mergeDeferredWarning', () => {
+  it('confirms the sign-in worked rather than reporting a failure', () => {
+    // The session HAS switched. "Sign-in failed" would be false, and would invite a
+    // retry of the wrong thing.
+    expect(mergeDeferredWarning().title).toBe('You are signed in');
+  });
+
+  it('explains why the journal looks empty', () => {
+    expect(mergeDeferredWarning().message).toContain('not in your journal right now');
+  });
+
+  it('says plainly that nothing was lost', () => {
+    expect(mergeDeferredWarning().message).toContain('Nothing has been lost');
+  });
+
+  it('promises the retry rather than leaving the user to act', () => {
+    expect(mergeDeferredWarning().message).toContain('keep trying');
   });
 });

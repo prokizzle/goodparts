@@ -4,6 +4,7 @@ import { addAppBreadcrumb } from '../services/sentry';
 import { collection, query, orderBy, limit, getDocs, getDoc, addDoc, Timestamp, doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db, ensureAuthenticated } from '../firebase/config';
 import { USE_SUPABASE, ensureSupabaseAuth } from '../supabase/config';
+import { redeemPendingMergeClaim } from '../supabase/auth';
 import * as sb from '../supabase/journal';
 import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboardingProfile';
 import { shouldSeedPrompts } from './onboardingSeedGate';
@@ -295,6 +296,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       const uid = USE_SUPABASE ? await ensureSupabaseAuth() : await ensureAuthenticated();
       set({ uid, isAuthenticated: true });
       addAppBreadcrumb('auth', USE_SUPABASE ? 'Supabase auth ready' : 'Firebase auth ready');
+      // Finish a merge that did not complete at sign-in — a crash, a kill or a
+      // dropped connection between switching sessions and redeeming leaves the claim
+      // waiting. BEFORE loadAll, so a successful retry means this bootstrap already
+      // shows the reclaimed journal instead of an empty one until the next launch.
+      // Never throws; a failure just means the entries are still pending.
+      if (USE_SUPABASE && (await redeemPendingMergeClaim())) {
+        addAppBreadcrumb('auth', 'Pending account merge completed');
+      }
       await get().loadAll();
       addAppBreadcrumb('journal', 'Journal data loaded');
       // Fire-and-forget after data loads (entry count is known): a brand-new user

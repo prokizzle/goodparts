@@ -18,8 +18,10 @@ import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { Typography } from '../../src/design-tokens/typography';
 import { signIn, AuthCancelledError, type AuthProvider } from '../../src/services/accountAuth';
 import {
+  AnonymousDataMergeDeferredError,
   AnonymousDataWouldBeLostError,
   anonymousDataWarning,
+  mergeDeferredWarning,
 } from '../../src/services/anonymousDataGuard';
 import { useJournalStore } from '../../src/store/journalStore';
 
@@ -52,6 +54,16 @@ export default function SignInScreen() {
       // an existing account would strand, so nothing happened on purpose. Say so
       // in those terms — "sign-in failed, try again" would invite the user to
       // retry until it worked, which is exactly what must not happen (GOO-354).
+      // Signed in, but the journal has not moved across yet. The session HAS
+      // switched, so this is not a failed sign-in — reload and leave, then explain
+      // why the journal looks emptier than they expect. A retry runs on next launch.
+      if (e instanceof AnonymousDataMergeDeferredError) {
+        await useJournalStore.getState().initialize();
+        const warning = mergeDeferredWarning();
+        Alert.alert(warning.title, warning.message);
+        router.back();
+        return;
+      }
       if (e instanceof AnonymousDataWouldBeLostError) {
         const warning = anonymousDataWarning(e.entryCount, e.pendingTakeCount);
         Alert.alert(warning.title, warning.message);

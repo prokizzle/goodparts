@@ -8,12 +8,18 @@ import {
 } from '@react-native-google-signin/google-signin';
 import type { Session, User } from '@supabase/supabase-js';
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Sentry from '@sentry/react-native';
+
 import { supabase } from './config';
+import { toError } from '../utils/errors';
 import {
+  AnonymousDataMergeDeferredError,
   AnonymousDataWouldBeLostError,
   shouldBlockExistingAccountSignIn,
 } from '../services/anonymousDataGuard';
 import { pendingTakeCount } from '../services/recording';
+import { claimAnonymousData, createMergeClaim } from './journal';
 
 // Native (id-token) auth integration. This is device-only, side-effecting glue —
 // it acquires an Apple/Google id token, then converts the CURRENT anonymous
@@ -119,6 +125,90 @@ async function googleToken(): Promise<NativeToken> {
   return { token: idToken, accessToken, fullName: response.data.user.name ?? null };
 }
 
+/**
+ * Where an unredeemed merge claim waits.
+ *
+ * Persisted BEFORE the session switch and cleared only once the merge has actually
+ * happened, so the window where the user is signed in but their journal has not
+ * moved is recoverable rather than silent. The claim is single-use and short-lived
+ * server-side, so a stale token is inert rather than dangerous.
+ */
+const MERGE_CLAIM_KEY = 'goodparts.pendingMergeClaim';
+
+/**
+ * Redeem a claim and clear it. Returns whether the journal actually moved.
+ *
+ * Never throws: by the time this runs the session has already switched, so a
+ * failure here is not a failed sign-in — it is a signed-in user whose entries have
+ * not arrived. The token is deliberately LEFT in storage on failure so
+ * {@link redeemPendingMergeClaim} can finish the job later.
+ */
+async function redeemMergeClaim(claimToken: string): Promise<boolean> {
+  try {
+    await claimAnonymousData(claimToken);
+  } catch (e) {
+    Sentry.captureException(toError(e), { tags: { flow: 'claimAnonymousData' } });
+    return false;
+  }
+  // The merge HAS happened by here. Clearing the key is housekeeping, so a storage
+  // failure must not turn a successful merge into a reported one — the retry path
+  // treats an already-consumed claim as spent anyway.
+  await clearMergeClaim();
+  return true;
+}
+
+/** Best-effort removal of the stored claim. Never throws; the caller has decided. */
+async function clearMergeClaim(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(MERGE_CLAIM_KEY);
+  } catch (e) {
+    Sentry.captureException(toError(e), { tags: { flow: 'clearMergeClaim' } });
+  }
+}
+
+/**
+ * Finish a merge that did not complete at sign-in time.
+ *
+ * Called on launch once a session exists. A claim survives a crash, a killed app or
+ * a dropped connection between switching sessions and redeeming, and this is what
+ * closes that window. A token whose claim has expired or was already consumed
+ * simply fails and is dropped — retrying it forever would be noise, and the
+ * anonymous account it named is either already merged or now unreachable either way.
+ */
+export async function redeemPendingMergeClaim(): Promise<boolean> {
+  let claimToken: string | null = null;
+  try {
+    claimToken = await AsyncStorage.getItem(MERGE_CLAIM_KEY);
+  } catch {
+    return false;
+  }
+  if (!claimToken) return false;
+
+  try {
+    await claimAnonymousData(claimToken);
+  } catch (e) {
+    // Three ways a claim is spent rather than merely failing, and all of them mean
+    // stop carrying it: it expired or was already consumed (claim_not_found), its
+    // account is no longer anonymous (not_anonymous), or the session never switched
+    // so we are still the account that minted it (cannot_claim_self — the sign-in
+    // that stored this token failed). Retrying any of those forever would report the
+    // same error on every launch until the TTL ran out.
+    const message = toError(e).message;
+    if (
+      message.includes('claim_not_found') ||
+      message.includes('not_anonymous') ||
+      message.includes('cannot_claim_self')
+    ) {
+      await clearMergeClaim();
+      return false;
+    }
+    Sentry.captureException(toError(e), { tags: { flow: 'redeemPendingMergeClaim' } });
+    return false;
+  }
+  await clearMergeClaim();
+  return true;
+}
+
 function isIdentityAlreadyLinked(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const { code, message } = error as { code?: string; message?: string };
@@ -188,16 +278,52 @@ export async function nativeSignIn(provider: NativeProvider): Promise<User | nul
     // cannot see them, and they are the MORE fragile half — a WAV on disk whose job
     // stops being drainable the moment the uid changes.
     const strandedTakes = await pendingTakeCount();
+
+    // A claim must be minted NOW, while the session is still anonymous: it is the
+    // only moment we can prove we hold this account, and `create_merge_claim`
+    // refuses any non-anonymous caller. It is also persisted before the switch, so
+    // a crash between switching and redeeming leaves a token to finish with rather
+    // than an orphaned account.
+    let claimToken: string | null = null;
     if (shouldBlockExistingAccountSignIn(strandedCount, strandedTakes)) {
-      throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes);
+      try {
+        claimToken = await createMergeClaim();
+        await AsyncStorage.setItem(MERGE_CLAIM_KEY, claimToken);
+      } catch (e) {
+        // Without a claim there is no way to carry the journal across, so fall back
+        // to the old behaviour: refuse, rather than sign in and strand it.
+        Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
+        throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes);
+      }
     }
+
     const { data, error } = await supabase.auth.signInWithIdToken({
       provider,
       token,
       access_token: accessToken,
     });
-    if (error) throw error;
+    if (error) {
+      // The session never switched, so the claim we just stored names the account we
+      // are STILL signed in as. Left behind, every launch would retry it, get
+      // cannot_claim_self, and report that until the TTL expired — noise about a
+      // merge that is not pending, for a sign-in that simply failed.
+      if (claimToken) await clearMergeClaim();
+      throw error;
+    }
     user = data.user;
+
+    // Redeem AFTER the switch, because the RPC moves rows into `auth.uid()` and that
+    // has to be the destination account by now.
+    if (claimToken) {
+      const merged = await redeemMergeClaim(claimToken);
+      if (!merged) {
+        // Signed in, but the journal has not moved. Nothing is lost — the claim is
+        // unconsumed and the anonymous account is intact — but the user's entries are
+        // invisible until a retry succeeds, so say so rather than let them find an
+        // empty journal.
+        throw new AnonymousDataMergeDeferredError();
+      }
+    }
   } else {
     // Runtime returns { user, session } for the id-token path (the declared
     // OAuth-web return type doesn't cover it), so read defensively.

@@ -837,3 +837,31 @@ export async function getEntryStatus(entryId: string): Promise<EntryRow | null> 
   if (error) throw error;
   return (data as EntryRow | null) ?? null;
 }
+
+/**
+ * Mint a claim proving this session holds the CURRENT (anonymous) account.
+ *
+ * Must be called while still anonymous — `create_merge_claim` refuses any other
+ * kind of session, because redeeming a claim deletes the account it names.
+ */
+export async function createMergeClaim(): Promise<string> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase.rpc('create_merge_claim');
+  if (error) throw error;
+  if (typeof data !== 'string' || data.length === 0) {
+    throw new Error('create_merge_claim returned no token');
+  }
+  return data;
+}
+
+/**
+ * Redeem a claim: move the anonymous account's journal into the CURRENT one.
+ *
+ * Called after the session has switched, so `auth.uid()` is the destination. The
+ * RPC is single-use and dies with the anonymous account it consumes.
+ */
+export async function claimAnonymousData(token: string): Promise<void> {
+  await ensureSupabaseAuth();
+  const { error } = await supabase.rpc('claim_anonymous_data', { p_token: token });
+  if (error) throw error;
+}
