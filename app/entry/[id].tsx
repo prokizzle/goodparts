@@ -11,6 +11,8 @@ import * as Sentry from '@sentry/react-native';
 import { useJournalStore } from '../../src/store/journalStore';
 import { isRunningStatus } from '../../src/data/pipelineUtils';
 import { formatEntryDate, statusBadge } from '../../src/components/journal/journalEntrySelectors';
+import { ContentMenu } from '../../src/components/ContentMenu';
+import { entryFields } from '../../src/services/contentActions';
 
 type EntryPart = {
   partId: string;
@@ -114,6 +116,13 @@ export default function EntryDetail() {
         <View style={[styles.statusBadge, { backgroundColor: badge.color + '22' }]}>
           <Text style={[styles.statusBadgeText, { color: badge.color }]}>{badge.label}</Text>
         </View>
+        {/* Renders nothing until there is something to copy — an entry still
+            transcribing has no fields (GOO-366). */}
+        <ContentMenu
+          fields={entryFields(entry)}
+          shareHeading={entry.title || fmt.date}
+          contentLabel="entry"
+        />
       </View>
 
       <View style={styles.body}>

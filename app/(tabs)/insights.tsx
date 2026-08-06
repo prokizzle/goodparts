@@ -10,6 +10,9 @@ import { CollectionStateView, RefreshErrorBanner } from '../../src/components/pr
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { useRecording } from '../../src/components/recording/RecordingProvider';
 import { useTheme } from '../../src/theme/ThemeContext';
+import { ContentMenu } from '../../src/components/ContentMenu';
+import { insightFields } from '../../src/services/contentActions';
+import { HitTarget } from '../../src/design-tokens/spacing';
 
 export default function InsightsTab() {
   const insets = useSafeAreaInsets();
@@ -41,11 +44,23 @@ export default function InsightsTab() {
           // The card is a plain View so the evidence rows below are their own tap
           // targets rather than touchables nested inside the reflect action.
           <View key={insight.id} style={styles.card}>
+            {/* Sibling of the reflect action, not nested inside it — the card is a plain
+                View precisely so its affordances stay separate tap targets. Absolutely
+                positioned into the corner; the touchable below reserves room for it so a
+                long title cannot run underneath. */}
+            <View style={styles.cardMenu}>
+              <ContentMenu
+                fields={insightFields(insight)}
+                shareHeading={insight.title}
+                contentLabel="insight"
+              />
+            </View>
             <TouchableOpacity
               activeOpacity={0.74}
               onPress={() => openInsightRecord(insight)}
               accessibilityRole="button"
               accessibilityLabel={`Reflect on: ${insight.title}`}
+              style={styles.cardTap}
             >
               <Text style={[Typography.sectionEyebrow, { color: insight.accentColor || colors.accent, marginBottom: 4 }]}>{insight.type.toUpperCase()}</Text>
               <Text style={[Typography.title2, { fontSize: 20 }]}>{insight.title}</Text>
@@ -98,6 +113,11 @@ export default function InsightsTab() {
 }
 const makeStyles = (c: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
   card: { marginHorizontal: 18, marginBottom: 12, padding: 18, borderRadius: 18, backgroundColor: c.surfaceCard, borderWidth: 0.5, borderColor: c.hairline },
+  // Corner of the card, above the reflect action rather than inside it.
+  cardMenu: { position: 'absolute', top: 4, right: 4, zIndex: 1 },
+  // Reserves the menu's ACTUAL width. 32 was a guess and the trigger is a full
+  // HitTarget (44), so a long title still ran under the last 12pt of the button.
+  cardTap: { paddingRight: HitTarget },
   reflectRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 },
   evidence: { marginTop: 14, paddingTop: 12, borderTopWidth: 0.5, borderTopColor: c.hairline, gap: 8 },
   // 44 is HitTarget — an evidence row is a real navigation target, not a caption.

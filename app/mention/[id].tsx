@@ -14,6 +14,8 @@ import { useJournalStore, type FSMention } from '../../src/store/journalStore';
 import { formatEntryDate } from '../../src/components/journal/journalEntrySelectors';
 import { useTheme } from '../../src/theme/ThemeContext';
 import type { RelatedPart } from '../../src/supabase/journal';
+import { ContentMenu } from '../../src/components/ContentMenu';
+import { mentionFields } from '../../src/services/contentActions';
 
 type Appearance = { entryId: string; context: string | null; createdAt: string | null };
 
@@ -213,6 +215,11 @@ export default function MentionDetail() {
         <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
           <Text style={styles.backText}>{'← Mentions'}</Text>
         </TouchableOpacity>
+        <ContentMenu
+          fields={mentionFields(mention)}
+          shareHeading={mention.name || mention.canonicalName}
+          contentLabel={mention.type === 'person' ? 'person' : 'mention'}
+        />
       </View>
 
       <View style={styles.body}>
@@ -377,7 +384,16 @@ export default function MentionDetail() {
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     notFound: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 18 },
-    header: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 4 },
+    // Row, so the ContentMenu sits beside the back button rather than under it.
+    // entry/[id].tsx was already a row; these two only ever held one child.
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 18,
+      paddingTop: 8,
+      paddingBottom: 4,
+    },
     backBtn: { paddingVertical: 6, paddingRight: 12, alignSelf: 'flex-start' },
     backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
     body: { paddingHorizontal: 18 },
