@@ -32,6 +32,13 @@ import {
 } from './transcriptionQueue';
 
 import {
+  classifyTranscriptionFailure,
+  LOCAL_TRANSCRIBE_TIMEOUT_MESSAGE,
+  retryDelayMs,
+  shouldRetryTranscription,
+} from './transcriptionRetryPolicy';
+
+import {
   WHISPER_MODEL_FILENAME,
   WHISPER_MODEL_URL,
   WHISPER_MODEL_BYTES,
@@ -963,6 +970,27 @@ async function persistMarkSubmitted(jobId: string, entryId: string): Promise<voi
   });
 }
 
+/**
+ * Record that a network-shaped attempt failed, so the retry budget survives a kill.
+ *
+ * Mirrors persistMarkSubmitted: the runtime queue and the durable set both carry the
+ * job, so both have to be updated or a relaunch would read a stale count.
+ */
+async function persistNetworkAttempt(jobId: string, attempts: number): Promise<void> {
+  return serializePersist(async () => {
+    persistedJobs = persistedJobs.map((job) =>
+      job.jobId === jobId ? { ...job, networkAttempts: attempts } : job,
+    );
+    queueState = {
+      ...queueState,
+      queue: queueState.queue.map((job) =>
+        job.jobId === jobId ? { ...job, networkAttempts: attempts } : job,
+      ),
+    };
+    await writePersistedJobs(persistedJobs);
+  });
+}
+
 /** Called from the save path as soon as submit_entry / submit_audio_entry returns. */
 export async function markJobSubmitted(jobId: string, entryId: string): Promise<void> {
   await persistMarkSubmitted(jobId, entryId);
@@ -1042,6 +1070,34 @@ function registerReconnectDrain(): void {
     }
     void drainTranscriptions();
   });
+}
+
+// The pending automatic re-drain, or null. Only ever one: the drain re-reads the whole
+// queue when it wakes, so a second timer could only race the first to do the same work.
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Wake the worker after a network failure's backoff.
+ *
+ * Deliberately separate from {@link registerReconnectDrain}, which only fires on a
+ * connectivity TRANSITION and so never fires for a failure that happened while the
+ * device stayed nominally online — the exact shape of GOODPARTS-IOS-16, where the
+ * request never left the device but the network never went down.
+ *
+ * The newest request wins, replacing any timer already pending. Keeping the first
+ * instead would break the backoff whenever the two recoveries interleave: a reconnect
+ * re-drain that fails again asks for the LONGER next delay, and an earlier timer still
+ * standing would fire well before it — spending the whole budget in a few seconds when
+ * the point of the budget is to span the ~22 second recovery seen in production.
+ * Only one job is ever waiting (the drain breaks after deferring), so the most recent
+ * request is always the most current view of that job's remaining budget.
+ */
+function scheduleTranscriptionRetry(delayMs: number): void {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void drainTranscriptions();
+  }, delayMs);
 }
 
 /**
@@ -1257,6 +1313,38 @@ async function drainTranscriptions(): Promise<void> {
             message: (e as Error)?.message ?? String(e),
           });
         }
+
+        // Not every failure is final. A request that never left the device, or a 5xx,
+        // is the far end saying "not now" rather than "no" — and until this existed
+        // both were treated identically to a missing file. GOODPARTS-IOS-16 is the
+        // shape of it: the same edge function answered 200 twenty-two seconds after
+        // the take had already been marked failed and handed to the user to deal with.
+        const kind = classifyTranscriptionFailure(e, gated);
+        const attempts = (job.networkAttempts ?? 0) + 1;
+        if (shouldRetryTranscription(kind, attempts)) {
+          // No notify: the card stays "Transcribing your entry…", which is the truth —
+          // the take is still being worked on. Announcing a blip that clears in five
+          // seconds is precisely the noise this exists to remove.
+          Sentry.addBreadcrumb({
+            category: 'transcription',
+            level: 'info',
+            message: 'retrying a network-shaped transcription failure',
+            data: { jobId: job.jobId, attempts },
+          });
+          await persistNetworkAttempt(job.jobId, attempts);
+          queueState = deferJob(queueState, job.jobId);
+          // Both recoveries, because they cover different failures: the reconnect hook
+          // catches a real offline→online transition, the timer catches a blip that
+          // never moved the connectivity state. Whichever fires first re-drains; the
+          // other then finds the work already done and no-ops.
+          registerReconnectDrain();
+          scheduleTranscriptionRetry(retryDelayMs(attempts));
+          // Break rather than continue: defer leaves the job at the head of the queue,
+          // so looping would re-pick it immediately and spend the whole budget in one
+          // tight loop with none of the waiting that makes a retry worth doing.
+          break;
+        }
+
         if (!gated) {
           Sentry.captureException(e, { tags: { flow: 'drainTranscriptions' } });
         }
@@ -1371,7 +1459,11 @@ export async function retryTranscription(jobId: string): Promise<boolean> {
     });
     return false;
   }
-  queueState = enqueue(queueState, job);
+  // A manual Retry is the user deciding to try again, so it gets a fresh network
+  // budget. Without the reset, a take whose automatic retries were already spent
+  // would fail terminally on the very next blip, every time it was retried.
+  await persistNetworkAttempt(jobId, 0);
+  queueState = enqueue(queueState, { ...job, networkAttempts: 0 });
   notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt);
   void drainTranscriptions();
   return true;
@@ -1609,7 +1701,7 @@ async function transcribeWithWhisper(
   const handle = ctx.transcribe(wavUri, { language: opts.language });
   let res: WhisperTranscriptionResult;
   try {
-    res = await withTimeout(handle.promise, TRANSCRIBE_TIMEOUT_MS, 'Transcription timed out');
+    res = await withTimeout(handle.promise, TRANSCRIBE_TIMEOUT_MS, LOCAL_TRANSCRIBE_TIMEOUT_MESSAGE);
   } catch (e) {
     if (typeof handle.stop === 'function') {
       try {

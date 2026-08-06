@@ -45,6 +45,17 @@ export interface TranscriptionJob {
    */
   submittedEntryId?: string;
   /**
+   * How many times the drain has failed this take with a NETWORK-shaped error.
+   *
+   * Persisted so the budget survives a kill: without it a relaunch would restart
+   * the count and a take could retry forever across sessions. Absent on jobs
+   * written before this existed, which reads as zero — the correct start.
+   *
+   * Only network failures increment it. A terminal failure fails the take
+   * immediately, so it never gets this far.
+   */
+  networkAttempts?: number;
+  /**
    * The Supabase/Firebase uid of the session that recorded this take.
    *
    * The queue is a single AsyncStorage record shared by every session on the device, so
