@@ -2,6 +2,9 @@ import { Platform } from 'react-native';
 import { after, type LiveActivityDismissalPolicy } from 'expo-widgets';
 import EntryProgressActivity from '../widgets/EntryProgressActivity';
 import type { LiveActivityContent } from './liveActivityState';
+import { registerLiveActivityToken } from '../supabase/journal';
+import { USE_SUPABASE } from '../supabase/config';
+import { toError } from '../utils/errors';
 import { addAppBreadcrumb } from './sentry';
 
 /** What the widget renders. Deliberately narrow: no user-derived content reaches a Lock Screen. */
@@ -49,9 +52,64 @@ let reclaimed = false;
  */
 const SUPPORTED = Platform.OS === 'ios';
 
-/** The per-activity APNs update token. Null until an activity has started. Part 2 consumes this. */
+/**
+ * The token this module has already handed to the server, so it is not sent repeatedly.
+ *
+ * Separate from `pushToken` because they answer different questions: `pushToken` is what
+ * ActivityKit currently says, and this is what the server has been told. They differ for
+ * the whole window between a token arriving and the round trip completing, and they
+ * differ permanently if that round trip fails.
+ */
+let publishedToken: string | null = null;
+
+/** The per-activity APNs update token. Null until an activity has started. */
 export function currentPushToken(): string | null {
   return pushToken;
+}
+
+/**
+ * Hand the token to the server, which is the only thing that makes the card endable
+ * while the app is closed (GOO-355).
+ *
+ * That closed-app case is the entire point. `LiveActivityBridge` reconciles the card
+ * against the in-flight queue perfectly — as long as there is a JS context to run it.
+ * The pipeline routinely finishes minutes after the user pockets the phone, and without
+ * this the card sits at "Working on your entry" until ActivityKit's eight-hour ceiling.
+ *
+ * Fire-and-forget, and failures are swallowed to a breadcrumb. A journal entry must not
+ * fail because a Lock Screen row could not be registered, and this runs on a path that
+ * submitting an entry goes through.
+ *
+ * On failure the memo is cleared rather than left set, so the next token event or the
+ * next pipeline update retries instead of the card being silently unendable for the rest
+ * of the run. That is why the update path calls this too: deduplication makes it a no-op
+ * once the token has landed, and a fresh attempt while it has not.
+ */
+function publishToken(token: string | null): void {
+  // The RPC only exists on the Supabase backend. On the Firebase path every call would
+  // throw out of ensureSupabaseAuth, clear the memo, and be retried by the next tick —
+  // a breadcrumb every few seconds for the life of the pipeline, about a feature that
+  // cannot work on that backend anyway. Same guard, same reason, as
+  // `syncPushTokenToServer`.
+  if (!USE_SUPABASE) return;
+  // Null before an activity has one, and empty if the native side ever hands back a
+  // blank. The RPC rejects an empty token anyway; not sending it keeps that from
+  // arriving as a breadcrumb about a failure nothing can act on.
+  if (token === null || token.length === 0 || token === publishedToken) return;
+  publishedToken = token;
+  void registerLiveActivityToken(token).catch((e: unknown) => {
+    // Only if this is still the token in flight. A rotation can land while this request
+    // is open, and clearing unconditionally would discard the memo for a NEWER token
+    // that may already have registered successfully — costing a redundant round trip on
+    // every later tick.
+    if (publishedToken === token) publishedToken = null;
+    addAppBreadcrumb('live-activity', 'Live Activity token could not be registered', {
+      // toError rather than an `instanceof Error` check: the thing this actually catches
+      // is a Supabase PostgrestError, which is a plain object with a `message` — the one
+      // case a bare instanceof test would reduce to "unknown" and throw away.
+      reason: toError(e).message,
+    }, 'warning');
+  });
 }
 
 function propsFor(content: LiveActivityContent): ActivityProps {
@@ -102,6 +160,7 @@ async function reclaimLeftovers(
 function attachTokenListener(target: Activity): void {
   tokenSubscription = target.addPushTokenListener((event) => {
     pushToken = event.pushToken;
+    publishToken(event.pushToken);
   });
 }
 
@@ -119,6 +178,8 @@ export async function startOrUpdate(content: LiveActivityContent): Promise<void>
   try {
     if (activity) {
       await activity.update(props);
+      // The retry point. Deduplicated, so this costs nothing once the token has landed.
+      publishToken(pushToken);
       return;
     }
     // 'immediate' rather than 'default': a leftover is being replaced right now, so
@@ -147,6 +208,7 @@ export async function startOrUpdate(content: LiveActivityContent): Promise<void>
     // results rather than writing them over a newer decision.
     if (activity !== started) return;
     pushToken = token;
+    publishToken(token);
     attachTokenListener(started);
   } catch (e) {
     addAppBreadcrumb('live-activity', 'Live Activity could not start or update', {
@@ -156,6 +218,9 @@ export async function startOrUpdate(content: LiveActivityContent): Promise<void>
     tokenSubscription = null;
     activity = null;
     pushToken = null;
+    // The token dies with its activity, so the memo must not outlive it — otherwise a
+    // later activity that happened to be handed the same token would never be published.
+    publishedToken = null;
   }
 }
 
@@ -196,5 +261,8 @@ export async function end(content: LiveActivityContent): Promise<void> {
     tokenSubscription = null;
     activity = null;
     pushToken = null;
+    // The token dies with its activity, so the memo must not outlive it — otherwise a
+    // later activity that happened to be handed the same token would never be published.
+    publishedToken = null;
   }
 }

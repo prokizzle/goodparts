@@ -199,6 +199,22 @@ export async function registerPushToken(token: string, platform: 'ios' | 'androi
   if (error) throw error;
 }
 
+/**
+ * Claim a Live Activity push token for the signed-in user (GOO-355).
+ *
+ * Distinct from {@link registerPushToken}, which addresses the DEVICE and lives until
+ * uninstall. This addresses one CARD and dies with it, so rows are expected to pile up
+ * and be cleaned by the RPC's own age sweep and by the worker pruning what APNs rejects.
+ *
+ * Like the device token, the owner comes from `auth.uid()` — there is nothing here a
+ * caller could point at that is not already theirs.
+ */
+export async function registerLiveActivityToken(token: string): Promise<void> {
+  await ensureSupabaseAuth();
+  const { error } = await supabase.rpc('register_live_activity_token', { p_token: token });
+  if (error) throw error;
+}
+
 export async function seedPrompts(firstPart: string | null, focus: string | null): Promise<void> {
   await ensureSupabaseAuth();
   const { error } = await supabase.rpc('seed_prompts', {

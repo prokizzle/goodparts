@@ -38,6 +38,10 @@ interface LoadOptions {
   platform?: string;
   start?: jest.Mock;
   getInstances?: jest.Mock;
+  /** Stands in for the `register_live_activity_token` RPC. */
+  register?: jest.Mock;
+  /** The backend flag. The RPC only exists on the Supabase path. */
+  useSupabase?: boolean;
 }
 
 /**
@@ -47,9 +51,18 @@ interface LoadOptions {
  * state (`activity`, `pushToken`, `adoptionAttempted`, ...) at module scope.
  */
 function loadModule(options: LoadOptions = {}): typeof import('../liveActivity') {
-  const { platform = 'ios', start = jest.fn(), getInstances = jest.fn().mockReturnValue([]) } = options;
+  const {
+    platform = 'ios',
+    start = jest.fn(),
+    getInstances = jest.fn().mockReturnValue([]),
+    register = jest.fn().mockResolvedValue(undefined),
+    useSupabase = true,
+  } = options;
   jest.resetModules();
   jest.doMock('react-native', () => ({ Platform: { OS: platform } }));
+  // The RPC module reaches the Supabase client at import time; only this one call is used.
+  jest.doMock('../../supabase/journal', () => ({ registerLiveActivityToken: register }));
+  jest.doMock('../../supabase/config', () => ({ USE_SUPABASE: useSupabase }));
   jest.doMock('../../widgets/EntryProgressActivity', () => ({
     __esModule: true,
     default: { start, getInstances },
@@ -334,5 +347,166 @@ describe('liveActivity', () => {
 
     expect(activity.addPushTokenListener).not.toHaveBeenCalled();
     expect(mod.currentPushToken()).toBeNull();
+  });
+});
+
+describe('publishing the token to the server', () => {
+  // Without this the card cannot be ended while the app is closed — which is the only
+  // case the card exists for. LiveActivityBridge already handles the running-app case.
+
+  it('registers the token as soon as an activity starts', async () => {
+    const register = jest.fn().mockResolvedValue(undefined);
+    const start = jest.fn().mockReturnValue(makeActivity());
+    const { startOrUpdate } = loadModule({ start, register });
+
+    await startOrUpdate(content());
+
+    expect(register).toHaveBeenCalledWith('token-1');
+  });
+
+  it('registers a rotated token, because the old one stops working', async () => {
+    const register = jest.fn().mockResolvedValue(undefined);
+    const activity = makeActivity();
+    const start = jest.fn().mockReturnValue(activity);
+    const { startOrUpdate } = loadModule({ start, register });
+    await startOrUpdate(content());
+
+    const listener = activity.addPushTokenListener.mock.calls[0][0];
+    listener({ activityId: 'a', pushToken: 'token-2' });
+
+    expect(register).toHaveBeenNthCalledWith(2, 'token-2');
+  });
+
+  it('sends each token once, however often the pipeline ticks', async () => {
+    // startOrUpdate runs on every jobs change; an RPC per progress update would be a
+    // request every few seconds for the life of the pipeline.
+    const register = jest.fn().mockResolvedValue(undefined);
+    const activity = makeActivity();
+    const start = jest.fn().mockReturnValue(activity);
+    const { startOrUpdate } = loadModule({ start, register });
+
+    await startOrUpdate(content());
+    await startOrUpdate(content({ progress: 0.6 }));
+    await startOrUpdate(content({ progress: 0.9 }));
+
+    const listener = activity.addPushTokenListener.mock.calls[0][0];
+    listener({ activityId: 'a', pushToken: 'token-1' });
+
+    expect(register).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries on the next update when registration failed', async () => {
+    // A single failed round trip must not leave the card unendable for the whole run.
+    const register = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(undefined);
+    const start = jest.fn().mockReturnValue(makeActivity());
+    const { startOrUpdate } = loadModule({ start, register });
+
+    await startOrUpdate(content());
+    await Promise.resolve(); // let the rejection settle and clear the memo
+    await startOrUpdate(content({ progress: 0.6 }));
+
+    expect(register).toHaveBeenCalledTimes(2);
+    expect(register).toHaveBeenNthCalledWith(2, 'token-1');
+  });
+
+  it('does not fail the caller when registration rejects', async () => {
+    // This runs on the path submitting an entry goes through. A Lock Screen row is not
+    // worth failing a journal entry over.
+    const register = jest.fn().mockRejectedValue(new Error('offline'));
+    const start = jest.fn().mockReturnValue(makeActivity());
+    const { startOrUpdate, currentPushToken } = loadModule({ start, register });
+
+    await expect(startOrUpdate(content())).resolves.toBeUndefined();
+    expect(currentPushToken()).toBe('token-1');
+  });
+
+  it('registers nothing on a platform with no Live Activities', async () => {
+    const register = jest.fn();
+    const { startOrUpdate } = loadModule({ platform: 'android', register });
+
+    await startOrUpdate(content());
+
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the native side hands back a blank token', async () => {
+    // The RPC rejects an empty token; not sending it keeps that from arriving as a
+    // breadcrumb about a failure nothing can act on.
+    const register = jest.fn().mockResolvedValue(undefined);
+    const activity = makeActivity({ getPushToken: jest.fn().mockResolvedValue('') });
+    const start = jest.fn().mockReturnValue(activity);
+    const { startOrUpdate } = loadModule({ start, register });
+
+    await startOrUpdate(content());
+    await startOrUpdate(content({ progress: 0.6 }));
+
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it('logs a fallback reason when registration rejects with something other than an Error', async () => {
+    const register = jest.fn().mockRejectedValue('nope');
+    const start = jest.fn().mockReturnValue(makeActivity());
+    const { startOrUpdate } = loadModule({ start, register });
+
+    await expect(startOrUpdate(content())).resolves.toBeUndefined();
+    await Promise.resolve();
+
+    expect(register).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing on the Firebase backend, where the RPC does not exist', async () => {
+    // Every call would throw out of ensureSupabaseAuth, clear the memo, and be retried
+    // by the next tick — a breadcrumb every few seconds about a feature that cannot work
+    // on that backend at all.
+    const register = jest.fn();
+    const start = jest.fn().mockReturnValue(makeActivity());
+    const { startOrUpdate } = loadModule({ start, register, useSupabase: false });
+
+    await startOrUpdate(content());
+    await startOrUpdate(content({ progress: 0.6 }));
+
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it('keeps a newer token memoised when an older request fails after it', async () => {
+    // A rotation can land while the first request is still open. Clearing the memo
+    // unconditionally would discard it for a token that may already have registered,
+    // costing a redundant round trip on every later tick.
+    let failFirst: (e: unknown) => void = () => {};
+    const register = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise((_, reject) => { failFirst = reject; }))
+      .mockResolvedValue(undefined);
+    const activity = makeActivity();
+    const start = jest.fn().mockReturnValue(activity);
+    const { startOrUpdate } = loadModule({ start, register });
+
+    await startOrUpdate(content());               // publishes token-1, stays pending
+    const listener = activity.addPushTokenListener.mock.calls[0][0];
+    listener({ activityId: 'a', pushToken: 'token-2' }); // publishes token-2, resolves
+    await Promise.resolve();
+
+    failFirst(new Error('offline'));              // token-1 fails, but token-2 is current
+    await Promise.resolve();
+    await Promise.resolve();
+
+    await startOrUpdate(content({ progress: 0.6 }));
+    expect(register).toHaveBeenCalledTimes(2);    // no redundant third call for token-2
+  });
+
+  it('re-registers after an activity ends, since the next one is a new card', async () => {
+    const register = jest.fn().mockResolvedValue(undefined);
+    const activity = makeActivity();
+    const start = jest.fn().mockReturnValue(activity);
+    const { startOrUpdate, end } = loadModule({ start, register });
+
+    await startOrUpdate(content());
+    await end(content({ isTerminal: true }));
+    await startOrUpdate(content());
+
+    expect(register).toHaveBeenCalledTimes(2);
   });
 });
