@@ -1,24 +1,18 @@
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { useRecording } from '../recording/RecordingProvider';
+import { Typography } from '../../design-tokens/typography';
 import { SurfaceCard } from '../primitives';
 import { RecordHeroFooter } from './recordHero/RecordHeroFooter';
 import { RecordHeroIdle } from './recordHero/RecordHeroIdle';
 import type { PromptOption } from './promptGenerator';
 import { RECORDING_SHEET_COLLAPSED_HEIGHT } from '../recording/recordingSheetState';
+import { recordingYieldedContent } from './recordHero/yieldedContent';
 
 interface RecordHeroCardProps {
   recording: boolean;
-  durationLabel: string;
-  partialTranscript?: string;
   error?: string | null;
   hint?: string | null;
-  /** The gentle prompt shown as the card's context (server prompt or fallback). */
-  promptText: string;
-  /** True when `promptText` is a real server prompt (vs the fallback nudge). */
-  isServerPrompt: boolean;
-  /** True when the in-flight take was started via "Just speak freely" — the
-   *  recording card then shows no prompt, since a free entry answers none. */
-  recordingIsFree: boolean;
   /** Swipeable prompt options for the idle card (GOO-316). */
   promptOptions: PromptOption[];
   /** The selected option index. */
@@ -33,13 +27,8 @@ interface RecordHeroCardProps {
 
 export function RecordHeroCard({
   recording,
-  durationLabel,
-  partialTranscript,
   error,
   hint,
-  promptText,
-  isServerPrompt,
-  recordingIsFree,
   promptOptions,
   promptIndex,
   onPromptIndexChange,
@@ -48,6 +37,11 @@ export function RecordHeroCard({
 }: RecordHeroCardProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
+  // The CAPTURED prompt, from the provider, not the card's current selection. The pool
+  // shifts under a live take (usePromptSync, GOO-318), so a live read can echo a prompt
+  // the take is not answering while the sheet shows the right one (GOO-370).
+  const { activePromptText } = useRecording();
+  const yielded = recordingYieldedContent(activePromptText);
   return (
     <SurfaceCard style={styles.recordHero}>
       <View style={styles.recordWashOne} />
@@ -57,7 +51,17 @@ export function RecordHeroCard({
         // app-wide now, so rendering it here too would put two live timers and two stop
         // buttons on the journal tab. The sheet is docked above the tab bar and stays
         // reachable from every screen, which the hero never was.
-        <View style={styles.recordYielded} />
+        //
+        // Yielding the CONTROLS is not the same as yielding the space, though, and for a
+        // while this was an empty box of exactly the sheet's height — reserved so the feed
+        // does not jump, and reading as a broken card (GOO-370). It now carries the one
+        // thing the sheet cannot show while collapsed: what the take is about.
+        <View style={styles.recordYielded}>
+          <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>
+            {yielded.eyebrow}
+          </Text>
+          <Text style={styles.yieldedBody}>{yielded.body}</Text>
+        </View>
       ) : (
         // The hero returns to idle the instant capture stops — transcription now
         // runs in the background and shows per-card in the feed (no blocking state).
@@ -81,6 +85,17 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     // matching literal — duplicated, the two silently drift apart.
     recordYielded: {
       minHeight: RECORDING_SHEET_COLLAPSED_HEIGHT,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 8,
+    },
+    yieldedBody: {
+      fontFamily: Typography.title2.fontFamily,
+      fontSize: 17,
+      lineHeight: 23,
+      color: colors.textPrimary,
+      textAlign: 'center',
+      marginTop: 6,
     },
     recordHero: {
       position: 'relative',

@@ -232,13 +232,8 @@ export default function JournalTab() {
             <MergeCandidateBanner />
             <RecordHeroCard
               recording={recording}
-              durationLabel={formatRecordingDuration(duration)}
-              partialTranscript={partialTranscript}
               error={error}
               hint={hint}
-              promptText={cardPrompt.text}
-              isServerPrompt={cardPrompt.id !== null}
-              recordingIsFree={recordingIsFreeRef.current}
               promptOptions={promptOptions}
               promptIndex={selectedIndex}
               onPromptIndexChange={setPromptIndex}

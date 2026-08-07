@@ -52,6 +52,15 @@ interface RecordingContextValue {
   openInsightRecord: (insight: Insight) => void;
   /** Surface the paywall (e.g. from the Pro entry points). */
   showPaywall: () => void;
+  /**
+   * The prompt the LIVE take is answering, captured when it started.
+   *
+   * Undefined for a free take, which answers none — so this doubles as the free-take
+   * signal. Snapshotted rather than read live because the card's prompt pool is not
+   * stable during a take: usePromptSync refreshes server prompts and GOO-318 retires
+   * them, so a live read can drift onto a different prompt mid-recording (GOO-370).
+   */
+  activePromptText: string | undefined;
 }
 
 const RecordingContext = createContext<RecordingContextValue | null>(null);
@@ -318,8 +327,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const mergedHint = hint ?? (showModelStatus ? model.hint : null);
 
   const value = useMemo(
-    () => ({ recording, duration, partialTranscript, error: mergedError, hint: mergedHint, beginRecord, openInsightRecord, showPaywall }),
-    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, openInsightRecord, showPaywall],
+    () => ({ recording, duration, partialTranscript, error: mergedError, hint: mergedHint, beginRecord, openInsightRecord, showPaywall, activePromptText }),
+    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, openInsightRecord, showPaywall, activePromptText],
   );
 
   return (
