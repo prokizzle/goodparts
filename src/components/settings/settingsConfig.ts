@@ -44,7 +44,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   },
   {
     title: 'Privacy & data',
-    footer: 'Your recordings are transcribed into text and never used to train AI. AI analysis is opt-in and uses anonymized text only.',
+    footer: 'Your recordings become text, and that text is analyzed to find your parts, the people you mention, and your insights. Nothing you write is ever used to train AI.',
     rows: [
       { key: 'privacy', icon: 'check', iconColor: 'success', title: 'Privacy & data', subtitle: 'Encrypted · never trains AI', route: '/settings/privacy' },
       // Shown only when cloud transcription is enabled (filtered at runtime in
