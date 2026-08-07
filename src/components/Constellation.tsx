@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { PipelineJob, stagesFor } from '../data/pipeline';
 import { ConstellationBreatheSoft } from './constellation/ConstellationBreatheSoft';
 import { ConstellationDot } from './constellation/ConstellationDot';
@@ -9,10 +10,18 @@ const MAX_DOTS = 5;
 interface Props {
   jobs: PipelineJob[];
   size?: number;
+  /**
+   * Override the system setting. Omit it — the default is the OS value, which is what
+   * this should follow. Present so a test or a preview can force either state.
+   */
   reduceMotion?: boolean;
 }
 
-export function Constellation({ jobs, size = 56, reduceMotion = false }: Props) {
+export function Constellation({ jobs, size = 56, reduceMotion: override }: Props) {
+  // Defaulted to `false` until now, and no caller ever passed anything, so the breathing
+  // and the orbiting dots ran regardless of the setting (GOO-369 follow-up).
+  const systemReduceMotion = useReducedMotion();
+  const reduceMotion = override ?? systemReduceMotion;
   const running = useMemo(() => jobs.filter((j) => j.state === 'running'), [jobs]);
   if (running.length === 0) return null;
 

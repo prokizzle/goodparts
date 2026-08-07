@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { PipelineStage } from '../data/pipeline';
 import { GoodPartsIcon, GoodPartsIconName } from './GoodPartsIcon';
 import { resolveStageIcon } from './stageIconMap';
@@ -8,10 +9,14 @@ interface Props {
   stage: PipelineStage;
   status: 'done' | 'active' | 'upcoming' | 'failed' | 'paused' | 'queued';
   size?: number;
+  /**
+   * Override the system setting. Omit it — the default is the OS value. Present so a
+   * test or a preview can force either state.
+   */
   reduceMotion?: boolean;
 }
 
-export const StageGlyph = React.memo(function StageGlyph({ stage, status, size = 38, reduceMotion = false }: Props) {
+export const StageGlyph = React.memo(function StageGlyph({ stage, status, size = 38, reduceMotion }: Props) {
   const tone = stage.tone;
   const icon = resolveStageIcon(stage.icon);
 
@@ -37,9 +42,13 @@ export const StageGlyph = React.memo(function StageGlyph({ stage, status, size =
   );
 });
 
-function ActiveGlyph({ tone, icon, size, reduceMotion }: {
-  tone: string; icon: GoodPartsIconName; size: number; reduceMotion: boolean;
+function ActiveGlyph({ tone, icon, size, reduceMotion: override }: {
+  tone: string; icon: GoodPartsIconName; size: number; reduceMotion?: boolean;
 }) {
+  // Read here rather than in StageGlyph: this is the only branch that animates, and
+  // StageGlyph returns early for every other status before reaching it.
+  const systemReduceMotion = useReducedMotion();
+  const reduceMotion = override ?? systemReduceMotion;
   const haloOpacity = useRef(new Animated.Value(0.3)).current;
   useEffect(() => {
     if (reduceMotion) {

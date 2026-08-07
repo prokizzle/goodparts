@@ -9,10 +9,17 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { Typography } from '../../../design-tokens/typography';
 import { useTheme } from '../../../theme/ThemeContext';
 import { GoodPartsIcon } from '../../GoodPartsIcon';
 import type { PromptOption } from '../promptGenerator';
+import {
+  nextPromptIndex,
+  pagerMetrics,
+  PROMPT_ROTATE_MS,
+  shouldAutoRotate,
+} from './promptPagerState';
 
 interface RecordHeroIdleProps {
   /** Swipeable prompt options; options[index] is recorded on the mic tap (GOO-316). */
@@ -39,16 +46,34 @@ export function RecordHeroIdle({ options, index, onIndexChange, onPress, onRecor
   const selected = options[index] ?? options[0];
   const isServerPrompt = selected?.id != null;
   const canSwipe = options.length > 1;
+  const { pageWidth, peek } = pagerMetrics(width);
+
+  // Latched, never cleared: see shouldAutoRotate. Once the user has chosen a prompt the
+  // card must hold still, because the mic records whichever one is showing.
+  const [hasInteracted, setHasInteracted] = useState(false);
+  const reduceMotion = useReducedMotion();
+  const autoRotate = shouldAutoRotate({ count: options.length, hasInteracted, reduceMotion });
 
   // Keep the pager aligned to the selected index when it changes externally (e.g.
   // the pool shrank after a prompt retired, GOO-318) or after the width is known.
   useEffect(() => {
-    if (width > 0) scrollRef.current?.scrollTo({ x: index * width, animated: false });
-  }, [index, width]);
+    if (pageWidth > 0) scrollRef.current?.scrollTo({ x: index * pageWidth, animated: false });
+  }, [index, pageWidth]);
+
+  // Advance on a timer so a user who never discovers the swipe still sees more than one
+  // prompt. Depends on `index` so the interval restarts from each new prompt rather than
+  // running down while the user reads (GOO-369).
+  useEffect(() => {
+    if (!autoRotate) return;
+    const timer = setTimeout(() => {
+      onIndexChange(nextPromptIndex(index, options.length));
+    }, PROMPT_ROTATE_MS);
+    return () => clearTimeout(timer);
+  }, [autoRotate, index, options.length, onIndexChange]);
 
   const onMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (width <= 0) return;
-    const i = Math.round(e.nativeEvent.contentOffset.x / width);
+    if (pageWidth <= 0) return;
+    const i = Math.round(e.nativeEvent.contentOffset.x / pageWidth);
     if (i !== index && i >= 0 && i < options.length) onIndexChange(i);
   };
 
@@ -60,23 +85,50 @@ export function RecordHeroIdle({ options, index, onIndexChange, onPress, onRecor
             <ScrollView
               ref={scrollRef}
               horizontal
-              pagingEnabled
+              // snapToInterval rather than pagingEnabled: pagingEnabled snaps to the
+              // FULL container width, which forces pages to be full width and leaves no
+              // room to show the neighbours. Snapping to the page width instead is what
+              // lets the next prompt sit visible at the edge (GOO-369).
+              snapToInterval={pageWidth > 0 ? pageWidth : undefined}
+              snapToAlignment="start"
+              decelerationRate="fast"
+              contentContainerStyle={{ paddingHorizontal: peek }}
               showsHorizontalScrollIndicator={false}
+              // Any touch is the user taking over. Latched here rather than on momentum
+              // end so a drag that settles back on the same prompt still counts — they
+              // have engaged with the pager either way.
+              onScrollBeginDrag={() => setHasInteracted(true)}
               onMomentumScrollEnd={onMomentumEnd}
             >
-              {options.map((opt) => (
-                <View key={opt.id ?? 'fallback'} style={[styles.page, { width }]}>
+              {options.map((opt, i) => (
+                <View
+                  key={opt.id ?? 'fallback'}
+                  style={[styles.page, { width: pageWidth }]}
+                  // The peeking neighbours are decoration for everyone else, but to a
+                  // screen reader they are two more prompts with no way to tell which one
+                  // the mic will record. Only the selected page is exposed.
+                  accessibilityElementsHidden={i !== index}
+                  importantForAccessibility={i === index ? 'yes' : 'no-hide-descendants'}
+                >
                   <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>{eyebrowFor(opt)}</Text>
                   <Text style={styles.promptHeadline}>{opt.text}</Text>
                 </View>
               ))}
             </ScrollView>
           </View>
+          {/* The active dot is an elongated pill rather than a larger circle. Equal dots
+              read as a row of decoration — the report's "they also look like they could
+              be a design separator" — while one stretched marker among circles is the
+              shape people already know as pagination. */}
           <View style={styles.dots}>
             {options.map((opt, i) => (
               <View
                 key={opt.id ?? 'fallback'}
-                style={[styles.dot, { backgroundColor: i === index ? colors.accent : colors.hairline }]}
+                style={[
+                  styles.dot,
+                  i === index && styles.dotActive,
+                  { backgroundColor: i === index ? colors.accent : colors.hairline },
+                ]}
               />
             ))}
           </View>
@@ -141,6 +193,9 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       width: 6,
       height: 6,
       borderRadius: 3,
+    },
+    dotActive: {
+      width: 18,
     },
     recordOrb: {
       width: 64,

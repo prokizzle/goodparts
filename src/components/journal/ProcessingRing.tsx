@@ -19,6 +19,14 @@ export function ProcessingRing({ size = 46, color }: ProcessingRingProps) {
   const spin = useRef(new Animated.Value(0)).current;
   // null = not yet known; stays static until the async check resolves so Reduce
   // Motion users never see a brief spin.
+  // NOT Reanimated's useReducedMotion, deliberately. That one returns a value captured at
+  // app start and never re-renders when the setting changes; this subscribes to
+  // reduceMotionChanged and so responds live. Swapping it for the shared hook would look
+  // like consolidation and would be a regression.
+  //
+  // `null` = not yet known. Staying static until the async check resolves is what stops a
+  // Reduce Motion user seeing a brief spin — Reanimated's is synchronous and needs no
+  // such guard, which is the other half of why the two differ.
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
 
   useEffect(() => {
