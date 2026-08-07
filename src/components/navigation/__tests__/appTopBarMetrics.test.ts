@@ -27,6 +27,36 @@ describe('appTopBarMetrics', () => {
       expect(appTopBarContentOffset(inset) - inset).toBe(APP_TOP_BAR_HEIGHT);
     }
   });
+
+  // GOO-368. The bar is position:absolute, so anything it grows by is drawn straight
+  // over the screen underneath. While this ignored the peek, the transcribing strip
+  // covered the first rows of the content it was reporting on.
+  it('clears the peek region as well as the bar', () => {
+    expect(appTopBarContentOffset(59, 34)).toBe(113 + 34);
+  });
+
+  it('is unchanged when no peek is showing', () => {
+    // The default has to reproduce the old value exactly, or every screen shifts.
+    expect(appTopBarContentOffset(59)).toBe(appTopBarContentOffset(59, 0));
+  });
+
+  it('grows with the peek, since a failed take is taller than a progress strip', () => {
+    // Three real heights: absent, one-line strip, two lines plus Retry/Discard.
+    const none = appTopBarContentOffset(59, 0);
+    const strip = appTopBarContentOffset(59, 34);
+    const failed = appTopBarContentOffset(59, 78);
+    expect(strip).toBeGreaterThan(none);
+    expect(failed).toBeGreaterThan(strip);
+  });
+
+  it('floors a nonsense measurement instead of propagating it into a padding', () => {
+    // onLayout is the source, and a NaN reaching a ScrollView's paddingTop would
+    // collapse the offset to nothing — the same overlap arriving by another route.
+    expect(appTopBarContentOffset(59, Number.NaN)).toBe(113);
+    expect(appTopBarContentOffset(59, -20)).toBe(113);
+    expect(appTopBarContentOffset(Number.NaN, 10)).toBe(APP_TOP_BAR_HEIGHT + 10);
+    expect(appTopBarContentOffset(Number.POSITIVE_INFINITY)).toBe(APP_TOP_BAR_HEIGHT);
+  });
 });
 
 describe('shouldRenderAppTopBar', () => {

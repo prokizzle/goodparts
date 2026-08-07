@@ -4,6 +4,7 @@ import { NativeTabBar } from '../../src/components/navigation/NativeTabBar';
 import { AppTopBar } from '../../src/components/navigation/AppTopBar';
 import { LiveActivityBridge } from '../../src/components/navigation/LiveActivityBridge';
 import { PipelineJobsProvider } from '../../src/components/navigation/PipelineJobsProvider';
+import { AppTopBarInsetProvider } from '../../src/components/navigation/AppTopBarInsetContext';
 import { usePromptSync } from '../../src/hooks/usePromptSync';
 import { RecordingProvider } from '../../src/components/recording/RecordingProvider';
 
@@ -23,15 +24,19 @@ export default function TabLayout() {
   return (
     <RecordingProvider>
       <PipelineJobsProvider>
-        <AppTopBar />
-        <LiveActivityBridge />
-        <Tabs screenOptions={screenOptions} tabBar={(props) => <NativeTabBar {...props} />}>
-          <Tabs.Screen name="journal" options={{ tabBarLabel: 'Journal' }} />
-          <Tabs.Screen name="mentions" options={{ tabBarLabel: 'Mentions' }} />
-          <Tabs.Screen name="parts" options={{ tabBarLabel: 'Parts' }} />
-          <Tabs.Screen name="insights" options={{ tabBarLabel: 'Insights' }} />
-          <Tabs.Screen name="settings" options={{ href: null }} />
-        </Tabs>
+        {/* Wraps the bar AND the tabs: the bar publishes its peek height, the screens
+            pad by it. Both halves must sit inside the same provider (GOO-368). */}
+        <AppTopBarInsetProvider>
+          <AppTopBar />
+          <LiveActivityBridge />
+          <Tabs screenOptions={screenOptions} tabBar={(props) => <NativeTabBar {...props} />}>
+            <Tabs.Screen name="journal" options={{ tabBarLabel: 'Journal' }} />
+            <Tabs.Screen name="mentions" options={{ tabBarLabel: 'Mentions' }} />
+            <Tabs.Screen name="parts" options={{ tabBarLabel: 'Parts' }} />
+            <Tabs.Screen name="insights" options={{ tabBarLabel: 'Insights' }} />
+            <Tabs.Screen name="settings" options={{ href: null }} />
+          </Tabs>
+        </AppTopBarInsetProvider>
       </PipelineJobsProvider>
     </RecordingProvider>
   );

@@ -1,6 +1,5 @@
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { appTopBarContentOffset } from '../../src/components/navigation/appTopBarMetrics';
+import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
 import { useRouter } from 'expo-router';
 import { Typography } from '../../src/design-tokens/typography';
 import { useJournalStore } from '../../src/store/journalStore';
@@ -12,12 +11,14 @@ import { partRoleGlyph, partRoleLabel } from '../../src/components/partRoleGlyph
 import { useTheme } from '../../src/theme/ThemeContext';
 
 export default function PartsTab() {
-  const insets = useSafeAreaInsets();
+  // Tracks the peek region's height, so a transcribing strip cannot draw over the
+  // first rows of this screen (GOO-368).
+  const topOffset = useAppTopBarContentOffset();
   const router = useRouter();
   const { colors } = useTheme();
   const { parts, isLoading, error } = useJournalStore();
   return (
-    <ScrollView contentContainerStyle={{ paddingTop: appTopBarContentOffset(insets.top) + 10, paddingBottom: 120 }} style={{ backgroundColor: colors.background }}>
+    <ScrollView contentContainerStyle={{ paddingTop: topOffset + 10, paddingBottom: 120 }} style={{ backgroundColor: colors.background }}>
       <View style={{ paddingHorizontal: 24, paddingBottom: 16 }}>
         <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>PARTS</Text>
         <Text style={[Typography.display, { fontSize: 32, marginTop: 4 }]}>{isLoading && parts.length === 0 ? 'Parts' : `${parts.length} parts`}<Text style={{ color: colors.accent }}>.</Text></Text>

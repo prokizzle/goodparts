@@ -1,7 +1,6 @@
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { appTopBarContentOffset } from '../../src/components/navigation/appTopBarMetrics';
+import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
 import { evidenceLabel, evidenceCaption } from '../../src/components/journal/insightEvidenceSelectors';
 import { addAppBreadcrumb } from '../../src/services/sentry';
 import { Typography } from '../../src/design-tokens/typography';
@@ -15,7 +14,9 @@ import { insightFields } from '../../src/services/contentActions';
 import { HitTarget } from '../../src/design-tokens/spacing';
 
 export default function InsightsTab() {
-  const insets = useSafeAreaInsets();
+  // Tracks the peek region's height, so a transcribing strip cannot draw over the
+  // first rows of this screen (GOO-368).
+  const topOffset = useAppTopBarContentOffset();
   const router = useRouter();
   const { colors } = useTheme();
   const styles = makeStyles(colors);
@@ -24,7 +25,7 @@ export default function InsightsTab() {
   const { openInsightRecord } = useRecording();
 
   return (
-    <ScrollView contentContainerStyle={{ paddingTop: appTopBarContentOffset(insets.top) + 10, paddingBottom: 120 }} style={{ backgroundColor: colors.background }}>
+    <ScrollView contentContainerStyle={{ paddingTop: topOffset + 10, paddingBottom: 120 }} style={{ backgroundColor: colors.background }}>
       <View style={{ paddingHorizontal: 24, paddingBottom: 16 }}>
         <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>INSIGHTS</Text>
         <Text style={[Typography.display, { fontSize: 32, marginTop: 4 }]}>Quiet observations<Text style={{ color: colors.accent }}>.</Text></Text>

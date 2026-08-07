@@ -1,13 +1,12 @@
 import { FlatList, View } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { useJournalStore } from '../../src/store/journalStore';
 import { useRecording } from '../../src/components/recording/RecordingProvider';
 import { formatRecordingDuration } from '../../src/services/recordingFlowMessages';
 import { usePipelineJobsContext } from '../../src/components/navigation/PipelineJobsProvider';
-import { appTopBarContentOffset } from '../../src/components/navigation/appTopBarMetrics';
+import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
 import { pendingCounts } from '../../src/components/navigation/peekSurfaceState';
 import { PermissionsGate, usePermissions } from '../../src/components/PermissionsGate';
 import { InsightBriefCard, JournalDayHeader, JournalFeedRow, JournalFilterRail, JournalGreeting, MergeCandidateBanner, RecordHeroCard, type JournalFilter } from '../../src/components/journal';
@@ -36,7 +35,9 @@ import type { JournalEntry } from '../../src/data/model';
 export default function JournalTab() {
   const { colors } = useTheme();
   const styles = makeJournalScreenStyles(colors);
-  const insets = useSafeAreaInsets();
+  // Tracks the peek region's height, so a transcribing strip cannot draw over the
+  // first rows of this screen (GOO-368).
+  const topOffset = useAppTopBarContentOffset();
   const router = useRouter();
   const retireServerPrompt = useJournalStore((s) => s.retireServerPrompt);
   // Read ONLY for the empty-feed message: a pending take has no row of its own
@@ -205,7 +206,7 @@ export default function JournalTab() {
         // flex: 1 so the list fills the space below the app top bar, without it
         // a FlatList nested in a flex column can collapse to zero height.
         style={{ flex: 1, backgroundColor: colors.background }}
-        contentContainerStyle={{ paddingTop: appTopBarContentOffset(insets.top) + 10, paddingBottom: 120 }}
+        contentContainerStyle={{ paddingTop: topOffset + 10, paddingBottom: 120 }}
         onEndReachedThreshold={0.5}
         onEndReached={() => {
           // Only auto-paginate the UNFILTERED feed. Filters are client-side over

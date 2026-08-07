@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { SlideInUp, SlideOutUp } from 'react-native-reanimated';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
@@ -18,6 +17,7 @@ import { ActivityDrawer } from './ActivityDrawer';
 import { PendingTakePeek } from './PendingTakePeek';
 import { activityControlMode, shouldShowPeek } from './activityDrawerState';
 import { activityCounts, resolvePeekSurface } from './peekSurfaceState';
+import { useAppTopBarInset } from './AppTopBarInsetContext';
 
 /**
  * The persistent app header. Rendered ONCE above <Tabs> so it never remounts on a
@@ -41,6 +41,8 @@ export function AppTopBar() {
   const resolvePendingTranscription = useJournalStore((s) => s.resolvePendingTranscription);
   const { inFlightCount, failedCount, activityCount } = activityCounts(partitioned, pending);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Published to the screens underneath, which pad by it (GOO-368).
+  const { setPeekHeight } = useAppTopBarInset();
 
   // The peek region holds ONE occupant: a pending take outranks the pipeline
   // strip, which stays reachable through the drawer.
@@ -106,31 +108,40 @@ export function AppTopBar() {
           onOpenActivity={() => (showPeek ? setDrawerOpen((v) => !v) : goToActivity())}
         />
       </View>
-      {surface.kind !== 'none' && (
-        // Keyed by occupant so swapping one for the other plays a real exit and
-        // entrance instead of the text swapping in place. It slides out of the bar
-        // above it — the point of the surface is that the user sees it arrive,
-        // which is exactly what the in-page feed card could not do.
-        <Animated.View
-          key={surface.kind}
-          entering={SlideInUp.duration(240)}
-          exiting={SlideOutUp.duration(180)}
-        >
-          {surface.kind === 'pending' ? (
-            <PendingTakePeek
-              content={surface.content}
-              onRetry={onRetryPending}
-              onDiscard={onDiscardPending}
-            />
-          ) : (
-            <ActivityPeekStrip
-              summary={surface.summary}
-              expanded={open}
-              onPress={() => setDrawerOpen((v) => !v)}
-            />
-          )}
-        </Animated.View>
-      )}
+      {/* Measured, not computed: the screens underneath pad by this height, and the
+          region has three of them (absent, a one-line strip, a failed take with two lines
+          plus controls). Reporting 0 when nothing shows is what restores the original
+          no-peek offset exactly. See AppTopBarInsetContext (GOO-368). */}
+      {/* Deliberately NOT keyed by occupant. The key was inherited from the animation
+          this replaced, where it forced the entrance to replay; with the animation gone
+          its only remaining effect is to remount the wrapper, which drops the measured
+          height to 0 and re-measures — widening the one-frame window where the screens
+          below are still padding for the old height. Unkeyed, React reuses the view and
+          the height changes in a single layout pass. */}
+      <View onLayout={(e) => setPeekHeight(e.nativeEvent.layout.height)}>
+        {/* No entering/exiting layout animation here. It used to slide in with
+            SlideInUp, and this was the only Reanimated layout animation in the app —
+            inside a `position: absolute` parent, where the entering view could be left
+            translated out of view while still occupying its layout box. That is exactly
+            the reported symptom: blank space in the bar with nothing drawn in it
+            (GOO-368). An animation is worth having back, but not one that can strand the
+            surface it is announcing; it would need a measured height driving a shared
+            value rather than a layout animation. */}
+        {surface.kind === 'pending' && (
+          <PendingTakePeek
+            content={surface.content}
+            onRetry={onRetryPending}
+            onDiscard={onDiscardPending}
+          />
+        )}
+        {surface.kind === 'jobs' && (
+          <ActivityPeekStrip
+            summary={surface.summary}
+            expanded={open}
+            onPress={() => setDrawerOpen((v) => !v)}
+          />
+        )}
+      </View>
       <ActivityDrawer open={open} jobs={inFlight} onOpenJob={goToJob} onSeeAll={goToActivity} />
     </View>
   );
