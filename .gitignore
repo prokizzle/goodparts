@@ -55,3 +55,8 @@ play-service-account.json
 # Claude Code: share the project hooks, keep machine-local state out
 .claude/scheduled_tasks.lock
 .claude/settings.local.json
+
+# parallel-cli deep-research run artifacts. Tool scratch, not evidence:
+# a run-id-keyed JSON blob is not something a reader can act on, and the durable
+# citation trail belongs inline in the decision doc that makes the claim.
+parallel-research/
