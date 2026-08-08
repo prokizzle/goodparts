@@ -12,6 +12,8 @@ import { SuggestNameCard } from '../../src/components/part/SuggestNameCard';
 import { useJournalStore, type FSPart } from '../../src/store/journalStore';
 import { formatEntryDate } from '../../src/components/journal/journalEntrySelectors';
 import { ContentMenu } from '../../src/components/ContentMenu';
+import { ReflectButton } from '../../src/components/ReflectButton';
+import { partSubject } from '../../src/data/reflectSubject';
 import { partFields } from '../../src/services/contentActions';
 
 type Appearance = {
@@ -148,6 +150,10 @@ export default function PartDetail() {
           </SurfaceCard>
         ) : null}
 
+        {/* Sits after the part's own description and before the evidence list: the
+            invitation follows reading who the part is, and does not interrupt it. */}
+        <ReflectButton subject={partSubject(part)} style={styles.reflect} />
+
         <View style={styles.statsRow}>
           {part.frequency != null && (
             <View style={styles.stat}>
@@ -230,6 +236,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     avatar: { width: 52, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     card: { padding: 16, marginTop: 18 },
+    reflect: { marginTop: 18, alignSelf: 'flex-start' },
     statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 22, marginTop: 18 },
     stat: { gap: 2 },
     statValue: { fontFamily: Typography.title2.fontFamily, fontSize: 18, color: colors.textPrimary },

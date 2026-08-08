@@ -57,6 +57,16 @@ interface RecordingContextValue {
   /** Open the reflect-record modal on a subject — an insight, part, mention or
    *  entry (GOO-317, generalised in GOO-375). */
   openReflectRecord: (subject: ReflectSubject) => void;
+  /**
+   * True while a take owns the mic — either running, or dispatched and not yet flipped
+   * to `recording`.
+   *
+   * The exact condition `openReflectRecord` refuses on, exposed so a control cannot
+   * disagree with the guard it is meant to reflect. Keying the reflect button on
+   * `recording` alone left a window where it rendered enabled and silently swallowed
+   * taps, which is the bug this pair of values exists to make unrepresentable.
+   */
+  takeInFlight: boolean;
   /** Surface the paywall (e.g. from the Pro entry points). */
   showPaywall: () => void;
   /**
@@ -118,6 +128,16 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const [reflectSubject, setReflectSubject] = useState<ReflectSubject | null>(null);
   const [consentVisible, setConsentVisible] = useState(false);
   const startPendingRef = useRef(false);
+  // Render-visible mirror of startPendingRef. The ref exists because the single-start
+  // guard has to be readable SYNCHRONOUSLY inside beginRecord — a state read there would
+  // still hold the pre-dispatch value and let a double-tap through. But a ref does not
+  // re-render, so anything that has to LOOK different while a start is in flight (the
+  // reflect control) cannot see it. Both are written through setStartPending below.
+  const [startPending, setStartPendingState] = useState(false);
+  const setStartPending = useCallback((v: boolean) => {
+    startPendingRef.current = v;
+    setStartPendingState(v);
+  }, []);
   // The take (promptId + begin options) held while the cloud-consent modal is open, so
   // the consent handlers can start it exactly as a normal dispatch would (incl. onStart).
   const pendingPromptIdRef = useRef<string | null>(null);
@@ -219,7 +239,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // FAILED start (recording never flips true, but error changes) still clears the
   // guard — otherwise a permission denial would lock out further recording.
   useEffect(() => {
-    if (!recording) startPendingRef.current = false;
+    if (!recording) setStartPending(false);
   }, [recording, error]);
 
   // Drop the echoed prompt when the take ends. Deliberately keyed on `recording` ALONE,
@@ -274,7 +294,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         setConsentVisible(true);
         return false;
       }
-      startPendingRef.current = true;
+      setStartPending(true);
       // Always assign, never conditionally: a free take must CLEAR the prompt a previous
       // prompted take left behind, or the sheet would echo a prompt this take is not
       // answering.
@@ -308,7 +328,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     const opts = pendingOptsRef.current;
     pendingPromptIdRef.current = null;
     pendingOptsRef.current = null;
-    startPendingRef.current = true;
+    setStartPending(true);
     setActivePromptText(opts?.promptText);
     opts?.onStart?.();
     // Same arguments as the normal dispatch above, subject included: the held take is
@@ -326,7 +346,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     setConsentVisible(false);
     pendingPromptIdRef.current = null;
     pendingOptsRef.current = null;
-    startPendingRef.current = false;
+    setStartPending(false);
     void saveTranscriptionChoice('onDevice');
     setRecordBlockedByModel(true);
     bumpChoice();
@@ -341,8 +361,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const mergedHint = hint ?? (showModelStatus ? model.hint : null);
 
   const value = useMemo(
-    () => ({ recording, duration, partialTranscript, error: mergedError, hint: mergedHint, beginRecord, openReflectRecord, showPaywall, activePromptText }),
-    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, openReflectRecord, showPaywall, activePromptText],
+    () => ({ recording, duration, partialTranscript, error: mergedError, hint: mergedHint, beginRecord, openReflectRecord, takeInFlight: recording || startPending, showPaywall, activePromptText }),
+    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, openReflectRecord, startPending, showPaywall, activePromptText],
   );
 
   return (

@@ -17,7 +17,12 @@
  * no other reason to import from the recording feature.
  */
 
-import type { Insight, JournalEntry, Mention, Part } from './model';
+import type { Insight } from './model';
+
+// The constructors below take the minimal shape each one READS rather than the full
+// model type. The detail screens hold looser local shapes (FSPart, FSEntry — Firestore
+// documents whose numeric fields are optional), and widening these to accept the model
+// only would force a cast at every call site to satisfy fields none of this code touches.
 
 export type ReflectSubject =
   | { kind: 'insight'; id: string; title: string; body: string; accentColor?: string; type: string }
@@ -120,23 +125,45 @@ export function insightSubject(insight: Insight): ReflectSubject {
   };
 }
 
-export function partSubject(part: Part): ReflectSubject {
+export function partSubject(part: {
+  id: string;
+  name: string;
+  summary?: string | null;
+  description?: string | null;
+}): ReflectSubject {
   // `summary` is the cumulative profile and `description` the latest-entry one; prefer
   // the former, because a reflection is about the part as a whole rather than about
   // whichever entry mentioned it most recently.
   return { kind: 'part', id: part.id, name: part.name, summary: part.summary ?? part.description ?? null };
 }
 
-export function mentionSubject(mention: Mention): ReflectSubject {
-  return { kind: 'mention', id: mention.id, name: mention.name, summary: mention.summary ?? null };
+export function mentionSubject(mention: {
+  id: string;
+  name?: string | null;
+  canonicalName?: string | null;
+  summary?: string | null;
+}): ReflectSubject {
+  // Falls back to the canonical name for the same reason the mention screen's heading
+  // does: a mention detected but never given a display name still has one of these.
+  return {
+    kind: 'mention',
+    id: mention.id,
+    name: mention.name || mention.canonicalName || 'This mention',
+    summary: mention.summary ?? null,
+  };
 }
 
 /** How much of a transcript stands in for an untitled entry. Long enough to
  *  recognise which entry it is, short enough not to become the screen. */
 const ENTRY_EXCERPT_CHARS = 160;
 
-export function entrySubject(entry: JournalEntry): ReflectSubject {
-  const source = entry.analysis?.summary?.trim() || entry.transcript.trim();
+export function entrySubject(entry: {
+  id: string;
+  transcript?: string | null;
+  title?: string | null;
+  analysis?: { summary?: string | null } | null;
+}): ReflectSubject {
+  const source = entry.analysis?.summary?.trim() || entry.transcript?.trim() || '';
   const excerpt =
     source.length > ENTRY_EXCERPT_CHARS ? `${source.slice(0, ENTRY_EXCERPT_CHARS).trimEnd()}…` : source;
   return { kind: 'entry', id: entry.id, title: entry.title ?? null, excerpt };

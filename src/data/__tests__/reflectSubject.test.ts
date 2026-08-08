@@ -159,3 +159,33 @@ describe('reflectSubjectRef', () => {
     expect(reflectSubjectRef(null)).toBeNull();
   });
 });
+
+// The detail screens hold looser Firestore-shaped types than the model interfaces, so the
+// constructors take the minimal shape they read. These pin the fallbacks that shape allows.
+describe('constructors accept the looser shapes the detail screens hold (GOO-388)', () => {
+  it('names a mention by its canonical name when it has no display name', () => {
+    expect(mentionSubject({ id: 'm2', canonicalName: 'dana' })).toMatchObject({ name: 'dana' });
+  });
+
+  it('falls back to a stand-in when a mention has neither name', () => {
+    expect(mentionSubject({ id: 'm3' })).toMatchObject({ name: 'This mention' });
+  });
+
+  it('builds an entry subject with no transcript at all', () => {
+    expect(entrySubject({ id: 'e2' })).toEqual({
+      kind: 'entry',
+      id: 'e2',
+      title: null,
+      excerpt: '',
+    });
+  });
+
+  it('builds a part subject with neither summary nor description', () => {
+    expect(partSubject({ id: 'p2', name: 'The Critic' })).toEqual({
+      kind: 'part',
+      id: 'p2',
+      name: 'The Critic',
+      summary: null,
+    });
+  });
+});

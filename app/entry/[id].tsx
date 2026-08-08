@@ -14,6 +14,8 @@ import { useJournalStore } from '../../src/store/journalStore';
 import { isRunningStatus } from '../../src/data/pipelineUtils';
 import { formatEntryDate, statusBadge } from '../../src/components/journal/journalEntrySelectors';
 import { ContentMenu } from '../../src/components/ContentMenu';
+import { ReflectButton } from '../../src/components/ReflectButton';
+import { entrySubject } from '../../src/data/reflectSubject';
 import { entryFields } from '../../src/services/contentActions';
 
 type EntryPart = {
@@ -277,6 +279,16 @@ export default function EntryDetail() {
             </TouchableOpacity>
           )}
         </SurfaceCard>
+
+        {/* Last on the screen, deliberately. GOO-380 moved the transcript to the bottom so
+            the reply leads; putting the invitation above it would push the reply back down
+            for the sake of an action nobody wants before they have read anything. Having
+            read to the end is exactly when there is something more to say. */}
+        {/* Only once the pipeline has finished. A still-processing entry has no summary
+            and often no title, so the modal would open on a heading of "This entry" and a
+            raw transcript fragment — inviting reflection on something the app has not
+            finished reading itself. A failed entry has even less. */}
+        {isEnriched && <ReflectButton subject={entrySubject(entry)} style={styles.reflect} />}
       </View>
     </ScrollView>
   );
@@ -298,6 +310,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   statusBadge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 6 },
   statusBadgeText: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
   body: { paddingHorizontal: 18 },
+  reflect: { marginTop: 24, alignSelf: 'flex-start' },
   section: { paddingHorizontal: 0, paddingTop: 22, paddingBottom: 8 },
   card: { padding: 16 },
   // Inside the transcript card rather than below it, so the control reads as belonging to

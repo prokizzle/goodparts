@@ -15,6 +15,8 @@ import { formatEntryDate } from '../../src/components/journal/journalEntrySelect
 import { useTheme } from '../../src/theme/ThemeContext';
 import type { RelatedPart } from '../../src/supabase/journal';
 import { ContentMenu } from '../../src/components/ContentMenu';
+import { ReflectButton } from '../../src/components/ReflectButton';
+import { mentionSubject } from '../../src/data/reflectSubject';
 import { mentionFields } from '../../src/services/contentActions';
 
 type Appearance = { entryId: string; context: string | null; createdAt: string | null };
@@ -296,6 +298,10 @@ export default function MentionDetail() {
           </SurfaceCard>
         ) : null}
 
+        {/* Hidden while the name is being edited: the reflect modal takes the screen,
+            so offering it mid-rename invites losing an unsaved draft to a stray tap. */}
+        {!editing && <ReflectButton subject={mentionSubject(mention)} style={styles.reflect} />}
+
         <View style={styles.statsRow}>
           {mention.frequency != null && (
             <View style={styles.stat}>
@@ -421,6 +427,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     card: { padding: 16, marginTop: 18 },
+    reflect: { marginTop: 18, alignSelf: 'flex-start' },
     statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 22, marginTop: 18 },
     stat: { gap: 2 },
     statValue: { fontFamily: Typography.title2.fontFamily, fontSize: 18, color: colors.textPrimary },
