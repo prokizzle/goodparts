@@ -15,6 +15,7 @@ import {
   isDrainableBy,
   adoptOwnerlessJobs,
   park,
+  subjectForJob,
 } from '../transcriptionQueue';
 
 /** Deterministic job builder — no Date.now/random; createdAt is passed in. */
@@ -432,5 +433,37 @@ describe('park', () => {
     park(state, '1');
     expect(state.queue).toHaveLength(1);
     expect(state.activeId).toBe('1');
+  });
+});
+
+describe('subjectForJob (GOO-375)', () => {
+  it('returns the subject a reflection was recorded against', () => {
+    expect(subjectForJob({ subject: { kind: 'part', id: 'p1' } })).toEqual({ kind: 'part', id: 'p1' });
+  });
+
+  // The case that actually happens in the field: a job enqueued by a build that predates
+  // this field is read back from AsyncStorage with no `subject` key at all. It must submit
+  // as a free take, not crash and not send `undefined` to the RPC.
+  it('reads a job persisted before the field existed as no subject', () => {
+    expect(subjectForJob({})).toBeNull();
+  });
+
+  it('collapses a stored null to the same null, so callers need not tell them apart', () => {
+    expect(subjectForJob({ subject: null })).toBeNull();
+  });
+});
+
+describe('enqueue carries the subject (GOO-375)', () => {
+  const base = { jobId: '1', wavUri: 'file:///a.wav', durationSec: 3, promptId: null, createdAt: 10 };
+
+  it('round-trips a subject through the queue unchanged', () => {
+    const job = { ...base, subject: { kind: 'mention' as const, id: 'm1' } };
+    const state = enqueue(initialQueueState(), job);
+    expect(subjectForJob(state.queue[0])).toEqual({ kind: 'mention', id: 'm1' });
+  });
+
+  it('leaves a free take with no subject', () => {
+    const state = enqueue(initialQueueState(), base);
+    expect(subjectForJob(state.queue[0])).toBeNull();
   });
 });

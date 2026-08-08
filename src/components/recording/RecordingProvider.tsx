@@ -6,7 +6,7 @@ import { resumeTranscriptionForSession } from '../../services/recording';
 import { useRevenueCat } from '../../revenuecat/provider';
 import { PaywallView } from '../PaywallView';
 import { isTrialBlocked, isTrialExhaustedError } from '../../data/trial';
-import type { ReflectSubject } from '../../data/reflectSubject';
+import type { ReflectSubject, ReflectSubjectRef } from '../../data/reflectSubject';
 import { useWhisperModelPreparation } from '../../hooks/useWhisperModelPreparation';
 import { recordModelStatus } from './recordModelStatus';
 import { RecordModal } from './RecordModal';
@@ -34,6 +34,12 @@ interface BeginRecordOptions {
    * fallback prompts with no server id, and an id lookup would show nothing for those.
    */
   promptText?: string;
+  /**
+   * What this take is a reflection on, if anything. Captured at dispatch and handed to
+   * the recorder, which carries it on the persisted job all the way to submit_entry —
+   * the take outlives the modal that knew the subject (GOO-375).
+   */
+  subject?: ReflectSubjectRef | null;
 }
 
 interface RecordingContextValue {
@@ -133,11 +139,13 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       promptId: string | null,
       jobId: string,
       clientKey: string,
+      subject: ReflectSubjectRef | null,
     ) => {
       try {
         return await addEntry(transcript, audioDuration, promptId, {
           onEntrySubmitted: (entryId) => markJobSubmitted(jobId, entryId),
           clientKey,
+          subject,
         });
       } catch (e) {
         if (isTrialExhaustedError(e)) setPaywallVisible(true);
@@ -156,10 +164,12 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       audioDuration: number,
       promptId: string | null,
       jobId: string,
+      subject: ReflectSubjectRef | null,
     ) => {
       try {
         return await storeSubmitAudioEntry(storagePath, audioDuration, promptId, {
           onEntrySubmitted: (entryId) => markJobSubmitted(jobId, entryId),
+          subject,
         });
       } catch (e) {
         if (isTrialExhaustedError(e)) setPaywallVisible(true);
@@ -270,7 +280,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       // answering.
       setActivePromptText(opts?.promptText);
       opts?.onStart?.();
-      void handleMic(promptId);
+      void handleMic(promptId, opts?.subject ?? null);
       return true;
     },
     [recording, rcSettled, trialEntriesUsed, subscribed, handleMic, model.ready, model.error, retryModel],
@@ -301,7 +311,10 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     startPendingRef.current = true;
     setActivePromptText(opts?.promptText);
     opts?.onStart?.();
-    void handleMic(promptId);
+    // Same arguments as the normal dispatch above, subject included: the held take is
+    // resumed here, so anything read off `opts` there has to be read off it here too or
+    // a reflection that happened to trip the consent gate would save unattributed.
+    void handleMic(promptId, opts?.subject ?? null);
   }, [handleMic]);
 
   const handleConsentDecline = useCallback(() => {

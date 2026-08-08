@@ -6,7 +6,12 @@ import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { RecordHeroRecording } from '../journal/recordHero/RecordHeroRecording';
 import { formatRecordingDuration } from '../../services/recordingFlowMessages';
-import { reflectSubjectPresentation, type ReflectSubject } from '../../data/reflectSubject';
+import {
+  reflectSubjectPresentation,
+  reflectSubjectRef,
+  type ReflectSubject,
+  type ReflectSubjectRef,
+} from '../../data/reflectSubject';
 
 interface RecordModalProps {
   /**
@@ -23,7 +28,7 @@ interface RecordModalProps {
   error: string | null;
   hint: string | null;
   /** Returns true when a fresh start was dispatched (see RecordingProvider). */
-  beginRecord: (promptId: string | null) => boolean;
+  beginRecord: (promptId: string | null, opts?: { subject?: ReflectSubjectRef | null }) => boolean;
   onClose: () => void;
 }
 
@@ -80,15 +85,13 @@ export function RecordModal({
   }, [subject, recording, error, beginRecord, onClose]);
 
   // Reflect takes answer no server prompt, whatever the subject — promptId stays null.
-  // That is unchanged from when this modal was insight-only, and it is why the subject
-  // cannot ride the prompt-id path: there is no prompt to ride.
-  //
-  // Where it WILL ride is `entries.subject_kind`/`subject_id`, which the migration for
-  // GOO-375 adds and `submit_entry` already accepts. Nothing in this file passes it yet:
-  // the take is queued and drained asynchronously, so the subject has to travel with the
-  // job the way promptId does, and that plumbing is a separate change.
+  // What the take was ABOUT rides `entries.subject_kind`/`subject_id` instead, carried
+  // on the transcription job so it survives the modal closing and, if the queue does not
+  // drain before the app does, the session ending (GOO-375).
   const onRecord = () => {
-    if (beginRecord(null)) startedHereRef.current = true; // start dispatched
+    if (beginRecord(null, { subject: reflectSubjectRef(subject) })) {
+      startedHereRef.current = true; // start dispatched
+    }
   };
 
   // Closing mid-take must stop the mic (the modal is the only stop control).

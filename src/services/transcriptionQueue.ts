@@ -12,6 +12,8 @@
  * live in `recording.ts`, which is coverage-excluded.
  */
 
+import type { ReflectSubjectRef } from '../data/reflectSubject';
+
 export interface TranscriptionJob {
   /**
    * Stringified monotonic counter (see recording.ts `nextJobId`). Single scoping
@@ -32,6 +34,19 @@ export interface TranscriptionJob {
   durationSec: number;
   /** Prompt attribution captured at recording START, carried on the job. */
   promptId: string | null;
+  /**
+   * What this take was a reflection ON, captured at recording START alongside
+   * {@link promptId} and carried the same way (GOO-375).
+   *
+   * Travels on the job rather than being read at drain time for the same reason
+   * `promptId` does: the modal that knew the subject may have closed, and the drain
+   * can run in a later session entirely.
+   *
+   * Optional, and absent on every job persisted before this field existed — those
+   * read as "no subject", which is exactly right: they were free takes or prompt
+   * answers. Never assume the key is present.
+   */
+  subject?: ReflectSubjectRef | null;
   /**
    * Epoch ms stamped ONCE by recording.ts's synchronous stop path (the impure
    * boundary). The reducers only carry it — never generate it — so the persisted
@@ -260,6 +275,22 @@ export function storageObjectKey(job: Pick<TranscriptionJob, 'jobId' | 'createdA
  */
 export function isAlreadySubmitted(job: Pick<TranscriptionJob, 'submittedEntryId'>): boolean {
   return typeof job.submittedEntryId === 'string' && job.submittedEntryId.length > 0;
+}
+
+/**
+ * The reflection subject to submit for a job, normalised to `null` when absent (GOO-375).
+ *
+ * Exists as a named function rather than `job.subject ?? null` at the two drain sites
+ * because the absent case is not hypothetical: jobs persisted before this field existed
+ * have no such key, they are read back from AsyncStorage with no field validation, and
+ * they must submit as free takes. Inline, that reasoning is a `??` nobody can test —
+ * `recording.ts` is coverage-excluded, so this is the only place the branch can be pinned.
+ *
+ * Also collapses a stored `undefined` and a stored `null` to one value, so callers never
+ * have to decide which of the two an old record produced.
+ */
+export function subjectForJob(job: Pick<TranscriptionJob, 'subject'>): ReflectSubjectRef | null {
+  return job.subject ?? null;
 }
 
 

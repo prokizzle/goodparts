@@ -1,4 +1,5 @@
 import { AudioModule, setAudioModeAsync } from 'expo-audio';
+import type { ReflectSubjectRef } from '../data/reflectSubject';
 import { AppState, type AppStateStatus } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from './sentry';
@@ -23,6 +24,7 @@ import {
   withCurrentWavPaths,
   orphanWavJobIds,
   storageObjectKey,
+  subjectForJob,
   isAlreadySubmitted,
   isDrainableBy,
   adoptOwnerlessJobs,
@@ -585,6 +587,10 @@ export interface TranscriptionCallbacks {
      * (it is a per-session counter that resets on relaunch — see storageObjectKey).
      */
     clientKey: string,
+    /** What the take was a reflection on, or null for a free take / prompt answer.
+     *  Carried on the job, so a reflection still attributes correctly when the drain
+     *  runs after the modal closed or in a later session (GOO-375). */
+    subject: ReflectSubjectRef | null,
   ) => Promise<void>;
   /** Fired on transcribe error, timeout, empty/no-speech, OR save failure. */
   onFailed: (jobId: string, error: string) => void;
@@ -612,6 +618,9 @@ export interface TranscriptionCallbacks {
     durationSec: number,
     promptId: string | null,
     jobId: string,
+    /** See onTranscribed's `subject` — a long reflection goes up as audio, so the
+     *  attribution must not depend on how long the user spoke (GOO-375). */
+    subject: ReflectSubjectRef | null,
   ) => Promise<void>;
   /** Fired when a persisted job already has `submittedEntryId` — finish handoff
    *  without re-transcribing or re-submitting. Must load the entry before it
@@ -748,13 +757,14 @@ async function notifyTranscribed(
   promptId: string | null,
   jobId: string,
   clientKey: string,
+  subject: ReflectSubjectRef | null,
 ): Promise<void> {
   const cb = transcriptionCallbacks;
   // No callback ⇒ nothing can save this yet. Reject so the worker retains the
   // WAV + persisted meta and the job auto-retries on the next launch (once a
   // callback is wired), rather than being silently dropped.
   if (!cb) throw new Error('Transcription handler not configured');
-  await cb.onTranscribed(text, durationSec, promptId, jobId, clientKey);
+  await cb.onTranscribed(text, durationSec, promptId, jobId, clientKey, subject);
 }
 
 async function notifyAudioUploaded(
@@ -762,6 +772,7 @@ async function notifyAudioUploaded(
   durationSec: number,
   promptId: string | null,
   jobId: string,
+  subject: ReflectSubjectRef | null,
 ): Promise<void> {
   const cb = transcriptionCallbacks;
   // Same reasoning as notifyTranscribed: no callback ⇒ reject so the WAV +
@@ -770,7 +781,7 @@ async function notifyAudioUploaded(
   // shouldDiscardUploadedAudio matches on it — this rejection happens before any
   // RPC is issued, so it's one of the cases where deleting the object is safe.
   if (!cb) throw new Error(TRANSCRIPTION_HANDLER_UNCONFIGURED);
-  await cb.onAudioUploaded(storagePath, durationSec, promptId, jobId);
+  await cb.onAudioUploaded(storagePath, durationSec, promptId, jobId, subject);
 }
 
 /** Null when no callbacks are wired yet, which drains nothing — the safe direction. */
@@ -1236,7 +1247,7 @@ async function drainTranscriptions(): Promise<void> {
             'Upload timed out. Please try again.',
           );
           try {
-            await notifyAudioUploaded(path, job.durationSec, job.promptId, job.jobId);
+            await notifyAudioUploaded(path, job.durationSec, job.promptId, job.jobId, subjectForJob(job));
           } catch (e) {
             // The WAV may be in Storage with no entry claiming it (typically the
             // RPC hit the trial/quota gate). Nothing server-side will ever
@@ -1295,6 +1306,9 @@ async function drainTranscriptions(): Promise<void> {
           job.promptId,
           job.jobId,
           storageObjectKey(job),
+          // Not `job.subject`: jobs persisted before this field existed have no such
+          // key and must submit as free takes — see subjectForJob.
+          subjectForJob(job),
         );
         // Success: drop from runtime queue + durable set, then delete the WAV.
         queueState = complete(queueState, job.jobId);
@@ -1371,6 +1385,7 @@ async function enqueueTranscription(
   chunks: Uint8Array[],
   durationSec: number,
   promptId: string | null,
+  subject: ReflectSubjectRef | null,
   onStateChange: (state: Partial<RecordingState>) => void,
   owns: () => boolean,
 ): Promise<void> {
@@ -1404,7 +1419,7 @@ async function enqueueTranscription(
   // Stamped at creation, from the session that actually recorded it. Never re-derived
   // later: by the time the worker drains this job the current uid may have rotated, and
   // reading it then is exactly the leak this field exists to prevent.
-  const job: TranscriptionJob = { jobId, wavUri, durationSec, promptId, createdAt, uid: activeUid() };
+  const job: TranscriptionJob = { jobId, wavUri, durationSec, promptId, subject, createdAt, uid: activeUid() };
   queueState = enqueue(queueState, job);
   await persistAddJob(job);
   notifyPending(jobId, durationSec, promptId, createdAt);
@@ -1640,6 +1655,9 @@ let audioSessionGeneration = 0;
 // was answering when they began, not whatever is active when the background job
 // later saves). Read at detach — covers auto-stop too.
 let activePromptId: string | null = null;
+/** The subject the LIVE take is reflecting on, captured at start beside
+ *  {@link activePromptId} and cleared with it. Null for a free take (GOO-375). */
+let activeSubject: ReflectSubjectRef | null = null;
 
 // Bound the native/network awaits in startRecording so a stall can't leave
 // startInFlight latched true forever (which would brick the mic button). The
@@ -1822,6 +1840,7 @@ function resetRecorderState(): void {
   trackedDuration = 0;
   warnFired = false;
   activePromptId = null;
+  activeSubject = null;
   appStateLast = 'active';
   // Clear any leftover auto-stop promise. If a prior recording's
   // finalize hangs (transcription stuck), leaving this set blocks the
@@ -1874,6 +1893,7 @@ async function finalizeRecording(
   activeCapture: ActiveCapture,
   capturedDuration: number,
   promptId: string | null,
+  subject: ReflectSubjectRef | null,
   onStateChange: (state: Partial<RecordingState>) => void,
   gen: number
 ): Promise<void> {
@@ -1891,7 +1911,7 @@ async function finalizeRecording(
     // new live recording). The transcription enqueue below proceeds regardless.
     if (owns()) await restoreAudioSession();
 
-    await enqueueTranscription(chunks, capturedDuration, promptId, onStateChange, owns);
+    await enqueueTranscription(chunks, capturedDuration, promptId, subject, onStateChange, owns);
   } catch (e) {
     const err = e as { message?: string; code?: string };
     if (__DEV__) {
@@ -1921,6 +1941,7 @@ function detachRunningCapture(): {
   capturedDuration: number;
   gen: number;
   promptId: string | null;
+  subject: ReflectSubjectRef | null;
 } | null {
   if (!capture) return null;
   const detached = {
@@ -1928,6 +1949,7 @@ function detachRunningCapture(): {
     capturedDuration: trackedDuration,
     gen: recordingGeneration,
     promptId: activePromptId,
+    subject: activeSubject,
   };
   capture = null;
   isProcessingStop = true;
@@ -1954,6 +1976,7 @@ async function triggerAutoStop(
     detached.activeCapture,
     detached.capturedDuration,
     detached.promptId,
+    detached.subject,
     onStateChange,
     detached.gen
   ).finally(() => {
@@ -1976,7 +1999,8 @@ async function triggerAutoStop(
 export async function startRecording(
   onStateChange: (state: Partial<RecordingState>) => void,
   callbacks: StartRecordingCallbacks = {},
-  promptId: string | null = null
+  promptId: string | null = null,
+  subject: ReflectSubjectRef | null = null
 ): Promise<void> {
   // Single-flight: bail synchronously (BEFORE the first await) if a start is
   // already running. The UI's isRecording guard can't catch a fast double-tap
@@ -2118,6 +2142,7 @@ export async function startRecording(
     // prompt attribution now so stop/auto-stop can copy it onto the job.
     capture = active;
     activePromptId = promptId;
+    activeSubject = subject;
     timer = setInterval(() => {
       trackedDuration++;
       safeNotify(onStateChange, { duration: trackedDuration });
@@ -2211,6 +2236,7 @@ export async function stopRecording(
     detached.activeCapture,
     detached.capturedDuration,
     detached.promptId,
+    detached.subject,
     onStateChange,
     detached.gen
   );

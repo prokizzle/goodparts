@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { ReflectSubjectRef } from '../data/reflectSubject';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from '../services/sentry';
 import { collection, query, orderBy, limit, getDocs, getDoc, addDoc, Timestamp, doc, onSnapshot, updateDoc } from 'firebase/firestore';
@@ -46,6 +47,16 @@ export interface EntrySubmitOptions {
   clientKey?: string;
   /** Called immediately after the irreversible submit RPC succeeds, before reload. */
   onEntrySubmitted?: (entryId: string) => void | Promise<void>;
+  /**
+   * What this entry was a reflection on — stored as entries.subject_kind/subject_id
+   * (GOO-375). Captured at record START and carried on the transcription job, so it
+   * arrives here from the job rather than from a live read at save time.
+   *
+   * Supabase only. The Firebase fallback has no equivalent field and deliberately
+   * drops it rather than inventing a shadow schema on a path being retired — a
+   * reflection saved there records the entry, just not what prompted it.
+   */
+  subject?: ReflectSubjectRef | null;
 }
 
 // Re-export the pending-transcription type through the store so consumers can
@@ -360,7 +371,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (USE_SUPABASE) {
       try {
         entryId = await withStoreTimeout(
-          sb.submitEntry(trimmed, audioDuration, promptId, hooks?.clientKey),
+          sb.submitEntry(trimmed, audioDuration, promptId, hooks?.clientKey, hooks?.subject),
           SUBMIT_TIMEOUT_MS,
           SUBMIT_TIMEOUT_MESSAGE,
         );
@@ -466,7 +477,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     let entryId: string;
     try {
       entryId = await withStoreTimeout(
-        sb.submitAudioEntry(storagePath, audioDuration, promptId),
+        sb.submitAudioEntry(storagePath, audioDuration, promptId, hooks?.subject),
         SUBMIT_TIMEOUT_MS,
         SUBMIT_TIMEOUT_MESSAGE,
       );

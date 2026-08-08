@@ -21,6 +21,7 @@ import {
   messageForAutoStop,
 } from '../services/recordingFlowMessages';
 import type { PendingTranscription } from '../store/pendingTranscriptions';
+import type { ReflectSubjectRef } from '../data/reflectSubject';
 
 interface UseRecordingFlowOptions {
   /**
@@ -36,6 +37,9 @@ interface UseRecordingFlowOptions {
     /** Idempotency key for submit_entry, derived from the persisted job by
      *  recording.ts so a Retry of the same take re-sends the identical value. */
     clientKey: string,
+    /** What the take reflected on, or null. Same provenance as `promptId`: captured
+     *  at record START and carried on the job, never read live at save time. */
+    subject: ReflectSubjectRef | null,
   ) => Promise<unknown>;
   /**
    * Store action: admit an audio-first entry from an already-uploaded WAV (a
@@ -47,6 +51,7 @@ interface UseRecordingFlowOptions {
     duration: number,
     promptId: string | null,
     jobId: string,
+    subject: ReflectSubjectRef | null,
   ) => Promise<unknown>;
   /** Store action: add/upsert the optimistic pending card when a job is enqueued. */
   addPendingTranscription: (pending: PendingTranscription) => void;
@@ -77,8 +82,9 @@ interface RecordingFlow {
   partialTranscript: string;
   hint: string | null;
   error: string | null;
-  /** Toggle the mic. On a fresh start, `promptId` is stashed onto the take for save attribution. */
-  handleMic: (promptId?: string | null) => Promise<void>;
+  /** Toggle the mic. On a fresh start, `promptId` and `subject` are stashed onto the
+   *  take for save attribution. */
+  handleMic: (promptId?: string | null, subject?: ReflectSubjectRef | null) => Promise<void>;
 }
 
 /**
@@ -149,12 +155,12 @@ export function useRecordingFlow({
           createdAt,
           status: 'transcribing',
         }),
-      onTranscribed: async (text, durationSec, promptId, jobId, clientKey) => {
+      onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject) => {
         // Resolve-after-insert: saveEntry inserts the real entry (submit_entry +
         // loadAll) and only THEN do we drop the pending card — same macrotask, no
         // awaited I/O between the two store writes — so React 18 batches "entry
         // present + card gone" into a single render (no double-show, no gap).
-        await wiring.current.saveEntry(text, durationSec, promptId, jobId, clientKey);
+        await wiring.current.saveEntry(text, durationSec, promptId, jobId, clientKey, subject);
         wiring.current.resolvePendingTranscription(jobId);
       },
       onFailed: (jobId, err) => wiring.current.failPendingTranscription(jobId, err),
@@ -170,7 +176,7 @@ export function useRecordingFlow({
         await wiring.current.reloadEntries();
         wiring.current.resolvePendingTranscription(jobId);
       },
-      onAudioUploaded: async (storagePath, durationSec, promptId, jobId) => {
+      onAudioUploaded: async (storagePath, durationSec, promptId, jobId, subject) => {
         // Same resolve-after-insert shape as onTranscribed: admit the
         // audio-first entry (submit_audio_entry + loadAll) first, THEN drop the
         // pending card — the entry is already in local `entries` by the time it
@@ -178,14 +184,14 @@ export function useRecordingFlow({
         // Realtime itself (that would leak a channel it can never unsubscribe);
         // `usePipelineJobs` ref-counts the subscription for this entry off its
         // 'transcribing' status, exactly as for every other running entry.
-        await wiring.current.submitAudioEntry(storagePath, durationSec, promptId, jobId);
+        await wiring.current.submitAudioEntry(storagePath, durationSec, promptId, jobId, subject);
         wiring.current.resolvePendingTranscription(jobId);
       },
     });
   }, []);
 
   const handleMic = useCallback(
-    async (promptId: string | null = null) => {
+    async (promptId: string | null = null, subject: ReflectSubjectRef | null = null) => {
       if (isRecording) {
         // Fast stop: recording.ts writes the WAV, enqueues the job, and frees the
         // mic immediately. Transcription + save run in the background worker (wired
@@ -215,6 +221,7 @@ export function useRecordingFlow({
           },
         },
         promptId,
+        subject,
       );
     },
     [isRecording, applyState],

@@ -12,6 +12,7 @@ import {
   type InsightRow,
 } from './mappers';
 import type { JournalEntry, Part, Mention, Insight } from '../data/model';
+import type { ReflectSubjectRef } from '../data/reflectSubject';
 
 /** Server-side admit: gate + atomic create + enqueue. Returns the new entry id. */
 export async function submitEntry(
@@ -29,6 +30,9 @@ export async function submitEntry(
    * decide this on its own — the key is what makes the retry resolvable at all.
    */
   clientKey?: string,
+  /** What this entry was a reflection on — stored as entries.subject_kind/subject_id
+   *  (20260808000002_entry_subject_reference). Null/omitted for a free take. */
+  subject?: ReflectSubjectRef | null,
 ): Promise<string> {
   const trimmed = transcript.trim();
   if (trimmed.length === 0) throw new Error('Cannot submit an empty entry');
@@ -36,16 +40,24 @@ export async function submitEntry(
   // Answering a prompt: the RPC stores entries.prompt_id and flips the prompt to
   // 'answered' (retires it from suggest-prompts); the worker uses it as analysis
   // context. Omitted/null = a plain, prompt-less entry.
-  // p_client_key is omitted entirely when absent rather than sent as null. The 3-arg and
-  // 4-arg overloads are distinct signatures (the key has NO default, deliberately, so
-  // neither call shape is ambiguous), and omitting the property is what selects the
-  // 3-arg form — which is exactly the pre-key behaviour and the only form an old
-  // database would have.
+  // p_client_key is omitted entirely when absent rather than sent as null. p_client_key
+  // has NO default, deliberately, so omitting the property is what selects the 3-arg
+  // form — the pre-key behaviour, and the only form an old database would have.
+  //
+  // The subject columns landed on the 6-arg signature, whose p_client_key still has no
+  // default. So sending a subject WITHOUT a client key would match neither overload —
+  // the 3-arg form has no subject parameters and the 6-arg form would be missing a
+  // required one — and Postgres would reject the call outright. When there is a subject
+  // to store, send p_client_key explicitly (null is fine; the server treats an empty key
+  // as "no idempotency key" exactly as an omitted one) so the 6-arg form is selected.
   const { data, error } = await supabase.rpc('submit_entry', {
     p_transcript: trimmed,
     p_audio_duration: audioDuration ?? null,
     p_prompt_id: promptId ?? null,
     ...(clientKey ? { p_client_key: clientKey } : {}),
+    ...(subject
+      ? { p_client_key: clientKey ?? null, p_subject_kind: subject.kind, p_subject_id: subject.id }
+      : {}),
   });
   if (error) throw error;
   if (typeof data !== 'string' || data.length === 0) {
@@ -153,6 +165,7 @@ export async function submitAudioEntry(
   storagePath: string,
   audioDuration?: number,
   promptId?: string | null,
+  subject?: ReflectSubjectRef | null,
 ): Promise<string> {
   // Submit the trimmed value, matching submitEntry's handling of the transcript
   // — validating one string and sending another would let stray whitespace pass
@@ -162,10 +175,13 @@ export async function submitAudioEntry(
     throw new Error('Cannot submit an entry without a storage path');
   }
   await ensureSupabaseAuth();
+  // Every parameter after p_storage_path has a default here, so unlike submit_entry
+  // there is only one overload and adding the subject cannot change which one is called.
   const { data, error } = await supabase.rpc('submit_audio_entry', {
     p_storage_path: objectPath,
     p_audio_duration: audioDuration ?? null,
     p_prompt_id: promptId ?? null,
+    ...(subject ? { p_subject_kind: subject.kind, p_subject_id: subject.id } : {}),
   });
   if (error) throw error;
   if (typeof data !== 'string' || data.length === 0) {
