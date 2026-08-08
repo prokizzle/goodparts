@@ -6,8 +6,12 @@
  * row of 6px dots — which, in the report's words, "look like they could be a design
  * separator". And a user who never discovers the swipe sees one prompt forever.
  *
- * The fix is to stop relying on the dots to say "there is more": let the next prompt show
- * at the edge, and move the pager on its own so the card is visibly alive.
+ * The first fix let a sliver of the next prompt show at each edge. That worked as an
+ * affordance and read badly as a card: a prompt is a sentence, and half a sentence
+ * clipped at the margin invites you to read it, which is the opposite of what a
+ * peeking neighbour is for. Chevrons say the same thing without competing for
+ * attention — and unlike a peek they say WHICH directions actually go anywhere, and
+ * can be tapped by someone who never guesses that the card swipes.
  *
  * Lives in a `.ts` because `collectCoverageFrom` holds `src/**\/*.ts` at 100% and excludes
  * `.tsx` entirely — the rules about when the card may move itself are exactly the kind of
@@ -15,42 +19,80 @@
  */
 
 /**
- * How much of the neighbouring prompt shows at each edge.
+ * Horizontal space reserved at each edge of a page for a chevron.
  *
- * The point is discoverability, not decoration: a sliver of a second card is a far
- * stronger affordance than a dot, because it is the content itself, cut off. Small enough
- * that the selected prompt still reads as the subject.
+ * Reserved on BOTH sides at ALL times, including where no chevron is drawn. The chevrons
+ * come and go as you reach either end, and a page whose text width depended on that would
+ * re-wrap the prompt underneath the reader mid-swipe. A fixed gutter costs a few points of
+ * line length and buys a headline that never reflows.
+ *
+ * Sized to clear `HitTarget` (44) once the chevron's own touch area is centred in it,
+ * without pushing the text so far in that a long prompt turns into a column.
  */
-export const PROMPT_PEEK = 22;
+export const CHEVRON_GUTTER = 34;
 
-/** Below this, peeking would leave too little room for the prompt itself. */
-const MIN_PAGE_WIDTH = 160;
+/** Below this, the gutters would eat more of the line than the prompt can spare. */
+const MIN_TEXT_WIDTH = 180;
 
 export interface PagerMetrics {
   /** Width of one prompt page, and the snap interval. */
   pageWidth: number;
-  /** Horizontal padding on the scroll content, which is what creates the peek. */
-  peek: number;
+  /** Inset applied inside each page, holding the chevrons clear of the text. */
+  gutter: number;
 }
 
 /**
  * Resolve the pager's geometry from its container width.
  *
- * `pageWidth` doubles as the snap interval and as the multiplier for `scrollTo`, so it is
- * returned rather than recomputed at each call site — three copies of `width - 2 * peek`
- * would be three chances to drift, and a mismatch shows up as a pager that snaps to
- * positions the dots disagree with.
+ * `pageWidth` is the full container width — the pages no longer peek, so the page, the
+ * snap interval and the `scrollTo` multiplier are all just the container. It is still
+ * returned rather than read from `width` at each call site so the three uses cannot drift
+ * apart; a mismatch there shows up as a pager that snaps where the dots disagree.
  *
- * On a container too narrow to peek, the peek collapses to 0 and the pager degrades to
- * exactly the old full-width behaviour rather than producing a negative page width.
+ * On a container too narrow to spare the gutters, they collapse to 0 and the chevrons
+ * overlay the text rather than squeezing it into a column. That is the better failure:
+ * the chevrons are translucent-edged and small, and an unreadable prompt is worse than a
+ * slightly crowded one.
  */
 export function pagerMetrics(containerWidth: number): PagerMetrics {
   if (!Number.isFinite(containerWidth) || containerWidth <= 0) {
-    return { pageWidth: 0, peek: 0 };
+    return { pageWidth: 0, gutter: 0 };
   }
-  const peeked = containerWidth - PROMPT_PEEK * 2;
-  if (peeked < MIN_PAGE_WIDTH) return { pageWidth: containerWidth, peek: 0 };
-  return { pageWidth: peeked, peek: PROMPT_PEEK };
+  const inset = containerWidth - CHEVRON_GUTTER * 2;
+  if (inset < MIN_TEXT_WIDTH) return { pageWidth: containerWidth, gutter: 0 };
+  return { pageWidth: containerWidth, gutter: CHEVRON_GUTTER };
+}
+
+export interface ChevronVisibility {
+  left: boolean;
+  right: boolean;
+}
+
+/**
+ * Which chevrons to draw.
+ *
+ * Bounded, not wrapping, and deliberately out of step with `nextPromptIndex` — which does
+ * wrap, because the auto-rotation has to keep going somewhere. A chevron is a claim about
+ * the scroll view, and the scroll view genuinely stops at both ends. Drawing a left
+ * chevron on the first prompt would promise a movement that cannot happen, and the tap
+ * would either do nothing or teleport to the far end; both are worse than an absent
+ * control.
+ */
+export function chevronVisibility(index: number, count: number): ChevronVisibility {
+  if (!Number.isFinite(index) || count <= 1) return { left: false, right: false };
+  const safe = Math.min(Math.max(Math.floor(index), 0), count - 1);
+  return { left: safe > 0, right: safe < count - 1 };
+}
+
+/**
+ * Where a chevron tap lands. Clamps rather than wraps, matching `chevronVisibility` — a
+ * tap can only be made on a chevron that is drawn, so the clamp is belt-and-braces against
+ * a tap racing a pool that shrank underneath it (GOO-318).
+ */
+export function stepPromptIndex(current: number, count: number, delta: number): number {
+  if (count <= 0) return 0;
+  const safe = Number.isFinite(current) && current >= 0 ? Math.floor(current) : 0;
+  return Math.min(Math.max(safe + delta, 0), count - 1);
 }
 
 /**

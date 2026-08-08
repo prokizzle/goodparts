@@ -1,43 +1,114 @@
 import {
+  CHEVRON_GUTTER,
+  chevronVisibility,
   nextPromptIndex,
   pagerMetrics,
-  PROMPT_PEEK,
   PROMPT_ROTATE_MS,
   shouldAutoRotate,
+  stepPromptIndex,
 } from '../promptPagerState';
 
 describe('pagerMetrics', () => {
-  it('leaves a sliver of the neighbouring prompt at each edge', () => {
-    // The affordance the dots could not carry: content, cut off, is unmistakably "more".
-    const { pageWidth, peek } = pagerMetrics(360);
-    expect(peek).toBe(PROMPT_PEEK);
-    expect(pageWidth).toBe(360 - PROMPT_PEEK * 2);
+  it('pages at the full container width, since nothing peeks any more', () => {
+    const { pageWidth, gutter } = pagerMetrics(360);
+    expect(pageWidth).toBe(360);
+    expect(gutter).toBe(CHEVRON_GUTTER);
   });
 
   it('returns a page width that is also the snap interval', () => {
-    // Same number drives snapToInterval, the page style and scrollTo. Three copies of the
-    // arithmetic would be three chances for the pager to snap where the dots disagree.
+    // Same number drives the page style and scrollTo. Two copies of the arithmetic would
+    // be two chances for the pager to snap where the dots disagree.
     const { pageWidth } = pagerMetrics(390);
     expect(pageWidth).toBeGreaterThan(0);
     expect(pagerMetrics(390).pageWidth).toBe(pageWidth);
   });
 
-  it('degrades to full-width rather than going negative on a narrow container', () => {
-    const { pageWidth, peek } = pagerMetrics(120);
-    expect(peek).toBe(0);
-    expect(pageWidth).toBe(120);
+  it('reserves the same gutter at every width that can afford one', () => {
+    // The whole reason the gutter is page padding rather than a laid-out chevron column:
+    // it cannot change when a chevron appears or vanishes, so the headline cannot re-wrap
+    // under someone mid-read. That only holds if the value is a constant rather than
+    // something derived from the width.
+    const gutters = [248, 320, 390, 430, 1024].map((w) => pagerMetrics(w).gutter);
+    expect(new Set(gutters).size).toBe(1);
+    expect(gutters[0]).toBe(CHEVRON_GUTTER);
+  });
+
+  it('collapses the gutter exactly at the width where the text would be squeezed', () => {
+    // 34pt each side plus a 180pt floor for the prompt itself puts the boundary at 248.
+    // Asserted on both sides of it: a threshold tested only from the failing side passes
+    // just as well when the constant has drifted.
+    expect(pagerMetrics(248).gutter).toBe(CHEVRON_GUTTER);
+    expect(pagerMetrics(247).gutter).toBe(0);
+  });
+
+  it('drops the gutter rather than squeezing the prompt into a column', () => {
+    // Chevrons overlapping text is a worse look than crowding; an unreadable prompt is
+    // worse than either.
+    const { pageWidth, gutter } = pagerMetrics(200);
+    expect(gutter).toBe(0);
+    expect(pageWidth).toBe(200);
   });
 
   it('survives the zero width of a first paint before layout', () => {
-    expect(pagerMetrics(0)).toEqual({ pageWidth: 0, peek: 0 });
-    expect(pagerMetrics(Number.NaN)).toEqual({ pageWidth: 0, peek: 0 });
-    expect(pagerMetrics(-40)).toEqual({ pageWidth: 0, peek: 0 });
+    expect(pagerMetrics(0)).toEqual({ pageWidth: 0, gutter: 0 });
+    expect(pagerMetrics(Number.NaN)).toEqual({ pageWidth: 0, gutter: 0 });
+    expect(pagerMetrics(-40)).toEqual({ pageWidth: 0, gutter: 0 });
   });
 
   it('never produces a page wider than its container', () => {
     for (const w of [100, 200, 360, 430, 1024]) {
       expect(pagerMetrics(w).pageWidth).toBeLessThanOrEqual(w);
     }
+  });
+});
+
+describe('chevronVisibility', () => {
+  it('hides the chevron that points nowhere', () => {
+    expect(chevronVisibility(0, 3)).toEqual({ left: false, right: true });
+    expect(chevronVisibility(2, 3)).toEqual({ left: true, right: false });
+  });
+
+  it('shows both in the middle', () => {
+    expect(chevronVisibility(1, 3)).toEqual({ left: true, right: true });
+  });
+
+  it('shows neither when there is nothing to page to', () => {
+    expect(chevronVisibility(0, 1)).toEqual({ left: false, right: false });
+    expect(chevronVisibility(0, 0)).toEqual({ left: false, right: false });
+  });
+
+  it('does NOT wrap, unlike the auto-rotation', () => {
+    // nextPromptIndex wraps because the rotation has to keep going somewhere. A chevron is
+    // a claim about the scroll view, which genuinely stops at both ends — promising a
+    // movement that cannot happen is worse than an absent control.
+    expect(nextPromptIndex(2, 3)).toBe(0);
+    expect(chevronVisibility(2, 3).right).toBe(false);
+  });
+
+  it('recovers from an index the shrinking pool left out of range (GOO-318)', () => {
+    expect(chevronVisibility(9, 3)).toEqual({ left: true, right: false });
+    expect(chevronVisibility(-5, 3)).toEqual({ left: false, right: true });
+    expect(chevronVisibility(Number.NaN, 3)).toEqual({ left: false, right: false });
+  });
+});
+
+describe('stepPromptIndex', () => {
+  it('moves one prompt in the direction tapped', () => {
+    expect(stepPromptIndex(1, 3, 1)).toBe(2);
+    expect(stepPromptIndex(1, 3, -1)).toBe(0);
+  });
+
+  it('clamps at both ends rather than wrapping', () => {
+    // Belt-and-braces: the chevron that would produce this tap is not drawn. It exists for
+    // a tap racing a pool that shrank underneath it.
+    expect(stepPromptIndex(2, 3, 1)).toBe(2);
+    expect(stepPromptIndex(0, 3, -1)).toBe(0);
+  });
+
+  it('survives an empty or nonsense pool without returning NaN', () => {
+    expect(stepPromptIndex(0, 0, 1)).toBe(0);
+    expect(stepPromptIndex(Number.NaN, 3, 1)).toBe(1);
+    expect(stepPromptIndex(-5, 3, 1)).toBe(1);
   });
 });
 

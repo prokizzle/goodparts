@@ -10,15 +10,19 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
+import { HitTarget } from '../../../design-tokens/spacing';
 import { Typography } from '../../../design-tokens/typography';
 import { useTheme } from '../../../theme/ThemeContext';
 import { GoodPartsIcon } from '../../GoodPartsIcon';
 import type { PromptOption } from '../promptGenerator';
 import {
+  CHEVRON_GUTTER,
+  chevronVisibility,
   nextPromptIndex,
   pagerMetrics,
   PROMPT_ROTATE_MS,
   shouldAutoRotate,
+  stepPromptIndex,
 } from './promptPagerState';
 
 interface RecordHeroIdleProps {
@@ -46,7 +50,8 @@ export function RecordHeroIdle({ options, index, onIndexChange, onPress, onRecor
   const selected = options[index] ?? options[0];
   const isServerPrompt = selected?.id != null;
   const canSwipe = options.length > 1;
-  const { pageWidth, peek } = pagerMetrics(width);
+  const { pageWidth, gutter } = pagerMetrics(width);
+  const chevrons = chevronVisibility(index, options.length);
 
   // Latched, never cleared: see shouldAutoRotate. Once the user has chosen a prompt the
   // card must hold still, because the mic records whichever one is showing.
@@ -77,6 +82,15 @@ export function RecordHeroIdle({ options, index, onIndexChange, onPress, onRecor
     if (i !== index && i >= 0 && i < options.length) onIndexChange(i);
   };
 
+  // A chevron tap is the user taking over, exactly as a swipe is — same latch, for the
+  // same reason. The mic records options[index], so once they are choosing, the card must
+  // stop choosing for them.
+  const step = (delta: number) => {
+    setHasInteracted(true);
+    const next = stepPromptIndex(index, options.length, delta);
+    if (next !== index) onIndexChange(next);
+  };
+
   return (
     <View style={styles.recordContent}>
       {canSwipe ? (
@@ -85,14 +99,8 @@ export function RecordHeroIdle({ options, index, onIndexChange, onPress, onRecor
             <ScrollView
               ref={scrollRef}
               horizontal
-              // snapToInterval rather than pagingEnabled: pagingEnabled snaps to the
-              // FULL container width, which forces pages to be full width and leaves no
-              // room to show the neighbours. Snapping to the page width instead is what
-              // lets the next prompt sit visible at the edge (GOO-369).
-              snapToInterval={pageWidth > 0 ? pageWidth : undefined}
-              snapToAlignment="start"
+              pagingEnabled
               decelerationRate="fast"
-              contentContainerStyle={{ paddingHorizontal: peek }}
               showsHorizontalScrollIndicator={false}
               // Any touch is the user taking over. Latched here rather than on momentum
               // end so a drag that settles back on the same prompt still counts — they
@@ -103,10 +111,10 @@ export function RecordHeroIdle({ options, index, onIndexChange, onPress, onRecor
               {options.map((opt, i) => (
                 <View
                   key={opt.id ?? 'fallback'}
-                  style={[styles.page, { width: pageWidth }]}
-                  // The peeking neighbours are decoration for everyone else, but to a
-                  // screen reader they are two more prompts with no way to tell which one
-                  // the mic will record. Only the selected page is exposed.
+                  style={[styles.page, { width: pageWidth, paddingHorizontal: gutter }]}
+                  // Off-screen pages are, to a screen reader, more prompts with no way to
+                  // tell which one the mic will record. Only the selected page is exposed;
+                  // the chevrons below are how VoiceOver moves between them.
                   accessibilityElementsHidden={i !== index}
                   importantForAccessibility={i === index ? 'yes' : 'no-hide-descendants'}
                 >
@@ -115,6 +123,33 @@ export function RecordHeroIdle({ options, index, onIndexChange, onPress, onRecor
                 </View>
               ))}
             </ScrollView>
+            {/* Overlaid rather than laid out in a row: the gutter that keeps them off the
+                text is reserved on the page itself and never changes, so a chevron
+                appearing or disappearing at either end cannot re-wrap the prompt under the
+                reader. Absent chevrons leave the ScrollView exposed underneath, so the
+                swipe still works in that strip. */}
+            {chevrons.left && (
+              <TouchableOpacity
+                onPress={() => step(-1)}
+                style={[styles.chevron, styles.chevronLeft]}
+                activeOpacity={0.6}
+                accessibilityLabel="Previous prompt"
+                accessibilityRole="button"
+              >
+                <GoodPartsIcon name="chevronLeft" size={22} color={colors.textSecondary} />
+              </TouchableOpacity>
+            )}
+            {chevrons.right && (
+              <TouchableOpacity
+                onPress={() => step(1)}
+                style={[styles.chevron, styles.chevronRight]}
+                activeOpacity={0.6}
+                accessibilityLabel="Next prompt"
+                accessibilityRole="button"
+              >
+                <GoodPartsIcon name="chevronRight" size={22} color={colors.textSecondary} />
+              </TouchableOpacity>
+            )}
           </View>
           {/* The active dot is an elongated pill rather than a larger circle. Equal dots
               read as a row of decoration — the report's "they also look like they could
@@ -173,7 +208,24 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     page: {
       alignItems: 'center',
-      paddingHorizontal: 4,
+    },
+    chevron: {
+      position: 'absolute',
+      // Pinned to the eyebrow-plus-headline band rather than centred on the pager, so the
+      // chevrons sit level with the prompt they move between.
+      top: 0,
+      bottom: 0,
+      width: HitTarget,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    chevronLeft: {
+      // Nudged outward by the difference between the touch target and the gutter, so the
+      // 44pt tap area stays honest while the glyph still reads as sitting in the margin.
+      left: -(HitTarget - CHEVRON_GUTTER) / 2,
+    },
+    chevronRight: {
+      right: -(HitTarget - CHEVRON_GUTTER) / 2,
     },
     promptHeadline: {
       fontFamily: Typography.title2.fontFamily,
