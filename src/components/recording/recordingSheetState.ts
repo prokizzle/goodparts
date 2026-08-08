@@ -10,20 +10,27 @@
 export interface RecordingSheetVisibilityInput {
   /** True while the mic is live, from useRecording(). */
   recording: boolean;
-  /** True while the insight-record modal owns the screen (RecordModal, GOO-317). */
-  insightModalOpen: boolean;
+  /**
+   * True while the reflect-record modal owns the screen (RecordModal, GOO-317).
+   *
+   * Named for the modal, not for what it is reflecting on. It was `insightModalOpen`
+   * while insights were the only subject; a reader who trusted that name would
+   * conclude a part reflection does not own the screen, which would ship the exact
+   * double-UI bug this flag exists to prevent (GOO-375).
+   */
+  reflectModalOpen: boolean;
 }
 
 /**
  * Whether the global sheet should be mounted.
  *
- * Gated on the insight modal for a concrete reason: RecordModal renders its OWN
+ * Gated on the reflect modal for a concrete reason: RecordModal renders its OWN
  * RecordHeroRecording, so showing the sheet at the same time would put two live
  * timers and two stop buttons on screen for one recording. The modal owns that take;
  * the sheet owns every other one.
  */
 export function shouldShowRecordingSheet(input: RecordingSheetVisibilityInput): boolean {
-  return input.recording && !input.insightModalOpen;
+  return input.recording && !input.reflectModalOpen;
 }
 
 /**

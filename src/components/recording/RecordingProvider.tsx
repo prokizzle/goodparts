@@ -6,7 +6,7 @@ import { resumeTranscriptionForSession } from '../../services/recording';
 import { useRevenueCat } from '../../revenuecat/provider';
 import { PaywallView } from '../PaywallView';
 import { isTrialBlocked, isTrialExhaustedError } from '../../data/trial';
-import type { Insight } from '../../data/model';
+import type { ReflectSubject } from '../../data/reflectSubject';
 import { useWhisperModelPreparation } from '../../hooks/useWhisperModelPreparation';
 import { recordModelStatus } from './recordModelStatus';
 import { RecordModal } from './RecordModal';
@@ -48,8 +48,9 @@ interface RecordingContextValue {
    *  the async native start may still fail. Returns false for a stop, a blocked
    *  gate, or a start already in flight — callers key per-take state off that. */
   beginRecord: (promptId: string | null, opts?: BeginRecordOptions) => boolean;
-  /** Open the insight-record modal, contextualized by an insight (GOO-317). */
-  openInsightRecord: (insight: Insight) => void;
+  /** Open the reflect-record modal on a subject — an insight, part, mention or
+   *  entry (GOO-317, generalised in GOO-375). */
+  openReflectRecord: (subject: ReflectSubject) => void;
   /** Surface the paywall (e.g. from the Pro entry points). */
   showPaywall: () => void;
   /**
@@ -75,8 +76,8 @@ export function useRecording(): RecordingContextValue {
 /**
  * Owns the single `useRecordingFlow` (the background-transcription callbacks are
  * registered once at module level, so there must be exactly one instance), the
- * trial gate + start guard, the paywall, and the insight-record modal. Both the
- * journal record card and the insight modal drive this one flow.
+ * trial gate + start guard, the paywall, and the reflect-record modal. Both the
+ * journal record card and the reflect modal drive this one flow.
  */
 export function RecordingProvider({ children }: { children: ReactNode }) {
   const addEntry = useJournalStore((s) => s.addEntry);
@@ -108,7 +109,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   }, [uid]);
 
   const [paywallVisible, setPaywallVisible] = useState(false);
-  const [insightRecord, setInsightRecord] = useState<Insight | null>(null);
+  const [reflectSubject, setReflectSubject] = useState<ReflectSubject | null>(null);
   const [consentVisible, setConsentVisible] = useState(false);
   const startPendingRef = useRef(false);
   // The take (promptId + begin options) held while the cloud-consent modal is open, so
@@ -275,13 +276,13 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     [recording, rcSettled, trialEntriesUsed, subscribed, handleMic, model.ready, model.error, retryModel],
   );
 
-  // Only one take at a time: don't open the insight modal over an in-flight
+  // Only one take at a time: don't open the reflect modal over an in-flight
   // recording — nor during the "start pending" window after a journal start is
   // dispatched but `recording` hasn't flipped true yet — else it would show that
-  // take's live state as if it were the insight's.
-  const openInsightRecord = useCallback(
-    (insight: Insight) => {
-      if (!recording && !startPendingRef.current) setInsightRecord(insight);
+  // take's live state as if it were the subject's.
+  const openReflectRecord = useCallback(
+    (subject: ReflectSubject) => {
+      if (!recording && !startPendingRef.current) setReflectSubject(subject);
     },
     [recording],
   );
@@ -327,8 +328,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const mergedHint = hint ?? (showModelStatus ? model.hint : null);
 
   const value = useMemo(
-    () => ({ recording, duration, partialTranscript, error: mergedError, hint: mergedHint, beginRecord, openInsightRecord, showPaywall, activePromptText }),
-    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, openInsightRecord, showPaywall, activePromptText],
+    () => ({ recording, duration, partialTranscript, error: mergedError, hint: mergedHint, beginRecord, openReflectRecord, showPaywall, activePromptText }),
+    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, openReflectRecord, showPaywall, activePromptText],
   );
 
   return (
@@ -343,21 +344,21 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         <PaywallView onDismiss={() => setPaywallVisible(false)} />
       </Modal>
       <RecordModal
-        insight={insightRecord}
+        subject={reflectSubject}
         recording={recording}
         duration={duration}
         partialTranscript={partialTranscript}
         error={mergedError}
         hint={mergedHint}
         beginRecord={beginRecord}
-        onClose={() => setInsightRecord(null)}
+        onClose={() => setReflectSubject(null)}
       />
       {/* Global recording surface. Docked above the tab bar so a live take stays
           visible and stoppable from EVERY tab — the recorder is module-level and
           survives navigation, so before this it could run with no indicator and no
-          stop control once you left the journal. Gated on the insight modal, which
-          renders its own recording UI for that flow. */}
-      {shouldShowRecordingSheet({ recording, insightModalOpen: !!insightRecord }) ? (
+          stop control once you left the journal. Gated on the reflect modal — whatever
+          it is reflecting on — which renders its own recording UI for that flow. */}
+      {shouldShowRecordingSheet({ recording, reflectModalOpen: !!reflectSubject }) ? (
         <RecordingSheet
           durationLabel={formatRecordingDuration(duration)}
           promptText={activePromptText}

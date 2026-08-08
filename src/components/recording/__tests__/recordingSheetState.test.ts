@@ -13,20 +13,21 @@ import {
 } from '../recordingSheetState';
 
 describe('shouldShowRecordingSheet', () => {
-  it('shows while recording with no insight modal — the case the sheet exists for', () => {
-    expect(shouldShowRecordingSheet({ recording: true, insightModalOpen: false })).toBe(true);
+  it('shows while recording with no reflect modal — the case the sheet exists for', () => {
+    expect(shouldShowRecordingSheet({ recording: true, reflectModalOpen: false })).toBe(true);
   });
 
   it('stays hidden when idle', () => {
-    expect(shouldShowRecordingSheet({ recording: false, insightModalOpen: false })).toBe(false);
-    expect(shouldShowRecordingSheet({ recording: false, insightModalOpen: true })).toBe(false);
+    expect(shouldShowRecordingSheet({ recording: false, reflectModalOpen: false })).toBe(false);
+    expect(shouldShowRecordingSheet({ recording: false, reflectModalOpen: true })).toBe(false);
   });
 
   // The one that would otherwise ship a visible bug: RecordModal renders its own
   // RecordHeroRecording, so an ungated sheet puts two live timers and two stop buttons
-  // on screen for a single take.
-  it('yields to the insight modal, which owns its own recording UI', () => {
-    expect(shouldShowRecordingSheet({ recording: true, insightModalOpen: true })).toBe(false);
+  // on screen for a single take. The gate is on the modal, not on what it reflects on —
+  // a part reflection owns the screen exactly as an insight one does (GOO-375).
+  it('yields to the reflect modal, which owns its own recording UI', () => {
+    expect(shouldShowRecordingSheet({ recording: true, reflectModalOpen: true })).toBe(false);
   });
 });
 

@@ -6,11 +6,17 @@ import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { RecordHeroRecording } from '../journal/recordHero/RecordHeroRecording';
 import { formatRecordingDuration } from '../../services/recordingFlowMessages';
-import type { Insight } from '../../data/model';
+import { reflectSubjectPresentation, type ReflectSubject } from '../../data/reflectSubject';
 
 interface RecordModalProps {
-  /** The insight being reflected on; the modal is visible while non-null (GOO-317). */
-  insight: Insight | null;
+  /**
+   * What is being reflected on; the modal is visible while non-null (GOO-317).
+   *
+   * Widened from `Insight` to the four-variant `ReflectSubject` in GOO-375 — parts,
+   * mentions and entries are reflect-able too, and all the modal ever needed from an
+   * insight was an eyebrow, a heading and a line of body.
+   */
+  subject: ReflectSubject | null;
   recording: boolean;
   duration: number;
   partialTranscript: string;
@@ -22,7 +28,7 @@ interface RecordModalProps {
 }
 
 export function RecordModal({
-  insight,
+  subject,
   recording,
   duration,
   partialTranscript,
@@ -45,7 +51,7 @@ export function RecordModal({
   const closeRequestedRef = useRef(false);
 
   useEffect(() => {
-    if (!insight) {
+    if (!subject) {
       // Modal hidden — ignore recording changes from other surfaces (the journal).
       startedHereRef.current = false;
       wasRecordingRef.current = false;
@@ -71,9 +77,16 @@ export function RecordModal({
       onClose();
     }
     wasRecordingRef.current = recording;
-  }, [insight, recording, error, beginRecord, onClose]);
+  }, [subject, recording, error, beginRecord, onClose]);
 
-  // Insight takes are free-form (an insight isn't a server prompt): promptId null.
+  // Reflect takes answer no server prompt, whatever the subject — promptId stays null.
+  // That is unchanged from when this modal was insight-only, and it is why the subject
+  // cannot ride the prompt-id path: there is no prompt to ride.
+  //
+  // Where it WILL ride is `entries.subject_kind`/`subject_id`, which the migration for
+  // GOO-375 adds and `submit_entry` already accepts. Nothing in this file passes it yet:
+  // the take is queued and drained asynchronously, so the subject has to travel with the
+  // job the way promptId does, and that plumbing is a separate change.
   const onRecord = () => {
     if (beginRecord(null)) startedHereRef.current = true; // start dispatched
   };
@@ -94,8 +107,10 @@ export function RecordModal({
     onClose();
   };
 
+  const presentation = subject ? reflectSubjectPresentation(subject) : null;
+
   return (
-    <Modal visible={!!insight} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
+    <Modal visible={!!subject} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
       <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top + 8 }]}>
         <View style={styles.header}>
           <TouchableOpacity
@@ -110,13 +125,24 @@ export function RecordModal({
           <View style={{ width: 18 }} />
         </View>
         <ScrollView contentContainerStyle={styles.body}>
-          {insight && (
-            <View style={[styles.insightCard, { backgroundColor: colors.surfaceCard, borderColor: colors.hairline }]}>
-              <Text style={[Typography.sectionEyebrow, { color: insight.accentColor || colors.accent, marginBottom: 4 }]}>
-                {insight.type.toUpperCase()}
+          {presentation && (
+            <View style={[styles.subjectCard, { backgroundColor: colors.surfaceCard, borderColor: colors.hairline }]}>
+              <Text
+                style={[
+                  Typography.sectionEyebrow,
+                  { color: presentation.accentColor || colors.accent, marginBottom: 4 },
+                ]}
+              >
+                {presentation.eyebrow}
               </Text>
-              <Text style={[Typography.title2, { fontSize: 20 }]}>{insight.title}</Text>
-              <Text style={[Typography.subheadline, { marginTop: 6, color: colors.textSecondary }]}>{insight.body}</Text>
+              <Text style={[Typography.title2, { fontSize: 20 }]}>{presentation.heading}</Text>
+              {/* Dropped rather than rendered empty: a part or mention detected in a single
+                  entry often has no summary yet, and a blank line reads as a loading state. */}
+              {presentation.body && (
+                <Text style={[Typography.subheadline, { marginTop: 6, color: colors.textSecondary }]}>
+                  {presentation.body}
+                </Text>
+              )}
             </View>
           )}
           {recording ? (
@@ -159,7 +185,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       paddingBottom: 8,
     },
     body: { padding: 20, paddingBottom: 48 },
-    insightCard: { padding: 18, borderRadius: 18, borderWidth: 0.5, marginBottom: 28 },
+    subjectCard: { padding: 18, borderRadius: 18, borderWidth: 0.5, marginBottom: 28 },
     idle: { alignItems: 'center', paddingVertical: 24, gap: 18 },
     prompt: { fontSize: 14, textAlign: 'center' },
     orb: {

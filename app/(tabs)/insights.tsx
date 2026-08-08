@@ -7,6 +7,7 @@ import { Typography } from '../../src/design-tokens/typography';
 import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
+import { insightSubject, reflectSubjectAccessibilityLabel } from '../../src/data/reflectSubject';
 import { useRecording } from '../../src/components/recording/RecordingProvider';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { ContentMenu } from '../../src/components/ContentMenu';
@@ -22,7 +23,7 @@ export default function InsightsTab() {
   const styles = makeStyles(colors);
   const { insights, isLoading, error } = useJournalStore();
   // Tapping an insight opens a recording flow contextualized by it (GOO-317).
-  const { openInsightRecord } = useRecording();
+  const { openReflectRecord } = useRecording();
 
   return (
     <ScrollView contentContainerStyle={{ paddingTop: topOffset + 10, paddingBottom: 120 }} style={{ backgroundColor: colors.background }}>
@@ -58,9 +59,9 @@ export default function InsightsTab() {
             </View>
             <TouchableOpacity
               activeOpacity={0.74}
-              onPress={() => openInsightRecord(insight)}
+              onPress={() => openReflectRecord(insightSubject(insight))}
               accessibilityRole="button"
-              accessibilityLabel={`Reflect on: ${insight.title}`}
+              accessibilityLabel={reflectSubjectAccessibilityLabel(insightSubject(insight))}
               style={styles.cardTap}
             >
               <Text style={[Typography.sectionEyebrow, { color: insight.accentColor || colors.accent, marginBottom: 4 }]}>{insight.type.toUpperCase()}</Text>

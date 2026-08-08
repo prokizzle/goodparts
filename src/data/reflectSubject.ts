@@ -1,0 +1,143 @@
+/**
+ * What a reflection is about (GOO-375).
+ *
+ * Reflecting started as an insight-only surface (GOO-317): `RecordModal` took an
+ * `Insight | null` and `recordingSheetState` gated on "the insight modal owns the
+ * screen". Everything the modal actually needs from an insight is an eyebrow, a
+ * heading and a line of body — so the type it should take is that, not one of the
+ * four entities that can supply it.
+ *
+ * A discriminated union rather than a pre-flattened `{ eyebrow, heading, body }`:
+ * the modal needs the kind and the id anyway to attach the take to a subject
+ * server-side, and flattening at the call site would leave four places deciding
+ * what a part's eyebrow says.
+ *
+ * Lives in `data/` beside `model.ts` rather than in `components/recording/`
+ * because the entry points that construct one (parts, mentions, entry detail) have
+ * no other reason to import from the recording feature.
+ */
+
+import type { Insight, JournalEntry, Mention, Part } from './model';
+
+export type ReflectSubject =
+  | { kind: 'insight'; id: string; title: string; body: string; accentColor?: string; type: string }
+  | { kind: 'part'; id: string; name: string; summary: string | null }
+  | { kind: 'mention'; id: string; name: string; summary: string | null }
+  | { kind: 'entry'; id: string; title: string | null; excerpt: string };
+
+/** The four `subject_kind` values `submit_entry` accepts. */
+export type ReflectSubjectKind = ReflectSubject['kind'];
+
+/**
+ * How the modal renders a subject: an eyebrow, a heading, and a supporting line.
+ *
+ * `body` is nullable because a part or a mention may have no summary yet — a part
+ * detected in a single entry often does not. The modal drops the line rather than
+ * showing an empty one.
+ */
+export interface ReflectSubjectPresentation {
+  eyebrow: string;
+  heading: string;
+  body: string | null;
+  /** Colour for the eyebrow. Undefined = the theme accent. */
+  accentColor?: string;
+}
+
+/** Fallback heading for an entry with no title (the pipeline titles entries, but
+ *  a reflection can be opened before that stage has run). */
+const UNTITLED_ENTRY = 'This entry';
+
+/**
+ * Copy for a subject.
+ *
+ * The headings deliberately name the subject and stop. Nothing here tells the user
+ * what to feel about it — for a part especially, anything shaped like "work through
+ * The Caretaker" frames the part as a problem to be solved, which is the opposite of
+ * how IFS treats one.
+ */
+export function reflectSubjectPresentation(subject: ReflectSubject): ReflectSubjectPresentation {
+  switch (subject.kind) {
+    case 'insight':
+      return {
+        eyebrow: subject.type.toUpperCase(),
+        heading: subject.title,
+        body: subject.body,
+        accentColor: subject.accentColor,
+      };
+    case 'part':
+      return { eyebrow: 'PART', heading: subject.name, body: subject.summary };
+    case 'mention':
+      return { eyebrow: 'MENTION', heading: subject.name, body: subject.summary };
+    case 'entry':
+      return {
+        eyebrow: 'ENTRY',
+        heading: subject.title || UNTITLED_ENTRY,
+        body: subject.excerpt || null,
+      };
+  }
+}
+
+/**
+ * Accessibility label for a reflect control.
+ *
+ * One helper for all four entry points so the phrasing cannot drift between them —
+ * "Reflect on X" reads the same whether X is a part or an entry, and a screen-reader
+ * user moving between the two tabs hears one control, not four.
+ */
+export function reflectSubjectAccessibilityLabel(subject: ReflectSubject): string {
+  return `Reflect on ${reflectSubjectPresentation(subject).heading}`;
+}
+
+/**
+ * The pair `submit_entry` stores on the entry (`p_subject_kind`, `p_subject_id`).
+ *
+ * Both-or-neither, matching the database constraint: a kind with no id names
+ * nothing, and the server rejects one without the other.
+ */
+export interface ReflectSubjectRef {
+  kind: ReflectSubjectKind;
+  id: string;
+}
+
+export function reflectSubjectRef(subject: ReflectSubject | null): ReflectSubjectRef | null {
+  return subject ? { kind: subject.kind, id: subject.id } : null;
+}
+
+// --- Constructors -----------------------------------------------------------
+//
+// One per entity, so the entry points do not each decide which field of a Part is
+// the heading. They also pin the mapping in a covered .ts file: the screens that
+// call them are .tsx and carry no coverage.
+
+export function insightSubject(insight: Insight): ReflectSubject {
+  return {
+    kind: 'insight',
+    id: insight.id,
+    title: insight.title,
+    body: insight.body,
+    accentColor: insight.accentColor,
+    type: insight.type,
+  };
+}
+
+export function partSubject(part: Part): ReflectSubject {
+  // `summary` is the cumulative profile and `description` the latest-entry one; prefer
+  // the former, because a reflection is about the part as a whole rather than about
+  // whichever entry mentioned it most recently.
+  return { kind: 'part', id: part.id, name: part.name, summary: part.summary ?? part.description ?? null };
+}
+
+export function mentionSubject(mention: Mention): ReflectSubject {
+  return { kind: 'mention', id: mention.id, name: mention.name, summary: mention.summary ?? null };
+}
+
+/** How much of a transcript stands in for an untitled entry. Long enough to
+ *  recognise which entry it is, short enough not to become the screen. */
+const ENTRY_EXCERPT_CHARS = 160;
+
+export function entrySubject(entry: JournalEntry): ReflectSubject {
+  const source = entry.analysis?.summary?.trim() || entry.transcript.trim();
+  const excerpt =
+    source.length > ENTRY_EXCERPT_CHARS ? `${source.slice(0, ENTRY_EXCERPT_CHARS).trimEnd()}…` : source;
+  return { kind: 'entry', id: entry.id, title: entry.title ?? null, excerpt };
+}
