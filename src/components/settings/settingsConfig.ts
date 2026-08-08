@@ -72,7 +72,10 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     rows: [
       { key: 'auth', title: 'Sign in' },
-      { key: 'delete-account', title: 'Delete account', destructive: true },
+      // Title is overridden at render time by deleteAccountCopy(), which varies it on
+      // whether the user is signed in (GOO-376). This literal is the signed-in wording so
+      // the static config does not read as the truth while showing something else.
+      { key: 'delete-account', title: 'Delete My Account and Data', destructive: true },
     ],
   },
 ];

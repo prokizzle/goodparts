@@ -20,6 +20,7 @@ import { getAppLock, DEFAULT_APP_LOCK } from '../../src/services/appLockPreferen
 import { getAppearance, DEFAULT_APPEARANCE, type ThemeScheme, type TextSize } from '../../src/services/appearancePreferences';
 import { getAccount, signOut as accountSignOut, deleteAccount as accountDeleteAccount, type Account, SIGNED_OUT } from '../../src/services/accountAuth';
 import { USE_SUPABASE } from '../../src/supabase/config';
+import { deleteAccountCopy } from '../../src/components/settings/deleteAccountCopy';
 import { cloudTranscriptionEnabled } from '../../src/services/transcription/registry';
 import { cachedTranscriptionPreference } from '../../src/services/transcriptionPreference';
 import type { TranscriptionChoice } from '../../src/services/transcriptionPreferenceState';
@@ -124,13 +125,16 @@ export default function SettingsTab() {
   }, [account.signedIn, router]);
 
   const handleDeleteAccount = useCallback(() => {
+    // Signed out still means "has data" — ensureSupabaseAuth keeps an anonymous user, so
+    // someone who never signed in still has entries on the server (GOO-376).
+    const copy = deleteAccountCopy(account.signedIn);
     Alert.alert(
-      'Delete account?',
-      'This permanently deletes your account and all of your journal entries, parts, and insights. This cannot be undone.',
+      copy.dialogTitle,
+      copy.dialogMessage,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Delete',
+          text: copy.confirmLabel,
           style: 'destructive',
           onPress: () =>
             void (async () => {
@@ -144,13 +148,16 @@ export default function SettingsTab() {
                 await useJournalStore.getState().initialize();
                 router.replace('/');
               } catch {
-                Alert.alert('Delete failed', 'We couldn’t delete your account. Please try again.');
+                // Same copy object as the confirmation: telling someone who just confirmed
+                // "Delete My Data" that we could not delete their ACCOUNT names a thing they
+                // do not believe they have (GOO-376).
+                Alert.alert(copy.failureTitle, copy.failureMessage);
               }
             })(),
         },
       ],
     );
-  }, [router]);
+  }, [account.signedIn, router]);
 
   const ent = customerInfo?.entitlements.active[ENTITLEMENT_ID];
   const sub = formatSubscription({
@@ -197,7 +204,12 @@ export default function SettingsTab() {
           onPress: nav,
         };
       case 'delete-account':
-        return { ...base, destructive: true, onPress: handleDeleteAccount };
+        return {
+          ...base,
+          title: deleteAccountCopy(account.signedIn).rowTitle,
+          destructive: true,
+          onPress: handleDeleteAccount,
+        };
       default:
         return { ...base, onPress: nav };
     }

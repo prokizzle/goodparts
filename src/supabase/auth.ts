@@ -390,12 +390,73 @@ export async function nativeSignOut(): Promise<void> {
   if (error) throw error;
 }
 
-/** Permanently delete the user's account. The delete_account RPC removes the
- *  caller's auth.users row; every user-owned table is ON DELETE CASCADE, so all
- *  their data is purged server-side. Then sign out locally — the next
- *  ensureSupabaseAuth() lazily creates a fresh anonymous user, so the app keeps
- *  working as a new, empty account. */
+/**
+ * Remove any audio still sitting in the private `entry-audio` bucket for this user.
+ *
+ * Normally there is none: the worker deletes each object as soon as its transcription is
+ * submitted. But that cleanup is deliberately non-throwing — failing a submission over a
+ * cleanup error would be worse — so a take whose transcription failed can leave its object
+ * behind, and nothing else ever removes it.
+ *
+ * This has to happen from the CLIENT, and via the Storage API rather than SQL, which is not
+ * a stylistic preference. Supabase installs a `protect_delete()` trigger on `storage.objects`
+ * that rejects direct deletes outright ("Direct deletion from storage tables is not allowed"),
+ * and it is right to: the row is only metadata, so deleting it would strand the actual bytes
+ * in the object store instead of removing them. The bucket's own RLS grants the user delete
+ * on their `{uid}/` prefix, so the client is the one party that can do this properly.
+ *
+ * Best-effort by the same reasoning as the worker's cleanup, but pointed the other way: a
+ * user who asked to be deleted must not be blocked from it because a storage call failed.
+ * Returns rather than throws; the caller proceeds to the account delete either way.
+ */
+async function purgeOwnAudio(userId: string): Promise<void> {
+  // `list` caps at 100 per call and silently returns only the first page, so a single call
+  // would leave the 101st object behind while reporting success. That looks like a
+  // theoretical limit — audio is transient, so a healthy account has zero — but this
+  // function exists precisely for the accounts that are NOT healthy, where cleanup has been
+  // failing and objects have accumulated. The unbounded case is the whole point of it.
+  const PAGE = 100;
+  // Bounded so a `remove` that fails silently cannot spin forever re-listing the same page.
+  // 100 pages is 10k objects, far past anything an account should ever hold.
+  const MAX_PAGES = 100;
+  try {
+    for (let page = 0; page < MAX_PAGES; page++) {
+      // Always offset 0, never `page * PAGE`. Each pass deletes what it just listed, so the
+      // next unprocessed object shifts down into the first slot — advancing the offset would
+      // step over exactly the objects the previous remove failed to take.
+      const { data, error } = await supabase.storage
+        .from('entry-audio')
+        .list(userId, { limit: PAGE, offset: 0 });
+      if (error || !data || data.length === 0) return;
+      await supabase.storage.from('entry-audio').remove(data.map((o) => `${userId}/${o.name}`));
+      // A short page means that was the last of them.
+      if (data.length < PAGE) return;
+    }
+  } catch {
+    // Swallowed on purpose. See above: the account deletion is the thing the user asked
+    // for, and it must not be held hostage to a bucket listing.
+  }
+}
+
+/** Permanently delete the user's account and their data. Audio is purged first, from the
+ *  client, because Storage cannot be reached from the RPC (see purgeOwnAudio). The
+ *  delete_account RPC then removes the caller's auth.users row; every user-owned table is
+ *  ON DELETE CASCADE and the FK-less llm_calls is purged explicitly, so the rest goes with
+ *  it. Then sign out locally — the next ensureSupabaseAuth() lazily creates a fresh
+ *  anonymous user, so the app keeps working as a new, empty account. */
 export async function deleteAccount(): Promise<void> {
+  // Before the RPC, not after: the JWT is invalid once the account is gone, so this is the
+  // last moment the user has permission to touch their own bucket prefix.
+  //
+  // getSession, not getUser: getUser makes a network round-trip that can fail independently
+  // of everything else here, and a failure there would silently skip the purge while the
+  // delete below still succeeded — audio surviving an account deletion the UI just promised
+  // would remove it. getSession reads the local session, so the only way to miss the uid is
+  // to genuinely not have one.
+  const { data: sessionData } = await supabase.auth.getSession();
+  const uid = sessionData?.session?.user?.id;
+  if (uid) await purgeOwnAudio(uid);
+
   const { error } = await supabase.rpc('delete_account');
   if (error) throw error;
   // The account is gone server-side now; local sign-out is best-effort cleanup — a
