@@ -3,6 +3,8 @@ import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../src/design-tokens/colors';
+import { HitTarget } from '../../src/design-tokens/spacing';
+import { transcriptDisclosure } from '../../src/components/journal/transcriptDisclosure';
 import { Typography } from '../../src/design-tokens/typography';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { PartChip, SectionHead, SurfaceCard } from '../../src/components/primitives';
@@ -40,6 +42,9 @@ export default function EntryDetail() {
   const [parts, setParts] = useState<EntryPart[]>([]);
   const [persons, setPersons] = useState<EntryPerson[]>([]);
   const [partsLoading, setPartsLoading] = useState(false);
+  // Per-entry, and reset on id change below: opening one long transcript must not leave
+  // every subsequent entry expanded (GOO-380).
+  const [transcriptExpanded, setTranscriptExpanded] = useState(false);
 
   // Prefer the live pipeline status (seeded by watchPipeline) over the possibly
   // stale entry.status, so the screen reacts the moment a stage completes.
@@ -55,6 +60,18 @@ export default function EntryDetail() {
     if (!id || !isProcessing) return;
     return watchPipeline(id);
   }, [id, isProcessing, watchPipeline]);
+
+  // Collapse the transcript whenever the entry changes (GOO-380).
+  //
+  // Its own effect, keyed on `id` ALONE, for two reasons that pull in opposite directions.
+  // Folding it into the parts effect below missed the early-return branch, so expanding a
+  // long transcript and then opening a processing or failed entry left the new one expanded
+  // — the exact leak the local state exists to prevent. And that effect also depends on
+  // `isEnriched`, so it would fire when the pipeline finished while the user was reading,
+  // collapsing a transcript they had just opened.
+  useEffect(() => {
+    setTranscriptExpanded(false);
+  }, [id]);
 
   // Per-entry parts + people, once analysis is complete. Clears on id change or
   // when the entry isn't enriched, so quick navigation can't leave stale data.
@@ -103,6 +120,9 @@ export default function EntryDetail() {
   const themes = analysis?.themes ?? [];
   const fraction = pipeline?.fraction ?? 0;
   const errorMessage = entry.analysisError || pipeline?.errorMessage;
+  // No `|| ''` — the signature takes null/undefined, which is the shape a still-transcribing
+  // entry actually has. Coercing here would hide that from the type system.
+  const disclosure = transcriptDisclosure(entry.transcript, transcriptExpanded);
 
   return (
     <ScrollView
@@ -179,11 +199,6 @@ export default function EntryDetail() {
           </>
         )}
 
-        <SectionHead title="What you said" style={styles.section} />
-        <SurfaceCard style={styles.card}>
-          <Text style={Typography.journalBody}>{entry.transcript || '—'}</Text>
-        </SurfaceCard>
-
         {isEnriched && analysis?.summary && (
           <>
             <SectionHead title="Reflection" style={styles.section} />
@@ -239,6 +254,29 @@ export default function EntryDetail() {
             </View>
           </>
         )}
+
+        {/* Last, and collapsed (GOO-380). This used to sit third, above the reflection and
+            the parts, so everything the app contributed was below an unbounded wall of the
+            user's own words. The transcript stays reachable and unedited — it is the
+            evidence the per-part quotes come from — it just stops being the headline. The
+            two-line peek is deliberate: checking the transcriber heard a name correctly is
+            a real job on this screen, and a bare "Show transcript" row hides it. */}
+        <SectionHead title="What you said" style={styles.section} />
+        <SurfaceCard style={styles.card}>
+          <Text style={Typography.journalBody} numberOfLines={disclosure.numberOfLines}>
+            {entry.transcript || '—'}
+          </Text>
+          {disclosure.collapsible && (
+            <TouchableOpacity
+              onPress={() => setTranscriptExpanded((v) => !v)}
+              style={styles.transcriptToggle}
+              accessibilityRole="button"
+              accessibilityLabel={disclosure.accessibilityLabel}
+            >
+              <Text style={styles.transcriptToggleText}>{disclosure.toggleLabel}</Text>
+            </TouchableOpacity>
+          )}
+        </SurfaceCard>
       </View>
     </ScrollView>
   );
@@ -262,6 +300,17 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   body: { paddingHorizontal: 18 },
   section: { paddingHorizontal: 0, paddingTop: 22, paddingBottom: 8 },
   card: { padding: 16 },
+  // Inside the transcript card rather than below it, so the control reads as belonging to
+  // the text it reveals. The margin is part of the touch target, so the row only needs the
+  // remainder — written as the subtraction rather than the answer, so it stays correct if
+  // either number moves.
+  transcriptToggle: { marginTop: 12, minHeight: HitTarget - 12, justifyContent: 'center' },
+  transcriptToggleText: {
+    fontFamily: Typography.body.fontFamily,
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: colors.accentDeep,
+  },
   statusCard: { padding: 16, marginTop: 16 },
   failedCard: { borderColor: colors.error + '55', borderWidth: 1 },
   track: {
