@@ -464,21 +464,48 @@ export async function loadEntryParts(
     }));
 }
 
-/** The per-entry persons/places mentioned (entry_persons join rows) for one entry. */
+/**
+ * The per-entry persons/places mentioned (entry_persons join rows) for one entry.
+ *
+ * The name is read from the joined `persons` row, NOT from `entry_persons.name` (GOO-372).
+ * Both columns hold a name and only one of them owns it: `rename_person` updates `persons`,
+ * so a mention renamed after the entry was analysed kept rendering its old spelling here —
+ * the "I renamed Kit to Kit and it still says Kit" report.
+ *
+ * Preferring the join rather than cascading the rename into `entry_persons` is deliberate.
+ * A cascade fixes the rows it reaches at the moment it runs; reading through to the owner
+ * cannot drift at all, needs no backfill, and repairs every rename already made.
+ *
+ * The row's own name stays as the fallback, and is not dead code: `person_id` is nullable
+ * for a mention the pipeline detected but never reconciled to a person, and that row's name
+ * is the only name it has.
+ */
 export async function loadEntryPersons(
   entryId: string,
 ): Promise<{ personId: string | null; name: string; context: string | null }[]> {
   await ensureSupabaseAuth();
   const { data, error } = await supabase
     .from('entry_persons')
-    .select('person_id,name,context')
+    .select('person_id,name,context,persons(name)')
     .eq('entry_id', entryId);
   if (error) throw error;
-  return (data as { person_id: string | null; name: string; context: string | null }[]).map((r) => ({
-    personId: r.person_id,
-    name: r.name,
-    context: r.context ?? null,
-  }));
+  return (
+    data as {
+      person_id: string | null;
+      name: string;
+      context: string | null;
+      // PostgREST returns an embedded to-one relation as an object, but types it as an
+      // array under some generation paths; accept both rather than trusting one shape.
+      persons: { name: string | null } | { name: string | null }[] | null;
+    }[]
+  ).map((r) => {
+    const joined = Array.isArray(r.persons) ? r.persons[0] : r.persons;
+    return {
+      personId: r.person_id,
+      name: joined?.name ?? r.name,
+      context: r.context ?? null,
+    };
+  });
 }
 
 /** Most recent entries where a given part surfaced (reverse entry_parts lookup). */
