@@ -1,8 +1,10 @@
 import { FlatList, View } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useRouter, useIsFocused } from 'expo-router';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { useJournalStore } from '../../src/store/journalStore';
+import { firstCompletionHandoff } from '../../src/components/journal/firstCompletionHandoff';
+import { hasSeenFirstCompletion, markFirstCompletionSeen } from '../../src/services/firstCompletionSeen';
 import { useRecording } from '../../src/components/recording/RecordingProvider';
 import { formatRecordingDuration } from '../../src/services/recordingFlowMessages';
 import { usePipelineJobsContext } from '../../src/components/navigation/PipelineJobsProvider';
@@ -39,6 +41,7 @@ export default function JournalTab() {
   // first rows of this screen (GOO-368).
   const topOffset = useAppTopBarContentOffset();
   const router = useRouter();
+  const isFocused = useIsFocused();
   const retireServerPrompt = useJournalStore((s) => s.retireServerPrompt);
   // Read ONLY for the empty-feed message: a pending take has no row of its own
   // (it lives in the app top bar's peek region), so without this the very first
@@ -54,6 +57,63 @@ export default function JournalTab() {
   const { inFlight } = selectPartitionedJobs(jobs);
 
   const entries = useJournalStore(selectDisplayEntries);
+  const pipelineStatuses = useJournalStore((s) => s.pipelineStatuses);
+
+  // The one-time handoff the first time the pipeline finishes (GOO-381).
+  //
+  // Deliberately scoped to this screen rather than the root layout. Someone deep in settings
+  // when their entry lands should not be yanked out of what they were doing; on the journal
+  // tab they are plausibly waiting, which is the only place the interruption is welcome.
+  //
+  // `seen` starts null (unknown) rather than false, so the effect cannot fire in the frame
+  // before the persisted flag has been read back. Defaulting to false would hand off once on
+  // every cold start until AsyncStorage resolved.
+  const [seenFirstCompletion, setSeenFirstCompletion] = useState<boolean | null>(null);
+  const handoffFired = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    void hasSeenFirstCompletion()
+      .then((v) => { if (alive) setSeenFirstCompletion(v); })
+      // A storage read failure must not strand this as null forever, which would disable the
+      // handoff silently. Treat it as seen: skipping the moment is a far smaller harm than
+      // firing it repeatedly for someone whose flag cannot be written either.
+      .catch(() => { if (alive) setSeenFirstCompletion(true); });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (seenFirstCompletion !== false || handoffFired.current) return;
+    const target = firstCompletionHandoff({
+      entries,
+      liveStatuses: pipelineStatuses,
+      alreadySeen: false,
+      // isFocused, not just "this screen's effect": the tab navigator keeps every tab
+      // MOUNTED, so this effect runs while the user is on Mentions, Parts or Settings.
+      // Without the focus gate, "scoped to the journal screen" would have been true of the
+      // file and false of the behaviour — an entry finishing would yank someone out of
+      // whatever they were doing, which is the exact thing this was scoped to avoid.
+      canInterrupt: !recording && isFocused,
+    });
+    if (!target) return;
+    // Latched before the await, not after: the effect can re-run while the write is in
+    // flight, and two navigations would push the entry screen twice.
+    handoffFired.current = true;
+    void (async () => {
+      try {
+        await markFirstCompletionSeen();
+      } catch {
+        // Persist failed, so navigating now would show the moment again on the next mount,
+        // when the flag reads unset. Skipping it entirely is the better failure: a one-time
+        // event that fires repeatedly is worse than one that never fires. The latch stays
+        // SET so this does not retry in a loop within the current mount.
+        return;
+      }
+      setSeenFirstCompletion(true);
+      router.push({ pathname: '/entry/[id]', params: { id: target } });
+    })();
+  }, [entries, pipelineStatuses, recording, isFocused, seenFirstCompletion, router]);
+
   const insight = useJournalStore(selectTopInsight);
   const streakDays = useJournalStore(selectStreakDays);
   const lastEntryLabel = useJournalStore(selectLastEntryLabel);
