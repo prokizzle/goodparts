@@ -1,27 +1,35 @@
-import { useEffect } from 'react';
-import { Platform } from 'react-native';
-import { Stack, useNavigationContainerRef, useRootNavigationState } from 'expo-router';
-import { useFonts } from 'expo-font';
-import * as SplashScreen from 'expo-splash-screen';
-import * as Sentry from '@sentry/react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { RevenueCatProvider } from '../src/revenuecat/provider';
-import { ThemeProvider } from '../src/theme/ThemeContext';
-import { useJournalStore } from '../src/store/journalStore';
-import { setupNotifications, syncPushTokenToServer } from '../src/services/notifications';
-import { restoreScheduledReminders } from '../src/services/notifications';
-import { ErrorBoundary } from '../src/components/ErrorBoundary';
-import { useOTAUpdates } from '../src/hooks/useOTAUpdates';
-import { AppLockGate } from '../src/components/AppLockGate';
-import { isRunningInExpoGo } from 'expo';
-import { loadTranscriptionPreference } from '../src/services/transcriptionPreference';
+import { useEffect } from "react";
+import { Platform } from "react-native";
+import {
+  Stack,
+  useNavigationContainerRef,
+  useRootNavigationState,
+} from "expo-router";
+import { useFonts } from "expo-font";
+import * as SplashScreen from "expo-splash-screen";
+import * as Sentry from "@sentry/react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { RevenueCatProvider } from "../src/revenuecat/provider";
+import { ThemeProvider } from "../src/theme/ThemeContext";
+import { RecordingProvider } from "../src/components/recording/RecordingProvider";
+import { useJournalStore } from "../src/store/journalStore";
+import {
+  setupNotifications,
+  syncPushTokenToServer,
+} from "../src/services/notifications";
+import { restoreScheduledReminders } from "../src/services/notifications";
+import { ErrorBoundary } from "../src/components/ErrorBoundary";
+import { useOTAUpdates } from "../src/hooks/useOTAUpdates";
+import { AppLockGate } from "../src/components/AppLockGate";
+import { isRunningInExpoGo } from "expo";
+import { loadTranscriptionPreference } from "../src/services/transcriptionPreference";
 import {
   beforeBreadcrumb,
   buildSentryIntegrations,
   navigationIntegration,
   isDevOnlyNativeModuleError,
-} from '../src/services/sentry';
+} from "../src/services/sentry";
 
 // Without a DSN (e.g. running the dev client against local Metro, which doesn't
 // load the EAS-only EXPO_PUBLIC_SENTRY_DSN) the native SDK can't connect and
@@ -33,7 +41,7 @@ Sentry.init({
   dsn: sentryDsn,
   enabled: !!sentryDsn,
   debug: __DEV__,
-  environment: __DEV__ ? 'development' : 'production',
+  environment: __DEV__ ? "development" : "production",
   enableAutoSessionTracking: true,
   sessionTrackingIntervalMillis: 30000,
   tracesSampleRate: 1.0,
@@ -51,7 +59,7 @@ Sentry.init({
   integrations: (defaults) => buildSentryIntegrations(defaults),
   beforeBreadcrumb,
   beforeSend(event) {
-    if (__DEV__ && Platform.OS === 'ios' && process.env.JEST_WORKER_ID) {
+    if (__DEV__ && Platform.OS === "ios" && process.env.JEST_WORKER_ID) {
       return null;
     }
     // Drop stale-dev-build "native module missing" crashes (GOODPARTS-IOS-P / -T)
@@ -78,9 +86,9 @@ function RootLayout() {
   }, [navigationRef, rootNavigationState]);
 
   const [fontsLoaded, fontError] = useFonts({
-    'DMSerifDisplay-Regular': require('../assets/fonts/DMSerifDisplay-400.ttf'),
-    'DMSans-Regular': require('../assets/fonts/DMSans-400.ttf'),
-    'DMSans-Bold': require('../assets/fonts/DMSans-700.ttf'),
+    "DMSerifDisplay-Regular": require("../assets/fonts/DMSerifDisplay-400.ttf"),
+    "DMSans-Regular": require("../assets/fonts/DMSans-400.ttf"),
+    "DMSans-Bold": require("../assets/fonts/DMSans-700.ttf"),
   });
 
   const initialize = useJournalStore((s) => s.initialize);
@@ -128,28 +136,83 @@ function RootLayout() {
         <ThemeProvider>
           <RevenueCatProvider>
             <SafeAreaProvider>
-            <AppLockGate>
-              <Stack screenOptions={{ headerShown: false }}>
-                <Stack.Screen name="(tabs)" />
-                <Stack.Screen name="onboarding" />
-                <Stack.Screen name="activity" options={{ animation: 'slide_from_right' }} />
-                <Stack.Screen name="entry" options={{ animation: 'slide_from_right' }} />
-                <Stack.Screen name="part" options={{ animation: 'slide_from_right' }} />
-                <Stack.Screen name="mention" options={{ animation: 'slide_from_right' }} />
-                {/* Settings sub-screens are nested route names (no settings/_layout
+              <AppLockGate>
+                {/* Wraps the WHOLE stack, not just the tabs (GOO-394).
+                  `entry`, `part` and `mention` are root-level Stack.Screens — siblings of
+                  `(tabs)`, not children — so a provider mounted in the tabs layout does not
+                  reach them. Anything on those screens calling useRecording() throws.
+                  It also fixes a quieter bug: the recording sheet renders inside this
+                  provider, so while it lived under `(tabs)` a take started on the journal
+                  lost its sheet the moment the user pushed a detail screen on top — no
+                  timer, and no stop control anywhere, which is the exact failure the sheet
+                  was built to prevent. Inside AppLockGate so the mic flow does not
+                  initialise behind a locked app, and inside RevenueCat/SafeArea/Theme
+                  because it consumes all three. */}
+                <RecordingProvider>
+                  <Stack screenOptions={{ headerShown: false }}>
+                    <Stack.Screen name="(tabs)" />
+                    <Stack.Screen name="onboarding" />
+                    <Stack.Screen
+                      name="activity"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
+                      name="entry"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
+                      name="part"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
+                      name="mention"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    {/* Settings sub-screens are nested route names (no settings/_layout
                     or settings/index, which would collide with the (tabs)/settings
                     route that owns /settings). */}
-                <Stack.Screen name="settings/reminders" options={{ animation: 'slide_from_right' }} />
-                <Stack.Screen name="settings/parts" options={{ animation: 'slide_from_right' }} />
-                <Stack.Screen name="settings/part/[id]" options={{ animation: 'slide_from_right' }} />
-                <Stack.Screen name="settings/theme" options={{ animation: 'slide_from_right' }} />
-                <Stack.Screen name="settings/display" options={{ animation: 'slide_from_right' }} />
-                <Stack.Screen name="settings/privacy" options={{ animation: 'slide_from_right' }} />
-                <Stack.Screen name="settings/app-lock" options={{ animation: 'slide_from_right' }} />
-                <Stack.Screen name="settings/export" options={{ animation: 'slide_from_right' }} />
-                <Stack.Screen name="settings/transcription" options={{ animation: 'slide_from_right' }} />
-                <Stack.Screen name="settings/sign-in" options={{ presentation: 'modal' }} />
-                </Stack>
+                    <Stack.Screen
+                      name="settings/reminders"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
+                      name="settings/parts"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
+                      name="settings/part/[id]"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
+                      name="settings/theme"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
+                      name="settings/display"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
+                      name="settings/privacy"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
+                      name="settings/app-lock"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
+                      name="settings/export"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
+                      name="settings/transcription"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
+                      name="settings/sign-in"
+                      options={{ presentation: "modal" }}
+                    />
+                  </Stack>
+                </RecordingProvider>
               </AppLockGate>
             </SafeAreaProvider>
           </RevenueCatProvider>
