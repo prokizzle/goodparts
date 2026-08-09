@@ -33,6 +33,24 @@ const SUBMIT_TIMEOUT_MESSAGE = 'Saving timed out. Please try again.';
  */
 const SUBMIT_HOOK_TIMEOUT_MS = 5_000;
 
+/**
+ * Insights marked read locally this session, whose server write may not have landed yet.
+ *
+ * `loadAll` replaces the whole insights array, so an optimistic `isRead` can be clobbered
+ * by a reload whose fetch started before the write committed — the card would then show
+ * the insight the user just opened, again. This is the set that survives that.
+ *
+ * Safe to keep for the whole session with no expiry because `isRead` is MONOTONIC: an
+ * insight that has been read never becomes unread, so re-applying the flag can only ever
+ * agree with the server. That is what makes this a one-line merge rather than a
+ * reconciliation with timestamps.
+ *
+ * Module-level rather than store state: it must not trigger renders of its own, and it is
+ * read inside the loadAll mapping rather than by any component. Cleared on reset() so a
+ * different account never inherits it.
+ */
+const locallyReadInsightIds = new Set<string>();
+
 export interface EntrySubmitOptions {
   /**
    * Idempotency key forwarded to submit_entry as `p_client_key`. Derived from the
@@ -200,6 +218,17 @@ interface JournalState {
    *  recording answers it so the card advances to a fresh prompt immediately; the
    *  server marks it answered via submit_entry (GOO-318). */
   retireServerPrompt: (promptId: string) => void;
+  /**
+   * Mark an insight read, locally and on the server (GOO-365 follow-up).
+   *
+   * Optimistic and best-effort in that order. The local flag is what makes the journal's
+   * brief card advance to the next unread insight on the very next render — waiting for
+   * the round trip would leave the card showing the thing the user just opened. A failed
+   * write is swallowed: nothing user-visible depends on the server copy until the next
+   * load, and surfacing an error for "we did not record that you read this" would be
+   * noise about something the user did not ask for.
+   */
+  markInsightRead: (insightId: string) => void;
   partById: (id: string) => FSPart | undefined;
   loadEntryParts: (
     entryId: string,
@@ -272,7 +301,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   pendingTranscriptions: [],
   error: null,
 
-  reset: () =>
+  reset: () => {
     // Deliberately does NOT touch the durable transcription queue. Ownership is enforced
     // structurally instead: each job carries the uid that recorded it and the worker
     // refuses to drain a job for a different session (transcriptionQueue.isDrainableBy).
@@ -280,6 +309,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // filesystem side effect, and would destroy takes the app is explicitly holding for
     // Retry — before the sign-out that justified destroying them is known to have
     // succeeded.
+    //
+    // The optimistic-read set IS cleared: it is per-account, and uuids make a collision
+    // impossible, but inheriting another user's read state is not a thing to leave to
+    // chance on a shared device.
+    locallyReadInsightIds.clear();
     set({
       uid: null,
       isAuthenticated: false,
@@ -298,7 +332,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       serverPrompts: [],
       pendingTranscriptions: [],
       error: null,
-    }),
+    });
+  },
 
   initialize: async () => {
     addAppBreadcrumb('auth', 'Journal store bootstrap started');
@@ -639,7 +674,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         const sbInsights: FSInsight[] = i.map((x) => ({
           id: x.id, type: x.type, title: x.title, body: x.body,
           icon: x.icon ?? '', accentColor: x.accentColor ?? '#c4956a',
-          priority: x.priority, isRead: x.isRead, createdAt: x.createdAt,
+          priority: x.priority,
+          // OR, never assignment: a read this session outranks a server row fetched before
+          // the write landed. Monotonic, so this can only ever agree with the server.
+          isRead: x.isRead || locallyReadInsightIds.has(x.id),
+          createdAt: x.createdAt,
           evidence: x.evidence,
         }));
         set({
@@ -1101,6 +1140,28 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   },
   retireServerPrompt: (promptId) =>
     set((state) => ({ serverPrompts: state.serverPrompts.filter((p) => p.id !== promptId) })),
+  markInsightRead: (insightId) => {
+    const target = get().insights.find((i) => i.id === insightId);
+    // Already read, or gone — nothing to write and nothing to re-render. Guarding here
+    // rather than in the callers keeps every surface that shows an insight from having to
+    // remember it, and stops a re-render loop if one ever calls this from an effect.
+    if (!target || target.isRead) return;
+    // Recorded BEFORE the set, so a loadAll that resolves between here and the server
+    // write still sees it — the window this closes is small but it is the whole bug.
+    locallyReadInsightIds.add(insightId);
+    set((state) => ({
+      insights: state.insights.map((i) => (i.id === insightId ? { ...i, isRead: true } : i)),
+    }));
+    if (!USE_SUPABASE) return;
+    void sb.markInsightRead(insightId).catch((e) => {
+      // Normalised to an Error like the rest of this file, so Sentry groups these together
+      // and gets a stack rather than a stringified object.
+      Sentry.captureException(e instanceof Error ? e : new Error(String(e)), {
+        tags: { module: 'journal', flow: 'markInsightRead' },
+        extra: { insightId },
+      });
+    });
+  },
 
   partById: (id: string) => {
     return get().parts.find((p) => p.id === id);

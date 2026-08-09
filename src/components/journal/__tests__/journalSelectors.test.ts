@@ -317,6 +317,37 @@ describe('pickInsight', () => {
     expect(pickInsight(live)!.id).toBe('high');
   });
 
+  // The bug this fixes. Sorting on priority alone showed the same insight forever: the
+  // highest-priority one wins every render, so a user who had read it saw it again on
+  // every launch while newer insights piled up unseen. Production had 18 insights and
+  // the card could only ever surface one.
+  it('prefers an unread insight over a higher-priority read one', () => {
+    const live = [
+      makeInsight({ id: 'read-high', priority: 9, isRead: true }),
+      makeInsight({ id: 'unread-low', priority: 1, isRead: false }),
+    ];
+    expect(pickInsight(live)!.id).toBe('unread-low');
+  });
+
+  it('still ranks by priority among the unread', () => {
+    const live = [
+      makeInsight({ id: 'unread-low', priority: 1 }),
+      makeInsight({ id: 'unread-high', priority: 8 }),
+      makeInsight({ id: 'read-top', priority: 9, isRead: true }),
+    ];
+    expect(pickInsight(live)!.id).toBe('unread-high');
+  });
+
+  // The card is a standing feature of the feed. Making it vanish the moment someone
+  // catches up would read as breakage, not as an inbox emptying.
+  it('falls back to the highest-priority read insight once everything is read', () => {
+    const live = [
+      makeInsight({ id: 'a', priority: 2, isRead: true }),
+      makeInsight({ id: 'b', priority: 7, isRead: true }),
+    ];
+    expect(pickInsight(live)!.id).toBe('b');
+  });
+
   it('does not mutate the storeInsights array', () => {
     const live = [
       makeInsight({ id: 'a', priority: 3 }),

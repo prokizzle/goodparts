@@ -43,10 +43,23 @@ export function filterEntries(entries: JournalEntry[], filter: JournalFilter): J
   );
 }
 
-/** Returns the highest-priority live insight, or undefined when there are none — the UI hides the card rather than showing demo data. */
+/**
+ * The insight for the journal's brief card, or undefined when there are none — the UI
+ * hides the card rather than showing demo data.
+ *
+ * UNREAD first, then priority. Sorting on priority alone meant the card showed the same
+ * insight forever: the highest-priority one wins every render, so a user who read it saw
+ * it again on every launch while newer insights piled up behind it unseen. Production had
+ * 18 insights and the card was only ever able to surface one of them.
+ *
+ * Falls back to the highest-priority READ insight once everything has been seen, rather
+ * than hiding the card. The card is a standing feature of the feed; making it vanish the
+ * moment a user catches up would read as something breaking, not as an inbox emptying.
+ */
 export function pickInsight(storeInsights: Insight[]): Insight | undefined {
   if (storeInsights.length === 0) return undefined;
-  return [...storeInsights].sort((a, b) => b.priority - a.priority)[0];
+  const byPriority = [...storeInsights].sort((a, b) => b.priority - a.priority);
+  return byPriority.find((i) => !i.isRead) ?? byPriority[0];
 }
 
 /** Section title for the day-header above the entry list. */

@@ -21,7 +21,7 @@ export default function InsightsTab() {
   const router = useRouter();
   const { colors } = useTheme();
   const styles = makeStyles(colors);
-  const { insights, isLoading, error } = useJournalStore();
+  const { insights, isLoading, error, markInsightRead } = useJournalStore();
   // Tapping an insight opens a recording flow contextualized by it (GOO-317).
   const { openReflectRecord } = useRecording();
 
@@ -59,7 +59,12 @@ export default function InsightsTab() {
             </View>
             <TouchableOpacity
               activeOpacity={0.74}
-              onPress={() => openReflectRecord(insightSubject(insight))}
+              onPress={() => {
+                // Tapping to reflect is the strongest read signal there is — the user
+                // engaged with the content, not just the tab.
+                markInsightRead(insight.id);
+                openReflectRecord(insightSubject(insight));
+              }}
               accessibilityRole="button"
               accessibilityLabel={reflectSubjectAccessibilityLabel(insightSubject(insight))}
               style={styles.cardTap}
