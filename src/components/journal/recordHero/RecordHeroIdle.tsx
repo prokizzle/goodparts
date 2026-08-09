@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from "react";
 import {
   Dimensions,
   ScrollView,
@@ -8,22 +8,24 @@ import {
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-} from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
-import { HitTarget } from '../../../design-tokens/spacing';
-import { Typography } from '../../../design-tokens/typography';
-import { useTheme } from '../../../theme/ThemeContext';
-import { GoodPartsIcon } from '../../GoodPartsIcon';
-import type { PromptOption } from '../promptGenerator';
+} from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
+import { HitTarget } from "../../../design-tokens/spacing";
+import { Typography } from "../../../design-tokens/typography";
+import { useTheme } from "../../../theme/ThemeContext";
+import { ContentMenu } from "../../ContentMenu";
+import { GoodPartsIcon } from "../../GoodPartsIcon";
+import type { PromptOption } from "../promptGenerator";
 import {
   CHEVRON_GUTTER,
+  canDismissPrompt,
   chevronVisibility,
   nextPromptIndex,
   pagerMetrics,
   PROMPT_ROTATE_MS,
   shouldAutoRotate,
   stepPromptIndex,
-} from './promptPagerState';
+} from "./promptPagerState";
 
 interface RecordHeroIdleProps {
   /** Swipeable prompt options; options[index] is recorded on the mic tap (GOO-316). */
@@ -34,35 +36,81 @@ interface RecordHeroIdleProps {
   onPress: () => void;
   /** Record a free, prompt-less entry ("or just speak freely"). */
   onRecordFree: () => void;
+  /**
+   * Retire a server prompt the user does not want asked again (GOO-392).
+   *
+   * Optional: when absent the menu is not rendered at all, which is also what happens for
+   * a locally-generated fallback prompt with no server row.
+   */
+  onDismissPrompt?: (promptId: string) => void;
 }
 
 const eyebrowFor = (opt: PromptOption | undefined) =>
-  opt && opt.id !== null ? 'A GENTLE PROMPT' : "WHAT'S HERE RIGHT NOW?";
+  opt && opt.id !== null ? "A GENTLE PROMPT" : "WHAT'S HERE RIGHT NOW?";
 
-export function RecordHeroIdle({ options, index, onIndexChange, onPress, onRecordFree }: RecordHeroIdleProps) {
+export function RecordHeroIdle({
+  options,
+  index,
+  onIndexChange,
+  onPress,
+  onRecordFree,
+  onDismissPrompt,
+}: RecordHeroIdleProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
   const scrollRef = useRef<ScrollView>(null);
   // Seed with the window width so the first paint renders full-width pages instead
   // of zero-width (invisible) ones; onLayout corrects it to the card's exact width
   // a frame later. Avoids a flash of blank pager on mount.
-  const [width, setWidth] = useState(() => Dimensions.get('window').width);
+  const [width, setWidth] = useState(() => Dimensions.get("window").width);
   const selected = options[index] ?? options[0];
   const isServerPrompt = selected?.id != null;
   const canSwipe = options.length > 1;
   const { pageWidth, gutter } = pagerMetrics(width);
   const chevrons = chevronVisibility(index, options.length);
 
+  // Built once and placed by each branch. Absent for a locally-generated fallback prompt,
+  // which has no server row to retire — the reason this is a menu and not a gesture: an
+  // absent button reads as nothing, a gesture that no-ops reads as broken (GOO-392).
   // Latched, never cleared: see shouldAutoRotate. Once the user has chosen a prompt the
   // card must hold still, because the mic records whichever one is showing.
   const [hasInteracted, setHasInteracted] = useState(false);
+
+  const promptMenu = canDismissPrompt(selected, !!onDismissPrompt) ? (
+    <ContentMenu
+      fields={[]}
+      contentLabel="prompt"
+      // Opening the menu is the user taking over, exactly as a swipe or a chevron tap is —
+      // the same latch, for the same reason. Without it the carousel keeps auto-rotating
+      // under the open sheet, and "Stop asking this" would suppress whichever prompt
+      // rotated in rather than the one they opened it on.
+      onOpen={() => setHasInteracted(true)}
+      actions={[
+        {
+          id: "dismiss",
+          // Named for the intent, not the mechanic. The open prompt set is deleted and
+          // regenerated after every entry, so hiding this card is not what the action
+          // buys — stopping the generator reproducing the question is.
+          label: "Stop asking this",
+          // Optional call: canDismissPrompt already proved the handler is wired, but the
+          // narrowing does not survive the helper, and asserting would outlive the check.
+          onPress: () => onDismissPrompt?.(selected.id as string),
+        },
+      ]}
+    />
+  ) : null;
   const reduceMotion = useReducedMotion();
-  const autoRotate = shouldAutoRotate({ count: options.length, hasInteracted, reduceMotion });
+  const autoRotate = shouldAutoRotate({
+    count: options.length,
+    hasInteracted,
+    reduceMotion,
+  });
 
   // Keep the pager aligned to the selected index when it changes externally (e.g.
   // the pool shrank after a prompt retired, GOO-318) or after the width is known.
   useEffect(() => {
-    if (pageWidth > 0) scrollRef.current?.scrollTo({ x: index * pageWidth, animated: false });
+    if (pageWidth > 0)
+      scrollRef.current?.scrollTo({ x: index * pageWidth, animated: false });
   }, [index, pageWidth]);
 
   // Advance on a timer so a user who never discovers the swipe still sees more than one
@@ -95,7 +143,10 @@ export function RecordHeroIdle({ options, index, onIndexChange, onPress, onRecor
     <View style={styles.recordContent}>
       {canSwipe ? (
         <>
-          <View style={styles.pager} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+          <View
+            style={styles.pager}
+            onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+          >
             <ScrollView
               ref={scrollRef}
               horizontal
@@ -110,15 +161,27 @@ export function RecordHeroIdle({ options, index, onIndexChange, onPress, onRecor
             >
               {options.map((opt, i) => (
                 <View
-                  key={opt.id ?? 'fallback'}
-                  style={[styles.page, { width: pageWidth, paddingHorizontal: gutter }]}
+                  key={opt.id ?? "fallback"}
+                  style={[
+                    styles.page,
+                    { width: pageWidth, paddingHorizontal: gutter },
+                  ]}
                   // Off-screen pages are, to a screen reader, more prompts with no way to
                   // tell which one the mic will record. Only the selected page is exposed;
                   // the chevrons below are how VoiceOver moves between them.
                   accessibilityElementsHidden={i !== index}
-                  importantForAccessibility={i === index ? 'yes' : 'no-hide-descendants'}
+                  importantForAccessibility={
+                    i === index ? "yes" : "no-hide-descendants"
+                  }
                 >
-                  <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>{eyebrowFor(opt)}</Text>
+                  <Text
+                    style={[
+                      Typography.sectionEyebrow,
+                      { color: colors.textSecondary },
+                    ]}
+                  >
+                    {eyebrowFor(opt)}
+                  </Text>
                   <Text style={styles.promptHeadline}>{opt.text}</Text>
                 </View>
               ))}
@@ -136,7 +199,11 @@ export function RecordHeroIdle({ options, index, onIndexChange, onPress, onRecor
                 accessibilityLabel="Previous prompt"
                 accessibilityRole="button"
               >
-                <GoodPartsIcon name="chevronLeft" size={22} color={colors.textSecondary} />
+                <GoodPartsIcon
+                  name="chevronLeft"
+                  size={22}
+                  color={colors.textSecondary}
+                />
               </TouchableOpacity>
             )}
             {chevrons.right && (
@@ -147,7 +214,11 @@ export function RecordHeroIdle({ options, index, onIndexChange, onPress, onRecor
                 accessibilityLabel="Next prompt"
                 accessibilityRole="button"
               >
-                <GoodPartsIcon name="chevronRight" size={22} color={colors.textSecondary} />
+                <GoodPartsIcon
+                  name="chevronRight"
+                  size={22}
+                  color={colors.textSecondary}
+                />
               </TouchableOpacity>
             )}
           </View>
@@ -158,27 +229,52 @@ export function RecordHeroIdle({ options, index, onIndexChange, onPress, onRecor
           <View style={styles.dots}>
             {options.map((opt, i) => (
               <View
-                key={opt.id ?? 'fallback'}
+                key={opt.id ?? "fallback"}
                 style={[
                   styles.dot,
                   i === index && styles.dotActive,
-                  { backgroundColor: i === index ? colors.accent : colors.hairline },
+                  {
+                    backgroundColor:
+                      i === index ? colors.accent : colors.hairline,
+                  },
                 ]}
               />
             ))}
+            {/* Rides the dots row rather than the prompt itself, and absolutely so the
+                dots stay optically centred and the row gains no height. The prompt band
+                above is off limits: the chevrons are 44pt targets centred on a gutter
+                narrower than that, so they reach INWARD past it, and any control at the
+                trailing edge of a page would sit underneath one. */}
+            {promptMenu && <View style={styles.promptMenu}>{promptMenu}</View>}
           </View>
         </>
       ) : (
         <>
-          <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>{eyebrowFor(selected)}</Text>
-          <Text style={styles.promptHeadline}>{selected?.text ?? ''}</Text>
+          {/* One prompt means no pager and no chevrons, so the eyebrow row is free — the
+              menu trails it here instead of riding the dots that do not exist. */}
+          <View style={styles.soloEyebrowRow}>
+            <Text
+              style={[
+                Typography.sectionEyebrow,
+                { color: colors.textSecondary },
+              ]}
+            >
+              {eyebrowFor(selected)}
+            </Text>
+            {promptMenu}
+          </View>
+          <Text style={styles.promptHeadline}>{selected?.text ?? ""}</Text>
         </>
       )}
       <TouchableOpacity
         onPress={onPress}
         style={styles.recordOrb}
         activeOpacity={0.86}
-        accessibilityLabel={isServerPrompt ? 'Record a response to this prompt' : 'Start recording'}
+        accessibilityLabel={
+          isServerPrompt
+            ? "Record a response to this prompt"
+            : "Start recording"
+        }
         accessibilityRole="button"
       >
         <GoodPartsIcon name="micFill" size={26} color={colors.white} />
@@ -198,26 +294,42 @@ export function RecordHeroIdle({ options, index, onIndexChange, onPress, onRecor
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const makeStyles = (colors: ReturnType<typeof useTheme>["colors"]) =>
   StyleSheet.create({
     recordContent: {
-      alignItems: 'center',
+      alignItems: "center",
     },
     pager: {
-      alignSelf: 'stretch',
+      alignSelf: "stretch",
     },
     page: {
-      alignItems: 'center',
+      alignItems: "center",
+    },
+    // Absolute inside the dots row so the dots stay centred and the row keeps its height.
+    promptMenu: {
+      position: "absolute",
+      right: 0,
+      // Centres the 44pt trigger on the dots row without stretching it.
+      top: "50%",
+      transform: [{ translateY: -HitTarget / 2 }],
+    },
+    // The one-prompt branch lays the menu out in flow instead — there is no dots row to
+    // ride, and no chevrons to collide with.
+    soloEyebrowRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      alignSelf: "stretch",
     },
     chevron: {
-      position: 'absolute',
+      position: "absolute",
       // Pinned to the eyebrow-plus-headline band rather than centred on the pager, so the
       // chevrons sit level with the prompt they move between.
       top: 0,
       bottom: 0,
       width: HitTarget,
-      alignItems: 'center',
-      justifyContent: 'center',
+      alignItems: "center",
+      justifyContent: "center",
     },
     chevronLeft: {
       // Nudged outward by the difference between the touch target and the gutter, so the
@@ -232,14 +344,20 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       fontSize: 19,
       lineHeight: 25,
       color: colors.textPrimary,
-      textAlign: 'center',
+      textAlign: "center",
       marginTop: 6,
       marginBottom: 14,
     },
     dots: {
-      flexDirection: 'row',
+      flexDirection: "row",
       gap: 6,
       marginBottom: 14,
+      // Stretch + centre, so the row spans the card and the dots stay optically centred
+      // within it. Without the stretch the row sizes to the dots' intrinsic width and the
+      // absolutely-positioned menu anchors to THAT — landing on top of the dots near the
+      // middle instead of at the card's trailing edge.
+      alignSelf: "stretch",
+      justifyContent: "center",
     },
     dot: {
       width: 6,
@@ -254,8 +372,8 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       height: 64,
       borderRadius: 32,
       backgroundColor: colors.accentDeep,
-      alignItems: 'center',
-      justifyContent: 'center',
+      alignItems: "center",
+      justifyContent: "center",
       shadowColor: colors.accentDeep,
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.28,
@@ -264,11 +382,11 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     freeLink: {
       minHeight: 28,
       marginTop: 14,
-      justifyContent: 'center',
+      justifyContent: "center",
     },
     freeLinkText: {
       fontSize: 13.5,
-      fontWeight: '600',
+      fontWeight: "600",
       color: colors.textSecondary,
     },
   });

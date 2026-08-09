@@ -1,4 +1,5 @@
 import { FlatList, View } from 'react-native';
+import * as Sentry from '@sentry/react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, useIsFocused } from 'expo-router';
 import { useTheme } from '../../src/theme/ThemeContext';
@@ -43,6 +44,7 @@ export default function JournalTab() {
   const router = useRouter();
   const isFocused = useIsFocused();
   const retireServerPrompt = useJournalStore((s) => s.retireServerPrompt);
+  const resolvePrompt = useJournalStore((s) => s.resolvePrompt);
   // Read ONLY for the empty-feed message: a pending take has no row of its own
   // (it lives in the app top bar's peek region), so without this the very first
   // take would leave the feed inviting a duplicate recording.
@@ -248,6 +250,16 @@ export default function JournalTab() {
       cardPrompt.text,
     );
 
+  // "Stop asking this". Retire locally first so the pager moves on the next render —
+  // selectedIndex is already clamped against promptOptions.length, so dropping the shown
+  // prompt needs no index juggling. The server write is best-effort behind it, matching
+  // how a recorded prompt is retired (GOO-318): the user's intent is expressed by the tap,
+  // and a failed write costs them one repeated question, not a broken screen.
+  const onDismissPrompt = (promptId: string) => {
+    retireServerPrompt(promptId);
+    void resolvePrompt(promptId, 'dismissed').catch((e: unknown) => Sentry.captureException(e));
+  };
+
   if (!allGranted) return <PermissionsGate />;
 
   return (
@@ -299,6 +311,7 @@ export default function JournalTab() {
               onPromptIndexChange={setPromptIndex}
               onPress={onRecordPrompt}
               onRecordFree={onRecord}
+              onDismissPrompt={onDismissPrompt}
             />
             {insight && (
               <>

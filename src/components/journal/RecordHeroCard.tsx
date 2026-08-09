@@ -23,6 +23,8 @@ interface RecordHeroCardProps {
   onPress: () => void;
   /** Record a free, prompt-less entry ("or just speak freely"). */
   onRecordFree: () => void;
+  /** Retire a server prompt the user does not want asked again (GOO-392). */
+  onDismissPrompt?: (promptId: string) => void;
 }
 
 export function RecordHeroCard({
@@ -34,6 +36,7 @@ export function RecordHeroCard({
   onPromptIndexChange,
   onPress,
   onRecordFree,
+  onDismissPrompt,
 }: RecordHeroCardProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
@@ -71,6 +74,7 @@ export function RecordHeroCard({
           onIndexChange={onPromptIndexChange}
           onPress={onPress}
           onRecordFree={onRecordFree}
+          onDismissPrompt={onDismissPrompt}
         />
       )}
       <RecordHeroFooter error={error} hint={hint} />

@@ -138,3 +138,25 @@ export function shouldAutoRotate({ count, hasInteracted, reduceMotion }: AutoRot
   if (hasInteracted || reduceMotion) return false;
   return count > 1;
 }
+
+/**
+ * Whether the prompt card offers a "stop asking this" menu (GOO-392).
+ *
+ * Two conditions, and both matter for a different reason. The prompt must be SERVER-backed:
+ * the card also offers locally-generated fallback prompts with a null id, and there is no
+ * row to retire for those — that asymmetry is the reason this is a menu at all rather than
+ * a gesture, since a menu can be absent while a gesture can only silently no-op. And the
+ * host must actually supply a handler, so a screen that renders the card without wiring
+ * dismissal does not show a control that does nothing.
+ *
+ * Lives here rather than inline in the component because `collectCoverageFrom` is
+ * `src/**\/*.ts` — a condition left in the .tsx is a condition no test can fail on, and a
+ * control that renders when it should not is precisely the class of bug that reaches a
+ * device.
+ */
+export function canDismissPrompt(
+  selected: { id: string | null } | undefined,
+  hasDismissHandler: boolean,
+): boolean {
+  return hasDismissHandler && selected?.id != null;
+}

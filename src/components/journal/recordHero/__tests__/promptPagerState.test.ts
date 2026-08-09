@@ -6,6 +6,7 @@ import {
   PROMPT_ROTATE_MS,
   shouldAutoRotate,
   stepPromptIndex,
+  canDismissPrompt,
 } from '../promptPagerState';
 
 describe('pagerMetrics', () => {
@@ -170,5 +171,26 @@ describe('PROMPT_ROTATE_MS', () => {
     // the screen is asking the user to slow down.
     expect(PROMPT_ROTATE_MS).toBeGreaterThanOrEqual(5000);
     expect(PROMPT_ROTATE_MS).toBeLessThanOrEqual(15000);
+  });
+});
+
+describe('canDismissPrompt (GOO-392)', () => {
+  it('offers the menu for a server-backed prompt when a handler is wired', () => {
+    expect(canDismissPrompt({ id: 'p1' }, true)).toBe(true);
+  });
+
+  // The card mixes server prompts with locally-generated fallbacks that have no row to
+  // retire. This asymmetry is why the affordance is a menu and not a gesture: a menu can
+  // be absent, a gesture can only silently do nothing, which reads as broken.
+  it('hides it for a local fallback prompt with no server row', () => {
+    expect(canDismissPrompt({ id: null }, true)).toBe(false);
+  });
+
+  it('hides it when the host wired no handler, rather than showing a dead control', () => {
+    expect(canDismissPrompt({ id: 'p1' }, false)).toBe(false);
+  });
+
+  it('tolerates an empty option list', () => {
+    expect(canDismissPrompt(undefined, true)).toBe(false);
   });
 });

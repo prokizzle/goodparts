@@ -27,6 +27,20 @@ import {
  * writing carries none of that.
  */
 
+/**
+ * A non-copy action offered at the bottom of the sheet (GOO-392).
+ *
+ * Exists so a rare per-item action can reuse this sheet — its trigger, backdrop, hit
+ * targets and screen-reader handling — instead of a second near-identical component. The
+ * app has no long-press or swipe-action vocabulary anywhere, so `•••` is the only
+ * affordance for this kind of thing that a user has already been taught here.
+ */
+export interface ContentMenuAction {
+  id: string;
+  label: string;
+  onPress: () => void;
+}
+
 interface ContentMenuProps {
   /** Fields for this screen, from the matching `*Fields()` helper. */
   fields: readonly CopyableField[];
@@ -34,17 +48,31 @@ interface ContentMenuProps {
   shareHeading?: string | null;
   /** Describes the screen for assistive tech: "entry", "part", "person". */
   contentLabel: string;
+  /** Extra actions below the share row. Omitted on every existing caller. */
+  actions?: readonly ContentMenuAction[];
+  /**
+   * Fired when the sheet opens.
+   *
+   * Exists because opening the menu is the user taking over a surface that may be moving
+   * under them — the prompt carousel auto-rotates, and a host needs the chance to stop
+   * that before the sheet's action starts pointing at a different item than the one the
+   * user opened it on (GOO-392).
+   */
+  onOpen?: () => void;
 }
 
-export function ContentMenu({ fields, shareHeading = null, contentLabel }: ContentMenuProps) {
+export function ContentMenu({ fields, shareHeading = null, contentLabel, actions = [], onOpen }: ContentMenuProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
 
   // Nothing to offer: a menu whose only outcome is an empty sheet is worse than no menu.
-  // Happens on an entry that is still transcribing.
-  if (fields.length === 0) return null;
+  // Happens on an entry that is still transcribing, and on a locally-generated prompt that
+  // has no server row to act on — which is exactly why this is a menu and not a gesture.
+  // A gesture on those would silently do nothing, which reads as broken; an absent button
+  // reads as nothing at all.
+  if (fields.length === 0 && actions.length === 0) return null;
 
   // Both handlers swallow their own failures. These call native modules — a clipboard
   // that refuses, a share sheet that will not present — and an unhandled rejection from a
@@ -78,12 +106,21 @@ export function ContentMenu({ fields, shareHeading = null, contentLabel }: Conte
   return (
     <>
       <TouchableOpacity
-        onPress={() => setOpen(true)}
+        onPress={() => {
+          onOpen?.();
+          setOpen(true);
+        }}
         style={styles.trigger}
         accessibilityRole="button"
-        accessibilityLabel={`Copy or share this ${contentLabel}`}
-        // Three dots read as "dot dot dot" without this.
-        accessibilityHint="Opens a menu of things you can copy or share"
+        accessibilityLabel={
+          fields.length > 0 ? `Copy or share this ${contentLabel}` : `Options for this ${contentLabel}`
+        }
+        // Three dots read as "dot dot dot" without this. The hint has to match what the
+        // sheet actually contains — promising copy and share to someone whose only option
+        // is an action is worse than saying nothing.
+        accessibilityHint={
+          fields.length > 0 ? 'Opens a menu of things you can copy or share' : 'Opens a menu of actions'
+        }
       >
         <Text style={styles.triggerGlyph}>•••</Text>
       </TouchableOpacity>
@@ -116,14 +153,33 @@ export function ContentMenu({ fields, shareHeading = null, contentLabel }: Conte
                 </TouchableOpacity>
               ))}
 
-              <TouchableOpacity
-                style={[styles.row, styles.shareRow]}
-                onPress={() => void share()}
-                accessibilityRole="button"
-                accessibilityLabel={`Share this ${contentLabel}`}
-              >
-                <Text style={styles.shareLabel}>Share…</Text>
-              </TouchableOpacity>
+              {fields.length > 0 && (
+                <TouchableOpacity
+                  style={[styles.row, styles.shareRow]}
+                  onPress={() => void share()}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Share this ${contentLabel}`}
+                >
+                  <Text style={styles.shareLabel}>Share…</Text>
+                </TouchableOpacity>
+              )}
+
+              {actions.map((action, i) => (
+                <TouchableOpacity
+                  key={action.id}
+                  // Divider only above the first action, so a run of them reads as one
+                  // group rather than a stack of separated rows.
+                  style={[styles.row, i === 0 && styles.shareRow]}
+                  onPress={() => {
+                    setOpen(false);
+                    action.onPress();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={action.label}
+                >
+                  <Text style={styles.rowLabel}>{action.label}</Text>
+                </TouchableOpacity>
+              ))}
             </ScrollView>
           </Pressable>
         </Pressable>
