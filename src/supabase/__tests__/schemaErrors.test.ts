@@ -1,4 +1,8 @@
-import { isMissingEmbedError, PGRST_MISSING_RELATIONSHIP } from '../schemaErrors';
+import {
+  isMissingEmbedError,
+  isMissingInsightDetailColumnError,
+  PGRST_MISSING_RELATIONSHIP,
+} from '../schemaErrors';
 
 /**
  * PostgREST answers a select that embeds a relation it cannot resolve with
@@ -52,5 +56,15 @@ describe('isMissingEmbedError', () => {
       }),
     ).toBe(true);
     expect(isMissingEmbedError({ message: 'Could not find a relationship' })).toBe(false);
+  });
+});
+
+describe('isMissingInsightDetailColumnError', () => {
+  it('matches only an undefined detail_body column', () => {
+    expect(isMissingInsightDetailColumnError({ code: '42703', message: 'column insights.detail_body does not exist' })).toBe(true);
+    expect(isMissingInsightDetailColumnError({ code: '42703', message: 'column insights.title does not exist' })).toBe(false);
+    expect(isMissingInsightDetailColumnError({ code: '42703' })).toBe(false);
+    expect(isMissingInsightDetailColumnError({ code: '42501', message: 'detail_body' })).toBe(false);
+    expect(isMissingInsightDetailColumnError(null)).toBe(false);
   });
 });

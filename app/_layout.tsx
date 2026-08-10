@@ -168,6 +168,10 @@ function RootLayout() {
                       name="mention"
                       options={{ animation: "slide_from_right" }}
                     />
+                    <Stack.Screen
+                      name="insight"
+                      options={{ animation: "slide_from_right" }}
+                    />
                     {/* Settings sub-screens are nested route names (no settings/_layout
                     or settings/index, which would collide with the (tabs)/settings
                     route that owns /settings). */}

@@ -1,7 +1,14 @@
 // Pure mappers: Supabase (snake_case Postgres) rows → the app's model types.
 // Kept separate from the network client so they're unit-testable + covered.
 
-import type { JournalEntry, Part, Mention, Insight, InsightEvidenceEntry } from '../data/model';
+import type {
+  JournalEntry,
+  Part,
+  Mention,
+  Insight,
+  InsightEvidenceEntry,
+  InsightPartReference,
+} from '../data/model';
 import { roleCategoryToColor } from '../design-tokens/colors';
 
 export interface EntryRow {
@@ -57,6 +64,7 @@ export interface InsightRow {
   type: string;
   title: string;
   body: string;
+  detail_body?: string | null;
   icon: string | null;
   accent_color: string | null;
   priority: number | null;
@@ -66,6 +74,13 @@ export interface InsightRow {
   // Embedded from supabase-js: one row per insight_entries link, each carrying the
   // cited entry (null when that entry was deleted between query and read).
   insight_entries?: { entries: InsightEvidenceRow | null }[] | null;
+  insight_parts?: { parts: InsightPartRow | null }[] | null;
+}
+
+export interface InsightPartRow {
+  id: string;
+  name: string;
+  role_category: string;
 }
 
 export interface InsightEvidenceRow {
@@ -155,13 +170,31 @@ export function rowToInsight(r: InsightRow): Insight {
     type: r.type,
     title: r.title,
     body: r.body,
+    detailBody: r.detail_body?.trim() || undefined,
     priority: r.priority ?? 0,
     accentColor: r.accent_color ?? undefined,
     icon: r.icon ?? undefined,
     isRead: r.is_read,
     createdAt: toDate(r.created_at),
     evidence: rowToInsightEvidence(r.insight_entries),
+    parts: rowToInsightParts(r.insight_parts),
   };
+}
+
+function rowToInsightParts(
+  links: { parts: InsightPartRow | null }[] | null | undefined,
+): InsightPartReference[] {
+  const byId = new Map<string, InsightPartReference>();
+  for (const link of links ?? []) {
+    const part = link.parts;
+    if (!part || byId.has(part.id)) continue;
+    byId.set(part.id, {
+      id: part.id,
+      name: part.name,
+      roleCategory: (part.role_category || 'unknown').toLowerCase(),
+    });
+  }
+  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**

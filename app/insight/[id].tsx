@@ -1,0 +1,143 @@
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ContentMenu } from '../../src/components/ContentMenu';
+import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
+import { ReflectButton } from '../../src/components/ReflectButton';
+import { evidenceCaption, evidenceLabel } from '../../src/components/journal/insightEvidenceSelectors';
+import { currentInsight, insightDetailBody } from '../../src/components/journal/insightDetailSelectors';
+import { SectionHead, PressableSurface } from '../../src/components/primitives';
+import { Typography } from '../../src/design-tokens/typography';
+import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
+import { insightSubject } from '../../src/data/reflectSubject';
+import { insightFields } from '../../src/services/contentActions';
+import { useJournalStore, type FSInsight } from '../../src/store/journalStore';
+import { useTheme } from '../../src/theme/ThemeContext';
+
+export default function InsightDetail() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = makeStyles(colors);
+  const storeInsight = useJournalStore((s) => s.insights.find((item) => item.id === id));
+  const loadInsight = useJournalStore((s) => s.loadInsight);
+  const markInsightRead = useJournalStore((s) => s.markInsightRead);
+  const [resolved, setResolved] = useState<{ id: string; insight: FSInsight | null } | null>(
+    storeInsight ? { id, insight: storeInsight } : null,
+  );
+  const insight = currentInsight(storeInsight, resolved, id);
+  const isResolved = !!storeInsight || resolved?.id === id;
+
+  useEffect(() => {
+    if (!insight) return;
+    markInsightRead(insight.id);
+  }, [insight, markInsightRead]);
+
+  useEffect(() => {
+    if (!id || storeInsight || resolved?.id === id) return;
+    let alive = true;
+    loadInsight(id).then((value) => {
+      if (!alive) return;
+      setResolved({ id, insight: value });
+      if (value) markInsightRead(id);
+    });
+    return () => { alive = false; };
+  }, [id, storeInsight, resolved, loadInsight, markInsightRead]);
+
+  if (!insight) {
+    return (
+      <View style={[styles.missing, { paddingTop: insets.top + Spacing.xxl }]}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back">
+          <Text style={styles.backText}>{'← Back'}</Text>
+        </TouchableOpacity>
+        {!isResolved ? <ActivityIndicator color={colors.textMuted} style={styles.loader} /> : (
+          <>
+            <Text style={[Typography.title2, styles.missingTitle]}>Insight no longer available</Text>
+            <Text style={[Typography.subheadline, styles.missingBody]}>Your current insights may have been refreshed since this one was opened.</Text>
+            <TouchableOpacity onPress={() => setResolved(null)} style={styles.currentButton} accessibilityRole="button">
+              <Text style={[Typography.subheadline, { color: colors.accent }]}>Try again</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => router.replace('/insights')} style={styles.currentButton} accessibilityRole="button">
+              <Text style={[Typography.subheadline, { color: colors.accent }]}>See current insights</Text>
+            </TouchableOpacity>
+          </>
+        )}
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: Spacing.xxxl }} style={{ backgroundColor: colors.background }}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back">
+          <Text style={styles.backText}>{'← Insights'}</Text>
+        </TouchableOpacity>
+        <ContentMenu fields={insightFields(insight)} shareHeading={insight.title} contentLabel="insight" />
+      </View>
+      <View style={styles.body}>
+        <Text style={[Typography.sectionEyebrow, { color: insight.accentColor || colors.accent }]}>{insight.type.toUpperCase()}</Text>
+        <Text style={[Typography.display, styles.title]}>{insight.title}<Text style={{ color: colors.accent }}>.</Text></Text>
+        <Text style={[Typography.body, styles.detail]}>{insightDetailBody(insight)}</Text>
+        <ReflectButton subject={insightSubject(insight)} style={styles.reflect} />
+
+        {insight.evidence.length > 0 ? (
+          <View style={styles.section}>
+            <SectionHead title="Entries behind this" style={styles.sectionHead} />
+            <View style={styles.list}>
+              {insight.evidence.map((entry) => (
+                <PressableSurface key={entry.id} elevated={false} style={styles.row} onPress={() => router.push({ pathname: '/entry/[id]', params: { id: entry.id } })} accessibilityLabel={`Open the entry: ${evidenceLabel(entry)}`}>
+                  <View style={styles.rowTop}>
+                    <Text style={[Typography.subheadline, styles.rowTitle]} numberOfLines={2}>{evidenceLabel(entry)}</Text>
+                    <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />
+                  </View>
+                  <Text style={[Typography.caption, { color: colors.textMuted }]}>{evidenceCaption(entry)}</Text>
+                </PressableSurface>
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {insight.parts.length > 0 ? (
+          <View style={styles.section}>
+            <SectionHead title="Parts in this pattern" style={styles.sectionHead} />
+            <View style={styles.list}>
+              {insight.parts.map((part) => (
+                <PressableSurface key={part.id} elevated={false} style={styles.partRow} onPress={() => router.push({ pathname: '/part/[id]', params: { id: part.id } })} accessibilityLabel={`Open part: ${part.name}`}>
+                  <View style={styles.rowTitle}>
+                    <Text style={[Typography.subheadline, { color: colors.textPrimary }]}>{part.name}</Text>
+                    <Text style={[Typography.caption, { color: colors.textMuted }]}>{part.roleCategory}</Text>
+                  </View>
+                  <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />
+                </PressableSurface>
+              ))}
+            </View>
+          </View>
+        ) : null}
+      </View>
+    </ScrollView>
+  );
+}
+
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
+  missing: { flex: 1, backgroundColor: colors.background, paddingHorizontal: Spacing.screenHorizontal },
+  loader: { marginTop: Spacing.xxxl, alignSelf: 'flex-start' },
+  missingTitle: { marginTop: Spacing.xxl, color: colors.textPrimary },
+  missingBody: { marginTop: Spacing.sm, color: colors.textSecondary },
+  currentButton: { minHeight: HitTarget + Spacing.xs, justifyContent: 'center', alignSelf: 'flex-start', marginTop: Spacing.sm },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.screenHorizontal, paddingVertical: Spacing.sm },
+  backButton: { minHeight: HitTarget + Spacing.xs, justifyContent: 'center', paddingRight: Spacing.md, alignSelf: 'flex-start' },
+  backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
+  body: { paddingHorizontal: Spacing.screenHorizontal, paddingTop: Spacing.sm },
+  title: { marginTop: Spacing.xs, color: colors.textPrimary },
+  detail: { marginTop: Spacing.lg, color: colors.textSecondary, lineHeight: 25 },
+  reflect: { marginTop: Spacing.xl, alignSelf: 'flex-start' },
+  section: { marginTop: Spacing.xxl },
+  sectionHead: { paddingHorizontal: 0, paddingBottom: Spacing.sm },
+  list: { gap: Spacing.sm },
+  row: { padding: Spacing.lg, borderRadius: Radius.lg, minHeight: HitTarget + Spacing.xs },
+  rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.md },
+  rowTitle: { flex: 1, color: colors.textPrimary },
+  partRow: { padding: Spacing.lg, borderRadius: Radius.lg, minHeight: HitTarget + Spacing.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+});

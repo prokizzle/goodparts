@@ -1,5 +1,5 @@
 import { supabase, ensureSupabaseAuth } from './config';
-import { isMissingEmbedError } from './schemaErrors';
+import { isMissingEmbedError, isMissingInsightDetailColumnError } from './schemaErrors';
 import {
   rowToEntry,
   rowToPart,
@@ -392,12 +392,17 @@ export async function loadMentions(limit = 200): Promise<Mention[]> {
 }
 
 const INSIGHT_COLUMNS =
+  'id,type,title,body,detail_body,icon,accent_color,priority,is_read,created_at,expires_at';
+const LEGACY_INSIGHT_COLUMNS =
   'id,type,title,body,icon,accent_color,priority,is_read,created_at,expires_at';
 
 // insight_entries carries the evidence behind each claim. Embedded rather than
 // fetched per-insight so opening the tab stays one round trip; the join is tiny
 // (at most a handful of rows per insight) and RLS scopes both sides to the owner.
 const INSIGHT_EVIDENCE_EMBED = 'insight_entries(entries(id,title,summary,created_at))';
+const INSIGHT_PARTS_EMBED = 'insight_parts(parts(id,name,role_category))';
+const INSIGHT_SELECT = `${INSIGHT_COLUMNS},${INSIGHT_EVIDENCE_EMBED},${INSIGHT_PARTS_EMBED}`;
+const LEGACY_INSIGHT_SELECT = `${LEGACY_INSIGHT_COLUMNS},${INSIGHT_EVIDENCE_EMBED}`;
 
 export async function loadInsights(limit = 20): Promise<Insight[]> {
   await ensureSupabaseAuth();
@@ -411,7 +416,13 @@ export async function loadInsights(limit = 20): Promise<Insight[]> {
       .order('created_at', { ascending: false })
       .limit(limit);
 
-  let { data, error } = await select(`${INSIGHT_COLUMNS},${INSIGHT_EVIDENCE_EMBED}`);
+  let { data, error } = await select(INSIGHT_SELECT);
+  let legacyColumns = false;
+
+  if (error && isMissingInsightDetailColumnError(error)) {
+    legacyColumns = true;
+    ({ data, error } = await select(LEGACY_INSIGHT_SELECT));
+  }
 
   // The client and the schema ship from different repos, so this reader can be
   // ahead of the database. PostgREST rejects the WHOLE select when it cannot
@@ -422,13 +433,34 @@ export async function loadInsights(limit = 20): Promise<Insight[]> {
   // evidence block is already conditional on a non-empty array, and it starts
   // appearing on its own once the migration lands. No cross-repo coordination.
   if (error && isMissingEmbedError(error)) {
-    ({ data, error } = await select(INSIGHT_COLUMNS));
+    ({ data, error } = await select(legacyColumns ? LEGACY_INSIGHT_COLUMNS : INSIGHT_COLUMNS));
   }
   if (error) throw error;
   // isInsightActive guards the edge where expiry passes between query and render.
   // `as unknown as` for the same reason as the entry loaders above: supabase-js cannot
   // type an embedded relation from a runtime select string.
   return (data as unknown as InsightRow[]).filter((r) => isInsightActive(r)).map(rowToInsight);
+}
+
+/** One insight for a detail route that was opened outside the cached top 20. */
+export async function loadInsight(insightId: string): Promise<Insight | null> {
+  await ensureSupabaseAuth();
+  const select = (columns: string) =>
+    supabase.from('insights').select(columns).eq('id', insightId).maybeSingle();
+  let { data, error } = await select(INSIGHT_SELECT);
+  let legacyColumns = false;
+
+  if (error && isMissingInsightDetailColumnError(error)) {
+    legacyColumns = true;
+    ({ data, error } = await select(LEGACY_INSIGHT_SELECT));
+  }
+  if (error && isMissingEmbedError(error)) {
+    ({ data, error } = await select(legacyColumns ? LEGACY_INSIGHT_COLUMNS : INSIGHT_COLUMNS));
+  }
+  if (error) throw error;
+  if (!data) return null;
+  const row = data as unknown as InsightRow;
+  return isInsightActive(row) ? rowToInsight(row) : null;
 }
 
 /** Mark an insight read (RLS + column grant allow only this field). */

@@ -26,3 +26,10 @@ export function isMissingEmbedError(error: unknown): boolean {
   const code = (error as { code?: unknown }).code;
   return code === PGRST_MISSING_RELATIONSHIP;
 }
+
+/** True only while the app is ahead of the migration that adds detail_body. */
+export function isMissingInsightDetailColumnError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  return code === '42703' && typeof message === 'string' && message.includes('detail_body');
+}

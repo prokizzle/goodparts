@@ -197,6 +197,26 @@ describe('rowToInsight', () => {
     expect(i.createdAt).toEqual(new Date('2026-06-21T00:00:00.000Z'));
   });
 
+  it('maps long-form detail and cited parts, dropping nulls and duplicates', () => {
+    const i = rowToInsight({
+      ...base,
+      detail_body: 'A longer reflection.\n\nWith another paragraph.',
+      insight_parts: [
+        { parts: { id: 'p2', name: 'The Planner', role_category: 'MANAGER' } },
+        { parts: null },
+        { parts: { id: 'p1', name: 'The Critic', role_category: 'PROTECTOR' } },
+        { parts: { id: 'p2', name: 'The Planner', role_category: 'MANAGER' } },
+        { parts: { id: 'p3', name: 'Unnamed role', role_category: '' } },
+      ],
+    });
+    expect(i.detailBody).toBe('A longer reflection.\n\nWith another paragraph.');
+    expect(i.parts).toEqual([
+      { id: 'p1', name: 'The Critic', roleCategory: 'protector' },
+      { id: 'p2', name: 'The Planner', roleCategory: 'manager' },
+      { id: 'p3', name: 'Unnamed role', roleCategory: 'unknown' },
+    ]);
+  });
+
   it('maps the cited entries as evidence, newest first', () => {
     // The order the join returns is unspecified; the user reads these as a little
     // chronology of the claim, so it must not shuffle between renders.
@@ -294,8 +314,10 @@ describe('rowToInsight', () => {
   });
 
   it('defaults nullable fields', () => {
-    const i = rowToInsight({ ...base, icon: null, accent_color: null, priority: null, created_at: null });
+    const i = rowToInsight({ ...base, detail_body: null, insight_parts: null, icon: null, accent_color: null, priority: null, created_at: null });
     expect(i.priority).toBe(0);
+    expect(i.detailBody).toBeUndefined();
+    expect(i.parts).toEqual([]);
     expect(i.accentColor).toBeUndefined();
     expect(i.icon).toBeUndefined();
     expect(i.createdAt).toBeUndefined();

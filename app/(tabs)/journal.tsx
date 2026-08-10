@@ -45,7 +45,6 @@ export default function JournalTab() {
   const isFocused = useIsFocused();
   const retireServerPrompt = useJournalStore((s) => s.retireServerPrompt);
   const resolvePrompt = useJournalStore((s) => s.resolvePrompt);
-  const markInsightRead = useJournalStore((s) => s.markInsightRead);
   // Read ONLY for the empty-feed message: a pending take has no row of its own
   // (it lives in the app top bar's peek region), so without this the very first
   // take would leave the feed inviting a duplicate recording.
@@ -319,14 +318,7 @@ export default function JournalTab() {
                 <SectionHead title="Today's brief" action="See all" onAction={() => router.push('/insights')} />
                 <InsightBriefCard
                   insight={insight}
-                  onPress={() => {
-                    // Read on open, not on render. The card sits in the feed, so marking it
-                    // read just for being on screen would burn through the queue while the
-                    // user scrolled past it. Opening the tab is the point they actually
-                    // looked, and it is what lets the card advance next render.
-                    markInsightRead(insight.id);
-                    router.push('/insights');
-                  }}
+                  onPress={() => router.push({ pathname: '/insight/[id]', params: { id: insight.id } })}
                 />
               </>
             )}

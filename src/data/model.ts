@@ -59,11 +59,20 @@ export interface InsightEvidenceEntry {
   createdAt?: Date;
 }
 
+/** A part the model explicitly cited while producing an insight. */
+export interface InsightPartReference {
+  id: string;
+  name: string;
+  roleCategory: string;
+}
+
 export interface Insight {
   id: string;
   type: string;
   title: string;
   body: string;
+  /** Expanded reflection for the detail screen. Missing on legacy/sparse rows. */
+  detailBody?: string;
   priority: number;
   accentColor?: string;
   icon?: string;
@@ -71,4 +80,6 @@ export interface Insight {
   createdAt?: Date;
   /** The entries the model cited when it made this claim. Empty when it cited none. */
   evidence: InsightEvidenceEntry[];
+  /** Parts the model explicitly cited. Empty when it cited none. */
+  parts: InsightPartReference[];
 }

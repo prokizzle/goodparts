@@ -44,6 +44,7 @@ const insight = (over: Partial<Insight> = {}): Insight => ({
   priority: 1,
   isRead: false,
   evidence: [],
+  parts: [],
   ...over,
 });
 
@@ -125,6 +126,18 @@ describe('mentionFields', () => {
 describe('insightFields', () => {
   it('marks both halves as generated, because both are', () => {
     for (const f of insightFields(insight())) expect(f.source).toBe('goodparts');
+  });
+
+  it('includes distinct long-form detail and omits a duplicate of the card body', () => {
+    expect(insightFields(insight({ detailBody: 'A fuller reflection.' })).map((f) => f.id)).toEqual([
+      'title',
+      'body',
+      'detail',
+    ]);
+    expect(insightFields(insight({ detailBody: 'Something recurs on Sundays.' })).map((f) => f.id)).toEqual([
+      'title',
+      'body',
+    ]);
   });
 });
 

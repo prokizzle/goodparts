@@ -87,6 +87,7 @@ export interface MentionContent {
 export interface InsightContent {
   title: string;
   body: string;
+  detailBody?: string;
 }
 
 /** Copyable fields for the entry detail screen. */
@@ -133,9 +134,11 @@ export function mentionFields(mention: MentionContent): CopyableField[] {
 
 /** Copyable fields for an insight. Both halves are the model's. */
 export function insightFields(insight: InsightContent): CopyableField[] {
+  const detail = insight.detailBody?.trim();
   return present([
     field('title', 'Title', insight.title, 'goodparts'),
     field('body', 'Insight', insight.body, 'goodparts'),
+    field('detail', 'Expanded insight', detail && detail !== insight.body.trim() ? detail : null, 'goodparts'),
   ]);
 }
 

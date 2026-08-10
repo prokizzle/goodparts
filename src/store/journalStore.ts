@@ -12,7 +12,7 @@ import { shouldSeedPrompts } from './onboardingSeedGate';
 import { isExpectedGateRejection } from '../data/trial';
 import { STATUS_BASELINE_FRACTION } from '../data/pipelineUtils';
 import { roleCategoryToColor } from '../design-tokens/colors';
-import type { JournalEntry, InsightEvidenceEntry } from '../data/model';
+import type { Insight, InsightEvidenceEntry, InsightPartReference, JournalEntry } from '../data/model';
 import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
 import { nextCursor, appendPage, computeHasMore } from './entriesPagination';
 import {
@@ -92,12 +92,14 @@ export interface PipelineStatusRecord {
   lastStageKey?: string;
 }
 
-interface FSInsight {
+export interface FSInsight {
   id: string; type: string; title: string; body: string;
+  detailBody?: string;
   icon: string; accentColor: string; priority: number;
   isRead: boolean; createdAt?: Date;
   /** Entries the model cited for this insight. Always [] on the Firestore path. */
   evidence: InsightEvidenceEntry[];
+  parts: InsightPartReference[];
 }
 
 export interface FSPart {
@@ -229,6 +231,8 @@ interface JournalState {
    * noise about something the user did not ask for.
    */
   markInsightRead: (insightId: string) => void;
+  /** Direct fetch for a detail route whose id is not in the cached top 20. */
+  loadInsight: (insightId: string) => Promise<FSInsight | null>;
   partById: (id: string) => FSPart | undefined;
   loadEntryParts: (
     entryId: string,
@@ -287,6 +291,23 @@ function toFSEntry(x: JournalEntry): FSEntry {
     partsCount: x.partsCount, parts: x.parts,
     analysis: x.analysis, createdAt: x.createdAt, createdAtIso: x.createdAtIso,
     updatedAt: x.updatedAt, analysisError: x.analysisError,
+  };
+}
+
+function toFSInsight(x: Insight): FSInsight {
+  return {
+    id: x.id,
+    type: x.type,
+    title: x.title,
+    body: x.body,
+    detailBody: x.detailBody,
+    icon: x.icon ?? '',
+    accentColor: x.accentColor ?? '#c4956a',
+    priority: x.priority,
+    isRead: x.isRead || locallyReadInsightIds.has(x.id),
+    createdAt: x.createdAt,
+    evidence: x.evidence,
+    parts: x.parts,
   };
 }
 
@@ -671,16 +692,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           type: x.type, relationship: x.relationship, valence: x.valence, frequency: x.frequency,
           firstMentioned: x.firstMentioned, lastMentioned: x.lastMentioned, summary: x.summary,
         }));
-        const sbInsights: FSInsight[] = i.map((x) => ({
-          id: x.id, type: x.type, title: x.title, body: x.body,
-          icon: x.icon ?? '', accentColor: x.accentColor ?? '#c4956a',
-          priority: x.priority,
-          // OR, never assignment: a read this session outranks a server row fetched before
-          // the write landed. Monotonic, so this can only ever agree with the server.
-          isRead: x.isRead || locallyReadInsightIds.has(x.id),
-          createdAt: x.createdAt,
-          evidence: x.evidence,
-        }));
+        // OR in toFSInsight, never assignment: a read this session outranks a server row
+        // fetched before the write landed. Monotonic, so it can only agree with server.
+        const sbInsights: FSInsight[] = i.map(toFSInsight);
         set({
           entries: sbEntries.sort(sortByCreatedAtDesc),
           parts: sbParts, mentions: sbMentions, insights: sbInsights,
@@ -752,11 +766,13 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         insights.push({
           id: d.id, type: data.type || '', title: data.title || '',
           body: data.body || '', icon: data.icon || '', accentColor: data.accentColor || '#c4956a',
+          detailBody: typeof data.detailBody === 'string' ? data.detailBody : undefined,
           priority: data.priority || 0, isRead: data.isRead || false,
           createdAt: dateFromTimestamp(data.createdAt),
           // The legacy Firestore path has no insight_entries equivalent, so insights
           // there simply carry no evidence and render as they always have.
           evidence: [],
+          parts: [],
         });
       });
 
@@ -1161,6 +1177,51 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         extra: { insightId },
       });
     });
+  },
+
+  loadInsight: async (insightId) => {
+    const { uid } = get();
+    if (!uid) return null;
+    if (USE_SUPABASE) {
+      try {
+        const insight = await sb.loadInsight(insightId);
+        if (!insight) return null;
+        const mapped = toFSInsight(insight);
+        set((state) => state.insights.some((item) => item.id === mapped.id)
+          ? state
+          : { insights: [...state.insights, mapped] });
+        return mapped;
+      } catch (e) {
+        Sentry.captureException(e, { tags: { flow: 'loadInsight', insightId } });
+        return null;
+      }
+    }
+    try {
+      const snap = await getDoc(doc(db, 'users', uid, 'insights', insightId));
+      if (!snap.exists()) return null;
+      const data = snap.data();
+      const insight: FSInsight = {
+        id: snap.id,
+        type: data.type || '',
+        title: data.title || '',
+        body: data.body || '',
+        detailBody: typeof data.detailBody === 'string' ? data.detailBody : undefined,
+        icon: data.icon || '',
+        accentColor: data.accentColor || '#c4956a',
+        priority: data.priority || 0,
+        isRead: data.isRead || locallyReadInsightIds.has(snap.id),
+        createdAt: dateFromTimestamp(data.createdAt),
+        evidence: [],
+        parts: [],
+      };
+      set((state) => state.insights.some((item) => item.id === insight.id)
+        ? state
+        : { insights: [...state.insights, insight] });
+      return insight;
+    } catch (e) {
+      Sentry.captureException(e, { tags: { flow: 'loadInsight', insightId } });
+      return null;
+    }
   },
 
   partById: (id: string) => {

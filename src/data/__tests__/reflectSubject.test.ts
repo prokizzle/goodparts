@@ -18,6 +18,7 @@ const insight: Insight = {
   accentColor: '#c4956a',
   isRead: false,
   evidence: [],
+  parts: [],
 };
 
 const part: Part = {
