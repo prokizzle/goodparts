@@ -13,6 +13,11 @@ import {
   shouldRegisterPushToken,
   type LastRegistration,
 } from './pushTokenRegistration';
+import {
+  buildNotificationHandler,
+  entryNotificationId,
+  pluckEntryUpdateData,
+} from './notificationConstants';
 
 /**
  * Where this install records its last SUCCESSFUL registration.
@@ -48,7 +53,7 @@ TaskManager.defineTask(SILENT_PUSH_TASK, async ({ data, error }) => {
     }
     if (__DEV__) console.log('Silent push received:', data);
     // The cloud function sends { type: 'entry_updated', entryId: '...' }
-    if ((data as any)?.type === 'entry_updated') {
+    if (pluckEntryUpdateData(data)) {
       // Reload entries from Firestore to get updated analysis
       const { useJournalStore } = await import('../store/journalStore');
       await useJournalStore.getState().loadAll();
@@ -145,13 +150,7 @@ export async function registerForPushNotifications(): Promise<string | null> {
 
 export async function setupNotifications() {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowAlert: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-      shouldShowBanner: true,
-      shouldShowList: true,
-    }),
+    handleNotification: buildNotificationHandler,
   });
 
   if (Platform.OS === 'android') {
@@ -160,6 +159,19 @@ export async function setupNotifications() {
       importance: Notifications.AndroidImportance.MAX,
     });
   }
+}
+
+/** Route both a cold-start notification and later notification taps through one parser. */
+export function observeEntryNotificationResponses(onEntryId: (entryId: string) => void): () => void {
+  const handle = (response: Notifications.NotificationResponse | null) => {
+    const entryId = entryNotificationId(response?.notification.request.content.data);
+    if (!entryId) return;
+    onEntryId(entryId);
+    Notifications.clearLastNotificationResponse();
+  };
+  handle(Notifications.getLastNotificationResponse());
+  const subscription = Notifications.addNotificationResponseReceivedListener(handle);
+  return () => subscription.remove();
 }
 
 // expo-notifications has no native "these weekdays" trigger, so a recurring

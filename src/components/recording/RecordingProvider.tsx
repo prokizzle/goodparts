@@ -78,6 +78,8 @@ interface RecordingContextValue {
    * them, so a live read can drift onto a different prompt mid-recording (GOO-370).
    */
   activePromptText: string | undefined;
+  /** Keep global completion UI behind the live mic and recording-owned modals. */
+  handoffBlocked: boolean;
 }
 
 const RecordingContext = createContext<RecordingContextValue | null>(null);
@@ -361,8 +363,21 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const mergedHint = hint ?? (showModelStatus ? model.hint : null);
 
   const value = useMemo(
-    () => ({ recording, duration, partialTranscript, error: mergedError, hint: mergedHint, beginRecord, openReflectRecord, takeInFlight: recording || startPending, showPaywall, activePromptText }),
-    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, openReflectRecord, startPending, showPaywall, activePromptText],
+    () => ({
+      recording,
+      duration,
+      partialTranscript,
+      error: mergedError,
+      hint: mergedHint,
+      beginRecord,
+      openReflectRecord,
+      takeInFlight: recording || startPending,
+      showPaywall,
+      activePromptText,
+      handoffBlocked:
+        recording || startPending || paywallVisible || !!reflectSubject || consentVisible,
+    }),
+    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, openReflectRecord, startPending, showPaywall, activePromptText, paywallVisible, reflectSubject, consentVisible],
   );
 
   return (

@@ -1,6 +1,8 @@
 import {
+  COMPLETION_NOTIFICATION_BEHAVIOR,
   DEFAULT_NOTIFICATION_BEHAVIOR,
   buildNotificationHandler,
+  entryNotificationId,
   pluckEntryUpdateData,
 } from '../notificationConstants';
 
@@ -24,6 +26,40 @@ describe('buildNotificationHandler', () => {
       date: Date.now(),
     } as any);
     expect(result).toEqual(DEFAULT_NOTIFICATION_BEHAVIOR);
+  });
+
+  it('suppresses the foreground banner for a completed entry', async () => {
+    const result = await buildNotificationHandler({
+      request: { content: { data: { entryId: 'entry-1', outcome: 'completed' } } },
+      date: Date.now(),
+    });
+    expect(result).toEqual(COMPLETION_NOTIFICATION_BEHAVIOR);
+  });
+
+  it('keeps failed entry and reminder notifications visible', async () => {
+    await expect(buildNotificationHandler({
+      request: { content: { data: { entryId: 'entry-1', outcome: 'failed' } } },
+      date: Date.now(),
+    })).resolves.toEqual(DEFAULT_NOTIFICATION_BEHAVIOR);
+    await expect(buildNotificationHandler({
+      request: { content: { data: { kind: 'goodparts-reminder' } } },
+      date: Date.now(),
+    })).resolves.toEqual(DEFAULT_NOTIFICATION_BEHAVIOR);
+  });
+});
+
+describe('entryNotificationId', () => {
+  it('accepts completed, failed, and legacy entry payloads', () => {
+    expect(entryNotificationId({ entryId: 'one', outcome: 'completed' })).toBe('one');
+    expect(entryNotificationId({ entryId: 'two', outcome: 'failed' })).toBe('two');
+    expect(entryNotificationId({ type: 'entry_updated', entryId: 'three' })).toBe('three');
+  });
+
+  it('rejects missing ids and unrelated payloads', () => {
+    expect(entryNotificationId({ outcome: 'completed' })).toBe(null);
+    expect(entryNotificationId({ entryId: '', outcome: 'completed' })).toBe(null);
+    expect(entryNotificationId({ entryId: 'one', outcome: 'other' })).toBe(null);
+    expect(entryNotificationId(null)).toBe(null);
   });
 });
 

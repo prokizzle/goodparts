@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Platform } from "react-native";
 import {
   Stack,
+  useRouter,
   useNavigationContainerRef,
   useRootNavigationState,
 } from "expo-router";
@@ -15,10 +16,11 @@ import { ThemeProvider } from "../src/theme/ThemeContext";
 import { RecordingProvider } from "../src/components/recording/RecordingProvider";
 import { useJournalStore } from "../src/store/journalStore";
 import {
+  observeEntryNotificationResponses,
+  restoreScheduledReminders,
   setupNotifications,
   syncPushTokenToServer,
 } from "../src/services/notifications";
-import { restoreScheduledReminders } from "../src/services/notifications";
 import { ErrorBoundary } from "../src/components/ErrorBoundary";
 import { useOTAUpdates } from "../src/hooks/useOTAUpdates";
 import { AppLockGate } from "../src/components/AppLockGate";
@@ -30,6 +32,10 @@ import {
   navigationIntegration,
   isDevOnlyNativeModuleError,
 } from "../src/services/sentry";
+import {
+  ForegroundHandoffPresenter,
+  ForegroundHandoffProvider,
+} from "../src/components/foregroundHandoff/ForegroundHandoff";
 
 // Without a DSN (e.g. running the dev client against local Metro, which doesn't
 // load the EAS-only EXPO_PUBLIC_SENTRY_DSN) the native SDK can't connect and
@@ -75,6 +81,7 @@ Sentry.init({
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function RootLayout() {
+  const router = useRouter();
   const navigationRef = useNavigationContainerRef();
   const rootNavigationState = useRootNavigationState();
   useOTAUpdates();
@@ -107,6 +114,13 @@ function RootLayout() {
   }, [initialize]);
 
   useEffect(() => {
+    if (!rootNavigationState?.key) return;
+    return observeEntryNotificationResponses((entryId) => {
+      router.push(`/entry/${encodeURIComponent(entryId)}`);
+    });
+  }, [rootNavigationState?.key, router]);
+
+  useEffect(() => {
     if (fontsLoaded || fontError) SplashScreen.hideAsync();
   }, [fontsLoaded, fontError]);
 
@@ -136,8 +150,9 @@ function RootLayout() {
         <ThemeProvider>
           <RevenueCatProvider>
             <SafeAreaProvider>
-              <AppLockGate>
-                {/* Wraps the WHOLE stack, not just the tabs (GOO-394).
+              <ForegroundHandoffProvider>
+                <AppLockGate>
+                  {/* Wraps the WHOLE stack, not just the tabs (GOO-394).
                   `entry`, `part` and `mention` are root-level Stack.Screens — siblings of
                   `(tabs)`, not children — so a provider mounted in the tabs layout does not
                   reach them. Anything on those screens calling useRecording() throws.
@@ -148,8 +163,8 @@ function RootLayout() {
                   was built to prevent. Inside AppLockGate so the mic flow does not
                   initialise behind a locked app, and inside RevenueCat/SafeArea/Theme
                   because it consumes all three. */}
-                <RecordingProvider>
-                  <Stack screenOptions={{ headerShown: false }}>
+                  <RecordingProvider>
+                    <Stack screenOptions={{ headerShown: false }}>
                     <Stack.Screen name="(tabs)" />
                     <Stack.Screen name="onboarding" />
                     <Stack.Screen
@@ -215,9 +230,11 @@ function RootLayout() {
                       name="settings/sign-in"
                       options={{ presentation: "modal" }}
                     />
-                  </Stack>
-                </RecordingProvider>
-              </AppLockGate>
+                    </Stack>
+                    <ForegroundHandoffPresenter />
+                  </RecordingProvider>
+                </AppLockGate>
+              </ForegroundHandoffProvider>
             </SafeAreaProvider>
           </RevenueCatProvider>
         </ThemeProvider>
