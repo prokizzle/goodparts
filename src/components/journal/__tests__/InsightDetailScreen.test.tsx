@@ -57,7 +57,7 @@ describe('InsightDetail', () => {
     expect(markInsightRead).toHaveBeenCalledWith('insight-1');
     expect(loadInsight).not.toHaveBeenCalled();
     expect(screen.getByText('A fuller explanation.')).toBeTruthy();
-    fireEvent.press(screen.getByLabelText('Open the entry: Sunday'));
+    await fireEvent.press(screen.getByLabelText('Open the entry: Sunday'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/entry/[id]', params: { id: 'entry-1' } });
   });
 

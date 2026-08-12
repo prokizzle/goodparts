@@ -1,5 +1,5 @@
 import React from 'react';
-import TestRenderer, { act } from 'react-test-renderer';
+import { render, screen, fireEvent, act } from '@testing-library/react-native';
 
 import { PersonMergeCandidateBanner } from '../PersonMergeCandidateBanner';
 import { useJournalStore } from '../../../store/journalStore';
@@ -48,12 +48,21 @@ function setState(over: Record<string, unknown> = {}) {
   mockStore.mockImplementation((selector: (s: unknown) => unknown) => selector(state));
 }
 
-async function render() {
-  let renderer!: TestRenderer.ReactTestRenderer;
+/**
+ * Both handlers await the store call before the next one, and settle `busy` back to null
+ * after that — continuations that land in later microtasks. Pressing inside an async `act`
+ * flushes them while React is still recording updates, so the second call (`resolvePrompt`)
+ * has actually happened by the time we assert and the trailing `setBusy(null)` doesn't
+ * escape as an unwrapped update. Import `act` from RTL, never from the deprecated renderer
+ * this file was migrated off (GOO-393).
+ *
+ * MergeCandidateBanner.test.tsx is this file's twin and uses the same helper for the same
+ * reason — change one, look at the other.
+ */
+async function press(label: string) {
   await act(async () => {
-    renderer = TestRenderer.create(<PersonMergeCandidateBanner />);
+    await fireEvent.press(screen.getByLabelText(label));
   });
-  return renderer;
 }
 
 beforeEach(() => {
@@ -64,32 +73,26 @@ beforeEach(() => {
 describe('PersonMergeCandidateBanner', () => {
   it('renders nothing when there are no person merge candidates', async () => {
     setState({ serverPrompts: [] });
-    const renderer = await render();
-    expect(renderer.toJSON()).toBeNull();
+    await render(<PersonMergeCandidateBanner />);
+    expect(screen.toJSON()).toBeNull();
   });
 
   it('ignores a part disambiguate prompt (wrong targetKind)', async () => {
     setState({ serverPrompts: [{ ...prompt, targetKind: 'part' }] });
-    const renderer = await render();
-    expect(renderer.toJSON()).toBeNull();
+    await render(<PersonMergeCandidateBanner />);
+    expect(screen.toJSON()).toBeNull();
   });
 
   it('merges the two people and retires the prompt', async () => {
-    const renderer = await render();
-    const btn = renderer.root.findByProps({ accessibilityLabel: 'Merge Mom and my mother' });
-    await act(async () => {
-      await btn.props.onPress();
-    });
+    await render(<PersonMergeCandidateBanner />);
+    await press('Merge Mom and my mother');
     expect(state.mergePersons).toHaveBeenCalledWith('a', 'b');
     expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'answered');
   });
 
   it('dismisses by retiring the prompt', async () => {
-    const renderer = await render();
-    const btn = renderer.root.findByProps({ accessibilityLabel: 'Dismiss this suggestion' });
-    await act(async () => {
-      await btn.props.onPress();
-    });
+    await render(<PersonMergeCandidateBanner />);
+    await press('Dismiss this suggestion');
     expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'dismissed');
     expect(state.mergePersons).not.toHaveBeenCalled();
   });

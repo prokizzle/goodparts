@@ -55,14 +55,14 @@ beforeEach(() => {
 describe('ReflectButton', () => {
   it('opens the reflect modal on the subject it was given', async () => {
     await render(<ReflectButton subject={part} />);
-    fireEvent.press(screen.getByLabelText(CONTROL));
+    await fireEvent.press(screen.getByLabelText(CONTROL));
     expect(mockOpenReflectRecord).toHaveBeenCalledWith(part);
   });
 
   it('is disabled while a take is running', async () => {
     mockRecording = { recording: true, takeInFlight: true };
     await render(<ReflectButton subject={part} />);
-    fireEvent.press(screen.getByLabelText(CONTROL));
+    await fireEvent.press(screen.getByLabelText(CONTROL));
     expect(mockOpenReflectRecord).not.toHaveBeenCalled();
   });
 
@@ -79,7 +79,7 @@ describe('ReflectButton', () => {
     const control = screen.getByLabelText(CONTROL);
     expect(control.props.accessibilityState?.disabled).toBe(true);
 
-    fireEvent.press(control);
+    await fireEvent.press(control);
     expect(mockOpenReflectRecord).not.toHaveBeenCalled();
   });
 

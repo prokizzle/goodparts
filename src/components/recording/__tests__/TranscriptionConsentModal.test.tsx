@@ -1,5 +1,6 @@
 import React from 'react';
-import TestRenderer, { act } from 'react-test-renderer';
+import { render, screen, fireEvent } from '@testing-library/react-native';
+
 import { TranscriptionConsentModal } from '../TranscriptionConsentModal';
 
 jest.mock('../../../theme/ThemeContext', () => ({
@@ -14,41 +15,32 @@ jest.mock('../../../theme/ThemeContext', () => ({
   }),
 }));
 
-interface Props {
-  visible: boolean;
-  onAccept: () => void;
-  onDecline: () => void;
-}
-
-function render(props: Props): TestRenderer.ReactTestRenderer {
-  let renderer!: TestRenderer.ReactTestRenderer;
-  act(() => {
-    renderer = TestRenderer.create(<TranscriptionConsentModal {...props} />);
-  });
-  return renderer;
-}
+// The two controls are only ever reached by their accessibility labels. The label is the
+// contract a screen reader depends on; the visible copy on each button ("Continue with cloud"
+// / "Keep it on my device") is presentation, free to be reworded without breaking anyone.
+// Querying by label rather than by visible text keeps this file testing the contract.
+const ACCEPT = 'Use cloud transcription';
+const DECLINE = 'Keep transcription on device';
 
 describe('TranscriptionConsentModal', () => {
-  it('fires onAccept (not onDecline) when the accept button is pressed', () => {
+  it('fires onAccept (not onDecline) when the accept button is pressed', async () => {
     const onAccept = jest.fn();
     const onDecline = jest.fn();
-    const renderer = render({ visible: true, onAccept, onDecline });
-    const btn = renderer.root.findByProps({ accessibilityLabel: 'Use cloud transcription' });
-    act(() => {
-      btn.props.onPress();
-    });
+    await render(
+      <TranscriptionConsentModal visible onAccept={onAccept} onDecline={onDecline} />,
+    );
+    await fireEvent.press(screen.getByLabelText(ACCEPT));
     expect(onAccept).toHaveBeenCalledTimes(1);
     expect(onDecline).not.toHaveBeenCalled();
   });
 
-  it('fires onDecline (not onAccept) when the decline button is pressed', () => {
+  it('fires onDecline (not onAccept) when the decline button is pressed', async () => {
     const onAccept = jest.fn();
     const onDecline = jest.fn();
-    const renderer = render({ visible: true, onAccept, onDecline });
-    const btn = renderer.root.findByProps({ accessibilityLabel: 'Keep transcription on device' });
-    act(() => {
-      btn.props.onPress();
-    });
+    await render(
+      <TranscriptionConsentModal visible onAccept={onAccept} onDecline={onDecline} />,
+    );
+    await fireEvent.press(screen.getByLabelText(DECLINE));
     expect(onDecline).toHaveBeenCalledTimes(1);
     expect(onAccept).not.toHaveBeenCalled();
   });

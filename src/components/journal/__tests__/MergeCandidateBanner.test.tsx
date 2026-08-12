@@ -1,5 +1,5 @@
 import React from 'react';
-import TestRenderer, { act } from 'react-test-renderer';
+import { render, screen, fireEvent, act } from '@testing-library/react-native';
 
 import { MergeCandidateBanner } from '../MergeCandidateBanner';
 import { useJournalStore } from '../../../store/journalStore';
@@ -36,6 +36,9 @@ const disambiguate = {
   priority: 0,
 };
 
+const MERGE = 'Merge The Critic and Inner Critic';
+const DISMISS = 'Dismiss this suggestion';
+
 let state: Record<string, unknown>;
 
 function setState(over: Record<string, unknown> = {}) {
@@ -51,42 +54,45 @@ function setState(over: Record<string, unknown> = {}) {
   mockStore.mockImplementation((selector: (s: unknown) => unknown) => selector(state));
 }
 
-async function render() {
-  let renderer!: TestRenderer.ReactTestRenderer;
-  await act(async () => {
-    renderer = TestRenderer.create(<MergeCandidateBanner />);
-  });
-  return renderer;
-}
-
 beforeEach(() => {
   jest.clearAllMocks();
   setState();
 });
 
+/**
+ * Presses inside an async `act` rather than leaving `fireEvent.press` bare, which is the
+ * usual RTL form. Both handlers keep working after their first `await` — the merge only
+ * reaches `resolvePrompt` once `mergeParts` has settled, and both land a `setBusy(null)` in
+ * a `finally`. The async `act` drains those trailing microtasks while the act environment is
+ * still open, so the late state update is not reported as an unwrapped one. Import `act`
+ * from RTL, never from the deprecated renderer this file was migrated off (GOO-393).
+ *
+ * PersonMergeCandidateBanner.test.tsx is this file's twin and uses the same helper for the
+ * same reason — change one, look at the other.
+ */
+async function press(label: string) {
+  await act(async () => {
+    await fireEvent.press(screen.getByLabelText(label));
+  });
+}
+
 describe('MergeCandidateBanner', () => {
   it('renders nothing when there are no merge candidates', async () => {
     setState({ serverPrompts: [] });
-    const renderer = await render();
-    expect(renderer.toJSON()).toBeNull();
+    await render(<MergeCandidateBanner />);
+    expect(screen.toJSON()).toBeNull();
   });
 
   it('shows the candidate and merges both parts with the suggested name', async () => {
-    const renderer = await render();
-    const btn = renderer.root.findByProps({ accessibilityLabel: 'Merge The Critic and Inner Critic' });
-    await act(async () => {
-      await btn.props.onPress();
-    });
+    await render(<MergeCandidateBanner />);
+    await press(MERGE);
     expect(state.mergeParts).toHaveBeenCalledWith('a', 'b', 'The Critic');
     expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'answered');
   });
 
   it('dismisses by retiring the prompt', async () => {
-    const renderer = await render();
-    const btn = renderer.root.findByProps({ accessibilityLabel: 'Dismiss this suggestion' });
-    await act(async () => {
-      await btn.props.onPress();
-    });
+    await render(<MergeCandidateBanner />);
+    await press(DISMISS);
     expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'dismissed');
     expect(state.mergeParts).not.toHaveBeenCalled();
   });

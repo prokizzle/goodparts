@@ -1,5 +1,5 @@
 import React from 'react';
-import TestRenderer, { act } from 'react-test-renderer';
+import { render, screen, fireEvent } from '@testing-library/react-native';
 
 import { PendingTakePeek } from '../PendingTakePeek';
 import { pendingPeekContent } from '../peekSurfaceState';
@@ -28,46 +28,41 @@ const take = (over: Partial<PendingTranscription> = {}): PendingTranscription =>
   ...over,
 });
 
-function render(content: ReturnType<typeof pendingPeekContent>, handlers: {
-  onRetry?: jest.Mock;
-  onDiscard?: jest.Mock;
-} = {}) {
+// Named `renderPeek` rather than `render` so it does not shadow RTL's own `render`,
+// which this helper calls. Note the `await`: RTL v14 made rendering async and moved
+// every query onto `screen`, so queries are read off `screen` below rather than
+// destructured from what `render` returns.
+async function renderPeek(
+  content: ReturnType<typeof pendingPeekContent>,
+  handlers: {
+    onRetry?: jest.Mock;
+    onDiscard?: jest.Mock;
+  } = {},
+) {
   const onRetry = handlers.onRetry ?? jest.fn();
   const onDiscard = handlers.onDiscard ?? jest.fn();
-  let tree!: TestRenderer.ReactTestRenderer;
-  act(() => {
-    tree = TestRenderer.create(
-      <PendingTakePeek content={content} onRetry={onRetry} onDiscard={onDiscard} />,
-    );
-  });
-  return { tree, onRetry, onDiscard };
+  await render(<PendingTakePeek content={content} onRetry={onRetry} onDiscard={onDiscard} />);
+  return { onRetry, onDiscard };
 }
 
-const buttonWithLabel = (tree: TestRenderer.ReactTestRenderer, label: string) =>
-  tree.root.findAll((n) => n.props.accessibilityLabel === label && typeof n.props.onPress === 'function')[0];
-
 describe('PendingTakePeek', () => {
-  it('offers no controls while a take is transcribing', () => {
-    const { tree } = render(pendingPeekContent(take(), 0));
-    expect(tree.root.findAll((n) => n.props.accessibilityLabel === 'Retry transcription')).toHaveLength(0);
-    expect(tree.root.findAll((n) => n.props.accessibilityLabel === 'Discard recording')).toHaveLength(0);
+  it('offers no controls while a take is transcribing', async () => {
+    await renderPeek(pendingPeekContent(take(), 0));
+    expect(screen.queryAllByLabelText('Retry transcription')).toHaveLength(0);
+    expect(screen.queryAllByLabelText('Discard recording')).toHaveLength(0);
   });
 
-  it('retries the failed take by jobId — the path back that must survive the card', () => {
+  it('retries the failed take by jobId — the path back that must survive the card', async () => {
     const content = pendingPeekContent(take({ jobId: 'failed-9', status: 'failed' }), 0);
-    const { tree, onRetry } = render(content);
-    act(() => {
-      buttonWithLabel(tree, 'Retry transcription').props.onPress();
-    });
+    const { onRetry } = await renderPeek(content);
+    await fireEvent.press(screen.getByLabelText('Retry transcription'));
     expect(onRetry).toHaveBeenCalledWith('failed-9');
   });
 
-  it('discards the failed take by jobId, so the audio is never orphaned', () => {
+  it('discards the failed take by jobId, so the audio is never orphaned', async () => {
     const content = pendingPeekContent(take({ jobId: 'failed-9', status: 'failed' }), 0);
-    const { tree, onDiscard } = render(content);
-    act(() => {
-      buttonWithLabel(tree, 'Discard recording').props.onPress();
-    });
+    const { onDiscard } = await renderPeek(content);
+    await fireEvent.press(screen.getByLabelText('Discard recording'));
     expect(onDiscard).toHaveBeenCalledWith('failed-9');
   });
 });
