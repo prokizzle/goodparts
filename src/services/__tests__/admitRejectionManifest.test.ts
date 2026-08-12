@@ -1,0 +1,63 @@
+import manifest from '../admit-rejection-codes.json';
+import { PRE_INSERT_SERVER_REJECTIONS } from '../audioCleanupPolicy';
+
+/**
+ * The other half of a cross-repo contract (GOO-429).
+ *
+ * `PRE_INSERT_SERVER_REJECTIONS` is a client-side mirror of a server-side fact,
+ * and that shape is exactly how GOO-429 happened: a migration added three new
+ * pre-insert raises, the obligation to mirror them lived only in a comment, and
+ * the same author wrote both halves in one session and still missed it.
+ *
+ * So the fact is written down once, in
+ * `supabase/manifests/admit-rejection-codes.json` in the feeling-mindful-supabase
+ * repo, next to the migrations it describes. A check there
+ * (`scripts/check-migration-hygiene.mjs`) parses every `raise exception` reachable
+ * from the current effective admit RPCs and fails if the manifest has not
+ * classified one — so the manifest cannot fall behind the SQL. The file below is a
+ * committed copy of it, and this test fails if the whitelist has fallen behind the
+ * copy.
+ *
+ * Neither half is sufficient alone. Without the check, the manifest rots; without
+ * this test, the manifest is a document nobody reads.
+ *
+ * When these disagree, the manifest is right and the whitelist is stale: update
+ * the whitelist, and re-copy the manifest only after the supabase check is green
+ * on the migration that changed it.
+ */
+const provesNoEntryRow = Object.entries(manifest.codes)
+  .filter(([, meta]) => (meta as { provesNoEntryRow: boolean }).provesNoEntryRow)
+  .map(([code]) => code);
+
+describe('admit rejection manifest', () => {
+  it('classifies enough codes to be a real inventory rather than a stub', () => {
+    // Guards against a truncated or half-written copy quietly satisfying the
+    // set-equality assertion below.
+    expect(Object.keys(manifest.codes).length).toBeGreaterThanOrEqual(16);
+    expect(provesNoEntryRow.length).toBeGreaterThan(0);
+  });
+
+  it('whitelists exactly the codes the server proves leave no entry row', () => {
+    expect([...PRE_INSERT_SERVER_REJECTIONS].sort()).toEqual([...provesNoEntryRow].sort());
+  });
+
+  it('never whitelists a code the manifest marks as possibly referencing an entry', () => {
+    // Stated separately from the equality above because THIS is the direction that
+    // costs a user their recording. A wrong extra entry in the whitelist deletes
+    // audio a live entry points at; a missing one only leaves an orphaned object.
+    for (const [code, meta] of Object.entries(manifest.codes)) {
+      if (!(meta as { provesNoEntryRow: boolean }).provesNoEntryRow) {
+        expect(PRE_INSERT_SERVER_REJECTIONS.has(code)).toBe(false);
+      }
+    }
+  });
+
+  it('keeps the un-suffixed subject codes out and the _no_entry ones in', () => {
+    // The specific pair GOO-429 turned on, spelled out so a future reader sees the
+    // asymmetry without having to reconstruct it from the manifest.
+    for (const base of ['subject_incomplete', 'subject_kind_unknown', 'subject_not_owned']) {
+      expect(PRE_INSERT_SERVER_REJECTIONS.has(base)).toBe(false);
+      expect(PRE_INSERT_SERVER_REJECTIONS.has(`${base}_no_entry`)).toBe(true);
+    }
+  });
+});

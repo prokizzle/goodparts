@@ -13,15 +13,46 @@ import { isExpectedGateRejection } from '../data/trial';
 export const TRANSCRIPTION_HANDLER_UNCONFIGURED = 'Transcription handler not configured';
 
 /**
- * Exceptions `submit_audio_entry` raises BEFORE its `insert into public.entries`
- * (auth check, empty path, IDOR path-ownership check). Each one proves no entry
- * row exists — the function's transaction rolls back anything it touched first,
- * so there is nothing left pointing at the uploaded object.
+ * Rejections that prove NO entry row anywhere references the uploaded object.
+ *
+ * The test is NOT "raised before the insert", which is the natural way to say it
+ * and is wrong. `submit_audio_entry` looks for an existing entry on this exact
+ * `audio_object_key` partway through, and on a failed one falls through to
+ * re-admit it (20260808000002_entry_subject_reference.sql:391-401 in
+ * feeling-mindful-supabase). A raise positioned after that lookup is still
+ * "pre-insert" — this transaction inserts nothing and rolls back — yet a row
+ * committed by an EARLIER transaction may already point at the object. Deleting
+ * on such a code strands that entry on missing audio, which is the expensive
+ * direction of this decision.
+ *
+ * These three qualify because they are raised at the very top of the function,
+ * before the lookup, and each is a pure function of the caller's identity and
+ * the path (:381, :384, :388). If a prior admit of this same path by this same
+ * caller had happened, it would have failed the identical check, so no committed
+ * row for this key can exist.
+ *
+ * A code is admissible here only if it holds under BOTH branches of that
+ * lookup. `assert_subject_owned` sits after it and so cannot say on its own —
+ * which is why the server tells us which branch it was on, by suffixing the
+ * codes it raises when no row exists yet (`_no_entry`). The un-suffixed forms
+ * mean a failed entry already references the object and MUST be kept; they are
+ * deliberately absent from this set and pinned by regression tests.
+ *
+ * The suffix marks the SAFE case rather than the dangerous one on purpose: an
+ * unrecognized message falls through to `false` and keeps the audio, so a code
+ * added server-side that nobody classified here fails closed.
+ *
+ * Kept in sync with supabase/manifests/admit-rejection-codes.json in the
+ * feeling-mindful-supabase repo, which a CI check there regenerates from the
+ * migrations — see the manifest test alongside this module.
  */
-const PRE_INSERT_SERVER_REJECTIONS = new Set([
+export const PRE_INSERT_SERVER_REJECTIONS = new Set([
   'not_authenticated',
   'empty_storage_path',
   'storage_path_not_owned',
+  'subject_incomplete_no_entry',
+  'subject_kind_unknown_no_entry',
+  'subject_not_owned_no_entry',
 ]);
 
 function errorMessage(e: unknown): string {

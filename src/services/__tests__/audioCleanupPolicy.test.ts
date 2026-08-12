@@ -16,6 +16,18 @@ describe('shouldDiscardUploadedAudio', () => {
       expect(shouldDiscardUploadedAudio(new Error('storage_path_not_owned'))).toBe(true);
     });
 
+    /**
+     * GOO-429. The server suffixes a subject rejection with `_no_entry` when the
+     * replay lookup found nothing, which is the only case where deleting the
+     * uploaded object strands no entry. See the paired test below for the
+     * un-suffixed forms, which must NOT discard.
+     */
+    it('discards on a subject rejection the server marked as having no entry row', () => {
+      expect(shouldDiscardUploadedAudio(new Error('subject_not_owned_no_entry'))).toBe(true);
+      expect(shouldDiscardUploadedAudio(new Error('subject_incomplete_no_entry'))).toBe(true);
+      expect(shouldDiscardUploadedAudio(new Error('subject_kind_unknown_no_entry'))).toBe(true);
+    });
+
     it('discards when no transcription callback was wired, so no RPC was sent', () => {
       expect(shouldDiscardUploadedAudio(new Error(TRANSCRIPTION_HANDLER_UNCONFIGURED))).toBe(true);
     });
@@ -49,6 +61,34 @@ describe('shouldDiscardUploadedAudio', () => {
 
     it('keeps it for an object with no message', () => {
       expect(shouldDiscardUploadedAudio({})).toBe(false);
+    });
+
+    /**
+     * GOO-429. These three come from `assert_subject_owned`, and the obvious
+     * reading — they are raised before the insert, so no row can exist — is
+     * wrong in a way that would cost a user their recording.
+     *
+     * `submit_audio_entry` selects an existing entry on this exact
+     * `audio_object_key` first. If it finds one that is not 'failed' it returns
+     * that id and never raises. If it finds a FAILED one it sets `v_re_admit`
+     * and falls THROUGH to `perform public.assert_subject_owned(...)`
+     * (20260808000002_entry_subject_reference.sql:391-406). A raise there rolls
+     * back only the current transaction; the failed entry was committed by an
+     * earlier one and still points at the uploaded object.
+     *
+     * Reachable: reflect on a part, have the duplicate-detection stage merge
+     * that part away, then retry a take that previously failed. The client sees
+     * `subject_not_owned` while a real entry references the audio.
+     *
+     * The server distinguishes the two by suffixing the fresh case with
+     * `_no_entry` (migration 20260812000001). These bare forms are the re-admit
+     * case and must never be added to the discard set — doing so is the
+     * data-loss bug the suffix exists to prevent.
+     */
+    it('keeps it on a subject-ownership rejection, which does not prove the entry is absent', () => {
+      expect(shouldDiscardUploadedAudio(new Error('subject_not_owned'))).toBe(false);
+      expect(shouldDiscardUploadedAudio(new Error('subject_incomplete'))).toBe(false);
+      expect(shouldDiscardUploadedAudio(new Error('subject_kind_unknown'))).toBe(false);
     });
   });
 });
