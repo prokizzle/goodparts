@@ -84,7 +84,6 @@ export type { PendingTranscription } from './pendingTranscriptions';
 
 export interface PipelineStatusRecord {
   status: string;
-  displayName: string;
   fraction: number | null;
   errorMessage?: string;
   finishedAt?: number;
@@ -869,22 +868,30 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   watchPipeline: (entryId) => {
     const { uid } = get();
     if (!uid) return () => {};
-    // Fractions come from STATUS_BASELINE_FRACTION rather than being restated
-    // here: usePipelineJobs uses the SAME number whether it came from a live
-    // snapshot (this map) or the pre-snapshot baseline, and it must satisfy that
-    // table's stage-band invariant either way. Two hand-maintained copies drifted
-    // once already when a stage was added — one source of truth.
-    const stages: Record<string, { displayName: string; fraction: number | null }> = {
-      transcribing: { displayName: 'Transcribing', fraction: STATUS_BASELINE_FRACTION.transcribing },
-      received: { displayName: 'Preparing', fraction: STATUS_BASELINE_FRACTION.received },
-      cleaning: { displayName: 'Cleaning', fraction: STATUS_BASELINE_FRACTION.cleaning },
-      analyzing: { displayName: 'Analyzing', fraction: STATUS_BASELINE_FRACTION.analyzing },
-      detecting_persons: { displayName: 'Detecting', fraction: STATUS_BASELINE_FRACTION.detecting_persons },
-      mapping: { displayName: 'Mapping', fraction: STATUS_BASELINE_FRACTION.mapping },
-      forecasting: { displayName: 'Forecast', fraction: STATUS_BASELINE_FRACTION.forecasting },
-      synthesizing: { displayName: 'Synthesizing', fraction: STATUS_BASELINE_FRACTION.synthesizing },
-      enriched: { displayName: 'Complete', fraction: STATUS_BASELINE_FRACTION.enriched },
-      failed: { displayName: 'Failed', fraction: null },
+    // This map recognizes a status and carries its fraction — nothing else. Both
+    // of those come from somewhere shared rather than being restated here.
+    //
+    // Fractions come from STATUS_BASELINE_FRACTION: usePipelineJobs uses the SAME
+    // number whether it came from a live snapshot (this map) or the pre-snapshot
+    // baseline, and it must satisfy that table's stage-band invariant either way.
+    // Two hand-maintained copies drifted once already when a stage was added —
+    // one source of truth.
+    //
+    // Labels are NOT here at all. A `displayName` used to sit on these very lines
+    // and disagreed with `ENTRY_STAGES[].gentle` on all seven shared stages, so
+    // the feed and the entry screen named the same stage differently (GOO-428).
+    // Callers resolve copy through `stageLabelForStatus`.
+    const stages: Record<string, { fraction: number | null }> = {
+      transcribing: { fraction: STATUS_BASELINE_FRACTION.transcribing },
+      received: { fraction: STATUS_BASELINE_FRACTION.received },
+      cleaning: { fraction: STATUS_BASELINE_FRACTION.cleaning },
+      analyzing: { fraction: STATUS_BASELINE_FRACTION.analyzing },
+      detecting_persons: { fraction: STATUS_BASELINE_FRACTION.detecting_persons },
+      mapping: { fraction: STATUS_BASELINE_FRACTION.mapping },
+      forecasting: { fraction: STATUS_BASELINE_FRACTION.forecasting },
+      synthesizing: { fraction: STATUS_BASELINE_FRACTION.synthesizing },
+      enriched: { fraction: STATUS_BASELINE_FRACTION.enriched },
+      failed: { fraction: null },
     };
 
     // Shared applier — Firestore snapshots and Supabase realtime both feed it.

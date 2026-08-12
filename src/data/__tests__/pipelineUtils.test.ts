@@ -4,6 +4,7 @@ import {
   isRunningStatus,
   BACKEND_STAGE_NAME_TO_KEY,
   failedStageIndexFromError,
+  stageLabelForStatus,
 } from '../pipelineUtils';
 import { ENTRY_STAGES } from '../pipeline';
 
@@ -166,5 +167,46 @@ describe('failedStageIndexFromError', () => {
   it('handles stage names with underscores', () => {
     const idx = failedStageIndexFromError('detect_persons: no persons found');
     expect(idx).toBe(4);
+  });
+});
+
+describe('stageLabelForStatus', () => {
+  // GOO-428: the entry screen and the feed used to name the same stage
+  // differently, because `journalStore.watchPipeline` carried its own
+  // `displayName` table alongside the `gentle` copy in ENTRY_STAGES. These
+  // tests exist so a stage added later cannot reintroduce that split: there is
+  // one table, and every status the store treats as running must resolve
+  // through it.
+  it('resolves a running status to the same copy the feed renders', () => {
+    expect(stageLabelForStatus('received')).toBe('Received');
+    expect(stageLabelForStatus('cleaning')).toBe('Tidying the words');
+    expect(stageLabelForStatus('analyzing')).toBe('Listening for parts');
+    expect(stageLabelForStatus('detecting_persons')).toBe('Noticing who came up');
+    expect(stageLabelForStatus('mapping')).toBe('Mapping relationships');
+    expect(stageLabelForStatus('forecasting')).toBe('Sensing the shape');
+    expect(stageLabelForStatus('synthesizing')).toBe('Weaving connections');
+    expect(stageLabelForStatus('transcribing')).toBe('Transcribing');
+  });
+
+  it('returns exactly the ENTRY_STAGES copy for every stage, with no second table', () => {
+    for (const stage of ENTRY_STAGES) {
+      expect(stageLabelForStatus(stage.key)).toBe(stage.gentle);
+    }
+  });
+
+  it('resolves every status the store treats as running', () => {
+    const running = Object.keys(STATUS_TO_STATE).filter(isRunningStatus);
+    expect(running.length).toBeGreaterThan(0);
+    for (const status of running) {
+      expect(stageLabelForStatus(status)).toBeDefined();
+    }
+  });
+
+  it('returns undefined for terminal and unknown statuses', () => {
+    // Terminal states are not stages — the entry screen renders its own copy
+    // for them, so there is deliberately nothing to look up here.
+    expect(stageLabelForStatus('enriched')).toBeUndefined();
+    expect(stageLabelForStatus('failed')).toBeUndefined();
+    expect(stageLabelForStatus('nonsense')).toBeUndefined();
   });
 });

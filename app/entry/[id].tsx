@@ -11,7 +11,7 @@ import { PartChip, SectionHead, SurfaceCard } from '../../src/components/primiti
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import * as Sentry from '@sentry/react-native';
 import { useJournalStore } from '../../src/store/journalStore';
-import { isRunningStatus } from '../../src/data/pipelineUtils';
+import { isRunningStatus, stageLabelForStatus } from '../../src/data/pipelineUtils';
 import { formatEntryDate, statusBadge } from '../../src/components/journal/journalEntrySelectors';
 import { ContentMenu } from '../../src/components/ContentMenu';
 import { ReflectButton } from '../../src/components/ReflectButton';
@@ -155,7 +155,11 @@ export default function EntryDetail() {
 
         {isProcessing && (
           <SurfaceCard style={styles.statusCard}>
-            <Text style={Typography.headline}>{pipeline?.displayName ?? 'Tending to this entry…'}</Text>
+            {/* Same copy the feed shows for this stage — one table, in
+                ENTRY_STAGES (GOO-428). */}
+            <Text style={Typography.headline}>
+              {stageLabelForStatus(liveStatus) ?? 'Tending to this entry…'}
+            </Text>
             <Text style={[Typography.subheadline, { marginTop: 4 }]}>
               Still working through what came up.
             </Text>

@@ -52,6 +52,29 @@ export function isRunningStatus(status: string): boolean {
 }
 
 /**
+ * The user-facing name for an in-flight stage, resolved from the one place that
+ * copy lives: `ENTRY_STAGES[].gentle`.
+ *
+ * This is the canonical status -> label resolver, for callers that hold a backend
+ * status string rather than a stage. Surfaces that already have the stage itself
+ * (`workingLabel`, `WorkingIndicator`, `usePipelineJobs`, the activity UI) read
+ * `stage.gentle` directly — same table, one hop earlier.
+ *
+ * What must not come back is a SECOND table. `journalStore.watchPipeline` used to
+ * carry a `displayName` on the same lines as its fractions, and the two disagreed
+ * on all seven shared stages — the feed said "Tidying the words" while the entry
+ * screen said "Cleaning" (GOO-428). Fractions were already deduplicated onto
+ * `STATUS_BASELINE_FRACTION`; labels now follow the same rule.
+ *
+ * Returns undefined for the terminal statuses (`enriched`, `failed`) and for
+ * anything unrecognized: those are not stages, and each screen renders its own
+ * terminal copy.
+ */
+export function stageLabelForStatus(status: string): string | undefined {
+  return ENTRY_STAGES.find((s) => s.key === status)?.gentle;
+}
+
+/**
  * Maps backend stage.name values (see functions/src/entry-pipeline-stages.ts)
  * to the frontend ENTRY_STAGES.key the user-facing UI groups by.
  */
