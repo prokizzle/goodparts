@@ -275,8 +275,6 @@ describe('glyphStatusFor', () => {
 const makeStage = (key: string): PipelineStage => ({
   key,
   gentle: key,
-  tech: key,
-  fn: key,
   icon: key,
   tone: '#000',
   sub: [],

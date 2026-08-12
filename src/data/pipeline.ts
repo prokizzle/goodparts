@@ -10,11 +10,18 @@ export type JobState = 'running' | 'queued' | 'paused' | 'done' | 'failed';
 
 export type StageStatus = 'done' | 'active' | 'upcoming' | 'failed' | 'paused' | 'queued';
 
+/**
+ * A stage as the user sees it. Deliberately carries no technical description of
+ * the backend leg behind it: `tech` and `fn` fields used to sit here naming
+ * AssemblyAI, gemini-2.0-flash, claude-3.5-sonnet and Firebase Cloud Function
+ * entrypoints, and had drifted two providers and one entire backend out of date
+ * before anyone noticed (GOO-431). Nothing rendered them, so nothing could
+ * enforce them. If a technical view is ever wanted, derive it from the worker
+ * rather than restating it here by hand.
+ */
 export interface PipelineStage {
   readonly key: string;
   readonly gentle: string;
-  readonly tech: string;
-  readonly fn: string;
   readonly icon: string;
   readonly tone: string;
   readonly sub: readonly string[];
@@ -61,7 +68,7 @@ export const ENTRY_STAGES: readonly PipelineStage[] = [
   // this stage) exists only after the client upload + submit_audio_entry have
   // already succeeded, so naming the client upload here would show a finished
   // step as in-flight.
-  { key: 'transcribing',      gentle: 'Transcribing',          tech: 'AssemblyAI · async',                            fn: 'transcribeAudio',   icon: 'feather',  tone: '#8a9385', sub: ['Queued for transcription', 'Transcribing in the cloud'] },
+  { key: 'transcribing',      gentle: 'Transcribing',           icon: 'feather',  tone: '#8a9385', sub: ['Queued for transcription', 'Transcribing in the cloud'] },
   // Same constraint as 'transcribing' above, on BOTH submit paths: no client
   // upload is ever in flight here. `submit_entry` stores a transcript with no
   // audio at all, and an audio-first entry only reaches 'received' once the
@@ -69,37 +76,37 @@ export const ENTRY_STAGES: readonly PipelineStage[] = [
   // this point is "transcript stored, pipeline queued" (both RPCs end in a
   // pgmq.send), so the copy says that rather than describing a Cloud Storage
   // upload that already finished — or never happened.
-  { key: 'received',          gentle: 'Received',              tech: 'Transcript stored · queued for the pipeline',   fn: 'onEntryCreated',    icon: 'cloud',    tone: '#8a9385', sub: ['Saving your entry', 'Queuing the pipeline'] },
-  { key: 'cleaning',          gentle: 'Tidying the words',     tech: 'cleanupTranscript · gemini-2.0-flash',          fn: 'cleanupTranscript', icon: 'feather',  tone: '#7a8b6e', sub: ['Removing filler and false starts', 'Restoring punctuation'] },
-  { key: 'analyzing',         gentle: 'Listening for parts',   tech: 'decisionEngine → detectParts → upsertParts',    fn: 'analyzeEntry',      icon: 'people',   tone: '#5c6b5a', sub: ['Pre-screening against your parts library', 'Asking the model', 'Reconciling with known parts'] },
-  { key: 'detecting_persons', gentle: 'Noticing who came up',  tech: 'detectPersons · summarizePersons',              fn: 'detectPersons',     icon: 'tag',      tone: '#a07259', sub: ['Scanning for people, places & situations', 'Summarizing each mention'] },
-  { key: 'mapping',           gentle: 'Mapping relationships', tech: 'mapRelationships',                              fn: 'mapRelationships',  icon: 'link',     tone: '#c4956a', sub: ['Linking parts to one another', 'Weighting by intensity'] },
-  { key: 'forecasting',       gentle: 'Sensing the shape',     tech: 'generateForecast · background',                 fn: 'generateForecast',  icon: 'compass',  tone: '#7a8b6e', sub: ['Comparing against recent entries'] },
-  { key: 'synthesizing',      gentle: 'Weaving connections',   tech: 'synthesizeMemory · embedEntry · findConnections', fn: 'synthesizeMemory', icon: 'sparkles', tone: '#5c6b5a', sub: ['Embedding the entry', 'Searching for echoes', 'Synthesizing memory'] },
+  { key: 'received',          gentle: 'Received',               icon: 'cloud',    tone: '#8a9385', sub: ['Saving your entry', 'Queuing the pipeline'] },
+  { key: 'cleaning',          gentle: 'Tidying the words',      icon: 'feather',  tone: '#7a8b6e', sub: ['Removing filler and false starts', 'Restoring punctuation'] },
+  { key: 'analyzing',         gentle: 'Listening for parts',    icon: 'people',   tone: '#5c6b5a', sub: ['Pre-screening against your parts library', 'Asking the model', 'Reconciling with known parts'] },
+  { key: 'detecting_persons', gentle: 'Noticing who came up',   icon: 'tag',      tone: '#a07259', sub: ['Scanning for people, places & situations', 'Summarizing each mention'] },
+  { key: 'mapping',           gentle: 'Mapping relationships',  icon: 'link',     tone: '#c4956a', sub: ['Linking parts to one another', 'Weighting by intensity'] },
+  { key: 'forecasting',       gentle: 'Sensing the shape',      icon: 'compass',  tone: '#7a8b6e', sub: ['Comparing against recent entries'] },
+  { key: 'synthesizing',      gentle: 'Weaving connections',    icon: 'sparkles', tone: '#5c6b5a', sub: ['Embedding the entry', 'Searching for echoes', 'Synthesizing memory'] },
 ];
 
 const INSIGHT_STAGES: readonly PipelineStage[] = [
-  { key: 'gathering', gentle: 'Gathering the week', tech: 'generateInsights · loadRecentEntries', fn: 'generateInsights', icon: 'book',     tone: '#7a8b6e', sub: ['Reading the last 7 days', 'Loading active parts'] },
-  { key: 'patterns',  gentle: 'Finding patterns',   tech: 'detectPatterns · gemini-2.0-flash',    fn: 'generateInsights', icon: 'sparkles', tone: '#5c6b5a', sub: ['Clustering by part & mention', 'Ranking by recurrence'] },
-  { key: 'writing',   gentle: 'Writing the brief',  tech: 'composeInsight · claude-3.5-sonnet',   fn: 'generateInsights', icon: 'lightbulb', tone: '#c4956a', sub: ['Drafting in your voice', 'Choosing a prompt to sit with'] },
+  { key: 'gathering', gentle: 'Gathering the week', icon: 'book',      tone: '#7a8b6e', sub: ['Reading the last 7 days', 'Loading active parts'] },
+  { key: 'patterns',  gentle: 'Finding patterns',   icon: 'sparkles',  tone: '#5c6b5a', sub: ['Clustering by part & mention', 'Ranking by recurrence'] },
+  { key: 'writing',   gentle: 'Writing the brief',  icon: 'lightbulb', tone: '#c4956a', sub: ['Drafting in your voice', 'Choosing a prompt to sit with'] },
 ];
 
 const REFINE_STAGES: readonly PipelineStage[] = [
-  { key: 'embedding', gentle: 'Re-reading your parts', tech: 'backfillEmbeddings · text-embedding-3', fn: 'findDuplicateParts', icon: 'layers', tone: '#7a8b6e', sub: ['Embedding every part'] },
-  { key: 'comparing', gentle: 'Looking for overlap',   tech: 'findDuplicateParts · cosine ≥ 0.86',    fn: 'findDuplicateParts', icon: 'merge',  tone: '#5c6b5a', sub: ['Comparing pairs', 'Scoring similarity'] },
-  { key: 'proposing', gentle: 'Preparing a suggestion', tech: 'createRefinementProposal',             fn: 'refineEntryParts',   icon: 'people', tone: '#a07259', sub: ['Drafting a gentle proposal'] },
+  { key: 'embedding', gentle: 'Re-reading your parts',  icon: 'layers', tone: '#7a8b6e', sub: ['Embedding every part'] },
+  { key: 'comparing', gentle: 'Looking for overlap',    icon: 'merge',  tone: '#5c6b5a', sub: ['Comparing pairs', 'Scoring similarity'] },
+  { key: 'proposing', gentle: 'Preparing a suggestion', icon: 'people', tone: '#a07259', sub: ['Drafting a gentle proposal'] },
 ];
 
 const DIGEST_STAGES: readonly PipelineStage[] = [
-  { key: 'collecting', gentle: 'Collecting your week', tech: 'weeklyDigest · onSchedule(mon 8am)', fn: 'weeklyDigest', icon: 'calendar', tone: '#7a8b6e', sub: ['Pulling entries & parts'] },
-  { key: 'composing',  gentle: 'Composing the digest', tech: 'composeDigest · gemini-2.0-flash',   fn: 'weeklyDigest', icon: 'feather',  tone: '#c4956a', sub: ['Summarizing themes', 'Selecting moments'] },
-  { key: 'scheduling', gentle: 'Scheduling delivery',  tech: 'enqueueNotification · Cloud Tasks',  fn: 'weeklyDigest', icon: 'bell',     tone: '#a07259', sub: ['Queuing a notification'] },
+  { key: 'collecting', gentle: 'Collecting your week', icon: 'calendar', tone: '#7a8b6e', sub: ['Pulling entries & parts'] },
+  { key: 'composing',  gentle: 'Composing the digest', icon: 'feather',  tone: '#c4956a', sub: ['Summarizing themes', 'Selecting moments'] },
+  { key: 'scheduling', gentle: 'Scheduling delivery',  icon: 'bell',     tone: '#a07259', sub: ['Queuing a notification'] },
 ];
 
 const LONGITUDINAL_STAGES: readonly PipelineStage[] = [
-  { key: 'loading',    gentle: 'Loading your history',  tech: 'longitudinalAnalysis · onSchedule', fn: 'longitudinalAnalysis', icon: 'book',     tone: '#7a8b6e', sub: ['Reading 90 days of entries'] },
-  { key: 'arcs',       gentle: 'Looking for long arcs', tech: 'analyzeArc · deepseek-v3',           fn: 'longitudinalAnalysis', icon: 'compass',  tone: '#5c6b5a', sub: ['Tracing each part over time', 'Detecting slow shifts'] },
-  { key: 'reflecting', gentle: 'Drafting a reflection', tech: 'composeNarrative',                   fn: 'longitudinalAnalysis', icon: 'sparkles', tone: '#a07259', sub: ['Writing what changed'] },
+  { key: 'loading',    gentle: 'Loading your history',  icon: 'book',     tone: '#7a8b6e', sub: ['Reading 90 days of entries'] },
+  { key: 'arcs',       gentle: 'Looking for long arcs', icon: 'compass',  tone: '#5c6b5a', sub: ['Tracing each part over time', 'Detecting slow shifts'] },
+  { key: 'reflecting', gentle: 'Drafting a reflection', icon: 'sparkles', tone: '#a07259', sub: ['Writing what changed'] },
 ];
 
 const STAGE_SETS: Record<JobType, readonly PipelineStage[]> = {
