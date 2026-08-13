@@ -111,6 +111,24 @@ export function nextPromptIndex(current: number, count: number): number {
   return (safe + 1) % count;
 }
 
+/**
+ * React key for one prompt page (and its dot).
+ *
+ * Not the option's id alone. A locally-generated option has a null id, and as of GOO-379
+ * there can be TWO of them on the card at once — the first-session prompt built on-device
+ * and the daily fallback — so the previous `opt.id ?? 'fallback'` handed React two siblings
+ * with the same key. That does not throw; it quietly reuses one page's mounted state for
+ * the other, which on a pager means the scroll position and the measured width of one
+ * prompt applied to a different prompt.
+ *
+ * The index disambiguates, and ONLY for the local ones: a server prompt keeps an identity
+ * tied to its row, so the pool retiring a prompt around it re-uses its page rather than
+ * remounting every page after the hole.
+ */
+export function promptOptionKey(option: { id: string | null }, index: number): string {
+  return option.id ?? `local:${index}`;
+}
+
 export interface AutoRotateInput {
   count: number;
   /** True once the user has swiped the pager themselves. */

@@ -1,4 +1,5 @@
 import {
+  isSpecificPrompt,
   generatePrompts,
   pickPrompt,
   buildPromptOptions,
@@ -35,16 +36,79 @@ describe('buildPromptOptions', () => {
         'Daily reflection',
       ),
     ).toEqual([
-      { id: 'pr1', text: 'A' },
-      { id: 'pr2', text: 'B' },
-      { id: null, text: 'Daily reflection' },
+      { id: 'pr1', text: 'A', subject: null },
+      { id: 'pr2', text: 'B', subject: null },
+      { id: null, text: 'Daily reflection', subject: null },
     ]);
   });
 
   it('returns just the fallback (one option) when there are no server prompts', () => {
     expect(buildPromptOptions([], 'Daily reflection')).toEqual([
-      { id: null, text: 'Daily reflection' },
+      { id: null, text: 'Daily reflection', subject: null },
     ]);
+  });
+
+  // The gap GOO-379 closed: ServerPrompt has always carried target_kind/target_id and the
+  // card threw them away, so a take answering "What is the Caretaker protecting you from?"
+  // saved with no record of which part it was about.
+  it('carries each prompt’s target through as the subject a take is stored against', () => {
+    expect(
+      buildPromptOptions(
+        [
+          { id: 'pr1', text: 'A', targetKind: 'part', targetId: 'p1' },
+          { id: 'pr2', text: 'B', targetKind: 'person', targetId: 'm1' },
+          { id: 'pr3', text: 'C', targetKind: null, targetId: null },
+        ],
+        'Daily reflection',
+      ),
+    ).toEqual([
+      { id: 'pr1', text: 'A', subject: { kind: 'part', id: 'p1' } },
+      { id: 'pr2', text: 'B', subject: { kind: 'mention', id: 'm1' } },
+      { id: 'pr3', text: 'C', subject: null },
+      { id: null, text: 'Daily reflection', subject: null },
+    ]);
+  });
+
+  describe('lead (GOO-379)', () => {
+    const lead = { id: 'pr2', text: 'B', subject: { kind: 'part' as const, id: 'p1' } };
+
+    it('promotes the lead to options[0] — what the card shows by default', () => {
+      const out = buildPromptOptions(
+        [{ id: 'pr1', text: 'A' }, { id: 'pr2', text: 'B', targetKind: 'part', targetId: 'p1' }],
+        'Daily reflection',
+        lead,
+      );
+      expect(out[0]).toEqual(lead);
+    });
+
+    it('moves the lead rather than duplicating it when it is one of the server prompts', () => {
+      const out = buildPromptOptions(
+        [{ id: 'pr1', text: 'A' }, { id: 'pr2', text: 'B', targetKind: 'part', targetId: 'p1' }],
+        'Daily reflection',
+        lead,
+      );
+      expect(out.map((o) => o.id)).toEqual(['pr2', 'pr1', null]);
+    });
+
+    it('keeps every server prompt when the lead was built locally (null id)', () => {
+      const local = { id: null, text: 'About your first entry', subject: null };
+      const out = buildPromptOptions([{ id: 'pr1', text: 'A' }], 'Daily reflection', local);
+      // Two null-id options now coexist: the local lead and the daily fallback.
+      expect(out).toEqual([
+        local,
+        { id: 'pr1', text: 'A', subject: null },
+        { id: null, text: 'Daily reflection', subject: null },
+      ]);
+    });
+
+    // The degrade case, and the overwhelmingly common one: no lead means the card is
+    // byte-for-byte what it was before this feature existed. No placeholder, no gap.
+    it('is identical to the un-led result when there is no lead', () => {
+      const prompts = [{ id: 'pr1', text: 'A', targetKind: 'part', targetId: 'p1' }];
+      const plain = buildPromptOptions(prompts, 'Daily reflection');
+      expect(buildPromptOptions(prompts, 'Daily reflection', null)).toEqual(plain);
+      expect(buildPromptOptions(prompts, 'Daily reflection', undefined)).toEqual(plain);
+    });
   });
 });
 
@@ -249,5 +313,33 @@ describe('generatePrompts — onboarding seed fallback', () => {
     const out = generatePrompts([], [], { firstPart: null, focus: 'bogus' as FocusKey });
     expect(out.some((p) => p.id.startsWith('seed:focus:'))).toBe(false);
     expect(out).toHaveLength(GENERAL_PROMPTS.length);
+  });
+});
+
+describe('isSpecificPrompt', () => {
+  /**
+   * GOO-379. The record card used to ask `id !== null` to decide whether the user is
+   * answering a specific invitation. That held only while a null id meant exactly one
+   * thing — the daily fallback. The entry-grounded first-session prompt also has no
+   * server id, so on the very path GOO-379 exists for the card would have shown the
+   * generic eyebrow and told a screen reader "Start recording" instead of naming it.
+   */
+  const entrySubject = { kind: 'entry' as const, id: 'e1' };
+
+  it('treats a server prompt as specific, with or without a target', () => {
+    expect(isSpecificPrompt({ id: 'p1', subject: null })).toBe(true);
+    expect(isSpecificPrompt({ id: 'p1', subject: { kind: 'part', id: 'x' } })).toBe(true);
+  });
+
+  it('treats the entry-grounded prompt as specific despite having no server id', () => {
+    expect(isSpecificPrompt({ id: null, subject: entrySubject })).toBe(true);
+  });
+
+  it('treats only the daily fallback — no id and no subject — as generic', () => {
+    expect(isSpecificPrompt({ id: null, subject: null })).toBe(false);
+  });
+
+  it('is safe on a missing option, which the card can hit before options load', () => {
+    expect(isSpecificPrompt(undefined)).toBe(false);
   });
 });

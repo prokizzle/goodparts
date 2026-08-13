@@ -2,6 +2,9 @@
 // people/places they've mentioned. Pure + deterministic so the journal card and
 // the prompt-library screen show the same set, and the daily pick is stable.
 
+import { promptTargetSubject } from '../../data/reflectSubject';
+import type { ReflectSubjectRef } from '../../data/reflectSubject';
+
 export interface GeneratedPrompt {
   id: string;
   text: string;
@@ -22,8 +25,11 @@ export interface PromptPerson {
 // The onboarding "What brought you here?" taxonomy. promptGenerator is the single
 // definitional owner of every focus symbol (FocusKey, FocusOption, FOCUS_OPTIONS,
 // FOCUS_TEMPLATES) so the focus keys, labels, and templates stay cohesive in one
-// import-free, fully-covered module. Downstream: onboardingProfile imports
-// `type FocusKey` only; onboardingCopy re-exports FOCUS_OPTIONS for the UI.
+// fully-covered module. Downstream: onboardingProfile imports
+// `type FocusKey` only; onboardingCopy re-exports FOCUS_OPTIONS for the UI — so
+// nothing here may import either of those back. (`data/reflectSubject`, the one
+// import above, is a runtime leaf: its only import is a type, so it cannot close a
+// cycle through this module.)
 export type FocusKey = 'stress' | 'relationships' | 'self' | 'habits';
 
 export interface FocusOption {
@@ -179,11 +185,55 @@ export function pickPrompt(
 }
 
 export interface PromptOption {
-  /** The server-prompt id, or null for the local daily fallback (records as a
-   *  plain entry). A server-prompt id is attached to the take so the server marks
-   *  it answered + feeds it to analysis. */
+  /** The server-prompt id, or null for a locally-generated prompt (the daily
+   *  fallback, or the first-session prompt of GOO-379 when it is built here rather
+   *  than by the server). A server-prompt id is attached to the take so the server
+   *  marks it answered + feeds it to analysis. */
   id: string | null;
   text: string;
+  /**
+   * What a take started from this option is ABOUT — stored on the entry as
+   * subject_kind/subject_id (GOO-375's plumbing, reused here).
+   *
+   * The id above says which prompt was answered; this says which of the user's
+   * things the answer is about. They are not the same fact and neither implies the
+   * other: a prompt row is deleted once answered, while the part it named is the
+   * thing every later surface groups the entry under. Null when the prompt names
+   * nothing — the daily fallback, or a server prompt with no target.
+   */
+  subject: ReflectSubjectRef | null;
+}
+
+/**
+ * Whether this option is a SPECIFIC invitation the user is answering, rather than the
+ * generic open one.
+ *
+ * The record card used to test `id !== null` for this, which worked only while a null id
+ * meant exactly one thing: the daily fallback. GOO-379 broke that proxy by adding a
+ * specific, entry-grounded prompt that also has no server id — so on the very path that
+ * ticket exists for, the card would have shown the generic eyebrow, offered "Start
+ * recording" to a screen reader instead of naming the prompt, and hidden the
+ * speak-freely escape hatch.
+ *
+ * The daily fallback is the only option with neither an id nor a subject, so asking that
+ * directly says what the card actually means.
+ */
+export function isSpecificPrompt(option: Pick<PromptOption, 'id' | 'subject'> | undefined): boolean {
+  return !!option && (option.id !== null || option.subject !== null);
+}
+
+/**
+ * The fields of a server prompt this module reads. Structural rather than
+ * `ServerPrompt` so `supabase/journal` (coverage-excluded, and the store's
+ * dependency) is not pulled into a pure module — and so a caller can pass the three
+ * fields that matter without minting the other four.
+ */
+export interface PromptOptionSource {
+  id: string;
+  text: string;
+  /** `prompts.target_kind` — 'part' | 'person', or null for an untargeted prompt. */
+  targetKind?: string | null;
+  targetId?: string | null;
 }
 
 /**
@@ -191,12 +241,37 @@ export interface PromptOption {
  * record-answerable server prompts (callers pass them priority-ordered) followed
  * by the daily reflective fallback. The fallback is always included, so there is
  * at least one option, and options[0] is the top-ranked prompt shown by default.
+ *
+ * `lead`, when present, is promoted to options[0] — the first-session prompt of
+ * GOO-379, which has to outrank priority because priority ranks prompts against each
+ * other and knows nothing about it being someone's first day. A lead that IS one of
+ * the server prompts is moved rather than duplicated (matched by id); a
+ * locally-built lead carries a null id, which no server prompt has, so nothing is
+ * dropped in that case. Absent (the overwhelmingly common case, and every case after
+ * the first entry) the result is exactly what it was before — the surface degrades to
+ * today's carousel with no gap where a prompt would have been.
  */
 export function buildPromptOptions(
-  serverPrompts: readonly { id: string; text: string }[],
+  serverPrompts: readonly PromptOptionSource[],
   fallbackText: string,
+  lead?: PromptOption | null,
 ): PromptOption[] {
-  return [...serverPrompts.map((p) => ({ id: p.id, text: p.text })), { id: null, text: fallbackText }];
+  const rest = serverPrompts
+    .filter((p) => !lead || p.id !== lead.id)
+    .map((p) => ({
+      id: p.id,
+      text: p.text,
+      // Every option carries its own subject, not just the lead: a targeted prompt
+      // is a targeted prompt whenever it is answered, and attaching the reference
+      // only to the promoted one would make the same prompt save differently
+      // depending on which day it was tapped.
+      subject: promptTargetSubject(p.targetKind, p.targetId),
+    }));
+  return [
+    ...(lead ? [lead] : []),
+    ...rest,
+    { id: null, text: fallbackText, subject: null },
+  ];
 }
 
 /**

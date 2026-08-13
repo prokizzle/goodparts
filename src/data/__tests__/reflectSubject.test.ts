@@ -3,6 +3,7 @@ import {
   insightSubject,
   mentionSubject,
   partSubject,
+  promptTargetSubject,
   reflectSubjectAccessibilityLabel,
   reflectSubjectPresentation,
   reflectSubjectRef,
@@ -158,6 +159,41 @@ describe('reflectSubjectRef', () => {
 
   it('is null for no subject, so a free take sends both columns null', () => {
     expect(reflectSubjectRef(null)).toBeNull();
+  });
+});
+
+describe('promptTargetSubject (GOO-379)', () => {
+  it('carries a part target straight through', () => {
+    expect(promptTargetSubject('part', 'p1')).toEqual({ kind: 'part', id: 'p1' });
+  });
+
+  // The one place the two vocabularies disagree: the worker detects a `person`, the client
+  // stores the entry against a `mention`. Getting this backwards would fail the entry's
+  // subject_kind check constraint on submit.
+  it('translates the worker’s person into the client’s mention', () => {
+    expect(promptTargetSubject('person', 'm1')).toEqual({ kind: 'mention', id: 'm1' });
+  });
+
+  it('is null for an untargeted prompt (legacy rows carry a null target_kind)', () => {
+    expect(promptTargetSubject(null, 'p1')).toBeNull();
+    expect(promptTargetSubject(undefined, 'p1')).toBeNull();
+  });
+
+  it('is null when the kind names something with no id — both-or-neither', () => {
+    expect(promptTargetSubject('part', null)).toBeNull();
+    expect(promptTargetSubject('part', undefined)).toBeNull();
+  });
+
+  it('drops a kind it does not model rather than passing it through', () => {
+    // A later worker adding a target type must not turn into a rejected submit here.
+    expect(promptTargetSubject('insight', 'i1')).toBeNull();
+  });
+
+  it('is not fooled by inherited object keys', () => {
+    // The kind is server data; a plain-object lookup would answer these off Object.prototype
+    // with something truthy and hand it back as a subject kind.
+    expect(promptTargetSubject('constructor', 'x')).toBeNull();
+    expect(promptTargetSubject('toString', 'x')).toBeNull();
   });
 });
 

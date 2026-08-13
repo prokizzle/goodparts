@@ -4,6 +4,7 @@ import {
   nextPromptIndex,
   pagerMetrics,
   PROMPT_ROTATE_MS,
+  promptOptionKey,
   shouldAutoRotate,
   stepPromptIndex,
   canDismissPrompt,
@@ -171,6 +172,21 @@ describe('PROMPT_ROTATE_MS', () => {
     // the screen is asking the user to slow down.
     expect(PROMPT_ROTATE_MS).toBeGreaterThanOrEqual(5000);
     expect(PROMPT_ROTATE_MS).toBeLessThanOrEqual(15000);
+  });
+});
+
+describe('promptOptionKey (GOO-379)', () => {
+  it('keys a server prompt by its row id, so a shifting pool does not remount it', () => {
+    expect(promptOptionKey({ id: 'pr1' }, 3)).toBe('pr1');
+  });
+
+  it('keys the two local options apart — both carry a null id', () => {
+    // The first-session lead and the daily fallback are both locally generated. Under the
+    // old `id ?? 'fallback'` they collided, and React silently gave one page the other's
+    // mounted state.
+    const lead = promptOptionKey({ id: null }, 0);
+    const fallback = promptOptionKey({ id: null }, 2);
+    expect(lead).not.toBe(fallback);
   });
 });
 

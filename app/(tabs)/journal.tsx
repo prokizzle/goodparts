@@ -31,7 +31,9 @@ import {
   pickPrompt,
   buildPromptOptions,
   filterRecordAnswerablePrompts,
+  type PromptOption,
 } from '../../src/components/journal/promptGenerator';
+import { firstSessionPrompt } from '../../src/components/journal/firstSessionPrompt';
 import { getOnboardingProfile, type OnboardingProfile } from '../../src/services/onboardingProfile';
 import type { JournalEntry } from '../../src/data/model';
 
@@ -153,14 +155,30 @@ export default function JournalTab() {
   // reflective one. The server regenerates the set each entry, so an answered
   // prompt drops off on its own — no client answer tracking.
   const serverPrompts = useJournalStore((s) => s.serverPrompts);
-  // The record card's swipeable prompt options: the record-answerable server
-  // prompts (priority order) + the daily reflective fallback (GOO-316). Only
-  // prompts a recording answers (reflect / gap_fill / enrich) belong on the card —
+  const parts = useJournalStore((s) => s.parts);
+  const mentions = useJournalStore((s) => s.mentions);
+  // Only prompts a recording answers (reflect / gap_fill / enrich) belong on the card —
   // disambiguate (merge) and rename (GOO-296) prompts are acted on from the Parts
   // screen, so allowlist the record-answerable types.
+  const recordAnswerable = filterRecordAnswerablePrompts(serverPrompts);
+  // The first-session hook (GOO-379): with exactly one entry, enriched, lead with a
+  // prompt naming a part or person found in it. Null in every other case — including
+  // the window before the post-enrichment prompt has arrived — and null renders
+  // nothing extra, so the card is untouched for everyone else.
+  const firstSession = firstSessionPrompt({
+    entries,
+    liveStatuses: pipelineStatuses,
+    parts,
+    mentions,
+    prompts: recordAnswerable,
+  });
+  // The record card's swipeable prompt options: the first-session lead (when there is
+  // one) + the record-answerable server prompts (priority order) + the daily
+  // reflective fallback (GOO-316).
   const promptOptions = buildPromptOptions(
-    filterRecordAnswerablePrompts(serverPrompts),
+    recordAnswerable,
     dayPrompt?.text ?? "What's asking for your attention right now?",
+    firstSession,
   );
   // Which option is selected for recording. The derived clamp keeps the first
   // render valid; the effect then writes the clamp back into state so a later
@@ -220,34 +238,40 @@ export default function JournalTab() {
   // (GOO-322) and the answered-prompt id (GOO-318) — then hand off to the shared
   // flow, which owns the trial gate, single-start guard, and paywall. A tap while
   // recording is a stop (promptId ignored on the toggle).
-  const beginRecord = (
-    promptId: string | null,
-    isFree: boolean,
-    onStart?: () => void,
-    promptText?: string,
-  ) => {
+  //
+  // Takes the whole option rather than its pieces: the option now carries a SUBJECT as
+  // well as an id and text (GOO-379), and passing three parallel arguments is how the
+  // three drift apart — a take saved against the prompt id of one option and the subject
+  // of another is not a state any test here could catch. A free take passes null.
+  const beginRecord = (option: PromptOption | null, onStart?: () => void) => {
     // Set the card-display refs ONLY when a fresh start actually commits (the
     // shared flow owns the trial gate + single-start guard), so a blocked or
     // double-tap start can't corrupt them.
-    if (beginRecordCtx(promptId, { onStart, promptText })) {
-      recordingIsFreeRef.current = isFree;
-      activePromptIdRef.current = promptId;
+    if (
+      beginRecordCtx(option?.id ?? null, {
+        onStart,
+        promptText: option?.text,
+        // What the take is ABOUT — the part or person the prompt named — stored on the
+        // entry as subject_kind/subject_id. Distinct from the prompt id above, which only
+        // says which question was answered and is deleted with the prompt row.
+        subject: option?.subject ?? null,
+      })
+    ) {
+      recordingIsFreeRef.current = option === null;
+      activePromptIdRef.current = option?.id ?? null;
     }
   };
-  const onRecord = () => beginRecord(null, true);
+  const onRecord = () => beginRecord(null);
   // The record card sits above the prompt card — scroll it into view (only when recording
   // actually begins) so the take's own card is what the user is looking at, rather than
   // the prompt list they just left. Nothing streams into it: transcription runs on the
   // whole WAV after stop (see the "Transcription model" comment in
   // src/services/recording.ts), so the card shows elapsed time, not words.
-  // cardPrompt.text, not a store lookup by id: the card also offers local fallback
+  // cardPrompt itself, not a store lookup by id: the card also offers local fallback
   // prompts whose id is null, and those would echo nothing under an id-based lookup.
   const onRecordPrompt = () =>
-    beginRecord(
-      cardPrompt.id,
-      false,
-      () => listRef.current?.scrollToOffset({ offset: 0, animated: true }),
-      cardPrompt.text,
+    beginRecord(cardPrompt, () =>
+      listRef.current?.scrollToOffset({ offset: 0, animated: true }),
     );
 
   // "Stop asking this". Retire locally first so the pager moves on the next render —

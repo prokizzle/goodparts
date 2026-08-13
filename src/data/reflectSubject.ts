@@ -108,6 +108,47 @@ export function reflectSubjectRef(subject: ReflectSubject | null): ReflectSubjec
   return subject ? { kind: subject.kind, id: subject.id } : null;
 }
 
+/**
+ * The two `prompts.target_kind` values that name something a recording can be ABOUT,
+ * mapped to the `subject_kind` the entry stores.
+ *
+ * A Map rather than an object literal because the key is server data: a plain object
+ * would answer `'constructor'` or `'toString'` with something truthy off Object.prototype
+ * and hand that back as a subject kind. Same reasoning as promptGenerator's FOCUS_KEYS.
+ *
+ * The vocabularies agree on parts and disagree on people — the worker detects a `person`,
+ * the client calls it a mention — so a translation has to exist somewhere. It exists here,
+ * once, beside the type that defines the subject vocabulary, rather than at each surface
+ * that reads a prompt's target.
+ */
+const PROMPT_TARGET_SUBJECT_KINDS = new Map<string, ReflectSubjectKind>([
+  ['part', 'part'],
+  ['person', 'mention'],
+]);
+
+/**
+ * The subject a server prompt's target names (GOO-379), or null when it names nothing.
+ *
+ * `ServerPrompt` has carried `targetKind`/`targetId` all along and the record card threw
+ * them away, so a take started from "What is the Caretaker protecting you from?" saved
+ * with no idea which part it was about. This is the missing translation.
+ *
+ * Both halves are required, matching ReflectSubjectRef's both-or-neither contract: a kind
+ * with no id names nothing, and the database rejects one column without the other. An
+ * unmapped kind (a legacy null, or a target type a later worker adds) yields null rather
+ * than being passed through — an unknown `subject_kind` would be rejected by the check
+ * constraint on submit, turning a prompt the client merely does not understand into a
+ * failed recording.
+ */
+export function promptTargetSubject(
+  targetKind: string | null | undefined,
+  targetId: string | null | undefined,
+): ReflectSubjectRef | null {
+  if (!targetKind || !targetId) return null;
+  const kind = PROMPT_TARGET_SUBJECT_KINDS.get(targetKind);
+  return kind ? { kind, id: targetId } : null;
+}
+
 // --- Constructors -----------------------------------------------------------
 //
 // One per entity, so the entry points do not each decide which field of a Part is

@@ -15,13 +15,14 @@ import { Typography } from "../../../design-tokens/typography";
 import { useTheme } from "../../../theme/ThemeContext";
 import { ContentMenu } from "../../ContentMenu";
 import { GoodPartsIcon } from "../../GoodPartsIcon";
-import type { PromptOption } from "../promptGenerator";
+import { isSpecificPrompt, type PromptOption } from "../promptGenerator";
 import {
   CHEVRON_GUTTER,
   canDismissPrompt,
   chevronVisibility,
   nextPromptIndex,
   pagerMetrics,
+  promptOptionKey,
   PROMPT_ROTATE_MS,
   shouldAutoRotate,
   stepPromptIndex,
@@ -46,7 +47,7 @@ interface RecordHeroIdleProps {
 }
 
 const eyebrowFor = (opt: PromptOption | undefined) =>
-  opt && opt.id !== null ? "A GENTLE PROMPT" : "WHAT'S HERE RIGHT NOW?";
+  isSpecificPrompt(opt) ? "A GENTLE PROMPT" : "WHAT'S HERE RIGHT NOW?";
 
 export function RecordHeroIdle({
   options,
@@ -64,7 +65,7 @@ export function RecordHeroIdle({
   // a frame later. Avoids a flash of blank pager on mount.
   const [width, setWidth] = useState(() => Dimensions.get("window").width);
   const selected = options[index] ?? options[0];
-  const isServerPrompt = selected?.id != null;
+  const isSpecific = isSpecificPrompt(selected);
   const canSwipe = options.length > 1;
   const { pageWidth, gutter } = pagerMetrics(width);
   const chevrons = chevronVisibility(index, options.length);
@@ -161,7 +162,7 @@ export function RecordHeroIdle({
             >
               {options.map((opt, i) => (
                 <View
-                  key={opt.id ?? "fallback"}
+                  key={promptOptionKey(opt, i)}
                   style={[
                     styles.page,
                     { width: pageWidth, paddingHorizontal: gutter },
@@ -229,7 +230,7 @@ export function RecordHeroIdle({
           <View style={styles.dots}>
             {options.map((opt, i) => (
               <View
-                key={opt.id ?? "fallback"}
+                key={promptOptionKey(opt, i)}
                 style={[
                   styles.dot,
                   i === index && styles.dotActive,
@@ -271,7 +272,7 @@ export function RecordHeroIdle({
         style={styles.recordOrb}
         activeOpacity={0.86}
         accessibilityLabel={
-          isServerPrompt
+          isSpecific
             ? "Record a response to this prompt"
             : "Start recording"
         }
@@ -279,7 +280,7 @@ export function RecordHeroIdle({
       >
         <GoodPartsIcon name="micFill" size={26} color={colors.white} />
       </TouchableOpacity>
-      {isServerPrompt && (
+      {isSpecific && (
         <TouchableOpacity
           onPress={onRecordFree}
           activeOpacity={0.7}
