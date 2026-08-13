@@ -89,3 +89,15 @@ describe('token contrast', () => {
     expect(contrastRatio(ColorsDark.textOnPrimary, ColorsDark.primary)).toBeGreaterThanOrEqual(AA_NORMAL);
   });
 });
+
+describe('roleCategoryToColor prototype-collision inputs (regression)', () => {
+  // Same latent bug as partRoleGlyph: a bare lookup on an object literal returns a
+  // function for a prototype-member key, which `?? Colors.unknown` cannot catch.
+  it.each(['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__', 'isPrototypeOf'])(
+    'falls back to the unknown colour for %s',
+    (key) => {
+      expect(roleCategoryToColor(key)).toBe(Colors.unknown);
+    },
+  );
+});
+

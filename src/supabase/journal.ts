@@ -556,15 +556,36 @@ export async function loadEntryPersons(
   });
 }
 
-/** Most recent entries where a given part surfaced (reverse entry_parts lookup). */
+/**
+ * Most recent entries where a given part surfaced (reverse entry_parts lookup).
+ *
+ * `stance` (GOO-377) is how the user was relating to the part in that entry, and is
+ * carried through RAW as `string | null`: it is not narrowed to the five-value
+ * vocabulary here, and it is not coerced here either. `partStanceLabel` — which is
+ * held at 100% coverage, unlike this file — is the single place a value becomes
+ * displayable, so an unrecognised one degrades in exactly one place. It is nullable
+ * for almost every row that exists: the column post-dates them and is never
+ * back-filled.
+ *
+ * Selecting the column requires the migration that adds it (feeling-mindful-supabase)
+ * to be live — PostgREST 42703s the whole select on an unknown column, which the
+ * store turns into an empty appearance list, so the DB change must ship first.
+ * It has: feeling-mindful-supabase#127 merged and `entry_parts.stance` is present in
+ * production, verified before this file started selecting it. There is deliberately no
+ * retry-without-stance fallback — the ordering constraint is real but already met, and
+ * a compensating path for a state that no longer exists would be a branch nothing can
+ * reach, in a repo whose coverage gate is 100% on branches.
+ */
 export async function loadPartAppearances(
   partId: string,
   limit = 100,
-): Promise<{ entryId: string; quote: string | null; sentiment: number | null; createdAt: string | null }[]> {
+): Promise<
+  { entryId: string; quote: string | null; sentiment: number | null; stance: string | null; createdAt: string | null }[]
+> {
   await ensureSupabaseAuth();
   const { data, error } = await supabase
     .from('entry_parts')
-    .select('entry_id,quote,sentiment,created_at')
+    .select('entry_id,quote,sentiment,stance,created_at')
     .eq('part_id', partId)
     // nullsFirst:false — Postgres puts NULLs first on DESC by default.
     .order('created_at', { ascending: false, nullsFirst: false })
@@ -573,15 +594,32 @@ export async function loadPartAppearances(
     .limit(limit);
   if (error) throw error;
   return (
-    data as { entry_id: string | null; quote: string | null; sentiment: number | null; created_at: string | null }[]
+    data as {
+      entry_id: string | null;
+      quote: string | null;
+      sentiment: number | null;
+      stance: string | null;
+      created_at: string | null;
+    }[]
   )
-    .filter((r): r is { entry_id: string; quote: string | null; sentiment: number | null; created_at: string | null } =>
-      r.entry_id != null,
+    .filter(
+      (
+        r,
+      ): r is {
+        entry_id: string;
+        quote: string | null;
+        sentiment: number | null;
+        stance: string | null;
+        created_at: string | null;
+      } => r.entry_id != null,
     )
     .map((r) => ({
       entryId: r.entry_id,
       quote: r.quote ?? null,
       sentiment: typeof r.sentiment === 'number' ? r.sentiment : null,
+      // Raw, uncoerced: `partStanceLabel` is the one place an unrecognised value
+      // is dropped, so there is one rule and no chance of two disagreeing.
+      stance: typeof r.stance === 'string' ? r.stance : null,
       createdAt: r.created_at ?? null,
     }));
 }

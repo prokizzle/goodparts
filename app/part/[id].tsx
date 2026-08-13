@@ -4,10 +4,12 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ROLES, type RoleKey } from '../../src/design-tokens/colors';
 import { Typography } from '../../src/design-tokens/typography';
+import { Radius } from '../../src/design-tokens/spacing';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph } from '../../src/components/partRoleGlyph';
+import { partStanceLabel } from '../../src/components/partStanceLabel';
 import { SuggestNameCard } from '../../src/components/part/SuggestNameCard';
 import { useJournalStore, type FSPart } from '../../src/store/journalStore';
 import { formatEntryDate } from '../../src/components/journal/journalEntrySelectors';
@@ -20,6 +22,9 @@ type Appearance = {
   entryId: string;
   quote: string | null;
   sentiment: number | null;
+  // Raw server value (GOO-377), not narrowed to the five-word vocabulary here —
+  // partStanceLabel is the only thing that decides whether it can be shown.
+  stance: string | null;
   createdAt: string | null;
 };
 
@@ -188,19 +193,35 @@ export default function PartDetail() {
           <View style={styles.appearanceList}>
             {appearances.map((a, i) => {
               const dateLabel = a.createdAt ? formatEntryDate(new Date(a.createdAt)).date : null;
+              // How the user was meeting this part in that entry, when we have it.
+              // Null (historical row, unset, or a value outside the vocabulary) drops
+              // the chip entirely — the row is then byte-for-byte what it was before
+              // GOO-377, which is why this shipped as a per-appearance chip and not as
+              // a section that would have stood empty for every part on day one.
+              const stanceLabel = partStanceLabel(a.stance);
+              const openLabel = `Open the entry from ${dateLabel ?? 'this appearance'}`;
               return (
                 <PressableSurface
                   key={`${a.entryId}-${i}`}
                   elevated={false}
                   style={styles.appearance}
                   onPress={() => router.push({ pathname: '/entry/[id]', params: { id: a.entryId } })}
-                  accessibilityLabel={`Open the entry from ${dateLabel ?? 'this appearance'}`}
+                  // The row is one accessibility element, so the chip's own text would
+                  // never be announced; it goes in the row's label instead.
+                  accessibilityLabel={
+                    stanceLabel ? `${openLabel}. How you met this part: ${stanceLabel}.` : openLabel
+                  }
                 >
                   <View style={styles.appearanceMeta}>
                     <Text style={styles.appearanceDate}>{dateLabel ?? 'Entry'}</Text>
                     <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />
                   </View>
                   {a.quote ? <Text style={styles.quote}>{`“${a.quote}”`}</Text> : null}
+                  {stanceLabel ? (
+                    <View style={styles.stance}>
+                      <Text style={styles.stanceText}>{stanceLabel}</Text>
+                    </View>
+                  ) : null}
                 </PressableSurface>
               );
             })}
@@ -249,6 +270,23 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     appearanceDate: { fontSize: 11.5, fontWeight: '700', color: colors.textMuted },
     cap: { textAlign: 'center', paddingTop: 4 },
+    // One tone for all five stances. The vocabulary is roughly ordered, so a colour
+    // ramp across it would read as a scale — and GOO-377 forbids anything that turns
+    // the label back into a number. alignSelf keeps the pill the width of its word.
+    stance: {
+      alignSelf: 'flex-start',
+      marginTop: 10,
+      paddingHorizontal: 9,
+      paddingVertical: 3,
+      borderRadius: Radius.pill,
+      backgroundColor: colors.surface,
+    },
+    stanceText: {
+      fontFamily: Typography.captionBold.fontFamily,
+      fontSize: 11.5,
+      fontWeight: '600',
+      color: colors.textPrimary,
+    },
     quote: {
       marginTop: 8,
       fontFamily: Typography.body.fontFamily,

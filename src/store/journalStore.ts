@@ -241,11 +241,19 @@ interface JournalState {
   loadEntryPersons: (
     entryId: string,
   ) => Promise<Array<{ personId: string | null; name: string; context: string | null }>>;
+  // `stance` (GOO-377) is how the user was relating to the part in that entry, carried
+  // through raw — see partStanceLabel.ts, which is the only place it is interpreted.
   loadPartAppearances: (
     partId: string,
     limit?: number,
   ) => Promise<
-    Array<{ entryId: string; quote: string | null; sentiment: number | null; createdAt: string | null }>
+    Array<{
+      entryId: string;
+      quote: string | null;
+      sentiment: number | null;
+      stance: string | null;
+      createdAt: string | null;
+    }>
   >;
   loadPart: (partId: string) => Promise<FSPart | null>;
   loadMentionAppearances: (

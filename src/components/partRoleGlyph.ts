@@ -15,7 +15,14 @@ const ROLE_GLYPHS: Record<string, GoodPartsIconName> = {
 /** The list/avatar glyph for a part's role, with a neutral fallback. Tolerates a
  *  null/undefined role (the Supabase path doesn't guarantee it). */
 export function partRoleGlyph(roleCategory: string | null | undefined): GoodPartsIconName {
-  return (roleCategory ? ROLE_GLYPHS[roleCategory.toLowerCase()] : undefined) ?? 'tag';
+  // Own-property guarded: ROLE_GLYPHS is an object literal, so a bare lookup returns a
+  // FUNCTION for keys that collide with Object.prototype — `partRoleGlyph('constructor')`
+  // returned the Object constructor rather than falling back to 'tag', because `?? 'tag'`
+  // only catches null/undefined. Latent rather than live (role_category is a Postgres enum,
+  // so it cannot hold 'constructor'), but the fallback is the whole point of this function.
+  if (!roleCategory) return 'tag';
+  const key = roleCategory.toLowerCase();
+  return Object.hasOwn(ROLE_GLYPHS, key) ? ROLE_GLYPHS[key] : 'tag';
 }
 
 /** A human-readable role label (Manager / Firefighter / …) for display and a11y,

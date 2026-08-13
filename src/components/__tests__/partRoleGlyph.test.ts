@@ -42,3 +42,17 @@ describe('partRoleLabel', () => {
     expect(partRoleLabel('')).toBe('part');
   });
 });
+
+describe('prototype-collision inputs (regression)', () => {
+  // ROLE_GLYPHS is an object literal, so a bare lookup returned a FUNCTION for keys that
+  // collide with Object.prototype — partRoleGlyph('constructor') handed back the Object
+  // constructor instead of the neutral 'tag'. `?? 'tag'` never caught it, because a
+  // function is neither null nor undefined.
+  it.each(['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__', 'isPrototypeOf'])(
+    'falls back to the neutral glyph for %s',
+    (key) => {
+      expect(partRoleGlyph(key)).toBe('tag');
+    },
+  );
+});
+

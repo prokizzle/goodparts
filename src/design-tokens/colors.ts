@@ -80,7 +80,12 @@ const ROLE_CATEGORY_COLORS: Record<string, string> = {
 };
 
 export function roleCategoryToColor(roleCategory: string): string {
-  return ROLE_CATEGORY_COLORS[roleCategory.toLowerCase()] ?? Colors.unknown;
+  // Own-property guarded for the same reason as partRoleGlyph: a bare lookup on an object
+  // literal returns a FUNCTION for a key that collides with Object.prototype, and
+  // `?? Colors.unknown` does not catch a function. Latent today (role_category is an enum),
+  // but this function exists to guarantee a colour comes back.
+  const key = roleCategory.toLowerCase();
+  return Object.hasOwn(ROLE_CATEGORY_COLORS, key) ? ROLE_CATEGORY_COLORS[key] : Colors.unknown;
 }
 
 export const STATUS_FILTERS = {
