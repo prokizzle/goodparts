@@ -43,7 +43,19 @@ export default function DisplaySettingsScreen() {
                 index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
               ]}
             >
-              <Text style={[type.body, { color: colors.textPrimary, fontSize: option.previewSize }]}>
+              <Text
+                // GOO-443: the preview label owns its full pair — a fixed
+                // fontSize inheriting the SCALED body line box goes tight at
+                // the small step (18pt face in a 21.6pt box).
+                style={[
+                  type.body,
+                  {
+                    color: colors.textPrimary,
+                    fontSize: option.previewSize,
+                    lineHeight: Math.round(option.previewSize * 1.4),
+                  },
+                ]}
+              >
                 {option.label}
               </Text>
               {selected ? (

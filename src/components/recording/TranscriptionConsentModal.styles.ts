@@ -23,7 +23,9 @@ export const makeStyles = (colors: Colors) =>
       backgroundColor: colors.surfaceOverlay,
     },
     title: { marginBottom: 10 },
-    body: { marginBottom: 22, lineHeight: 22 },
+    // GOO-443: no lineHeight override — type.body carries the SCALED line box;
+    // a fixed 22 clipped descenders on every line at the largest text step.
+    body: { marginBottom: 22 },
     primaryBtn: {
       height: 52,
       borderRadius: 14,

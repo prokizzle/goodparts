@@ -103,7 +103,8 @@ const makeStyles = (
   type: ReturnType<typeof useTheme>['type'],
 ) => StyleSheet.create({
   screen: { padding: 32, paddingBottom: 160 },
-  disclosure: { marginTop: 20, lineHeight: 18 },
+  // GOO-443: type.footnote owns the scaled line box.
+  disclosure: { marginTop: 20 },
   cta: { marginTop: 24, height: 54, borderRadius: 16, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
   ctaText: { fontFamily: type.headline.fontFamily, fontSize: 15, fontWeight: '700', color: colors.textOnPrimary },
   card: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 14, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.hairline },

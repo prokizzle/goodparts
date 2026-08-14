@@ -111,6 +111,8 @@ const styles = StyleSheet.create({
     boxShadow: '0 0 28px rgba(196,149,106,0.45)',
   },
   coreText: { fontFamily: Typography.title2.fontFamily, fontSize: 26, lineHeight: 32 },
-  wordmark: { textAlign: 'center', fontSize: 40 },
+  // GOO-443: fontSize override owns its lineHeight too — inheriting the
+  // SCALED display line box put a 40pt face in a 34.2pt box at the small step.
+  wordmark: { textAlign: 'center', fontSize: 40, lineHeight: 50 },
   tagline: { textAlign: 'center', marginTop: 12 },
 });

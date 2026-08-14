@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { View, Text, Animated, StyleSheet } from 'react-native';
 import { PipelineJob, stagesFor, jobProgress } from '../data/pipeline';
 import { useTheme } from '../theme/ThemeContext';
+import { useReduceMotionLive } from '../hooks/useReduceMotionLive';
 
 const PULSE_HALF_CYCLE_MS = 1000;
 
@@ -22,8 +23,13 @@ export function WorkingIndicator({ job, tone }: Props) {
   })();
 
   const pulseScale = useRef(new Animated.Value(1)).current;
+  // GOO-443: this was the one looping animation with no Reduce Motion guard —
+  // and it runs during processing, exactly when the user is waiting and
+  // looking at it. Gate on `=== false`: while null (check pending) the ring
+  // stays static, so a Reduce Motion user never sees a brief pulse.
+  const reduceMotion = useReduceMotionLive();
   useEffect(() => {
-    if (job.state !== 'running') return;
+    if (job.state !== 'running' || reduceMotion !== false) return;
     const anim = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseScale, { toValue: 1.4, duration: PULSE_HALF_CYCLE_MS, useNativeDriver: true }),
@@ -31,8 +37,12 @@ export function WorkingIndicator({ job, tone }: Props) {
       ])
     );
     anim.start();
-    return () => anim.stop();
-  }, [job.state, pulseScale]);
+    return () => {
+      anim.stop();
+      // Live toggle mid-pulse: leave the ring at rest, not mid-scale.
+      pulseScale.setValue(1);
+    };
+  }, [job.state, reduceMotion, pulseScale]);
 
   return (
     <View style={styles.row}>

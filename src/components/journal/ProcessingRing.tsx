@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, StyleSheet } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { Animated, Easing, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { useReduceMotionLive } from '../../hooks/useReduceMotionLive';
 
 interface ProcessingRingProps {
   /** Outer diameter — should be a few px larger than the wrapped control. */
@@ -20,29 +21,10 @@ export function ProcessingRing({ size = 46, color }: ProcessingRingProps) {
   // background. Default to accentText; explicit `color` overrides stay honored.
   const ringColor = color ?? colors.accentText;
   const spin = useRef(new Animated.Value(0)).current;
-  // null = not yet known; stays static until the async check resolves so Reduce
-  // Motion users never see a brief spin.
-  // NOT Reanimated's useReducedMotion, deliberately. That one returns a value captured at
-  // app start and never re-renders when the setting changes; this subscribes to
-  // reduceMotionChanged and so responds live. Swapping it for the shared hook would look
-  // like consolidation and would be a regression.
-  //
-  // `null` = not yet known. Staying static until the async check resolves is what stops a
-  // Reduce Motion user seeing a brief spin — Reanimated's is synchronous and needs no
-  // such guard, which is the other half of why the two differ.
-  const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let mounted = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((v) => {
-      if (mounted) setReduceMotion(v);
-    });
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => {
-      mounted = false;
-      sub.remove();
-    };
-  }, []);
+  // GOO-443 extracted this component's live-subscription pattern (documented
+  // here first: Reanimated's useReducedMotion is captured at app start) into
+  // the shared hook — same semantics, null until known.
+  const reduceMotion = useReduceMotionLive();
 
   useEffect(() => {
     // Only animate once the check confirms motion is allowed (false).

@@ -35,7 +35,10 @@ export function OnboardingWelcome({ onNext }: OnboardingWelcomeProps) {
       </Text>
       {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation
           (WCAG 1.4.3 decoration exemption). Do not "re-fix" to accentText. */}
-      <Text style={[type.display, { textAlign: 'center', fontSize: 36 }]}>
+      {/* GOO-443: fontSize override owns its lineHeight too — inheriting the
+          scaled display line box put a 36pt face in a 34.2pt box at the small
+          text step. */}
+      <Text style={[type.display, { textAlign: 'center', fontSize: 36, lineHeight: 45 }]}>
         You are many parts<Text style={{ color: colors.accent }}>.</Text>
       </Text>
       <Text style={[type.subheadline, { textAlign: 'center', marginTop: 14, maxWidth: 300, alignSelf: 'center', color: colors.textSecondary }]}>
