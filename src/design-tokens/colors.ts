@@ -55,12 +55,19 @@ export const Colors = {
   textOnPrimary: '#ffffff',
   error: '#c45b4a',
   success: '#5c8a54',
-  manager: '#5c6b5a',
+  // GOO-445: role hues re-spread for CVD separability — every pair now
+  // measures >= 10 dE00 under protanopia, deuteranopia AND tritanopia
+  // (Machado severity-1.0; cvdSeparability.test.ts pins all 10 pairs).
+  // CVD preserves lightness, so separation rides an L* ladder (34 / 46 / 48 /
+  // 55 / 65) with hue families kept: manager darkened (was 0.1 dE from
+  // protan-collapsed exile), protector nudged bluer (tritan vs manager was
+  // 5.4), exile untouched, firefighter stays byte-equal to accent.
+  manager: '#4b524a',
   exile: '#8b6b5a',
   firefighter: '#c4956a',
-  protector: '#6a6f86',
+  protector: '#626c90',
   selfEnergy: '#a8b5a0',
-  unknown: '#7a8577',
+  unknown: '#7f867d',
   hairline: 'rgba(46,59,42,0.07)',
 } as const;
 
@@ -139,12 +146,20 @@ export const ColorsDark = {
   // their host surface. Hue families stay the light palette's (manager green,
   // exile terracotta, firefighter ochre, protector blue-violet, unknown
   // grey-green) so GOO-445 (CVD separability) does not get worse.
-  manager: '#9aa896',
-  exile: '#bd9684',
-  firefighter: '#c4ad88',
-  protector: '#9398b0',
+  // GOO-445: the dark set was the worse offender — manager/unknown measured
+  // 2.6 dE00 at NORMAL vision, and eight of ten pairs failed under at least
+  // one CVD simulation. Re-spread on an L* ladder (63 / 67 / 76 / 81 / 82,
+  // every value still >= 4.5:1 text on all three chip surfaces): firefighter
+  // deepened ochre (diverges from dark accent, which keeps its fill duty),
+  // exile lifted to peach, unknown lifted, protector lightened. Guard:
+  // cvdSeparability.test.ts pins all 10 pairs >= 10 dE00 under all three
+  // simulations.
+  manager: '#98a794',
+  exile: '#f6c1a2',
+  firefighter: '#b19563',
+  protector: '#abbbe2',
   selfEnergy: '#a4b596',
-  unknown: '#9aa394',
+  unknown: '#c4cbc2',
   // GOO-436 (C5): composited over the new surfaceCard #232821 this hairline
   // lands at +8.0 L* (was +8.6 over #211e17) — the border still reads, and in
   // dark it is the border + fill that carry elevation (shadows don't render on

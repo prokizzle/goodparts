@@ -334,13 +334,16 @@ describe('GOO-437: role-color duty guard', () => {
     }
   });
 
-  it('light: role hues are byte-frozen — the rendered light appearance must not change', () => {
+  it('light: role hues are byte-frozen — changing the rendered look takes a ticket', () => {
+    // GOO-437 froze the original values; GOO-445 deliberately re-froze after
+    // the CVD re-spread (exile and firefighter byte-identical to the originals;
+    // firefighter stays byte-equal to the light accent).
     expect(makeRoles(Colors)).toEqual({
-      manager: { label: 'Manager', color: '#5c6b5a' },
+      manager: { label: 'Manager', color: '#4b524a' },
       exile: { label: 'Exile', color: '#8b6b5a' },
       firefighter: { label: 'Firefighter', color: '#c4956a' },
-      protector: { label: 'Protector', color: '#6a6f86' },
-      unknown: { label: 'Unsettled', color: '#7a8577' },
+      protector: { label: 'Protector', color: '#626c90' },
+      unknown: { label: 'Unsettled', color: '#7f867d' },
     });
   });
 
