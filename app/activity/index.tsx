@@ -10,6 +10,7 @@ import { QueueList } from '../../src/components/activity/QueueList';
 import { FilterChip } from '../../src/components/journal';
 import { hasAnyQueuedJobs, filterJobsByStatus } from '../../src/components/activity/activityQueueUtils';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
+import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 
 const makeStatusTones = (
   colors: ReturnType<typeof useTheme>['colors'],
@@ -43,8 +44,7 @@ export default function ActivityScreen() {
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
-        {/* Explicit labels: the auto-derived name would include the arrow glyph
-            ("leftwards arrow"), and "Home" alone doesn't say where it goes. */}
+        {/* Explicit labels: "Home" alone doesn't say where it goes. */}
         <TouchableOpacity
           activeOpacity={ActiveOpacity}
           onPress={() => router.back()}
@@ -52,7 +52,8 @@ export default function ActivityScreen() {
           accessibilityRole="button"
           accessibilityLabel="Go back"
         >
-          <Text style={styles.headerButtonText}>{'← Back'}</Text>
+          <GoodPartsIcon name="chevronLeft" size={15} color={colors.primary} />
+          <Text style={styles.headerButtonText}>Back</Text>
         </TouchableOpacity>
         <TouchableOpacity
           activeOpacity={ActiveOpacity}
@@ -110,7 +111,15 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingHorizontal: 20,
       paddingVertical: 8,
     },
-    headerButton: { paddingVertical: 4, minWidth: 52, minHeight: HitTarget, justifyContent: 'center' },
+    headerButton: {
+      paddingVertical: 4,
+      minWidth: 52,
+      minHeight: HitTarget,
+      justifyContent: 'center',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
     headerButtonText: { fontSize: 14, color: colors.primary, fontWeight: '600' },
     titleSection: { paddingHorizontal: 24, paddingBottom: 14 },
     filterRail: {

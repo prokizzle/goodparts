@@ -112,7 +112,8 @@ export default function EntryDetail() {
           accessibilityRole="button"
           accessibilityLabel="Go back"
         >
-          <Text style={styles.backText}>{'← Back'}</Text>
+          <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
+          <Text style={styles.backText}>Back</Text>
         </TouchableOpacity>
         <Text style={[type.title2, { marginTop: 24 }]}>Entry not found</Text>
         <Text style={[type.subheadline, { marginTop: 6 }]}>
@@ -147,7 +148,8 @@ export default function EntryDetail() {
           accessibilityRole="button"
           accessibilityLabel="Go back to Journal"
         >
-          <Text style={styles.backText}>{'← Journal'}</Text>
+          <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
+          <Text style={styles.backText}>Journal</Text>
         </TouchableOpacity>
         <View style={[styles.statusBadge, { backgroundColor: badge.color + '22' }]}>
           <Text style={[styles.statusBadgeText, { color: badge.color }]}>{badge.label}</Text>
@@ -341,7 +343,15 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     paddingTop: 8,
     paddingBottom: 4,
   },
-  backBtn: { paddingVertical: 6, paddingRight: 12, minHeight: HitTarget, justifyContent: 'center' },
+  backBtn: {
+    paddingVertical: 6,
+    paddingRight: 12,
+    minHeight: HitTarget,
+    justifyContent: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
   statusBadge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 6 },
   statusBadgeText: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },

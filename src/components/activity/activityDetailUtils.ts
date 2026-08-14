@@ -1,14 +1,16 @@
 import { Colors } from '../../design-tokens/colors';
+import type { GoodPartsIconName } from '../iconGlyphs';
 import { JobType, PipelineJob, PipelineStage, StageStatus, agoText } from '../../data/pipeline';
 
-/** Unicode glyph for each job type, shown in the hero badge. */
-export const TYPE_ICONS: Record<JobType, string> = {
-  entry: '·',
-  digest: '▦',
-  insights: '★',
-  refinement: '⨁',
-  longitudinal: '◎',
-  reanalysis: '↻',
+/** GOO-447: hero-badge icon per job type — GoodPartsIcon names, not raw
+ *  glyphs (the old dingbats resolved through platform font fallback). */
+export const TYPE_ICONS: Record<JobType, GoodPartsIconName> = {
+  entry: 'pencil',
+  digest: 'book',
+  insights: 'sparkles',
+  refinement: 'merge',
+  longitudinal: 'compass',
+  reanalysis: 'refresh',
 };
 
 /**

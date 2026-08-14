@@ -42,7 +42,7 @@ export function OnboardingStepShell({
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
-            <GoodPartsIcon name="chevronLeft" size={28} color={colors.primary} style={styles.backText} />
+            <GoodPartsIcon name="chevronLeft" size={28} color={colors.primary} />
           </TouchableOpacity>
         ) : (
           <View style={styles.backPlaceholder} />
@@ -107,7 +107,6 @@ const makeStyles = (type: ReturnType<typeof useTheme>['type']) => StyleSheet.cre
     paddingVertical: 12,
   },
   backPlaceholder: { width: 32 },
-  backText: { fontSize: 28, fontWeight: '300' },
   skipText: {
     fontFamily: type.captionBold.fontFamily,
     fontSize: 13,

@@ -18,6 +18,7 @@ import {
 import { applyReminders } from '../../src/services/reminderActivation';
 import { hitSlopToReach } from '../../src/design-tokens/spacing';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
+import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 
 const TOGGLE_OFF = 'rgba(120,120,128,0.18)';
 
@@ -134,7 +135,7 @@ export default function RemindersScreen() {
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                     style={({ pressed }) => [styles.stepBtn, { backgroundColor: colors.surface }, pressed && { opacity: ActiveOpacity }]}
                   >
-                    <Text style={[styles.stepGlyph, { color: colors.textPrimary }]}>−</Text>
+                    <GoodPartsIcon name="remove" size={20} color={colors.textPrimary} />
                   </Pressable>
                   <Text style={[type.body, styles.stepValue, { color: colors.textPrimary }]}>
                     {String(prefs.hour).padStart(2, '0')}
@@ -146,7 +147,7 @@ export default function RemindersScreen() {
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                     style={({ pressed }) => [styles.stepBtn, { backgroundColor: colors.surface }, pressed && { opacity: ActiveOpacity }]}
                   >
-                    <Text style={[styles.stepGlyph, { color: colors.textPrimary }]}>+</Text>
+                    <GoodPartsIcon name="add" size={20} color={colors.textPrimary} />
                   </Pressable>
                 </View>
               </View>
@@ -163,7 +164,7 @@ export default function RemindersScreen() {
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                     style={({ pressed }) => [styles.stepBtn, { backgroundColor: colors.surface }, pressed && { opacity: ActiveOpacity }]}
                   >
-                    <Text style={[styles.stepGlyph, { color: colors.textPrimary }]}>−</Text>
+                    <GoodPartsIcon name="remove" size={20} color={colors.textPrimary} />
                   </Pressable>
                   <Text style={[type.body, styles.stepValue, { color: colors.textPrimary }]}>
                     {String(prefs.minute).padStart(2, '0')}
@@ -175,7 +176,7 @@ export default function RemindersScreen() {
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                     style={({ pressed }) => [styles.stepBtn, { backgroundColor: colors.surface }, pressed && { opacity: ActiveOpacity }]}
                   >
-                    <Text style={[styles.stepGlyph, { color: colors.textPrimary }]}>+</Text>
+                    <GoodPartsIcon name="add" size={20} color={colors.textPrimary} />
                   </Pressable>
                 </View>
               </View>
@@ -269,11 +270,6 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  stepGlyph: {
-    fontSize: 22,
-    lineHeight: 26,
-    fontWeight: '500',
   },
   stepValue: {
     minWidth: 36,

@@ -51,7 +51,8 @@ export default function InsightDetail() {
     return (
       <View style={[styles.missing, { paddingTop: insets.top + Spacing.xxl }]}>
         <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back">
-          <Text style={styles.backText}>{'← Back'}</Text>
+          <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
+          <Text style={styles.backText}>Back</Text>
         </TouchableOpacity>
         {!isResolved ? <ActivityIndicator color={colors.textMuted} style={styles.loader} /> : (
           <>
@@ -75,7 +76,8 @@ export default function InsightDetail() {
     <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: Spacing.xxxl }} style={{ backgroundColor: colors.background }}>
       <View style={styles.header}>
         <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back">
-          <Text style={styles.backText}>{'← Insights'}</Text>
+          <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
+          <Text style={styles.backText}>Insights</Text>
         </TouchableOpacity>
         <ContentMenu fields={insightFields(insight)} shareHeading={insight.title} contentLabel="insight" />
       </View>
@@ -134,7 +136,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet
   missingBody: { marginTop: Spacing.sm, color: colors.textSecondary },
   currentButton: { minHeight: HitTarget + Spacing.xs, justifyContent: 'center', alignSelf: 'flex-start', marginTop: Spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.screenHorizontal, paddingVertical: Spacing.sm },
-  backButton: { minHeight: HitTarget + Spacing.xs, justifyContent: 'center', paddingRight: Spacing.md, alignSelf: 'flex-start' },
+  backButton: { minHeight: HitTarget + Spacing.xs, flexDirection: 'row', alignItems: 'center', gap: 4, justifyContent: 'center', paddingRight: Spacing.md, alignSelf: 'flex-start' },
   backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
   body: { paddingHorizontal: Spacing.screenHorizontal, paddingTop: Spacing.sm },
   title: { marginTop: Spacing.xs, color: colors.textPrimary },

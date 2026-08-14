@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
+import { GoodPartsIcon } from '../GoodPartsIcon';
 
 interface Props {
   label: string;
@@ -10,7 +10,7 @@ export function PaywallFeatureRow({ label }: Props) {
   const { colors, type } = useTheme();
   return (
     <View style={styles.row}>
-      <Text style={[styles.icon, { color: colors.primary }]}>●</Text>
+      <GoodPartsIcon name="check" size={14} color={colors.primary} style={styles.icon} />
       <Text style={[type.body, { color: colors.textPrimary }]}>{label}</Text>
     </View>
   );
@@ -23,8 +23,6 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   icon: {
-    fontSize: 14,
-    fontFamily: Typography.title2.fontFamily,
     width: 20,
     textAlign: 'center',
   },

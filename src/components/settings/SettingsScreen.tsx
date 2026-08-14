@@ -74,7 +74,7 @@ const BACK_SLOP = hitSlopToReach(10, 34);
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingBottom: 16 },
-  chevron: { fontSize: 34, lineHeight: 34, marginTop: -4 },
+  chevron: { marginTop: -4 },
   card: { borderRadius: 14, overflow: 'hidden', borderWidth: 0.5, marginBottom: 18 },
   groupLabel: {
     fontFamily: Typography.captionBold.fontFamily,

@@ -7,6 +7,7 @@ import * as Sentry from '@sentry/react-native';
 
 import { useTheme } from '../theme/ThemeContext';
 import { makeStyles } from './ContentMenu.styles';
+import { GoodPartsIcon } from './GoodPartsIcon';
 import { ActiveOpacity } from '../design-tokens/interaction';
 import {
   composeShareText,
@@ -33,8 +34,8 @@ import {
  *
  * Exists so a rare per-item action can reuse this sheet — its trigger, backdrop, hit
  * targets and screen-reader handling — instead of a second near-identical component. The
- * app has no long-press or swipe-action vocabulary anywhere, so `•••` is the only
- * affordance for this kind of thing that a user has already been taught here.
+ * app has no long-press or swipe-action vocabulary anywhere, so the ellipsis trigger is
+ * the only affordance for this kind of thing that a user has already been taught here.
  */
 export interface ContentMenuAction {
   id: string;
@@ -123,7 +124,7 @@ export function ContentMenu({ fields, shareHeading = null, contentLabel, actions
           fields.length > 0 ? 'Opens a menu of things you can copy or share' : 'Opens a menu of actions'
         }
       >
-        <Text style={styles.triggerGlyph}>•••</Text>
+        <GoodPartsIcon name="more" size={18} color={colors.textSecondary} />
       </TouchableOpacity>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>

@@ -134,7 +134,8 @@ export default function MentionDetail() {
           accessibilityRole="button"
           accessibilityLabel="Go back"
         >
-          <Text style={styles.backText}>{'← Back'}</Text>
+          <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
+          <Text style={styles.backText}>Back</Text>
         </TouchableOpacity>
         {!mentionResolved ? (
           <View style={{ marginTop: 32, alignItems: 'flex-start' }}>
@@ -235,7 +236,8 @@ export default function MentionDetail() {
           accessibilityRole="button"
           accessibilityLabel="Go back to Mentions"
         >
-          <Text style={styles.backText}>{'← Mentions'}</Text>
+          <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
+          <Text style={styles.backText}>Mentions</Text>
         </TouchableOpacity>
         <ContentMenu
           fields={mentionFields(mention)}
@@ -426,7 +428,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
       paddingTop: 8,
       paddingBottom: 4,
     },
-    backBtn: { paddingVertical: 6, paddingRight: 12, alignSelf: 'flex-start', minHeight: HitTarget, justifyContent: 'center' },
+    backBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6, paddingRight: 12, alignSelf: 'flex-start', minHeight: HitTarget, justifyContent: 'center' },
     backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
     body: { paddingHorizontal: 18 },
     hero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },

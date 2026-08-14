@@ -103,7 +103,8 @@ export default function PartDetail() {
           accessibilityRole="button"
           accessibilityLabel="Go back"
         >
-          <Text style={styles.backText}>{'← Back'}</Text>
+          <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
+          <Text style={styles.backText}>Back</Text>
         </TouchableOpacity>
         {!partResolved ? (
           <View style={{ marginTop: 32, alignItems: 'flex-start' }}>
@@ -143,7 +144,8 @@ export default function PartDetail() {
           accessibilityRole="button"
           accessibilityLabel="Go back to Parts"
         >
-          <Text style={styles.backText}>{'← Parts'}</Text>
+          <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
+          <Text style={styles.backText}>Parts</Text>
         </TouchableOpacity>
         <ContentMenu fields={partFields(part)} shareHeading={part.name} contentLabel="part" />
       </View>
@@ -267,6 +269,9 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
       paddingBottom: 4,
     },
     backBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
       paddingVertical: 6,
       paddingRight: 12,
       alignSelf: 'flex-start',

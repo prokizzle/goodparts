@@ -293,7 +293,12 @@ export function RecordHeroIdle({
           accessibilityLabel="Record a free entry instead"
           accessibilityRole="button"
         >
-          <Text style={styles.freeLinkText}>or just speak freely →</Text>
+          <Text style={styles.freeLinkText}>or just speak freely</Text>
+          <GoodPartsIcon
+            name="chevronRight"
+            size={15}
+            color={colors.textSecondary}
+          />
         </TouchableOpacity>
       )}
     </View>
@@ -395,7 +400,10 @@ const makeStyles = (
     freeLink: {
       minHeight: 28,
       marginTop: 14,
+      flexDirection: "row",
+      alignItems: "center",
       justifyContent: "center",
+      gap: 4,
     },
     freeLinkText: {
       fontSize: 13.5,

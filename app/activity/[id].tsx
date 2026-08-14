@@ -6,6 +6,7 @@ import { HitTarget, hitSlopToReach } from '../../src/design-tokens/spacing';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { JOB_TYPES, stagesFor } from '../../src/data/pipeline';
 import { JobStateChip } from '../../src/components/JobStateChip';
+import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { JobHero } from '../../src/components/activity/JobHero';
 import { JobStatusCard } from '../../src/components/activity/JobStatusCard';
 import { JobErrorPanel } from '../../src/components/activity/JobErrorPanel';
@@ -33,7 +34,8 @@ export default function ActivityDetail() {
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
-            <Text style={styles.backText}>{'← Back'}</Text>
+            <GoodPartsIcon name="chevronLeft" size={15} color={colors.primary} />
+            <Text style={styles.backText}>Back</Text>
           </TouchableOpacity>
           <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => router.replace('/journal')}
@@ -72,7 +74,8 @@ export default function ActivityDetail() {
           accessibilityRole="button"
           accessibilityLabel="Go back to Activity"
         >
-          <Text style={styles.backText}>{'← Activity'}</Text>
+          <GoodPartsIcon name="chevronLeft" size={15} color={colors.primary} />
+          <Text style={styles.backText}>Activity</Text>
         </TouchableOpacity>
         <View style={styles.headerRight}>
           <TouchableOpacity activeOpacity={ActiveOpacity}
@@ -120,7 +123,14 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       paddingVertical: 12,
       backgroundColor: c.background + 'DB', // ~0.86 alpha, theme-aware
     },
-    backBtn: { paddingVertical: 4, minHeight: HitTarget, justifyContent: 'center' },
+    backBtn: {
+      paddingVertical: 4,
+      minHeight: HitTarget,
+      justifyContent: 'center',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
     backText: { fontSize: 14, color: c.primary, fontWeight: '600' },
     headerRight: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     body: { paddingHorizontal: 20, paddingTop: 6 },

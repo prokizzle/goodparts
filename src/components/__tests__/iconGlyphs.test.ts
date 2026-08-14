@@ -1,29 +1,27 @@
-import { GLYPHS } from '../iconGlyphs';
-import type { GoodPartsIconName } from '../iconGlyphs';
+import { Ionicons } from '@expo/vector-icons';
 
-describe('GLYPHS', () => {
-  it('has 37 entries', () => {
-    expect(Object.keys(GLYPHS)).toHaveLength(37);
-  });
+import { IONICON_NAMES, type GoodPartsIconName } from '../iconGlyphs';
 
-  it('has entries for all common icons', () => {
-    expect(GLYPHS.check).toBe('✓');
-    expect(GLYPHS.mic).toBe('○');
-    expect(GLYPHS.micFill).toBe('●');
-    expect(GLYPHS.sparkles).toBe('✺');
-    expect(GLYPHS.spinner).toBe('◌');
-    expect(GLYPHS.close).toBe('✕');
-    expect(GLYPHS.chevronLeft).toBe('‹');
-    expect(GLYPHS.lock).toBe('⚿');
-    expect(GLYPHS.sun).toBe('☀');
-    expect(GLYPHS.moon).toBe('☾');
-    expect(GLYPHS.paw).toBe('❈');
-    expect(GLYPHS.pin).toBe('⌖');
-  });
+// Public API surface, not the internal build path — glyphMap is the same
+// table the component renders from.
+const glyphmap = Ionicons.glyphMap;
 
-  it('every value is a non-empty string', () => {
-    for (const [name, glyph] of Object.entries(GLYPHS)) {
-      expect(glyph).toBeTruthy();
-    }
-  });
+// GOO-447 (AC 2): no glyph depends on platform font fallback. Every GoodParts
+// icon name must resolve to a glyph that exists in the SHIPPED Ionicons font —
+// a typo'd or vendor-removed name fails here instead of rendering a "?" box
+// on someone's device.
+
+const NAMES = Object.keys(IONICON_NAMES) as GoodPartsIconName[];
+
+it.each(NAMES)('%s maps to a glyph in the bundled Ionicons font', (name) => {
+  expect(glyphmap).toHaveProperty(IONICON_NAMES[name]);
+});
+
+it('the calm register holds: stateful forms are the only filled variants', () => {
+  // Outline is the default language; a filled glyph must be a deliberate
+  // state signal, not a style drift. This list is the complete set of them.
+  const filled = NAMES.filter(
+    (n) => !IONICON_NAMES[n].endsWith('-outline') && !['checkmark', 'chevron-back', 'chevron-forward', 'close', 'infinite', 'refresh', 'add', 'remove', 'pulse', 'ellipsis-horizontal'].includes(IONICON_NAMES[n]),
+  );
+  expect(filled.sort()).toEqual(['micFill', 'pause', 'stop']);
 });

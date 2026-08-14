@@ -1,5 +1,6 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { JobType, PipelineJob } from '../../data/pipeline';
+import { GoodPartsIcon } from '../GoodPartsIcon';
 import { TYPE_ICONS } from './activityDetailUtils';
 import { useTheme } from '../../theme/ThemeContext';
 
@@ -49,9 +50,7 @@ export function JobTypeBadge({ type, tone, size = 40 }: JobTypeBadgeProps) {
         },
       ]}
     >
-      <Text style={[styles.typeIcon, { fontSize: size * 0.44, color: tone }]}>
-        {TYPE_ICONS[type]}
-      </Text>
+      <GoodPartsIcon name={TYPE_ICONS[type]} size={size * 0.44} color={tone} />
     </View>
   );
 }
@@ -78,5 +77,4 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(196,149,106,0.26)',
   },
-  typeIcon: { fontWeight: '800' },
 });

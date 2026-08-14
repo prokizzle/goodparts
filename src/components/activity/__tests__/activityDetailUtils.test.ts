@@ -1,3 +1,4 @@
+import { IONICON_NAMES } from '../../iconGlyphs';
 import {
   TYPE_ICONS,
   clampSubIndex,
@@ -15,11 +16,10 @@ import { PipelineStage } from '../../../data/pipeline';
 // ---------------------------------------------------------------------------
 
 describe('TYPE_ICONS', () => {
-  it('contains a glyph for every job type', () => {
+  it('names a GoodPartsIcon for every job type (GOO-447: no raw glyphs)', () => {
     const types = ['entry', 'digest', 'insights', 'refinement', 'longitudinal', 'reanalysis'] as const;
     for (const t of types) {
-      expect(typeof TYPE_ICONS[t]).toBe('string');
-      expect(TYPE_ICONS[t].length).toBeGreaterThan(0);
+      expect(Object.hasOwn(IONICON_NAMES, TYPE_ICONS[t])).toBe(true);
     }
   });
 
