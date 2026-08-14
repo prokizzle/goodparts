@@ -444,36 +444,82 @@ describe('partitionJobs', () => {
 
 describe('journalEmptyPrompt', () => {
   it('invites a first recording when there is nothing at all', () => {
-    expect(journalEmptyPrompt(0, 0, 0)).toEqual({
+    expect(journalEmptyPrompt(0, 0, 0, false, null)).toEqual({
       text: "Nothing here yet. Speak when you're ready.",
       action: 'record',
     });
   });
 
   it('points at the peek instead of inviting a duplicate while the first take runs', () => {
-    const prompt = journalEmptyPrompt(0, 1, 0);
+    const prompt = journalEmptyPrompt(0, 1, 0, false, null);
     expect(prompt.text).toBe("Your first entry is on its way. See the panel up top.");
     expect(prompt.action).toBe('none');
   });
 
   it('does not promise a failed first take is on its way', () => {
-    const prompt = journalEmptyPrompt(0, 0, 1);
+    const prompt = journalEmptyPrompt(0, 0, 1, false, null);
     expect(prompt.text).toBe('Your first entry needs you. See the panel up top.');
     expect(prompt.action).toBe('none');
   });
 
   it('ranks a failure above a running take, matching the peek', () => {
-    expect(journalEmptyPrompt(0, 1, 1).text).toBe('Your first entry needs you. See the panel up top.');
+    expect(journalEmptyPrompt(0, 1, 1, false, null).text).toBe('Your first entry needs you. See the panel up top.');
   });
 
   it('blames the filter, not an empty journal, once entries exist', () => {
-    expect(journalEmptyPrompt(3, 0, 0)).toEqual({
+    expect(journalEmptyPrompt(3, 0, 0, false, null)).toEqual({
       text: 'No entries match this filter.',
       action: 'clear-filter',
     });
   });
 
   it('still blames the filter when entries exist and a take is pending', () => {
-    expect(journalEmptyPrompt(3, 1, 1).action).toBe('clear-filter');
+    expect(journalEmptyPrompt(3, 1, 1, false, null).action).toBe('clear-filter');
+  });
+
+  // GOO-441 AC: a returning user's cold start (entries not yet loaded) must NEVER
+  // read as first-run — inviting a recording from someone with a full journal.
+  it('shows loading, never the first-run invitation, while the fetch is in flight', () => {
+    const prompt = journalEmptyPrompt(0, 0, 0, true, null);
+    expect(prompt).toEqual({ text: 'Gathering your journal…', action: 'none' });
+    expect(prompt.text).not.toBe("Nothing here yet. Speak when you're ready.");
+    expect(prompt.action).not.toBe('record');
+  });
+
+  // GOO-441 AC: a failed fetch is visibly different from an empty account and
+  // offers retry — no more network failures masquerading as first-run.
+  it('shows a warm error with retry after a failed fetch, distinct from empty', () => {
+    const prompt = journalEmptyPrompt(0, 0, 0, false, 'TypeError: Network request failed');
+    expect(prompt).toEqual({
+      text: "Couldn't reach your journal. Tap to try again.",
+      action: 'retry',
+    });
+    expect(prompt.text).not.toBe("Nothing here yet. Speak when you're ready.");
+  });
+
+  it('shows loading, not the stale error, while a retry is in flight', () => {
+    // Both signals set: loadAll flips isLoading true before it clears error, so
+    // this is exactly the tap-to-retry window — it must read as progress.
+    expect(journalEmptyPrompt(0, 0, 0, true, 'TypeError: Network request failed')).toEqual({
+      text: 'Gathering your journal…',
+      action: 'none',
+    });
+  });
+
+  it('ranks loading above the pending-take cases', () => {
+    // A reload can be in flight while a take is pending; the feed's own state
+    // (entries loading) wins — the peek panel already narrates the take.
+    expect(journalEmptyPrompt(0, 1, 1, true, null).text).toBe('Gathering your journal…');
+  });
+
+  it('ranks the load error above the pending-take cases', () => {
+    expect(journalEmptyPrompt(0, 1, 1, false, 'boom').action).toBe('retry');
+  });
+
+  it('still blames the filter when entries exist, even mid-load or after an error', () => {
+    // Entries exist, so the feed shows them — this prompt only renders because
+    // the filter emptied the list, and that stays true through loads and errors.
+    expect(journalEmptyPrompt(3, 0, 0, true, null).action).toBe('clear-filter');
+    expect(journalEmptyPrompt(3, 0, 0, false, 'boom').action).toBe('clear-filter');
   });
 });

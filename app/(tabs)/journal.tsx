@@ -51,6 +51,11 @@ export default function JournalTab() {
   // (it lives in the app top bar's peek region), so without this the very first
   // take would leave the feed inviting a duplicate recording.
   const pendingTranscriptions = useJournalStore((s) => s.pendingTranscriptions);
+  // Load signals for the empty-feed message (GOO-441): without them a returning
+  // user saw the first-run invitation while their entries were still in flight,
+  // and the same after a failed fetch — loading, error, and empty were one state.
+  const isLoading = useJournalStore((s) => s.isLoading);
+  const loadError = useJournalStore((s) => s.error);
   const { allGranted } = usePermissions();
   // The single app-wide recording flow (owned by RecordingProvider).
   const { recording, duration, partialTranscript, error, hint, beginRecord: beginRecordCtx } =
@@ -203,6 +208,8 @@ export default function JournalTab() {
     entries.length,
     pendingByStatus.activeCount,
     pendingByStatus.failedCount,
+    isLoading,
+    loadError,
   );
   // Whether the in-flight take was started via "Just speak freely" (no prompt). A
   // ref, not state: it's set synchronously at record-start and read on the render
@@ -357,12 +364,24 @@ export default function JournalTab() {
         ListEmptyComponent={
           <EmptyPrompt
             text={emptyPrompt.text}
+            // 'refresh' only for the retry state; every other state keeps the
+            // default mic. `busy` mirrors the selector's loading case exactly
+            // (entries empty + load in flight) and swaps the icon for a spinner.
+            icon={emptyPrompt.action === 'retry' ? 'refresh' : 'mic'}
+            busy={entries.length === 0 && isLoading}
+            busyLabel="Loading your journal"
             onPress={
               emptyPrompt.action === 'record'
                 ? onRecord
                 : emptyPrompt.action === 'clear-filter'
                   ? () => setFilter('all')
-                  : undefined
+                  : emptyPrompt.action === 'retry'
+                    // initialize(), not loadAll(): when auth itself failed the store
+                    // holds error with uid still null, and loadAll's `if (!uid) return`
+                    // guard makes the tap a silent no-op. initialize re-runs auth and
+                    // then loads — the same retry the other three tabs use.
+                    ? () => void useJournalStore.getState().initialize()
+                    : undefined
             }
           />
         }

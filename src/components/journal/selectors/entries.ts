@@ -74,7 +74,7 @@ export function formatDayHeaderTitle(filter: JournalFilter): string {
 export interface JournalEmptyPrompt {
   text: string;
   /** What tapping it does — or that it is not tappable at all. */
-  action: 'record' | 'clear-filter' | 'none';
+  action: 'record' | 'clear-filter' | 'retry' | 'none';
 }
 
 /**
@@ -91,16 +91,40 @@ export interface JournalEmptyPrompt {
  * failed take and a running one need opposite messages: describing a failure as
  * "on its way" tells the user to wait for something that will never arrive, and
  * the panel it points at is asking them to choose Retry or Discard.
+ *
+ * It also takes the store's load signals (GOO-441): without them, a returning
+ * user's cold start and a failed fetch both fell through to "Nothing here yet" —
+ * the first-run invitation was doing duty as loading state, error state, and
+ * empty state at once, so a network failure was indistinguishable from an
+ * empty account.
  */
 export function journalEmptyPrompt(
   entryCount: number,
   pendingActiveCount: number,
   pendingFailedCount: number,
+  isLoading: boolean,
+  loadError: string | null,
 ): JournalEmptyPrompt {
   if (entryCount > 0) {
     // Entries exist but none match the active filter — don't imply the journal is
-    // empty; tapping clears the filter back to all.
+    // empty; tapping clears the filter back to all. Still FIRST, above loading and
+    // error: when entries exist the feed shows them, so this prompt only renders
+    // because the FILTER emptied the list — and that is what it must say,
+    // regardless of a reload in flight or a stale error.
     return { text: 'No entries match this filter.', action: 'clear-filter' };
+  }
+  if (isLoading) {
+    // The cold start every returning user hits: their entries are in flight, not
+    // absent, and this must NOT read as first-run (inviting a first recording from
+    // someone with a full journal). Above the error case so a retry in flight
+    // reads as progress, not as the failure it is recovering from.
+    return { text: 'Gathering your journal…', action: 'none' };
+  }
+  if (loadError !== null) {
+    // The fetch failed and nothing is retrying. Warm, non-clinical, and visibly
+    // different from empty — a network failure must not masquerade as an empty
+    // account — with a tap-to-retry so recovery doesn't require an app restart.
+    return { text: "Couldn't reach your journal. Tap to try again.", action: 'retry' };
   }
   if (pendingFailedCount > 0) {
     // Ranked above the running case for the same reason the peek ranks it there:

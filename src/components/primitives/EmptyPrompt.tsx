@@ -1,4 +1,4 @@
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon, GoodPartsIconName } from '../GoodPartsIcon';
 
@@ -6,22 +6,47 @@ interface EmptyPromptProps {
   text: string;
   icon?: GoodPartsIconName;
   /**
+   * Swaps the icon for a small ActivityIndicator while a load is in flight
+   * (GOO-441), so the prompt reads as progress rather than a static glyph.
+   * Pair with no onPress — a loading state has no action to offer.
+   */
+  busy?: boolean;
+  /** Announced by the spinner. A prop, not a constant, because this primitive is
+   *  shared — a non-journal surface reusing `busy` must not announce the journal. */
+  busyLabel?: string;
+  /**
    * Omit for a purely informational prompt. It then renders as plain text rather
    * than a button, so a screen reader does not offer an action that isn't there.
    */
   onPress?: () => void;
 }
 
-export function EmptyPrompt({ text, icon = 'mic', onPress }: EmptyPromptProps) {
+export function EmptyPrompt({ text, icon = 'mic', busy, busyLabel = 'Loading', onPress }: EmptyPromptProps) {
   const { colors } = useTheme();
   const body = (
     <>
-      <GoodPartsIcon name={icon} size={15} color={colors.textMuted} />
+      {busy ? (
+        // The label speaks for the spinner (the GoodPartsIcon it replaces is
+        // accessibilityElementsHidden), so VoiceOver hears what the wait is for
+        // instead of a bare "in progress".
+        <ActivityIndicator
+          size="small"
+          color={colors.textMuted}
+          accessibilityLabel={busyLabel}
+        />
+      ) : (
+        <GoodPartsIcon name={icon} size={15} color={colors.textMuted} />
+      )}
       <Text style={[styles.emptyPromptText, { color: colors.textSecondary }]}>{text}</Text>
     </>
   );
 
-  if (!onPress) return <View style={styles.emptyPrompt}>{body}</View>;
+  // `busy` wins over onPress at runtime: a loading state must never be a button.
+  // Runtime rather than a discriminated union because the journal computes busy
+  // (`entries.length === 0 && isLoading`) — a boolean expression cannot narrow a
+  // union at the call site, so the type-level version would force casts there
+  // while proving nothing. This line is the whole contract.
+  if (busy || !onPress) return <View style={styles.emptyPrompt}>{body}</View>;
 
   return (
     <TouchableOpacity
