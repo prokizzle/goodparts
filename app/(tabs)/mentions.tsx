@@ -3,8 +3,6 @@ import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTo
 import { useRouter } from 'expo-router';
 import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
-import { CollectionStatsCard } from '../../src/components/CollectionStatsCard';
-import { mentionsStats } from '../../src/components/collectionStats';
 import { mentionSubtypeLabel } from '../../src/components/mention/mentionLabel';
 import { PersonMergeCandidateBanner } from '../../src/components/mention/PersonMergeCandidateBanner';
 import { mentionTypeGlyph } from '../../src/components/mentionTypeGlyph';
@@ -30,7 +28,6 @@ export default function MentionsTab() {
       {/* "These two might be the same person — merge?" (GOO-330), surfaced here so
           it's actionable without opening a mention. */}
       <PersonMergeCandidateBanner />
-      {mentions.length > 0 && <CollectionStatsCard stats={mentionsStats(mentions)} />}
       {error && mentions.length > 0 && (
         <RefreshErrorBanner onRetry={() => { void useJournalStore.getState().initialize(); }} />
       )}

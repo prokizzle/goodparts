@@ -1,20 +1,21 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { GoodPartsIcon } from '../GoodPartsIcon';
 
 interface JournalGreetingProps {
   todayLabel: string;
-  streakDays?: number;
   lastEntryLabel?: string;
 }
 
-function streakText(streakDays?: number, lastEntryLabel?: string): string {
-  if (!streakDays || !lastEntryLabel) return 'No entries yet';
-  const dayLabel = streakDays === 1 ? 'day' : 'days';
-  return `${streakDays} ${dayLabel} in a row · ${lastEntryLabel}`;
+/** GOO-448 / decision 018: the flame streak counter is deliberately gone —
+ *  a chain mechanic pressures the user to journal, which is the manager-part
+ *  bait GOO-377 rejected for a Self score. Orientation stays: when the last
+ *  entry was, with no count to protect. */
+function orientationText(lastEntryLabel?: string): string {
+  if (!lastEntryLabel) return 'No entries yet';
+  return lastEntryLabel.charAt(0).toUpperCase() + lastEntryLabel.slice(1);
 }
 
-export function JournalGreeting({ todayLabel, streakDays, lastEntryLabel }: JournalGreetingProps) {
+export function JournalGreeting({ todayLabel, lastEntryLabel }: JournalGreetingProps) {
   const { colors, type } = useTheme();
   return (
     <View style={styles.greeting}>
@@ -24,14 +25,9 @@ export function JournalGreeting({ todayLabel, streakDays, lastEntryLabel }: Jour
       <Text style={[type.display, styles.greetingTitle]}>
         Hello, friend<Text style={{ color: colors.accent }}>.</Text>
       </Text>
-      <View style={styles.streakRow}>
-        {/* GOO-438: the flame is the streak's meaningful glyph, paired with the
-            streak text — accentText (accentDeep was 2.82:1 on light surfaces). */}
-        <GoodPartsIcon name="flame" size={13} color={colors.accentText} />
-        <Text style={[type.subheadline, { color: colors.textSecondary }]}>
-          {streakText(streakDays, lastEntryLabel)}
-        </Text>
-      </View>
+      <Text style={[type.subheadline, styles.orientation, { color: colors.textSecondary }]}>
+        {orientationText(lastEntryLabel)}
+      </Text>
     </View>
   );
 }
@@ -43,14 +39,11 @@ const styles = StyleSheet.create({
     paddingBottom: 2,
   },
   greetingTitle: {
+    // GOO-443 class: fontSize override owns its lineHeight (the scaled display
+    // box is smaller than 36 at the small text step).
     fontSize: 36,
     lineHeight: 40,
     marginTop: 7,
   },
-  streakRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 9,
-  },
+  orientation: { marginTop: 9 },
 });

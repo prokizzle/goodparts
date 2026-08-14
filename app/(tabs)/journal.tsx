@@ -22,7 +22,6 @@ import { makeJournalScreenStyles } from '../../src/components/journal/journalScr
 import {
   selectDisplayEntries,
   selectTopInsight,
-  selectStreakDays,
   selectLastEntryLabel,
   selectPartitionedJobs,
   selectGeneratedPrompts,
@@ -124,7 +123,6 @@ export default function JournalTab() {
   }, [entries, pipelineStatuses, recording, isFocused, seenFirstCompletion, router]);
 
   const insight = useJournalStore(selectTopInsight);
-  const streakDays = useJournalStore(selectStreakDays);
   const lastEntryLabel = useJournalStore(selectLastEntryLabel);
 
   // Feed pagination (infinite scroll) + live network state. Filters stay
@@ -327,7 +325,6 @@ export default function JournalTab() {
             <View style={styles.backgroundWash} />
             <JournalGreeting
               todayLabel={formatTodayLabel()}
-              streakDays={streakDays}
               lastEntryLabel={lastEntryLabel}
             />
             {/* Surfaces a "these parts might be the same" merge candidate here so it's

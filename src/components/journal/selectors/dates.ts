@@ -1,4 +1,9 @@
-import { DAY_MS, startOfLocalDay } from './streak';
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** UTC midnight of the local Y/M/D — avoids DST drift between consecutive days. */
+export function startOfLocalDay(date: Date): number {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+}
 
 /** Human-readable label for when the last entry was recorded. */
 export function formatLastEntryLabel(date?: Date): string | undefined {

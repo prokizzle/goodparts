@@ -1,7 +1,6 @@
 import {
   DAY_MS,
   startOfLocalDay,
-  calculateStreakDays,
   formatLastEntryLabel,
   formatTodayLabel,
   mapEntriesForDisplay,
@@ -57,12 +56,6 @@ function makeJob(overrides: Partial<PipelineJob> = {}): PipelineJob {
   };
 }
 
-// Pin "today" to a fixed UTC midnight so streak tests are deterministic.
-const FIXED_TODAY_UTC = Date.UTC(2024, 5, 10); // 2024-06-10
-function dayAt(offsetDays: number): Date {
-  return new Date(FIXED_TODAY_UTC + offsetDays * DAY_MS);
-}
-
 // ---------------------------------------------------------------------------
 // DAY_MS
 // ---------------------------------------------------------------------------
@@ -94,63 +87,6 @@ describe('startOfLocalDay', () => {
     const day1 = startOfLocalDay(new Date(2024, 0, 15));
     const day2 = startOfLocalDay(new Date(2024, 0, 16));
     expect(day2 - day1).toBe(DAY_MS);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// calculateStreakDays — uses a fixed "today" via injected dates
-// ---------------------------------------------------------------------------
-
-describe('calculateStreakDays', () => {
-  it('returns 0 for empty array', () => {
-    expect(calculateStreakDays([])).toBe(0);
-  });
-
-  it('returns 0 when most recent entry is older than yesterday', () => {
-    const twoDaysAgo = dayAt(-2);
-    expect(calculateStreakDays([twoDaysAgo])).toBe(0);
-  });
-
-  it('returns 1 for a single entry today', () => {
-    // We call the real function with a date that IS today in local time,
-    // so we just pass new Date() and expect at least 1.
-    const today = new Date();
-    const result = calculateStreakDays([today]);
-    expect(result).toBeGreaterThanOrEqual(1);
-  });
-
-  it('returns 1 for a single entry yesterday', () => {
-    const yesterday = new Date(Date.now() - DAY_MS);
-    const result = calculateStreakDays([yesterday]);
-    expect(result).toBeGreaterThanOrEqual(1);
-  });
-
-  it('counts deduplicated consecutive days', () => {
-    // Build a run: today, yesterday, day-before — all from "today" in real time.
-    const now = new Date();
-    const d0 = now;
-    const d1 = new Date(now.getTime() - DAY_MS);
-    const d2 = new Date(now.getTime() - 2 * DAY_MS);
-    const result = calculateStreakDays([d0, d1, d2]);
-    expect(result).toBe(3);
-  });
-
-  it('stops counting at a gap', () => {
-    const now = new Date();
-    const d0 = now;
-    const d1 = new Date(now.getTime() - DAY_MS);
-    // Skip day-2; next entry is day-3 → gap breaks streak
-    const d3 = new Date(now.getTime() - 3 * DAY_MS);
-    const result = calculateStreakDays([d0, d1, d3]);
-    expect(result).toBe(2);
-  });
-
-  it('deduplicates same-day entries', () => {
-    const now = new Date();
-    const d0a = now;
-    const d0b = new Date(now.getTime() - 1000); // same day, 1 s earlier
-    const result = calculateStreakDays([d0a, d0b]);
-    expect(result).toBe(1);
   });
 });
 

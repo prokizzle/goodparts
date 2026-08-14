@@ -2,7 +2,6 @@ import {
   selectRawEntries,
   selectRawInsights,
   selectEntryDates,
-  selectStreakDays,
   selectLastEntryLabel,
   selectDisplayEntries,
   selectTopInsight,
@@ -77,23 +76,6 @@ it('selectEntryDates filters out non-Date createdAt values', () => {
     { id: 'b', transcript: '', status: 'enriched', createdAt: daysAgo(0) },
   ]);
   expect(selectEntryDates(state)).toHaveLength(1);
-});
-
-// ---------------------------------------------------------------------------
-// selectStreakDays
-// ---------------------------------------------------------------------------
-
-it('selectStreakDays returns 0 with no entries', () => {
-  expect(selectStreakDays(makeState())).toBe(0);
-});
-
-it('selectStreakDays counts consecutive days including today', () => {
-  const state = makeState([
-    { id: 'a', transcript: '', status: 'enriched', createdAt: daysAgo(0) },
-    { id: 'b', transcript: '', status: 'enriched', createdAt: daysAgo(1) },
-    { id: 'c', transcript: '', status: 'enriched', createdAt: daysAgo(2) },
-  ]);
-  expect(selectStreakDays(state)).toBe(3);
 });
 
 // ---------------------------------------------------------------------------

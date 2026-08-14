@@ -3,7 +3,6 @@
 export {
   DAY_MS,
   startOfLocalDay,
-  calculateStreakDays,
   formatLastEntryLabel,
   formatTodayLabel,
   mapEntriesForDisplay,

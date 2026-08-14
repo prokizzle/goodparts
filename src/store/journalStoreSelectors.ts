@@ -3,9 +3,6 @@ import {
   mapEntriesForDisplay,
   pickInsight,
   partitionJobs,
-} from '../components/journal/selectors';
-import {
-  calculateStreakDays,
   formatLastEntryLabel,
 } from '../components/journal/selectors';
 import { generatePrompts, type PromptSeed } from '../components/journal/promptGenerator';
@@ -62,12 +59,6 @@ export const selectEntryDates = createSelector(
       .map((e) => e.createdAt)
       .filter((d): d is Date => d instanceof Date)
       .sort((a, b) => b.getTime() - a.getTime()),
-);
-
-/** Consecutive-day streak count. */
-export const selectStreakDays = createSelector(
-  [selectEntryDates],
-  calculateStreakDays,
 );
 
 /** Human label for the most recent entry date. */
