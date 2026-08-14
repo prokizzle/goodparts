@@ -2,9 +2,6 @@ import { StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { type ThemedTypography } from '../../design-tokens/typography';
 
-// `type` defaults to the unscaled themed set because InsightBriefCard.tsx still
-// calls makeStyles(colors); once it passes `type` from useTheme() the default
-// can be dropped (GOO-435).
 export const makeStyles = (
   colors: ReturnType<typeof useTheme>['colors'],
   type: ThemedTypography,
@@ -15,6 +12,8 @@ export const makeStyles = (
       padding: 18,
       overflow: 'hidden',
     },
+    // GOO-451: opacity lives inline in the component (insightGlowAlpha) — it is
+    // per-scheme, and a hardcoded value here silently overrode/duplicated it.
     insightGlow: {
       position: 'absolute',
       top: -36,
@@ -22,7 +21,6 @@ export const makeStyles = (
       width: 146,
       height: 146,
       borderRadius: 73,
-      opacity: 0.12,
     },
     insightLabelRow: {
       flexDirection: 'row',
