@@ -75,7 +75,9 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     drawer: {
       overflow: 'hidden',
-      backgroundColor: colors.background,
+      // GOO-442: the one modal-panel fill. At `background` the drawer was
+      // painted the canvas colour — "above the screen" looked like the screen.
+      backgroundColor: colors.surfaceOverlay,
       borderBottomWidth: 1,
       borderBottomColor: colors.hairline,
     },

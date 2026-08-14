@@ -7,7 +7,8 @@ export const makeStyles = (colors: Colors) =>
   StyleSheet.create({
     backdrop: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.45)',
+      // GOO-442: the shared scrim token.
+      backgroundColor: colors.scrim,
       alignItems: 'center',
       justifyContent: 'center',
       padding: 28,
@@ -17,7 +18,9 @@ export const makeStyles = (colors: Colors) =>
       maxWidth: 420,
       borderRadius: 20,
       padding: 24,
-      backgroundColor: colors.surfaceCard,
+      // GOO-442: the one modal-panel fill — in dark this is a visible lift
+      // above the card, which the scrim alone cannot provide.
+      backgroundColor: colors.surfaceOverlay,
     },
     title: { marginBottom: 10 },
     body: { marginBottom: 22, lineHeight: 22 },

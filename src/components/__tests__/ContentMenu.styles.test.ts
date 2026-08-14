@@ -37,7 +37,14 @@ it('builds against the dark palette too', () => {
   // Colors are consumed via useTheme, so a token that exists only in the light palette
   // would throw here rather than on someone's device at night.
   expect(() => makeStyles(ColorsDark, makeTypography(ColorsDark))).not.toThrow();
-  expect(makeStyles(ColorsDark, makeTypography(ColorsDark)).sheet.backgroundColor).toBe(ColorsDark.surface);
+  // GOO-442: the sheet is a modal panel, so it takes the shared overlay fill
+  // (which in dark aliases the ramp's `surface` step — same bytes, named duty).
+  expect(makeStyles(ColorsDark, makeTypography(ColorsDark)).sheet.backgroundColor).toBe(ColorsDark.surfaceOverlay);
+});
+
+it('the backdrop is the shared scrim token, not a hardcoded black (GOO-442)', () => {
+  expect(makeStyles(Colors, makeTypography(Colors)).backdrop.backgroundColor).toBe(Colors.scrim);
+  expect(makeStyles(ColorsDark, makeTypography(ColorsDark)).backdrop.backgroundColor).toBe(ColorsDark.scrim);
 });
 
 it('builds its text styles from the themed variants it is given (GOO-435)', () => {

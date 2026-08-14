@@ -93,7 +93,16 @@ export function AppTopBar() {
   if (!shouldRenderAppTopBar(pathname)) return null;
 
   return (
-    <View style={[styles.bar, { paddingTop: insets.top, backgroundColor: colors.background }]}>
+    <View
+      // GOO-442: the bar is deliberately canvas-coloured (seamless when the
+      // screen is at rest) — the EDGE carries the boundary, so content
+      // scrolling underneath stops at a visible line instead of vanishing.
+      // The hairline reads 4.7 L* over the light canvas, 8.6 over the dark.
+      style={[
+        styles.bar,
+        { paddingTop: insets.top, backgroundColor: colors.background, borderBottomColor: colors.hairline },
+      ]}
+    >
       <View style={styles.row}>
         <LogoMark />
         <View style={{ flex: 1 }} />
@@ -148,7 +157,14 @@ export function AppTopBar() {
 }
 
 const styles = StyleSheet.create({
-  bar: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
+  bar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   row: {
     height: APP_TOP_BAR_HEIGHT,
     flexDirection: 'row',

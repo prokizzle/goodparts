@@ -22,15 +22,17 @@ export const makeStyles = (colors: Colors, type: ThemedTypography) =>
     },
     backdrop: {
       flex: 1,
-      // Matches TranscriptionConsentModal's backdrop rather than inventing a second
-      // scrim value; there is no scrim token to share.
-      backgroundColor: 'rgba(0,0,0,0.45)',
+      // GOO-442: the shared scrim token — heavier in dark, where 45% black
+      // barely dimmed the near-black canvas.
+      backgroundColor: colors.scrim,
       // Anchored to the bottom: the menu is opened from the top-right, but a sheet within
       // thumb reach is easier to act on than one under the finger that opened it.
       justifyContent: 'flex-end',
     },
     sheet: {
-      backgroundColor: colors.surface,
+      // GOO-442: the one modal-panel fill. `surface` receded BELOW the light
+      // canvas (a sheet "above the screen" painted darker than the screen).
+      backgroundColor: colors.surfaceOverlay,
       borderTopLeftRadius: Radius.lg,
       borderTopRightRadius: Radius.lg,
       paddingVertical: Spacing.sm,

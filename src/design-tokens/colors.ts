@@ -33,6 +33,15 @@ export const Colors = {
   // and a pressed card that composites to the canvas reads as a hole punched
   // in the card (the GOO-451 glow bug, as a press state).
   surfacePressed: '#f0ebe2',
+  // GOO-442: what "above the screen" looks like — one panel fill for every
+  // scrim-backed modal surface (sheet, consent panel, activity drawer). Light
+  // polarity lifts toward white, so the overlay IS the card white; three
+  // surfaces previously disagreed (surface / surfaceCard / raw canvas).
+  surfaceOverlay: '#ffffff',
+  // GOO-442: themed backdrop. Ink-black at the same 45% the hardcoded scrims
+  // used — light separation was never the problem (white panel over a dimmed
+  // warm canvas reads at 3.7:1+).
+  scrim: 'rgba(20,24,18,0.45)',
   textPrimary: '#2e3b2a',
   // GOO-438: textSecondary/textMuted darkened minimally (hue family kept) so
   // every sub-18px variant clears WCAG AA 4.5:1 on ALL light surfaces; the
@@ -100,6 +109,14 @@ export const ColorsDark = {
   // ~0.2 L* here) and >= 1 L* clear of both ramp neighbours (surface 18.71,
   // surfaceDeep 23.60) so a pressed card is not mistaken for a resting one.
   surfacePressed: '#2f352d',
+  // GOO-442: the modal-panel fill, aliasing the ramp's `surface` step (L*
+  // 18.71 — one visible lift above the card, per GOO-436). Black scrims
+  // asymptote near 1.3:1 against dark panels, so the panel's own lift is what
+  // carries "above the screen" here, not the dimming.
+  surfaceOverlay: '#2a2f28',
+  // GOO-442: heavier than light (60% vs 45%) — a 45% black scrim over a
+  // near-black canvas barely reads as dimming at all.
+  scrim: 'rgba(0,0,0,0.6)',
   textPrimary: '#e8e4de',
   textSecondary: '#9da89a',
   // GOO-438 lifted textMuted to #87937c (4.529:1) against the OLD surface

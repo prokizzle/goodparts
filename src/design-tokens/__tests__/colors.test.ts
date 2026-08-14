@@ -211,6 +211,32 @@ describe('GOO-436: surface ramp guard', () => {
     expect(Object.hasOwn(palette, 'bgWarm')).toBe(false);
   });
 
+  // GOO-442: chrome and modal elevation. The top bar was an opaque overlay at
+  // exactly the canvas colour (1.000:1 — scrolled content vanished at an
+  // invisible boundary) and three modal surfaces disagreed about what "above
+  // the screen" looks like (surface vs surfaceCard vs the raw canvas).
+  describe('GOO-442: surfaceOverlay + scrim', () => {
+    it.each(PALETTES)('%s: the overlay panel is lifted at least to the card', (_name, palette) => {
+      // Lift is "lighter" in BOTH palettes: light polarity lifts toward white
+      // (the card IS the lift ceiling), dark lifts away from the canvas per
+      // GOO-436. An overlay below the card would read as UNDER the content.
+      expect(cieLstar(palette.surfaceOverlay)).toBeGreaterThanOrEqual(cieLstar(palette.surfaceCard));
+    });
+
+    it('dark: the overlay sits a visible step ABOVE the card', () => {
+      expect(cieLstar(ColorsDark.surfaceOverlay) - cieLstar(ColorsDark.surfaceCard)).toBeGreaterThanOrEqual(JND);
+    });
+
+    it.each(PALETTES)('%s: scrim is a themed rgba value', (_name, palette) => {
+      expect(palette.scrim).toMatch(/^rgba\(\d+,\s*\d+,\s*\d+,\s*0\.\d+\)$/);
+    });
+
+    it('dark scrim alpha exceeds light — a 45% black scrim barely reads over a dark canvas', () => {
+      const alpha = (rgba: string): number => Number(rgba.match(/0\.\d+(?=\))/)![0]);
+      expect(alpha(ColorsDark.scrim)).toBeGreaterThan(alpha(Colors.scrim));
+    });
+  });
+
   // GOO-440: the pressed card fill. The audit measured the old opacity-nudge
   // press at dL* -0.22 in dark — an order of magnitude under JND; the control
   // responded and the user could not tell. The pressed state is now a fill
