@@ -2,6 +2,7 @@ import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-nati
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../src/theme/ThemeContext';
+import { HitTarget, hitSlopToReach } from '../../src/design-tokens/spacing';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { JOB_TYPES, stagesFor } from '../../src/data/pipeline';
 import { JobStateChip } from '../../src/components/JobStateChip';
@@ -28,7 +29,11 @@ export default function ActivityDetail() {
           <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
             <Text style={styles.backText}>{'← Back'}</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => router.replace('/journal')} style={styles.backBtn}>
+          <TouchableOpacity
+            onPress={() => router.replace('/journal')}
+            style={styles.backBtn}
+            hitSlop={HOME_SLOP}
+          >
             <Text style={styles.backText}>Home</Text>
           </TouchableOpacity>
         </View>
@@ -57,7 +62,11 @@ export default function ActivityDetail() {
           <Text style={styles.backText}>{'← Activity'}</Text>
         </TouchableOpacity>
         <View style={styles.headerRight}>
-          <TouchableOpacity onPress={() => router.replace('/journal')} style={styles.backBtn}>
+          <TouchableOpacity
+            onPress={() => router.replace('/journal')}
+            style={styles.backBtn}
+            hitSlop={HOME_SLOP}
+          >
             <Text style={styles.backText}>Home</Text>
           </TouchableOpacity>
           <JobStateChip state={job.state} />
@@ -80,6 +89,9 @@ export default function ActivityDetail() {
   );
 }
 
+// 'Home' label is ~38pt wide; height already reaches HitTarget via backBtn's minHeight.
+const HOME_SLOP = hitSlopToReach(38, HitTarget);
+
 const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background, paddingHorizontal: 20 },
@@ -93,7 +105,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       paddingVertical: 12,
       backgroundColor: c.background + 'DB', // ~0.86 alpha, theme-aware
     },
-    backBtn: { paddingVertical: 4 },
+    backBtn: { paddingVertical: 4, minHeight: HitTarget, justifyContent: 'center' },
     backText: { fontSize: 14, color: c.primary, fontWeight: '600' },
     headerRight: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     body: { paddingHorizontal: 20, paddingTop: 6 },

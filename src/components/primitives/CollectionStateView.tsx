@@ -1,5 +1,6 @@
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { HitTarget } from '../../design-tokens/spacing';
 
 interface CollectionStateViewProps {
   isLoading: boolean;
@@ -67,6 +68,8 @@ const makeStyles = (
     banner: {
       marginHorizontal: 18,
       marginBottom: 12,
+      minHeight: HitTarget,
+      justifyContent: 'center',
       paddingVertical: 10,
       paddingHorizontal: 14,
       borderRadius: 12,
@@ -103,6 +106,9 @@ const makeStyles = (
     },
     retry: {
       marginTop: 6,
+      minHeight: HitTarget,
+      justifyContent: 'center',
+      alignItems: 'center',
       paddingHorizontal: 22,
       paddingVertical: 11,
       borderRadius: 12,

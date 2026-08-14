@@ -27,6 +27,24 @@ export const Radius = {
 // Minimum tappable target in points (--hit-target).
 export const HitTarget = 44;
 
+/** GOO-439: hitSlop insets that extend a touchable whose VISUAL is (width x height)
+ *  to at least HitTarget on both axes. Use this instead of hand-rolled hitSlop so
+ *  the arithmetic (and the 44 floor) lives in one place: a control that shrinks
+ *  later keeps its full-size reach only if the numbers passed here shrink with it,
+ *  which the co-located style makes obvious in review. Odd deficits round UP —
+ *  landing at 45 is fine, landing at 43 defeats the point. RN hit rects are view
+ *  bounds + hitSlop only; margins are NOT tappable (the transcript-toggle bug this
+ *  ticket found had priced a margin into the target). */
+export function hitSlopToReach(
+  width: number,
+  height: number,
+): { top: number; bottom: number; left: number; right: number } {
+  const perSide = (visual: number): number => Math.max(0, Math.ceil((HitTarget - visual) / 2));
+  const vertical = perSide(height);
+  const horizontal = perSide(width);
+  return { top: vertical, bottom: vertical, left: horizontal, right: horizontal };
+}
+
 // React Native shadow presets (iOS shadow* + Android elevation). The CSS kit
 // layers two box-shadows per token; RN renders a single layer, so each preset
 // approximates the dominant layer of its --shadow-* token.

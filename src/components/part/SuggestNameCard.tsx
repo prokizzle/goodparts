@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../theme/ThemeContext';
+import { HitTarget, hitSlopToReach } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { useJournalStore } from '../../store/journalStore';
 import { USE_SUPABASE } from '../../supabase/config';
@@ -191,6 +192,7 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
           <TouchableOpacity
             onPress={() => setPhase('idle')}
             disabled={applying !== null}
+            hitSlop={DISMISS_SLOP}
             accessibilityLabel="Dismiss suggestions"
             accessibilityRole="button"
           >
@@ -228,6 +230,7 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
         <Text style={[type.caption, styles.hint]}>No name ideas yet. Journal a bit more.</Text>
         <TouchableOpacity
           onPress={fetchSuggestions}
+          hitSlop={RETRY_SLOP}
           accessibilityLabel="Try suggesting a name again"
           accessibilityRole="button"
         >
@@ -243,6 +246,7 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
         <Text style={[type.caption, styles.hint]}>Couldn&apos;t get suggestions.</Text>
         <TouchableOpacity
           onPress={fetchSuggestions}
+          hitSlop={RETRY_SLOP}
           accessibilityLabel="Try suggesting a name again"
           accessibilityRole="button"
         >
@@ -266,6 +270,10 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
   );
 }
 
+// GOO-439: dims are the rendered caption-text visuals of these inline text buttons.
+const DISMISS_SLOP = hitSlopToReach(48, 16);
+const RETRY_SLOP = hitSlopToReach(32, 16);
+
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     hint: { color: colors.textMuted, marginTop: 12 },
@@ -275,6 +283,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     suggestBtn: {
       flexDirection: 'row',
       alignItems: 'center',
+      minHeight: HitTarget,
       gap: 6,
       alignSelf: 'flex-start',
       marginTop: 12,
@@ -293,7 +302,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     disabled: { opacity: 0.4 },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip: {
-      minHeight: 38,
+      minHeight: HitTarget,
       justifyContent: 'center',
       paddingVertical: 8,
       paddingHorizontal: 14,

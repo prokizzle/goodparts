@@ -3,6 +3,7 @@ import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Typography } from '../../src/design-tokens/typography';
+import { HitTarget, hitSlopToReach } from '../../src/design-tokens/spacing';
 import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph } from '../../src/components/partRoleGlyph';
@@ -28,6 +29,12 @@ const APPEARANCE_CAP = 100;
 // 6-digit #RRGGBB hex — then #RRGGBBAA is valid. Anything else falls back to the role
 // color (a shorthand #RGB or an already-aliased #RRGGBBAA would produce garbage).
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+// GOO-439: measured visuals of the rename-row text actions (14pt text ≈ 18pt tall).
+const CANCEL_SLOP = hitSlopToReach(46, 18);
+const SAVE_SLOP = hitSlopToReach(32, 18);
+// 'Rename' is already wider than the floor, so only its text height needs slop.
+const RENAME_SLOP = hitSlopToReach(HitTarget, 18);
 
 export default function MentionDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -253,10 +260,10 @@ export default function MentionDetail() {
                   returnKeyType="done"
                 />
                 <View style={{ flexDirection: 'row', gap: 12 }}>
-                  <TouchableOpacity onPress={() => setEditing(false)} disabled={busy}>
+                  <TouchableOpacity onPress={() => setEditing(false)} disabled={busy} hitSlop={CANCEL_SLOP}>
                     <Text style={styles.renameAction}>Cancel</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity onPress={() => void onRename()} disabled={busy || !renameDirty}>
+                  <TouchableOpacity onPress={() => void onRename()} disabled={busy || !renameDirty} hitSlop={SAVE_SLOP}>
                     <Text style={[styles.renameAction, (busy || !renameDirty) && { opacity: 0.4 }]}>
                       {busy ? 'Saving…' : 'Save'}
                     </Text>
@@ -273,7 +280,7 @@ export default function MentionDetail() {
                     setDraft(mention.name || mention.canonicalName || '');
                     setEditing(true);
                   }}
-                  hitSlop={10}
+                  hitSlop={RENAME_SLOP}
                   accessibilityRole="button"
                   accessibilityLabel={`Rename ${mention.name || mention.canonicalName}`}
                 >
@@ -406,7 +413,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
       paddingTop: 8,
       paddingBottom: 4,
     },
-    backBtn: { paddingVertical: 6, paddingRight: 12, alignSelf: 'flex-start' },
+    backBtn: { paddingVertical: 6, paddingRight: 12, alignSelf: 'flex-start', minHeight: HitTarget, justifyContent: 'center' },
     backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
     body: { paddingHorizontal: 18 },
     hero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },
@@ -449,6 +456,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
       alignItems: 'center',
       gap: 8,
       maxWidth: '100%',
+      minHeight: HitTarget,
       paddingVertical: 7,
       paddingHorizontal: 11,
       borderRadius: 999,
@@ -460,7 +468,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
     loading: { paddingVertical: 12, alignItems: 'flex-start' },
     empty: { marginTop: 2 },
     appearanceList: { gap: 10 },
-    appearance: { padding: 14, borderRadius: 14 },
+    appearance: { padding: 14, borderRadius: 14, minHeight: HitTarget, justifyContent: 'center' },
     appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     appearanceDate: { fontSize: 11.5, fontWeight: '700', color: colors.textMuted },
     context: {

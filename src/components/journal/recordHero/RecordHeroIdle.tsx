@@ -10,7 +10,7 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
-import { HitTarget } from "../../../design-tokens/spacing";
+import { HitTarget, hitSlopToReach } from "../../../design-tokens/spacing";
 import { useTheme } from "../../../theme/ThemeContext";
 import { ContentMenu } from "../../ContentMenu";
 import { GoodPartsIcon } from "../../GoodPartsIcon";
@@ -288,6 +288,7 @@ export function RecordHeroIdle({
         <TouchableOpacity
           onPress={onRecordFree}
           activeOpacity={0.7}
+          hitSlop={FREE_LINK_SLOP}
           style={styles.freeLink}
           accessibilityLabel="Record a free entry instead"
           accessibilityRole="button"
@@ -298,6 +299,10 @@ export function RecordHeroIdle({
     </View>
   );
 }
+
+// GOO-439: link width is content-driven and credibly >= 44; the 8pt top slop
+// stays inside the 14pt margin below the orb, so the two targets don't overlap.
+const FREE_LINK_SLOP = hitSlopToReach(HitTarget, 28);
 
 const makeStyles = (
   colors: ReturnType<typeof useTheme>["colors"],

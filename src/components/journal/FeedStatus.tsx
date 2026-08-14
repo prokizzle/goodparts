@@ -1,4 +1,5 @@
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { hitSlopToReach } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 
 /** Shown in the feed header while the device is offline — entries already loaded
@@ -35,7 +36,7 @@ export function FeedFooter({ loading, error, onRetry }: FeedFooterProps) {
     return (
       <View style={styles.footer}>
         <Text style={[styles.errorText, { color: colors.textSecondary }]}>{error}</Text>
-        <TouchableOpacity onPress={onRetry} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+        <TouchableOpacity onPress={onRetry} accessibilityRole="button" hitSlop={RETRY_SLOP}>
           <Text style={[styles.retry, { color: colors.primary }]}>Retry</Text>
         </TouchableOpacity>
       </View>
@@ -43,6 +44,9 @@ export function FeedFooter({ loading, error, onRetry }: FeedFooterProps) {
   }
   return null;
 }
+
+// GOO-439: the flat 8pt slop only reached ~34pt; compute the 44 floor instead.
+const RETRY_SLOP = hitSlopToReach(40, 18);
 
 const styles = StyleSheet.create({
   banner: {

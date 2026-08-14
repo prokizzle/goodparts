@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { HitTarget } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { PressableSurface } from '../primitives';
 import type { PeekSummary } from './activityDrawerState';
@@ -52,6 +53,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     strip: {
       flexDirection: 'row',
       alignItems: 'center',
+      minHeight: HitTarget,
       gap: 10,
       paddingHorizontal: 20,
       paddingVertical: 8,

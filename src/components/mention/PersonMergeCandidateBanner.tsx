@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { HitTarget } from '../../design-tokens/spacing';
 import { useJournalStore } from '../../store/journalStore';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { selectMergeCandidates } from '../part/mergeCandidates';
@@ -116,7 +117,7 @@ const makeStyles = (
     actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 },
     mergeBtn: {
       minWidth: 84,
-      minHeight: 38,
+      minHeight: HitTarget,
       paddingHorizontal: 18,
       borderRadius: 999,
       backgroundColor: colors.accentDeep,
@@ -125,7 +126,7 @@ const makeStyles = (
     },
     // GOO-437: on-accentDeep ink — textOnPrimary flips per palette (white was 2.67:1 in dark).
     mergeText: { fontSize: 14, fontWeight: '700', color: colors.textOnPrimary },
-    dismissBtn: { minHeight: 38, paddingHorizontal: 8, justifyContent: 'center' },
+    dismissBtn: { minHeight: HitTarget, paddingHorizontal: 8, justifyContent: 'center' },
     dismissText: { fontSize: 14, fontWeight: '600', color: colors.textSecondary },
     disabled: { opacity: 0.5 },
   });

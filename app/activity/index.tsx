@@ -3,6 +3,7 @@ import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { STATUS_FILTERS, StatusFilter } from '../../src/design-tokens/colors';
+import { HitTarget } from '../../src/design-tokens/spacing';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { QueueList } from '../../src/components/activity/QueueList';
@@ -94,7 +95,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingHorizontal: 20,
       paddingVertical: 8,
     },
-    headerButton: { paddingVertical: 4, minWidth: 52 },
+    headerButton: { paddingVertical: 4, minWidth: 52, minHeight: HitTarget, justifyContent: 'center' },
     headerButtonText: { fontSize: 14, color: colors.primary, fontWeight: '600' },
     titleSection: { paddingHorizontal: 24, paddingBottom: 14 },
     filterRail: {

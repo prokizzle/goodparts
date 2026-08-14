@@ -1,4 +1,5 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { hitSlopToReach } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { IconButton } from '../primitives';
@@ -34,6 +35,7 @@ export function JournalTopBarActions({
       {!isPro && (
         <TouchableOpacity
           onPress={onOpenPro}
+          hitSlop={PRO_PILL_SLOP}
           style={styles.proPill}
           activeOpacity={0.7}
           accessibilityLabel="Open GoodParts Pro"
@@ -65,6 +67,9 @@ export function JournalTopBarActions({
     </>
   );
 }
+
+// GOO-439: the pill's measured visual (~54 x 36) — the dense top bar can't grow the box.
+const PRO_PILL_SLOP = hitSlopToReach(54, 36);
 
 const makeStyles = (
   colors: ReturnType<typeof useTheme>['colors'],

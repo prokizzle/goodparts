@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
+import { hitSlopToReach } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { RecordHeroRecording } from '../journal/recordHero/RecordHeroRecording';
 import { formatRecordingDuration } from '../../services/recordingFlowMessages';
@@ -117,7 +118,7 @@ export function RecordModal({
         <View style={styles.header}>
           <TouchableOpacity
             onPress={handleClose}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            hitSlop={CLOSE_SLOP}
             accessibilityRole="button"
             accessibilityLabel="Close"
           >
@@ -179,6 +180,11 @@ export function RecordModal({
     </Modal>
   );
 }
+
+// GOO-439: the visual is the bare 18pt '✕' glyph (~12pt of advance width) — NOT
+// the earlier "38pt" number, which had the old 10pt hand-rolled slop priced in.
+// Width is underestimated so the slop errs large.
+const CLOSE_SLOP = hitSlopToReach(12, 18);
 
 const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({

@@ -16,6 +16,14 @@ import {
 } from './paywall/paywallPlanDisplay';
 import { GoodPartsIcon } from './GoodPartsIcon';
 import { makeStyles } from './PaywallView.styles';
+import { HitTarget, hitSlopToReach } from '../design-tokens/spacing';
+
+const CLOSE_SLOP = hitSlopToReach(32, 32);
+const RESTORE_SLOP = hitSlopToReach(74, 28);
+// Footer links: text width is comfortably past HitTarget, so pass HitTarget for
+// width — horizontal slop must stay 0 or the two links (20pt apart) would
+// overlap each other's hit rects.
+const FOOTER_LINK_SLOP = hitSlopToReach(HitTarget, 16);
 
 interface PaywallViewProps { onDismiss: () => void }
 
@@ -57,11 +65,17 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
     <View style={styles.root}>
       <View style={{ height: insets.top }} />
       <View style={styles.header}>
-        <TouchableOpacity onPress={onDismiss} style={styles.closeBtn}>
+        <TouchableOpacity
+          onPress={onDismiss}
+          style={styles.closeBtn}
+          hitSlop={CLOSE_SLOP}
+          accessibilityRole="button"
+          accessibilityLabel="Close paywall"
+        >
           <GoodPartsIcon name="close" size={16} color={colors.textSecondary} />
         </TouchableOpacity>
         <View style={{ flex: 1 }} />
-        <TouchableOpacity onPress={handleRestore} style={styles.restoreBtn}>
+        <TouchableOpacity onPress={handleRestore} style={styles.restoreBtn} hitSlop={RESTORE_SLOP}>
           <Text style={styles.restoreText}>Restore</Text>
         </TouchableOpacity>
       </View>
@@ -119,7 +133,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
             <Text style={[type.caption, { textAlign: 'center', color: colors.textMuted }]}>
               Plans couldn't be loaded right now. Check your connection and try again.
             </Text>
-            <TouchableOpacity onPress={retryLoadProducts} accessibilityRole="button" style={styles.restoreBtn}>
+            <TouchableOpacity onPress={retryLoadProducts} accessibilityRole="button" style={styles.retryBtn}>
               <Text style={[styles.restoreText, { color: colors.primary }]}>Try Again</Text>
             </TouchableOpacity>
           </View>
@@ -133,6 +147,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
           <TouchableOpacity
             onPress={() => openLink('https://feelingmindful.com/apps/good-parts/privacy')}
             accessibilityRole="link"
+            hitSlop={FOOTER_LINK_SLOP}
           >
             <Text style={[type.caption, { color: colors.textSecondary, textDecorationLine: 'underline' }]}>
               Privacy Policy
@@ -141,6 +156,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
           <TouchableOpacity
             onPress={() => openLink('https://feelingmindful.com/apps/good-parts/terms')}
             accessibilityRole="link"
+            hitSlop={FOOTER_LINK_SLOP}
           >
             <Text style={[type.caption, { color: colors.textSecondary, textDecorationLine: 'underline' }]}>
               Terms of Use

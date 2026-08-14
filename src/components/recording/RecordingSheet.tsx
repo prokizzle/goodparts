@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import BottomSheet, { BottomSheetView } from '@gorhom/bottom-sheet';
 import { Typography } from '../../design-tokens/typography';
+import { hitSlopToReach } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { TAB_BAR_OCCUPIED_HEIGHT } from '../navigation/tabBarMetrics';
@@ -113,6 +114,7 @@ export function RecordingSheet({
           <TouchableOpacity
             onPress={handleStop}
             style={styles.stopButton}
+            hitSlop={STOP_SLOP}
             activeOpacity={0.86}
             accessibilityLabel="Stop recording"
             accessibilityRole="button"
@@ -149,6 +151,8 @@ export function RecordingSheet({
     </BottomSheet>
   );
 }
+
+const STOP_SLOP = hitSlopToReach(40, 40);
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({

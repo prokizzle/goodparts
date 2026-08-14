@@ -24,6 +24,14 @@ import { deleteAccountCopy } from '../../src/components/settings/deleteAccountCo
 import { cloudTranscriptionEnabled } from '../../src/services/transcription/registry';
 import { cachedTranscriptionPreference } from '../../src/services/transcriptionPreference';
 import type { TranscriptionChoice } from '../../src/services/transcriptionPreferenceState';
+import { hitSlopToReach } from '../../src/design-tokens/spacing';
+
+// The back touchable hugs the '‹' glyph, whose advance width (~12pt at fontSize 34)
+// is far narrower than the nominal 34 icon box; height is the 34 lineHeight. The
+// replaced hand-rolled 12pt slop only reached ~36pt of effective width.
+// Bare '‹' glyph: ~14.5pt on iOS/SF but ~10.4pt in Roboto — 10 is the
+// conservative cross-platform width floor.
+const BACK_SLOP = hitSlopToReach(10, 34);
 
 const FEEDBACK_EMAIL = 'mailto:support@goodparts.app?subject=GoodParts%20feedback';
 const HELP_URL = 'https://goodparts.app/help';
@@ -228,7 +236,7 @@ export default function SettingsTab() {
         <View style={styles.header}>
           <TouchableOpacity
             onPress={() => router.back()}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            hitSlop={BACK_SLOP}
             accessibilityRole="button"
             accessibilityLabel="Back"
           >

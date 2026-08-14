@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../src/design-tokens/colors';
 import { Typography } from '../../src/design-tokens/typography';
-import { Radius } from '../../src/design-tokens/spacing';
+import { HitTarget, Radius } from '../../src/design-tokens/spacing';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
@@ -253,7 +253,13 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
       paddingTop: 8,
       paddingBottom: 4,
     },
-    backBtn: { paddingVertical: 6, paddingRight: 12, alignSelf: 'flex-start' },
+    backBtn: {
+      paddingVertical: 6,
+      paddingRight: 12,
+      alignSelf: 'flex-start',
+      minHeight: HitTarget,
+      justifyContent: 'center',
+    },
     backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
     body: { paddingHorizontal: 18 },
     hero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },
@@ -269,7 +275,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
     loading: { paddingVertical: 12, alignItems: 'flex-start' },
     empty: { marginTop: 2 },
     appearanceList: { gap: 10 },
-    appearance: { padding: 14, borderRadius: 14 },
+    appearance: { padding: 14, borderRadius: 14, minHeight: HitTarget, justifyContent: 'center' },
     appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     appearanceDate: { fontSize: 11.5, fontWeight: '700', color: colors.textMuted },
     cap: { textAlign: 'center', paddingTop: 4 },

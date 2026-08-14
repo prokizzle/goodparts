@@ -16,8 +16,11 @@ import {
   type ReminderPrefs,
 } from '../../src/services/reminderPreferences';
 import { applyReminders } from '../../src/services/reminderActivation';
+import { hitSlopToReach } from '../../src/design-tokens/spacing';
 
 const TOGGLE_OFF = 'rgba(120,120,128,0.18)';
+
+const DAY_SLOP = hitSlopToReach(40, 40);
 
 export default function RemindersScreen() {
   const { colors, type } = useTheme();
@@ -189,6 +192,7 @@ export default function RemindersScreen() {
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
                     accessibilityLabel={label}
+                    hitSlop={DAY_SLOP}
                     style={[
                       styles.dayCircle,
                       { backgroundColor: selected ? colors.primary : colors.surface },

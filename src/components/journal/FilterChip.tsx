@@ -1,4 +1,5 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { HitTarget, hitSlopToReach } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 
 interface FilterChipProps {
@@ -15,6 +16,7 @@ export function FilterChip({ label, active, tone, onPress }: FilterChipProps) {
   return (
     <TouchableOpacity
       onPress={onPress}
+      hitSlop={CHIP_SLOP}
       style={[styles.filterChip, active && { backgroundColor: colors.primary, borderColor: colors.primary }]}
       activeOpacity={0.74}
       accessibilityRole="button"
@@ -33,6 +35,10 @@ export function FilterChip({ label, active, tone, onPress }: FilterChipProps) {
     </TouchableOpacity>
   );
 }
+
+// GOO-439: chip width is content-driven and credibly >= 44, so only the 36pt
+// height needs slop (4pt top/bottom fits the rail's 8pt gaps).
+const CHIP_SLOP = hitSlopToReach(HitTarget, 36);
 
 const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({

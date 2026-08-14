@@ -3,6 +3,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-nati
 import { AudioModule } from 'expo-audio';
 import * as Notifications from 'expo-notifications';
 import { useTheme } from '../../theme/ThemeContext';
+import { HitTarget } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { STEP_COPY, PERMISSION_ITEMS } from './onboardingCopy';
 import {
@@ -119,7 +120,7 @@ const makeStyles = (
   requiredBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: colors.primary + '14' },
   requiredText: { fontFamily: type.captionBold.fontFamily, fontSize: 9, fontWeight: '600', color: colors.primary, letterSpacing: 1 },
   permCheck: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.success, alignItems: 'center', justifyContent: 'center' },
-  enableBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.primary + '14' },
+  enableBtn: { minHeight: HitTarget, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.primary + '14' },
   enableText: { fontFamily: type.captionBold.fontFamily, fontSize: 11, fontWeight: '600', color: colors.primary },
   unavailableText: { fontFamily: type.caption.fontFamily, fontSize: 11, color: colors.textMuted, flexShrink: 1, textAlign: 'right', maxWidth: 118 },
 });

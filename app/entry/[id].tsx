@@ -3,7 +3,7 @@ import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../src/design-tokens/colors';
-import { HitTarget } from '../../src/design-tokens/spacing';
+import { HitTarget, hitSlopToReach } from '../../src/design-tokens/spacing';
 import { transcriptDisclosure } from '../../src/components/journal/transcriptDisclosure';
 import { Typography } from '../../src/design-tokens/typography';
 import { useTheme } from '../../src/theme/ThemeContext';
@@ -239,6 +239,7 @@ export default function EntryDetail() {
                       onPress={() => router.push({ pathname: '/part/[id]', params: { id: p.partId } })}
                       accessibilityLabel={`Open the ${p.name} part`}
                       style={styles.partChipTouch}
+                      hitSlop={PART_CHIP_SLOP}
                     >
                       <PartChip role={p.roleCategory as RoleKey} label={p.name} />
                     </TouchableOpacity>
@@ -303,6 +304,13 @@ export default function EntryDetail() {
   );
 }
 
+// Width is content-driven but a chip (padding + dot + a short part name) is credibly
+// >= 44, so it gets zero horizontal slop; only the 24pt visual height needs extending.
+// Width floor 36, not HitTarget: part names are user-editable down to 1-2
+// characters, and a 2-char chip measures ~35-42pt — narrower than the chrome
+// suggests. 4pt/side of horizontal slop covers the short-name case.
+const PART_CHIP_SLOP = hitSlopToReach(36, 24);
+
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
   notFound: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 18 },
@@ -314,7 +322,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     paddingTop: 8,
     paddingBottom: 4,
   },
-  backBtn: { paddingVertical: 6, paddingRight: 12 },
+  backBtn: { paddingVertical: 6, paddingRight: 12, minHeight: HitTarget, justifyContent: 'center' },
   backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
   statusBadge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 6 },
   statusBadgeText: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
@@ -323,10 +331,10 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   section: { paddingHorizontal: 0, paddingTop: 22, paddingBottom: 8 },
   card: { padding: 16 },
   // Inside the transcript card rather than below it, so the control reads as belonging to
-  // the text it reveals. The margin is part of the touch target, so the row only needs the
-  // remainder — written as the subtraction rather than the answer, so it stays correct if
-  // either number moves.
-  transcriptToggle: { marginTop: 12, minHeight: HitTarget - 12, justifyContent: 'center' },
+  // the text it reveals. The row carries the full HitTarget itself: RN hit rects are view
+  // bounds + hitSlop only, so the 12pt marginTop is NOT tappable and must not be
+  // subtracted from the minimum (GOO-439).
+  transcriptToggle: { marginTop: 12, minHeight: HitTarget, justifyContent: 'center' },
   // GOO-438: link-like disclosure label — informational text; accentDeep was
   // 2.82:1 on the light surface, so it reads in accentText.
   transcriptToggleText: {
@@ -353,6 +361,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     gap: 7,
     paddingHorizontal: 14,
     paddingVertical: 9,
+    minHeight: HitTarget,
     borderRadius: 999,
     backgroundColor: colors.primary,
   },

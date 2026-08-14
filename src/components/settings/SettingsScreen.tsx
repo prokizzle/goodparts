@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
 import { Typography } from '../../design-tokens/typography';
+import { hitSlopToReach } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 
 // Shared chrome for every settings sub-screen: themed background, a back
@@ -26,7 +27,7 @@ export function SettingsScreen({
       <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
         <TouchableOpacity
           onPress={() => router.back()}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          hitSlop={BACK_SLOP}
           accessibilityRole="button"
           accessibilityLabel="Back"
         >
@@ -64,6 +65,11 @@ export function SettingsGroupLabel({ children }: { children: string }) {
   const { colors } = useTheme();
   return <Text style={[styles.groupLabel, { color: colors.textSecondary }]}>{children.toUpperCase()}</Text>;
 }
+
+// GOO-439: the visual is the bare '‹' glyph — ~10pt of advance width at
+// lineHeight 34, NOT the earlier "58×36" numbers, which had the old 12pt
+// hand-rolled slop priced in. Width is underestimated so the slop errs large.
+const BACK_SLOP = hitSlopToReach(10, 34);
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingBottom: 16 },

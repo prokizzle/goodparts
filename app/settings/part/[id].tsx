@@ -13,6 +13,7 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../../src/design-tokens/colors';
+import { HitTarget, hitSlopToReach } from '../../../src/design-tokens/spacing';
 import { Typography } from '../../../src/design-tokens/typography';
 import { useTheme } from '../../../src/theme/ThemeContext';
 import { PartChip, SurfaceCard } from '../../../src/components/primitives';
@@ -263,7 +264,7 @@ export default function ManagePart() {
         <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: 12 }}>
           <View style={styles.modalHead}>
             <Text style={[type.title2, { color: colors.textPrimary }]}>Merge into “{part.name}”</Text>
-            <TouchableOpacity onPress={() => setMergeOpen(false)}>
+            <TouchableOpacity onPress={() => setMergeOpen(false)} hitSlop={CLOSE_SLOP}>
               <GoodPartsIcon name="close" size={18} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
@@ -304,11 +305,16 @@ export default function ManagePart() {
   );
 }
 
+// The touchable's bounds are the bare glyph Text's intrinsic size — a '✕' at
+// fontSize 18 advances ~12-14pt depending on platform font, NOT an 18pt box.
+// 12 is the conservative cross-platform floor.
+const CLOSE_SLOP = hitSlopToReach(12, 18);
+
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     center: { flex: 1, alignItems: 'center' },
     header: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4 },
-    backBtn: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingVertical: 6 },
+    backBtn: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingVertical: 6, minHeight: HitTarget },
     backText: { fontFamily: Typography.body.fontFamily, fontSize: 16 },
     body: { paddingHorizontal: 20, gap: 10 },
     hero: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 8 },

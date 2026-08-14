@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { hitSlopToReach } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { canGoBack, dotCount, activeDotIndex } from './onboardingNavigation';
 import { skipOrDoneLabel, TOTAL_ONBOARDING_STEPS } from './onboardingCopy';
@@ -33,7 +34,7 @@ export function OnboardingStepShell({
     <>
       <View style={styles.topBar}>
         {showBack ? (
-          <TouchableOpacity onPress={onBack}>
+          <TouchableOpacity onPress={onBack} hitSlop={BACK_SLOP}>
             <GoodPartsIcon name="chevronLeft" size={28} color={colors.primary} style={styles.backText} />
           </TouchableOpacity>
         ) : (
@@ -57,7 +58,7 @@ export function OnboardingStepShell({
         ) : (
           <View />
         )}
-        <TouchableOpacity onPress={onSkip}>
+        <TouchableOpacity onPress={onSkip} hitSlop={SKIP_SLOP}>
           <Text style={[styles.skipText, { color: colors.textSecondary }]}>
             {skipLabel}
           </Text>
@@ -67,6 +68,14 @@ export function OnboardingStepShell({
     </>
   );
 }
+
+// GOO-439: both touchables' visuals are bare text glyphs — the '‹' chevron is
+// ~10pt of advance width (not its 28pt em box) and Skip/Done runs ~26-32pt at
+// 13pt bold. Widths are underestimated so the slop errs large.
+// Bare '‹' glyph advance varies by platform font (SF ~11pt, Roboto ~9pt at
+// this size) — 8 is the conservative cross-platform width floor.
+const BACK_SLOP = hitSlopToReach(8, 28);
+const SKIP_SLOP = hitSlopToReach(24, 17);
 
 // Factory (not a module-level StyleSheet) because skipText needs the themed
 // typography, which only exists inside the hook.

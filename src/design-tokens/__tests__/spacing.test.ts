@@ -1,4 +1,4 @@
-import { Spacing, Radius, HitTarget, Shadow } from '../spacing';
+import { Spacing, Radius, HitTarget, Shadow, hitSlopToReach } from '../spacing';
 
 describe('Spacing', () => {
   it('matches the design-system scale', () => {
@@ -28,6 +28,45 @@ describe('Radius', () => {
 describe('HitTarget', () => {
   it('is the 44pt minimum touch target', () => {
     expect(HitTarget).toBe(44);
+  });
+});
+
+describe('hitSlopToReach (GOO-439)', () => {
+  it('splits the deficit to HitTarget symmetrically per axis', () => {
+    // 18x18 modal close: deficit 26 each axis -> 13 per side.
+    expect(hitSlopToReach(18, 18)).toEqual({ top: 13, bottom: 13, left: 13, right: 13 });
+  });
+
+  it('rounds an odd deficit up so the reach NEVER lands below 44', () => {
+    // 33-tall strip: deficit 11 -> ceil(5.5) = 6 per side -> 45, not 43.
+    expect(hitSlopToReach(150, 33)).toEqual({ top: 6, bottom: 6, left: 0, right: 0 });
+  });
+
+  it('an axis already at or past HitTarget gets zero slop, never negative', () => {
+    expect(hitSlopToReach(44, 44)).toEqual({ top: 0, bottom: 0, left: 0, right: 0 });
+    expect(hitSlopToReach(146, 60)).toEqual({ top: 0, bottom: 0, left: 0, right: 0 });
+  });
+
+  it('axes are independent — a wide-but-short link slops vertically only', () => {
+    expect(hitSlopToReach(155, 28)).toEqual({ top: 8, bottom: 8, left: 0, right: 0 });
+  });
+
+  it('guarantee: visual + slop reaches at least HitTarget on both axes', () => {
+    for (const [w, h] of [
+      [16, 16],
+      [18, 18],
+      [28, 28],
+      [30, 17],
+      [40, 40],
+      [54, 36],
+      [64, 26],
+      [80, 16],
+      [1, 1],
+    ]) {
+      const slop = hitSlopToReach(w, h);
+      expect(w + slop.left + slop.right).toBeGreaterThanOrEqual(HitTarget);
+      expect(h + slop.top + slop.bottom).toBeGreaterThanOrEqual(HitTarget);
+    }
   });
 });
 
