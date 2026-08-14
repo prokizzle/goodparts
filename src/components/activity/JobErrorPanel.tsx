@@ -44,6 +44,8 @@ export function JobErrorPanel({ job }: JobErrorPanelProps) {
         disabled={retrying}
         style={[styles.retryBtn, retrying && styles.retryBtnDisabled]}
         activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityState={{ busy: retrying }}
       >
         {retrying ? (
           <Text style={styles.retryText}>Retrying…</Text>

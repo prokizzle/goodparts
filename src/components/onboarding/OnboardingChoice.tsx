@@ -65,6 +65,8 @@ export function OnboardingChoice({
             style={[styles.partCard, selected === i && styles.partCardSelected]}
             onPress={() => setSelected(i)}
             activeOpacity={0.7}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: selected === i }}
           >
             <View style={[styles.partRadio, selected === i && styles.partRadioSelected]}>
               {selected === i && <GoodPartsIcon name="check" size={12} color="#fff" />}
@@ -78,7 +80,12 @@ export function OnboardingChoice({
           </TouchableOpacity>
         ))}
       </View>
-      <TouchableOpacity style={styles.cta} onPress={() => onSelect(selected)} activeOpacity={0.85}>
+      <TouchableOpacity
+        style={styles.cta}
+        onPress={() => onSelect(selected)}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+      >
         <Text style={styles.ctaText}>{ctaLabel}</Text>
       </TouchableOpacity>
     </ScrollView>

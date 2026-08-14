@@ -18,7 +18,11 @@ export function InsightBriefCard({ insight, onPress }: InsightBriefCardProps) {
   // and the glyph paired with it take the AA-clearing ink. See the selector.
   const accent = insightAccentColor(colors, insight);
   return (
-    <PressableSurface onPress={onPress} style={styles.insightCard} accessibilityLabel="Open today's brief">
+    <PressableSurface
+      onPress={onPress}
+      style={styles.insightCard}
+      accessibilityLabel={`Open today's brief: ${insight.title}`}
+    >
       {/* GOO-451: glow opacity is per-scheme — at a flat 12% the light composite
           converged with the canvas colour and read as a hole in the card. */}
       <View

@@ -382,6 +382,7 @@ export default function PartsSettingsScreen() {
             return (
               <Pressable
                 key={part.id}
+                accessibilityRole="button"
                 onPress={() =>
                   router.push({ pathname: '/settings/part/[id]', params: { id: part.id } })
                 }

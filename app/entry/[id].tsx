@@ -105,7 +105,13 @@ export default function EntryDetail() {
   if (!entry) {
     return (
       <View style={[styles.notFound, { paddingTop: insets.top + 60 }]}>
-        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity
+          activeOpacity={ActiveOpacity}
+          onPress={() => router.back()}
+          style={styles.backBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
           <Text style={styles.backText}>{'← Back'}</Text>
         </TouchableOpacity>
         <Text style={[type.title2, { marginTop: 24 }]}>Entry not found</Text>
@@ -134,7 +140,13 @@ export default function EntryDetail() {
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
-        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity
+          activeOpacity={ActiveOpacity}
+          onPress={() => router.back()}
+          style={styles.backBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Go back to Journal"
+        >
           <Text style={styles.backText}>{'← Journal'}</Text>
         </TouchableOpacity>
         <View style={[styles.statusBadge, { backgroundColor: badge.color + '22' }]}>
@@ -187,6 +199,7 @@ export default function EntryDetail() {
                     Sentry.captureException(e, { tags: { flow: 'entryRetry', entryId: id } }),
                   );
               }}
+              accessibilityRole="button"
               accessibilityLabel="Retry analysis"
             >
               {/* GOO-437: on-primary-fill ink — flips with the palette. */}
@@ -238,6 +251,7 @@ export default function EntryDetail() {
                     <TouchableOpacity
                       activeOpacity={0.74}
                       onPress={() => router.push({ pathname: '/part/[id]', params: { id: p.partId } })}
+                      accessibilityRole="button"
                       accessibilityLabel={`Open the ${p.name} part`}
                       style={styles.partChipTouch}
                       hitSlop={PART_CHIP_SLOP}
@@ -285,6 +299,7 @@ export default function EntryDetail() {
               style={styles.transcriptToggle}
               accessibilityRole="button"
               accessibilityLabel={disclosure.accessibilityLabel}
+              accessibilityState={{ expanded: transcriptExpanded }}
             >
               <Text style={styles.transcriptToggleText}>{disclosure.toggleLabel}</Text>
             </TouchableOpacity>

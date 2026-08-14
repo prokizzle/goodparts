@@ -50,6 +50,7 @@ export default function MentionsTab() {
             style={styles.card}
             activeOpacity={0.74}
             onPress={() => router.push({ pathname: '/mention/[id]', params: { id: m.id } })}
+            accessibilityRole="button"
             accessibilityLabel={`Open the ${m.name || m.canonicalName || 'unnamed'} mention`}
           >
             <View style={styles.row}>

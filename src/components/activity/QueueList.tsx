@@ -30,6 +30,7 @@ export function QueueList({ jobs }: QueueListProps) {
                   onPress={() => router.push({ pathname: '/activity/[id]', params: { id: job.id } })}
                   style={styles.row}
                   activeOpacity={0.7}
+                  accessibilityRole="button"
                 >
                   <View style={styles.rowContent}>
                     <View style={[styles.typeIndicator, { backgroundColor: JOB_TYPES[job.type].tone }]} />

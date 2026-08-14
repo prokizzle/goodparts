@@ -18,6 +18,7 @@ export function PermissionsActionRow({ item, requesting, onPress }: Props) {
       onPress={onPress}
       disabled={requesting}
       activeOpacity={0.82}
+      accessibilityRole="button"
     >
       <GoodPartsIcon
         name={item.iconFillName as any}

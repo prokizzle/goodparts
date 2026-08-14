@@ -101,6 +101,7 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
         onPress={authenticate}
         disabled={authing}
         activeOpacity={0.8}
+        accessibilityRole="button"
       >
         <Text style={[type.headline, { color: colors.textOnPrimary }]}>
           {authing ? 'Unlocking…' : 'Unlock'}

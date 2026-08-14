@@ -54,6 +54,8 @@ export default function TranscriptionSettingsScreen() {
               key={option.value}
               activeOpacity={0.7}
               onPress={() => select(option.value)}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected }}
               style={[
                 styles.row,
                 index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },

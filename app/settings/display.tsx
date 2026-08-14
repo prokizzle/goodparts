@@ -33,6 +33,11 @@ export default function DisplaySettingsScreen() {
               key={option.value}
               activeOpacity={0.7}
               onPress={() => setTextSize(option.value)}
+              // Radio, not button: sizes are an exclusive choice, and the
+              // checkmark icon is hidden from VoiceOver — {checked} is the only
+              // way to hear which size is active.
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected }}
               style={[
                 styles.row,
                 index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },

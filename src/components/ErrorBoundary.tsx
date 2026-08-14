@@ -44,7 +44,7 @@ function ErrorFallback({ fallbackTitle, onReset }: { fallbackTitle?: string; onR
     <View style={styles.container}>
       <Text style={styles.title}>{fallbackTitle ?? 'Something snagged'}</Text>
       <Text style={styles.body}>This screen ran into an unexpected issue. Try again, and reach out if it keeps happening.</Text>
-      <TouchableOpacity onPress={onReset} style={styles.button} activeOpacity={0.85}>
+      <TouchableOpacity onPress={onReset} style={styles.button} activeOpacity={0.85} accessibilityRole="button">
         <Text style={styles.buttonText}>Try again</Text>
       </TouchableOpacity>
     </View>

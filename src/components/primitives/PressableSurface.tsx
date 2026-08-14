@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { Pressable, StyleProp, View, ViewStyle } from 'react-native';
+import { Pressable, View, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { pressableSurfaceStyle, restingSurfaceStyle } from './pressableSurfaceStyle';
 
@@ -9,6 +9,8 @@ interface PressableSurfaceProps {
   elevated?: boolean;
   onPress?: () => void;
   accessibilityLabel?: string;
+  accessibilityHint?: string;
+  accessibilityState?: AccessibilityState;
 }
 
 export function PressableSurface({
@@ -17,6 +19,8 @@ export function PressableSurface({
   elevated = true,
   onPress,
   accessibilityLabel,
+  accessibilityHint,
+  accessibilityState,
 }: PressableSurfaceProps) {
   const { colors } = useTheme();
 
@@ -31,6 +35,8 @@ export function PressableSurface({
       onPress={onPress}
       style={pressableSurfaceStyle(colors, style, elevated)}
       accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
+      accessibilityState={accessibilityState}
       accessibilityRole="button"
     >
       {children}

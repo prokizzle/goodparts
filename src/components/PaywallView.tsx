@@ -76,7 +76,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
           <GoodPartsIcon name="close" size={16} color={colors.textSecondary} />
         </TouchableOpacity>
         <View style={{ flex: 1 }} />
-        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={handleRestore} style={styles.restoreBtn} hitSlop={RESTORE_SLOP}>
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={handleRestore} style={styles.restoreBtn} hitSlop={RESTORE_SLOP} accessibilityRole="button">
           <Text style={styles.restoreText}>Restore</Text>
         </TouchableOpacity>
       </View>

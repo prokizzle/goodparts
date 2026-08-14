@@ -23,7 +23,11 @@ export function OnboardingIFSIntro({ onNext }: OnboardingIFSIntroProps) {
       <Text style={[type.subheadline, { marginTop: 14, color: colors.textSecondary }]}>
         {copy.subCopy}
       </Text>
-      <View style={styles.orbit}>
+      <View
+        style={styles.orbit}
+        accessibilityElementsHidden={true}
+        importantForAccessibility="no-hide-descendants"
+      >
         <View style={[styles.orbitRing, { width: 180, height: 180, borderRadius: 90 }]} />
         <View style={[styles.orbitRing, { width: 260, height: 260, borderRadius: 130 }]} />
         <View style={styles.orbitCore}><Text style={styles.orbitCoreText}>Self</Text></View>
@@ -31,7 +35,12 @@ export function OnboardingIFSIntro({ onNext }: OnboardingIFSIntroProps) {
         <View style={[styles.orbitNode, { top: 100, right: 10, backgroundColor: colors.firefighter }]} />
         <View style={[styles.orbitNode, { bottom: 30, left: '25%', backgroundColor: colors.exile }]} />
       </View>
-      <TouchableOpacity style={styles.cta} onPress={onNext} activeOpacity={0.85}>
+      <TouchableOpacity
+        style={styles.cta}
+        onPress={onNext}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+      >
         <Text style={styles.ctaText}>{copy.ctaLabel}</Text>
       </TouchableOpacity>
     </ScrollView>

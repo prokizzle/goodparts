@@ -105,6 +105,10 @@ export default function ExportScreen() {
 
       <TouchableOpacity
         accessibilityRole="button"
+        // While busy the Text child gives way to the ActivityIndicator, so the
+        // control needs its own name; the state keeps the spinner audible.
+        accessibilityLabel="Export your data"
+        accessibilityState={{ busy }}
         activeOpacity={0.85}
         disabled={busy}
         onPress={handleExport}

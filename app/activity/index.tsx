@@ -43,10 +43,24 @@ export default function ActivityScreen() {
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
-        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.headerButton}>
+        {/* Explicit labels: the auto-derived name would include the arrow glyph
+            ("leftwards arrow"), and "Home" alone doesn't say where it goes. */}
+        <TouchableOpacity
+          activeOpacity={ActiveOpacity}
+          onPress={() => router.back()}
+          style={styles.headerButton}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
           <Text style={styles.headerButtonText}>{'← Back'}</Text>
         </TouchableOpacity>
-        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.replace('/journal')} style={styles.headerButton}>
+        <TouchableOpacity
+          activeOpacity={ActiveOpacity}
+          onPress={() => router.replace('/journal')}
+          style={styles.headerButton}
+          accessibilityRole="button"
+          accessibilityLabel="Go to Journal"
+        >
           <Text style={styles.headerButtonText}>Home</Text>
         </TouchableOpacity>
       </View>

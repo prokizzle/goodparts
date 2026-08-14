@@ -70,6 +70,8 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
             style={[styles.card, selected === i && styles.cardSelected]}
             onPress={() => setSelected(i)}
             activeOpacity={0.7}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: selected === i }}
           >
             <View style={[styles.radio, selected === i && styles.radioSelected]}>
               {selected === i && <GoodPartsIcon name="check" size={12} color="#fff" />}
@@ -89,7 +91,7 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
         It's never used to train AI. Switch to Private any time in Settings.
       </Text>
 
-      <TouchableOpacity style={styles.cta} onPress={handleContinue} activeOpacity={0.85}>
+      <TouchableOpacity style={styles.cta} onPress={handleContinue} activeOpacity={0.85} accessibilityRole="button">
         <Text style={styles.ctaText}>{copy.ctaLabel}</Text>
       </TouchableOpacity>
     </ScrollView>

@@ -14,7 +14,12 @@ export function OnboardingWelcome({ onNext }: OnboardingWelcomeProps) {
   const styles = makeStyles(type);
   return (
     <ScrollView contentContainerStyle={styles.screen}>
-      <View style={styles.constellation}>
+      {/* Decorative — the lone "g" inside would otherwise be announced by screen readers. */}
+      <View
+        style={styles.constellation}
+        accessibilityElementsHidden={true}
+        importantForAccessibility="no-hide-descendants"
+      >
         <View style={[styles.constDot, { backgroundColor: '#c4956a', top: 40, left: '30%', width: 32, height: 32 }]} />
         <View style={[styles.constDot, { backgroundColor: '#5c6b5a', top: 100, left: '60%', width: 24, height: 24 }]} />
         <View style={[styles.constDot, { backgroundColor: '#c45b4a', top: 80, left: '15%', width: 20, height: 20 }]} />
@@ -36,7 +41,7 @@ export function OnboardingWelcome({ onNext }: OnboardingWelcomeProps) {
       <Text style={[type.subheadline, { textAlign: 'center', marginTop: 14, maxWidth: 300, alignSelf: 'center', color: colors.textSecondary }]}>
         {copy.subCopy}
       </Text>
-      <TouchableOpacity style={[styles.cta, { backgroundColor: colors.primary }]} onPress={onNext} activeOpacity={0.85}>
+      <TouchableOpacity style={[styles.cta, { backgroundColor: colors.primary }]} onPress={onNext} activeOpacity={0.85} accessibilityRole="button">
         <Text style={[styles.ctaText, { color: colors.textOnPrimary }]}>{copy.ctaLabel}</Text>
       </TouchableOpacity>
     </ScrollView>

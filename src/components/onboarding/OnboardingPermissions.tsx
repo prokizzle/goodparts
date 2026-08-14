@@ -91,18 +91,27 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
               <Text style={[type.caption, { color: colors.textSecondary, marginTop: 2 }]}>{p.desc}</Text>
             </View>
             {states[i] === 'granted' ? (
-              <View style={styles.permCheck}><GoodPartsIcon name="check" size={12} color="#fff" /></View>
+              // The check glyph is the row's only record of the grant, and VoiceOver
+              // skips icon-only Views — the label keeps the state audible.
+              <View style={styles.permCheck} accessible={true} accessibilityLabel="Enabled"><GoodPartsIcon name="check" size={12} color="#fff" /></View>
             ) : states[i] === 'unavailable' ? (
               <Text style={styles.unavailableText}>{APP_LOCK_UNAVAILABLE_MESSAGE}</Text>
             ) : (
-              <TouchableOpacity activeOpacity={ActiveOpacity} style={styles.enableBtn} onPress={() => handleAllow(i)}>
+              // Three rows all say "Enable" — the label carries which one this is.
+              <TouchableOpacity
+                activeOpacity={ActiveOpacity}
+                style={styles.enableBtn}
+                onPress={() => handleAllow(i)}
+                accessibilityRole="button"
+                accessibilityLabel={`Enable ${p.title}`}
+              >
                 <Text style={styles.enableText}>Enable</Text>
               </TouchableOpacity>
             )}
           </View>
         ))}
       </View>
-      <TouchableOpacity style={styles.cta} onPress={onNext} activeOpacity={0.85}>
+      <TouchableOpacity style={styles.cta} onPress={onNext} activeOpacity={0.85} accessibilityRole="button">
         <Text style={styles.ctaText}>{copy.ctaLabel}</Text>
       </TouchableOpacity>
     </ScrollView>

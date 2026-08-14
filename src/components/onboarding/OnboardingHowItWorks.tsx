@@ -44,7 +44,7 @@ export function OnboardingHowItWorks({ onNext }: OnboardingHowItWorksProps) {
           </View>
         ))}
       </View>
-      <TouchableOpacity style={styles.cta} onPress={onNext} activeOpacity={0.85}>
+      <TouchableOpacity style={styles.cta} onPress={onNext} activeOpacity={0.85} accessibilityRole="button">
         <Text style={styles.ctaText}>{copy.ctaLabel}</Text>
       </TouchableOpacity>
     </ScrollView>

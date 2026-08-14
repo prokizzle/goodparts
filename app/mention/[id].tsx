@@ -127,7 +127,13 @@ export default function MentionDetail() {
   if (!mention) {
     return (
       <View style={[styles.notFound, { paddingTop: insets.top + 60 }]}>
-        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity
+          activeOpacity={ActiveOpacity}
+          onPress={() => router.back()}
+          style={styles.backBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
           <Text style={styles.backText}>{'← Back'}</Text>
         </TouchableOpacity>
         {!mentionResolved ? (
@@ -222,7 +228,13 @@ export default function MentionDetail() {
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
-        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity
+          activeOpacity={ActiveOpacity}
+          onPress={() => router.back()}
+          style={styles.backBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Go back to Mentions"
+        >
           <Text style={styles.backText}>{'← Mentions'}</Text>
         </TouchableOpacity>
         <ContentMenu
@@ -261,10 +273,10 @@ export default function MentionDetail() {
                   returnKeyType="done"
                 />
                 <View style={{ flexDirection: 'row', gap: 12 }}>
-                  <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => setEditing(false)} disabled={busy} hitSlop={CANCEL_SLOP}>
+                  <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => setEditing(false)} disabled={busy} hitSlop={CANCEL_SLOP} accessibilityRole="button">
                     <Text style={styles.renameAction}>Cancel</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => void onRename()} disabled={busy || !renameDirty} hitSlop={SAVE_SLOP}>
+                  <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => void onRename()} disabled={busy || !renameDirty} hitSlop={SAVE_SLOP} accessibilityRole="button">
                     <Text style={[styles.renameAction, (busy || !renameDirty) && { opacity: 0.4 }]}>
                       {busy ? 'Saving…' : 'Save'}
                     </Text>

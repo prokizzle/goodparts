@@ -29,6 +29,10 @@ export default function ThemeSettingsScreen() {
               key={option.value}
               activeOpacity={0.6}
               onPress={() => setScheme(option.value)}
+              // The check glyph is hidden from the accessibility tree, so the
+              // active theme must be announced via accessibilityState.
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected }}
               style={[
                 styles.row,
                 !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },

@@ -27,13 +27,20 @@ export default function ActivityDetail() {
     return (
       <View style={[styles.container, { paddingTop: insets.top + 60 }]}>
         <View style={styles.notFoundHeader}>
-          <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
+          <TouchableOpacity activeOpacity={ActiveOpacity}
+            onPress={() => router.back()}
+            style={styles.backBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
             <Text style={styles.backText}>{'← Back'}</Text>
           </TouchableOpacity>
           <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => router.replace('/journal')}
             style={styles.backBtn}
             hitSlop={HOME_SLOP}
+            accessibilityRole="button"
+            accessibilityLabel="Go to Journal"
           >
             <Text style={styles.backText}>Home</Text>
           </TouchableOpacity>
@@ -59,7 +66,12 @@ export default function ActivityDetail() {
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
-        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity activeOpacity={ActiveOpacity}
+          onPress={() => router.back()}
+          style={styles.backBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Go back to Activity"
+        >
           <Text style={styles.backText}>{'← Activity'}</Text>
         </TouchableOpacity>
         <View style={styles.headerRight}>
@@ -67,6 +79,8 @@ export default function ActivityDetail() {
             onPress={() => router.replace('/journal')}
             style={styles.backBtn}
             hitSlop={HOME_SLOP}
+            accessibilityRole="button"
+            accessibilityLabel="Go to Journal"
           >
             <Text style={styles.backText}>Home</Text>
           </TouchableOpacity>

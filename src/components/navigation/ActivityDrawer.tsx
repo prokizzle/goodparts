@@ -40,7 +40,14 @@ export function ActivityDrawer({ open, jobs, onOpenJob, onSeeAll }: ActivityDraw
   }));
 
   return (
-    <Animated.View style={[styles.drawer, animatedStyle]} pointerEvents={open ? 'auto' : 'none'}>
+    <Animated.View
+      style={[styles.drawer, animatedStyle]}
+      pointerEvents={open ? 'auto' : 'none'}
+      // Collapsing to height 0 hides the rows visually but not from the
+      // accessibility tree — without these, VoiceOver can still focus them.
+      accessibilityElementsHidden={!open}
+      importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
+    >
       <View onLayout={(e) => setContentHeight(e.nativeEvent.layout.height)}>
         {visible.map((job) => (
           // A plain touchable, not PressableSurface: JobStatusCard already draws its

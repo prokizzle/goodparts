@@ -27,6 +27,13 @@ export function SettingsRow({ icon, iconColor, title, subtitle, value, toggle, d
       onPress={onPress}
       activeOpacity={onPress ? 0.7 : 1}
       disabled={!onPress && toggle === undefined}
+      // The toggle is a styled View pair, so without role + {checked} VoiceOver
+      // reads only the row title with no on/off value.
+      accessibilityRole={toggle !== undefined ? 'switch' : onPress ? 'button' : undefined}
+      accessibilityState={{
+        checked: toggle !== undefined ? toggle : undefined,
+        disabled: !onPress && toggle === undefined,
+      }}
     >
       {icon ? (
         <View style={[styles.rowIcon, { backgroundColor: tint + '1f' }]}>

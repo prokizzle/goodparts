@@ -70,6 +70,8 @@ export default function AppLockScreen() {
           <Switch
             value={enabled}
             onValueChange={handleToggle}
+            // The row is accessible={false}, so the Switch must carry its own name.
+            accessibilityLabel="Require unlock"
             hitSlop={SWITCH_SLOP}
             trackColor={{ false: colors.hairline, true: colors.primary }}
             // GOO-437: theme-invariant white — platform switch thumbs stay white

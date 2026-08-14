@@ -185,7 +185,14 @@ export default function ManagePart() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 60 }}>
         <View style={styles.header}>
-          <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn} disabled={busy}>
+          <TouchableOpacity
+            activeOpacity={ActiveOpacity}
+            onPress={() => router.back()}
+            style={styles.backBtn}
+            disabled={busy}
+            accessibilityRole="button"
+            accessibilityLabel="Go back to Parts"
+          >
             <GoodPartsIcon name="chevronLeft" size={22} color={colors.primary} />
             <Text style={[styles.backText, { color: colors.primary }]}>Parts</Text>
           </TouchableOpacity>
@@ -213,6 +220,8 @@ export default function ManagePart() {
               onChangeText={setName}
               placeholder="Part name"
               placeholderTextColor={colors.textMuted}
+              // The placeholder disappears once the existing name loads; label survives it.
+              accessibilityLabel="Part name"
               editable={!busy}
               style={[styles.input, { color: colors.textPrimary }]}
               returnKeyType="done"
@@ -222,6 +231,7 @@ export default function ManagePart() {
           <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={onRename}
             disabled={!dirty || busy}
+            accessibilityRole="button"
             style={[styles.cta, { backgroundColor: colors.primary, opacity: !dirty || busy ? 0.4 : 1 }]}
           >
             <Text style={[styles.ctaText, { color: colors.textOnPrimary }]}>Save name</Text>
@@ -232,6 +242,7 @@ export default function ManagePart() {
           <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => setMergeOpen(true)}
             disabled={busy || others.length === 0}
+            accessibilityRole="button"
             style={[styles.rowBtn, { borderColor: colors.hairline, opacity: others.length === 0 ? 0.4 : 1 }]}
           >
             <GoodPartsIcon name="merge" size={18} color={colors.textSecondary} />
@@ -246,6 +257,7 @@ export default function ManagePart() {
           <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={onDelete}
             disabled={busy}
+            accessibilityRole="button"
             style={[styles.rowBtn, { borderColor: colors.hairline }]}
           >
             <GoodPartsIcon name="alert" size={18} color={colors.error} />
@@ -265,7 +277,14 @@ export default function ManagePart() {
         <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: 12 }}>
           <View style={styles.modalHead}>
             <Text style={[type.title2, { color: colors.textPrimary }]}>Merge into “{part.name}”</Text>
-            <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => setMergeOpen(false)} hitSlop={CLOSE_SLOP}>
+            <TouchableOpacity
+              activeOpacity={ActiveOpacity}
+              onPress={() => setMergeOpen(false)}
+              hitSlop={CLOSE_SLOP}
+              // The only child is an accessibility-hidden glyph, so the label is the whole name.
+              accessibilityRole="button"
+              accessibilityLabel="Close merge picker"
+            >
               <GoodPartsIcon name="close" size={18} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
@@ -281,6 +300,9 @@ export default function ManagePart() {
                 <TouchableOpacity activeOpacity={ActiveOpacity}
                   key={p.id}
                   disabled={busy}
+                  accessibilityRole="button"
+                  // The raw text reads "name, role" with no hint of the merge action.
+                  accessibilityLabel={`Merge ${p.name} into ${part.name}`}
                   onPress={() =>
                     Alert.alert('Merge parts?', `Absorb "${p.name}" into "${part.name}"? This can't be undone.`, [
                       { text: 'Cancel', style: 'cancel' },

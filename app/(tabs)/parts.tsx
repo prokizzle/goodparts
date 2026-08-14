@@ -44,6 +44,7 @@ export default function PartsTab() {
             style={[styles.card, { backgroundColor: colors.surfaceCard, borderColor: colors.hairline }]}
             activeOpacity={0.74}
             onPress={() => router.push({ pathname: '/part/[id]', params: { id: p.id } })}
+            accessibilityRole="button"
             accessibilityLabel={`Open the ${p.name} part, ${partRoleLabel(p.roleCategory)}`}
           >
             <View style={styles.row}>

@@ -96,7 +96,13 @@ export default function PartDetail() {
   if (!part) {
     return (
       <View style={[styles.notFound, { paddingTop: insets.top + 60 }]}>
-        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity
+          activeOpacity={ActiveOpacity}
+          onPress={() => router.back()}
+          style={styles.backBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
           <Text style={styles.backText}>{'← Back'}</Text>
         </TouchableOpacity>
         {!partResolved ? (
@@ -130,7 +136,13 @@ export default function PartDetail() {
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
-        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity
+          activeOpacity={ActiveOpacity}
+          onPress={() => router.back()}
+          style={styles.backBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Go back to Parts"
+        >
           <Text style={styles.backText}>{'← Parts'}</Text>
         </TouchableOpacity>
         <ContentMenu fields={partFields(part)} shareHeading={part.name} contentLabel="part" />

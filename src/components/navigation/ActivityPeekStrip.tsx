@@ -23,11 +23,12 @@ export function ActivityPeekStrip({ summary, onPress, expanded }: ActivityPeekSt
       onPress={onPress}
       elevated={false}
       style={styles.strip}
-      accessibilityLabel={
-        expanded
-          ? `Hide activity. ${summary.label}, ${summary.count} in progress`
-          : `Show activity. ${summary.label}, ${summary.count} in progress`
-      }
+      accessibilityLabel={`Activity. ${summary.label}, ${summary.count} in progress`}
+      // The hint carries the action verb (review: a stable name + {expanded}
+      // alone did not say what activating DOES); the name stays stable so
+      // VoiceOver focus does not jump on toggle.
+      accessibilityHint={expanded ? 'Hides the activity list' : 'Shows the activity list'}
+      accessibilityState={{ expanded }}
     >
       <Text style={styles.label} numberOfLines={1}>
         {summary.label}

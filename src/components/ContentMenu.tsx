@@ -128,11 +128,14 @@ export function ContentMenu({ fields, shareHeading = null, contentLabel, actions
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         {/* Tapping outside closes, which is what every sheet on both platforms does. */}
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)} accessibilityLabel="Close menu">
-          {/* Swallow taps inside the sheet so they do not close it. */}
+        <Pressable style={styles.backdrop} onPress={() => setOpen(false)} accessibilityRole="button" accessibilityLabel="Close menu">
+          {/* Swallow taps inside the sheet so they do not close it. `accessible={false}`
+              keeps the wrapper from grouping the rows into one element and hiding them
+              from screen-reader focus — it has a noop onPress and must not present as
+              actionable. */}
           {/* Bottom inset added at render: the sheet sits on the screen edge, and on a
               device with a home indicator the last row would otherwise land inside it. */}
-          <Pressable style={[styles.sheet, { paddingBottom: styles.sheet.paddingVertical + insets.bottom }]} onPress={() => {}}>
+          <Pressable accessible={false} style={[styles.sheet, { paddingBottom: styles.sheet.paddingVertical + insets.bottom }]} onPress={() => {}}>
             <ScrollView bounces={false}>
               {fields.map((field) => (
                 <TouchableOpacity activeOpacity={ActiveOpacity}

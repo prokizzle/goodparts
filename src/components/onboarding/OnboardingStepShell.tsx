@@ -35,14 +35,27 @@ export function OnboardingStepShell({
     <>
       <View style={styles.topBar}>
         {showBack ? (
-          <TouchableOpacity activeOpacity={ActiveOpacity} onPress={onBack} hitSlop={BACK_SLOP}>
+          <TouchableOpacity
+            activeOpacity={ActiveOpacity}
+            onPress={onBack}
+            hitSlop={BACK_SLOP}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
             <GoodPartsIcon name="chevronLeft" size={28} color={colors.primary} style={styles.backText} />
           </TouchableOpacity>
         ) : (
           <View style={styles.backPlaceholder} />
         )}
         {step > 0 ? (
-          <View style={styles.dots}>
+          <View
+            style={styles.dots}
+            accessible={true}
+            // Mirrors the dots exactly: the welcome step has no dot, so the
+            // announced position counts within the dot row, not the raw step
+            // list (which is one longer and read "of 7" over six dots).
+            accessibilityLabel={`Step ${activeIndex + 1} of ${numDots}`}
+          >
             {Array.from({ length: numDots }).map((_, i) => (
               <View
                 key={i}
@@ -59,7 +72,12 @@ export function OnboardingStepShell({
         ) : (
           <View />
         )}
-        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={onSkip} hitSlop={SKIP_SLOP}>
+        <TouchableOpacity
+          activeOpacity={ActiveOpacity}
+          onPress={onSkip}
+          hitSlop={SKIP_SLOP}
+          accessibilityRole="button"
+        >
           <Text style={[styles.skipText, { color: colors.textSecondary }]}>
             {skipLabel}
           </Text>
