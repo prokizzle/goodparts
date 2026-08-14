@@ -20,7 +20,7 @@ export function SettingsScreen({
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
@@ -33,9 +33,9 @@ export function SettingsScreen({
           <GoodPartsIcon name="chevronLeft" size={34} color={colors.textSecondary} style={styles.chevron} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
-          <Text style={[Typography.title2, { color: colors.textPrimary }]}>{title}</Text>
+          <Text style={[type.title2, { color: colors.textPrimary }]}>{title}</Text>
           {subtitle ? (
-            <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>{subtitle}</Text>
+            <Text style={[type.caption, { color: colors.textSecondary, marginTop: 2 }]}>{subtitle}</Text>
           ) : null}
         </View>
       </View>

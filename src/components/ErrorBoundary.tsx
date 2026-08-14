@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import * as Sentry from '@sentry/react-native';
-import { Typography } from '../design-tokens/typography';
+import type { ThemedTypography } from '../design-tokens/typography';
 import { useTheme } from '../theme/ThemeContext';
 
 interface Props {
@@ -37,8 +37,8 @@ export class ErrorBoundary extends React.Component<Props, State> {
 }
 
 function ErrorFallback({ fallbackTitle, onReset }: { fallbackTitle?: string; onReset: () => void }) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   return (
     <View style={styles.container}>
       <Text style={styles.title}>{fallbackTitle ?? 'Something snagged'}</Text>
@@ -50,12 +50,12 @@ function ErrorFallback({ fallbackTitle, onReset }: { fallbackTitle?: string; onR
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ThemedTypography) => StyleSheet.create({
   container: {
     flex: 1, padding: 24, alignItems: 'center', justifyContent: 'center',
     backgroundColor: colors.background, gap: 12,
   },
-  title: { fontFamily: Typography.title2.fontFamily, fontSize: 22, color: colors.textPrimary, textAlign: 'center' },
+  title: { fontFamily: type.title2.fontFamily, fontSize: 22, color: colors.textPrimary, textAlign: 'center' },
   body: { fontSize: 14, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 },
   button: {
     marginTop: 8, paddingHorizontal: 20, paddingVertical: 12,

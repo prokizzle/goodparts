@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { STEP_COPY } from './onboardingCopy';
@@ -38,8 +37,8 @@ const copy = STEP_COPY[3];
  * advancing (the non-blocking-onboarding principle).
  */
 export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   const [selected, setSelected] = useState(0);
 
   const handleContinue = () => {
@@ -58,9 +57,9 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
-      <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>{copy.eyebrow}</Text>
-      <Text style={[Typography.display, { fontSize: 26, marginTop: 10 }]}>{copy.headline}</Text>
-      <Text style={[Typography.subheadline, { marginTop: 10, color: colors.textSecondary }]}>
+      <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>{copy.eyebrow}</Text>
+      <Text style={[type.display, { fontSize: 26, marginTop: 10 }]}>{copy.headline}</Text>
+      <Text style={[type.subheadline, { marginTop: 10, color: colors.textSecondary }]}>
         {copy.subCopy}
       </Text>
 
@@ -76,8 +75,8 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
               {selected === i && <GoodPartsIcon name="check" size={12} color="#fff" />}
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={[Typography.title2, { fontSize: 18 }]}>{opt.label}</Text>
-              <Text style={[Typography.footnote, { marginTop: 4, color: colors.textSecondary }]}>
+              <Text style={[type.title2, { fontSize: 18 }]}>{opt.label}</Text>
+              <Text style={[type.footnote, { marginTop: 4, color: colors.textSecondary }]}>
                 {opt.desc}
               </Text>
             </View>
@@ -85,7 +84,7 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
         ))}
       </View>
 
-      <Text style={[Typography.footnote, styles.disclosure, { color: colors.textSecondary }]}>
+      <Text style={[type.footnote, styles.disclosure, { color: colors.textSecondary }]}>
         With Cloud, your recording is sent securely off-device, transcribed, then deleted.
         It's never used to train AI. Switch to Private any time in Settings.
       </Text>
@@ -97,11 +96,14 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
+const makeStyles = (
+  colors: ReturnType<typeof useTheme>['colors'],
+  type: ReturnType<typeof useTheme>['type'],
+) => StyleSheet.create({
   screen: { padding: 32, paddingBottom: 160 },
   disclosure: { marginTop: 20, lineHeight: 18 },
   cta: { marginTop: 24, height: 54, borderRadius: 16, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
-  ctaText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, fontWeight: '700', color: colors.textOnPrimary },
+  ctaText: { fontFamily: type.headline.fontFamily, fontSize: 15, fontWeight: '700', color: colors.textOnPrimary },
   card: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 14, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.hairline },
   cardSelected: { borderColor: colors.primary, backgroundColor: colors.primary + '08' },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: 'rgba(46,59,42,0.18)', alignItems: 'center', justifyContent: 'center' },

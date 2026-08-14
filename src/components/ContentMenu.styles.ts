@@ -1,11 +1,11 @@
 import { StyleSheet } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { Typography } from '../design-tokens/typography';
+import { type ThemedTypography } from '../design-tokens/typography';
 import { Radius, Shadow, Spacing, HitTarget } from '../design-tokens/spacing';
 
 type Colors = ReturnType<typeof useTheme>['colors'];
 
-export const makeStyles = (colors: Colors) =>
+export const makeStyles = (colors: Colors, type: ThemedTypography) =>
   StyleSheet.create({
     trigger: {
       // HitTarget (44) in both axes. The glyph is small; the target must not be.
@@ -15,10 +15,10 @@ export const makeStyles = (colors: Colors) =>
       justifyContent: 'center',
     },
     triggerGlyph: {
-      ...Typography.headline,
+      ...type.headline,
       color: colors.textSecondary,
       // The three dots sit high in their line box; nudge them onto the optical centre.
-      lineHeight: Typography.headline.fontSize,
+      lineHeight: type.headline.fontSize,
     },
     backdrop: {
       flex: 1,
@@ -48,12 +48,12 @@ export const makeStyles = (colors: Colors) =>
       paddingVertical: Spacing.sm,
     },
     rowLabel: {
-      ...Typography.body,
+      ...type.body,
       color: colors.textPrimary,
     },
     /** Marks a field the model wrote, so provenance is visible before it is copied. */
     rowBadge: {
-      ...Typography.caption,
+      ...type.caption,
       color: colors.textMuted,
     },
     shareRow: {
@@ -62,7 +62,7 @@ export const makeStyles = (colors: Colors) =>
       marginTop: Spacing.xs,
     },
     shareLabel: {
-      ...Typography.body,
+      ...type.body,
       color: colors.primary,
     },
   });

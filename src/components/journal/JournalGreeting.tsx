@@ -1,5 +1,4 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 
@@ -16,16 +15,16 @@ function streakText(streakDays?: number, lastEntryLabel?: string): string {
 }
 
 export function JournalGreeting({ todayLabel, streakDays, lastEntryLabel }: JournalGreetingProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   return (
     <View style={styles.greeting}>
-      <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>{todayLabel}</Text>
-      <Text style={[Typography.display, styles.greetingTitle]}>
+      <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>{todayLabel}</Text>
+      <Text style={[type.display, styles.greetingTitle]}>
         Hello, friend<Text style={{ color: colors.accent }}>.</Text>
       </Text>
       <View style={styles.streakRow}>
         <GoodPartsIcon name="flame" size={13} color={colors.accentDeep} />
-        <Text style={[Typography.subheadline, { color: colors.textSecondary }]}>
+        <Text style={[type.subheadline, { color: colors.textSecondary }]}>
           {streakText(streakDays, lastEntryLabel)}
         </Text>
       </View>

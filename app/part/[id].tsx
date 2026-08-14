@@ -32,8 +32,8 @@ type Appearance = {
 const APPEARANCE_CAP = 100;
 
 export default function PartDetail() {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -104,8 +104,8 @@ export default function PartDetail() {
           </View>
         ) : (
           <>
-            <Text style={[Typography.title2, { marginTop: 24 }]}>Part not found</Text>
-            <Text style={[Typography.subheadline, { marginTop: 6 }]}>
+            <Text style={[type.title2, { marginTop: 24 }]}>Part not found</Text>
+            <Text style={[type.subheadline, { marginTop: 6 }]}>
               It may still be loading, or it has been removed.
             </Text>
           </>
@@ -139,7 +139,7 @@ export default function PartDetail() {
             <GoodPartsIcon name={partRoleGlyph(role)} size={24} color={accent} />
           </View>
           <View style={{ flex: 1, gap: 6 }}>
-            <Text style={Typography.title2}>{part.name}</Text>
+            <Text style={type.title2}>{part.name}</Text>
             <View style={styles.chipRow}>
               <PartChip role={role} label={roleInfo.label} tone={accent} compact />
             </View>
@@ -151,7 +151,7 @@ export default function PartDetail() {
         {(part.summary || part.description) ? (
           <SurfaceCard style={styles.card}>
             {/* `||` (not `??`) so an empty-string summary falls through to description. */}
-            <Text style={Typography.body}>{part.summary || part.description}</Text>
+            <Text style={type.body}>{part.summary || part.description}</Text>
           </SurfaceCard>
         ) : null}
 
@@ -186,7 +186,7 @@ export default function PartDetail() {
             <ActivityIndicator color={colors.textMuted} />
           </View>
         ) : appearances.length === 0 ? (
-          <Text style={[Typography.subheadline, styles.empty]}>
+          <Text style={[type.subheadline, styles.empty]}>
             No quotes recorded for this part yet.
           </Text>
         ) : (
@@ -226,7 +226,7 @@ export default function PartDetail() {
               );
             })}
             {appearances.length >= APPEARANCE_CAP && (
-              <Text style={[Typography.caption, styles.cap]}>
+              <Text style={[type.caption, styles.cap]}>
                 Showing the {APPEARANCE_CAP} most recent.
               </Text>
             )}
@@ -237,7 +237,7 @@ export default function PartDetail() {
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnType<typeof useTheme>['type']) =>
   StyleSheet.create({
     notFound: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 18 },
     // Row, so the ContentMenu sits beside the back button rather than under it.
@@ -261,7 +261,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 22, marginTop: 18 },
     stat: { gap: 2 },
     statValue: { fontFamily: Typography.title2.fontFamily, fontSize: 18, color: colors.textPrimary },
-    statLabel: { ...Typography.caption, textTransform: 'uppercase', letterSpacing: 0.5 },
+    statLabel: { ...type.caption, textTransform: 'uppercase', letterSpacing: 0.5 },
     section: { paddingHorizontal: 0, paddingTop: 24, paddingBottom: 8 },
     loading: { paddingVertical: 12, alignItems: 'flex-start' },
     empty: { marginTop: 2 },

@@ -12,8 +12,8 @@ interface JobStatusCardProps {
 }
 
 export function JobStatusCard({ job, stage }: JobStatusCardProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   const isRunning = job.state === 'running';
   const tone = statusTone(job.state, stage.tone);
 

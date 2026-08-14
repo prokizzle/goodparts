@@ -1,6 +1,5 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { canGoBack, dotCount, activeDotIndex } from './onboardingNavigation';
@@ -20,7 +19,8 @@ export function OnboardingStepShell({
   onSkip,
   children,
 }: OnboardingStepShellProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
+  const styles = makeStyles(type);
   // One fewer step when cloud transcription is off (the transcription select step is
   // hidden — see app/onboarding.tsx), so the dots + Done label track the real length.
   const total = cloudTranscriptionEnabled() ? TOTAL_ONBOARDING_STEPS : TOTAL_ONBOARDING_STEPS - 1;
@@ -68,7 +68,9 @@ export function OnboardingStepShell({
   );
 }
 
-const styles = StyleSheet.create({
+// Factory (not a module-level StyleSheet) because skipText needs the themed
+// typography, which only exists inside the hook.
+const makeStyles = (type: ReturnType<typeof useTheme>['type']) => StyleSheet.create({
   topBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -79,7 +81,7 @@ const styles = StyleSheet.create({
   backPlaceholder: { width: 32 },
   backText: { fontSize: 28, fontWeight: '300' },
   skipText: {
-    fontFamily: Typography.captionBold.fontFamily,
+    fontFamily: type.captionBold.fontFamily,
     fontSize: 13,
     fontWeight: '600',
   },

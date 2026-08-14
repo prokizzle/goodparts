@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 
@@ -36,8 +35,8 @@ export function OnboardingChoice({
   initialIndex = 0,
   onSelect,
 }: OnboardingChoiceProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   const [selected, setSelected] = useState(initialIndex);
 
   const endsWithQ = headline.endsWith('?');
@@ -45,13 +44,13 @@ export function OnboardingChoice({
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
-      <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>{eyebrow}</Text>
-      <Text style={[Typography.display, { fontSize: 26, marginTop: 10 }]}>
+      <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>{eyebrow}</Text>
+      <Text style={[type.display, { fontSize: 26, marginTop: 10 }]}>
         {headText}
         {endsWithQ ? <Text style={{ color: colors.accent }}>?</Text> : null}
       </Text>
       {subCopy ? (
-        <Text style={[Typography.subheadline, { marginTop: 10, color: colors.textSecondary }]}>
+        <Text style={[type.subheadline, { marginTop: 10, color: colors.textSecondary }]}>
           {subCopy}
         </Text>
       ) : null}
@@ -68,7 +67,7 @@ export function OnboardingChoice({
             </View>
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Text style={[Typography.title2, { fontSize: 18 }]}>{opt.label}</Text>
+                <Text style={[type.title2, { fontSize: 18 }]}>{opt.label}</Text>
                 {opt.dot ? <View style={[styles.partDot, { backgroundColor: opt.dot }]} /> : null}
               </View>
             </View>
@@ -82,10 +81,13 @@ export function OnboardingChoice({
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
+const makeStyles = (
+  colors: ReturnType<typeof useTheme>['colors'],
+  type: ReturnType<typeof useTheme>['type'],
+) => StyleSheet.create({
   screen: { padding: 32, paddingBottom: 160 },
   cta: { marginTop: 32, height: 54, borderRadius: 16, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
-  ctaText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, fontWeight: '700', color: colors.textOnPrimary },
+  ctaText: { fontFamily: type.headline.fontFamily, fontSize: 15, fontWeight: '700', color: colors.textOnPrimary },
   partCard: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 14, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.hairline },
   partCardSelected: { borderColor: colors.primary, backgroundColor: colors.primary + '08' },
   partRadio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: 'rgba(46,59,42,0.18)', alignItems: 'center', justifyContent: 'center' },

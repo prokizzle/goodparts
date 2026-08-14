@@ -1,7 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useRecording } from '../recording/RecordingProvider';
-import { Typography } from '../../design-tokens/typography';
 import { SurfaceCard } from '../primitives';
 import { RecordHeroFooter } from './recordHero/RecordHeroFooter';
 import { RecordHeroIdle } from './recordHero/RecordHeroIdle';
@@ -38,8 +37,8 @@ export function RecordHeroCard({
   onRecordFree,
   onDismissPrompt,
 }: RecordHeroCardProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   // The CAPTURED prompt, from the provider, not the card's current selection. The pool
   // shifts under a live take (usePromptSync, GOO-318), so a live read can echo a prompt
   // the take is not answering while the sheet shows the right one (GOO-370).
@@ -60,7 +59,7 @@ export function RecordHeroCard({
         // does not jump, and reading as a broken card (GOO-370). It now carries the one
         // thing the sheet cannot show while collapsed: what the take is about.
         <View style={styles.recordYielded}>
-          <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>
+          <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>
             {yielded.eyebrow}
           </Text>
           <Text style={styles.yieldedBody}>{yielded.body}</Text>
@@ -82,7 +81,10 @@ export function RecordHeroCard({
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const makeStyles = (
+  colors: ReturnType<typeof useTheme>['colors'],
+  type: ReturnType<typeof useTheme>['type'],
+) =>
   StyleSheet.create({
     // Reserves exactly the docked sheet's height while the hero yields to it, so the
     // feed does not jump as a take starts and stops. Shared constant rather than a
@@ -94,7 +96,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingHorizontal: 8,
     },
     yieldedBody: {
-      fontFamily: Typography.title2.fontFamily,
+      fontFamily: type.title2.fontFamily,
       fontSize: 17,
       lineHeight: 23,
       color: colors.textPrimary,

@@ -24,7 +24,7 @@ import { loadParts } from '../../../src/supabase/journal';
 // Dedicated part-management screen (distinct from the read-only /part/[id]).
 // Rename / merge-into / delete, backed by the server owner-scoped RPCs.
 export default function ManagePart() {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -86,7 +86,7 @@ export default function ManagePart() {
         {parts.length === 0 ? (
           <ActivityIndicator color={colors.textMuted} />
         ) : (
-          <Text style={[Typography.title2, { color: colors.textPrimary }]}>Part not found</Text>
+          <Text style={[type.title2, { color: colors.textPrimary }]}>Part not found</Text>
         )}
       </View>
     );
@@ -194,7 +194,7 @@ export default function ManagePart() {
               <GoodPartsIcon name={partRoleGlyph(role)} size={24} color={accent} />
             </View>
             <View style={{ flex: 1, gap: 6 }}>
-              <Text style={[Typography.title2, { color: colors.textPrimary }]}>{part.name}</Text>
+              <Text style={[type.title2, { color: colors.textPrimary }]}>{part.name}</Text>
               <View style={{ flexDirection: 'row' }}>
                 <PartChip role={role} label={roleInfo.label} tone={accent} compact />
               </View>
@@ -260,12 +260,12 @@ export default function ManagePart() {
       <Modal visible={mergeOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setMergeOpen(false)}>
         <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: 12 }}>
           <View style={styles.modalHead}>
-            <Text style={[Typography.title2, { color: colors.textPrimary }]}>Merge into “{part.name}”</Text>
+            <Text style={[type.title2, { color: colors.textPrimary }]}>Merge into “{part.name}”</Text>
             <TouchableOpacity onPress={() => setMergeOpen(false)}>
               <GoodPartsIcon name="close" size={18} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
-          <Text style={[Typography.caption, { color: colors.textSecondary, paddingHorizontal: 20, marginBottom: 8 }]}>
+          <Text style={[type.caption, { color: colors.textSecondary, paddingHorizontal: 20, marginBottom: 8 }]}>
             The part you pick is absorbed into this one and removed.
           </Text>
           <ScrollView>
@@ -284,10 +284,10 @@ export default function ManagePart() {
                   style={[styles.pickRow, { borderBottomColor: colors.hairline }]}
                 >
                   <View style={[styles.dot, { backgroundColor: (ROLES[r] ?? ROLES.unknown).color }]} />
-                  <Text style={[Typography.body, { color: colors.textPrimary, flex: 1 }]} numberOfLines={1}>
+                  <Text style={[type.body, { color: colors.textPrimary, flex: 1 }]} numberOfLines={1}>
                     {p.name}
                   </Text>
-                  <Text style={[Typography.caption, { color: colors.textMuted }]}>
+                  <Text style={[type.caption, { color: colors.textMuted }]}>
                     {(ROLES[r] ?? ROLES.unknown).label}
                   </Text>
                 </TouchableOpacity>

@@ -21,7 +21,7 @@ const DOTS = [
 ];
 
 export function SplashScreen() {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const dots = useRef(DOTS.map(() => new Animated.Value(0))).current;
   const core = useRef(new Animated.Value(0)).current;
   const word = useRef(new Animated.Value(0)).current;
@@ -81,10 +81,10 @@ export function SplashScreen() {
         </Animated.View>
       </View>
 
-      <Animated.Text style={[Typography.display, styles.wordmark, { color: colors.textPrimary }, rise(word, 12)]}>
+      <Animated.Text style={[type.display, styles.wordmark, { color: colors.textPrimary }, rise(word, 12)]}>
         Good<Text style={{ color: colors.accent }}>Parts</Text>
       </Animated.Text>
-      <Animated.Text style={[Typography.subheadline, styles.tagline, { color: colors.textSecondary }, rise(tag, 10)]}>
+      <Animated.Text style={[type.subheadline, styles.tagline, { color: colors.textSecondary }, rise(tag, 10)]}>
         You are many parts.
       </Animated.Text>
     </View>

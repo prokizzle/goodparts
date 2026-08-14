@@ -2,7 +2,6 @@ import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-nati
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { Typography } from '../../src/design-tokens/typography';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { JOB_TYPES, stagesFor } from '../../src/data/pipeline';
 import { JobStateChip } from '../../src/components/JobStateChip';
@@ -14,7 +13,7 @@ import { JobSpine } from '../../src/components/activity/JobSpine';
 import { currentStage } from '../../src/components/activity/activityDetailUtils';
 
 export default function ActivityDetail() {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -33,7 +32,7 @@ export default function ActivityDetail() {
             <Text style={styles.backText}>Home</Text>
           </TouchableOpacity>
         </View>
-        <Text style={[Typography.headline, { marginTop: 20 }]}>Job not found</Text>
+        <Text style={[type.headline, { marginTop: 20 }]}>Job not found</Text>
         <Text style={styles.notFoundSub}>
           This entry may still be loading or has been removed.
         </Text>

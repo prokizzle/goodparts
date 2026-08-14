@@ -6,19 +6,22 @@ import { useJournalStore } from '../../../store/journalStore';
 
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
-jest.mock('../../../theme/ThemeContext', () => ({
-  useTheme: () => ({
-    colors: {
-      surfaceCard: '#fff',
-      accent: '#c4956a',
-      accentDeep: '#a97b52',
-      textPrimary: '#222',
-      textSecondary: '#555',
-      textMuted: '#999',
-      white: '#fff',
-    },
-  }),
-}));
+jest.mock('../../../theme/ThemeContext', () => {
+  // The real makeTypography over the mock palette is the honest mock: the
+  // component reads `type` for themed variants, and hand-writing them would
+  // drift from the factory (GOO-435).
+  const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
+  const colors = {
+    surfaceCard: '#fff',
+    accent: '#c4956a',
+    accentDeep: '#a97b52',
+    textPrimary: '#222',
+    textSecondary: '#555',
+    textMuted: '#999',
+    white: '#fff',
+  };
+  return { useTheme: () => ({ colors, type: makeTypography(colors) }) };
+});
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 
 const mockStore = useJournalStore as unknown as jest.Mock;

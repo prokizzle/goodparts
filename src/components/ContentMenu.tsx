@@ -62,8 +62,8 @@ interface ContentMenuProps {
 }
 
 export function ContentMenu({ fields, shareHeading = null, contentLabel, actions = [], onOpen }: ContentMenuProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
 

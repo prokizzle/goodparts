@@ -1,7 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { Typography } from '../../src/design-tokens/typography';
 import { GoodPartsIcon, type GoodPartsIconName } from '../../src/components/GoodPartsIcon';
 import {
   SettingsScreen,
@@ -17,7 +16,7 @@ const OPTIONS: { value: Scheme; icon: GoodPartsIconName; label: string }[] = [
 ];
 
 export default function ThemeSettingsScreen() {
-  const { scheme, setScheme, colors } = useTheme();
+  const { scheme, setScheme, colors, type } = useTheme();
 
   return (
     <SettingsScreen title="Theme" subtitle="How GoodParts looks">
@@ -36,7 +35,7 @@ export default function ThemeSettingsScreen() {
               ]}
             >
               <GoodPartsIcon name={option.icon} size={20} color={colors.textPrimary} style={styles.icon} />
-              <Text style={[Typography.body, styles.label, { color: colors.textPrimary }]}>
+              <Text style={[type.body, styles.label, { color: colors.textPrimary }]}>
                 {option.label}
               </Text>
               {selected ? (
@@ -49,7 +48,7 @@ export default function ThemeSettingsScreen() {
         })}
       </SettingsCard>
 
-      <Text style={[Typography.caption, styles.helper, { color: colors.textMuted }]}>
+      <Text style={[type.caption, styles.helper, { color: colors.textMuted }]}>
         System follows your device appearance.
       </Text>
     </SettingsScreen>

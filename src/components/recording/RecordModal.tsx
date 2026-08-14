@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { RecordHeroRecording } from '../journal/recordHero/RecordHeroRecording';
@@ -42,7 +41,7 @@ export function RecordModal({
   beginRecord,
   onClose,
 }: RecordModalProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const insets = useSafeAreaInsets();
   const styles = makeStyles(colors);
 
@@ -124,7 +123,7 @@ export function RecordModal({
           >
             <GoodPartsIcon name="close" size={18} color={colors.textSecondary} />
           </TouchableOpacity>
-          <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>REFLECT</Text>
+          <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>REFLECT</Text>
           <View style={{ width: 18 }} />
         </View>
         <ScrollView contentContainerStyle={styles.body}>
@@ -132,17 +131,17 @@ export function RecordModal({
             <View style={[styles.subjectCard, { backgroundColor: colors.surfaceCard, borderColor: colors.hairline }]}>
               <Text
                 style={[
-                  Typography.sectionEyebrow,
+                  type.sectionEyebrow,
                   { color: presentation.accentColor || colors.accent, marginBottom: 4 },
                 ]}
               >
                 {presentation.eyebrow}
               </Text>
-              <Text style={[Typography.title2, { fontSize: 20 }]}>{presentation.heading}</Text>
+              <Text style={[type.title2, { fontSize: 20 }]}>{presentation.heading}</Text>
               {/* Dropped rather than rendered empty: a part or mention detected in a single
                   entry often has no summary yet, and a blank line reads as a loading state. */}
               {presentation.body && (
-                <Text style={[Typography.subheadline, { marginTop: 6, color: colors.textSecondary }]}>
+                <Text style={[type.subheadline, { marginTop: 6, color: colors.textSecondary }]}>
                   {presentation.body}
                 </Text>
               )}

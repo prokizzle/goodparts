@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Sentry from '@sentry/react-native';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { useJournalStore } from '../../store/journalStore';
 import { GoodPartsIcon } from '../GoodPartsIcon';
@@ -14,8 +13,8 @@ import { offerMergeUndo } from '../part/mergeUndo';
  *  prompt. Renders nothing when there are no candidates.
  */
 export function MergeCandidateBanner() {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   const parts = useJournalStore((s) => s.parts);
   const serverPrompts = useJournalStore((s) => s.serverPrompts);
   const mergeParts = useJournalStore((s) => s.mergeParts);
@@ -64,7 +63,7 @@ export function MergeCandidateBanner() {
     <View style={styles.banner}>
       <View style={styles.head}>
         <GoodPartsIcon name="sparkles" size={15} color={colors.accent} />
-        <Text style={[Typography.caption, styles.eyebrow]}>THESE MIGHT BE THE SAME PART</Text>
+        <Text style={[type.caption, styles.eyebrow]}>THESE MIGHT BE THE SAME PART</Text>
       </View>
       <Text style={styles.names} numberOfLines={2}>
         {primary.name} <Text style={styles.dot}>·</Text> {secondary.name}
@@ -99,7 +98,10 @@ export function MergeCandidateBanner() {
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const makeStyles = (
+  colors: ReturnType<typeof useTheme>['colors'],
+  type: ReturnType<typeof useTheme>['type'],
+) =>
   StyleSheet.create({
     banner: {
       marginHorizontal: 18,
@@ -112,7 +114,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     head: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     eyebrow: { color: colors.textSecondary, letterSpacing: 0.5 },
-    names: { marginTop: 8, fontFamily: Typography.title2.fontFamily, fontSize: 17, color: colors.textPrimary },
+    names: { marginTop: 8, fontFamily: type.title2.fontFamily, fontSize: 17, color: colors.textPrimary },
     dot: { color: colors.textMuted },
     actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 },
     mergeBtn: {

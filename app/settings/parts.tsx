@@ -3,7 +3,6 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator, Alert } from 'rea
 import * as Sentry from '@sentry/react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { Typography } from '../../src/design-tokens/typography';
 import { roleCategoryToColor, ROLES } from '../../src/design-tokens/colors';
 import { useJournalStore } from '../../src/store/journalStore';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
@@ -54,7 +53,7 @@ function DuplicateRow({
   secondary: Part;
   isLast: boolean;
 }) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const mergeParts = useJournalStore((s) => s.mergeParts);
   const resolvePrompt = useJournalStore((s) => s.resolvePrompt);
   const getUndoableMerge = useJournalStore((s) => s.getUndoableMerge);
@@ -106,18 +105,18 @@ function DuplicateRow({
         !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
       ]}
     >
-      <Text style={[Typography.body, { color: colors.textPrimary }]}>
+      <Text style={[type.body, { color: colors.textPrimary }]}>
         <Text style={styles.dupName}>{primary.name}</Text>
         {' and '}
         <Text style={styles.dupName}>{secondary.name}</Text>
         {' look like the same part.'}
       </Text>
       {prompt.payload?.reason ? (
-        <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 4 }]}>
+        <Text style={[type.caption, { color: colors.textSecondary, marginTop: 4 }]}>
           {prompt.payload.reason}
         </Text>
       ) : null}
-      <Text style={[Typography.caption, { color: colors.textMuted, marginTop: 4 }]}>
+      <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>
         Merging keeps “{suggestedName}” and moves all entries onto it.
       </Text>
 
@@ -132,7 +131,7 @@ function DuplicateRow({
           {busy === 'dismiss' ? (
             <ActivityIndicator size="small" color={colors.textSecondary} />
           ) : (
-            <Text style={[Typography.body, { color: colors.textSecondary }]}>Not now</Text>
+            <Text style={[type.body, { color: colors.textSecondary }]}>Not now</Text>
           )}
         </Pressable>
         <Pressable
@@ -149,7 +148,7 @@ function DuplicateRow({
           {busy === 'merge' ? (
             <ActivityIndicator size="small" color={colors.white} />
           ) : (
-            <Text style={[Typography.body, styles.dupMergeLabel, { color: colors.white }]}>Merge</Text>
+            <Text style={[type.body, styles.dupMergeLabel, { color: colors.white }]}>Merge</Text>
           )}
         </Pressable>
       </View>
@@ -169,7 +168,7 @@ function RenameSuggestionRow({
   suggestedName: string;
   isLast: boolean;
 }) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const renamePart = useJournalStore((s) => s.renamePart);
   const mergeParts = useJournalStore((s) => s.mergeParts);
   const resolvePrompt = useJournalStore((s) => s.resolvePrompt);
@@ -253,16 +252,16 @@ function RenameSuggestionRow({
         !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
       ]}
     >
-      <Text style={[Typography.body, { color: colors.textPrimary }]}>
+      <Text style={[type.body, { color: colors.textPrimary }]}>
         <Text style={styles.dupName}>{part.name}</Text>
         {' could use a clearer name.'}
       </Text>
       {prompt.payload?.reason ? (
-        <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 4 }]}>
+        <Text style={[type.caption, { color: colors.textSecondary, marginTop: 4 }]}>
           {prompt.payload.reason}
         </Text>
       ) : null}
-      <Text style={[Typography.caption, { color: colors.textMuted, marginTop: 4 }]}>
+      <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>
         Rename to “{suggestedName}”?
       </Text>
 
@@ -277,7 +276,7 @@ function RenameSuggestionRow({
           {busy === 'dismiss' ? (
             <ActivityIndicator size="small" color={colors.textSecondary} />
           ) : (
-            <Text style={[Typography.body, { color: colors.textSecondary }]}>Not now</Text>
+            <Text style={[type.body, { color: colors.textSecondary }]}>Not now</Text>
           )}
         </Pressable>
         <Pressable
@@ -294,7 +293,7 @@ function RenameSuggestionRow({
           {busy === 'rename' ? (
             <ActivityIndicator size="small" color={colors.white} />
           ) : (
-            <Text style={[Typography.body, styles.dupMergeLabel, { color: colors.white }]}>Rename</Text>
+            <Text style={[type.body, styles.dupMergeLabel, { color: colors.white }]}>Rename</Text>
           )}
         </Pressable>
       </View>
@@ -304,7 +303,7 @@ function RenameSuggestionRow({
 
 export default function PartsSettingsScreen() {
   const router = useRouter();
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const parts = useJournalStore((s) => s.parts) as Part[];
   const serverPrompts = useJournalStore((s) => s.serverPrompts);
 
@@ -324,7 +323,7 @@ export default function PartsSettingsScreen() {
     <SettingsScreen title="Parts" subtitle={subtitle}>
       {duplicates.length > 0 && (
         <>
-          <Text style={[Typography.sectionEyebrow, styles.dupHeader, { color: colors.textSecondary }]}>
+          <Text style={[type.sectionEyebrow, styles.dupHeader, { color: colors.textSecondary }]}>
             POSSIBLE DUPLICATES
           </Text>
           <SettingsCard>
@@ -343,7 +342,7 @@ export default function PartsSettingsScreen() {
 
       {renameSuggestions.length > 0 && (
         <>
-          <Text style={[Typography.sectionEyebrow, styles.dupHeader, { color: colors.textSecondary }]}>
+          <Text style={[type.sectionEyebrow, styles.dupHeader, { color: colors.textSecondary }]}>
             SUGGESTED RENAMES
           </Text>
           <SettingsCard>
@@ -365,7 +364,7 @@ export default function PartsSettingsScreen() {
           <View style={styles.emptyState}>
             <Text
               style={[
-                Typography.body,
+                type.body,
                 { color: colors.textSecondary, textAlign: 'center' },
               ]}
             >
@@ -400,14 +399,14 @@ export default function PartsSettingsScreen() {
                 />
                 <View style={styles.rowText}>
                   <Text
-                    style={[Typography.body, { color: colors.textPrimary }]}
+                    style={[type.body, { color: colors.textPrimary }]}
                     numberOfLines={1}
                   >
                     {part.name}
                   </Text>
                   <Text
                     style={[
-                      Typography.caption,
+                      type.caption,
                       { color: colors.textSecondary, marginTop: 2 },
                     ]}
                     numberOfLines={1}

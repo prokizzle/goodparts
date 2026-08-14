@@ -1,5 +1,4 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { IconButton } from '../primitives';
@@ -28,8 +27,8 @@ export function JournalTopBarActions({
   onOpenSettings,
   onOpenActivity,
 }: JournalTopBarActionsProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   return (
     <>
       {!isPro && (
@@ -64,7 +63,10 @@ export function JournalTopBarActions({
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const makeStyles = (
+  colors: ReturnType<typeof useTheme>['colors'],
+  type: ReturnType<typeof useTheme>['type'],
+) =>
   StyleSheet.create({
     activityWrap: {
       alignItems: 'center',
@@ -99,7 +101,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       backgroundColor: `${colors.accent}22`,
     },
     proPillText: {
-      fontFamily: Typography.captionBold.fontFamily,
+      fontFamily: type.captionBold.fontFamily,
       fontSize: 11,
       fontWeight: '700',
       color: colors.accentDeep,

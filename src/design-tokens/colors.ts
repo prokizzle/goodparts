@@ -10,8 +10,15 @@ export const Colors = {
   surfaceDeep: '#d5cdbe',
   surfaceCard: '#ffffff',
   textPrimary: '#2e3b2a',
-  textSecondary: '#5e6b58',
-  textMuted: '#8a9385',
+  // GOO-438: textSecondary/textMuted darkened minimally (hue family kept) so
+  // every sub-18px variant clears WCAG AA 4.5:1 on ALL light surfaces; the
+  // binding surface is the darkest one, surface #e3ddd4.
+  //   textSecondary #5e6b58 -> #586552: on #e3ddd4 4.183 -> 4.579 (bg #f4f1ec 5.485, card #fff 6.180)
+  //   textMuted     #8a9385 -> #5e645b: on #e3ddd4 2.360 -> 4.510 (bg #f4f1ec 5.403, card #fff 6.087)
+  // Secondary sits a step darker than muted so the role hierarchy survives the
+  // compression that pinning both to ~4.5:1 forces.
+  textSecondary: '#586552',
+  textMuted: '#5e645b',
   textOnPrimary: '#ffffff',
   error: '#c45b4a',
   success: '#5c8a54',
@@ -47,7 +54,11 @@ export const ColorsDark = {
   surfaceCard: '#211e17',
   textPrimary: '#e8e4de',
   textSecondary: '#9da89a',
-  textMuted: '#79836f',
+  // GOO-438: dark textMuted lifted minimally to clear 4.5:1 on all dark
+  // surfaces; the binding surface is the lightest one, surface #252a23.
+  //   textMuted #79836f -> #87937c: on #252a23 3.688 -> 4.529 (bg #1a1e18 5.226, card #211e17 5.143)
+  // Still darker than textSecondary #9da89a (5.928 on #252a23), so hierarchy holds.
+  textMuted: '#87937c',
   textOnPrimary: '#1a1e18',
   error: '#d97a68',
   success: '#84b078',

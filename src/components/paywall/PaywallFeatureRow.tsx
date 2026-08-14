@@ -7,11 +7,11 @@ interface Props {
 }
 
 export function PaywallFeatureRow({ label }: Props) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   return (
     <View style={styles.row}>
       <Text style={[styles.icon, { color: colors.primary }]}>●</Text>
-      <Text style={[Typography.body, { color: colors.textPrimary }]}>{label}</Text>
+      <Text style={[type.body, { color: colors.textPrimary }]}>{label}</Text>
     </View>
   );
 }

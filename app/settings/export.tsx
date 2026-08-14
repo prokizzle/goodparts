@@ -3,7 +3,6 @@ import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Share, Ale
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sentry from '@sentry/react-native';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { Typography } from '../../src/design-tokens/typography';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
 import { useJournalStore } from '../../src/store/journalStore';
 
@@ -12,7 +11,7 @@ function pluralize(count: number, singular: string, plural: string): string {
 }
 
 export default function ExportScreen() {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const [busy, setBusy] = useState(false);
 
   // Subscribe to live counts so the summary reflects current data.
@@ -99,7 +98,7 @@ export default function ExportScreen() {
               i < summaryRows.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
             ]}
           >
-            <Text style={[Typography.body, { color: colors.textPrimary }]}>{row}</Text>
+            <Text style={[type.body, { color: colors.textPrimary }]}>{row}</Text>
           </View>
         ))}
       </SettingsCard>
@@ -114,11 +113,11 @@ export default function ExportScreen() {
         {busy ? (
           <ActivityIndicator color={colors.textOnPrimary} />
         ) : (
-          <Text style={[Typography.headline, { color: colors.textOnPrimary }]}>Export</Text>
+          <Text style={[type.headline, { color: colors.textOnPrimary }]}>Export</Text>
         )}
       </TouchableOpacity>
 
-      <Text style={[Typography.caption, styles.caption, { color: colors.textMuted }]}>
+      <Text style={[type.caption, styles.caption, { color: colors.textMuted }]}>
         Includes transcripts, detected parts, people, and insights. Audio files are not included.
       </Text>
     </SettingsScreen>

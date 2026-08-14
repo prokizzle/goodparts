@@ -1,6 +1,5 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { PipelineJob, JOB_TYPES } from '../../data/pipeline';
 import { JobStateChip } from '../JobStateChip';
@@ -12,7 +11,7 @@ interface QueueListProps {
 
 export function QueueList({ jobs }: QueueListProps) {
   const router = useRouter();
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   return (
     <>
@@ -22,7 +21,7 @@ export function QueueList({ jobs }: QueueListProps) {
         return (
           <View key={group.key} style={{ marginBottom: 6 }}>
             <View style={styles.sectionHead}>
-              <Text style={Typography.sectionEyebrow}>{group.label}</Text>
+              <Text style={type.sectionEyebrow}>{group.label}</Text>
             </View>
             <View style={styles.list}>
               {rows.map((job) => (

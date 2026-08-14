@@ -13,14 +13,16 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
-jest.mock('../../../theme/ThemeContext', () => ({
-  useTheme: () => ({
-    colors: {
-      accent: '#c4956a', background: '#f4f1ec', surfaceCard: '#fff', hairline: '#eee',
-      textPrimary: '#222', textSecondary: '#555', textMuted: '#888',
-    },
-  }),
-}));
+jest.mock('../../../theme/ThemeContext', () => {
+  // The real factory over the mock colors is the honest mock: the screen reads
+  // theme-merged variants (type.X) from useTheme since GOO-435.
+  const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
+  const colors = {
+    accent: '#c4956a', background: '#f4f1ec', surfaceCard: '#fff', hairline: '#eee',
+    textPrimary: '#222', textSecondary: '#555', textMuted: '#888',
+  };
+  return { useTheme: () => ({ colors, type: makeTypography(colors) }) };
+});
 jest.mock('../../ContentMenu', () => ({ ContentMenu: () => null }));
 jest.mock('../../ReflectButton', () => ({ ReflectButton: () => null }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));

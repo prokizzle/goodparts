@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Typography } from '../../src/design-tokens/typography';
 import { STATUS_FILTERS, StatusFilter } from '../../src/design-tokens/colors';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
@@ -27,7 +26,7 @@ export default function ActivityScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const jobs = usePipelineJobs();
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const statusTones = makeStatusTones(colors);
@@ -47,8 +46,8 @@ export default function ActivityScreen() {
         </TouchableOpacity>
       </View>
       <View style={styles.titleSection}>
-        <Text style={Typography.sectionEyebrow}>Background activity</Text>
-        <Text style={[Typography.display, { fontSize: 32, marginTop: 6 }]}>What&apos;s tending</Text>
+        <Text style={type.sectionEyebrow}>Background activity</Text>
+        <Text style={[type.display, { fontSize: 32, marginTop: 6 }]}>What&apos;s tending</Text>
       </View>
 
       <ScrollView

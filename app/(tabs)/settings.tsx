@@ -33,7 +33,7 @@ const SIZE_LABEL: Record<TextSize, string> = { small: 'Small', medium: 'Medium',
 export default function SettingsTab() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { colors, scheme } = useTheme();
+  const { colors, scheme, type } = useTheme();
   const entries = useJournalStore((s) => s.entries);
   const parts = useJournalStore((s) => s.parts);
   const uid = useJournalStore((s) => s.uid);
@@ -234,7 +234,7 @@ export default function SettingsTab() {
           >
             <GoodPartsIcon name="chevronLeft" size={34} color={colors.textSecondary} style={styles.backChevron} />
           </TouchableOpacity>
-          <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>SETTINGS</Text>
+          <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>SETTINGS</Text>
         </View>
 
         <View
@@ -247,8 +247,8 @@ export default function SettingsTab() {
             <Text style={[styles.avatarText, { color: colors.textOnPrimary }]}>{initial}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={[Typography.title2, { color: colors.textPrimary }]}>{profileName}</Text>
-            <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 3, fontStyle: 'italic' }]}>
+            <Text style={[type.title2, { color: colors.textPrimary }]}>{profileName}</Text>
+            <Text style={[type.caption, { color: colors.textSecondary, marginTop: 3, fontStyle: 'italic' }]}>
               {entries.length} {entries.length === 1 ? 'entry' : 'entries'} · {parts.length}{' '}
               {parts.length === 1 ? 'part' : 'parts'}
             </Text>

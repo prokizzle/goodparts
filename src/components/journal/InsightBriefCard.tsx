@@ -12,8 +12,8 @@ interface InsightBriefCardProps {
 }
 
 export function InsightBriefCard({ insight, onPress }: InsightBriefCardProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   const accent = insightAccentColor(insight);
   return (
     <PressableSurface onPress={onPress} style={styles.insightCard} accessibilityLabel="Open today's brief">

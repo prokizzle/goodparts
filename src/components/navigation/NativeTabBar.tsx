@@ -1,14 +1,13 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { TAB_CONFIG, makeTabColors } from './tabConfig';
 import { NativeTabBarProps, navigateToTab, selectedTabName, visibleTabRoutes } from './tabBarUtils';
 import { TAB_BAR_HEIGHT, TAB_BAR_BASE_MARGIN_BOTTOM } from './tabBarMetrics';
 
 export function NativeTabBar(props: NativeTabBarProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const tabColors = makeTabColors(colors);
-  const styles = makeStyles(colors, tabColors);
+  const styles = makeStyles(colors, tabColors, type);
   const routes = visibleTabRoutes(props.state);
   const selected = selectedTabName(props.state);
 
@@ -37,6 +36,7 @@ export function NativeTabBar(props: NativeTabBarProps) {
 const makeStyles = (
   colors: ReturnType<typeof useTheme>['colors'],
   tabColors: ReturnType<typeof makeTabColors>,
+  type: ReturnType<typeof useTheme>['type'],
 ) =>
   StyleSheet.create({
     bar: {
@@ -63,7 +63,7 @@ const makeStyles = (
       backgroundColor: `${colors.primary}16`,
     },
     label: {
-      fontFamily: Typography.tabLabel.fontFamily,
+      fontFamily: type.tabLabel.fontFamily,
       fontSize: 11,
       fontWeight: '700',
       color: tabColors.inactive,

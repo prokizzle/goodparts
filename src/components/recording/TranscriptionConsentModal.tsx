@@ -1,7 +1,6 @@
 import React from 'react';
 import { Modal, View, Text, TouchableOpacity } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { Typography } from '../../design-tokens/typography';
 import { makeStyles } from './TranscriptionConsentModal.styles';
 
 interface TranscriptionConsentModalProps {
@@ -23,17 +22,17 @@ export function TranscriptionConsentModal({
   onAccept,
   onDecline,
 }: TranscriptionConsentModalProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const styles = makeStyles(colors);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onDecline}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
-          <Text style={[Typography.title2, styles.title, { color: colors.textPrimary }]}>
+          <Text style={[type.title2, styles.title, { color: colors.textPrimary }]}>
             Transcribe in the cloud?
           </Text>
-          <Text style={[Typography.body, styles.body, { color: colors.textSecondary }]}>
+          <Text style={[type.body, styles.body, { color: colors.textSecondary }]}>
             Your recording is sent securely off-device, transcribed, then deleted. It's never used
             to train AI. You can switch to Private (on-device) mode anytime in Settings.
           </Text>

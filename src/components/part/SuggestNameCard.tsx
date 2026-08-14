@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { useJournalStore } from '../../store/journalStore';
@@ -39,7 +38,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
  *  name ideas grounded in the part's entries, and applies the tapped one via the
  *  existing rename path (offering a merge on a name collision). */
 export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCardProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const router = useRouter();
   const suggestPartNames = useJournalStore((s) => s.suggestPartNames);
@@ -169,7 +168,7 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
   // A part with no entries has nothing to ground a suggestion on.
   if (!canSuggestNames(entryCount)) {
     return (
-      <Text style={[Typography.caption, styles.hint]}>
+      <Text style={[type.caption, styles.hint]}>
         Journal more entries to get naming suggestions.
       </Text>
     );
@@ -179,7 +178,7 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
     return (
       <View style={styles.rowStart}>
         <ActivityIndicator color={colors.textMuted} size="small" />
-        <Text style={[Typography.caption, styles.loadingText]}>Finding names…</Text>
+        <Text style={[type.caption, styles.loadingText]}>Finding names…</Text>
       </View>
     );
   }
@@ -188,14 +187,14 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
     return (
       <View style={styles.suggestions}>
         <View style={styles.suggestionsHead}>
-          <Text style={[Typography.caption, styles.eyebrow]}>A FEW IDEAS</Text>
+          <Text style={[type.caption, styles.eyebrow]}>A FEW IDEAS</Text>
           <TouchableOpacity
             onPress={() => setPhase('idle')}
             disabled={applying !== null}
             accessibilityLabel="Dismiss suggestions"
             accessibilityRole="button"
           >
-            <Text style={[Typography.caption, styles.dismiss, applying !== null && styles.disabled]}>
+            <Text style={[type.caption, styles.dismiss, applying !== null && styles.disabled]}>
               Dismiss
             </Text>
           </TouchableOpacity>
@@ -226,13 +225,13 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
   if (phase === 'empty') {
     return (
       <View style={styles.rowStart}>
-        <Text style={[Typography.caption, styles.hint]}>No name ideas yet. Journal a bit more.</Text>
+        <Text style={[type.caption, styles.hint]}>No name ideas yet. Journal a bit more.</Text>
         <TouchableOpacity
           onPress={fetchSuggestions}
           accessibilityLabel="Try suggesting a name again"
           accessibilityRole="button"
         >
-          <Text style={[Typography.caption, styles.retry]}>Retry</Text>
+          <Text style={[type.caption, styles.retry]}>Retry</Text>
         </TouchableOpacity>
       </View>
     );
@@ -241,13 +240,13 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
   if (phase === 'error') {
     return (
       <View style={styles.rowStart}>
-        <Text style={[Typography.caption, styles.hint]}>Couldn&apos;t get suggestions.</Text>
+        <Text style={[type.caption, styles.hint]}>Couldn&apos;t get suggestions.</Text>
         <TouchableOpacity
           onPress={fetchSuggestions}
           accessibilityLabel="Try suggesting a name again"
           accessibilityRole="button"
         >
-          <Text style={[Typography.caption, styles.retry]}>Retry</Text>
+          <Text style={[type.caption, styles.retry]}>Retry</Text>
         </TouchableOpacity>
       </View>
     );

@@ -3,7 +3,6 @@ import { View, Text, TouchableOpacity, AppState, StyleSheet, type AppStateStatus
 import * as LocalAuthentication from 'expo-local-authentication';
 import { getAppLock } from '../services/appLockPreferences';
 import { useTheme } from '../theme/ThemeContext';
-import { Typography } from '../design-tokens/typography';
 import { GoodPartsIcon } from './GoodPartsIcon';
 
 // Gates the app behind a biometric prompt when App lock is enabled. Re-locks
@@ -11,7 +10,7 @@ import { GoodPartsIcon } from './GoodPartsIcon';
 // passcode again. When the device has no biometrics enrolled it fails open
 // rather than trapping the user out of their journal.
 export function AppLockGate({ children }: { children: React.ReactNode }) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const [locked, setLockedState] = useState(false);
   const [authing, setAuthing] = useState(false);
   const enabledRef = useRef(false);
@@ -93,8 +92,8 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <GoodPartsIcon name="lock" size={44} color={colors.textPrimary} style={styles.glyph} />
-      <Text style={[Typography.title2, { color: colors.textPrimary, marginBottom: 8 }]}>GoodParts is locked</Text>
-      <Text style={[Typography.body, { color: colors.textSecondary, marginBottom: 28, textAlign: 'center' }]}>
+      <Text style={[type.title2, { color: colors.textPrimary, marginBottom: 8 }]}>GoodParts is locked</Text>
+      <Text style={[type.body, { color: colors.textSecondary, marginBottom: 28, textAlign: 'center' }]}>
         Unlock to continue your practice.
       </Text>
       <TouchableOpacity
@@ -103,7 +102,7 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
         disabled={authing}
         activeOpacity={0.8}
       >
-        <Text style={[Typography.headline, { color: colors.textOnPrimary }]}>
+        <Text style={[type.headline, { color: colors.textOnPrimary }]}>
           {authing ? 'Unlocking…' : 'Unlock'}
         </Text>
       </TouchableOpacity>

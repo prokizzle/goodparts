@@ -1,6 +1,5 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { STEP_COPY } from './onboardingCopy';
 
@@ -11,7 +10,8 @@ interface OnboardingWelcomeProps {
 const copy = STEP_COPY[0];
 
 export function OnboardingWelcome({ onNext }: OnboardingWelcomeProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
+  const styles = makeStyles(type);
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       <View style={styles.constellation}>
@@ -25,13 +25,13 @@ export function OnboardingWelcome({ onNext }: OnboardingWelcomeProps) {
         </View>
       </View>
       <View style={{ flex: 1 }} />
-      <Text style={[Typography.sectionEyebrow, { textAlign: 'center', color: colors.textSecondary }]}>
+      <Text style={[type.sectionEyebrow, { textAlign: 'center', color: colors.textSecondary }]}>
         {copy.eyebrow}
       </Text>
-      <Text style={[Typography.display, { textAlign: 'center', fontSize: 36 }]}>
+      <Text style={[type.display, { textAlign: 'center', fontSize: 36 }]}>
         You are many parts<Text style={{ color: colors.accent }}>.</Text>
       </Text>
-      <Text style={[Typography.subheadline, { textAlign: 'center', marginTop: 14, maxWidth: 300, alignSelf: 'center', color: colors.textSecondary }]}>
+      <Text style={[type.subheadline, { textAlign: 'center', marginTop: 14, maxWidth: 300, alignSelf: 'center', color: colors.textSecondary }]}>
         {copy.subCopy}
       </Text>
       <TouchableOpacity style={[styles.cta, { backgroundColor: colors.primary }]} onPress={onNext} activeOpacity={0.85}>
@@ -41,12 +41,14 @@ export function OnboardingWelcome({ onNext }: OnboardingWelcomeProps) {
   );
 }
 
-const styles = StyleSheet.create({
+// Factory (not a module-level StyleSheet) because the font families come from the
+// themed typography, which only exists inside the hook.
+const makeStyles = (type: ReturnType<typeof useTheme>['type']) => StyleSheet.create({
   screen: { padding: 32, paddingBottom: 160 },
   cta: { marginTop: 32, height: 54, borderRadius: 16, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
-  ctaText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, fontWeight: '700' },
+  ctaText: { fontFamily: type.headline.fontFamily, fontSize: 15, fontWeight: '700' },
   constellation: { height: 220, position: 'relative' },
   constDot: { position: 'absolute', borderRadius: 50, opacity: 0.7 },
   constCore: { position: 'absolute', width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 24px rgba(196,149,106,0.4)' },
-  coreText: { fontFamily: Typography.title2.fontFamily, fontSize: 22 },
+  coreText: { fontFamily: type.title2.fontFamily, fontSize: 22 },
 });

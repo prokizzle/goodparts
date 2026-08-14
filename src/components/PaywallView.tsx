@@ -4,7 +4,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRevenueCat } from '../revenuecat/provider';
 import { ENTITLEMENT_ID } from '../revenuecat/config';
 import { isPurchaseUserCancelled } from '../revenuecat/errors';
-import { Typography } from '../design-tokens/typography';
 import { useTheme } from '../theme/ThemeContext';
 import { PRO_FEATURES } from './paywallCopy';
 import { PaywallFeatureRow } from './paywall/PaywallFeatureRow';
@@ -21,8 +20,8 @@ import { makeStyles } from './PaywallView.styles';
 interface PaywallViewProps { onDismiss: () => void }
 
 export function PaywallView({ onDismiss }: PaywallViewProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   const { offerings, purchasePackage, purchaseProduct, activeProducts, restorePurchases, isReady, error, productsUnavailable, retryLoadProducts } = useRevenueCat();
   const [purchasing, setPurchasing] = useState(false);
   const insets = useSafeAreaInsets();
@@ -67,8 +66,8 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
         </TouchableOpacity>
       </View>
       <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
-        <Text style={[Typography.display, { color: colors.textPrimary }]}>GoodParts<Text style={{ color: colors.accent }}> Pro</Text></Text>
-        <Text style={[Typography.subheadline, { marginTop: 8, color: colors.textSecondary, fontStyle: 'normal' }]}>
+        <Text style={[type.display, { color: colors.textPrimary }]}>GoodParts<Text style={{ color: colors.accent }}> Pro</Text></Text>
+        <Text style={[type.subheadline, { marginTop: 8, color: colors.textSecondary, fontStyle: 'normal' }]}>
           Unlimited entries. Keep meeting the parts of you that show up.
         </Text>
         <View style={styles.featureList}>
@@ -109,12 +108,12 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
             ))}
           </View>
         ) : error ? (
-          <Text style={[Typography.caption, { marginTop: 40, textAlign: 'center', color: colors.textMuted }]}>
+          <Text style={[type.caption, { marginTop: 40, textAlign: 'center', color: colors.textMuted }]}>
             Purchases aren't available right now. Please try again later.
           </Text>
         ) : productsUnavailable ? (
           <View style={{ marginTop: 40, alignItems: 'center', gap: 12 }}>
-            <Text style={[Typography.caption, { textAlign: 'center', color: colors.textMuted }]}>
+            <Text style={[type.caption, { textAlign: 'center', color: colors.textMuted }]}>
               Plans couldn't be loaded right now. Check your connection and try again.
             </Text>
             <TouchableOpacity onPress={retryLoadProducts} accessibilityRole="button" style={styles.restoreBtn}>
@@ -124,7 +123,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
         ) : (
           <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
         )}
-        <Text style={[Typography.caption, { marginTop: 24, textAlign: 'center', color: colors.textMuted }]}>
+        <Text style={[type.caption, { marginTop: 24, textAlign: 'center', color: colors.textMuted }]}>
           Payment will be charged to your {Platform.OS === 'android' ? 'Google Play' : 'Apple ID'} account. Subscription automatically renews unless canceled at least 24 hours before the end of the current period.
         </Text>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 20, marginTop: 12 }}>
@@ -132,7 +131,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
             onPress={() => openLink('https://feelingmindful.com/apps/good-parts/privacy')}
             accessibilityRole="link"
           >
-            <Text style={[Typography.caption, { color: colors.textSecondary, textDecorationLine: 'underline' }]}>
+            <Text style={[type.caption, { color: colors.textSecondary, textDecorationLine: 'underline' }]}>
               Privacy Policy
             </Text>
           </TouchableOpacity>
@@ -140,7 +139,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
             onPress={() => openLink('https://feelingmindful.com/apps/good-parts/terms')}
             accessibilityRole="link"
           >
-            <Text style={[Typography.caption, { color: colors.textSecondary, textDecorationLine: 'underline' }]}>
+            <Text style={[type.caption, { color: colors.textSecondary, textDecorationLine: 'underline' }]}>
               Terms of Use
             </Text>
           </TouchableOpacity>

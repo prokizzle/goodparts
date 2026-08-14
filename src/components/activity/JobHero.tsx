@@ -1,5 +1,4 @@
 import { View, Text, StyleSheet } from 'react-native';
-import { Typography } from '../../design-tokens/typography';
 import { JobType, PipelineJob } from '../../data/pipeline';
 import { TYPE_ICONS } from './activityDetailUtils';
 import { useTheme } from '../../theme/ThemeContext';
@@ -10,15 +9,20 @@ interface JobHeroProps {
 }
 
 export function JobHero({ job, typeInfo }: JobHeroProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   return (
     <View style={styles.heroRow}>
       <JobTypeBadge type={job.type} tone={typeInfo.tone} size={48} />
       <View style={{ flex: 1 }}>
-        <Text style={[Typography.sectionEyebrow, styles.eyebrow]}>
+        <Text style={[type.sectionEyebrow, styles.eyebrow]}>
           {typeInfo.label}
         </Text>
-        <Text style={[styles.heroTitle, { color: colors.textPrimary }]}>
+        <Text
+          style={[
+            styles.heroTitle,
+            { fontFamily: type.title2.fontFamily, color: colors.textPrimary },
+          ]}
+        >
           {job.title}
         </Text>
       </View>
@@ -64,7 +68,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   heroTitle: {
-    fontFamily: Typography.title2.fontFamily,
     fontSize: 22,
     lineHeight: 26,
     marginTop: 3,

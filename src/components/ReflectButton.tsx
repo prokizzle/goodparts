@@ -1,5 +1,4 @@
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { Typography } from '../design-tokens/typography';
 import { HitTarget, Radius, Spacing } from '../design-tokens/spacing';
 import { useTheme } from '../theme/ThemeContext';
 import { GoodPartsIcon } from './GoodPartsIcon';
@@ -32,7 +31,7 @@ interface ReflectButtonProps {
  * how IFS treats them — the invitation belongs on the screen you opened on purpose.
  */
 export function ReflectButton({ subject, style }: ReflectButtonProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const { openReflectRecord, takeInFlight } = useRecording();
   const styles = makeStyles(colors);
 
@@ -63,7 +62,7 @@ export function ReflectButton({ subject, style }: ReflectButtonProps) {
     >
       <View style={styles.row}>
         <GoodPartsIcon name="micFill" size={15} color={colors.accent} />
-        <Text style={[Typography.subheadline, { color: colors.accent }]}>
+        <Text style={[type.subheadline, { color: colors.accent }]}>
           {REFLECT_BUTTON_LABEL}
         </Text>
       </View>

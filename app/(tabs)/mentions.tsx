@@ -1,7 +1,6 @@
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
 import { useRouter } from 'expo-router';
-import { Typography } from '../../src/design-tokens/typography';
 import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
 import { CollectionStatsCard } from '../../src/components/CollectionStatsCard';
@@ -17,14 +16,14 @@ export default function MentionsTab() {
   // first rows of this screen (GOO-368).
   const topOffset = useAppTopBarContentOffset();
   const router = useRouter();
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const { mentions, isLoading, error } = useJournalStore();
   return (
     <ScrollView contentContainerStyle={{ paddingTop: topOffset + 10, paddingBottom: 120 }} style={{ backgroundColor: colors.background }}>
       <View style={{ paddingHorizontal: 24, paddingBottom: 16 }}>
-        <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>MENTIONS</Text>
-        <Text style={[Typography.display, { fontSize: 32, marginTop: 4 }]}>{isLoading && mentions.length === 0 ? 'Mentions' : `${mentions.length} mentions`}<Text style={{ color: colors.accent }}>.</Text></Text>
+        <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>MENTIONS</Text>
+        <Text style={[type.display, { fontSize: 32, marginTop: 4 }]}>{isLoading && mentions.length === 0 ? 'Mentions' : `${mentions.length} mentions`}<Text style={{ color: colors.accent }}>.</Text></Text>
       </View>
       {/* "These two might be the same person — merge?" (GOO-330), surfaced here so
           it's actionable without opening a mention. */}
@@ -56,12 +55,12 @@ export default function MentionsTab() {
                 {kindGlyph ? (
                   <GoodPartsIcon name={kindGlyph} size={18} color={colors.accent} />
                 ) : (
-                  <Text style={[Typography.title2, { color: colors.accent }]}>{(m.name || m.canonicalName || '?')[0].toUpperCase()}</Text>
+                  <Text style={[type.title2, { color: colors.accent }]}>{(m.name || m.canonicalName || '?')[0].toUpperCase()}</Text>
                 )}
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={[Typography.title2, { fontSize: 18 }]}>{m.name || m.canonicalName}</Text>
-                <Text style={[Typography.caption, { color: colors.textMuted, marginTop: 2 }]}>{mentionSubtypeLabel(m)}{m.frequency != null ? ` · ${m.frequency} entries` : ''}</Text>
+                <Text style={[type.title2, { fontSize: 18 }]}>{m.name || m.canonicalName}</Text>
+                <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]}>{mentionSubtypeLabel(m)}{m.frequency != null ? ` · ${m.frequency} entries` : ''}</Text>
               </View>
             </View>
           </TouchableOpacity>

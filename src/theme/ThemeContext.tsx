@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useColorScheme } from 'react-native';
 import * as SystemUI from 'expo-system-ui';
 import { Colors, ColorsDark, type ThemeColors } from '../design-tokens/colors';
+import { makeTypography, type ThemedTypography } from '../design-tokens/typography';
 import {
   getAppearance,
   setThemeScheme as persistScheme,
@@ -16,6 +17,7 @@ export interface ThemeContextValue {
   scheme: ThemeScheme; // user's choice: light | dark | system
   resolved: 'light' | 'dark'; // what 'system' actually resolves to right now
   colors: ThemeColors;
+  type: ThemedTypography; // theme + text-scale aware Typography variants
   textSize: TextSize;
   textScale: number;
   ready: boolean; // false until persisted prefs have loaded
@@ -78,25 +80,36 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     SystemUI.setBackgroundColorAsync(palette.background).catch(() => {});
   }, [scheme, system]);
 
-  const value = useMemo<ThemeContextValue>(() => {
-    const resolved = resolveScheme(scheme, system);
-    return {
+  const resolved = resolveScheme(scheme, system);
+  const colors = resolved === 'dark' ? ColorsDark : Colors;
+  const textScale = TEXT_SCALE[textSize];
+
+  // Memoized beside colors so every consumer of `type` shares one variant set
+  // per (palette, text scale) pair instead of rebuilding it on each render.
+  const type = useMemo(() => makeTypography(colors, textScale), [colors, textScale]);
+
+  const value = useMemo<ThemeContextValue>(
+    () => ({
       scheme,
       resolved,
-      colors: resolved === 'dark' ? ColorsDark : Colors,
+      colors,
+      type,
       textSize,
-      textScale: TEXT_SCALE[textSize],
+      textScale,
       ready,
       setScheme,
       setTextSize,
-    };
-  }, [scheme, system, textSize, ready, setScheme, setTextSize]);
+    }),
+    [scheme, resolved, colors, type, textSize, textScale, ready, setScheme, setTextSize],
+  );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
 // Falls back to the light palette when used outside a provider so that isolated
 // component tests and any pre-migration render path stay safe.
+const fallbackType = makeTypography(Colors);
+
 export function useTheme(): ThemeContextValue {
   const ctx = useContext(ThemeContext);
   if (ctx) return ctx;
@@ -104,6 +117,7 @@ export function useTheme(): ThemeContextValue {
     scheme: 'light',
     resolved: 'light',
     colors: Colors,
+    type: fallbackType,
     textSize: 'medium',
     textScale: 1,
     ready: true,

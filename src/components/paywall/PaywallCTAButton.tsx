@@ -1,5 +1,4 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { packageTypeLabel, ctaLabel } from '../paywallCopy';
 
@@ -28,8 +27,8 @@ export function PaywallCTAButton({
   purchasing,
   onPress,
 }: Props) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   const typeKey = packageType ?? identifier;
   const label = packageTypeLabel(typeKey);
 
@@ -61,7 +60,10 @@ export function PaywallCTAButton({
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const makeStyles = (
+  colors: ReturnType<typeof useTheme>['colors'],
+  type: ReturnType<typeof useTheme>['type'],
+) =>
   StyleSheet.create({
     card: {
       flexDirection: 'row',
@@ -77,16 +79,16 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       flex: 1,
     },
     title: {
-      ...Typography.headline,
+      ...type.headline,
       color: colors.textPrimary,
     },
     price: {
-      ...Typography.body,
+      ...type.body,
       color: colors.textSecondary,
       marginTop: 2,
     },
     priceDetail: {
-      ...Typography.caption,
+      ...type.caption,
       color: colors.textMuted,
       marginTop: 2,
     },
@@ -114,7 +116,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderColor: colors.hairline,
     },
     btnText: {
-      fontFamily: Typography.headline.fontFamily,
+      fontFamily: type.headline.fontFamily,
       fontSize: 14,
       fontWeight: '700',
       // textOnPrimary, not white: ColorsDark.primary is a light sage (#a8b5a0),

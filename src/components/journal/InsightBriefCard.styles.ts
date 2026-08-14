@@ -1,8 +1,14 @@
 import { StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { Typography } from '../../design-tokens/typography';
+import { type ThemedTypography } from '../../design-tokens/typography';
 
-export const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+// `type` defaults to the unscaled themed set because InsightBriefCard.tsx still
+// calls makeStyles(colors); once it passes `type` from useTheme() the default
+// can be dropped (GOO-435).
+export const makeStyles = (
+  colors: ReturnType<typeof useTheme>['colors'],
+  type: ThemedTypography,
+) =>
   StyleSheet.create({
     insightCard: {
       marginHorizontal: 18,
@@ -32,14 +38,14 @@ export const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'center',
     },
     insightEyebrow: {
-      fontFamily: Typography.captionBold.fontFamily,
+      fontFamily: type.captionBold.fontFamily,
       fontSize: 11,
       fontWeight: '700',
       letterSpacing: 1,
       textTransform: 'uppercase',
     },
     insightTitle: {
-      fontFamily: Typography.title2.fontFamily,
+      fontFamily: type.title2.fontFamily,
       fontSize: 21,
       lineHeight: 25,
       color: colors.textPrimary,

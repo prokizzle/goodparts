@@ -1,5 +1,4 @@
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 
 interface CollectionStateViewProps {
@@ -14,8 +13,8 @@ interface CollectionStateViewProps {
  * a retryable error, or a genuine empty state. Never substitutes demo data.
  */
 export function CollectionStateView({ isLoading, error, emptyText, onRetry }: CollectionStateViewProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   if (isLoading) {
     return (
       <View style={styles.container}>
@@ -49,8 +48,8 @@ export function CollectionStateView({ isLoading, error, emptyText, onRetry }: Co
  * refresh failed — so stale data is never presented as if it were fresh.
  */
 export function RefreshErrorBanner({ onRetry }: { onRetry: () => void }) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   return (
     <TouchableOpacity onPress={onRetry} style={styles.banner} accessibilityRole="button">
       <Text style={styles.bannerText}>Couldn’t refresh. Showing saved data. Tap to retry.</Text>
@@ -58,7 +57,10 @@ export function RefreshErrorBanner({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const makeStyles = (
+  colors: ReturnType<typeof useTheme>['colors'],
+  type: ReturnType<typeof useTheme>['type'],
+) =>
   StyleSheet.create({
     banner: {
       marginHorizontal: 18,
@@ -71,7 +73,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       backgroundColor: `${colors.error}14`,
     },
     bannerText: {
-      ...Typography.caption,
+      ...type.caption,
       color: colors.error,
     },
     container: {
@@ -87,13 +89,13 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       gap: 10,
     },
     title: {
-      ...Typography.title2,
+      ...type.title2,
       fontSize: 18,
       color: colors.textPrimary,
       textAlign: 'center',
     },
     body: {
-      ...Typography.subheadline,
+      ...type.subheadline,
       color: colors.textSecondary,
       textAlign: 'center',
     },
@@ -105,7 +107,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       backgroundColor: colors.primary,
     },
     retryText: {
-      ...Typography.captionBold,
+      ...type.captionBold,
       color: colors.background,
       letterSpacing: 0.4,
     },

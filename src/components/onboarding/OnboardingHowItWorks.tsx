@@ -1,6 +1,5 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { STEP_COPY, HOW_IT_WORKS_STEPS } from './onboardingCopy';
@@ -12,12 +11,12 @@ interface OnboardingHowItWorksProps {
 const copy = STEP_COPY[2];
 
 export function OnboardingHowItWorks({ onNext }: OnboardingHowItWorksProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   return (
     <ScrollView contentContainerStyle={styles.screen}>
-      <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>{copy.eyebrow}</Text>
-      <Text style={[Typography.display, { fontSize: 30, marginTop: 10 }]}>
+      <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>{copy.eyebrow}</Text>
+      <Text style={[type.display, { fontSize: 30, marginTop: 10 }]}>
         Speak, then listen<Text style={{ color: colors.accent }}>.</Text>
       </Text>
       <View style={{ marginTop: 24, gap: 12 }}>
@@ -33,10 +32,10 @@ export function OnboardingHowItWorks({ onNext }: OnboardingHowItWorksProps) {
               <GoodPartsIcon name={s.icon} size={20} color={i === 0 ? colors.textOnPrimary : colors.textPrimary} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={[Typography.headline, { color: i === 0 ? colors.primary : colors.textPrimary }]}>
+              <Text style={[type.headline, { color: i === 0 ? colors.primary : colors.textPrimary }]}>
                 {s.title}
               </Text>
-              <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>
+              <Text style={[type.caption, { color: colors.textSecondary, marginTop: 2 }]}>
                 {s.desc}
               </Text>
             </View>
@@ -50,11 +49,14 @@ export function OnboardingHowItWorks({ onNext }: OnboardingHowItWorksProps) {
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const makeStyles = (
+  colors: ReturnType<typeof useTheme>['colors'],
+  type: ReturnType<typeof useTheme>['type'],
+) =>
   StyleSheet.create({
     screen: { padding: 32, paddingBottom: 160 },
     cta: { marginTop: 32, height: 54, borderRadius: 16, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
-    ctaText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, fontWeight: '700', color: colors.textOnPrimary },
+    ctaText: { fontFamily: type.headline.fontFamily, fontSize: 15, fontWeight: '700', color: colors.textOnPrimary },
     howStep: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 14, backgroundColor: colors.surfaceCard, borderWidth: 0.5, borderColor: colors.hairline },
     howStepIcon: { width: 46, height: 46, borderRadius: 12, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   });

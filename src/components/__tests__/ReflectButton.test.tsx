@@ -29,16 +29,26 @@ jest.mock('../recording/RecordingProvider', () => ({
   useRecording: () => ({ ...mockRecording, openReflectRecord: mockOpenReflectRecord }),
 }));
 
-jest.mock('../../theme/ThemeContext', () => ({
-  useTheme: () => ({
-    colors: {
-      accent: '#c4956a',
-      white: '#fff',
-      textPrimary: '#222',
-      textSecondary: '#555',
-    },
-  }),
-}));
+jest.mock('../../theme/ThemeContext', () => {
+  // The honest mock for `type`: the real makeTypography over the mock palette,
+  // so the component sees exactly the shape production hands it (GOO-435).
+  const { Colors } = jest.requireActual<typeof import('../../design-tokens/colors')>(
+    '../../design-tokens/colors',
+  );
+  const { makeTypography } = jest.requireActual<typeof import('../../design-tokens/typography')>(
+    '../../design-tokens/typography',
+  );
+  const colors = {
+    ...Colors,
+    accent: '#c4956a',
+    white: '#fff',
+    textPrimary: '#222',
+    textSecondary: '#555',
+  };
+  return {
+    useTheme: () => ({ colors, type: makeTypography(colors) }),
+  };
+});
 
 // The icon set reaches for native glyph tables; this button's behaviour does not depend on
 // which glyph rendered, only that the control exists and responds.

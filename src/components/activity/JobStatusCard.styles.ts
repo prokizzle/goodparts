@@ -1,8 +1,14 @@
 import { StyleSheet } from 'react-native';
-import { Typography } from '../../design-tokens/typography';
+import { type ThemedTypography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 
-export const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+// `type` defaults to the unscaled themed set because JobStatusCard.tsx still
+// calls makeStyles(colors); once it passes `type` from useTheme() the default
+// can be dropped (GOO-435).
+export const makeStyles = (
+  colors: ReturnType<typeof useTheme>['colors'],
+  type: ThemedTypography,
+) =>
   StyleSheet.create({
     statusCard: {
       borderRadius: 16,
@@ -31,7 +37,7 @@ export const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       gap: 8,
     },
     statusHeadline: {
-      fontFamily: Typography.title2.fontFamily,
+      fontFamily: type.title2.fontFamily,
       fontSize: 19,
       color: colors.textPrimary,
       lineHeight: 22,

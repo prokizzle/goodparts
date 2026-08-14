@@ -15,7 +15,6 @@ import { GoogleSigninButton } from '@react-native-google-signin/google-signin';
 
 import { useTheme } from '../../src/theme/ThemeContext';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
-import { Typography } from '../../src/design-tokens/typography';
 import { signIn, AuthCancelledError, type AuthProvider } from '../../src/services/accountAuth';
 import {
   AnonymousDataMergeDeferredError,
@@ -26,7 +25,7 @@ import {
 import { useJournalStore } from '../../src/store/journalStore';
 
 export default function SignInScreen() {
-  const { colors, scheme } = useTheme();
+  const { colors, scheme, type } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [pending, setPending] = useState<AuthProvider | null>(null);
@@ -97,11 +96,11 @@ export default function SignInScreen() {
       <View style={styles.body}>
         <GoodPartsIcon name="sparkles" size={56} color={colors.primary} style={styles.glyph} />
 
-        <Text style={[Typography.title, styles.title, { color: colors.textPrimary }]}>
+        <Text style={[type.title, styles.title, { color: colors.textPrimary }]}>
           Create your account
         </Text>
 
-        <Text style={[Typography.body, styles.subtitle, { color: colors.textSecondary }]}>
+        <Text style={[type.body, styles.subtitle, { color: colors.textSecondary }]}>
           Save your parts and sync across devices.
         </Text>
 
@@ -152,7 +151,7 @@ export default function SignInScreen() {
           </View>
         </View>
 
-        <Text style={[Typography.caption, styles.disclaimer, { color: colors.textMuted }]}>
+        <Text style={[type.caption, styles.disclaimer, { color: colors.textMuted }]}>
           Signing in links this journal to your account so your parts sync across devices.
           Your entries stay on the same account.
         </Text>

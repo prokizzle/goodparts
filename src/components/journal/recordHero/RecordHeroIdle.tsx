@@ -11,7 +11,6 @@ import {
 } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { HitTarget } from "../../../design-tokens/spacing";
-import { Typography } from "../../../design-tokens/typography";
 import { useTheme } from "../../../theme/ThemeContext";
 import { ContentMenu } from "../../ContentMenu";
 import { GoodPartsIcon } from "../../GoodPartsIcon";
@@ -57,8 +56,8 @@ export function RecordHeroIdle({
   onRecordFree,
   onDismissPrompt,
 }: RecordHeroIdleProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   const scrollRef = useRef<ScrollView>(null);
   // Seed with the window width so the first paint renders full-width pages instead
   // of zero-width (invisible) ones; onLayout corrects it to the card's exact width
@@ -177,7 +176,7 @@ export function RecordHeroIdle({
                 >
                   <Text
                     style={[
-                      Typography.sectionEyebrow,
+                      type.sectionEyebrow,
                       { color: colors.textSecondary },
                     ]}
                   >
@@ -256,7 +255,7 @@ export function RecordHeroIdle({
           <View style={styles.soloEyebrowRow}>
             <Text
               style={[
-                Typography.sectionEyebrow,
+                type.sectionEyebrow,
                 { color: colors.textSecondary },
               ]}
             >
@@ -295,7 +294,10 @@ export function RecordHeroIdle({
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>["colors"]) =>
+const makeStyles = (
+  colors: ReturnType<typeof useTheme>["colors"],
+  type: ReturnType<typeof useTheme>["type"],
+) =>
   StyleSheet.create({
     recordContent: {
       alignItems: "center",
@@ -341,7 +343,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>["colors"]) =>
       right: -(HitTarget - CHEVRON_GUTTER) / 2,
     },
     promptHeadline: {
-      fontFamily: Typography.title2.fontFamily,
+      fontFamily: type.title2.fontFamily,
       fontSize: 19,
       lineHeight: 25,
       color: colors.textPrimary,

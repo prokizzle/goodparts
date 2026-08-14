@@ -33,8 +33,8 @@ export default function MentionDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
 
   const storeMention = useJournalStore((s) => s.mentions.find((m) => m.id === id));
   const loadMention = useJournalStore((s) => s.loadMention);
@@ -128,8 +128,8 @@ export default function MentionDetail() {
           </View>
         ) : (
           <>
-            <Text style={[Typography.title2, { marginTop: 24 }]}>Mention not found</Text>
-            <Text style={[Typography.subheadline, { marginTop: 6 }]}>
+            <Text style={[type.title2, { marginTop: 24 }]}>Mention not found</Text>
+            <Text style={[type.subheadline, { marginTop: 6 }]}>
               It may still be loading, or it has been removed.
             </Text>
           </>
@@ -230,7 +230,7 @@ export default function MentionDetail() {
             {kindGlyph ? (
               <GoodPartsIcon name={kindGlyph} size={22} color={colors.accent} />
             ) : (
-              <Text style={[Typography.title2, { color: colors.accent, fontSize: 22 }]}>
+              <Text style={[type.title2, { color: colors.accent, fontSize: 22 }]}>
                 {(mention.name || mention.canonicalName || '?')[0].toUpperCase()}
               </Text>
             )}
@@ -263,7 +263,7 @@ export default function MentionDetail() {
               </View>
             ) : (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <Text style={[Typography.title2, { flexShrink: 1 }]}>
+                <Text style={[type.title2, { flexShrink: 1 }]}>
                   {mention.name || mention.canonicalName}
                 </Text>
                 <TouchableOpacity
@@ -294,7 +294,7 @@ export default function MentionDetail() {
 
         {mention.summary ? (
           <SurfaceCard style={styles.card}>
-            <Text style={Typography.body}>{mention.summary}</Text>
+            <Text style={type.body}>{mention.summary}</Text>
           </SurfaceCard>
         ) : null}
 
@@ -356,7 +356,7 @@ export default function MentionDetail() {
             <ActivityIndicator color={colors.textMuted} />
           </View>
         ) : appearances.length === 0 ? (
-          <Text style={[Typography.subheadline, styles.empty]}>No entries recorded for this mention yet.</Text>
+          <Text style={[type.subheadline, styles.empty]}>No entries recorded for this mention yet.</Text>
         ) : (
           <View style={styles.appearanceList}>
             {appearances.map((a, i) => {
@@ -378,7 +378,7 @@ export default function MentionDetail() {
               );
             })}
             {appearances.length >= APPEARANCE_CAP && (
-              <Text style={[Typography.caption, styles.cap]}>Showing the {APPEARANCE_CAP} most recent.</Text>
+              <Text style={[type.caption, styles.cap]}>Showing the {APPEARANCE_CAP} most recent.</Text>
             )}
           </View>
         )}
@@ -387,7 +387,7 @@ export default function MentionDetail() {
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnType<typeof useTheme>['type']) =>
   StyleSheet.create({
     notFound: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 18 },
     // Row, so the ContentMenu sits beside the back button rather than under it.
@@ -431,7 +431,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 22, marginTop: 18 },
     stat: { gap: 2 },
     statValue: { fontFamily: Typography.title2.fontFamily, fontSize: 18, color: colors.textPrimary },
-    statLabel: { ...Typography.caption, textTransform: 'uppercase', letterSpacing: 0.5 },
+    statLabel: { ...type.caption, textTransform: 'uppercase', letterSpacing: 0.5 },
     section: { paddingHorizontal: 0, paddingTop: 24, paddingBottom: 8 },
     relatedList: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     relatedChip: {

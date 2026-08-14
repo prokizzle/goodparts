@@ -1,5 +1,4 @@
 import { StyleProp, StyleSheet, Text, TouchableOpacity, View, ViewStyle } from 'react-native';
-import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 
@@ -11,10 +10,10 @@ interface SectionHeadProps {
 }
 
 export function SectionHead({ title, action, onAction, style }: SectionHeadProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   return (
     <View style={[styles.sectionHead, style]}>
-      <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>{title}</Text>
+      <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>{title}</Text>
       {action && onAction && (
         <TouchableOpacity
           onPress={onAction}

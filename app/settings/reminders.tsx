@@ -6,7 +6,6 @@ import {
   SettingsGroupLabel,
 } from '../../src/components/settings/SettingsScreen';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { Typography } from '../../src/design-tokens/typography';
 import {
   getReminders,
   formatTime,
@@ -21,7 +20,7 @@ import { applyReminders } from '../../src/services/reminderActivation';
 const TOGGLE_OFF = 'rgba(120,120,128,0.18)';
 
 export default function RemindersScreen() {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const [prefs, setPrefs] = useState<ReminderPrefs>(DEFAULT_REMINDERS);
 
   useEffect(() => {
@@ -76,8 +75,8 @@ export default function RemindersScreen() {
       <SettingsCard>
         <View style={styles.row}>
           <View style={styles.rowText}>
-            <Text style={[Typography.body, { color: colors.textPrimary }]}>Enable reminders</Text>
-            <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>
+            <Text style={[type.body, { color: colors.textPrimary }]}>Enable reminders</Text>
+            <Text style={[type.caption, { color: colors.textSecondary, marginTop: 2 }]}>
               A soft prompt to pause and listen inward
             </Text>
           </View>
@@ -109,14 +108,14 @@ export default function RemindersScreen() {
           <SettingsGroupLabel>Time</SettingsGroupLabel>
           <SettingsCard>
             <View style={styles.timeHeader}>
-              <Text style={[Typography.title2, { color: colors.textPrimary }]}>
+              <Text style={[type.title2, { color: colors.textPrimary }]}>
                 {formatTime(prefs.hour, prefs.minute)}
               </Text>
             </View>
 
             <View style={styles.stepperRow}>
               <View style={styles.stepperGroup}>
-                <Text style={[Typography.caption, { color: colors.textSecondary, marginBottom: 8 }]}>
+                <Text style={[type.caption, { color: colors.textSecondary, marginBottom: 8 }]}>
                   Hour
                 </Text>
                 <View style={styles.stepperControls}>
@@ -129,7 +128,7 @@ export default function RemindersScreen() {
                   >
                     <Text style={[styles.stepGlyph, { color: colors.textPrimary }]}>−</Text>
                   </Pressable>
-                  <Text style={[Typography.body, styles.stepValue, { color: colors.textPrimary }]}>
+                  <Text style={[type.body, styles.stepValue, { color: colors.textPrimary }]}>
                     {String(prefs.hour).padStart(2, '0')}
                   </Text>
                   <Pressable
@@ -145,7 +144,7 @@ export default function RemindersScreen() {
               </View>
 
               <View style={styles.stepperGroup}>
-                <Text style={[Typography.caption, { color: colors.textSecondary, marginBottom: 8 }]}>
+                <Text style={[type.caption, { color: colors.textSecondary, marginBottom: 8 }]}>
                   Minute
                 </Text>
                 <View style={styles.stepperControls}>
@@ -158,7 +157,7 @@ export default function RemindersScreen() {
                   >
                     <Text style={[styles.stepGlyph, { color: colors.textPrimary }]}>−</Text>
                   </Pressable>
-                  <Text style={[Typography.body, styles.stepValue, { color: colors.textPrimary }]}>
+                  <Text style={[type.body, styles.stepValue, { color: colors.textPrimary }]}>
                     {String(prefs.minute).padStart(2, '0')}
                   </Text>
                   <Pressable
@@ -194,7 +193,7 @@ export default function RemindersScreen() {
                   >
                     <Text
                       style={[
-                        Typography.captionBold,
+                        type.captionBold,
                         { color: selected ? colors.textOnPrimary : colors.textSecondary },
                       ]}
                     >

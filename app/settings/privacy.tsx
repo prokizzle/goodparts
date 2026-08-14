@@ -1,7 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { Typography } from '../../src/design-tokens/typography';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
 import { GoodPartsIcon, type GoodPartsIconName } from '../../src/components/GoodPartsIcon';
 
@@ -35,7 +34,7 @@ const BLOCKS: PrivacyBlock[] = [
 ];
 
 export default function PrivacyScreen() {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
 
   return (
     <SettingsScreen title="Privacy & data" subtitle="Your words stay yours">
@@ -44,11 +43,11 @@ export default function PrivacyScreen() {
           <View style={styles.cardBody}>
             <View style={styles.headingRow}>
               <GoodPartsIcon name={block.icon} size={22} color={colors.accent} />
-              <Text style={[Typography.headline, styles.heading, { color: colors.textPrimary }]}>
+              <Text style={[type.headline, styles.heading, { color: colors.textPrimary }]}>
                 {block.heading}
               </Text>
             </View>
-            <Text style={[Typography.body, { color: colors.textSecondary }]}>{block.body}</Text>
+            <Text style={[type.body, { color: colors.textSecondary }]}>{block.body}</Text>
           </View>
         </SettingsCard>
       ))}

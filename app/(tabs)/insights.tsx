@@ -1,7 +1,6 @@
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
-import { Typography } from '../../src/design-tokens/typography';
 import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
@@ -15,15 +14,15 @@ export default function InsightsTab() {
   // first rows of this screen (GOO-368).
   const topOffset = useAppTopBarContentOffset();
   const router = useRouter();
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const { insights, isLoading, error } = useJournalStore();
 
   return (
     <ScrollView contentContainerStyle={{ paddingTop: topOffset + 10, paddingBottom: 120 }} style={{ backgroundColor: colors.background }}>
       <View style={{ paddingHorizontal: 24, paddingBottom: 16 }}>
-        <Text style={[Typography.sectionEyebrow, { color: colors.textSecondary }]}>INSIGHTS</Text>
-        <Text style={[Typography.display, { fontSize: 32, marginTop: 4 }]}>Quiet observations<Text style={{ color: colors.accent }}>.</Text></Text>
+        <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>INSIGHTS</Text>
+        <Text style={[type.display, { fontSize: 32, marginTop: 4 }]}>Quiet observations<Text style={{ color: colors.accent }}>.</Text></Text>
       </View>
       {error && insights.length > 0 && (
         <RefreshErrorBanner onRetry={() => { void useJournalStore.getState().initialize(); }} />
@@ -52,11 +51,11 @@ export default function InsightsTab() {
               accessibilityLabel={`Open insight: ${insight.title}`}
               style={styles.cardTap}
             >
-              <Text style={[Typography.sectionEyebrow, { color: insight.accentColor || colors.accent, marginBottom: 4 }]}>{insight.type.toUpperCase()}</Text>
-              <Text style={[Typography.title2, { fontSize: 20 }]}>{insight.title}</Text>
-              <Text style={[Typography.subheadline, { marginTop: 6, color: colors.textSecondary }]}>{insight.body}</Text>
+              <Text style={[type.sectionEyebrow, { color: insight.accentColor || colors.accent, marginBottom: 4 }]}>{insight.type.toUpperCase()}</Text>
+              <Text style={[type.title2, { fontSize: 20 }]}>{insight.title}</Text>
+              <Text style={[type.subheadline, { marginTop: 6, color: colors.textSecondary }]}>{insight.body}</Text>
               <View style={styles.openRow}>
-                <Text style={[Typography.caption, { color: colors.accent }]}>Read insight</Text>
+                <Text style={[type.caption, { color: colors.accent }]}>Read insight</Text>
                 <GoodPartsIcon name="chevronRight" size={13} color={colors.accent} />
               </View>
             </TouchableOpacity>

@@ -24,7 +24,6 @@ import { useJournalStore } from '../../store/journalStore';
 import { useRecording } from '../recording/RecordingProvider';
 import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget, Radius, Shadow, Spacing } from '../../design-tokens/spacing';
-import { Typography } from '../../design-tokens/typography';
 import { markFirstCompletionSeen } from '../../services/firstCompletionSeen';
 import {
   effectiveEntryStatuses,
@@ -102,7 +101,7 @@ export function ForegroundHandoffPresenter() {
   const pathname = usePathname();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const progress = useRef(new Animated.Value(0)).current;
   const reduceMotion = useRef(true);
   const entryIds = handoff?.entryIds;
@@ -207,11 +206,11 @@ export function ForegroundHandoffPresenter() {
         ]}
       >
         <View style={styles.copy}>
-          <Text style={[Typography.headline, { color: colors.textPrimary }]}>
+          <Text style={[type.headline, { color: colors.textPrimary }]}>
             {content.title}
           </Text>
         </View>
-        <Text style={[Typography.subheadline, styles.action, { color: colors.accentDeep }]}>
+        <Text style={[type.subheadline, styles.action, { color: colors.accentDeep }]}>
           {content.action}
         </Text>
       </Pressable>

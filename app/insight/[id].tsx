@@ -19,7 +19,7 @@ export default function InsightDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const storeInsight = useJournalStore((s) => s.insights.find((item) => item.id === id));
   const loadInsight = useJournalStore((s) => s.loadInsight);
@@ -54,13 +54,13 @@ export default function InsightDetail() {
         </TouchableOpacity>
         {!isResolved ? <ActivityIndicator color={colors.textMuted} style={styles.loader} /> : (
           <>
-            <Text style={[Typography.title2, styles.missingTitle]}>Insight no longer available</Text>
-            <Text style={[Typography.subheadline, styles.missingBody]}>Your current insights may have been refreshed since this one was opened.</Text>
+            <Text style={[type.title2, styles.missingTitle]}>Insight no longer available</Text>
+            <Text style={[type.subheadline, styles.missingBody]}>Your current insights may have been refreshed since this one was opened.</Text>
             <TouchableOpacity onPress={() => setResolved(null)} style={styles.currentButton} accessibilityRole="button">
-              <Text style={[Typography.subheadline, { color: colors.accent }]}>Try again</Text>
+              <Text style={[type.subheadline, { color: colors.accent }]}>Try again</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={() => router.replace('/insights')} style={styles.currentButton} accessibilityRole="button">
-              <Text style={[Typography.subheadline, { color: colors.accent }]}>See current insights</Text>
+              <Text style={[type.subheadline, { color: colors.accent }]}>See current insights</Text>
             </TouchableOpacity>
           </>
         )}
@@ -77,9 +77,9 @@ export default function InsightDetail() {
         <ContentMenu fields={insightFields(insight)} shareHeading={insight.title} contentLabel="insight" />
       </View>
       <View style={styles.body}>
-        <Text style={[Typography.sectionEyebrow, { color: insight.accentColor || colors.accent }]}>{insight.type.toUpperCase()}</Text>
-        <Text style={[Typography.display, styles.title]}>{insight.title}<Text style={{ color: colors.accent }}>.</Text></Text>
-        <Text style={[Typography.body, styles.detail]}>{insightDetailBody(insight)}</Text>
+        <Text style={[type.sectionEyebrow, { color: insight.accentColor || colors.accent }]}>{insight.type.toUpperCase()}</Text>
+        <Text style={[type.display, styles.title]}>{insight.title}<Text style={{ color: colors.accent }}>.</Text></Text>
+        <Text style={[type.body, styles.detail]}>{insightDetailBody(insight)}</Text>
         <ReflectButton subject={insightSubject(insight)} style={styles.reflect} />
 
         {insight.evidence.length > 0 ? (
@@ -89,10 +89,10 @@ export default function InsightDetail() {
               {insight.evidence.map((entry) => (
                 <PressableSurface key={entry.id} elevated={false} style={styles.row} onPress={() => router.push({ pathname: '/entry/[id]', params: { id: entry.id } })} accessibilityLabel={`Open the entry: ${evidenceLabel(entry)}`}>
                   <View style={styles.rowTop}>
-                    <Text style={[Typography.subheadline, styles.rowTitle]} numberOfLines={2}>{evidenceLabel(entry)}</Text>
+                    <Text style={[type.subheadline, styles.rowTitle]} numberOfLines={2}>{evidenceLabel(entry)}</Text>
                     <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />
                   </View>
-                  <Text style={[Typography.caption, { color: colors.textMuted }]}>{evidenceCaption(entry)}</Text>
+                  <Text style={[type.caption, { color: colors.textMuted }]}>{evidenceCaption(entry)}</Text>
                 </PressableSurface>
               ))}
             </View>
@@ -106,8 +106,8 @@ export default function InsightDetail() {
               {insight.parts.map((part) => (
                 <PressableSurface key={part.id} elevated={false} style={styles.partRow} onPress={() => router.push({ pathname: '/part/[id]', params: { id: part.id } })} accessibilityLabel={`Open part: ${part.name}`}>
                   <View style={styles.rowTitle}>
-                    <Text style={[Typography.subheadline, { color: colors.textPrimary }]}>{part.name}</Text>
-                    <Text style={[Typography.caption, { color: colors.textMuted }]}>{part.roleCategory}</Text>
+                    <Text style={[type.subheadline, { color: colors.textPrimary }]}>{part.name}</Text>
+                    <Text style={[type.caption, { color: colors.textMuted }]}>{part.roleCategory}</Text>
                   </View>
                   <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />
                 </PressableSurface>

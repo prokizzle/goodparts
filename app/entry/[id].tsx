@@ -28,7 +28,7 @@ type EntryPart = {
 type EntryPerson = { personId: string | null; name: string; context: string | null };
 
 export default function EntryDetail() {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -107,8 +107,8 @@ export default function EntryDetail() {
         <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
           <Text style={styles.backText}>{'← Back'}</Text>
         </TouchableOpacity>
-        <Text style={[Typography.title2, { marginTop: 24 }]}>Entry not found</Text>
-        <Text style={[Typography.subheadline, { marginTop: 6 }]}>
+        <Text style={[type.title2, { marginTop: 24 }]}>Entry not found</Text>
+        <Text style={[type.subheadline, { marginTop: 6 }]}>
           It may still be loading, or it has been removed.
         </Text>
       </View>
@@ -148,8 +148,8 @@ export default function EntryDetail() {
       </View>
 
       <View style={styles.body}>
-        <Text style={Typography.title2}>{entry.title || fmt.date}</Text>
-        <Text style={[Typography.subheadline, { marginTop: 2 }]}>
+        <Text style={type.title2}>{entry.title || fmt.date}</Text>
+        <Text style={[type.subheadline, { marginTop: 2 }]}>
           {entry.title ? `${fmt.date} · ${fmt.time}` : fmt.time}
         </Text>
 
@@ -157,10 +157,10 @@ export default function EntryDetail() {
           <SurfaceCard style={styles.statusCard}>
             {/* Same copy the feed shows for this stage — one table, in
                 ENTRY_STAGES (GOO-428). */}
-            <Text style={Typography.headline}>
+            <Text style={type.headline}>
               {stageLabelForStatus(liveStatus) ?? 'Tending to this entry…'}
             </Text>
-            <Text style={[Typography.subheadline, { marginTop: 4 }]}>
+            <Text style={[type.subheadline, { marginTop: 4 }]}>
               Still working through what came up.
             </Text>
             <View style={styles.track}>
@@ -173,8 +173,8 @@ export default function EntryDetail() {
 
         {isFailed && (
           <SurfaceCard style={[styles.statusCard, styles.failedCard]}>
-            <Text style={[Typography.headline, { color: colors.error }]}>This one needs you</Text>
-            <Text style={[Typography.subheadline, { marginTop: 4 }]}>
+            <Text style={[type.headline, { color: colors.error }]}>This one needs you</Text>
+            <Text style={[type.subheadline, { marginTop: 4 }]}>
               {errorMessage || 'Something went wrong while analyzing this entry.'}
             </Text>
             <TouchableOpacity
@@ -209,7 +209,7 @@ export default function EntryDetail() {
           <>
             <SectionHead title="Reflection" style={styles.section} />
             <SurfaceCard style={styles.card}>
-              <Text style={Typography.body}>{analysis.summary}</Text>
+              <Text style={type.body}>{analysis.summary}</Text>
             </SurfaceCard>
           </>
         )}
@@ -222,7 +222,7 @@ export default function EntryDetail() {
                 <ActivityIndicator color={colors.textMuted} />
               </View>
             ) : parts.length === 0 ? (
-              <Text style={[Typography.subheadline, styles.partsEmpty]}>
+              <Text style={[type.subheadline, styles.partsEmpty]}>
                 No parts surfaced in this entry.
               </Text>
             ) : (
@@ -269,7 +269,7 @@ export default function EntryDetail() {
             a real job on this screen, and a bare "Show transcript" row hides it. */}
         <SectionHead title="What you said" style={styles.section} />
         <SurfaceCard style={styles.card}>
-          <Text style={Typography.journalBody} numberOfLines={disclosure.numberOfLines}>
+          <Text style={type.journalBody} numberOfLines={disclosure.numberOfLines}>
             {entry.transcript || '—'}
           </Text>
           {disclosure.collapsible && (

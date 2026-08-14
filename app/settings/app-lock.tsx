@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, Switch, Alert, StyleSheet } from 'react-native';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { Typography } from '../../src/design-tokens/typography';
 import { getAppLock, setAppLockEnabled } from '../../src/services/appLockPreferences';
 import {
   enableAppLockWithBiometrics,
@@ -10,7 +9,7 @@ import {
 } from '../../src/services/biometricAppLock';
 
 export default function AppLockScreen() {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const [enabled, setEnabled] = useState(false);
 
   useEffect(() => {
@@ -45,7 +44,7 @@ export default function AppLockScreen() {
     <SettingsScreen title="App lock" subtitle="Require Face ID / passcode">
       <SettingsCard>
         <View style={styles.row}>
-          <Text style={[Typography.body, { color: colors.textPrimary }]}>Require unlock</Text>
+          <Text style={[type.body, { color: colors.textPrimary }]}>Require unlock</Text>
           <Switch
             value={enabled}
             onValueChange={handleToggle}
@@ -56,7 +55,7 @@ export default function AppLockScreen() {
         </View>
       </SettingsCard>
 
-      <Text style={[Typography.caption, { color: colors.textMuted, paddingHorizontal: 4 }]}>
+      <Text style={[type.caption, { color: colors.textMuted, paddingHorizontal: 4 }]}>
         GoodParts will lock when you leave the app and ask to unlock when you return. Takes effect
         next time you reopen the app.
       </Text>

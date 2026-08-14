@@ -3,7 +3,6 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { SettingsScreen, SettingsCard, SettingsGroupLabel } from '../../src/components/settings/SettingsScreen';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { Typography } from '../../src/design-tokens/typography';
 
 type SizeOption = {
   value: 'small' | 'medium' | 'large';
@@ -18,7 +17,7 @@ const OPTIONS: SizeOption[] = [
 ];
 
 export default function DisplaySettingsScreen() {
-  const { textSize, setTextSize, textScale, colors } = useTheme();
+  const { textSize, setTextSize, textScale, colors, type } = useTheme();
 
   const sampleSize = Math.round(16 * textScale);
   const sampleLineHeight = Math.round(24 * textScale);
@@ -39,7 +38,7 @@ export default function DisplaySettingsScreen() {
                 index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
               ]}
             >
-              <Text style={[Typography.body, { color: colors.textPrimary, fontSize: option.previewSize }]}>
+              <Text style={[type.body, { color: colors.textPrimary, fontSize: option.previewSize }]}>
                 {option.label}
               </Text>
               {selected ? (
@@ -55,7 +54,7 @@ export default function DisplaySettingsScreen() {
         <View style={styles.previewBody}>
           <Text
             style={[
-              Typography.body,
+              type.body,
               { color: colors.textPrimary, fontSize: sampleSize, lineHeight: sampleLineHeight },
             ]}
           >
@@ -64,7 +63,7 @@ export default function DisplaySettingsScreen() {
         </View>
       </SettingsCard>
 
-      <Text style={[Typography.caption, { color: colors.textMuted }, styles.note]}>
+      <Text style={[type.caption, { color: colors.textMuted }, styles.note]}>
         App-wide text scaling is still rolling out. Your choice is saved and previewed here in the meantime.
       </Text>
     </SettingsScreen>

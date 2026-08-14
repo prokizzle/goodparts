@@ -3,7 +3,6 @@ import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { SettingsScreen, SettingsCard, SettingsGroupLabel } from '../../src/components/settings/SettingsScreen';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { Typography } from '../../src/design-tokens/typography';
 import {
   cachedTranscriptionPreference,
   saveTranscriptionChoice,
@@ -24,7 +23,7 @@ const OPTIONS: readonly EngineOption[] = [
 ];
 
 export default function TranscriptionSettingsScreen() {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   // null (unchosen) resolves to the cloud default, so mirror that here.
   const [choice, setChoice] = useState<TranscriptionChoice>(
     cachedTranscriptionPreference().choice === 'onDevice' ? 'onDevice' : 'cloud',
@@ -61,8 +60,8 @@ export default function TranscriptionSettingsScreen() {
               ]}
             >
               <View style={{ flex: 1 }}>
-                <Text style={[Typography.body, { color: colors.textPrimary }]}>{option.label}</Text>
-                <Text style={[Typography.footnote, { color: colors.textSecondary, marginTop: 3 }]}>
+                <Text style={[type.body, { color: colors.textPrimary }]}>{option.label}</Text>
+                <Text style={[type.footnote, { color: colors.textSecondary, marginTop: 3 }]}>
                   {option.desc}
                 </Text>
               </View>
@@ -74,7 +73,7 @@ export default function TranscriptionSettingsScreen() {
         })}
       </SettingsCard>
 
-      <Text style={[Typography.caption, { color: colors.textMuted }, styles.note]}>
+      <Text style={[type.caption, { color: colors.textMuted }, styles.note]}>
         With Cloud, your recording is sent securely off-device, transcribed, then deleted. It's
         never used to train AI. Private keeps everything on your device and works offline.
       </Text>

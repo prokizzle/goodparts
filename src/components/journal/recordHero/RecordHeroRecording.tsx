@@ -1,6 +1,5 @@
 import { useRef } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Typography } from '../../../design-tokens/typography';
 import { useTheme } from '../../../theme/ThemeContext';
 import { GoodPartsIcon } from '../../GoodPartsIcon';
 
@@ -13,8 +12,8 @@ interface RecordHeroRecordingProps {
 }
 
 export function RecordHeroRecording({ durationLabel, partialTranscript, promptText, onPress }: RecordHeroRecordingProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   const scrollRef = useRef<ScrollView>(null);
   const hasText = !!partialTranscript && partialTranscript.trim().length > 0;
   return (
@@ -55,13 +54,16 @@ export function RecordHeroRecording({ durationLabel, partialTranscript, promptTe
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const makeStyles = (
+  colors: ReturnType<typeof useTheme>['colors'],
+  type: ReturnType<typeof useTheme>['type'],
+) =>
   StyleSheet.create({
   recordContent: {
     alignItems: 'center',
   },
   answeringLabel: {
-    fontFamily: Typography.subheadline.fontFamily,
+    fontFamily: type.subheadline.fontFamily,
     fontSize: 13,
     lineHeight: 18,
     color: colors.textSecondary,
@@ -82,14 +84,14 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     backgroundColor: colors.error,
   },
   recordingLabel: {
-    fontFamily: Typography.captionBold.fontFamily,
+    fontFamily: type.captionBold.fontFamily,
     fontSize: 11,
     fontWeight: '700',
     color: colors.error,
     letterSpacing: 1.2,
   },
   recordTimer: {
-    fontFamily: Typography.display.fontFamily,
+    fontFamily: type.display.fontFamily,
     fontSize: 38,
     lineHeight: 44,
     color: colors.textPrimary,
@@ -112,7 +114,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     paddingVertical: 2,
   },
   transcriptText: {
-    fontFamily: Typography.journalBody.fontFamily,
+    fontFamily: type.journalBody.fontFamily,
     fontSize: 15,
     lineHeight: 23,
     color: colors.textPrimary,
