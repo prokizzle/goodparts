@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useColorScheme } from 'react-native';
 import * as SystemUI from 'expo-system-ui';
-import { Colors, ColorsDark, type ThemeColors } from '../design-tokens/colors';
+import { Colors, ColorsDark, makeRoles, type ThemeColors, type ThemedRoles } from '../design-tokens/colors';
 import { makeTypography, type ThemedTypography } from '../design-tokens/typography';
 import {
   getAppearance,
@@ -17,6 +17,7 @@ export interface ThemeContextValue {
   scheme: ThemeScheme; // user's choice: light | dark | system
   resolved: 'light' | 'dark'; // what 'system' actually resolves to right now
   colors: ThemeColors;
+  roles: ThemedRoles; // GOO-437: role label+color resolved against `colors`, not frozen to light
   type: ThemedTypography; // theme + text-scale aware Typography variants
   textSize: TextSize;
   textScale: number;
@@ -87,12 +88,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // Memoized beside colors so every consumer of `type` shares one variant set
   // per (palette, text scale) pair instead of rebuilding it on each render.
   const type = useMemo(() => makeTypography(colors, textScale), [colors, textScale]);
+  const roles = useMemo(() => makeRoles(colors), [colors]);
 
   const value = useMemo<ThemeContextValue>(
     () => ({
       scheme,
       resolved,
       colors,
+      roles,
       type,
       textSize,
       textScale,
@@ -100,7 +103,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setScheme,
       setTextSize,
     }),
-    [scheme, resolved, colors, type, textSize, textScale, ready, setScheme, setTextSize],
+    [scheme, resolved, colors, roles, type, textSize, textScale, ready, setScheme, setTextSize],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
@@ -109,6 +112,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 // Falls back to the light palette when used outside a provider so that isolated
 // component tests and any pre-migration render path stay safe.
 const fallbackType = makeTypography(Colors);
+const fallbackRoles = makeRoles(Colors);
 
 export function useTheme(): ThemeContextValue {
   const ctx = useContext(ThemeContext);
@@ -117,6 +121,7 @@ export function useTheme(): ThemeContextValue {
     scheme: 'light',
     resolved: 'light',
     colors: Colors,
+    roles: fallbackRoles,
     type: fallbackType,
     textSize: 'medium',
     textScale: 1,

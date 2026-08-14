@@ -1,7 +1,8 @@
 import {
   Colors,
   ColorsDark,
-  ROLES,
+  ROLE_LABELS,
+  makeRoles,
   roleCategoryToColor,
   StatusFilter,
   STATUS_FILTERS,
@@ -19,35 +20,62 @@ describe('Colors', () => {
   });
 });
 
-describe('ROLES', () => {
-  it('maps each role key to a label and color', () => {
-    expect(ROLES.manager.label).toBe('Manager');
-    expect(ROLES.manager.color).toBe(Colors.manager);
-    expect(ROLES.protector.label).toBe('Protector');
-    expect(ROLES.protector.color).toBe(Colors.protector);
+describe('makeRoles (GOO-437)', () => {
+  it('maps each role key to a label and the palette color it was given', () => {
+    const roles = makeRoles(Colors);
+    expect(roles.manager.label).toBe('Manager');
+    expect(roles.manager.color).toBe(Colors.manager);
+    expect(roles.protector.label).toBe('Protector');
+    expect(roles.protector.color).toBe(Colors.protector);
   });
 
   it('has unknown as fallback role', () => {
-    expect(ROLES.unknown.label).toBe('Unsettled');
-    expect(ROLES.unknown.color).toBe(Colors.unknown);
+    const roles = makeRoles(Colors);
+    expect(roles.unknown.label).toBe('Unsettled');
+    expect(roles.unknown.color).toBe(Colors.unknown);
+  });
+
+  it('resolves the DARK palette to ColorsDark hues — the hues the frozen ROLES constant left dead', () => {
+    const roles = makeRoles(ColorsDark);
+    const lightHues = Object.values(Colors) as string[];
+    (Object.keys(ROLE_LABELS) as RoleKey[]).forEach((key) => {
+      expect(roles[key].color).toBe(ColorsDark[key]);
+      // The defect this ticket fixes: dark mode painting a light-palette hue.
+      expect(lightHues).not.toContain(roles[key].color);
+    });
+  });
+
+  it('labels are identical across palettes (labels are not themed)', () => {
+    const light = makeRoles(Colors);
+    const dark = makeRoles(ColorsDark);
+    (Object.keys(ROLE_LABELS) as RoleKey[]).forEach((key) => {
+      expect(dark[key].label).toBe(light[key].label);
+      expect(light[key].label).toBe(ROLE_LABELS[key]);
+    });
   });
 });
 
-describe('roleCategoryToColor', () => {
+describe('roleCategoryToColor (GOO-437: palette-parameterized)', () => {
   it('returns the color for known role categories (case-insensitive)', () => {
-    expect(roleCategoryToColor('manager')).toBe(Colors.manager);
-    expect(roleCategoryToColor('Manager')).toBe(Colors.manager);
-    expect(roleCategoryToColor('MANAGER')).toBe(Colors.manager);
-    expect(roleCategoryToColor('exile')).toBe(Colors.exile);
-    expect(roleCategoryToColor('firefighter')).toBe(Colors.firefighter);
-    expect(roleCategoryToColor('protector')).toBe(Colors.protector);
-    expect(roleCategoryToColor('PROTECTOR')).toBe(Colors.protector);
+    expect(roleCategoryToColor(Colors, 'manager')).toBe(Colors.manager);
+    expect(roleCategoryToColor(Colors, 'Manager')).toBe(Colors.manager);
+    expect(roleCategoryToColor(Colors, 'MANAGER')).toBe(Colors.manager);
+    expect(roleCategoryToColor(Colors, 'exile')).toBe(Colors.exile);
+    expect(roleCategoryToColor(Colors, 'firefighter')).toBe(Colors.firefighter);
+    expect(roleCategoryToColor(Colors, 'protector')).toBe(Colors.protector);
+    expect(roleCategoryToColor(Colors, 'PROTECTOR')).toBe(Colors.protector);
+  });
+
+  it('resolves through the palette it is handed, not a frozen one', () => {
+    expect(roleCategoryToColor(ColorsDark, 'manager')).toBe(ColorsDark.manager);
+    expect(roleCategoryToColor(ColorsDark, 'exile')).toBe(ColorsDark.exile);
+    expect(roleCategoryToColor(ColorsDark, 'manager')).not.toBe(Colors.manager);
   });
 
   it('returns unknown color for unrecognized categories', () => {
-    expect(roleCategoryToColor('')).toBe(Colors.unknown);
-    expect(roleCategoryToColor('goblin')).toBe(Colors.unknown);
-    expect(roleCategoryToColor('self')).toBe(Colors.unknown);
+    expect(roleCategoryToColor(Colors, '')).toBe(Colors.unknown);
+    expect(roleCategoryToColor(Colors, 'goblin')).toBe(Colors.unknown);
+    expect(roleCategoryToColor(ColorsDark, 'self')).toBe(ColorsDark.unknown);
   });
 });
 
@@ -93,9 +121,24 @@ describe('token contrast', () => {
   });
 
   it('is the reason filled buttons must not use raw white in dark mode', () => {
-    // Documents the defect this guards against rather than asserting a bug is present.
-    expect(contrastRatio(ColorsDark.white, ColorsDark.primary)).toBeLessThan(AA_NORMAL);
+    // Documents the defect this guards against rather than asserting a bug is
+    // present. Literal '#ffffff' because GOO-437 deleted the `white` token:
+    // every legitimate use was either on-fill ink (now textOnPrimary) or a
+    // theme-invariant branded/platform white, kept as an annotated literal.
+    expect(contrastRatio('#ffffff', ColorsDark.primary)).toBeLessThan(AA_NORMAL);
     expect(contrastRatio(ColorsDark.textOnPrimary, ColorsDark.primary)).toBeGreaterThanOrEqual(AA_NORMAL);
+  });
+
+  // GOO-437: textOnPrimary is now also the ink on accent/accentDeep/error fills
+  // (record orbs, merge buttons, badges). In dark, every such pair clears AA
+  // (measured 5.58 on error up to 7.87 on primary) — pin it so a dark palette
+  // edit cannot regress the swap this ticket made. Light is byte-frozen and its
+  // accent+white pair sits at a pre-existing 2.67:1 (flagged, out of scope), so
+  // the light matrix is not pinned here.
+  it('dark: textOnPrimary clears AA on every filled-control tone', () => {
+    for (const fill of [ColorsDark.primary, ColorsDark.accent, ColorsDark.accentDeep, ColorsDark.error]) {
+      expect(contrastRatio(ColorsDark.textOnPrimary, fill)).toBeGreaterThanOrEqual(AA_NORMAL);
+    }
   });
 });
 
@@ -179,13 +222,95 @@ describe('GOO-436: surface ramp guard', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// GOO-437: THE ROLE-COLOR DUTY GUARD
+//
+// PartChip spends ONE role hex three ways: a 14%-alpha fill (`${tone}24`), a
+// solid dot, and the chip TEXT — two duties with opposite lightness needs in
+// dark mode. The old module-scope ROLES constant froze the light hues into dark
+// (chip text bottomed at 2.41:1 on the dark surface); resolving roles through
+// the palette must keep BOTH duties passing in dark:
+//   1. TEXT: every dark role hue >= 4.5:1 (AA normal — chip text is 11-12px)
+//      against all three surfaces chips render on. Floor today: protector on
+//      surface, 4.79:1.
+//   2. FILL: the composited 14% tint sits >= 3 L* above its host surface in
+//      BOTH palettes (>= 3x the ~1.0 JND; measured floor 4.21, light
+//      firefighter on background).
+//   3. The light hues are byte-frozen — GOO-437 must not change light's
+//      rendered appearance. (Light chip TEXT has pre-existing sub-AA pairs,
+//      firefighter 2.67:1 on card — flagged, out of scope here.)
+// sRGB-space alpha compositing mirrors what React Native does with #rrggbbaa.
+// ---------------------------------------------------------------------------
+const ROLE_KEYS = Object.keys(ROLE_LABELS) as RoleKey[];
+
+function compositeAlpha(fgHex: string, alpha: number, bgHex: string): string {
+  const channels = (hex: string) => (hex.replace('#', '').match(/../g) ?? []).map((p) => parseInt(p, 16));
+  const fg = channels(fgHex);
+  const bg = channels(bgHex);
+  const mixed = fg.map((c, i) => Math.round(alpha * c + (1 - alpha) * bg[i]));
+  return `#${mixed.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+}
+
+describe('GOO-437: role-color duty guard', () => {
+  const CHIP_FILL_ALPHA = 0x24 / 255; // PartChip's `${tone}24`
+  const CHIP_SURFACES = ['background', 'surfaceCard', 'surface'] as const;
+
+  it.each(ROLE_KEYS)('dark: %s passes the TEXT duty on every chip surface', (key) => {
+    const tone = makeRoles(ColorsDark)[key].color;
+    for (const surface of CHIP_SURFACES) {
+      expect(contrastRatio(tone, ColorsDark[surface])).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it.each([
+    ['light', Colors],
+    ['dark', ColorsDark],
+  ] as const)('%s: every role passes the FILL duty (14%% tint >= 3 L* off its surface)', (_name, palette) => {
+    for (const key of ROLE_KEYS) {
+      const tone = makeRoles(palette)[key].color;
+      for (const surface of CHIP_SURFACES) {
+        const fill = compositeAlpha(tone, CHIP_FILL_ALPHA, palette[surface]);
+        expect(Math.abs(cieLstar(fill) - cieLstar(palette[surface]))).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it('light: role hues are byte-frozen — the rendered light appearance must not change', () => {
+    expect(makeRoles(Colors)).toEqual({
+      manager: { label: 'Manager', color: '#5c6b5a' },
+      exile: { label: 'Exile', color: '#8b6b5a' },
+      firefighter: { label: 'Firefighter', color: '#c4956a' },
+      protector: { label: 'Protector', color: '#6a6f86' },
+      unknown: { label: 'Unsettled', color: '#7a8577' },
+    });
+  });
+
+  it('control: the pre-GOO-437 rendering (light hues on dark surfaces) fails the TEXT duty', () => {
+    // The frozen ROLES constant painted Colors.manager in dark mode — 2.65:1 on
+    // the dark card. RED baseline hardcoded like GOO-436's ramp control.
+    expect(contrastRatio(Colors.manager, ColorsDark.surfaceCard)).toBeLessThan(4.5);
+  });
+
+  it.each([
+    ['light', Colors],
+    ['dark', ColorsDark],
+  ] as const)('%s: the white token stays deleted', (_name, palette) => {
+    // GOO-437 removed `white`: on-fill ink is textOnPrimary; the few genuinely
+    // theme-invariant whites (switch thumbs, brand surfaces) are annotated
+    // literals at their call sites.
+    expect(Object.hasOwn(palette, 'white')).toBe(false);
+  });
+});
+
 describe('roleCategoryToColor prototype-collision inputs (regression)', () => {
   // Same latent bug as partRoleGlyph: a bare lookup on an object literal returns a
-  // function for a prototype-member key, which `?? Colors.unknown` cannot catch.
+  // function for a prototype-member key, which `?? colors.unknown` cannot catch.
+  // Both palettes, so the guard cannot quietly hold for only one of them.
   it.each(['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__', 'isPrototypeOf'])(
     'falls back to the unknown colour for %s',
     (key) => {
-      expect(roleCategoryToColor(key)).toBe(Colors.unknown);
+      expect(roleCategoryToColor(Colors, key)).toBe(Colors.unknown);
+      expect(roleCategoryToColor(ColorsDark, key)).toBe(ColorsDark.unknown);
     },
   );
 });

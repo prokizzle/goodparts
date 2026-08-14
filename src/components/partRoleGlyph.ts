@@ -1,5 +1,5 @@
 import type { GoodPartsIconName } from './iconGlyphs';
-import { ROLES } from '../design-tokens/colors';
+import { ROLE_LABELS, type RoleKey } from '../design-tokens/colors';
 
 // Part names all start with "The", so a letter monogram is useless in list rows
 // and detail avatars. Show a glyph for the part's IFS role instead. The taxonomy
@@ -31,5 +31,11 @@ export function partRoleGlyph(roleCategory: string | null | undefined): GoodPart
 export function partRoleLabel(roleCategory: string | null | undefined): string {
   if (!roleCategory) return 'part';
   const role = roleCategory.toLowerCase();
-  return ROLES[role as keyof typeof ROLES]?.label ?? roleCategory.replace(/[_-]+/g, ' ');
+  // GOO-437: labels come from ROLE_LABELS (labels are not themed). Own-property
+  // guarded like partRoleGlyph above — the old `ROLES[role]?.label` shape
+  // happened to survive prototype keys only because `.label` on a Function is
+  // undefined; a direct string table needs the explicit guard.
+  return Object.hasOwn(ROLE_LABELS, role)
+    ? ROLE_LABELS[role as RoleKey]
+    : roleCategory.replace(/[_-]+/g, ' ');
 }

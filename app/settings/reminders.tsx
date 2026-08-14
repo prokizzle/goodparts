@@ -94,7 +94,10 @@ export default function RemindersScreen() {
               style={[
                 styles.toggleKnob,
                 {
-                  backgroundColor: colors.white,
+                  // GOO-437: theme-invariant white — this custom toggle mimics
+                  // the platform switch, whose thumb stays white in dark mode
+                  // (matches app-lock's native Switch thumbColor).
+                  backgroundColor: '#ffffff',
                   alignSelf: prefs.enabled ? 'flex-end' : 'flex-start',
                 },
               ]}

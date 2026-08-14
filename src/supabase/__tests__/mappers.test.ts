@@ -10,7 +10,6 @@ import {
   type PersonRow,
   type InsightRow,
 } from '../mappers';
-import { roleCategoryToColor } from '../../design-tokens/colors';
 
 const baseEntry: EntryRow = {
   id: 'e1',
@@ -130,14 +129,21 @@ describe('rowToPart', () => {
     expect(p.firstSeen).toEqual(new Date('2026-06-20T00:00:00.000Z'));
   });
 
-  it('derives color and defaults when fields are missing', () => {
+  it('keeps color null and defaults other fields when they are missing (GOO-437)', () => {
+    // The model must NOT carry a client-derived hex: baking the light palette in
+    // at load time froze parts to light-mode colors across theme switches.
+    // Render sites fall back through the theme instead.
     const p = rowToPart({ ...base, role_category: '', color: null, description: null, summary: null, frequency: null, first_seen: null, last_seen: null });
     expect(p.roleCategory).toBe('unknown');
-    expect(p.color).toBe(roleCategoryToColor('unknown'));
+    expect(p.color).toBeNull();
     expect(p.frequency).toBe(0);
     expect(p.summary).toBeUndefined();
     expect(p.description).toBeUndefined();
     expect(p.firstSeen).toBeUndefined();
+  });
+
+  it('normalizes an empty-string color to null (GOO-437: `||`, not `??`)', () => {
+    expect(rowToPart({ ...base, color: '' }).color).toBeNull();
   });
 });
 

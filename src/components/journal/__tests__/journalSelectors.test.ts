@@ -369,7 +369,7 @@ describe('formatDayHeaderTitle', () => {
     expect(formatDayHeaderTitle('all')).toBe('Recent');
   });
 
-  it('returns ROLES label for a known role key', () => {
+  it('returns the ROLE_LABELS label for a known role key', () => {
     expect(formatDayHeaderTitle('manager')).toBe('Manager');
     expect(formatDayHeaderTitle('exile')).toBe('Exile');
     expect(formatDayHeaderTitle('firefighter')).toBe('Firefighter');

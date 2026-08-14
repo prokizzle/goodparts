@@ -3,7 +3,7 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator, Alert } from 'rea
 import * as Sentry from '@sentry/react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { roleCategoryToColor, ROLES } from '../../src/design-tokens/colors';
+import { roleCategoryToColor, ROLE_LABELS, type RoleKey } from '../../src/design-tokens/colors';
 import { useJournalStore } from '../../src/store/journalStore';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { offerMergeUndo } from '../../src/components/part/mergeUndo';
@@ -26,7 +26,7 @@ type Part = {
 };
 
 // Turn a raw roleCategory (e.g. "self_energy") into a friendly label when the
-// role isn't one of the known ROLES keys.
+// role isn't one of the known ROLE_LABELS keys.
 function humanizeRole(roleCategory: string): string {
   const cleaned = roleCategory.replace(/[_-]+/g, ' ').trim();
   if (!cleaned) return 'Unsettled';
@@ -37,8 +37,10 @@ function humanizeRole(roleCategory: string): string {
 }
 
 function roleLabel(roleCategory: string): string {
-  const known = ROLES[roleCategory.toLowerCase() as keyof typeof ROLES];
-  return known ? known.label : humanizeRole(roleCategory);
+  // GOO-437: labels only — ROLE_LABELS is theme-free. hasOwn so a prototype-member
+  // key (e.g. 'constructor') can't leak a function past the truthiness check.
+  const key = roleCategory.toLowerCase();
+  return Object.hasOwn(ROLE_LABELS, key) ? ROLE_LABELS[key as RoleKey] : humanizeRole(roleCategory);
 }
 
 /** One "these two look like the same part — merge?" suggestion with actions. */
@@ -146,9 +148,9 @@ function DuplicateRow({
           ]}
         >
           {busy === 'merge' ? (
-            <ActivityIndicator size="small" color={colors.white} />
+            <ActivityIndicator size="small" color={colors.textOnPrimary} />
           ) : (
-            <Text style={[type.body, styles.dupMergeLabel, { color: colors.white }]}>Merge</Text>
+            <Text style={[type.body, styles.dupMergeLabel, { color: colors.textOnPrimary }]}>Merge</Text>
           )}
         </Pressable>
       </View>
@@ -291,9 +293,9 @@ function RenameSuggestionRow({
           ]}
         >
           {busy === 'rename' ? (
-            <ActivityIndicator size="small" color={colors.white} />
+            <ActivityIndicator size="small" color={colors.textOnPrimary} />
           ) : (
-            <Text style={[type.body, styles.dupMergeLabel, { color: colors.white }]}>Rename</Text>
+            <Text style={[type.body, styles.dupMergeLabel, { color: colors.textOnPrimary }]}>Rename</Text>
           )}
         </Pressable>
       </View>
@@ -394,7 +396,8 @@ export default function PartsSettingsScreen() {
                 <View
                   style={[
                     styles.dot,
-                    { backgroundColor: roleCategoryToColor(part.roleCategory) },
+                    // GOO-437: themed — the dot follows the active palette.
+                    { backgroundColor: roleCategoryToColor(colors, part.roleCategory) },
                   ]}
                 />
                 <View style={styles.rowText}>

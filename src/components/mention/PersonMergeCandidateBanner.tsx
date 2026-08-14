@@ -72,7 +72,7 @@ export function PersonMergeCandidateBanner() {
           accessibilityRole="button"
         >
           {busy === 'merge' ? (
-            <ActivityIndicator size="small" color={colors.white} />
+            <ActivityIndicator size="small" color={colors.textOnPrimary} />
           ) : (
             <Text style={styles.mergeText}>Merge</Text>
           )}
@@ -120,7 +120,8 @@ const makeStyles = (
       alignItems: 'center',
       justifyContent: 'center',
     },
-    mergeText: { fontSize: 14, fontWeight: '700', color: colors.white },
+    // GOO-437: on-accentDeep ink — textOnPrimary flips per palette (white was 2.67:1 in dark).
+    mergeText: { fontSize: 14, fontWeight: '700', color: colors.textOnPrimary },
     dismissBtn: { minHeight: 38, paddingHorizontal: 8, justifyContent: 'center' },
     dismissText: { fontSize: 14, fontWeight: '600', color: colors.textSecondary },
     disabled: { opacity: 0.5 },

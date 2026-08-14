@@ -22,7 +22,8 @@ export function PermissionsActionRow({ item, requesting, onPress }: Props) {
       <GoodPartsIcon
         name={item.iconFillName as any}
         size={18}
-        color={requesting ? colors.textMuted : colors.white}
+        // GOO-437: on-accent ink — flips with the palette (white was 2.17:1 in dark).
+        color={requesting ? colors.textMuted : colors.textOnPrimary}
       />
       <Text style={[styles.buttonText, requesting && styles.buttonTextDisabled]}>
         {requesting ? 'Opening settings...' : 'Enable microphone'}
@@ -48,7 +49,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     buttonText: {
       fontSize: 15,
       fontWeight: '700',
-      color: c.white,
+      color: c.textOnPrimary,
     },
     buttonTextDisabled: {
       color: c.textMuted,

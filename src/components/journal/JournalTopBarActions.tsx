@@ -89,7 +89,9 @@ const makeStyles = (
     iconBadgeText: {
       fontSize: 9,
       fontWeight: '700',
-      color: colors.white,
+      // GOO-437: badge fill is accent — light in dark mode, so the on-fill ink
+      // must flip with the palette (raw white was 2.17:1 there).
+      color: colors.textOnPrimary,
     },
     proPill: {
       minHeight: 36,

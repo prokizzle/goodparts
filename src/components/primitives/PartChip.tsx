@@ -1,7 +1,8 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { RoleKey, ROLES } from '../../design-tokens/colors';
+import { RoleKey } from '../../design-tokens/colors';
 import { Typography } from '../../design-tokens/typography';
 import { Radius } from '../../design-tokens/spacing';
+import { useTheme } from '../../theme/ThemeContext';
 
 interface PartChipProps {
   role?: RoleKey;
@@ -11,7 +12,11 @@ interface PartChipProps {
 }
 
 export function PartChip({ role = 'unknown', label, tone, compact = false }: PartChipProps) {
-  const roleInfo = ROLES[role] ?? ROLES.unknown;
+  // GOO-437: role colors resolve through the theme; the old module-scope ROLES
+  // froze the light hues into dark mode. Own-property guarded (callers cast
+  // arbitrary strings to RoleKey) so a prototype-member key can't leak a function.
+  const { roles } = useTheme();
+  const roleInfo = Object.hasOwn(roles, role) ? roles[role] : roles.unknown;
   const chipTone = tone ?? roleInfo.color;
   return (
     <View

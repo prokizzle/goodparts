@@ -32,7 +32,6 @@ export const Colors = {
   protector: '#6a6f86',
   selfEnergy: '#a8b5a0',
   unknown: '#7a8577',
-  white: '#ffffff',
   hairline: 'rgba(46,59,42,0.07)',
 } as const;
 
@@ -82,13 +81,21 @@ export const ColorsDark = {
   textOnPrimary: '#1a1e18',
   error: '#d97a68',
   success: '#84b078',
+  // GOO-437: these role hues actually render now (roles resolve through the
+  // theme instead of a module-scope ROLES bound to Colors.*). They carry TWO
+  // duties from one hex — PartChip paints the same value as 14%-alpha fill,
+  // solid dot, and text — and in dark both duties pass: text >= 4.79:1 on
+  // background/surfaceCard/surface (protector-on-surface is the floor; the old
+  // light-hues-in-dark rendering bottomed at 2.41:1), fills sit >= 6.9 L* above
+  // their host surface. Hue families stay the light palette's (manager green,
+  // exile terracotta, firefighter ochre, protector blue-violet, unknown
+  // grey-green) so GOO-445 (CVD separability) does not get worse.
   manager: '#9aa896',
   exile: '#bd9684',
   firefighter: '#c4ad88',
   protector: '#9398b0',
   selfEnergy: '#a4b596',
   unknown: '#9aa394',
-  white: '#ffffff',
   // GOO-436 (C5): composited over the new surfaceCard #232821 this hairline
   // lands at +8.0 L* (was +8.6 over #211e17) — the border still reads, and in
   // dark it is the border + fill that carry elevation (shadows don't render on
@@ -99,28 +106,54 @@ export const ColorsDark = {
 // Role vocabulary mirrors the backend analysis output (PROTECTOR / EXILE /
 // FIREFIGHTER / MANAGER), lower-cased. "protector" is the IFS umbrella role the
 // model emits when it does not split a protector into manager vs firefighter.
-export const ROLES = {
-  manager: { label: 'Manager', color: Colors.manager },
-  exile: { label: 'Exile', color: Colors.exile },
-  firefighter: { label: 'Firefighter', color: Colors.firefighter },
-  protector: { label: 'Protector', color: Colors.protector },
-  unknown: { label: 'Unsettled', color: Colors.unknown },
+//
+// GOO-437: labels are deliberately separate from colors — labels are not themed,
+// so lookups that only need a name (partRoleLabel, day headers) stay theme-free,
+// while every COLOR lookup goes through makeRoles/roleCategoryToColor with the
+// active palette. The old module-scope ROLES bound Colors.* at import time,
+// which froze dark mode to the light hues (and left the ColorsDark role hues
+// dead), so a module constant carrying colors must not come back.
+export const ROLE_LABELS = {
+  manager: 'Manager',
+  exile: 'Exile',
+  firefighter: 'Firefighter',
+  protector: 'Protector',
+  unknown: 'Unsettled',
 } as const;
 
-const ROLE_CATEGORY_COLORS: Record<string, string> = {
-  manager: Colors.manager,
-  exile: Colors.exile,
-  firefighter: Colors.firefighter,
-  protector: Colors.protector,
+export type RoleKey = keyof typeof ROLE_LABELS;
+
+export type ThemedRoles = { readonly [K in RoleKey]: { label: string; color: string } };
+
+/** Role label+color resolved against a palette. ThemeContext memoizes one per
+ *  palette and exposes it from useTheme() as `roles`, so components keep the
+ *  `roles[key].label` / `roles[key].color` shape the old ROLES constant had. */
+export function makeRoles(colors: ThemeColors): ThemedRoles {
+  return {
+    manager: { label: ROLE_LABELS.manager, color: colors.manager },
+    exile: { label: ROLE_LABELS.exile, color: colors.exile },
+    firefighter: { label: ROLE_LABELS.firefighter, color: colors.firefighter },
+    protector: { label: ROLE_LABELS.protector, color: colors.protector },
+    unknown: { label: ROLE_LABELS.unknown, color: colors.unknown },
+  };
+}
+
+// Maps a backend role_category to its palette token key (not to a hex — the hex
+// is the palette's business, which is the whole point of GOO-437).
+const ROLE_CATEGORY_TOKEN: Record<string, RoleKey> = {
+  manager: 'manager',
+  exile: 'exile',
+  firefighter: 'firefighter',
+  protector: 'protector',
 };
 
-export function roleCategoryToColor(roleCategory: string): string {
+export function roleCategoryToColor(colors: ThemeColors, roleCategory: string): string {
   // Own-property guarded for the same reason as partRoleGlyph: a bare lookup on an object
   // literal returns a FUNCTION for a key that collides with Object.prototype, and
-  // `?? Colors.unknown` does not catch a function. Latent today (role_category is an enum),
+  // `?? colors.unknown` does not catch a function. Latent today (role_category is an enum),
   // but this function exists to guarantee a colour comes back.
   const key = roleCategory.toLowerCase();
-  return Object.hasOwn(ROLE_CATEGORY_COLORS, key) ? ROLE_CATEGORY_COLORS[key] : Colors.unknown;
+  return Object.hasOwn(ROLE_CATEGORY_TOKEN, key) ? colors[ROLE_CATEGORY_TOKEN[key]] : colors.unknown;
 }
 
 export const STATUS_FILTERS = {
@@ -131,5 +164,3 @@ export const STATUS_FILTERS = {
 } as const;
 
 export type StatusFilter = keyof typeof STATUS_FILTERS;
-
-export type RoleKey = keyof typeof ROLES;

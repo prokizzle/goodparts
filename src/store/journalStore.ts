@@ -11,7 +11,6 @@ import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboard
 import { shouldSeedPrompts } from './onboardingSeedGate';
 import { isExpectedGateRejection } from '../data/trial';
 import { STATUS_BASELINE_FRACTION } from '../data/pipelineUtils';
-import { roleCategoryToColor } from '../design-tokens/colors';
 import type { Insight, InsightEvidenceEntry, InsightPartReference, JournalEntry } from '../data/model';
 import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
 import { nextCursor, appendPage, computeHasMore } from './entriesPagination';
@@ -692,7 +691,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         const sbParts: FSPart[] = p.map((x) => ({
           id: x.id, name: x.name, canonicalName: x.canonicalName, roleCategory: x.roleCategory,
           description: x.description, summary: x.summary, frequency: x.frequency,
-          firstSeen: x.firstSeen, lastSeen: x.lastSeen, color: x.color,
+          // Part.color is string | null (GOO-437); FSPart keeps `color?: string`.
+          firstSeen: x.firstSeen, lastSeen: x.lastSeen, color: x.color ?? undefined,
         }));
         const sbMentions: FSMention[] = m.map((x) => ({
           id: x.id, name: x.name, canonicalName: x.canonicalName || x.name,
@@ -745,7 +745,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           roleCategory: data.roleCategory || 'unknown', description: data.description,
           frequency: data.frequency, firstSeen: dateFromTimestamp(data.firstSeen),
           lastSeen: dateFromTimestamp(data.lastSeen),
-          color: roleCategoryToColor(data.roleCategory || 'unknown'),
+          // GOO-437: doc-supplied color or nothing — the old roleCategoryToColor
+          // fallback froze the light hex into the model, defeating dark mode.
+          // Render sites fall back through the theme instead (same as loadPart).
+          color: typeof data.color === 'string' ? data.color : undefined,
         });
       });
 
@@ -1330,7 +1333,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!uid) return null;
     if (USE_SUPABASE) {
       try {
-        return await sb.loadPart(partId);
+        const part = await sb.loadPart(partId);
+        if (!part) return null;
+        // Part.color is string | null (GOO-437); FSPart keeps `color?: string`.
+        return { ...part, color: part.color ?? undefined };
       } catch (e) {
         Sentry.captureException(e, { tags: { flow: 'loadPart', partId } });
         return null;

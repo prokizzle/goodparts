@@ -25,7 +25,14 @@ export function IconButton({
   return (
     <TouchableOpacity
       onPress={onPress}
-      style={[styles.iconButton, { borderColor: colors.hairline }]}
+      // GOO-437: the disc is surfaceCard at 66% alpha ('a8'), not raw white — in
+      // dark the old rgba(255,255,255,0.66) made a near-white disc whose icon sat
+      // at 1.17:1. surfaceCard keeps the light rendering byte-equivalent
+      // (#ffffff @ .66 over the same canvas) and in dark lands the disc ~3.3 L*
+      // above the background with the hairline border carrying the edge, per
+      // GOO-436's dark-elevation rule; the textSecondary icon reads at 6.3:1.
+      // (Hex-concat alpha assumes 6-digit surface tokens — true of both palettes.)
+      style={[styles.iconButton, { backgroundColor: `${colors.surfaceCard}a8`, borderColor: colors.hairline }]}
       activeOpacity={0.7}
       accessibilityLabel={label}
       accessibilityRole="button"
@@ -43,7 +50,6 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,0.66)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 0.5,

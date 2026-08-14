@@ -329,7 +329,8 @@ export default function MentionDetail() {
             <View style={styles.relatedList}>
               {relatedParts.map((p) => {
                 const tone =
-                  p.color && HEX_COLOR.test(p.color) ? p.color : roleCategoryToColor(p.roleCategory);
+                  // GOO-437: themed fallback — resolved per render, not baked at load.
+                  p.color && HEX_COLOR.test(p.color) ? p.color : roleCategoryToColor(colors, p.roleCategory);
                 return (
                   <TouchableOpacity
                     key={p.id}

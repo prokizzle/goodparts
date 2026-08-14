@@ -112,7 +112,9 @@ export default function SignInScreen() {
             >
               {pending === 'apple' ? (
                 <View style={[styles.appleBusy, { backgroundColor: '#000000' }]}>
-                  <ActivityIndicator color={colors.white} />
+                  {/* GOO-437: theme-invariant white — this placeholder mirrors the
+                      Apple-branded black button, whose ink is white in both themes. */}
+                  <ActivityIndicator color="#ffffff" />
                 </View>
               ) : (
                 <AppleAuthentication.AppleAuthenticationButton
@@ -132,7 +134,10 @@ export default function SignInScreen() {
 
           <View style={styles.googleWrap}>
             {pending === 'google' ? (
-              <View style={[styles.googleBusy, { borderColor: colors.hairline, backgroundColor: colors.white }]}>
+              // GOO-437: theme-invariant white — mirrors the Google-branded
+              // sign-in button surface, which Google renders white regardless
+              // of app theme. Not a palette token on purpose.
+              <View style={[styles.googleBusy, { borderColor: colors.hairline, backgroundColor: '#ffffff' }]}>
                 <ActivityIndicator color="#1a1a1a" />
               </View>
             ) : (

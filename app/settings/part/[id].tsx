@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ROLES, type RoleKey } from '../../../src/design-tokens/colors';
+import { type RoleKey } from '../../../src/design-tokens/colors';
 import { Typography } from '../../../src/design-tokens/typography';
 import { useTheme } from '../../../src/theme/ThemeContext';
 import { PartChip, SurfaceCard } from '../../../src/components/primitives';
@@ -24,7 +24,7 @@ import { loadParts } from '../../../src/supabase/journal';
 // Dedicated part-management screen (distinct from the read-only /part/[id]).
 // Rename / merge-into / delete, backed by the server owner-scoped RPCs.
 export default function ManagePart() {
-  const { colors, type } = useTheme();
+  const { colors, roles, type } = useTheme();
   const styles = makeStyles(colors);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -93,7 +93,9 @@ export default function ManagePart() {
   }
 
   const role = (part.roleCategory || 'unknown').toLowerCase() as RoleKey;
-  const roleInfo = ROLES[role] ?? ROLES.unknown;
+  // GOO-437: themed role fallback at render time; hasOwn because the cast above
+  // lies for any role_category outside the known five.
+  const roleInfo = Object.hasOwn(roles, role) ? roles[role] : roles.unknown;
   const accent = part.color || roleInfo.color;
   const trimmed = name.trim();
   const dirty = trimmed.length > 0 && trimmed !== part.name;
@@ -270,7 +272,9 @@ export default function ManagePart() {
           </Text>
           <ScrollView>
             {others.map((p) => {
-              const r = (p.roleCategory || 'unknown').toLowerCase() as RoleKey;
+              const rk = (p.roleCategory || 'unknown').toLowerCase() as RoleKey;
+              // GOO-437: themed; hasOwn for the same cast-lies reason as above.
+              const rInfo = Object.hasOwn(roles, rk) ? roles[rk] : roles.unknown;
               return (
                 <TouchableOpacity
                   key={p.id}
@@ -283,12 +287,12 @@ export default function ManagePart() {
                   }
                   style={[styles.pickRow, { borderBottomColor: colors.hairline }]}
                 >
-                  <View style={[styles.dot, { backgroundColor: (ROLES[r] ?? ROLES.unknown).color }]} />
+                  <View style={[styles.dot, { backgroundColor: rInfo.color }]} />
                   <Text style={[type.body, { color: colors.textPrimary, flex: 1 }]} numberOfLines={1}>
                     {p.name}
                   </Text>
                   <Text style={[type.caption, { color: colors.textMuted }]}>
-                    {(ROLES[r] ?? ROLES.unknown).label}
+                    {rInfo.label}
                   </Text>
                 </TouchableOpacity>
               );

@@ -17,7 +17,7 @@ export function JobDonePanel({ onView }: JobDonePanelProps) {
         style={[styles.viewEntryBtn, { backgroundColor: colors.accent, shadowColor: colors.accent }]}
         activeOpacity={0.85}
       >
-        <Text style={styles.viewEntryText}>View the entry</Text>
+        <Text style={[styles.viewEntryText, { color: colors.textOnPrimary }]}>View the entry</Text>
       </TouchableOpacity>
     </View>
   );
@@ -43,5 +43,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 10,
   },
-  viewEntryText: { color: '#fff', fontWeight: '600', fontSize: 14.5 },
+  // Ink comes from the theme at render — '#fff' on the dark palette's light-sage
+  // accent was 2.17:1 (GOO-437's Layer B, literal-coded so the token sweep missed it).
+  viewEntryText: { fontWeight: '600', fontSize: 14.5 },
 });

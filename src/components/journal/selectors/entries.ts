@@ -1,4 +1,4 @@
-import { ROLES, RoleKey } from '../../../design-tokens/colors';
+import { ROLE_LABELS, RoleKey } from '../../../design-tokens/colors';
 import { JournalEntry, Insight } from '../../../data/model';
 import { PipelineJob } from '../../../data/pipeline';
 import { JournalFilter } from '../types';
@@ -65,7 +65,9 @@ export function pickInsight(storeInsights: Insight[]): Insight | undefined {
 /** Section title for the day-header above the entry list. */
 export function formatDayHeaderTitle(filter: JournalFilter): string {
   if (filter === 'all') return 'Recent';
-  return ROLES[filter as RoleKey]?.label ?? filter;
+  // GOO-437: labels only, no colors — so this selector stays theme-free.
+  // hasOwn (not `?? filter`) so a prototype-member key can't leak a function.
+  return Object.hasOwn(ROLE_LABELS, filter) ? ROLE_LABELS[filter as RoleKey] : filter;
 }
 
 /** What the feed says when it has no rows to show. */

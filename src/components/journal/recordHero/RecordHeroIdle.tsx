@@ -277,7 +277,9 @@ export function RecordHeroIdle({
         }
         accessibilityRole="button"
       >
-        <GoodPartsIcon name="micFill" size={26} color={colors.white} />
+        {/* GOO-437: the orb fill (accentDeep) is light in dark mode — white sat
+            at 2.67:1; textOnPrimary is the palette's on-fill ink (6.32:1). */}
+        <GoodPartsIcon name="micFill" size={26} color={colors.textOnPrimary} />
       </TouchableOpacity>
       {isSpecific && (
         <TouchableOpacity

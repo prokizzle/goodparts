@@ -83,5 +83,6 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     },
     retryBtnDisabled: { opacity: 0.6 },
     retryContent: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-    retryText: { color: '#fff', fontWeight: '600', fontSize: 14.5 },
+    // Same GOO-437 Layer B fix as JobDonePanel: '#fff' on the dark error fill was 3.03:1.
+    retryText: { color: c.textOnPrimary, fontWeight: '600', fontSize: 14.5 },
   });

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ROLES, type RoleKey } from '../../src/design-tokens/colors';
+import { type RoleKey } from '../../src/design-tokens/colors';
 import { Typography } from '../../src/design-tokens/typography';
 import { Radius } from '../../src/design-tokens/spacing';
 import { useTheme } from '../../src/theme/ThemeContext';
@@ -32,7 +32,7 @@ type Appearance = {
 const APPEARANCE_CAP = 100;
 
 export default function PartDetail() {
-  const { colors, type } = useTheme();
+  const { colors, roles, type } = useTheme();
   const styles = makeStyles(colors, type);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -115,7 +115,10 @@ export default function PartDetail() {
   }
 
   const role = (part.roleCategory || 'unknown').toLowerCase() as RoleKey;
-  const roleInfo = ROLES[role] ?? ROLES.unknown;
+  // GOO-437: themed role fallback, resolved at render time (the model no longer
+  // bakes a light hex into part.color). hasOwn: the cast above lies for any
+  // role_category outside the known five.
+  const roleInfo = Object.hasOwn(roles, role) ? roles[role] : roles.unknown;
   const accent = part.color || roleInfo.color;
   const firstSeen = part.firstSeen ? formatEntryDate(part.firstSeen).date : null;
   const lastSeen = part.lastSeen ? formatEntryDate(part.lastSeen).date : null;

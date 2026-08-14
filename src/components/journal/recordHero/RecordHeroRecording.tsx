@@ -48,7 +48,9 @@ export function RecordHeroRecording({ durationLabel, partialTranscript, promptTe
         accessibilityLabel="Stop recording"
         accessibilityRole="button"
       >
-        <GoodPartsIcon name="stop" size={26} color={colors.white} />
+        {/* GOO-437: on-fill glyph duty — textOnPrimary flips to dark ink in dark
+            mode, where the error fill is light (raw white sat at 3.03:1). */}
+        <GoodPartsIcon name="stop" size={26} color={colors.textOnPrimary} />
       </TouchableOpacity>
     </View>
   );

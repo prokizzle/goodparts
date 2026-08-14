@@ -117,7 +117,8 @@ export function RecordingSheet({
             accessibilityLabel="Stop recording"
             accessibilityRole="button"
           >
-            <GoodPartsIcon name="stop" size={18} color={colors.white} />
+            {/* GOO-437: on-error-fill glyph — textOnPrimary flips per palette. */}
+            <GoodPartsIcon name="stop" size={18} color={colors.textOnPrimary} />
           </TouchableOpacity>
         </View>
 

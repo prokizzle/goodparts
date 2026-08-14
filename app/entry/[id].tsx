@@ -187,7 +187,8 @@ export default function EntryDetail() {
               }}
               accessibilityLabel="Retry analysis"
             >
-              <GoodPartsIcon name="refresh" size={15} color={colors.white} />
+              {/* GOO-437: on-primary-fill ink — flips with the palette. */}
+              <GoodPartsIcon name="refresh" size={15} color={colors.textOnPrimary} />
               <Text style={styles.retryText}>Try again</Text>
             </TouchableOpacity>
           </SurfaceCard>
@@ -349,7 +350,8 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     borderRadius: 999,
     backgroundColor: colors.primary,
   },
-  retryText: { fontFamily: Typography.headline.fontFamily, fontSize: 14, color: colors.white },
+  // GOO-437: on-primary ink (white was 2.15:1 on the dark palette's sage primary).
+  retryText: { fontFamily: Typography.headline.fontFamily, fontSize: 14, color: colors.textOnPrimary },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   partsLoading: { paddingVertical: 12, alignItems: 'flex-start' },
   partsEmpty: { marginTop: 2 },

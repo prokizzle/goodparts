@@ -7,6 +7,7 @@ import { CollectionStatsCard } from '../../src/components/CollectionStatsCard';
 import { partsStats } from '../../src/components/collectionStats';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph, partRoleLabel } from '../../src/components/partRoleGlyph';
+import { roleCategoryToColor } from '../../src/design-tokens/colors';
 import { useTheme } from '../../src/theme/ThemeContext';
 
 export default function PartsTab() {
@@ -45,8 +46,13 @@ export default function PartsTab() {
           >
             <View style={styles.row}>
               {/* Part names all start with "The"; show the role glyph, not a monogram. */}
-              <View style={[styles.avatar, { backgroundColor: (p.color || colors.primary) + '22' }]}>
-                <GoodPartsIcon name={partRoleGlyph(p.roleCategory)} size={22} color={p.color || colors.primary} />
+              {/* GOO-437: role-hued theme fallback at render time. The old
+                  `p.color || colors.primary` primary fallback was dead code —
+                  the mapper used to bake a role hex into p.color — so the role
+                  fallback here is what preserves the rendered light appearance
+                  now that the model carries the server color or nothing. */}
+              <View style={[styles.avatar, { backgroundColor: (p.color || roleCategoryToColor(colors, p.roleCategory)) + '22' }]}>
+                <GoodPartsIcon name={partRoleGlyph(p.roleCategory)} size={22} color={p.color || roleCategoryToColor(colors, p.roleCategory)} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[type.title2, { fontSize: 20 }]}>{p.name}</Text>

@@ -49,7 +49,9 @@ export default function AppLockScreen() {
             value={enabled}
             onValueChange={handleToggle}
             trackColor={{ false: colors.hairline, true: colors.primary }}
-            thumbColor={colors.white}
+            // GOO-437: theme-invariant white — platform switch thumbs stay white
+            // in dark mode (this mirrors UISwitch/Material behavior).
+            thumbColor="#ffffff"
             ios_backgroundColor={colors.hairline}
           />
         </View>

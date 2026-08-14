@@ -9,7 +9,6 @@ import type {
   InsightEvidenceEntry,
   InsightPartReference,
 } from '../data/model';
-import { roleCategoryToColor } from '../design-tokens/colors';
 
 export interface EntryRow {
   id: string;
@@ -135,7 +134,12 @@ export function rowToPart(r: PartRow): Part {
     frequency: r.frequency ?? 0,
     description: r.description ?? undefined,
     summary: r.summary ?? undefined,
-    color: r.color || roleCategoryToColor(role),
+    // GOO-437: server-supplied color or null — NEVER a client-derived hex. The
+    // old `|| roleCategoryToColor(role)` baked the light palette into the model
+    // at load time, so a theme switch could not recolor rows already in memory;
+    // render sites now fall back through the theme instead. `||` (not `??`) so
+    // an empty-string color also reads as absent.
+    color: r.color || null,
     firstSeen: toDate(r.first_seen),
     lastSeen: toDate(r.last_seen),
   };

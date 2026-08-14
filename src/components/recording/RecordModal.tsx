@@ -163,7 +163,9 @@ export function RecordModal({
                 accessibilityRole="button"
                 accessibilityLabel="Start recording"
               >
-                <GoodPartsIcon name="micFill" size={28} color={colors.white} />
+                {/* GOO-437: on-primary-fill glyph — textOnPrimary flips per palette
+                    (white on the dark palette's sage primary was 2.15:1). */}
+                <GoodPartsIcon name="micFill" size={28} color={colors.textOnPrimary} />
               </TouchableOpacity>
             </View>
           )}

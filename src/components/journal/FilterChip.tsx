@@ -20,7 +20,9 @@ export function FilterChip({ label, active, tone, onPress }: FilterChipProps) {
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
     >
-      <View style={[styles.filterDot, { backgroundColor: active ? colors.white : resolvedTone }]} />
+      {/* GOO-437: the active chip is a primary fill — light sage in dark mode —
+          so dot + label use the palette's on-primary ink, not raw white. */}
+      <View style={[styles.filterDot, { backgroundColor: active ? colors.textOnPrimary : resolvedTone }]} />
       <Text
         style={[styles.filterText, active && styles.filterTextActive]}
         numberOfLines={1}
@@ -60,6 +62,6 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       flexShrink: 1,
     },
     filterTextActive: {
-      color: c.white,
+      color: c.textOnPrimary,
     },
   });

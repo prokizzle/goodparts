@@ -32,7 +32,11 @@ export interface Part {
   description?: string;
   /** Cumulative LLM profile synthesized across all entries (vs latest-only description). */
   summary?: string;
-  color: string;
+  /** Server-supplied accent hex, or null when the backend hasn't assigned one.
+   *  GOO-437: the client must NOT fill this at load time — render sites fall
+   *  back through the theme (`part.color || roles[...].color`) so dark mode
+   *  can recolor parts the server left unpainted. */
+  color: string | null;
 }
 
 export interface Mention {
