@@ -1,4 +1,13 @@
-import { Colors, ColorsDark, ROLES, roleCategoryToColor, StatusFilter, STATUS_FILTERS, RoleKey } from '../colors';
+import {
+  Colors,
+  ColorsDark,
+  ROLES,
+  roleCategoryToColor,
+  StatusFilter,
+  STATUS_FILTERS,
+  RoleKey,
+  type ThemeColors,
+} from '../colors';
 
 describe('Colors', () => {
   it('has all expected palette entries', () => {
@@ -87,6 +96,86 @@ describe('token contrast', () => {
     // Documents the defect this guards against rather than asserting a bug is present.
     expect(contrastRatio(ColorsDark.white, ColorsDark.primary)).toBeLessThan(AA_NORMAL);
     expect(contrastRatio(ColorsDark.textOnPrimary, ColorsDark.primary)).toBeGreaterThanOrEqual(AA_NORMAL);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// GOO-436: THE SURFACE-RAMP GUARD
+//
+// The light surface ramp was derived from its canvas; the dark one was not —
+// dark surfaceCard sat 0.71 L* off the background (below the ~1.0 L* JND, i.e.
+// an invisible card) and the ramp mixed two hue families. This guard pins the
+// perceptual shape of the ramp in BOTH palettes so a palette edit cannot
+// silently flatten it again:
+//   1. every adjacent surface step is >= 1.0 L* (perceptible),
+//   2. surfaceCard keeps the same elevation rank across palettes
+//      (nearest surface to the canvas, then surface, then surfaceDeep),
+//   3. bgWarm stays deleted (its dark value sat BELOW the background,
+//      inverting the ramp; it had zero consumers).
+//
+// CIE L* is implemented here (sRGB -> linear -> Y -> L*) on purpose, like the
+// contrast helpers above, so the gate cannot drift with a library change.
+// ---------------------------------------------------------------------------
+function cieLstar(hex: string): number {
+  const y = relativeLuminance(hex); // Y: photometric luminance of the sRGB color
+  const epsilon = 216 / 24389; // CIE standard intent values
+  const kappa = 24389 / 27;
+  const fy = y > epsilon ? Math.cbrt(y) : (kappa * y + 16) / 116;
+  return 116 * fy - 16;
+}
+
+describe('GOO-436: surface ramp guard', () => {
+  // Surfaces that participate in the elevation ramp, in dark elevation order
+  // (canvas first, then increasingly lifted). Light runs the other polarity
+  // (surfaces darker than the canvas recede), so step checks sort by L*.
+  const SURFACE_RAMP = ['background', 'surfaceCard', 'surface', 'surfaceDeep'] as const;
+  const JND = 1.0; // ~just-noticeable difference in CIE L*
+
+  const PALETTES: ReadonlyArray<readonly [string, ThemeColors]> = [
+    ['light', Colors],
+    ['dark', ColorsDark],
+  ];
+
+  it.each(PALETTES)('%s: every adjacent surface step is >= 1.0 L*', (_name, palette) => {
+    const ladder = SURFACE_RAMP.map((key) => cieLstar(palette[key])).sort((a, b) => a - b);
+    for (let i = 1; i < ladder.length; i += 1) {
+      expect(ladder[i] - ladder[i - 1]).toBeGreaterThanOrEqual(JND);
+    }
+  });
+
+  it('dark: elevation lightens monotonically — background < surfaceCard < surface < surfaceDeep', () => {
+    const ladder = SURFACE_RAMP.map((key) => cieLstar(ColorsDark[key]));
+    const ascending = [...ladder].sort((a, b) => a - b);
+    expect(ladder).toEqual(ascending);
+  });
+
+  it('surfaceCard occupies the same elevation rank in both palettes', () => {
+    // Elevation rank: sort the non-canvas surfaces by |L* - L*(background)|.
+    // In both palettes the card must be the surface NEAREST the canvas (the
+    // one thing that changes across palettes is the direction of "nearest").
+    const elevationRank = (palette: ThemeColors): number => {
+      const canvas = cieLstar(palette.background);
+      return (['surfaceCard', 'surface', 'surfaceDeep'] as const)
+        .map((key) => ({ key, distance: Math.abs(cieLstar(palette[key]) - canvas) }))
+        .sort((a, b) => a.distance - b.distance)
+        .findIndex(({ key }) => key === 'surfaceCard');
+    };
+    expect(elevationRank(Colors)).toBe(0);
+    expect(elevationRank(ColorsDark)).toBe(elevationRank(Colors));
+  });
+
+  it.each(PALETTES)('%s: bgWarm stays deleted', (_name, palette) => {
+    expect(Object.hasOwn(palette, 'bgWarm')).toBe(false);
+  });
+
+  it('control: the pre-GOO-436 dark ramp fails the step guard', () => {
+    // The values this ticket replaced, hardcoded as the RED baseline: the old
+    // card sat 0.71 L* off the canvas — under the JND this suite enforces.
+    const oldDark = { background: '#1a1e18', surfaceCard: '#211e17' };
+    // Absolute difference: the claim is imperceptibility — a magnitude — so the
+    // assertion must hold whichever side of the canvas the old card sat on. A
+    // signed comparison would pass vacuously for ANY darker-than-canvas value.
+    expect(Math.abs(cieLstar(oldDark.surfaceCard) - cieLstar(oldDark.background))).toBeLessThan(JND);
   });
 });
 

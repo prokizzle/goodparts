@@ -4,8 +4,12 @@ export const Colors = {
   secondary: '#5c6b5a',
   accent: '#c4956a',
   accentDeep: '#a67a4f',
+  // GOO-436: light surface ramp (CIE L*): surfaceDeep 82.66 -> surface 88.35 ->
+  // background 95.25 -> surfaceCard 100.00. Derived, one hue family, every step
+  // comfortably above the ~1.0 L* JND. bgWarm (#ede7da, L* 91.78) is deleted
+  // from BOTH palettes: it had zero consumers, and its dark counterpart sat
+  // BELOW the dark background (L* 9.88 vs 10.66), inverting the ramp.
   background: '#f4f1ec',
-  bgWarm: '#ede7da',
   surface: '#e3ddd4',
   surfaceDeep: '#d5cdbe',
   surfaceCard: '#ffffff',
@@ -47,18 +51,34 @@ export const ColorsDark = {
   secondary: '#9aa896',
   accent: '#c4ad88',
   accentDeep: '#c4956a',
+  // GOO-436: the dark surface ramp is now DERIVED from the dark canvas instead
+  // of guessed independently. The canvas #1a1e18 is LCh hue 134 (green) — the
+  // family the old surface/surfaceDeep and two of the three text roles already
+  // live in (textSecondary H 138, textMuted H 129; textPrimary #e8e4de sits at
+  // H 84.9 but carries chroma 3.4 — effectively neutral, so it fights nothing)
+  // — so the whole ramp commits to H≈134-136; the old surfaceCard #211e17 was
+  // the stray ochre (H≈91, 44° away) and is re-derived in-family.
+  //
+  // Ladder (CIE L*):  background 10.66 -> surfaceCard 15.41 (+4.75, C1: exact
+  // parity with light's background->card +4.75) -> surface 18.71 (+3.30) ->
+  // surfaceDeep 23.60 (+4.89). Every step >= 3 L* (C2; old card step was 0.71,
+  // under the ~1.0 JND — an invisible card that also broke rank vs light).
+  // Old values: surfaceCard #211e17 (11.37), surface #252a23 (16.36),
+  // surfaceDeep #2f342c (20.99).
   background: '#1a1e18',
-  bgWarm: '#1e1b14',
-  surface: '#252a23',
-  surfaceDeep: '#2f342c',
-  surfaceCard: '#211e17',
+  surface: '#2a2f28',
+  surfaceDeep: '#343a31',
+  surfaceCard: '#232821',
   textPrimary: '#e8e4de',
   textSecondary: '#9da89a',
-  // GOO-438: dark textMuted lifted minimally to clear 4.5:1 on all dark
-  // surfaces; the binding surface is the lightest one, surface #252a23.
-  //   textMuted #79836f -> #87937c: on #252a23 3.688 -> 4.529 (bg #1a1e18 5.226, card #211e17 5.143)
-  // Still darker than textSecondary #9da89a (5.928 on #252a23), so hierarchy holds.
-  textMuted: '#87937c',
+  // GOO-438 lifted textMuted to #87937c (4.529:1) against the OLD surface
+  // #252a23 (L* 16.36). GOO-436's lighter surface #2a2f28 (L* 18.71) drops
+  // that to 4.229:1, so C4 forces a further hue-preserving lift (LCh C 13.84
+  // -> 13.72, H 129.1 -> 129.2; L* 59.41 -> 62.08):
+  //   textMuted #87937c -> #8e9a83: surface 4.229 -> 4.623 (bg 5.713, card 5.083)
+  // Hierarchy survives: textPrimary L* 90.74 > textSecondary 67.66 > textMuted
+  // 62.08 — a 5.6 L* secondary->muted gap, still clearly the dimmest role.
+  textMuted: '#8e9a83',
   textOnPrimary: '#1a1e18',
   error: '#d97a68',
   success: '#84b078',
@@ -69,6 +89,10 @@ export const ColorsDark = {
   selfEnergy: '#a4b596',
   unknown: '#9aa394',
   white: '#ffffff',
+  // GOO-436 (C5): composited over the new surfaceCard #232821 this hairline
+  // lands at +8.0 L* (was +8.6 over #211e17) — the border still reads, and in
+  // dark it is the border + fill that carry elevation (shadows don't render on
+  // a dark canvas; see Shadow in spacing.ts).
   hairline: 'rgba(255,255,255,0.08)',
 } satisfies ThemeColors;
 
