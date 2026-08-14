@@ -6,6 +6,7 @@ import { hitSlopToReach } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { RecordHeroRecording } from '../journal/recordHero/RecordHeroRecording';
 import { formatRecordingDuration } from '../../services/recordingFlowMessages';
+import { ActiveOpacity } from '../../design-tokens/interaction';
 import {
   reflectSubjectPresentation,
   reflectSubjectRef,
@@ -116,7 +117,7 @@ export function RecordModal({
     <Modal visible={!!subject} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
       <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top + 8 }]}>
         <View style={styles.header}>
-          <TouchableOpacity
+          <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={handleClose}
             hitSlop={CLOSE_SLOP}
             accessibilityRole="button"

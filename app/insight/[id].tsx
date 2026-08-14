@@ -14,6 +14,7 @@ import { insightSubject } from '../../src/data/reflectSubject';
 import { insightFields } from '../../src/services/contentActions';
 import { useJournalStore, type FSInsight } from '../../src/store/journalStore';
 import { useTheme } from '../../src/theme/ThemeContext';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
 
 export default function InsightDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -49,7 +50,7 @@ export default function InsightDetail() {
   if (!insight) {
     return (
       <View style={[styles.missing, { paddingTop: insets.top + Spacing.xxl }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back">
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back">
           <Text style={styles.backText}>{'← Back'}</Text>
         </TouchableOpacity>
         {!isResolved ? <ActivityIndicator color={colors.textMuted} style={styles.loader} /> : (
@@ -58,10 +59,10 @@ export default function InsightDetail() {
             <Text style={[type.subheadline, styles.missingBody]}>Your current insights may have been refreshed since this one was opened.</Text>
             {/* GOO-438: link-like action labels are informational text — accentText
                 (accent was 2.37:1 on the light background). */}
-            <TouchableOpacity onPress={() => setResolved(null)} style={styles.currentButton} accessibilityRole="button">
+            <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => setResolved(null)} style={styles.currentButton} accessibilityRole="button">
               <Text style={[type.subheadline, { color: colors.accentText }]}>Try again</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.replace('/insights')} style={styles.currentButton} accessibilityRole="button">
+            <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.replace('/insights')} style={styles.currentButton} accessibilityRole="button">
               <Text style={[type.subheadline, { color: colors.accentText }]}>See current insights</Text>
             </TouchableOpacity>
           </>
@@ -73,7 +74,7 @@ export default function InsightDetail() {
   return (
     <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: Spacing.xxxl }} style={{ backgroundColor: colors.background }}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back">
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back">
           <Text style={styles.backText}>{'← Insights'}</Text>
         </TouchableOpacity>
         <ContentMenu fields={insightFields(insight)} shareHeading={insight.title} contentLabel="insight" />

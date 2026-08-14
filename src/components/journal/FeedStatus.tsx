@@ -1,6 +1,7 @@
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { hitSlopToReach } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
+import { ActiveOpacity } from '../../design-tokens/interaction';
 
 /** Shown in the feed header while the device is offline — entries already loaded
  *  stay visible; infinite scroll pauses until the connection returns. */
@@ -36,7 +37,7 @@ export function FeedFooter({ loading, error, onRetry }: FeedFooterProps) {
     return (
       <View style={styles.footer}>
         <Text style={[styles.errorText, { color: colors.textSecondary }]}>{error}</Text>
-        <TouchableOpacity onPress={onRetry} accessibilityRole="button" hitSlop={RETRY_SLOP}>
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={onRetry} accessibilityRole="button" hitSlop={RETRY_SLOP}>
           <Text style={[styles.retry, { color: colors.primary }]}>Retry</Text>
         </TouchableOpacity>
       </View>

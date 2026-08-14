@@ -17,6 +17,7 @@ import {
 import { GoodPartsIcon } from './GoodPartsIcon';
 import { makeStyles } from './PaywallView.styles';
 import { HitTarget, hitSlopToReach } from '../design-tokens/spacing';
+import { ActiveOpacity } from '../design-tokens/interaction';
 
 const CLOSE_SLOP = hitSlopToReach(32, 32);
 const RESTORE_SLOP = hitSlopToReach(74, 28);
@@ -65,7 +66,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
     <View style={styles.root}>
       <View style={{ height: insets.top }} />
       <View style={styles.header}>
-        <TouchableOpacity
+        <TouchableOpacity activeOpacity={ActiveOpacity}
           onPress={onDismiss}
           style={styles.closeBtn}
           hitSlop={CLOSE_SLOP}
@@ -75,7 +76,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
           <GoodPartsIcon name="close" size={16} color={colors.textSecondary} />
         </TouchableOpacity>
         <View style={{ flex: 1 }} />
-        <TouchableOpacity onPress={handleRestore} style={styles.restoreBtn} hitSlop={RESTORE_SLOP}>
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={handleRestore} style={styles.restoreBtn} hitSlop={RESTORE_SLOP}>
           <Text style={styles.restoreText}>Restore</Text>
         </TouchableOpacity>
       </View>
@@ -133,7 +134,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
             <Text style={[type.caption, { textAlign: 'center', color: colors.textMuted }]}>
               Plans couldn't be loaded right now. Check your connection and try again.
             </Text>
-            <TouchableOpacity onPress={retryLoadProducts} accessibilityRole="button" style={styles.retryBtn}>
+            <TouchableOpacity activeOpacity={ActiveOpacity} onPress={retryLoadProducts} accessibilityRole="button" style={styles.retryBtn}>
               <Text style={[styles.restoreText, { color: colors.primary }]}>Try Again</Text>
             </TouchableOpacity>
           </View>
@@ -144,7 +145,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
           Payment will be charged to your {Platform.OS === 'android' ? 'Google Play' : 'Apple ID'} account. Subscription automatically renews unless canceled at least 24 hours before the end of the current period.
         </Text>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 20, marginTop: 12 }}>
-          <TouchableOpacity
+          <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => openLink('https://feelingmindful.com/apps/good-parts/privacy')}
             accessibilityRole="link"
             hitSlop={FOOTER_LINK_SLOP}
@@ -153,7 +154,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
               Privacy Policy
             </Text>
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => openLink('https://feelingmindful.com/apps/good-parts/terms')}
             accessibilityRole="link"
             hitSlop={FOOTER_LINK_SLOP}

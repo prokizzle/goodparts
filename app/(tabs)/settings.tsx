@@ -25,6 +25,7 @@ import { cloudTranscriptionEnabled } from '../../src/services/transcription/regi
 import { cachedTranscriptionPreference } from '../../src/services/transcriptionPreference';
 import type { TranscriptionChoice } from '../../src/services/transcriptionPreferenceState';
 import { hitSlopToReach } from '../../src/design-tokens/spacing';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
 
 // The back touchable hugs the '‹' glyph, whose advance width (~12pt at fontSize 34)
 // is far narrower than the nominal 34 icon box; height is the 34 lineHeight. The
@@ -234,7 +235,7 @@ export default function SettingsTab() {
           no bar above to clear. */}
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }}>
         <View style={styles.header}>
-          <TouchableOpacity
+          <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => router.back()}
             hitSlop={BACK_SLOP}
             accessibilityRole="button"

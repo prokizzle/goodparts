@@ -11,6 +11,7 @@ import {
   APP_LOCK_UNAVAILABLE_MESSAGE,
 } from '../../services/biometricAppLock';
 import { enableRemindersFromPermissionGrant } from '../../services/reminderActivation';
+import { ActiveOpacity } from '../../design-tokens/interaction';
 
 interface OnboardingPermissionsProps {
   onNext: () => void;
@@ -94,7 +95,7 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
             ) : states[i] === 'unavailable' ? (
               <Text style={styles.unavailableText}>{APP_LOCK_UNAVAILABLE_MESSAGE}</Text>
             ) : (
-              <TouchableOpacity style={styles.enableBtn} onPress={() => handleAllow(i)}>
+              <TouchableOpacity activeOpacity={ActiveOpacity} style={styles.enableBtn} onPress={() => handleAllow(i)}>
                 <Text style={styles.enableText}>Enable</Text>
               </TouchableOpacity>
             )}

@@ -9,6 +9,7 @@ import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { QueueList } from '../../src/components/activity/QueueList';
 import { FilterChip } from '../../src/components/journal';
 import { hasAnyQueuedJobs, filterJobsByStatus } from '../../src/components/activity/activityQueueUtils';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
 
 const makeStatusTones = (
   colors: ReturnType<typeof useTheme>['colors'],
@@ -42,10 +43,10 @@ export default function ActivityScreen() {
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.headerButton}>
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.headerButton}>
           <Text style={styles.headerButtonText}>{'← Back'}</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => router.replace('/journal')} style={styles.headerButton}>
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.replace('/journal')} style={styles.headerButton}>
           <Text style={styles.headerButtonText}>Home</Text>
         </TouchableOpacity>
       </View>

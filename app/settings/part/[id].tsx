@@ -21,6 +21,7 @@ import { GoodPartsIcon } from '../../../src/components/GoodPartsIcon';
 import { partRoleGlyph } from '../../../src/components/partRoleGlyph';
 import { useJournalStore, type FSPart } from '../../../src/store/journalStore';
 import { loadParts } from '../../../src/supabase/journal';
+import { ActiveOpacity } from '../../../src/design-tokens/interaction';
 
 // Dedicated part-management screen (distinct from the read-only /part/[id]).
 // Rename / merge-into / delete, backed by the server owner-scoped RPCs.
@@ -184,7 +185,7 @@ export default function ManagePart() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 60 }}>
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} disabled={busy}>
+          <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn} disabled={busy}>
             <GoodPartsIcon name="chevronLeft" size={22} color={colors.primary} />
             <Text style={[styles.backText, { color: colors.primary }]}>Parts</Text>
           </TouchableOpacity>
@@ -218,7 +219,7 @@ export default function ManagePart() {
               onSubmitEditing={onRename}
             />
           </SurfaceCard>
-          <TouchableOpacity
+          <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={onRename}
             disabled={!dirty || busy}
             style={[styles.cta, { backgroundColor: colors.primary, opacity: !dirty || busy ? 0.4 : 1 }]}
@@ -228,7 +229,7 @@ export default function ManagePart() {
 
           {/* Merge */}
           <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>MERGE</Text>
-          <TouchableOpacity
+          <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => setMergeOpen(true)}
             disabled={busy || others.length === 0}
             style={[styles.rowBtn, { borderColor: colors.hairline, opacity: others.length === 0 ? 0.4 : 1 }]}
@@ -242,7 +243,7 @@ export default function ManagePart() {
 
           {/* Delete */}
           <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>DANGER</Text>
-          <TouchableOpacity
+          <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={onDelete}
             disabled={busy}
             style={[styles.rowBtn, { borderColor: colors.hairline }]}
@@ -264,7 +265,7 @@ export default function ManagePart() {
         <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: 12 }}>
           <View style={styles.modalHead}>
             <Text style={[type.title2, { color: colors.textPrimary }]}>Merge into “{part.name}”</Text>
-            <TouchableOpacity onPress={() => setMergeOpen(false)} hitSlop={CLOSE_SLOP}>
+            <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => setMergeOpen(false)} hitSlop={CLOSE_SLOP}>
               <GoodPartsIcon name="close" size={18} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
@@ -277,7 +278,7 @@ export default function ManagePart() {
               // GOO-437: themed; hasOwn for the same cast-lies reason as above.
               const rInfo = Object.hasOwn(roles, rk) ? roles[rk] : roles.unknown;
               return (
-                <TouchableOpacity
+                <TouchableOpacity activeOpacity={ActiveOpacity}
                   key={p.id}
                   disabled={busy}
                   onPress={() =>

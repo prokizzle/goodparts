@@ -17,6 +17,7 @@ import { ContentMenu } from '../../src/components/ContentMenu';
 import { ReflectButton } from '../../src/components/ReflectButton';
 import { entrySubject } from '../../src/data/reflectSubject';
 import { entryFields } from '../../src/services/contentActions';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
 
 type EntryPart = {
   partId: string;
@@ -104,7 +105,7 @@ export default function EntryDetail() {
   if (!entry) {
     return (
       <View style={[styles.notFound, { paddingTop: insets.top + 60 }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
           <Text style={styles.backText}>{'← Back'}</Text>
         </TouchableOpacity>
         <Text style={[type.title2, { marginTop: 24 }]}>Entry not found</Text>
@@ -133,7 +134,7 @@ export default function EntryDetail() {
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
           <Text style={styles.backText}>{'← Journal'}</Text>
         </TouchableOpacity>
         <View style={[styles.statusBadge, { backgroundColor: badge.color + '22' }]}>
@@ -178,7 +179,7 @@ export default function EntryDetail() {
             <Text style={[type.subheadline, { marginTop: 4 }]}>
               {errorMessage || 'Something went wrong while analyzing this entry.'}
             </Text>
-            <TouchableOpacity
+            <TouchableOpacity activeOpacity={ActiveOpacity}
               style={styles.retryBtn}
               onPress={() => {
                 if (id)
@@ -279,7 +280,7 @@ export default function EntryDetail() {
             {entry.transcript || '—'}
           </Text>
           {disclosure.collapsible && (
-            <TouchableOpacity
+            <TouchableOpacity activeOpacity={ActiveOpacity}
               onPress={() => setTranscriptExpanded((v) => !v)}
               style={styles.transcriptToggle}
               accessibilityRole="button"

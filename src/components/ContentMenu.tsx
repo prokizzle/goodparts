@@ -7,6 +7,7 @@ import * as Sentry from '@sentry/react-native';
 
 import { useTheme } from '../theme/ThemeContext';
 import { makeStyles } from './ContentMenu.styles';
+import { ActiveOpacity } from '../design-tokens/interaction';
 import {
   composeShareText,
   defaultShareFields,
@@ -105,7 +106,7 @@ export function ContentMenu({ fields, shareHeading = null, contentLabel, actions
 
   return (
     <>
-      <TouchableOpacity
+      <TouchableOpacity activeOpacity={ActiveOpacity}
         onPress={() => {
           onOpen?.();
           setOpen(true);
@@ -134,7 +135,7 @@ export function ContentMenu({ fields, shareHeading = null, contentLabel, actions
           <Pressable style={[styles.sheet, { paddingBottom: styles.sheet.paddingVertical + insets.bottom }]} onPress={() => {}}>
             <ScrollView bounces={false}>
               {fields.map((field) => (
-                <TouchableOpacity
+                <TouchableOpacity activeOpacity={ActiveOpacity}
                   key={field.id}
                   style={styles.row}
                   onPress={() => void copy(field)}
@@ -154,7 +155,7 @@ export function ContentMenu({ fields, shareHeading = null, contentLabel, actions
               ))}
 
               {fields.length > 0 && (
-                <TouchableOpacity
+                <TouchableOpacity activeOpacity={ActiveOpacity}
                   style={[styles.row, styles.shareRow]}
                   onPress={() => void share()}
                   accessibilityRole="button"
@@ -165,7 +166,7 @@ export function ContentMenu({ fields, shareHeading = null, contentLabel, actions
               )}
 
               {actions.map((action, i) => (
-                <TouchableOpacity
+                <TouchableOpacity activeOpacity={ActiveOpacity}
                   key={action.id}
                   // Divider only above the first action, so a run of them reads as one
                   // group rather than a stack of separated rows.

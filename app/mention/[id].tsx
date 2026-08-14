@@ -19,6 +19,7 @@ import { ContentMenu } from '../../src/components/ContentMenu';
 import { ReflectButton } from '../../src/components/ReflectButton';
 import { mentionSubject } from '../../src/data/reflectSubject';
 import { mentionFields } from '../../src/services/contentActions';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
 
 type Appearance = { entryId: string; context: string | null; createdAt: string | null };
 
@@ -126,7 +127,7 @@ export default function MentionDetail() {
   if (!mention) {
     return (
       <View style={[styles.notFound, { paddingTop: insets.top + 60 }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
           <Text style={styles.backText}>{'← Back'}</Text>
         </TouchableOpacity>
         {!mentionResolved ? (
@@ -221,7 +222,7 @@ export default function MentionDetail() {
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
           <Text style={styles.backText}>{'← Mentions'}</Text>
         </TouchableOpacity>
         <ContentMenu
@@ -260,10 +261,10 @@ export default function MentionDetail() {
                   returnKeyType="done"
                 />
                 <View style={{ flexDirection: 'row', gap: 12 }}>
-                  <TouchableOpacity onPress={() => setEditing(false)} disabled={busy} hitSlop={CANCEL_SLOP}>
+                  <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => setEditing(false)} disabled={busy} hitSlop={CANCEL_SLOP}>
                     <Text style={styles.renameAction}>Cancel</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity onPress={() => void onRename()} disabled={busy || !renameDirty} hitSlop={SAVE_SLOP}>
+                  <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => void onRename()} disabled={busy || !renameDirty} hitSlop={SAVE_SLOP}>
                     <Text style={[styles.renameAction, (busy || !renameDirty) && { opacity: 0.4 }]}>
                       {busy ? 'Saving…' : 'Save'}
                     </Text>
@@ -275,7 +276,7 @@ export default function MentionDetail() {
                 <Text style={[type.title2, { flexShrink: 1 }]}>
                   {mention.name || mention.canonicalName}
                 </Text>
-                <TouchableOpacity
+                <TouchableOpacity activeOpacity={ActiveOpacity}
                   onPress={() => {
                     setDraft(mention.name || mention.canonicalName || '');
                     setEditing(true);

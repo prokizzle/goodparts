@@ -17,6 +17,7 @@ import {
 } from '../../src/services/reminderPreferences';
 import { applyReminders } from '../../src/services/reminderActivation';
 import { hitSlopToReach } from '../../src/design-tokens/spacing';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
 
 const TOGGLE_OFF = 'rgba(120,120,128,0.18)';
 
@@ -88,9 +89,10 @@ export default function RemindersScreen() {
             accessibilityRole="switch"
             accessibilityState={{ checked: prefs.enabled }}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            style={[
+            style={({ pressed }) => [
               styles.toggleTrack,
               { backgroundColor: prefs.enabled ? colors.primary : TOGGLE_OFF },
+              pressed && { opacity: ActiveOpacity },
             ]}
           >
             <View
@@ -130,7 +132,7 @@ export default function RemindersScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="Decrease hour"
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                    style={[styles.stepBtn, { backgroundColor: colors.surface }]}
+                    style={({ pressed }) => [styles.stepBtn, { backgroundColor: colors.surface }, pressed && { opacity: ActiveOpacity }]}
                   >
                     <Text style={[styles.stepGlyph, { color: colors.textPrimary }]}>−</Text>
                   </Pressable>
@@ -142,7 +144,7 @@ export default function RemindersScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="Increase hour"
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                    style={[styles.stepBtn, { backgroundColor: colors.surface }]}
+                    style={({ pressed }) => [styles.stepBtn, { backgroundColor: colors.surface }, pressed && { opacity: ActiveOpacity }]}
                   >
                     <Text style={[styles.stepGlyph, { color: colors.textPrimary }]}>+</Text>
                   </Pressable>
@@ -159,7 +161,7 @@ export default function RemindersScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="Decrease minute"
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                    style={[styles.stepBtn, { backgroundColor: colors.surface }]}
+                    style={({ pressed }) => [styles.stepBtn, { backgroundColor: colors.surface }, pressed && { opacity: ActiveOpacity }]}
                   >
                     <Text style={[styles.stepGlyph, { color: colors.textPrimary }]}>−</Text>
                   </Pressable>
@@ -171,7 +173,7 @@ export default function RemindersScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="Increase minute"
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                    style={[styles.stepBtn, { backgroundColor: colors.surface }]}
+                    style={({ pressed }) => [styles.stepBtn, { backgroundColor: colors.surface }, pressed && { opacity: ActiveOpacity }]}
                   >
                     <Text style={[styles.stepGlyph, { color: colors.textPrimary }]}>+</Text>
                   </Pressable>
@@ -193,9 +195,10 @@ export default function RemindersScreen() {
                     accessibilityState={{ selected }}
                     accessibilityLabel={label}
                     hitSlop={DAY_SLOP}
-                    style={[
+                    style={({ pressed }) => [
                       styles.dayCircle,
                       { backgroundColor: selected ? colors.primary : colors.surface },
+                      pressed && { opacity: ActiveOpacity },
                     ]}
                   >
                     <Text

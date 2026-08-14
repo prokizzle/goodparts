@@ -12,6 +12,7 @@ import { JobErrorPanel } from '../../src/components/activity/JobErrorPanel';
 import { JobDonePanel } from '../../src/components/activity/JobDonePanel';
 import { JobSpine } from '../../src/components/activity/JobSpine';
 import { currentStage } from '../../src/components/activity/activityDetailUtils';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
 
 export default function ActivityDetail() {
   const { colors, type } = useTheme();
@@ -26,10 +27,10 @@ export default function ActivityDetail() {
     return (
       <View style={[styles.container, { paddingTop: insets.top + 60 }]}>
         <View style={styles.notFoundHeader}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+          <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
             <Text style={styles.backText}>{'← Back'}</Text>
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => router.replace('/journal')}
             style={styles.backBtn}
             hitSlop={HOME_SLOP}
@@ -58,11 +59,11 @@ export default function ActivityDetail() {
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
           <Text style={styles.backText}>{'← Activity'}</Text>
         </TouchableOpacity>
         <View style={styles.headerRight}>
-          <TouchableOpacity
+          <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => router.replace('/journal')}
             style={styles.backBtn}
             hitSlop={HOME_SLOP}

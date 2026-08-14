@@ -1,6 +1,7 @@
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget } from '../../design-tokens/spacing';
+import { ActiveOpacity } from '../../design-tokens/interaction';
 
 interface CollectionStateViewProps {
   isLoading: boolean;
@@ -32,7 +33,7 @@ export function CollectionStateView({ isLoading, error, emptyText, onRetry }: Co
       <View style={styles.container}>
         <Text style={styles.title}>Couldn’t load your data</Text>
         <Text style={styles.body}>Check your connection and try again.</Text>
-        <TouchableOpacity onPress={onRetry} style={styles.retry} accessibilityRole="button">
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={onRetry} style={styles.retry} accessibilityRole="button">
           <Text style={styles.retryText}>Retry</Text>
         </TouchableOpacity>
       </View>
@@ -54,7 +55,7 @@ export function RefreshErrorBanner({ onRetry }: { onRetry: () => void }) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
   return (
-    <TouchableOpacity onPress={onRetry} style={styles.banner} accessibilityRole="button">
+    <TouchableOpacity activeOpacity={ActiveOpacity} onPress={onRetry} style={styles.banner} accessibilityRole="button">
       <Text style={styles.bannerText}>Couldn’t refresh. Showing saved data. Tap to retry.</Text>
     </TouchableOpacity>
   );

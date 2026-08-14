@@ -17,6 +17,7 @@ import { ContentMenu } from '../../src/components/ContentMenu';
 import { ReflectButton } from '../../src/components/ReflectButton';
 import { partSubject } from '../../src/data/reflectSubject';
 import { partFields } from '../../src/services/contentActions';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
 
 type Appearance = {
   entryId: string;
@@ -95,7 +96,7 @@ export default function PartDetail() {
   if (!part) {
     return (
       <View style={[styles.notFound, { paddingTop: insets.top + 60 }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
           <Text style={styles.backText}>{'← Back'}</Text>
         </TouchableOpacity>
         {!partResolved ? (
@@ -129,7 +130,7 @@ export default function PartDetail() {
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backBtn}>
           <Text style={styles.backText}>{'← Parts'}</Text>
         </TouchableOpacity>
         <ContentMenu fields={partFields(part)} shareHeading={part.name} contentLabel="part" />

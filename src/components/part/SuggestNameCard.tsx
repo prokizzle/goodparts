@@ -8,6 +8,7 @@ import { useJournalStore } from '../../store/journalStore';
 import { USE_SUPABASE } from '../../supabase/config';
 import type { PartNameSuggestion } from '../../supabase/journal';
 import { canSuggestNames, dedupeSuggestions } from './suggestNames';
+import { ActiveOpacity } from '../../design-tokens/interaction';
 
 interface SuggestNameCardProps {
   partId: string;
@@ -189,7 +190,7 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
       <View style={styles.suggestions}>
         <View style={styles.suggestionsHead}>
           <Text style={[type.caption, styles.eyebrow]}>A FEW IDEAS</Text>
-          <TouchableOpacity
+          <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => setPhase('idle')}
             disabled={applying !== null}
             hitSlop={DISMISS_SLOP}
@@ -228,7 +229,7 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
     return (
       <View style={styles.rowStart}>
         <Text style={[type.caption, styles.hint]}>No name ideas yet. Journal a bit more.</Text>
-        <TouchableOpacity
+        <TouchableOpacity activeOpacity={ActiveOpacity}
           onPress={fetchSuggestions}
           hitSlop={RETRY_SLOP}
           accessibilityLabel="Try suggesting a name again"
@@ -244,7 +245,7 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
     return (
       <View style={styles.rowStart}>
         <Text style={[type.caption, styles.hint]}>Couldn&apos;t get suggestions.</Text>
-        <TouchableOpacity
+        <TouchableOpacity activeOpacity={ActiveOpacity}
           onPress={fetchSuggestions}
           hitSlop={RETRY_SLOP}
           accessibilityLabel="Try suggesting a name again"

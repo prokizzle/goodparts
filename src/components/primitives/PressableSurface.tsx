@@ -1,7 +1,7 @@
 import { ReactNode } from 'react';
-import { StyleProp, StyleSheet, TouchableOpacity, View, ViewStyle } from 'react-native';
+import { Pressable, StyleProp, View, ViewStyle } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { Radius, Shadow } from '../../design-tokens/spacing';
+import { pressableSurfaceStyle, restingSurfaceStyle } from './pressableSurfaceStyle';
 
 interface PressableSurfaceProps {
   children: ReactNode;
@@ -19,34 +19,21 @@ export function PressableSurface({
   accessibilityLabel,
 }: PressableSurfaceProps) {
   const { colors } = useTheme();
-  const surfaceStyle = [
-    styles.surfaceCard,
-    { backgroundColor: colors.surfaceCard, borderColor: colors.hairline },
-    elevated && styles.surfaceCardElevated,
-    style,
-  ];
 
   if (!onPress) {
-    return <View style={surfaceStyle}>{children}</View>;
+    return <View style={restingSurfaceStyle(colors, style, elevated)}>{children}</View>;
   }
 
+  // GOO-440: pressed state lives in pressableSurfaceStyle — a fill change,
+  // guard-tested against the surfacePressed token. See that module for why.
   return (
-    <TouchableOpacity
+    <Pressable
       onPress={onPress}
-      style={surfaceStyle}
-      activeOpacity={0.74}
+      style={pressableSurfaceStyle(colors, style, elevated)}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
     >
       {children}
-    </TouchableOpacity>
+    </Pressable>
   );
 }
-
-const styles = StyleSheet.create({
-  surfaceCard: {
-    borderRadius: Radius.lg,
-    borderWidth: 0.5,
-  },
-  surfaceCardElevated: { ...Shadow.cardWarm },
-});

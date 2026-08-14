@@ -23,6 +23,7 @@ import {
   mergeDeferredWarning,
 } from '../../src/services/anonymousDataGuard';
 import { useJournalStore } from '../../src/store/journalStore';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
 
 export default function SignInScreen() {
   const { colors, scheme, type } = useTheme();
@@ -87,7 +88,7 @@ export default function SignInScreen() {
           hitSlop={12}
           accessibilityRole="button"
           accessibilityLabel="Close"
-          style={styles.closeButton}
+          style={({ pressed }) => [styles.closeButton, pressed && { opacity: ActiveOpacity }]}
         >
           <GoodPartsIcon name="close" size={22} color={colors.textSecondary} />
         </Pressable>

@@ -6,6 +6,7 @@ import { GoodPartsIcon } from '../GoodPartsIcon';
 import { canGoBack, dotCount, activeDotIndex } from './onboardingNavigation';
 import { skipOrDoneLabel, TOTAL_ONBOARDING_STEPS } from './onboardingCopy';
 import { cloudTranscriptionEnabled } from '../../services/transcription/registry';
+import { ActiveOpacity } from '../../design-tokens/interaction';
 
 interface OnboardingStepShellProps {
   step: number;
@@ -34,7 +35,7 @@ export function OnboardingStepShell({
     <>
       <View style={styles.topBar}>
         {showBack ? (
-          <TouchableOpacity onPress={onBack} hitSlop={BACK_SLOP}>
+          <TouchableOpacity activeOpacity={ActiveOpacity} onPress={onBack} hitSlop={BACK_SLOP}>
             <GoodPartsIcon name="chevronLeft" size={28} color={colors.primary} style={styles.backText} />
           </TouchableOpacity>
         ) : (
@@ -58,7 +59,7 @@ export function OnboardingStepShell({
         ) : (
           <View />
         )}
-        <TouchableOpacity onPress={onSkip} hitSlop={SKIP_SLOP}>
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={onSkip} hitSlop={SKIP_SLOP}>
           <Text style={[styles.skipText, { color: colors.textSecondary }]}>
             {skipLabel}
           </Text>

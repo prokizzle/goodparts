@@ -28,6 +28,11 @@ export const Colors = {
   surface: '#e3ddd4',
   surfaceDeep: '#d5cdbe',
   surfaceCard: '#ffffff',
+  // GOO-440: pressed card fill. L* 93.20 — 6.8 below the resting card and 2.05
+  // below the canvas. NOT #f5f1ea: that sits 0.02 L* from the canvas #f4f1ec,
+  // and a pressed card that composites to the canvas reads as a hole punched
+  // in the card (the GOO-451 glow bug, as a press state).
+  surfacePressed: '#f0ebe2',
   textPrimary: '#2e3b2a',
   // GOO-438: textSecondary/textMuted darkened minimally (hue family kept) so
   // every sub-18px variant clears WCAG AA 4.5:1 on ALL light surfaces; the
@@ -90,6 +95,11 @@ export const ColorsDark = {
   surface: '#2a2f28',
   surfaceDeep: '#343a31',
   surfaceCard: '#232821',
+  // GOO-440: pressed card fill. L* 21.36 — 5.95 ABOVE the resting card (dark
+  // presses lighten, per GOO-436's elevation rule: opacity nudges measure
+  // ~0.2 L* here) and >= 1 L* clear of both ramp neighbours (surface 18.71,
+  // surfaceDeep 23.60) so a pressed card is not mistaken for a resting one.
+  surfacePressed: '#2f352d',
   textPrimary: '#e8e4de',
   textSecondary: '#9da89a',
   // GOO-438 lifted textMuted to #87937c (4.529:1) against the OLD surface

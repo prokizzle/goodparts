@@ -6,6 +6,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { Typography } from '../../design-tokens/typography';
 import { hitSlopToReach } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
+import { ActiveOpacity } from '../../design-tokens/interaction';
 
 // Shared chrome for every settings sub-screen: themed background, a back
 // chevron, a serif title, and a scroll body. Keeps the sub-screens consistent
@@ -25,7 +26,7 @@ export function SettingsScreen({
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
-        <TouchableOpacity
+        <TouchableOpacity activeOpacity={ActiveOpacity}
           onPress={() => router.back()}
           hitSlop={BACK_SLOP}
           accessibilityRole="button"

@@ -211,6 +211,39 @@ describe('GOO-436: surface ramp guard', () => {
     expect(Object.hasOwn(palette, 'bgWarm')).toBe(false);
   });
 
+  // GOO-440: the pressed card fill. The audit measured the old opacity-nudge
+  // press at dL* -0.22 in dark — an order of magnitude under JND; the control
+  // responded and the user could not tell. The pressed state is now a fill
+  // change, and this guard holds it visible in both palettes.
+  describe('GOO-440: surfacePressed', () => {
+    it.each(PALETTES)('%s: pressed sits >= 1.0 L* from the resting card', (_name, palette) => {
+      expect(Math.abs(cieLstar(palette.surfacePressed) - cieLstar(palette.surfaceCard))).toBeGreaterThanOrEqual(JND);
+    });
+
+    it.each(PALETTES)('%s: pressed is NOT the canvas colour (GOO-451 lesson)', (_name, palette) => {
+      // #f5f1ea (the "obvious" light pressed tone) lands at L* 95.27 — 0.02
+      // from the canvas. A pressed card that composites to the canvas reads as
+      // a hole punched in the card, exactly the glow bug the device pass found.
+      expect(Math.abs(cieLstar(palette.surfacePressed) - cieLstar(palette.background))).toBeGreaterThanOrEqual(JND);
+    });
+
+    it('dark: pressed moves TOWARD the viewer (lighter), per the elevation rule', () => {
+      expect(cieLstar(ColorsDark.surfacePressed)).toBeGreaterThan(cieLstar(ColorsDark.surfaceCard));
+    });
+
+    it('light: pressed moves INTO the page (darker than the card)', () => {
+      expect(cieLstar(Colors.surfacePressed)).toBeLessThan(cieLstar(Colors.surfaceCard));
+    });
+
+    it('dark: pressed stays distinguishable from its ramp neighbours', () => {
+      // If pressed collides with surface or surfaceDeep, a pressed card becomes
+      // indistinguishable from a resting higher-elevation surface.
+      for (const key of ['surface', 'surfaceDeep'] as const) {
+        expect(Math.abs(cieLstar(ColorsDark.surfacePressed) - cieLstar(ColorsDark[key]))).toBeGreaterThanOrEqual(JND);
+      }
+    });
+  });
+
   it('control: the pre-GOO-436 dark ramp fails the step guard', () => {
     // The values this ticket replaced, hardcoded as the RED baseline: the old
     // card sat 0.71 L* off the canvas — under the JND this suite enforces.
