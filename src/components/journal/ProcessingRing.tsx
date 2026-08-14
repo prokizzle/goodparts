@@ -15,7 +15,10 @@ interface ProcessingRingProps {
  */
 export function ProcessingRing({ size = 46, color }: ProcessingRingProps) {
   const { colors } = useTheme();
-  const ringColor = color ?? colors.accent;
+  // GOO-438: the ring is the visible "work is happening" signal — a meaningful
+  // graphic under WCAG 1.4.11 (3:1), and accent measured 2.37:1 on the light
+  // background. Default to accentText; explicit `color` overrides stay honored.
+  const ringColor = color ?? colors.accentText;
   const spin = useRef(new Animated.Value(0)).current;
   // null = not yet known; stays static until the async check resolves so Reduce
   // Motion users never see a brief spin.

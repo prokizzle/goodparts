@@ -93,7 +93,12 @@ export interface PipelineStatusRecord {
 export interface FSInsight {
   id: string; type: string; title: string; body: string;
   detailBody?: string;
-  icon: string; accentColor: string; priority: number;
+  /** GOO-438: optional, and NO hex fallback here — the store used to coerce a
+   *  missing accentColor to the light accent '#c4956a', which pre-empted the
+   *  themed accent/accentText fallback at every render site (the ink would
+   *  have stayed 2.67:1 on light and light-frozen in dark). Absent means
+   *  "let the theme decide". */
+  icon: string; accentColor?: string; priority: number;
   isRead: boolean; createdAt?: Date;
   /** Entries the model cited for this insight. Always [] on the Firestore path. */
   evidence: InsightEvidenceEntry[];
@@ -308,7 +313,9 @@ function toFSInsight(x: Insight): FSInsight {
     body: x.body,
     detailBody: x.detailBody,
     icon: x.icon ?? '',
-    accentColor: x.accentColor ?? '#c4956a',
+    // GOO-438: pass through as-is — absent stays absent so render sites can
+    // fall back to the themed accent/accentText pair.
+    accentColor: x.accentColor,
     priority: x.priority,
     isRead: x.isRead || locallyReadInsightIds.has(x.id),
     createdAt: x.createdAt,
@@ -775,7 +782,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         const data = d.data();
         insights.push({
           id: d.id, type: data.type || '', title: data.title || '',
-          body: data.body || '', icon: data.icon || '', accentColor: data.accentColor || '#c4956a',
+          // GOO-438: `|| undefined` (not a hex) — absent lets the theme decide.
+          body: data.body || '', icon: data.icon || '',
+          // typeof-guarded like the block's other Firestore strings: a truthy
+          // non-string (old/malformed write) must not reach the renderer as a colour.
+          accentColor: typeof data.accentColor === 'string' && data.accentColor ? data.accentColor : undefined,
           detailBody: typeof data.detailBody === 'string' ? data.detailBody : undefined,
           priority: data.priority || 0, isRead: data.isRead || false,
           createdAt: dateFromTimestamp(data.createdAt),
@@ -1225,7 +1236,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         body: data.body || '',
         detailBody: typeof data.detailBody === 'string' ? data.detailBody : undefined,
         icon: data.icon || '',
-        accentColor: data.accentColor || '#c4956a',
+        // GOO-438: `|| undefined` (not a hex) — absent lets the theme decide.
+        accentColor: typeof data.accentColor === 'string' && data.accentColor ? data.accentColor : undefined,
         priority: data.priority || 0,
         isRead: data.isRead || locallyReadInsightIds.has(snap.id),
         createdAt: dateFromTimestamp(data.createdAt),

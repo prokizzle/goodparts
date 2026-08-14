@@ -13,7 +13,9 @@ export function PermissionRow({ item }: Props) {
   const styles = makeStyles(colors);
   return (
     <>
-      <GoodPartsIcon name={item.iconName as any} size={44} color={colors.accent} />
+      {/* GOO-438: the permission glyph pairs with its label — accentText
+          (WCAG 1.4.11 needs 3:1 for meaningful graphics; accent was 2.37:1). */}
+      <GoodPartsIcon name={item.iconName as any} size={44} color={colors.accentText} />
       <Text style={styles.title}>{item.label}</Text>
       <Text style={styles.body}>{item.body}</Text>
     </>

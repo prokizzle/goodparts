@@ -1,5 +1,5 @@
 import { formatEntryDate, entrySnippet, statusBadge, entryStatusHint } from '../journalEntrySelectors';
-import { Colors } from '../../../design-tokens/colors';
+import { Colors, ColorsDark } from '../../../design-tokens/colors';
 
 // ---------------------------------------------------------------------------
 // formatEntryDate
@@ -68,29 +68,35 @@ describe('entrySnippet', () => {
 // statusBadge
 // ---------------------------------------------------------------------------
 
-describe('statusBadge', () => {
+describe('statusBadge (GOO-438: palette-parameterized, text-duty inks)', () => {
   it('returns Complete + success color for enriched status', () => {
-    const result = statusBadge('enriched');
+    const result = statusBadge(Colors, 'enriched');
     expect(result.label).toBe('Complete');
     expect(result.color).toBe(Colors.success);
   });
 
   it('returns Failed + error color for failed status', () => {
-    const result = statusBadge('failed');
+    const result = statusBadge(Colors, 'failed');
     expect(result.label).toBe('Failed');
     expect(result.color).toBe(Colors.error);
   });
 
-  it('returns Processing + accent color for any other status', () => {
-    const result = statusBadge('received');
+  it('returns Processing + accentText — the badge colour paints 10px text, a duty accent fails', () => {
+    const result = statusBadge(Colors, 'received');
     expect(result.label).toBe('Processing');
-    expect(result.color).toBe(Colors.accent);
+    expect(result.color).toBe(Colors.accentText);
+    expect(result.color).not.toBe(Colors.accent);
   });
 
   it('returns Saved + muted color for unknown/non-running status', () => {
-    const result = statusBadge('something_else');
+    const result = statusBadge(Colors, 'something_else');
     expect(result.label).toBe('Saved');
     expect(result.color).toBe(Colors.textMuted);
+  });
+
+  it('resolves through the palette it is handed — dark mode no longer paints light hues', () => {
+    expect(statusBadge(ColorsDark, 'received').color).toBe(ColorsDark.accentText);
+    expect(statusBadge(ColorsDark, 'enriched').color).toBe(ColorsDark.success);
   });
 });
 

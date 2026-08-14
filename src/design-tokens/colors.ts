@@ -4,6 +4,21 @@ export const Colors = {
   secondary: '#5c6b5a',
   accent: '#c4956a',
   accentDeep: '#a67a4f',
+  // GOO-438: `accent` is a FILL colour and keeps its value (the record orb,
+  // badges and brand marks must not shift) — but as TEXT it fails WCAG badly:
+  // #c4956a is 2.373 on bg #f4f1ec, 1.981 on surface #e3ddd4, 2.674 on the
+  // card — under even the 3:1 large-text floor. accentDeep #a67a4f fails the
+  // 4.5:1 body floor too (3.378 / 2.820 / 3.806), so it cannot carry the text
+  // duty either. accentText is the SAME ochre family — accentDeep's exact
+  // hue/chroma (LCh C 32.3, H 68.3), lightness dropped only until every light
+  // surface clears AA: L* 54.65 -> 40.86 gives 5.556 on bg, 4.638 on the
+  // binding surface #e3ddd4, 6.260 on the card (and >= 5.0 on every
+  // accent-tinted host AS SHIPPED: `accent+'28'` avatars, `+'2e'`/`+'22'` pills —
+  // all of which sit on surfaceCard or the background. The guarantee is
+  // host-dependent: the same tints composited over `surface` would land in the
+  // 3.9-4.4 range, so a chip moved onto a surface-backed container needs its
+  // composite re-measured, not assumed).
+  accentText: '#80582f',
   // GOO-436: light surface ramp (CIE L*): surfaceDeep 82.66 -> surface 88.35 ->
   // background 95.25 -> surfaceCard 100.00. Derived, one hue family, every step
   // comfortably above the ~1.0 L* JND. bgWarm (#ede7da, L* 91.78) is deleted
@@ -50,6 +65,13 @@ export const ColorsDark = {
   secondary: '#9aa896',
   accent: '#c4ad88',
   accentDeep: '#c4956a',
+  // GOO-438: dark accent already clears AA as text on every dark surface —
+  // 7.789 on bg #1a1e18, 6.303 on the binding surface #2a2f28, 6.929 on the
+  // card #232821 — so accentText needs ZERO move here and shares the value.
+  // The token still exists in dark so call sites can state the text duty once
+  // and light (where accent cannot do both jobs) diverges underneath them.
+  // (accentDeep #c4956a also passes as dark text: 6.320 / 5.114 / 5.622.)
+  accentText: '#c4ad88',
   // GOO-436: the dark surface ramp is now DERIVED from the dark canvas instead
   // of guessed independently. The canvas #1a1e18 is LCh hue 134 (green) — the
   // family the old surface/surfaceDeep and two of the three text roles already

@@ -66,6 +66,9 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
         </TouchableOpacity>
       </View>
       <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
+        {/* GOO-438: ' Pro' stays on `accent` — this heading renders the product
+            wordmark ("GoodParts Pro"), a logotype under WCAG 1.4.3's brand-name
+            exemption, same as the SplashScreen wordmark. Do not "re-fix". */}
         <Text style={[type.display, { color: colors.textPrimary }]}>GoodParts<Text style={{ color: colors.accent }}> Pro</Text></Text>
         <Text style={[type.subheadline, { marginTop: 8, color: colors.textSecondary, fontStyle: 'normal' }]}>
           Unlimited entries. Keep meeting the parts of you that show up.

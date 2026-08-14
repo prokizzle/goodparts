@@ -42,7 +42,9 @@ export default function PrivacyScreen() {
         <SettingsCard key={block.heading}>
           <View style={styles.cardBody}>
             <View style={styles.headingRow}>
-              <GoodPartsIcon name={block.icon} size={22} color={colors.accent} />
+              {/* GOO-438: icon pairs with the heading beside it — accentText
+                  (accent icons were 1.98:1 on the light surface card). */}
+              <GoodPartsIcon name={block.icon} size={22} color={colors.accentText} />
               <Text style={[type.headline, styles.heading, { color: colors.textPrimary }]}>
                 {block.heading}
               </Text>

@@ -28,6 +28,8 @@ export function OnboardingWelcome({ onNext }: OnboardingWelcomeProps) {
       <Text style={[type.sectionEyebrow, { textAlign: 'center', color: colors.textSecondary }]}>
         {copy.eyebrow}
       </Text>
+      {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation
+          (WCAG 1.4.3 decoration exemption). Do not "re-fix" to accentText. */}
       <Text style={[type.display, { textAlign: 'center', fontSize: 36 }]}>
         You are many parts<Text style={{ color: colors.accent }}>.</Text>
       </Text>

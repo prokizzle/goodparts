@@ -81,5 +81,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     row: { paddingHorizontal: 18, paddingTop: 10 },
     footer: { height: 44, alignItems: 'center', justifyContent: 'center' },
-    footerText: { fontSize: 13, fontWeight: '600', color: colors.accentDeep },
+    // GOO-438: link-like footer action — informational text; accentDeep was
+    // 2.82:1 on light surfaces, so it reads in accentText.
+    footerText: { fontSize: 13, fontWeight: '600', color: colors.accentText },
   });

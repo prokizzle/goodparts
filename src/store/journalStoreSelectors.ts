@@ -31,7 +31,8 @@ interface StoreSlice {
   insights: Array<{
     id: string; type: string; title: string; body: string;
     detailBody?: string;
-    icon: string; accentColor: string; priority: number;
+    // GOO-438: optional to mirror FSInsight — absent means the theme decides.
+    icon: string; accentColor?: string; priority: number;
     isRead: boolean; createdAt?: Date;
     evidence: InsightEvidenceEntry[];
     parts: InsightPartReference[];

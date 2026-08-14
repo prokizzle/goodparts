@@ -18,7 +18,9 @@ export function CollectionStateView({ isLoading, error, emptyText, onRetry }: Co
   if (isLoading) {
     return (
       <View style={styles.container}>
-        <ActivityIndicator color={colors.accent} />
+        {/* GOO-438: the spinner is a status graphic paired with "Loading…" —
+            accentText (WCAG 1.4.11 needs 3:1; accent was 2.37:1 on light bg). */}
+        <ActivityIndicator color={colors.accentText} />
         <Text style={styles.body}>Loading…</Text>
       </View>
     );

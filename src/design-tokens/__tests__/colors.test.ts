@@ -302,6 +302,57 @@ describe('GOO-437: role-color duty guard', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// GOO-438: THE ACCENT-AS-TEXT DUTY GUARD
+//
+// `accent` is a FILL/brand colour (record orb, badges, button fills) and is
+// deliberately NOT gated as text — light accent sits at 2.67:1 on the card and
+// that is fine for a fill under its own on-fill ink (textOnPrimary). The text
+// duty lives in `accentText`: same terracotta/ochre family, moved only as far
+// as AA demands. Every surface text renders on is gated, in both palettes; the
+// binding surface is the one nearest the ink's lightness (light: surface
+// #e3ddd4 at 4.638; dark: surface #2a2f28 at 6.303).
+// ---------------------------------------------------------------------------
+describe('GOO-438: accent-as-text duty guard', () => {
+  const TEXT_SURFACES = ['background', 'surface', 'surfaceCard'] as const;
+
+  it.each([
+    ['light', Colors],
+    ['dark', ColorsDark],
+  ] as const)('%s: accentText clears AA (4.5:1) on every text surface', (_name, palette) => {
+    for (const surface of TEXT_SURFACES) {
+      expect(contrastRatio(palette.accentText, palette[surface])).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('control: the old ink — accent itself — fails AA on every light surface', () => {
+    // The defect this ticket fixes: #c4956a coloured informational text and
+    // never cleared even the 3:1 large-text floor on light (max 2.674 on the
+    // card). RED baseline hardcoded like GOO-436/437's controls, so the guard
+    // stays meaningful if the accent fill value ever moves.
+    for (const surface of TEXT_SURFACES) {
+      expect(contrastRatio('#c4956a', Colors[surface])).toBeLessThan(3.0);
+    }
+  });
+
+  it('control: light accentDeep also fails as text — why its text sites moved to accentText', () => {
+    // accentDeep #a67a4f measures 2.820 on the binding surface #e3ddd4, so the
+    // Pro/Free pill, transcript toggle, etc. could not simply stay on it.
+    expect(contrastRatio(Colors.accentDeep, Colors.surface)).toBeLessThan(4.5);
+  });
+
+  it('accent stays byte-frozen in both palettes — fills and brand must not shift', () => {
+    expect(Colors.accent).toBe('#c4956a');
+    expect(ColorsDark.accent).toBe('#c4ad88');
+  });
+
+  it('dark: accentText shares the accent value — it already clears AA, so zero move', () => {
+    // Not redundancy: the token is what lets call sites state the TEXT duty,
+    // and lets light diverge where its accent cannot do both jobs.
+    expect(ColorsDark.accentText).toBe(ColorsDark.accent);
+  });
+});
+
 describe('roleCategoryToColor prototype-collision inputs (regression)', () => {
   // Same latent bug as partRoleGlyph: a bare lookup on an object literal returns a
   // function for a prototype-member key, which `?? colors.unknown` cannot catch.

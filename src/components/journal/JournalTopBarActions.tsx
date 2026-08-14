@@ -39,7 +39,10 @@ export function JournalTopBarActions({
           accessibilityLabel="Open GoodParts Pro"
           accessibilityRole="button"
         >
-          <GoodPartsIcon name="sparkles" size={12} color={colors.accentDeep} />
+          {/* GOO-438: the pill's sparkle pairs with the "Pro" label — both take
+              accentText (accentDeep failed AA on light); the pill's accent
+              tint fill below stays. */}
+          <GoodPartsIcon name="sparkles" size={12} color={colors.accentText} />
           <Text style={styles.proPillText}>Pro</Text>
         </TouchableOpacity>
       )}
@@ -102,10 +105,12 @@ const makeStyles = (
       borderRadius: 999,
       backgroundColor: `${colors.accent}22`,
     },
+    // GOO-438: 11px informational label — accentDeep measured 2.82:1 on the
+    // light surface; accentText clears 4.5:1 on the pill's accent+'22' tint.
     proPillText: {
       fontFamily: type.captionBold.fontFamily,
       fontSize: 11,
       fontWeight: '700',
-      color: colors.accentDeep,
+      color: colors.accentText,
     },
   });

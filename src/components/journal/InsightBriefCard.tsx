@@ -14,15 +14,17 @@ interface InsightBriefCardProps {
 export function InsightBriefCard({ insight, onPress }: InsightBriefCardProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
-  const accent = insightAccentColor(insight);
+  // GOO-438: fills (glow, glyph tint) keep the brand accent; the eyebrow text
+  // and the glyph paired with it take the AA-clearing ink. See the selector.
+  const accent = insightAccentColor(colors, insight);
   return (
     <PressableSurface onPress={onPress} style={styles.insightCard} accessibilityLabel="Open today's brief">
-      <View style={[styles.insightGlow, { backgroundColor: accent }]} />
+      <View style={[styles.insightGlow, { backgroundColor: accent.fill }]} />
       <View style={styles.insightLabelRow}>
-        <View style={[styles.insightGlyphWrap, { backgroundColor: `${accent}24` }]}>
-          <GoodPartsIcon name="sparkles" size={12} color={accent} />
+        <View style={[styles.insightGlyphWrap, { backgroundColor: `${accent.fill}24` }]}>
+          <GoodPartsIcon name="sparkles" size={12} color={accent.ink} />
         </View>
-        <Text style={[styles.insightEyebrow, { color: accent }]}>
+        <Text style={[styles.insightEyebrow, { color: accent.ink }]}>
           {insightEyebrowLabel(insight.type)}
         </Text>
       </View>
@@ -31,7 +33,8 @@ export function InsightBriefCard({ insight, onPress }: InsightBriefCardProps) {
       <View style={styles.chipRow}>
         <View style={styles.readLink}>
           <Text style={styles.readLinkText}>Read</Text>
-          <GoodPartsIcon name="chevronRight" size={14} color={colors.accentDeep} />
+          {/* GOO-438: chevron pairs with the "Read" label — same accentText ink. */}
+          <GoodPartsIcon name="chevronRight" size={14} color={colors.accentText} />
         </View>
       </View>
     </PressableSurface>

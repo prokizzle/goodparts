@@ -1,7 +1,11 @@
 import type { GoodPartsIconName } from '../iconGlyphs';
 
-/** Semantic icon tints, resolved against the active theme in SettingsRow. */
-export type SettingsIconTint = 'accent' | 'manager' | 'success' | 'selfEnergy';
+/** Semantic icon tints, resolved against the active theme in SettingsRow.
+ *  GOO-438: 'accentText' replaced 'accent' — the tint paints a 15px glyph next
+ *  to the row title (an informational icon), and accent measured 1.98:1 on the
+ *  light surface. The row's `tint + '1f'` chip fill composites accentText
+ *  instead; a slightly deeper chip is the cost of a legible glyph. */
+export type SettingsIconTint = 'accentText' | 'manager' | 'success' | 'selfEnergy';
 
 export interface SettingsRowConfig {
   /** Stable id used to attach dynamic subtitle/value/badge/onPress in the screen. */
@@ -31,7 +35,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     title: 'Practice',
     rows: [
-      { key: 'reminders', icon: 'bell', iconColor: 'accent', title: 'Reminders & rhythms', subtitle: 'Off', route: '/settings/reminders' },
+      { key: 'reminders', icon: 'bell', iconColor: 'accentText', title: 'Reminders & rhythms', subtitle: 'Off', route: '/settings/reminders' },
       { key: 'parts', icon: 'people', iconColor: 'manager', title: 'Parts management', subtitle: 'Browse your parts', route: '/settings/parts' },
     ],
   },
@@ -58,7 +62,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     title: 'Subscription',
     rows: [
-      { key: 'subscription', icon: 'sparkles', iconColor: 'accent', title: 'GoodParts Pro', subtitle: 'Loading…' },
+      { key: 'subscription', icon: 'sparkles', iconColor: 'accentText', title: 'GoodParts Pro', subtitle: 'Loading…' },
       { key: 'restore', icon: 'refresh', title: 'Restore purchases' },
     ],
   },

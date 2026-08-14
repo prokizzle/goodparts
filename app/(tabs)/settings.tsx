@@ -253,9 +253,13 @@ export default function SettingsTab() {
               {parts.length === 1 ? 'part' : 'parts'}
             </Text>
           </View>
+          {/* GOO-438: the pill FILL stays an accent tint, but Pro/Free is
+              informational text and its paired sparkle matches that ink —
+              accentDeep measured 2.82:1 on the light surface, so both move to
+              accentText (5.36:1 on the composited accent+'2e' tint). */}
           <View style={[styles.planPill, { backgroundColor: colors.accent + '2e' }]}>
-            {isPro ? <GoodPartsIcon name="sparkles" size={11} color={colors.accentDeep} /> : null}
-            <Text style={[styles.planText, { color: colors.accentDeep }]}>{isPro ? 'Pro' : 'Free'}</Text>
+            {isPro ? <GoodPartsIcon name="sparkles" size={11} color={colors.accentText} /> : null}
+            <Text style={[styles.planText, { color: colors.accentText }]}>{isPro ? 'Pro' : 'Free'}</Text>
           </View>
         </View>
 

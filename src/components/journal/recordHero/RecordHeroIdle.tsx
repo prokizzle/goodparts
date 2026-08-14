@@ -226,6 +226,9 @@ export function RecordHeroIdle({
               read as a row of decoration — the report's "they also look like they could
               be a design separator" — while one stretched marker among circles is the
               shape people already know as pagination. */}
+          {/* GOO-438: the active dot stays `accent` — colour is NOT the sole
+              indicator (the active marker is the elongated pill, per the comment
+              above), so this is decorative reinforcement, not a 1.4.11 graphic. */}
           <View style={styles.dots}>
             {options.map((opt, i) => (
               <View

@@ -210,7 +210,9 @@ export function ForegroundHandoffPresenter() {
             {content.title}
           </Text>
         </View>
-        <Text style={[type.subheadline, styles.action, { color: colors.accentDeep }]}>
+        {/* GOO-438: link-like action label — informational text; accentDeep was
+            2.82:1 on light surfaces, so it reads in accentText. */}
+        <Text style={[type.subheadline, styles.action, { color: colors.accentText }]}>
           {content.action}
         </Text>
       </Pressable>

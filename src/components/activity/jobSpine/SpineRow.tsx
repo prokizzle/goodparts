@@ -37,8 +37,11 @@ export function SpineRow({ stage, status, isLast, job, isRunning, stageBelowIsDo
             <Text style={[styles.stageName, status === 'upcoming' && styles.stageNameGhost]}>
               {stage.gentle}
             </Text>
+            {/* GOO-438: the spinner is the meaningful "this stage is running"
+                graphic paired with the stage name — accentText (WCAG 1.4.11
+                needs 3:1 and accent was 2.37:1 on the light background). */}
             {status === 'active' && isRunning && (
-              <GoodPartsIcon name="spinner" size={14} color={colors.accent} style={styles.spinner} />
+              <GoodPartsIcon name="spinner" size={14} color={colors.accentText} style={styles.spinner} />
             )}
           </View>
           {status === 'active' && isRunning && <SubSteps stage={stage} job={job} />}
@@ -77,7 +80,8 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     stageName: { fontWeight: '600', fontSize: 15.5, color: colors.textPrimary },
     stageNameGhost: { color: 'rgba(46,59,42,0.40)' },
-    spinner: { fontSize: 14, color: colors.accent, fontWeight: '800' },
+    // GOO-438: same ink as the inline spinner icon above — a status graphic.
+    spinner: { fontSize: 14, color: colors.accentText, fontWeight: '800' },
     failedCircle: {
       width: 38,
       height: 38,

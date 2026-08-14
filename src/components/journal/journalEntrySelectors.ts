@@ -1,4 +1,4 @@
-import { Colors } from '../../design-tokens/colors';
+import type { ThemeColors } from '../../design-tokens/colors';
 import { JournalEntry } from '../../data/model';
 import { isRunningStatus } from '../../data/pipelineUtils';
 
@@ -15,13 +15,18 @@ export function entrySnippet(entry: Pick<JournalEntry, 'analysis' | 'transcript'
   return text.length > 120 ? text.slice(0, 120) + '...' : text;
 }
 
-export function statusBadge(status: string): { label: string; color: string } {
-  if (status === 'enriched') return { label: 'Complete', color: Colors.success };
-  if (status === 'failed') return { label: 'Failed', color: Colors.error };
+/** GOO-438: palette-parameterized (the GOO-437 pattern) — the returned colour
+ *  paints the badge's 10px TEXT (plus its `+'22'` tint), a text duty, so the
+ *  in-flight state uses accentText, not accent (which measured 1.98:1 on the
+ *  light surface). Resolving through the caller's palette also un-freezes the
+ *  badge from light hues in dark mode. */
+export function statusBadge(colors: ThemeColors, status: string): { label: string; color: string } {
+  if (status === 'enriched') return { label: 'Complete', color: colors.success };
+  if (status === 'failed') return { label: 'Failed', color: colors.error };
   // Only the known in-flight stages are "Processing" — legacy/unknown statuses
   // are terminal-but-unanalyzed, so label them neutrally.
-  if (isRunningStatus(status)) return { label: 'Processing', color: Colors.accent };
-  return { label: 'Saved', color: Colors.textMuted };
+  if (isRunningStatus(status)) return { label: 'Processing', color: colors.accentText };
+  return { label: 'Saved', color: colors.textMuted };
 }
 
 /** The journal feed card's subtle, non-pill status hint (GOO-310). Completed

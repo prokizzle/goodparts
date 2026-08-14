@@ -60,9 +60,13 @@ export function ReflectButton({ subject, style }: ReflectButtonProps) {
         style,
       ]}
     >
+      {/* GOO-438: the button's tint/border fills above stay accent (brand), but
+          the label is informational text and the mic icon pairs with it — both
+          take accentText (accent was 2.37:1 on the light background; accentText
+          still clears 4.5:1 over the accent+'1f' pressed tint). */}
       <View style={styles.row}>
-        <GoodPartsIcon name="micFill" size={15} color={colors.accent} />
-        <Text style={[type.subheadline, { color: colors.accent }]}>
+        <GoodPartsIcon name="micFill" size={15} color={colors.accentText} />
+        <Text style={[type.subheadline, { color: colors.accentText }]}>
           {REFLECT_BUTTON_LABEL}
         </Text>
       </View>

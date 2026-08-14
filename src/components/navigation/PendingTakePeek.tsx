@@ -81,6 +81,8 @@ export function PendingTakePeek({ content, onRetry, onDiscard }: PendingTakePeek
     // stranding a screen-reader user with no way to recover a failed take.
     <View style={styles.panel}>
       <View style={styles.statusRow}>
+        {/* Decorative status dot — the label beside it carries the state in text, so
+            the fill accent is fine here (WCAG 1.4.3 decoration; GOO-438). */}
         <View style={[styles.dot, { backgroundColor: isFailed ? colors.error : colors.accent }]} />
         <Text style={styles.label} numberOfLines={1}>
           {content.label}

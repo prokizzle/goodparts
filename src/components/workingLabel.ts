@@ -11,7 +11,11 @@ export function workingLabel(job: Pick<PipelineJob, 'state' | 'failedStage' | 's
   return `${job.stage?.gentle ?? job.stageKey}...`;
 }
 
-/** Returns the tone color for a job state. */
+/** Returns the tone color for a job state.
+ *  GOO-438: left on `accent` deliberately — no renderer consumes this today
+ *  (tests only), and as a job-state TONE it is a fill duty. If a call site
+ *  ever spends it as text/icon ink, it must switch to the palette's
+ *  accentText (and take ThemeColors instead of the frozen light Colors). */
 export function jobToneColor(job: Pick<PipelineJob, 'state'>): string {
   return job.state === 'failed' ? Colors.error : Colors.accent;
 }

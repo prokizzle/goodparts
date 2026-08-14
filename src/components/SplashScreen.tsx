@@ -81,6 +81,10 @@ export function SplashScreen() {
         </Animated.View>
       </View>
 
+      {/* GOO-438: the 'Parts' half of the wordmark stays on `accent` — this is
+          the brand LOGOTYPE, explicitly exempt from contrast minimums
+          (WCAG 1.4.3 "text that is part of a logo or brand name"). Do not
+          "re-fix" to accentText. */}
       <Animated.Text style={[type.display, styles.wordmark, { color: colors.textPrimary }, rise(word, 12)]}>
         Good<Text style={{ color: colors.accent }}>Parts</Text>
       </Animated.Text>

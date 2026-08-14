@@ -116,7 +116,8 @@ export default function EntryDetail() {
   }
 
   const fmt = formatEntryDate(entry.createdAt);
-  const badge = statusBadge(liveStatus);
+  // GOO-438: badge colour is a text duty, resolved through the active palette.
+  const badge = statusBadge(colors, liveStatus);
   const analysis = entry.analysis;
   const mood = analysis?.mood?.primary;
   const themes = analysis?.themes ?? [];
@@ -198,7 +199,10 @@ export default function EntryDetail() {
           <>
             <SectionHead title="The feel" style={styles.section} />
             <View style={styles.chipWrap}>
-              {mood && <PartChip label={mood} tone={colors.accentDeep} />}
+              {/* GOO-438: chip tone paints the chip's label text — accentDeep
+                  measured 2.82:1 on the light surface, so the mood chip moves
+                  to accentText. */}
+              {mood && <PartChip label={mood} tone={colors.accentText} />}
               {themes.map((t) => (
                 <PartChip key={t} label={t} tone={colors.secondary} />
               ))}
@@ -323,11 +327,13 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   // remainder — written as the subtraction rather than the answer, so it stays correct if
   // either number moves.
   transcriptToggle: { marginTop: 12, minHeight: HitTarget - 12, justifyContent: 'center' },
+  // GOO-438: link-like disclosure label — informational text; accentDeep was
+  // 2.82:1 on the light surface, so it reads in accentText.
   transcriptToggleText: {
     fontFamily: Typography.body.fontFamily,
     fontSize: 13.5,
     fontWeight: '600',
-    color: colors.accentDeep,
+    color: colors.accentText,
   },
   statusCard: { padding: 16, marginTop: 16 },
   failedCard: { borderColor: colors.error + '55', borderWidth: 1 },

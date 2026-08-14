@@ -19,11 +19,15 @@ export function JournalGreeting({ todayLabel, streakDays, lastEntryLabel }: Jour
   return (
     <View style={styles.greeting}>
       <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>{todayLabel}</Text>
+      {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation
+          (WCAG 1.4.3 decoration exemption). Do not "re-fix" to accentText. */}
       <Text style={[type.display, styles.greetingTitle]}>
         Hello, friend<Text style={{ color: colors.accent }}>.</Text>
       </Text>
       <View style={styles.streakRow}>
-        <GoodPartsIcon name="flame" size={13} color={colors.accentDeep} />
+        {/* GOO-438: the flame is the streak's meaningful glyph, paired with the
+            streak text — accentText (accentDeep was 2.82:1 on light surfaces). */}
+        <GoodPartsIcon name="flame" size={13} color={colors.accentText} />
         <Text style={[type.subheadline, { color: colors.textSecondary }]}>
           {streakText(streakDays, lastEntryLabel)}
         </Text>

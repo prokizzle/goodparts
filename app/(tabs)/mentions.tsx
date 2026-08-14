@@ -23,6 +23,8 @@ export default function MentionsTab() {
     <ScrollView contentContainerStyle={{ paddingTop: topOffset + 10, paddingBottom: 120 }} style={{ backgroundColor: colors.background }}>
       <View style={{ paddingHorizontal: 24, paddingBottom: 16 }}>
         <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>MENTIONS</Text>
+        {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation
+            (WCAG 1.4.3 decoration exemption). Do not "re-fix" to accentText. */}
         <Text style={[type.display, { fontSize: 32, marginTop: 4 }]}>{isLoading && mentions.length === 0 ? 'Mentions' : `${mentions.length} mentions`}<Text style={{ color: colors.accent }}>.</Text></Text>
       </View>
       {/* "These two might be the same person — merge?" (GOO-330), surfaced here so
@@ -51,11 +53,14 @@ export default function MentionsTab() {
             accessibilityLabel={`Open the ${m.name || m.canonicalName || 'unnamed'} mention`}
           >
             <View style={styles.row}>
+              {/* GOO-438: the tint FILL stays accent, but the glyph/initial inside
+                  is content (it identifies the mention) — accentText, which also
+                  clears 4.5:1 on the composited accent+'28' tint. */}
               <View style={[styles.avatar, { backgroundColor: colors.accent + '28' }]}>
                 {kindGlyph ? (
-                  <GoodPartsIcon name={kindGlyph} size={18} color={colors.accent} />
+                  <GoodPartsIcon name={kindGlyph} size={18} color={colors.accentText} />
                 ) : (
-                  <Text style={[type.title2, { color: colors.accent }]}>{(m.name || m.canonicalName || '?')[0].toUpperCase()}</Text>
+                  <Text style={[type.title2, { color: colors.accentText }]}>{(m.name || m.canonicalName || '?')[0].toUpperCase()}</Text>
                 )}
               </View>
               <View style={{ flex: 1 }}>

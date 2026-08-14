@@ -29,10 +29,12 @@ export function ProcessingEntryCard({ job }: Props) {
       <View style={styles.header}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
           <Text style={styles.hint}>{job.entryHint || 'Just now'}</Text>
+          {/* GOO-438: the voice badge (11px!) and its '~' glyph are
+              informational — accentText (accent was 2.67:1 on the card). */}
           {job.sub && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-              <Text style={{ fontSize: 11, color: colors.accent }}>~</Text>
-              <Text style={[styles.voiceBadge, { color: colors.accent }]}>
+              <Text style={{ fontSize: 11, color: colors.accentText }}>~</Text>
+              <Text style={[styles.voiceBadge, { color: colors.accentText }]}>
                 {job.sub.replace('Voice · ', '')}
               </Text>
             </View>

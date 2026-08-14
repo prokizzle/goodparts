@@ -226,11 +226,13 @@ export default function MentionDetail() {
 
       <View style={styles.body}>
         <View style={styles.hero}>
+          {/* GOO-438: avatar tint FILL stays accent; the glyph/initial inside is
+              content identifying the mention — accentText. */}
           <View style={styles.avatar}>
             {kindGlyph ? (
-              <GoodPartsIcon name={kindGlyph} size={22} color={colors.accent} />
+              <GoodPartsIcon name={kindGlyph} size={22} color={colors.accentText} />
             ) : (
-              <Text style={[type.title2, { color: colors.accent, fontSize: 22 }]}>
+              <Text style={[type.title2, { color: colors.accentText, fontSize: 22 }]}>
                 {(mention.name || mention.canonicalName || '?')[0].toUpperCase()}
               </Text>
             )}
@@ -279,8 +281,11 @@ export default function MentionDetail() {
                 </TouchableOpacity>
               </View>
             )}
+            {/* GOO-438: the chip TONE paints the chip's 11-12px label, so it is a
+                text duty — accentText (accent's chip text was 1.98:1 on light
+                surface; the chip's 14% tint still reads with the darker tone). */}
             <View style={styles.chipRow}>
-              <PartChip label={mentionSubtypeLabel(mention)} tone={colors.accent} compact />
+              <PartChip label={mentionSubtypeLabel(mention)} tone={colors.accentText} compact />
               {(() => {
                 const v = valenceLabel(mention.valence);
                 if (!v) return null;
@@ -405,17 +410,21 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
     backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
     body: { paddingHorizontal: 18 },
     hero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },
+    // GOO-438: link-like action label — informational text, accentText.
     renameAction: {
       fontFamily: Typography.headline.fontFamily,
       fontSize: 14,
-      color: colors.accent,
+      color: colors.accentText,
     },
     nameInput: {
       fontFamily: Typography.title2.fontFamily,
       fontSize: Typography.title2.fontSize,
       color: colors.textPrimary,
       borderBottomWidth: 1,
-      borderBottomColor: colors.accent,
+      // GOO-438: the input's underline marks an editable field boundary — a
+      // meaningful UI graphic (WCAG 1.4.11 needs 3:1; accent was 2.37:1 on the
+      // light background), so it takes the same ink as the action label.
+      borderBottomColor: colors.accentText,
       paddingVertical: 4,
     },
     avatar: {

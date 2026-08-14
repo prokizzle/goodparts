@@ -61,6 +61,9 @@ export function MergeCandidateBanner() {
 
   return (
     <View style={styles.banner}>
+      {/* GOO-438: sparkle stays `accent` — decorative ornament; the eyebrow
+          text beside it (textSecondary ink) carries all the information, so
+          this is not a 1.4.11 meaningful graphic. */}
       <View style={styles.head}>
         <GoodPartsIcon name="sparkles" size={15} color={colors.accent} />
         <Text style={[type.caption, styles.eyebrow]}>THESE MIGHT BE THE SAME PART</Text>

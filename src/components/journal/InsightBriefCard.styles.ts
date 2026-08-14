@@ -70,9 +70,11 @@ export const makeStyles = (
       alignItems: 'center',
       gap: 1,
     },
+    // GOO-438: link-like label — accentDeep measured 2.82:1 on the light
+    // surface, so the "Read" affordance reads in accentText.
     readLinkText: {
       fontSize: 13,
       fontWeight: '700',
-      color: colors.accentDeep,
+      color: colors.accentText,
     },
   });

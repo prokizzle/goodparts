@@ -13,6 +13,9 @@ const makeStatusTones = (
   colors: ReturnType<typeof useTheme>['colors'],
 ): Record<StatusFilter, string> => ({
   all: colors.primary,
+  // GOO-438: stays `accent` deliberately — the tone only paints FilterChip's
+  // 6px legend dot, decorative colour-coding next to a textSecondary label
+  // that carries the information by itself. Not a text duty.
   processing: colors.accent,
   complete: colors.success,
   failed: colors.error,

@@ -15,6 +15,8 @@ export function OnboardingIFSIntro({ onNext }: OnboardingIFSIntroProps) {
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>{copy.eyebrow}</Text>
+      {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation
+          (WCAG 1.4.3 decoration exemption). Do not "re-fix" to accentText. */}
       <Text style={[type.display, { fontSize: 30, marginTop: 10 }]}>
         There are no bad parts<Text style={{ color: colors.accent }}>.</Text>
       </Text>
@@ -46,6 +48,9 @@ const makeStyles = (
   orbit: { height: 260, marginTop: 28, alignItems: 'center', justifyContent: 'center', position: 'relative' },
   orbitRing: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(46,59,42,0.12)', borderStyle: 'dashed' as any },
   orbitCore: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accent + '22', alignItems: 'center', justifyContent: 'center' },
-  orbitCoreText: { fontFamily: type.captionBold.fontFamily, fontSize: 12, fontWeight: '600', color: colors.accent },
+  // GOO-438: "Self" (12px) is informational text inside the accent tint —
+  // accentText clears 4.5:1 on the composited accent+'22' host; the tint fill
+  // above stays accent.
+  orbitCoreText: { fontFamily: type.captionBold.fontFamily, fontSize: 12, fontWeight: '600', color: colors.accentText },
   orbitNode: { position: 'absolute', width: 16, height: 16, borderRadius: 8 },
 });

@@ -45,6 +45,10 @@ export function OnboardingChoice({
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>{eyebrow}</Text>
+      {/* GOO-438: the tinted '?' stays on `accent` — decorative punctuation on
+          the display heading, same exemption as the trailing '.' pattern
+          (WCAG 1.4.3 decoration). At 2.37:1 it still renders visibly; the
+          question is carried by the sentence. Do not "re-fix" to accentText. */}
       <Text style={[type.display, { fontSize: 26, marginTop: 10 }]}>
         {headText}
         {endsWithQ ? <Text style={{ color: colors.accent }}>?</Text> : null}

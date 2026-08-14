@@ -16,6 +16,8 @@ export function OnboardingHowItWorks({ onNext }: OnboardingHowItWorksProps) {
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>{copy.eyebrow}</Text>
+      {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation
+          (WCAG 1.4.3 decoration exemption). Do not "re-fix" to accentText. */}
       <Text style={[type.display, { fontSize: 30, marginTop: 10 }]}>
         Speak, then listen<Text style={{ color: colors.accent }}>.</Text>
       </Text>

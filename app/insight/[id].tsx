@@ -56,11 +56,13 @@ export default function InsightDetail() {
           <>
             <Text style={[type.title2, styles.missingTitle]}>Insight no longer available</Text>
             <Text style={[type.subheadline, styles.missingBody]}>Your current insights may have been refreshed since this one was opened.</Text>
+            {/* GOO-438: link-like action labels are informational text — accentText
+                (accent was 2.37:1 on the light background). */}
             <TouchableOpacity onPress={() => setResolved(null)} style={styles.currentButton} accessibilityRole="button">
-              <Text style={[type.subheadline, { color: colors.accent }]}>Try again</Text>
+              <Text style={[type.subheadline, { color: colors.accentText }]}>Try again</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={() => router.replace('/insights')} style={styles.currentButton} accessibilityRole="button">
-              <Text style={[type.subheadline, { color: colors.accent }]}>See current insights</Text>
+              <Text style={[type.subheadline, { color: colors.accentText }]}>See current insights</Text>
             </TouchableOpacity>
           </>
         )}
@@ -77,7 +79,11 @@ export default function InsightDetail() {
         <ContentMenu fields={insightFields(insight)} shareHeading={insight.title} contentLabel="insight" />
       </View>
       <View style={styles.body}>
-        <Text style={[type.sectionEyebrow, { color: insight.accentColor || colors.accent }]}>{insight.type.toUpperCase()}</Text>
+        {/* GOO-438: the eyebrow is informational — accentText fallback (a
+            server-supplied accentColor still overrides). The trailing '.' on the
+            title stays `accent`: decorative punctuation (WCAG 1.4.3 decoration
+            exemption) — do not "re-fix" it. */}
+        <Text style={[type.sectionEyebrow, { color: insight.accentColor || colors.accentText }]}>{insight.type.toUpperCase()}</Text>
         <Text style={[type.display, styles.title]}>{insight.title}<Text style={{ color: colors.accent }}>.</Text></Text>
         <Text style={[type.body, styles.detail]}>{insightDetailBody(insight)}</Text>
         <ReflectButton subject={insightSubject(insight)} style={styles.reflect} />

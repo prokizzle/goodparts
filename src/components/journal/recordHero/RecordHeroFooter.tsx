@@ -27,11 +27,13 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       color: c.error,
       textAlign: 'center',
     },
+    // GOO-438: 12px informational hint — accentDeep measured 2.82:1 on light
+    // surfaces, so it reads in accentText.
     hintText: {
       marginTop: 12,
       fontSize: 12,
       lineHeight: 17,
-      color: c.accentDeep,
+      color: c.accentText,
       textAlign: 'center',
     },
   });

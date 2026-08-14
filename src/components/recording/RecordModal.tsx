@@ -129,10 +129,12 @@ export function RecordModal({
         <ScrollView contentContainerStyle={styles.body}>
           {presentation && (
             <View style={[styles.subjectCard, { backgroundColor: colors.surfaceCard, borderColor: colors.hairline }]}>
+              {/* GOO-438: eyebrow is informational text — accentText fallback
+                  (a subject-supplied accentColor still overrides). */}
               <Text
                 style={[
                   type.sectionEyebrow,
-                  { color: presentation.accentColor || colors.accent, marginBottom: 4 },
+                  { color: presentation.accentColor || colors.accentText, marginBottom: 4 },
                 ]}
               >
                 {presentation.eyebrow}
