@@ -237,6 +237,26 @@ describe('GOO-436: surface ramp guard', () => {
     });
   });
 
+  // GOO-449: the elevation TIERS. Resting card, floating tab bar and
+  // notification chrome all used the same surface token — nothing read as
+  // above anything else (the audit's "no floating tier"). Dark carries tiers
+  // by fill (shadows don't render there, GOO-436); light carries them by
+  // shadow, so its fills may alias.
+  describe('GOO-449: elevation tiers', () => {
+    it('dark: resting < raised < floating, each a visible step', () => {
+      const card = cieLstar(ColorsDark.surfaceCard);
+      const raised = cieLstar(ColorsDark.surfaceOverlay);
+      const floating = cieLstar(ColorsDark.surfaceFloating);
+      expect(raised - card).toBeGreaterThanOrEqual(JND);
+      expect(floating - raised).toBeGreaterThanOrEqual(JND);
+    });
+
+    it('light: tiers never invert (shadow carries the separation)', () => {
+      expect(cieLstar(Colors.surfaceFloating)).toBeGreaterThanOrEqual(cieLstar(Colors.surfaceOverlay));
+      expect(cieLstar(Colors.surfaceOverlay)).toBeGreaterThanOrEqual(cieLstar(Colors.surfaceCard));
+    });
+  });
+
   // GOO-440: the pressed card fill. The audit measured the old opacity-nudge
   // press at dL* -0.22 in dark — an order of magnitude under JND; the control
   // responded and the user could not tell. The pressed state is now a fill

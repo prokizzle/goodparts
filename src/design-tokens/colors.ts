@@ -38,6 +38,10 @@ export const Colors = {
   // polarity lifts toward white, so the overlay IS the card white; three
   // surfaces previously disagreed (surface / surfaceCard / raw canvas).
   surfaceOverlay: '#ffffff',
+  // GOO-449: the floating tier (tab bar, notification chrome). Light polarity
+  // aliases white like the other lifted tiers — separation is carried by
+  // shadow, which renders in light.
+  surfaceFloating: '#ffffff',
   // GOO-442: themed backdrop. Ink-black at the same 45% the hardcoded scrims
   // used — light separation was never the problem (white panel over a dimmed
   // warm canvas reads at 3.7:1+).
@@ -121,6 +125,11 @@ export const ColorsDark = {
   // asymptote near 1.3:1 against dark panels, so the panel's own lift is what
   // carries "above the screen" here, not the dimming.
   surfaceOverlay: '#2a2f28',
+  // GOO-449: floating tier = the top of the GOO-436 ramp (L* 23.60 — 4.9
+  // above the raised overlay, 8.2 above the resting card). Shadows don't
+  // render in dark, so the FILL is what makes the tab bar and toasts read as
+  // above the content they float over.
+  surfaceFloating: '#343a31',
   // GOO-442: heavier than light (60% vs 45%) — a 45% black scrim over a
   // near-black canvas barely reads as dimming at all.
   scrim: 'rgba(0,0,0,0.6)',

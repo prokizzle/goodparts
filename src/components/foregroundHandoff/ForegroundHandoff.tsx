@@ -199,7 +199,9 @@ export function ForegroundHandoffPresenter() {
           styles.surface,
           Shadow.toast,
           {
-            backgroundColor: colors.surfaceCard,
+            // GOO-449: notification chrome floats — in dark the FILL carries
+            // that (Shadow.toast renders sub-JND there, GOO-436).
+            backgroundColor: colors.surfaceFloating,
             borderColor: colors.hairline,
             opacity: pressed ? 0.88 : 1,
           },

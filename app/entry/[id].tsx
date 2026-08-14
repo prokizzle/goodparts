@@ -162,7 +162,10 @@ export default function EntryDetail() {
       </View>
 
       <View style={styles.body}>
-        <Text style={type.title2}>{entry.title || fmt.date}</Text>
+        {/* GOO-449: the screen's PRIMARY level — title (28 serif) over the
+            title2 it shared with everything else; largest-to-smallest on this
+            screen moves from 1.69:1 to 2.15:1. */}
+        <Text style={type.title}>{entry.title || fmt.date}</Text>
         <Text style={[type.subheadline, { marginTop: 2 }]}>
           {entry.title ? `${fmt.date} · ${fmt.time}` : fmt.time}
         </Text>
@@ -344,7 +347,10 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   statusBadgeText: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
   body: { paddingHorizontal: 18 },
   reflect: { marginTop: 24, alignSelf: 'flex-start' },
-  section: { paddingHorizontal: 0, paddingTop: 22, paddingBottom: 8 },
+  // GOO-449: grouping is SHOWN by spacing, not asserted by the heading — a
+  // section separates from the previous group by 32 and binds to its own
+  // content by 8 (4:1), against 8-12pt gaps within a group.
+  section: { paddingHorizontal: 0, paddingTop: 32, paddingBottom: 8 },
   card: { padding: 16 },
   // Inside the transcript card rather than below it, so the control reads as belonging to
   // the text it reveals. The row carries the full HitTarget itself: RN hit rects are view

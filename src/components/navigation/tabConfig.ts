@@ -19,7 +19,9 @@ export function makeTabColors(colors: ThemeColors) {
   return {
     active: colors.primary,
     inactive: colors.textMuted,
-    surface: colors.surfaceCard,
+    // GOO-449: the tab bar FLOATS over scrolling content — floating tier,
+    // not the resting card fill it shared with the content under it.
+    surface: colors.surfaceFloating,
     border: colors.hairline,
   };
 }
