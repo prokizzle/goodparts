@@ -4,6 +4,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { PressableSurface } from '../primitives';
 import { insightAccentColor, insightEyebrowLabel, insightGlowAlpha } from './insightBriefSelectors';
+import { plainEntryRefs } from './insightRefs';
 import { makeStyles } from './InsightBriefCard.styles';
 
 interface InsightBriefCardProps {
@@ -37,7 +38,8 @@ export function InsightBriefCard({ insight, onPress }: InsightBriefCardProps) {
         </Text>
       </View>
       <Text style={styles.insightTitle}>{insight.title}</Text>
-      <Text style={styles.insightBody}>{insight.body}</Text>
+      {/* GOO-455: citation tokens flatten to labels — no nested links on a card. */}
+      <Text style={styles.insightBody}>{plainEntryRefs(insight.body, insight.evidence)}</Text>
       <View style={styles.chipRow}>
         <View style={styles.readLink}>
           <Text style={styles.readLinkText}>Read</Text>

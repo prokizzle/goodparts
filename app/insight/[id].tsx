@@ -7,6 +7,7 @@ import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { ReflectButton } from '../../src/components/ReflectButton';
 import { evidenceCaption, evidenceLabel } from '../../src/components/journal/insightEvidenceSelectors';
 import { currentInsight, insightDetailParagraphs } from '../../src/components/journal/insightDetailSelectors';
+import { entryRefLabel, splitEntryRefs } from '../../src/components/journal/insightRefs';
 import { SectionHead, PressableSurface } from '../../src/components/primitives';
 import { Typography } from '../../src/design-tokens/typography';
 import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
@@ -89,13 +90,30 @@ export default function InsightDetail() {
         <Text style={[type.sectionEyebrow, { color: insight.accentColor || colors.accentText }]}>{insight.type.toUpperCase()}</Text>
         <Text style={[type.display, styles.title]}>{insight.title}<Text style={{ color: colors.accent }}>.</Text></Text>
         {/* GOO-456: summary leads (textPrimary), expanded copy follows — the
-            model is told not to repeat the summary in the detail. */}
+            model is told not to repeat the summary in the detail.
+            GOO-455: entry-citation tokens render as tappable links labeled from
+            the cited entry (title, else date); legacy "(entry N)" prose falls
+            through as plain text. */}
         {insightDetailParagraphs(insight).map((paragraph, index) => (
           <Text
             key={index === 0 ? 'summary' : 'expanded'}
             style={[type.body, styles.detail, index === 0 && styles.summaryLead]}
           >
-            {paragraph}
+            {splitEntryRefs(paragraph).map((segment, si) => {
+              if (segment.kind === 'text') return <Text key={si}>{segment.text}</Text>;
+              const label = entryRefLabel(segment.id, insight.evidence);
+              return (
+                <Text
+                  key={si}
+                  style={{ color: colors.accentText, textDecorationLine: 'underline' }}
+                  accessibilityRole="link"
+                  accessibilityLabel={`Open the entry: ${label}`}
+                  onPress={() => router.push({ pathname: '/entry/[id]', params: { id: segment.id } })}
+                >
+                  {label}
+                </Text>
+              );
+            })}
           </Text>
         ))}
         <ReflectButton subject={insightSubject(insight)} style={styles.reflect} />

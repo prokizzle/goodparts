@@ -1,3 +1,4 @@
+import { plainEntryRefs } from '../../src/components/journal/insightRefs';
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
@@ -59,7 +60,7 @@ export default function InsightsTab() {
                   server-supplied accentColor still overrides. */}
               <Text style={[type.sectionEyebrow, { color: insight.accentColor || colors.accentText, marginBottom: 4 }]}>{insight.type.toUpperCase()}</Text>
               <Text style={[type.title2, { fontSize: 20 }]}>{insight.title}</Text>
-              <Text style={[type.subheadline, { marginTop: 6, color: colors.textSecondary }]}>{insight.body}</Text>
+              <Text style={[type.subheadline, { marginTop: 6, color: colors.textSecondary }]}>{plainEntryRefs(insight.body, insight.evidence)}</Text>
               {/* GOO-438: link-like label (12px caption!) + its paired chevron are
                   informational — accentText, matching ink for both. */}
               <View style={styles.openRow}>

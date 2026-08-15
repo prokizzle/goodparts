@@ -124,6 +124,23 @@ describe('mentionFields', () => {
 });
 
 describe('insightFields', () => {
+  it('omits the detail field entirely when the insight has no expanded copy', () => {
+    const fields = insightFields({ title: 'Push and pull', body: 'crashed.' });
+    expect(fields.find((f) => f.id === 'detail')).toBeUndefined();
+  });
+
+  it('flattens entry-citation tokens to evidence labels in copy text (GOO-455)', () => {
+    const id = '11111111-2222-3333-4444-555555555555';
+    const fields = insightFields({
+      title: 'Push and pull',
+      body: `crashed after [entry:${id}].`,
+      detailBody: `it began [entry:${id}] and kept going.`,
+      evidence: [{ id, title: 'Sunday scaries' }],
+    });
+    expect(fields.find((f) => f.id === 'body')?.value).toBe('crashed after Sunday scaries.');
+    expect(fields.find((f) => f.id === 'detail')?.value).toBe('it began Sunday scaries and kept going.');
+  });
+
   it('marks both halves as generated, because both are', () => {
     for (const f of insightFields(insight())) expect(f.source).toBe('goodparts');
   });

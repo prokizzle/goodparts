@@ -15,6 +15,8 @@
  * calls live in the component.
  */
 
+import { plainEntryRefs } from '../components/journal/insightRefs';
+
 /**
  * Who produced a field.
  *
@@ -88,6 +90,8 @@ export interface InsightContent {
   title: string;
   body: string;
   detailBody?: string;
+  /** GOO-455: cited entries — labels for flattened citation tokens. */
+  evidence?: ReadonlyArray<{ id: string; title?: string; createdAt?: Date }>;
 }
 
 /** Copyable fields for the entry detail screen. */
@@ -132,13 +136,17 @@ export function mentionFields(mention: MentionContent): CopyableField[] {
   ]);
 }
 
-/** Copyable fields for an insight. Both halves are the model's. */
+/** Copyable fields for an insight. Both halves are the model's. GOO-455:
+ *  entry-citation tokens flatten to their evidence labels — copied text must
+ *  read as prose, not carry internal ids. */
 export function insightFields(insight: InsightContent): CopyableField[] {
-  const detail = insight.detailBody?.trim();
+  const evidence = insight.evidence ?? [];
+  const body = plainEntryRefs(insight.body, evidence);
+  const detail = insight.detailBody ? plainEntryRefs(insight.detailBody, evidence).trim() : undefined;
   return present([
     field('title', 'Title', insight.title, 'goodparts'),
-    field('body', 'Insight', insight.body, 'goodparts'),
-    field('detail', 'Expanded insight', detail && detail !== insight.body.trim() ? detail : null, 'goodparts'),
+    field('body', 'Insight', body, 'goodparts'),
+    field('detail', 'Expanded insight', detail && detail !== body.trim() ? detail : null, 'goodparts'),
   ]);
 }
 
