@@ -6,7 +6,7 @@ import { ContentMenu } from '../../src/components/ContentMenu';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { ReflectButton } from '../../src/components/ReflectButton';
 import { evidenceCaption, evidenceLabel } from '../../src/components/journal/insightEvidenceSelectors';
-import { currentInsight, insightDetailBody } from '../../src/components/journal/insightDetailSelectors';
+import { currentInsight, insightDetailParagraphs } from '../../src/components/journal/insightDetailSelectors';
 import { SectionHead, PressableSurface } from '../../src/components/primitives';
 import { Typography } from '../../src/design-tokens/typography';
 import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
@@ -88,7 +88,16 @@ export default function InsightDetail() {
             exemption) — do not "re-fix" it. */}
         <Text style={[type.sectionEyebrow, { color: insight.accentColor || colors.accentText }]}>{insight.type.toUpperCase()}</Text>
         <Text style={[type.display, styles.title]}>{insight.title}<Text style={{ color: colors.accent }}>.</Text></Text>
-        <Text style={[type.body, styles.detail]}>{insightDetailBody(insight)}</Text>
+        {/* GOO-456: summary leads (textPrimary), expanded copy follows — the
+            model is told not to repeat the summary in the detail. */}
+        {insightDetailParagraphs(insight).map((paragraph, index) => (
+          <Text
+            key={index === 0 ? 'summary' : 'expanded'}
+            style={[type.body, styles.detail, index === 0 && styles.summaryLead]}
+          >
+            {paragraph}
+          </Text>
+        ))}
         <ReflectButton subject={insightSubject(insight)} style={styles.reflect} />
 
         {insight.evidence.length > 0 ? (
@@ -141,6 +150,9 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet
   body: { paddingHorizontal: Spacing.screenHorizontal, paddingTop: Spacing.sm },
   title: { marginTop: Spacing.xs, color: colors.textPrimary },
   detail: { marginTop: Spacing.lg, color: colors.textSecondary, lineHeight: 25 },
+  // GOO-456: the summary paragraph leads — primary ink so the hierarchy reads
+  // summary-then-context, not two equal grey blocks.
+  summaryLead: { color: colors.textPrimary },
   reflect: { marginTop: Spacing.xl, alignSelf: 'flex-start' },
   section: { marginTop: Spacing.xxl },
   sectionHead: { paddingHorizontal: 0, paddingBottom: Spacing.sm },

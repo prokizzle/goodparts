@@ -1,16 +1,19 @@
-import { currentInsight, insightDetailBody } from '../insightDetailSelectors';
+import { currentInsight, insightDetailParagraphs } from '../insightDetailSelectors';
 
-describe('insightDetailBody', () => {
-  it('uses distinct long-form copy when present', () => {
-    expect(insightDetailBody({ body: 'Short.', detailBody: '  Long first.\n\nLong second.  ' })).toBe(
-      'Long first.\n\nLong second.',
-    );
+describe('insightDetailParagraphs', () => {
+  // GOO-456: the synthesis prompt tells the model detail must NOT repeat the
+  // body, so the detail screen must show BOTH — the summary vanished exactly
+  // when the user tapped through to read.
+  it('leads with the summary, expanded copy after', () => {
+    expect(
+      insightDetailParagraphs({ body: ' Short. ', detailBody: '  Long first.\n\nLong second.  ' }),
+    ).toEqual(['Short.', 'Long first.\n\nLong second.']);
   });
 
-  it('falls back to the card body for legacy, blank, or duplicate detail', () => {
-    expect(insightDetailBody({ body: 'Short.' })).toBe('Short.');
-    expect(insightDetailBody({ body: 'Short.', detailBody: '   ' })).toBe('Short.');
-    expect(insightDetailBody({ body: 'Short.', detailBody: 'Short.' })).toBe('Short.');
+  it('renders the body once for legacy, blank, or duplicate detail', () => {
+    expect(insightDetailParagraphs({ body: 'Short.' })).toEqual(['Short.']);
+    expect(insightDetailParagraphs({ body: 'Short.', detailBody: '   ' })).toEqual(['Short.']);
+    expect(insightDetailParagraphs({ body: 'Short.', detailBody: 'Short.' })).toEqual(['Short.']);
   });
 });
 
