@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { JournalEntry } from '../../data/model';
 import { useTheme } from '../../theme/ThemeContext';
+import { Radius } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { PressableSurface, SurfaceCard } from '../primitives';
 import { formatEntryDate, entrySnippet, entryStatusHint } from './journalEntrySelectors';
@@ -68,7 +69,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       marginHorizontal: 18,
       marginBottom: 10,
       padding: 15,
-      borderRadius: 14,
+      borderRadius: Radius.lg,
     },
     entryMetaRow: {
       flexDirection: 'row',

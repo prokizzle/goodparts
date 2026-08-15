@@ -3,7 +3,7 @@ import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../src/design-tokens/colors';
-import { HitTarget, hitSlopToReach } from '../../src/design-tokens/spacing';
+import { HitTarget, hitSlopToReach, Radius } from '../../src/design-tokens/spacing';
 import { transcriptDisclosure } from '../../src/components/journal/transcriptDisclosure';
 import { Typography } from '../../src/design-tokens/typography';
 import { useTheme } from '../../src/theme/ThemeContext';
@@ -394,7 +394,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     paddingHorizontal: 14,
     paddingVertical: 9,
     minHeight: HitTarget,
-    borderRadius: 999,
+    borderRadius: Radius.pill,
     backgroundColor: colors.primary,
   },
   // GOO-437: on-primary ink (white was 2.15:1 on the dark palette's sage primary).

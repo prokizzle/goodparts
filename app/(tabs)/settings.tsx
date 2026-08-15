@@ -5,7 +5,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import Constants from 'expo-constants';
 import Purchases from 'react-native-purchases';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { Typography } from '../../src/design-tokens/typography';
+import { Tracking, Typography } from '../../src/design-tokens/typography';
 import { SettingsRow, type SettingsRowProps } from '../../src/components/settings/SettingsRow';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { SETTINGS_SECTIONS, type SettingsRowConfig } from '../../src/components/settings/settingsConfig';
@@ -24,7 +24,7 @@ import { deleteAccountCopy } from '../../src/components/settings/deleteAccountCo
 import { cloudTranscriptionEnabled } from '../../src/services/transcription/registry';
 import { cachedTranscriptionPreference } from '../../src/services/transcriptionPreference';
 import type { TranscriptionChoice } from '../../src/services/transcriptionPreferenceState';
-import { hitSlopToReach } from '../../src/design-tokens/spacing';
+import { hitSlopToReach, Radius } from '../../src/design-tokens/spacing';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 
 // The back touchable hugs the '‹' glyph, whose advance width (~12pt at fontSize 34)
@@ -322,7 +322,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 18,
     marginBottom: 22,
     padding: 18,
-    borderRadius: 16,
+    borderRadius: Radius.xl,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
@@ -331,18 +331,18 @@ const styles = StyleSheet.create({
   },
   avatar: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontFamily: Typography.title2.fontFamily, fontSize: 22 },
-  planPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999 },
-  planText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
+  planPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 11, paddingVertical: 5, borderRadius: Radius.pill },
+  planText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 11, fontWeight: '700', letterSpacing: Tracking.label },
   section: { marginBottom: 22, paddingHorizontal: 18 },
   sectionTitle: {
     fontFamily: Typography.captionBold.fontFamily,
     fontSize: 11,
     fontWeight: '600',
-    letterSpacing: 1.5,
+    letterSpacing: Tracking.eyebrow,
     paddingLeft: 4,
     marginBottom: 8,
   },
-  sectionCard: { borderRadius: 14, overflow: 'hidden', borderWidth: 0.5 },
+  sectionCard: { borderRadius: Radius.lg, overflow: 'hidden', borderWidth: 0.5 },
   sectionFooter: { fontFamily: Typography.caption.fontFamily, fontSize: 12, lineHeight: 17, paddingHorizontal: 6, paddingTop: 8 },
   footer: { fontFamily: Typography.caption.fontFamily, fontSize: 11, textAlign: 'center', paddingVertical: 16 },
 });

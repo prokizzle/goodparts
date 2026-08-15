@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { PipelineStage } from '../data/pipeline';
+import { Motion } from '../design-tokens/motion';
 import { GoodPartsIcon, GoodPartsIconName } from './GoodPartsIcon';
 import { resolveStageIcon } from './stageIconMap';
 
@@ -57,8 +58,8 @@ function ActiveGlyph({ tone, icon, size, reduceMotion: override }: {
     }
     const anim = Animated.loop(
       Animated.sequence([
-        Animated.timing(haloOpacity, { toValue: 0.55, duration: 1500, useNativeDriver: true }),
-        Animated.timing(haloOpacity, { toValue: 0.3, duration: 1500, useNativeDriver: true }),
+        Animated.timing(haloOpacity, { toValue: 0.55, duration: Motion.breathe, useNativeDriver: true }),
+        Animated.timing(haloOpacity, { toValue: 0.3, duration: Motion.breathe, useNativeDriver: true }),
       ])
     );
     anim.start();

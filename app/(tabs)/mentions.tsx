@@ -8,6 +8,7 @@ import { PersonMergeCandidateBanner } from '../../src/components/mention/PersonM
 import { mentionTypeGlyph } from '../../src/components/mentionTypeGlyph';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { useTheme } from '../../src/theme/ThemeContext';
+import { Radius } from '../../src/design-tokens/spacing';
 
 export default function MentionsTab() {
   // Tracks the peek region's height, so a transcribing strip cannot draw over the
@@ -62,7 +63,7 @@ export default function MentionsTab() {
                 )}
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={[type.title2, { fontSize: 18 }]}>{m.name || m.canonicalName}</Text>
+                <Text style={type.title3}>{m.name || m.canonicalName}</Text>
                 <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]}>{mentionSubtypeLabel(m)}{m.frequency != null ? ` · ${m.frequency} entries` : ''}</Text>
               </View>
             </View>
@@ -74,7 +75,7 @@ export default function MentionsTab() {
   );
 }
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
-  card: { marginHorizontal: 18, marginBottom: 10, padding: 16, borderRadius: 14, backgroundColor: colors.surfaceCard, borderWidth: 0.5, borderColor: colors.hairline },
+  card: { marginHorizontal: 18, marginBottom: 10, padding: 16, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard, borderWidth: 0.5, borderColor: colors.hairline },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   avatar: { width: 40, height: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
 });

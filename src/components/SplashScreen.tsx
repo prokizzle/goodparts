@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Animated, Easing } from 'react-native';
+import { Radius } from '../design-tokens/spacing';
 import { Typography } from '../design-tokens/typography';
 import { useTheme } from '../theme/ThemeContext';
 
@@ -98,7 +99,7 @@ export function SplashScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
   constellation: { width: 244, height: 196, marginBottom: 30 },
-  dot: { position: 'absolute', borderRadius: 999 },
+  dot: { position: 'absolute', borderRadius: Radius.pill },
   core: {
     position: 'absolute',
     left: 96,

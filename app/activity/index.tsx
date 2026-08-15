@@ -3,7 +3,7 @@ import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { STATUS_FILTERS, StatusFilter } from '../../src/design-tokens/colors';
-import { HitTarget } from '../../src/design-tokens/spacing';
+import { HitTarget, Radius } from '../../src/design-tokens/spacing';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { QueueList } from '../../src/components/activity/QueueList';
@@ -134,7 +134,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       marginTop: 16,
       marginBottom: 20,
       padding: 20,
-      borderRadius: 16,
+      borderRadius: Radius.xl,
       backgroundColor: colors.surfaceCard,
       borderWidth: 0.5,
       borderColor: colors.hairline,

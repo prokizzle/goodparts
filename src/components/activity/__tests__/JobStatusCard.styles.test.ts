@@ -12,15 +12,17 @@ it('defaults type when the caller omits it and takes the serif family from it (G
   // JobStatusCard.tsx still calls makeStyles(colors); the default keeps the
   // headline's serif family flowing from the themed variants.
   const styles = makeStyles(Colors, makeTypography(Colors));
-  expect(styles.statusHeadline.fontFamily).toBe(makeTypography(Colors).title2.fontFamily);
+  expect(styles.statusHeadline.fontFamily).toBe(makeTypography(Colors).title3.fontFamily);
 });
 
-it('accepts an explicit type and keeps the deliberate size and color overrides', () => {
-  const styles = makeStyles(Colors, makeTypography(Colors, 1.3));
-  // fontFamily is scale-invariant; the 19/22 metrics and textPrimary color are
-  // call-site decisions this migration must not change.
-  expect(styles.statusHeadline.fontFamily).toBe(makeTypography(Colors).title2.fontFamily);
-  expect(styles.statusHeadline.fontSize).toBe(19);
-  expect(styles.statusHeadline.lineHeight).toBe(22);
+it('accepts an explicit type; the headline tracks title3 INCLUDING the text scale', () => {
+  const scaled = makeTypography(Colors, 1.3);
+  const styles = makeStyles(Colors, scaled);
+  // GOO-446 re-pinned: the fixed 19/22 serif sat below the title3 floor AND
+  // ignored the user's text-size setting; the headline now derives every
+  // metric from the scaled variant.
+  expect(styles.statusHeadline.fontFamily).toBe(scaled.title3.fontFamily);
+  expect(styles.statusHeadline.fontSize).toBe(scaled.title3.fontSize);
+  expect(styles.statusHeadline.lineHeight).toBe(scaled.title3.lineHeight);
   expect(styles.statusHeadline.color).toBe(Colors.textPrimary);
 });

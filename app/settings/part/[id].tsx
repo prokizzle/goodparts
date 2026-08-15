@@ -13,8 +13,8 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../../src/design-tokens/colors';
-import { HitTarget, hitSlopToReach } from '../../../src/design-tokens/spacing';
-import { Typography } from '../../../src/design-tokens/typography';
+import { HitTarget, Radius, hitSlopToReach } from '../../../src/design-tokens/spacing';
+import { Tracking, Typography } from '../../../src/design-tokens/typography';
 import { useTheme } from '../../../src/theme/ThemeContext';
 import { PartChip, SurfaceCard } from '../../../src/components/primitives';
 import { GoodPartsIcon } from '../../../src/components/GoodPartsIcon';
@@ -346,12 +346,12 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       fontFamily: Typography.captionBold.fontFamily,
       fontSize: 11,
       fontWeight: '600',
-      letterSpacing: 1.2,
+      letterSpacing: Tracking.wide,
       marginTop: 14,
     },
     card: { padding: 4 },
     input: { fontFamily: Typography.body.fontFamily, fontSize: 16, paddingHorizontal: 12, paddingVertical: 12 },
-    cta: { height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+    cta: { height: 48, borderRadius: Radius.lg, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
     ctaText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, fontWeight: '700' },
     rowBtn: {
       flexDirection: 'row',
@@ -359,7 +359,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       gap: 12,
       paddingHorizontal: 14,
       paddingVertical: 15,
-      borderRadius: 14,
+      borderRadius: Radius.lg,
       borderWidth: StyleSheet.hairlineWidth,
     },
     rowBtnText: { fontFamily: Typography.body.fontFamily, fontSize: 15, flex: 1 },

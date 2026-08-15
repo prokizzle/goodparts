@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Share, Ale
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sentry from '@sentry/react-native';
 import { useTheme } from '../../src/theme/ThemeContext';
+import { Radius } from '../../src/design-tokens/spacing';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
 import { useJournalStore } from '../../src/store/journalStore';
 
@@ -139,7 +140,7 @@ const styles = StyleSheet.create({
   },
   exportButton: {
     marginTop: 20,
-    borderRadius: 16,
+    borderRadius: Radius.xl,
     paddingVertical: 16,
     alignItems: 'center',
     justifyContent: 'center',

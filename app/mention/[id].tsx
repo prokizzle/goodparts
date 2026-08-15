@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, TextInput, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Typography } from '../../src/design-tokens/typography';
-import { HitTarget, hitSlopToReach } from '../../src/design-tokens/spacing';
+import { Tracking, Typography } from '../../src/design-tokens/typography';
+import { HitTarget, Radius, hitSlopToReach } from '../../src/design-tokens/spacing';
 import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph } from '../../src/components/partRoleGlyph';
@@ -452,7 +452,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
     avatar: {
       width: 52,
       height: 52,
-      borderRadius: 16,
+      borderRadius: Radius.xl,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: colors.accent + '22',
@@ -462,8 +462,8 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
     reflect: { marginTop: 18, alignSelf: 'flex-start' },
     statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 22, marginTop: 18 },
     stat: { gap: 2 },
-    statValue: { fontFamily: Typography.title2.fontFamily, fontSize: 18, color: colors.textPrimary },
-    statLabel: { ...type.caption, textTransform: 'uppercase', letterSpacing: 0.5 },
+    statValue: { ...type.title3 },
+    statLabel: { ...type.caption, textTransform: 'uppercase', letterSpacing: Tracking.label },
     section: { paddingHorizontal: 0, paddingTop: 24, paddingBottom: 8 },
     relatedList: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     relatedChip: {
@@ -474,7 +474,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
       minHeight: HitTarget,
       paddingVertical: 7,
       paddingHorizontal: 11,
-      borderRadius: 999,
+      borderRadius: Radius.pill,
       borderWidth: 1,
       backgroundColor: colors.surfaceCard,
     },
@@ -483,7 +483,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
     loading: { paddingVertical: 12, alignItems: 'flex-start' },
     empty: { marginTop: 2 },
     appearanceList: { gap: 10 },
-    appearance: { padding: 14, borderRadius: 14, minHeight: HitTarget, justifyContent: 'center' },
+    appearance: { padding: 14, borderRadius: Radius.lg, minHeight: HitTarget, justifyContent: 'center' },
     appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     appearanceDate: { fontSize: 11.5, fontWeight: '700', color: colors.textMuted },
     context: {

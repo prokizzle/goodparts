@@ -1,5 +1,5 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { hitSlopToReach } from '../../design-tokens/spacing';
+import { hitSlopToReach, Radius } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { IconButton } from '../primitives';
@@ -86,7 +86,7 @@ const makeStyles = (
       right: -1,
       minWidth: 17,
       height: 17,
-      borderRadius: 999,
+      borderRadius: Radius.pill,
       paddingHorizontal: 4,
       backgroundColor: colors.accent,
       alignItems: 'center',
@@ -107,7 +107,7 @@ const makeStyles = (
       alignItems: 'center',
       gap: 5,
       paddingHorizontal: 11,
-      borderRadius: 999,
+      borderRadius: Radius.pill,
       backgroundColor: `${colors.accent}22`,
     },
     // GOO-438: 11px informational label — accentDeep measured 2.82:1 on the

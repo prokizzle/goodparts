@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { Radius } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 
 /** A single tappable card option. `dot` (optional) paints a small trailing role dot. */
@@ -73,7 +74,7 @@ export function OnboardingChoice({
             </View>
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Text style={[type.title2, { fontSize: 18 }]}>{opt.label}</Text>
+                <Text style={type.title3}>{opt.label}</Text>
                 {opt.dot ? <View style={[styles.partDot, { backgroundColor: opt.dot }]} /> : null}
               </View>
             </View>
@@ -97,9 +98,9 @@ const makeStyles = (
   type: ReturnType<typeof useTheme>['type'],
 ) => StyleSheet.create({
   screen: { padding: 32, paddingBottom: 160 },
-  cta: { marginTop: 32, height: 54, borderRadius: 16, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
+  cta: { marginTop: 32, height: 54, borderRadius: Radius.xl, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
   ctaText: { fontFamily: type.headline.fontFamily, fontSize: 15, fontWeight: '700', color: colors.textOnPrimary },
-  partCard: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 14, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.hairline },
+  partCard: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.hairline },
   partCardSelected: { borderColor: colors.primary, backgroundColor: colors.primary + '08' },
   partRadio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: 'rgba(46,59,42,0.18)', alignItems: 'center', justifyContent: 'center' },
   partRadioSelected: { borderColor: colors.primary, backgroundColor: colors.primary },

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Sentry from '@sentry/react-native';
-import { HitTarget } from '../../design-tokens/spacing';
+import { HitTarget, Radius } from '../../design-tokens/spacing';
+import { Tracking } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { useJournalStore } from '../../store/journalStore';
 import { GoodPartsIcon } from '../GoodPartsIcon';
@@ -111,21 +112,21 @@ const makeStyles = (
       marginHorizontal: 18,
       marginTop: 16,
       padding: 15,
-      borderRadius: 16,
+      borderRadius: Radius.xl,
       backgroundColor: colors.surfaceCard,
       borderWidth: 1,
       borderColor: colors.accent + '33',
     },
     head: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    eyebrow: { color: colors.textSecondary, letterSpacing: 0.5 },
-    names: { marginTop: 8, fontFamily: type.title2.fontFamily, fontSize: 17, color: colors.textPrimary },
+    eyebrow: { color: colors.textSecondary, letterSpacing: Tracking.label },
+    names: { marginTop: 8, ...type.title3 },
     dot: { color: colors.textMuted },
     actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 },
     mergeBtn: {
       minWidth: 84,
       minHeight: HitTarget,
       paddingHorizontal: 18,
-      borderRadius: 999,
+      borderRadius: Radius.pill,
       backgroundColor: colors.accentDeep,
       alignItems: 'center',
       justifyContent: 'center',

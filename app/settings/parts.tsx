@@ -13,7 +13,7 @@ import {
   SettingsScreen,
   SettingsCard,
 } from '../../src/components/settings/SettingsScreen';
-import { HitTarget } from '../../src/design-tokens/spacing';
+import { HitTarget, Radius } from '../../src/design-tokens/spacing';
 import { selectRenameSuggestions } from '../../src/components/settings/renamePrompts';
 
 type Part = {
@@ -478,7 +478,7 @@ const styles = StyleSheet.create({
   dupBtn: {
     minWidth: 84,
     minHeight: HitTarget,
-    borderRadius: 12,
+    borderRadius: Radius.md,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,

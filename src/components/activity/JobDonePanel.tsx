@@ -1,5 +1,6 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { Radius } from '../../design-tokens/spacing';
 
 interface JobDonePanelProps {
   onView: () => void;
@@ -27,7 +28,7 @@ export function JobDonePanel({ onView }: JobDonePanelProps) {
 const styles = StyleSheet.create({
   doneCard: {
     marginTop: 12,
-    borderRadius: 16,
+    borderRadius: Radius.xl,
     padding: 16,
     backgroundColor: 'rgba(92,138,84,0.09)',
     borderWidth: 1,
@@ -37,7 +38,7 @@ const styles = StyleSheet.create({
   viewEntryBtn: {
     marginTop: 13,
     height: 44,
-    borderRadius: 12,
+    borderRadius: Radius.md,
     alignItems: 'center',
     justifyContent: 'center',
     shadowOffset: { width: 0, height: 3 },

@@ -1,6 +1,7 @@
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { HitTarget } from '../../design-tokens/spacing';
+import { HitTarget, Radius } from '../../design-tokens/spacing';
+import { Tracking } from '../../design-tokens/typography';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 
 interface CollectionStateViewProps {
@@ -73,7 +74,7 @@ const makeStyles = (
       justifyContent: 'center',
       paddingVertical: 10,
       paddingHorizontal: 14,
-      borderRadius: 12,
+      borderRadius: Radius.md,
       borderWidth: 1,
       borderColor: colors.error,
       backgroundColor: `${colors.error}14`,
@@ -95,8 +96,7 @@ const makeStyles = (
       gap: 10,
     },
     title: {
-      ...type.title2,
-      fontSize: 18,
+      ...type.title3,
       color: colors.textPrimary,
       textAlign: 'center',
     },
@@ -112,12 +112,13 @@ const makeStyles = (
       alignItems: 'center',
       paddingHorizontal: 22,
       paddingVertical: 11,
-      borderRadius: 12,
+      borderRadius: Radius.md,
       backgroundColor: colors.primary,
     },
     retryText: {
       ...type.captionBold,
       color: colors.background,
-      letterSpacing: 0.4,
+      // GOO-446: 0.4 merged into the subtle (0.3) track — deliberate sub-pixel change.
+      letterSpacing: Tracking.subtle,
     },
   });

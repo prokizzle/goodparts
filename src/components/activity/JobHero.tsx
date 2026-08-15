@@ -2,6 +2,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { JobType, PipelineJob } from '../../data/pipeline';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { TYPE_ICONS } from './activityDetailUtils';
+import { Tracking } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 
 interface JobHeroProps {
@@ -64,7 +65,7 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     textTransform: 'none',
-    letterSpacing: 0.3,
+    letterSpacing: Tracking.subtle,
   },
   heroTitle: {
     fontSize: 22,

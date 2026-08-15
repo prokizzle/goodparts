@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { AudioModule } from 'expo-audio';
 import { useTheme } from '../theme/ThemeContext';
+import { Radius } from '../design-tokens/spacing';
 import { usePermissions } from '../hooks/usePermissions';
 import { copyForPermission } from './permissions/permissionsCopy';
 import { PermissionRow } from './permissions/PermissionRow';
@@ -68,7 +69,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       alignItems: 'center',
       paddingVertical: 36,
       paddingHorizontal: 28,
-      borderRadius: 22,
+      borderRadius: Radius.xxl,
       backgroundColor: colors.surfaceCard,
       borderWidth: 0.5,
       borderColor: colors.hairline,

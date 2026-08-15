@@ -17,9 +17,16 @@ export const Spacing = {
 } as const;
 
 export const Radius = {
+  // GOO-446: the ramp now covers what the app actually draws — 14 and 16 were
+  // the two most-used radii in the codebase while Radius was referenced six
+  // times. Geometry-derived circles (size / 2) and micro-radii on 2-3pt
+  // progress tracks stay inline: they are measurements, not design choices.
+  xs: 4,
   sm: 8,
   md: 12,
   lg: 14, // contemplative cards (matches the kit's --radius-lg)
+  xl: 16,
+  xxl: 22,
   pill: 999,
   full: 9999,
 } as const;

@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
+import { Radius } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { STEP_COPY } from './onboardingCopy';
 
@@ -52,7 +53,7 @@ const makeStyles = (
   type: ReturnType<typeof useTheme>['type'],
 ) => StyleSheet.create({
   screen: { padding: 32, paddingBottom: 160 },
-  cta: { marginTop: 32, height: 54, borderRadius: 16, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
+  cta: { marginTop: 32, height: 54, borderRadius: Radius.xl, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
   ctaText: { fontFamily: type.headline.fontFamily, fontSize: 15, fontWeight: '700', color: colors.textOnPrimary },
   orbit: { height: 260, marginTop: 28, alignItems: 'center', justifyContent: 'center', position: 'relative' },
   orbitRing: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(46,59,42,0.12)', borderStyle: 'dashed' as any },

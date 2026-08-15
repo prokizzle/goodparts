@@ -1,5 +1,6 @@
 import { StyleSheet } from 'react-native';
 import { type ThemedTypography } from '../../design-tokens/typography';
+import { Radius } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 
 // `type` defaults to the unscaled themed set because JobStatusCard.tsx still
@@ -11,7 +12,7 @@ export const makeStyles = (
 ) =>
   StyleSheet.create({
     statusCard: {
-      borderRadius: 16,
+      borderRadius: Radius.xl,
       padding: 16,
       backgroundColor: colors.surfaceCard,
       shadowColor: '#2e3b2a',
@@ -36,11 +37,13 @@ export const makeStyles = (
       alignItems: 'baseline',
       gap: 8,
     },
+    // GOO-446: serif floor — DM Serif at 19 was doing body work; title3 is
+    // the smallest serif cut (20/24). Deliberate 1pt growth, pin updated.
     statusHeadline: {
-      fontFamily: type.title2.fontFamily,
-      fontSize: 19,
+      fontFamily: type.title3.fontFamily,
+      fontSize: type.title3.fontSize,
       color: colors.textPrimary,
-      lineHeight: 22,
+      lineHeight: type.title3.lineHeight,
     },
     statusPct: { fontSize: 12.5, color: colors.textMuted, fontWeight: '600' },
     statusSub: { fontSize: 12.5, color: colors.textMuted, marginTop: 2 },

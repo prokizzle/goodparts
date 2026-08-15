@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native';
+import { Radius } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 
 type Colors = ReturnType<typeof useTheme>['colors'];
@@ -28,7 +29,7 @@ export const makeStyles = (colors: Colors) =>
     body: { marginBottom: 22 },
     primaryBtn: {
       height: 52,
-      borderRadius: 14,
+      borderRadius: Radius.lg,
       alignItems: 'center',
       justifyContent: 'center',
     },

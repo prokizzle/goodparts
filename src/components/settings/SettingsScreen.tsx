@@ -3,8 +3,8 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, type StyleProp, t
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
-import { Typography } from '../../design-tokens/typography';
-import { hitSlopToReach } from '../../design-tokens/spacing';
+import { Tracking, Typography } from '../../design-tokens/typography';
+import { hitSlopToReach, Radius } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 
@@ -75,12 +75,12 @@ const BACK_SLOP = hitSlopToReach(10, 34);
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingBottom: 16 },
   chevron: { marginTop: -4 },
-  card: { borderRadius: 14, overflow: 'hidden', borderWidth: 0.5, marginBottom: 18 },
+  card: { borderRadius: Radius.lg, overflow: 'hidden', borderWidth: 0.5, marginBottom: 18 },
   groupLabel: {
     fontFamily: Typography.captionBold.fontFamily,
     fontSize: 11,
     fontWeight: '600',
-    letterSpacing: 1.5,
+    letterSpacing: Tracking.eyebrow,
     paddingLeft: 4,
     marginBottom: 8,
     marginTop: 4,

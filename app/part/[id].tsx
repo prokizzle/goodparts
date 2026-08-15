@@ -3,7 +3,7 @@ import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../src/design-tokens/colors';
-import { Typography } from '../../src/design-tokens/typography';
+import { Tracking, Typography } from '../../src/design-tokens/typography';
 import { HitTarget, Radius } from '../../src/design-tokens/spacing';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
@@ -281,19 +281,19 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
     backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
     body: { paddingHorizontal: 18 },
     hero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },
-    avatar: { width: 52, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+    avatar: { width: 52, height: 52, borderRadius: Radius.xl, alignItems: 'center', justifyContent: 'center' },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     card: { padding: 16, marginTop: 18 },
     reflect: { marginTop: 18, alignSelf: 'flex-start' },
     statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 22, marginTop: 18 },
     stat: { gap: 2 },
-    statValue: { fontFamily: Typography.title2.fontFamily, fontSize: 18, color: colors.textPrimary },
-    statLabel: { ...type.caption, textTransform: 'uppercase', letterSpacing: 0.5 },
+    statValue: { ...type.title3 },
+    statLabel: { ...type.caption, textTransform: 'uppercase', letterSpacing: Tracking.label },
     section: { paddingHorizontal: 0, paddingTop: 24, paddingBottom: 8 },
     loading: { paddingVertical: 12, alignItems: 'flex-start' },
     empty: { marginTop: 2 },
     appearanceList: { gap: 10 },
-    appearance: { padding: 14, borderRadius: 14, minHeight: HitTarget, justifyContent: 'center' },
+    appearance: { padding: 14, borderRadius: Radius.lg, minHeight: HitTarget, justifyContent: 'center' },
     appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     appearanceDate: { fontSize: 11.5, fontWeight: '700', color: colors.textMuted },
     cap: { textAlign: 'center', paddingTop: 4 },

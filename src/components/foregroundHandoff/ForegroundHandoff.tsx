@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useJournalStore } from '../../store/journalStore';
 import { useRecording } from '../recording/RecordingProvider';
 import { useTheme } from '../../theme/ThemeContext';
+import { Motion } from '../../design-tokens/motion';
 import { HitTarget, Radius, Shadow, Spacing } from '../../design-tokens/spacing';
 import { markFirstCompletionSeen } from '../../services/firstCompletionSeen';
 import {
@@ -143,7 +144,7 @@ export function ForegroundHandoffPresenter() {
     if (reduceMotion.current) return;
     const animation = Animated.timing(progress, {
       toValue: 1,
-      duration: 220,
+      duration: Motion.gentle,
       useNativeDriver: true,
     });
     animation.start();

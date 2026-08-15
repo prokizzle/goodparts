@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet } from 'react-native';
+import { Motion } from '../../design-tokens/motion';
 import { useTheme } from '../../theme/ThemeContext';
 import { useReduceMotionLive } from '../../hooks/useReduceMotionLive';
 
@@ -32,7 +33,7 @@ export function ProcessingRing({ size = 46, color }: ProcessingRingProps) {
     const loop = Animated.loop(
       Animated.timing(spin, {
         toValue: 1,
-        duration: 900,
+        duration: Motion.spin,
         easing: Easing.linear,
         useNativeDriver: true,
       }),

@@ -1,6 +1,7 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { Typography } from '../../design-tokens/typography';
+import { Radius } from '../../design-tokens/spacing';
+import { Typography, Tracking } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import type { GoodPartsIconName } from '../iconGlyphs';
 import type { SettingsIconTint } from './settingsConfig';
@@ -62,12 +63,12 @@ export function SettingsRow({ icon, iconColor, title, subtitle, value, toggle, d
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16 },
-  rowIcon: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  rowIcon: { width: 30, height: 30, borderRadius: Radius.sm, alignItems: 'center', justifyContent: 'center' },
   rowTitle: { fontFamily: Typography.body.fontFamily, fontSize: 15 },
   rowSubtitle: { fontFamily: Typography.caption.fontFamily, fontSize: 12, marginTop: 2 },
   rowValue: { fontFamily: Typography.caption.fontFamily, fontSize: 14 },
   badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-  badgeText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 10, fontWeight: '600', letterSpacing: 1 },
+  badgeText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 10, fontWeight: '600', letterSpacing: Tracking.wide },
   toggle: { width: 50, height: 30, borderRadius: 15 },
   toggleKnob: { position: 'absolute', top: 2, left: 2, width: 26, height: 26, borderRadius: 13, backgroundColor: '#fff' },
   toggleKnobOn: { left: 22 },

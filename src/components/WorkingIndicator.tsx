@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { View, Text, Animated, StyleSheet } from 'react-native';
 import { PipelineJob, stagesFor, jobProgress } from '../data/pipeline';
+import { Tracking } from '../design-tokens/typography';
 import { useTheme } from '../theme/ThemeContext';
 import { useReduceMotionLive } from '../hooks/useReduceMotionLive';
+import { Motion } from '../design-tokens/motion';
 
-const PULSE_HALF_CYCLE_MS = 1000;
 
 interface Props {
   job: PipelineJob;
@@ -32,8 +33,8 @@ export function WorkingIndicator({ job, tone }: Props) {
     if (job.state !== 'running' || reduceMotion !== false) return;
     const anim = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulseScale, { toValue: 1.4, duration: PULSE_HALF_CYCLE_MS, useNativeDriver: true }),
-        Animated.timing(pulseScale, { toValue: 1, duration: PULSE_HALF_CYCLE_MS, useNativeDriver: true }),
+        Animated.timing(pulseScale, { toValue: 1.4, duration: Motion.pulse, useNativeDriver: true }),
+        Animated.timing(pulseScale, { toValue: 1, duration: Motion.pulse, useNativeDriver: true }),
       ])
     );
     anim.start();
@@ -68,6 +69,6 @@ const styles = StyleSheet.create({
     position: 'absolute', left: -4, top: -4,
     width: 16, height: 16, borderRadius: 8, borderWidth: 1.5,
   },
-  label: { fontSize: 12.5, fontWeight: '600', letterSpacing: 0.5 },
+  label: { fontSize: 12.5, fontWeight: '600', letterSpacing: Tracking.label },
   pct: { fontSize: 11.5, fontWeight: '500' },
 });

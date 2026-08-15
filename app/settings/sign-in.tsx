@@ -24,6 +24,7 @@ import {
 } from '../../src/services/anonymousDataGuard';
 import { useJournalStore } from '../../src/store/journalStore';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
+import { Radius } from '../../src/design-tokens/spacing';
 
 export default function SignInScreen() {
   const { colors, scheme, type } = useTheme();
@@ -125,7 +126,7 @@ export default function SignInScreen() {
                       ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
                       : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
                   }
-                  cornerRadius={14}
+                  cornerRadius={Radius.lg}
                   style={styles.appleButton}
                   onPress={() => handleSignIn('apple')}
                 />
@@ -211,7 +212,7 @@ const styles = StyleSheet.create({
   },
   appleBusy: {
     height: 52,
-    borderRadius: 14,
+    borderRadius: Radius.lg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -226,7 +227,7 @@ const styles = StyleSheet.create({
   googleBusy: {
     height: 52,
     alignSelf: 'stretch',
-    borderRadius: 14,
+    borderRadius: Radius.lg,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',

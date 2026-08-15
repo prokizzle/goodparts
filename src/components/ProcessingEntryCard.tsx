@@ -1,6 +1,8 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { PipelineJob, stagesFor, jobProgress } from '../data/pipeline';
+import { Radius } from '../design-tokens/spacing';
+import { Tracking } from '../design-tokens/typography';
 import { useTheme } from '../theme/ThemeContext';
 import { WorkingIndicator } from './WorkingIndicator';
 import { GoodPartsIcon } from './GoodPartsIcon';
@@ -57,13 +59,13 @@ export function ProcessingEntryCard({ job }: Props) {
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
   card: {
-    padding: 14, borderRadius: 14, backgroundColor: colors.surfaceCard,
+    padding: 14, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard,
     borderWidth: 1, borderColor: colors.hairline,
     shadowColor: '#2e3b2a', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 2,
   },
   cardFailed: { borderColor: 'rgba(196,91,74,0.2)' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  hint: { fontSize: 11.5, fontWeight: '600', color: colors.textMuted, letterSpacing: 0.4 },
+  hint: { fontSize: 11.5, fontWeight: '600', color: colors.textMuted, letterSpacing: Tracking.subtle },
   voiceBadge: { fontSize: 11.5, fontWeight: '600' },
   statusText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, fontStyle: 'italic', marginBottom: 10 },
   statusTextFailed: { color: colors.textPrimary },

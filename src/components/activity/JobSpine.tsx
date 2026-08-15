@@ -1,6 +1,7 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { PipelineJob, PipelineStage, stageStatusFor } from '../../data/pipeline';
 import { useTheme } from '../../theme/ThemeContext';
+import { Tracking } from '../../design-tokens/typography';
 import { SpineRow } from './jobSpine/SpineRow';
 
 interface JobSpineProps {
@@ -35,7 +36,7 @@ const styles = StyleSheet.create({
   spineSection: { padding: 20, paddingTop: 22 },
   spineLabel: {
     textTransform: 'none',
-    letterSpacing: 0.3,
+    letterSpacing: Tracking.subtle,
     marginBottom: 14,
   },
   spine: { position: 'relative' },

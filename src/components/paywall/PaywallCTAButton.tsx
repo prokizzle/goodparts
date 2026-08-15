@@ -1,4 +1,5 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Radius } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { packageTypeLabel, ctaLabel } from '../paywallCopy';
 
@@ -69,7 +70,7 @@ const makeStyles = (
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: colors.surfaceCard,
-      borderRadius: 14,
+      borderRadius: Radius.lg,
       padding: 16,
       borderWidth: 0.5,
       borderColor: colors.hairline,
@@ -102,7 +103,7 @@ const makeStyles = (
     btn: {
       paddingHorizontal: 20,
       paddingVertical: 10,
-      borderRadius: 999,
+      borderRadius: Radius.pill,
     },
     btnPrimary: {
       backgroundColor: colors.primary,

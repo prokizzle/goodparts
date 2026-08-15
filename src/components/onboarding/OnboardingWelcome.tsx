@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { Radius } from '../../design-tokens/spacing';
 import { STEP_COPY } from './onboardingCopy';
 
 interface OnboardingWelcomeProps {
@@ -55,7 +56,7 @@ export function OnboardingWelcome({ onNext }: OnboardingWelcomeProps) {
 // themed typography, which only exists inside the hook.
 const makeStyles = (type: ReturnType<typeof useTheme>['type']) => StyleSheet.create({
   screen: { padding: 32, paddingBottom: 160 },
-  cta: { marginTop: 32, height: 54, borderRadius: 16, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
+  cta: { marginTop: 32, height: 54, borderRadius: Radius.xl, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
   ctaText: { fontFamily: type.headline.fontFamily, fontSize: 15, fontWeight: '700' },
   constellation: { height: 220, position: 'relative' },
   constDot: { position: 'absolute', borderRadius: 50, opacity: 0.7 },

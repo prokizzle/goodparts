@@ -1,5 +1,5 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { HitTarget, hitSlopToReach } from '../../design-tokens/spacing';
+import { HitTarget, Radius, hitSlopToReach } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 
 interface FilterChipProps {
@@ -46,7 +46,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       minHeight: 36,
       maxWidth: 160,
       paddingHorizontal: 13,
-      borderRadius: 999,
+      borderRadius: Radius.pill,
       backgroundColor: c.surfaceCard,
       borderWidth: 0.5,
       borderColor: c.hairline,

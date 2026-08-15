@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { Radius } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { STEP_COPY } from './onboardingCopy';
 import {
@@ -77,7 +78,7 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
               {selected === i && <GoodPartsIcon name="check" size={12} color="#fff" />}
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={[type.title2, { fontSize: 18 }]}>{opt.label}</Text>
+              <Text style={type.title3}>{opt.label}</Text>
               <Text style={[type.footnote, { marginTop: 4, color: colors.textSecondary }]}>
                 {opt.desc}
               </Text>
@@ -105,9 +106,9 @@ const makeStyles = (
   screen: { padding: 32, paddingBottom: 160 },
   // GOO-443: type.footnote owns the scaled line box.
   disclosure: { marginTop: 20 },
-  cta: { marginTop: 24, height: 54, borderRadius: 16, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
+  cta: { marginTop: 24, height: 54, borderRadius: Radius.xl, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
   ctaText: { fontFamily: type.headline.fontFamily, fontSize: 15, fontWeight: '700', color: colors.textOnPrimary },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 14, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.hairline },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.hairline },
   cardSelected: { borderColor: colors.primary, backgroundColor: colors.primary + '08' },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: 'rgba(46,59,42,0.18)', alignItems: 'center', justifyContent: 'center' },
   radioSelected: { borderColor: colors.primary, backgroundColor: colors.primary },

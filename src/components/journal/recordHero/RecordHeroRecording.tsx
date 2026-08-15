@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../../theme/ThemeContext';
+import { Tracking } from '../../../design-tokens/typography';
 import { GoodPartsIcon } from '../../GoodPartsIcon';
 
 interface RecordHeroRecordingProps {
@@ -90,7 +91,7 @@ const makeStyles = (
     fontSize: 11,
     fontWeight: '700',
     color: colors.error,
-    letterSpacing: 1.2,
+    letterSpacing: Tracking.wide,
   },
   recordTimer: {
     fontFamily: type.display.fontFamily,

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import * as Sentry from '@sentry/react-native';
 import { View, Text, TouchableOpacity, Alert, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { Radius } from '../../design-tokens/spacing';
 import { useJournalStore } from '../../store/journalStore';
 import { PipelineJob } from '../../data/pipeline';
 import { GoodPartsIcon } from '../GoodPartsIcon';
@@ -64,7 +65,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     errorCard: {
       marginTop: 12,
-      borderRadius: 16,
+      borderRadius: Radius.xl,
       padding: 16,
       backgroundColor: 'rgba(196,91,74,0.08)',
       borderWidth: 1,
@@ -74,7 +75,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     retryBtn: {
       marginTop: 13,
       height: 44,
-      borderRadius: 12,
+      borderRadius: Radius.md,
       backgroundColor: c.error,
       alignItems: 'center',
       justifyContent: 'center',

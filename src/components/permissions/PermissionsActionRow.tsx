@@ -1,4 +1,5 @@
 import { StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { Radius } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import type { PermissionItem } from './permissionsCopy';
@@ -38,7 +39,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     button: {
       minHeight: 48,
       paddingHorizontal: 24,
-      borderRadius: 14,
+      borderRadius: Radius.lg,
       backgroundColor: c.accent,
       flexDirection: 'row',
       alignItems: 'center',

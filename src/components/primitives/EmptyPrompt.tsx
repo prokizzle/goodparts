@@ -1,5 +1,6 @@
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { Radius } from '../../design-tokens/spacing';
 import { GoodPartsIcon, GoodPartsIconName } from '../GoodPartsIcon';
 
 interface EmptyPromptProps {
@@ -66,7 +67,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 18,
     paddingHorizontal: 16,
     paddingVertical: 13,
-    borderRadius: 14,
+    borderRadius: Radius.lg,
     borderWidth: 1,
     borderStyle: 'dashed',
     borderColor: 'rgba(46,59,42,0.16)',

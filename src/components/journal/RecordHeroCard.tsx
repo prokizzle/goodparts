@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { Radius } from '../../design-tokens/spacing';
 import { useRecording } from '../recording/RecordingProvider';
 import { SurfaceCard } from '../primitives';
 import { RecordHeroFooter } from './recordHero/RecordHeroFooter';
@@ -96,10 +97,7 @@ const makeStyles = (
       paddingHorizontal: 8,
     },
     yieldedBody: {
-      fontFamily: type.title2.fontFamily,
-      fontSize: 17,
-      lineHeight: 23,
-      color: colors.textPrimary,
+      ...type.title3,
       textAlign: 'center',
       marginTop: 6,
     },
@@ -109,7 +107,7 @@ const makeStyles = (
       marginHorizontal: 18,
       marginTop: 20,
       padding: 20,
-      borderRadius: 22,
+      borderRadius: Radius.xxl,
       backgroundColor: colors.surfaceCard,
     },
     recordWashOne: {

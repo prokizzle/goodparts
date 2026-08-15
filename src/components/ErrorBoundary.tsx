@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import type { ThemedTypography } from '../design-tokens/typography';
-import { HitTarget } from '../design-tokens/spacing';
+import { HitTarget, Radius } from '../design-tokens/spacing';
 import { useTheme } from '../theme/ThemeContext';
 
 interface Props {
@@ -60,7 +60,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ThemedT
   body: { fontSize: 14, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 },
   button: {
     marginTop: 8, paddingHorizontal: 20, paddingVertical: 12,
-    borderRadius: 12, backgroundColor: colors.primary,
+    borderRadius: Radius.md, backgroundColor: colors.primary,
     minHeight: HitTarget, alignItems: 'center', justifyContent: 'center',
   },
   buttonText: { color: colors.textOnPrimary, fontWeight: '600', fontSize: 14.5 },

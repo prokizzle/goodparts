@@ -6,6 +6,7 @@ import { CollectionStateView, RefreshErrorBanner } from '../../src/components/pr
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph, partRoleLabel } from '../../src/components/partRoleGlyph';
 import { roleCategoryToColor } from '../../src/design-tokens/colors';
+import { Radius } from '../../src/design-tokens/spacing';
 import { useTheme } from '../../src/theme/ThemeContext';
 
 export default function PartsTab() {
@@ -68,7 +69,7 @@ export default function PartsTab() {
   );
 }
 const styles = StyleSheet.create({
-  card: { marginHorizontal: 18, marginBottom: 10, padding: 16, borderRadius: 14, borderWidth: 0.5 },
+  card: { marginHorizontal: 18, marginBottom: 10, padding: 16, borderRadius: Radius.lg, borderWidth: 0.5 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  avatar: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  avatar: { width: 48, height: 48, borderRadius: Radius.lg, alignItems: 'center', justifyContent: 'center' },
 });

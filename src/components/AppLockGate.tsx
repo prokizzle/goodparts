@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, AppState, StyleSheet, type AppStateStatus } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { getAppLock } from '../services/appLockPreferences';
+import { Radius } from '../design-tokens/spacing';
 import { useTheme } from '../theme/ThemeContext';
 import { GoodPartsIcon } from './GoodPartsIcon';
 
@@ -114,5 +115,5 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
 const styles = StyleSheet.create({
   root: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40 },
   glyph: { marginBottom: 18 },
-  button: { paddingHorizontal: 32, paddingVertical: 14, borderRadius: 999 },
+  button: { paddingHorizontal: 32, paddingVertical: 14, borderRadius: Radius.pill },
 });

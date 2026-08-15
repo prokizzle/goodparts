@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import BottomSheet, { BottomSheetView } from '@gorhom/bottom-sheet';
-import { Typography } from '../../design-tokens/typography';
+import { Tracking, Typography } from '../../design-tokens/typography';
 import { hitSlopToReach } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
@@ -188,7 +188,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       fontSize: 11,
       fontWeight: '700',
       color: colors.error,
-      letterSpacing: 1.2,
+      letterSpacing: Tracking.wide,
     },
     barTimer: {
       flex: 1,
@@ -213,13 +213,14 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       fontSize: 11,
       fontWeight: '700',
       color: colors.textMuted,
-      letterSpacing: 1.2,
+      letterSpacing: Tracking.wide,
       marginBottom: 6,
     },
     promptText: {
-      fontFamily: Typography.display.fontFamily,
-      fontSize: 19,
-      lineHeight: 26,
+      // GOO-446: serif floor — display@19 sat below DM Serif's optical minimum;
+      // title3 (20/24) is the smallest serif the scale allows, so the text grows
+      // 1px by design.
+      ...Typography.title3,
       color: colors.textPrimary,
     },
     foregroundNote: {

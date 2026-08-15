@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import { Motion } from '../../design-tokens/motion';
 import { useTheme } from '../../theme/ThemeContext';
 import { JobStatusCard } from '../activity/JobStatusCard';
 import { ACTIVITY_DRAWER_MAX_ROWS, stageForJob } from './activityDrawerState';
@@ -35,8 +36,8 @@ export function ActivityDrawer({ open, jobs, onOpenJob, onSeeAll }: ActivityDraw
   const [contentHeight, setContentHeight] = useState(0);
 
   const animatedStyle = useAnimatedStyle(() => ({
-    height: withTiming(open ? contentHeight : 0, { duration: 220 }),
-    opacity: withTiming(open ? 1 : 0, { duration: 160 }),
+    height: withTiming(open ? contentHeight : 0, { duration: Motion.gentle }),
+    opacity: withTiming(open ? 1 : 0, { duration: Motion.fast }),
   }));
 
   return (

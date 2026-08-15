@@ -3,7 +3,8 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-nati
 import { AudioModule } from 'expo-audio';
 import * as Notifications from 'expo-notifications';
 import { useTheme } from '../../theme/ThemeContext';
-import { HitTarget } from '../../design-tokens/spacing';
+import { HitTarget, Radius } from '../../design-tokens/spacing';
+import { Tracking } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { STEP_COPY, PERMISSION_ITEMS } from './onboardingCopy';
 import {
@@ -123,14 +124,14 @@ const makeStyles = (
   type: ReturnType<typeof useTheme>['type'],
 ) => StyleSheet.create({
   screen: { padding: 32, paddingBottom: 160 },
-  cta: { marginTop: 32, height: 54, borderRadius: 16, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
+  cta: { marginTop: 32, height: 54, borderRadius: Radius.xl, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
   ctaText: { fontFamily: type.headline.fontFamily, fontSize: 15, fontWeight: '700', color: colors.textOnPrimary },
-  permCard: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 14, backgroundColor: colors.surfaceCard, borderWidth: 0.5, borderColor: colors.hairline },
+  permCard: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard, borderWidth: 0.5, borderColor: colors.hairline },
   permIcon: { width: 40, height: 40, borderRadius: 10, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   requiredBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: colors.primary + '14' },
-  requiredText: { fontFamily: type.captionBold.fontFamily, fontSize: 9, fontWeight: '600', color: colors.primary, letterSpacing: 1 },
+  requiredText: { fontFamily: type.captionBold.fontFamily, fontSize: 9, fontWeight: '600', color: colors.primary, letterSpacing: Tracking.wide },
   permCheck: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.success, alignItems: 'center', justifyContent: 'center' },
-  enableBtn: { minHeight: HitTarget, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.primary + '14' },
+  enableBtn: { minHeight: HitTarget, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6, borderRadius: Radius.pill, backgroundColor: colors.primary + '14' },
   enableText: { fontFamily: type.captionBold.fontFamily, fontSize: 11, fontWeight: '600', color: colors.primary },
   unavailableText: { fontFamily: type.caption.fontFamily, fontSize: 11, color: colors.textMuted, flexShrink: 1, textAlign: 'right', maxWidth: 118 },
 });

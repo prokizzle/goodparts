@@ -1,6 +1,7 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../theme/ThemeContext';
+import { Radius } from '../../design-tokens/spacing';
 import { PipelineJob, JOB_TYPES } from '../../data/pipeline';
 import { JobStateChip } from '../JobStateChip';
 import { QUEUE_GROUPS, queueRowSub } from './activityQueueUtils';
@@ -54,7 +55,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet
   sectionHead: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 10 },
   list: { paddingHorizontal: 18, gap: 9 },
   row: {
-    padding: 14, borderRadius: 14, backgroundColor: colors.surfaceCard,
+    padding: 14, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard,
     borderWidth: 0.5, borderColor: colors.hairline,
     shadowColor: '#2e3b2a', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2,
   },

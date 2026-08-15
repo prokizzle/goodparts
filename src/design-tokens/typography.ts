@@ -18,9 +18,17 @@ export const Typography = StyleSheet.create({
   display: { fontFamily: serif, fontSize: 34, lineHeight: 38, letterSpacing: -0.3 },
   title: { fontFamily: serif, fontSize: 28, lineHeight: 32 },
   title2: { fontFamily: serif, fontSize: 22, lineHeight: 26 },
+  // GOO-446: title3 is the serif FLOOR — DM Serif Display is optically wrong
+  // below ~20 (the audit found it doing body work at 17-19). A serif heading
+  // smaller than this becomes headline (sans), not a smaller serif.
+  title3: { fontFamily: serif, fontSize: 20, lineHeight: 24 },
   headline: { fontFamily: sansBold, fontSize: 17, fontWeight: '600', lineHeight: 22 },
   body: { fontFamily: sans, fontSize: 17, lineHeight: 24 },
   subheadline: { fontFamily: sans, fontSize: 15, lineHeight: 20 },
+  // GOO-446: the single most-used size in the app (22 sites) was not on the
+  // scale — the scale was HIG sizes copied verbatim, describing an app other
+  // than this one. Now it is on the scale.
+  callout: { fontFamily: sans, fontSize: 14, lineHeight: 19 },
   footnote: { fontFamily: sans, fontSize: 13, lineHeight: 18 },
   caption: { fontFamily: sans, fontSize: 12, lineHeight: 16 },
   captionBold: { fontFamily: sansBold, fontSize: 12, fontWeight: '600', lineHeight: 16 },
@@ -29,6 +37,15 @@ export const Typography = StyleSheet.create({
   journalBody: { fontFamily: sans, fontSize: 17, lineHeight: 25 },
   journalTime: { fontFamily: sans, fontSize: 12, fontVariant: ['tabular-nums'] },
 });
+
+// GOO-446: letter-spacing was 7 ad-hoc values across 25 declarations. Four
+// named tracks; the letterSpacing scan holds source to these.
+export const Tracking = {
+  subtle: 0.3,
+  label: 0.5,
+  wide: 1.2,
+  eyebrow: 1.5,
+} as const;
 
 export type TypographyVariant = keyof typeof Typography;
 export type ThemedTypography = Record<TypographyVariant, TextStyle>;
@@ -42,8 +59,10 @@ const VARIANT_TEXT_ROLE: Record<
   display: 'textPrimary',
   title: 'textPrimary',
   title2: 'textPrimary',
+  title3: 'textPrimary',
   headline: 'textPrimary',
   body: 'textPrimary',
+  callout: 'textPrimary',
   journalBody: 'textPrimary',
   subheadline: 'textSecondary',
   sectionEyebrow: 'textSecondary',

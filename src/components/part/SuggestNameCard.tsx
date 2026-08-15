@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../theme/ThemeContext';
-import { HitTarget, hitSlopToReach } from '../../design-tokens/spacing';
+import { HitTarget, hitSlopToReach, Radius } from '../../design-tokens/spacing';
+import { Tracking } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { useJournalStore } from '../../store/journalStore';
 import { USE_SUPABASE } from '../../supabase/config';
@@ -290,7 +291,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       marginTop: 12,
       paddingVertical: 8,
       paddingHorizontal: 13,
-      borderRadius: 999,
+      borderRadius: Radius.pill,
       borderWidth: 1,
       borderColor: colors.hairline,
       backgroundColor: colors.surfaceCard,
@@ -298,7 +299,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     suggestBtnText: { fontSize: 13.5, fontWeight: '700', color: colors.primary },
     suggestions: { marginTop: 14, gap: 8 },
     suggestionsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    eyebrow: { color: colors.textSecondary, letterSpacing: 0.5 },
+    eyebrow: { color: colors.textSecondary, letterSpacing: Tracking.label },
     dismiss: { color: colors.textMuted, fontWeight: '700' },
     disabled: { opacity: 0.4 },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
@@ -307,7 +308,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'center',
       paddingVertical: 8,
       paddingHorizontal: 14,
-      borderRadius: 999,
+      borderRadius: Radius.pill,
       borderWidth: 1,
       borderColor: colors.accent + '55',
       backgroundColor: colors.accent + '14',

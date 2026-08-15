@@ -10,7 +10,8 @@ import Animated, {
   Easing,
 } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
-import { HitTarget } from '../../design-tokens/spacing';
+import { HitTarget, Radius } from '../../design-tokens/spacing';
+import { Motion } from '../../design-tokens/motion';
 import type { PendingPeekContent } from './peekSurfaceState';
 
 interface PendingTakePeekProps {
@@ -57,7 +58,7 @@ export function PendingTakePeek({ content, onRetry, onDiscard }: PendingTakePeek
     if (!content.indeterminate || reduceMotion || trackWidth === 0) return;
     shimmer.value = 0;
     shimmer.value = withRepeat(
-      withTiming(1, { duration: 1400, easing: Easing.inOut(Easing.quad) }),
+      withTiming(1, { duration: Motion.drift, easing: Easing.inOut(Easing.quad) }),
       -1,
       false,
     );
@@ -168,7 +169,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     action: {
       minHeight: HitTarget,
       paddingHorizontal: 18,
-      borderRadius: 12,
+      borderRadius: Radius.md,
       alignItems: 'center',
       justifyContent: 'center',
     },

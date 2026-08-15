@@ -1,6 +1,6 @@
 import { StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { type ThemedTypography } from '../../design-tokens/typography';
+import { Tracking, type ThemedTypography } from '../../design-tokens/typography';
 
 export const makeStyles = (
   colors: ReturnType<typeof useTheme>['colors'],
@@ -39,7 +39,8 @@ export const makeStyles = (
       fontFamily: type.captionBold.fontFamily,
       fontSize: 11,
       fontWeight: '700',
-      letterSpacing: 1,
+      // GOO-446: 1 → 1.2 (Tracking.wide), the deliberate sub-pixel merge.
+      letterSpacing: Tracking.wide,
       textTransform: 'uppercase',
     },
     insightTitle: {
