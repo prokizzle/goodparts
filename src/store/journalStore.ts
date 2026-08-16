@@ -211,6 +211,8 @@ interface JournalState {
   /** Rename a mention. On a canonical collision the server does NOT mutate and reports
    *  the colliding mention, so the caller can offer a merge instead of a failed rename. */
   renamePerson: (personId: string, name: string) => Promise<sb.RenamePersonResult>;
+  /** GOO-457: set (user-owned) or clear (back to model control) a relationship. */
+  updatePersonRelationship: (personId: string, relationship: string | null) => Promise<void>;
   /** Fold `secondaryId` person into `primaryId` (survivor); reloads (GOO-330). */
   mergePersons: (primaryId: string, secondaryId: string) => Promise<void>;
   /** The most recent undoable merge whose survivor is `primaryId`, or null (GOO-312). */
@@ -1160,6 +1162,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // whether to merge. Same contract as renamePart.
     if (!result.collision) await get().loadAll();
     return result;
+  },
+  updatePersonRelationship: async (personId, relationship) => {
+    if (!USE_SUPABASE) throw new Error('Mentions management requires the Supabase backend');
+    await sb.updatePersonRelationship(personId, relationship);
+    await get().loadAll();
   },
   mergePersons: async (primaryId, secondaryId) => {
     if (!USE_SUPABASE) throw new Error('Merging people requires the Supabase backend');

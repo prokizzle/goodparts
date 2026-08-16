@@ -855,6 +855,32 @@ export async function renamePerson(personId: string, name: string): Promise<Rena
 
 /** Fold `secondaryId` person into `primaryId` (the survivor keeps its name). Used to
  *  resolve a person disambiguation prompt (GOO-330). Returns the surviving id. */
+
+/** GOO-457: set or clear a person's relationship. Setting hands the field to
+ *  the user (detection can no longer overwrite it); clearing returns it to
+ *  model control. No collision branch — relationship is not an identity key. */
+export async function updatePersonRelationship(
+  personId: string,
+  relationship: string | null,
+): Promise<{ id: string; relationship: string | null; setBy: string }> {
+  await ensureSupabaseAuth();
+  const { data, error } = await supabase.rpc('update_person_relationship', {
+    p_person_id: personId,
+    p_relationship: relationship,
+  });
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { id?: unknown; relationship?: unknown; relationship_set_by?: unknown }
+    | undefined;
+  if (!row || typeof row.id !== 'string') {
+    throw new Error('update_person_relationship returned an unexpected response');
+  }
+  return {
+    id: row.id,
+    relationship: typeof row.relationship === 'string' ? row.relationship : null,
+    setBy: typeof row.relationship_set_by === 'string' ? row.relationship_set_by : 'model',
+  };
+}
 export async function mergePersons(primaryId: string, secondaryId: string): Promise<string> {
   await ensureSupabaseAuth();
   const { data, error } = await supabase.rpc('merge_persons', {

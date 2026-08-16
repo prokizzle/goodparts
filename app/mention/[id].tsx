@@ -9,6 +9,7 @@ import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph } from '../../src/components/partRoleGlyph';
 import { mentionTypeGlyph } from '../../src/components/mentionTypeGlyph';
 import { mentionSubtypeLabel, valenceLabel } from '../../src/components/mention/mentionLabel';
+import { RelationshipPicker } from '../../src/components/mention/RelationshipPicker';
 import { isRenameDirty, planRename } from '../../src/components/mention/mentionRename';
 import { roleCategoryToColor } from '../../src/design-tokens/colors';
 import { useJournalStore, type FSMention } from '../../src/store/journalStore';
@@ -62,6 +63,7 @@ export default function MentionDetail() {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pickingRelationship, setPickingRelationship] = useState(false);
   // The rename RPC can still be in flight when the user swipes back, and setState on an
   // unmounted screen is a React warning plus a leak. Guarded rather than cancelled because
   // the request itself should still complete — the rename is wanted either way.
@@ -307,7 +309,18 @@ export default function MentionDetail() {
                 text duty — accentText (accent's chip text was 1.98:1 on light
                 surface; the chip's 14% tint still reads with the darker tone). */}
             <View style={styles.chipRow}>
-              <PartChip label={mentionSubtypeLabel(mention)} tone={colors.accentText} compact />
+              {/* GOO-457: the relationship chip is the editor's entry point — a
+                  detected 'coworker' who is actually a friend gets corrected
+                  here, and the correction owns the field until cleared. */}
+              <TouchableOpacity
+                activeOpacity={ActiveOpacity}
+                onPress={() => setPickingRelationship(true)}
+                hitSlop={hitSlopToReach(HitTarget, 24)}
+                accessibilityRole="button"
+                accessibilityLabel={`Change relationship. Currently ${mentionSubtypeLabel(mention)}`}
+              >
+                <PartChip label={mentionSubtypeLabel(mention)} tone={colors.accentText} compact />
+              </TouchableOpacity>
               {(() => {
                 const v = valenceLabel(mention.valence);
                 if (!v) return null;
@@ -327,6 +340,28 @@ export default function MentionDetail() {
 
         {/* Hidden while the name is being edited: the reflect modal takes the screen,
             so offering it mid-rename invites losing an unsaved draft to a stray tap. */}
+      <RelationshipPicker
+        visible={pickingRelationship}
+        personName={mention.name || mention.canonicalName}
+        current={mention.relationship}
+        onClose={() => setPickingRelationship(false)}
+        onSelect={(value) => {
+          setPickingRelationship(false);
+          void useJournalStore
+            .getState()
+            .updatePersonRelationship(mention.id, value)
+            .then(() => {
+              // loadAll refreshed the store copy; the direct-fetch copy needs the
+              // same patch or the edit snaps back on uncached mentions.
+              setResolved((prev) =>
+                prev && prev.id === mention.id && prev.mention
+                  ? { ...prev, mention: { ...prev.mention, relationship: value ?? undefined } }
+                  : prev,
+              );
+            })
+            .catch(() => Alert.alert('Could not update', 'The relationship change did not save. Please try again.'));
+        }}
+      />
         {!editing && <ReflectButton subject={mentionSubject(mention)} style={styles.reflect} />}
 
         <View style={styles.statsRow}>
