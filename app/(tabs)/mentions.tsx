@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
 import { useRouter } from 'expo-router';
@@ -6,6 +7,8 @@ import { CollectionStateView, RefreshErrorBanner } from '../../src/components/pr
 import { mentionSubtypeLabel } from '../../src/components/mention/mentionLabel';
 import { PersonMergeCandidateBanner } from '../../src/components/mention/PersonMergeCandidateBanner';
 import { mentionTypeGlyph } from '../../src/components/mentionTypeGlyph';
+import { FilterChip } from '../../src/components/journal';
+import { filterMentionsByKind, mentionKindChips, resolveKindFilter, type MentionKindFilter } from '../../src/components/mention/mentionKindFilter';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { Radius } from '../../src/design-tokens/spacing';
@@ -18,6 +21,12 @@ export default function MentionsTab() {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const { mentions, isLoading, error } = useJournalStore();
+  // GOO-458: kind rail. Chips exist only when more than one kind does; the
+  // selected filter narrows the list below.
+  const [kindFilter, setKindFilter] = useState<MentionKindFilter>('all');
+  const chips = mentionKindChips(mentions);
+  const active = resolveKindFilter(chips, kindFilter);
+  const visibleMentions = filterMentionsByKind(mentions, active);
   return (
     <ScrollView contentContainerStyle={{ paddingTop: topOffset + 10, paddingBottom: 120 }} style={{ backgroundColor: colors.background }}>
       <View style={{ paddingHorizontal: 24, paddingBottom: 16 }}>
@@ -29,6 +38,18 @@ export default function MentionsTab() {
       {/* "These two might be the same person — merge?" (GOO-330), surfaced here so
           it's actionable without opening a mention. */}
       <PersonMergeCandidateBanner />
+      {chips.length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.kindRail}>
+          {chips.map((chip) => (
+            <FilterChip
+              key={chip.key}
+              label={`${chip.label} · ${chip.count}`}
+              active={active === chip.key}
+              onPress={() => setKindFilter(chip.key)}
+            />
+          ))}
+        </ScrollView>
+      )}
       {error && mentions.length > 0 && (
         <RefreshErrorBanner onRetry={() => { void useJournalStore.getState().initialize(); }} />
       )}
@@ -40,7 +61,7 @@ export default function MentionsTab() {
           onRetry={() => { void useJournalStore.getState().initialize(); }}
         />
       ) : (
-        mentions.map((m) => {
+        visibleMentions.map((m) => {
           const kindGlyph = mentionTypeGlyph(m.type);
           return (
           <TouchableOpacity
@@ -75,6 +96,7 @@ export default function MentionsTab() {
   );
 }
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
+  kindRail: { flexDirection: 'row', gap: 8, paddingHorizontal: 24, paddingBottom: 12 },
   card: { marginHorizontal: 18, marginBottom: 10, padding: 16, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard, borderWidth: 0.5, borderColor: colors.hairline },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   avatar: { width: 40, height: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
