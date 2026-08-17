@@ -53,6 +53,7 @@ import {
   extractTranscription,
   isTransientHttpStatus,
   isRetryableDownloadError,
+  shouldResumeIncompleteDownload,
   whisperDownloadBackoffMs,
   type WhisperTranscriptionResult,
 } from './recordingUtils';
@@ -301,15 +302,29 @@ async function attemptModelDownload(
 
     // Integrity gate on a COMPLETED 2xx download. A truncated / throttled body can
     // finish with the wrong size; initWhisper on it throws the opaque "Failed to
-    // load the model" (GOODPARTS-IOS-W). Delete + restart fresh on the next attempt.
+    // load the model" (GOODPARTS-IOS-W). Preserve a non-empty prefix as resume
+    // data instead of repeatedly downloading the same prefix from zero (GOO-474).
     const finalInfo = await FileSystem.getInfoAsync(result.uri);
     if (!finalInfo.exists || finalInfo.size !== WHISPER_MODEL_BYTES) {
-      await FileSystem.deleteAsync(result.uri, { idempotent: true });
+      let nextResume: string | undefined;
+      if (
+        finalInfo.exists
+        && shouldResumeIncompleteDownload(finalInfo.size, WHISPER_MODEL_BYTES)
+      ) {
+        try {
+          nextResume = (await downloadable.pauseAsync()).resumeData;
+        } catch {
+          // The completed native task cannot provide resume data on this platform.
+        }
+      }
+      if (!nextResume) {
+        await FileSystem.deleteAsync(result.uri, { idempotent: true });
+      }
       return {
         ok: false,
         error: new Error('The voice model download was incomplete. Please try again on Wi-Fi.'),
         retryable: true,
-        resumeData: undefined,
+        resumeData: nextResume,
       };
     }
 

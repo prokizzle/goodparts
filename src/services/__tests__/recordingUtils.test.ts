@@ -17,6 +17,7 @@ import {
   stripNonSpeechMarkers,
   isTransientHttpStatus,
   isRetryableDownloadError,
+  shouldResumeIncompleteDownload,
   whisperDownloadBackoffMs,
 } from '../recordingUtils';
 
@@ -352,6 +353,23 @@ describe('isRetryableDownloadError', () => {
     expect(isRetryableDownloadError(new Error(''))).toBe(false);
     expect(isRetryableDownloadError(null)).toBe(false);
     expect(isRetryableDownloadError({ code: 42 })).toBe(false);
+  });
+});
+
+describe('shouldResumeIncompleteDownload', () => {
+  it('keeps a non-empty partial file so the next attempt can resume it', () => {
+    expect(shouldResumeIncompleteDownload(1, WHISPER_MODEL_BYTES)).toBe(true);
+    expect(
+      shouldResumeIncompleteDownload(WHISPER_MODEL_BYTES - 1, WHISPER_MODEL_BYTES),
+    ).toBe(true);
+  });
+
+  it('restarts when the file is empty, complete, or oversized', () => {
+    expect(shouldResumeIncompleteDownload(0, WHISPER_MODEL_BYTES)).toBe(false);
+    expect(shouldResumeIncompleteDownload(WHISPER_MODEL_BYTES, WHISPER_MODEL_BYTES)).toBe(false);
+    expect(
+      shouldResumeIncompleteDownload(WHISPER_MODEL_BYTES + 1, WHISPER_MODEL_BYTES),
+    ).toBe(false);
   });
 });
 

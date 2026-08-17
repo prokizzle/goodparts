@@ -83,6 +83,17 @@ export function isRetryableDownloadError(error: unknown): boolean {
 }
 
 /**
+ * Keep only a genuine partial download for a range resume. Empty or oversized
+ * files cannot be continued safely and must restart from zero.
+ */
+export function shouldResumeIncompleteDownload(
+  downloadedBytes: number,
+  expectedBytes: number,
+): boolean {
+  return downloadedBytes > 0 && downloadedBytes < expectedBytes;
+}
+
+/**
  * Exponential backoff (ms) with FULL jitter for the just-failed 1-indexed
  * attempt. Full jitter (a random point in [0, capped]) de-synchronizes a fleet
  * of first-run installs all recovering from the same HF outage, avoiding a
