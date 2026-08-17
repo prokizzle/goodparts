@@ -83,6 +83,7 @@
       "appleTeamId": "ABCDE12345"
     },
     "android": {
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#f4f1ec",
         "foregroundImage": "./assets/android-icon.png",

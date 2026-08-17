@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "775330661162",
+    "project_id": "goodparts-prod",
+    "storage_bucket": "goodparts-prod.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:775330661162:android:2bb92c84a528871b211453",
+        "android_client_info": {
+          "package_name": "com.feelingmindful.goodparts"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "775330661162-9husb9eos31o6c30rk0oqhfse2nplqb3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.feelingmindful.goodparts",
+            "certificate_hash": "619fda1cc0486213754853c2dcbb0a99b96c9da6"
+          }
+        },
+        {
+          "client_id": "775330661162-ap0tu4g7mf3m6l3fr40l892klcdnijv6.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.feelingmindful.goodparts",
+            "certificate_hash": "c815f9e73e61e389e967c28d7e96d57c5ba3d56a"
+          }
+        },
+        {
+          "client_id": "775330661162-r8a0o72ma7shefin0qs0c1mh4j5e0jtv.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDKsSkHtNx2KHTgTThZb0DycaOROO2Cml0"
+        }
+      ],
+      "services": {}
+    }
+  ],
+  "configuration_version": "1"
+}

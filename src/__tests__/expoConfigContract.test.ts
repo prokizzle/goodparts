@@ -79,3 +79,23 @@ describe('submission contract', () => {
     expect(config.ios?.infoPlist?.ITSAppUsesNonExemptEncryption).toBe(false);
   });
 });
+
+describe('Android push notification contract', () => {
+  // expo-notifications can request permission without Firebase, but cannot obtain the
+  // Expo push token used for remote completion alerts. The resulting warning looks like
+  // an app-logic failure even though the missing input is native build configuration.
+  it('ships Firebase config for the Android application id', () => {
+    expect(config.android?.googleServicesFile).toBe('./google-services.json');
+
+    const googleServices = JSON.parse(
+      readFileSync(join(__dirname, '../../google-services.json'), 'utf8'),
+    );
+    const packageNames = googleServices.client.map(
+      (client: { client_info: { android_client_info: { package_name: string } } }) =>
+        client.client_info.android_client_info.package_name,
+    );
+
+    expect(googleServices.project_info?.project_id).toBe('goodparts-prod');
+    expect(packageNames).toEqual([config.android?.package]);
+  });
+});
