@@ -56,18 +56,10 @@ export function peekSummary(jobs: readonly PipelineJob[]): PeekSummary | null {
   };
 }
 
-/** What the activity control will do when tapped, which is what its label must announce. */
-export type ActivityControlMode = 'navigate' | 'expanded' | 'collapsed';
-
-/**
- * Resolve what the activity button currently does.
- *
- * That one control has two behaviours: while the peek is eligible it
- * toggles the drawer in place, otherwise it navigates to the activity screen.
- * A screen reader has no way to tell those apart from the icon, so the label has
- * to say which one is about to happen.
- */
-export function activityControlMode(showPeek: boolean, open: boolean): ActivityControlMode {
-  if (!showPeek) return 'navigate';
-  return open ? 'expanded' : 'collapsed';
-}
+// The activity button formerly carried a tri-state here ('navigate' | 'expanded'
+// | 'collapsed') so its label could announce which of two behaviours the tap
+// would trigger. That overload is gone (GOO-475): the button always navigates
+// to /activity, and the drawer is toggled by the peek strip alone — the control
+// that visually discloses the drawer is the one that opens it. A control that
+// changed meaning based on state the user cannot see was the defect, not a
+// labelling problem.

@@ -3,7 +3,6 @@ import {
   peekSummary,
   stageForJob,
   ACTIVITY_DRAWER_MAX_ROWS,
-  activityControlMode,
 } from '../activityDrawerState';
 import type { PipelineJob } from '../../../data/pipeline';
 
@@ -69,24 +68,6 @@ describe('peekSummary', () => {
 
   it('exposes a row cap for the expanded drawer', () => {
     expect(ACTIVITY_DRAWER_MAX_ROWS).toBeGreaterThan(0);
-  });
-});
-
-describe('activityControlMode', () => {
-  it('navigates when the peek is not eligible', () => {
-    expect(activityControlMode(false, false)).toBe('navigate');
-  });
-
-  it('navigates even if a stale open flag is set, because the drawer cannot show', () => {
-    expect(activityControlMode(false, true)).toBe('navigate');
-  });
-
-  it('reports collapsed when the peek is eligible and the drawer is shut', () => {
-    expect(activityControlMode(true, false)).toBe('collapsed');
-  });
-
-  it('reports expanded when the peek is eligible and the drawer is open', () => {
-    expect(activityControlMode(true, true)).toBe('expanded');
   });
 });
 

@@ -3,7 +3,6 @@ import { hitSlopToReach, Radius } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { IconButton } from '../primitives';
-import type { ActivityControlMode } from '../navigation/activityDrawerState';
 import { ProcessingRing } from './ProcessingRing';
 import { activityBadgeCopy } from './journalTopBarSelectors';
 
@@ -12,7 +11,6 @@ interface JournalTopBarActionsProps {
   activityCount: number;
   inFlightCount: number;
   failedCount: number;
-  activityMode: ActivityControlMode;
   onOpenPro: () => void;
   onOpenSettings: () => void;
   onOpenActivity: () => void;
@@ -23,7 +21,6 @@ export function JournalTopBarActions({
   activityCount,
   inFlightCount,
   failedCount,
-  activityMode,
   onOpenPro,
   onOpenSettings,
   onOpenActivity,
@@ -51,11 +48,13 @@ export function JournalTopBarActions({
       <IconButton icon="gear" onPress={onOpenSettings} label="Settings" />
       <View style={styles.activityWrap}>
         {inFlightCount > 0 && <ProcessingRing />}
+        {/* GOO-475: this button always navigates to /activity. The drawer's
+            disclosure lives on the peek strip's chevron, the only control that
+            opens it — so there is no mode to reflect here. */}
         <IconButton
           icon="activity"
           onPress={onOpenActivity}
-          label={activityBadgeCopy(activityCount, inFlightCount, failedCount, activityMode)}
-          expanded={activityMode === 'navigate' ? undefined : activityMode === 'expanded'}
+          label={activityBadgeCopy(activityCount, inFlightCount, failedCount)}
         >
           {failedCount > 0 && (
             <View style={styles.iconBadge}>

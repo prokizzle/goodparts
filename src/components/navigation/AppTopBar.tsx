@@ -15,7 +15,7 @@ import { APP_TOP_BAR_HEIGHT, shouldRenderAppTopBar } from './appTopBarMetrics';
 import { ActivityPeekStrip } from './ActivityPeekStrip';
 import { ActivityDrawer } from './ActivityDrawer';
 import { PendingTakePeek } from './PendingTakePeek';
-import { activityControlMode, shouldShowPeek } from './activityDrawerState';
+import { shouldShowPeek } from './activityDrawerState';
 import { activityCounts, resolvePeekSurface } from './peekSurfaceState';
 import { useAppTopBarInset } from './AppTopBarInsetContext';
 
@@ -111,10 +111,13 @@ export function AppTopBar() {
           activityCount={activityCount}
           inFlightCount={inFlightCount}
           failedCount={failedCount}
-          activityMode={activityControlMode(showPeek, open)}
           onOpenPro={showPaywall}
           onOpenSettings={() => router.push('/settings')}
-          onOpenActivity={() => (showPeek ? setDrawerOpen((v) => !v) : goToActivity())}
+          // GOO-475: always navigate. The drawer is opened by the peek strip's
+          // chevron alone; the button formerly toggled the drawer while the
+          // peek was eligible, which made the activity screen unreachable at
+          // exactly the moment it had something to show.
+          onOpenActivity={goToActivity}
         />
       </View>
       {/* Measured, not computed: the screens underneath pad by this height, and the
