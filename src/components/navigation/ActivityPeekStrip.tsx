@@ -16,14 +16,13 @@ interface ActivityPeekStripProps {
 export function ActivityPeekStrip({ summary, onPress, expanded }: ActivityPeekStripProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
-  const countLabel = summary.count > 1 ? ` · ${summary.count}` : '';
 
   return (
     <PressableSurface
       onPress={onPress}
       elevated={false}
       style={styles.strip}
-      accessibilityLabel={`Activity. ${summary.label}, ${summary.count} in progress`}
+      accessibilityLabel={summary.accessibilityLabel}
       // The hint carries the action verb (review: a stable name + {expanded}
       // alone did not say what activating DOES); the name stays stable so
       // VoiceOver focus does not jump on toggle.
@@ -32,7 +31,6 @@ export function ActivityPeekStrip({ summary, onPress, expanded }: ActivityPeekSt
     >
       <Text style={styles.label} numberOfLines={1}>
         {summary.label}
-        {countLabel}
       </Text>
       <View style={styles.track}>
         <View

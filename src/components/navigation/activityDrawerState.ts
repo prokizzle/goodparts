@@ -5,12 +5,12 @@ export const ACTIVITY_DRAWER_MAX_ROWS = 4;
 
 /** What the one-line peek strip renders. */
 export interface PeekSummary {
-  /** The gentle, user-facing name of the leading job's current stage. */
+  /** A shared stage name, or neutral queue copy when stages differ. */
   label: string;
-  /** 0-1 fill for the leading job. */
+  /** VoiceOver copy without repeating the neutral queue count. */
+  accessibilityLabel: string;
+  /** 0-1 average fill across the in-flight queue. */
   progress: number;
-  /** How many jobs are in flight in total. */
-  count: number;
 }
 
 /**
@@ -42,18 +42,36 @@ export function stageForJob(job: PipelineJob): PipelineStage {
 }
 
 /**
- * Summarise the in-flight queue for the strip. The leading job supplies the label
- * and the fill; the rest only contribute to the count, because a single line
- * cannot honestly represent several different stages at once.
+ * Summarise the in-flight queue for the strip. A shared stage can be named;
+ * heterogeneous work gets neutral copy. Progress is averaged so the bar never
+ * presents one job's fill as if it described the whole queue.
  */
 export function peekSummary(jobs: readonly PipelineJob[]): PeekSummary | null {
   const lead = jobs[0];
   if (!lead) return null;
+  const leadLabel = stageForJob(lead).gentle;
+  let sharedLabel = true;
+  let totalProgress = 0;
+  for (const job of jobs) {
+    if (stageForJob(job).gentle !== leadLabel) sharedLabel = false;
+    totalProgress += jobProgress(job);
+  }
+  const label = sharedLabel
+    ? `${leadLabel}${jobs.length > 1 ? ` · ${jobs.length}` : ''}`
+    : `Tending ${jobs.length} things`;
   return {
-    label: stageForJob(lead).gentle,
-    progress: jobProgress(lead),
-    count: jobs.length,
+    label,
+    accessibilityLabel: sharedLabel
+      ? `Activity. ${leadLabel}, ${jobs.length} in progress`
+      : `Activity. ${label}`,
+    progress: totalProgress / jobs.length,
   };
+}
+
+/** Footer copy that states exactly how much work the four-row preview omits. */
+export function activityDrawerFooterLabel(jobCount: number): string {
+  const hiddenCount = Math.max(jobCount - ACTIVITY_DRAWER_MAX_ROWS, 0);
+  return hiddenCount > 0 ? `See ${hiddenCount} more in Activity` : 'See all activity';
 }
 
 // The activity button formerly carried a tri-state here ('navigate' | 'expanded'

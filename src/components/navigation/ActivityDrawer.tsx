@@ -4,7 +4,11 @@ import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated'
 import { Motion } from '../../design-tokens/motion';
 import { useTheme } from '../../theme/ThemeContext';
 import { JobStatusCard } from '../activity/JobStatusCard';
-import { ACTIVITY_DRAWER_MAX_ROWS, stageForJob } from './activityDrawerState';
+import {
+  ACTIVITY_DRAWER_MAX_ROWS,
+  activityDrawerFooterLabel,
+  stageForJob,
+} from './activityDrawerState';
 import type { PipelineJob } from '../../data/pipeline';
 
 interface ActivityDrawerProps {
@@ -31,6 +35,7 @@ export function ActivityDrawer({ open, jobs, onOpenJob, onSeeAll }: ActivityDraw
   const { colors } = useTheme();
   const styles = makeStyles(colors);
   const visible = jobs.slice(0, ACTIVITY_DRAWER_MAX_ROWS);
+  const footerLabel = activityDrawerFooterLabel(jobs.length);
   // Laid out at natural size even while the drawer is collapsed, because the
   // clipped parent constrains what is painted, not what the child measures.
   const [contentHeight, setContentHeight] = useState(0);
@@ -68,11 +73,11 @@ export function ActivityDrawer({ open, jobs, onOpenJob, onSeeAll }: ActivityDraw
         <TouchableOpacity
           onPress={onSeeAll}
           activeOpacity={0.74}
-          accessibilityLabel="See all activity"
+          accessibilityLabel={footerLabel}
           accessibilityRole="button"
           style={styles.footer}
         >
-          <Text style={styles.footerText}>See all activity</Text>
+          <Text style={styles.footerText}>{footerLabel}</Text>
         </TouchableOpacity>
       </View>
     </Animated.View>
