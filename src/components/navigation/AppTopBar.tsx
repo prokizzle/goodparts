@@ -18,6 +18,7 @@ import { PendingTakePeek } from './PendingTakePeek';
 import { shouldShowPeek } from './activityDrawerState';
 import { activityCounts, resolvePeekSurface } from './peekSurfaceState';
 import { useAppTopBarInset } from './AppTopBarInsetContext';
+import { discardPendingTake, retryPendingTake } from './pendingTakeActions';
 
 /**
  * The persistent app header. Rendered ONCE above <Tabs> so it never remounts on a
@@ -70,13 +71,10 @@ export function AppTopBar() {
   // Clear the take rather than leaving a dead Retry button pinned to every tab;
   // recording.ts reports the orphan to Sentry, so it is not lost silently.
   const onRetryPending = (jobId: string) => {
-    void retryTranscription(jobId).then((requeued) => {
-      if (!requeued) resolvePendingTranscription(jobId);
-    });
+    void retryPendingTake(jobId, retryTranscription, resolvePendingTranscription);
   };
   const onDiscardPending = (jobId: string) => {
-    resolvePendingTranscription(jobId);
-    void discardTranscription(jobId);
+    discardPendingTake(jobId, resolvePendingTranscription, discardTranscription);
   };
 
   const goToJob = (id: string) => {

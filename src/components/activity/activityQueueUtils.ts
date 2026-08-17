@@ -1,11 +1,34 @@
-import { PipelineJob, stagesFor, isSameLocalDay } from '../../data/pipeline';
+import { PipelineJob, type JobState, stagesFor, isSameLocalDay } from '../../data/pipeline';
 import { StatusFilter } from '../../design-tokens/colors';
+import type { PendingTranscription } from '../../store/pendingTranscriptions';
 import { currentStage } from './activityDetailUtils';
+
+interface QueueCandidate {
+  readonly state: JobState;
+  readonly finishedAt?: number;
+}
+
+export type ActivityQueueItem =
+  | {
+      readonly kind: 'job';
+      readonly key: string;
+      readonly state: JobState;
+      readonly startedAt?: number;
+      readonly finishedAt?: number;
+      readonly job: PipelineJob;
+    }
+  | {
+      readonly kind: 'pending';
+      readonly key: string;
+      readonly state: Extract<JobState, 'running' | 'paused' | 'failed'>;
+      readonly startedAt: number;
+      readonly take: PendingTranscription;
+    };
 
 export interface QueueGroup {
   readonly key: string;
   readonly label: string;
-  readonly filter: (j: PipelineJob) => boolean;
+  readonly filter: (j: QueueCandidate) => boolean;
 }
 
 export const QUEUE_GROUPS: readonly QueueGroup[] = [
@@ -19,6 +42,40 @@ export const QUEUE_GROUPS: readonly QueueGroup[] = [
   },
 ];
 
+const PENDING_STATE: Record<
+  PendingTranscription['status'],
+  Extract<JobState, 'running' | 'paused' | 'failed'>
+> = {
+  transcribing: 'running',
+  offline: 'paused',
+  failed: 'failed',
+};
+
+/** Merge local transcription takes with server pipeline jobs into one newest-first queue. */
+export function buildActivityQueueItems(
+  jobs: readonly PipelineJob[],
+  pending: readonly PendingTranscription[],
+): ActivityQueueItem[] {
+  const items: ActivityQueueItem[] = [
+    ...pending.map((take) => ({
+      kind: 'pending' as const,
+      key: `pending:${take.jobId}`,
+      state: PENDING_STATE[take.status],
+      startedAt: take.createdAt,
+      take,
+    })),
+    ...jobs.map((job) => ({
+      kind: 'job' as const,
+      key: `job:${job.id}`,
+      state: job.state,
+      startedAt: job.startedAt,
+      finishedAt: job.finishedAt,
+      job,
+    })),
+  ];
+  return items.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+}
+
 export function queueRowSub(job: PipelineJob): string {
   if (job.state === 'running') {
     const stages = stagesFor(job);
@@ -31,7 +88,7 @@ export function queueRowSub(job: PipelineJob): string {
   return 'Complete';
 }
 
-export function hasAnyQueuedJobs(jobs: readonly PipelineJob[]): boolean {
+export function hasAnyQueuedJobs(jobs: readonly QueueCandidate[]): boolean {
   return QUEUE_GROUPS.some((group) => jobs.some(group.filter));
 }
 
@@ -49,10 +106,10 @@ const STATUS_FILTER_GROUPS: Record<Exclude<StatusFilter, 'all'>, readonly string
  *  from the journal feed). 'processing' spans the in-flight states (running /
  *  queued / paused); 'complete' is done-today; 'failed' is failed; 'all' passes
  *  everything. Returns a new array so callers can treat it as immutable. */
-export function filterJobsByStatus(
-  jobs: readonly PipelineJob[],
+export function filterJobsByStatus<T extends QueueCandidate>(
+  jobs: readonly T[],
   filter: StatusFilter,
-): PipelineJob[] {
+): T[] {
   if (filter === 'all') return [...jobs];
   const groups = QUEUE_GROUPS.filter((g) => STATUS_FILTER_GROUPS[filter].includes(g.key));
   return jobs.filter((j) => groups.some((g) => g.filter(j)));

@@ -1,5 +1,12 @@
-import { QUEUE_GROUPS, queueRowSub, hasAnyQueuedJobs, filterJobsByStatus } from '../activityQueueUtils';
+import {
+  QUEUE_GROUPS,
+  buildActivityQueueItems,
+  queueRowSub,
+  hasAnyQueuedJobs,
+  filterJobsByStatus,
+} from '../activityQueueUtils';
 import { PipelineJob } from '../../../data/pipeline';
+import type { PendingTranscription } from '../../../store/pendingTranscriptions';
 
 function makeJob(overrides: Partial<PipelineJob>): PipelineJob {
   return {
@@ -14,6 +21,78 @@ function makeJob(overrides: Partial<PipelineJob>): PipelineJob {
     ...overrides,
   };
 }
+
+function makePending(overrides: Partial<PendingTranscription>): PendingTranscription {
+  return {
+    jobId: 'take-1',
+    durationSec: 30,
+    promptId: null,
+    createdAt: 1_000,
+    status: 'transcribing',
+    ...overrides,
+  };
+}
+
+describe('buildActivityQueueItems', () => {
+  it('merges pending takes and pipeline jobs newest-first', () => {
+    const items = buildActivityQueueItems(
+      [makeJob({ id: 'entry-new', startedAt: 3_000 }), makeJob({ id: 'entry-old', startedAt: 1_000 })],
+      [makePending({ jobId: 'take-middle', createdAt: 2_000 })],
+    );
+
+    expect(items.map((item) => item.key)).toEqual([
+      'job:entry-new',
+      'pending:take-middle',
+      'job:entry-old',
+    ]);
+  });
+
+  it.each([
+    ['transcribing', 'running'],
+    ['offline', 'paused'],
+    ['failed', 'failed'],
+  ] as const)('maps a %s take into the %s queue state', (status, state) => {
+    const [item] = buildActivityQueueItems([], [makePending({ status })]);
+    expect(item).toMatchObject({ kind: 'pending', state });
+  });
+
+  it('does not mutate either source array', () => {
+    const jobs = [makeJob({ id: 'entry', startedAt: 1_000 })];
+    const pending = [makePending({ jobId: 'take', createdAt: 2_000 })];
+    buildActivityQueueItems(jobs, pending);
+    expect(jobs.map((job) => job.id)).toEqual(['entry']);
+    expect(pending.map((take) => take.jobId)).toEqual(['take']);
+  });
+
+  it('puts jobs without a start time behind dated work', () => {
+    const dated = makeJob({ id: 'dated', startedAt: 1_000 });
+    const undated = makeJob({ id: 'undated', startedAt: undefined });
+
+    expect(buildActivityQueueItems([undated, dated], []).map((item) => item.key)).toEqual([
+      'job:dated',
+      'job:undated',
+    ]);
+    expect(buildActivityQueueItems([dated, undated], []).map((item) => item.key)).toEqual([
+      'job:dated',
+      'job:undated',
+    ]);
+  });
+
+  it('filters pending takes with the same status rules as pipeline jobs', () => {
+    const items = buildActivityQueueItems([], [
+      makePending({ jobId: 'running', status: 'transcribing' }),
+      makePending({ jobId: 'waiting', status: 'offline' }),
+      makePending({ jobId: 'failed', status: 'failed' }),
+    ]);
+
+    expect(filterJobsByStatus(items, 'processing').map((item) => item.key)).toEqual([
+      'pending:running',
+      'pending:waiting',
+    ]);
+    expect(filterJobsByStatus(items, 'failed').map((item) => item.key)).toEqual(['pending:failed']);
+    expect(filterJobsByStatus(items, 'complete')).toEqual([]);
+  });
+});
 
 // ---------------------------------------------------------------------------
 // QUEUE_GROUPS

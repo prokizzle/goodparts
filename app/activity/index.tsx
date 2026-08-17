@@ -6,11 +6,21 @@ import { STATUS_FILTERS, StatusFilter } from '../../src/design-tokens/colors';
 import { HitTarget, Radius } from '../../src/design-tokens/spacing';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
+import { useJournalStore } from '../../src/store/journalStore';
+import { discardTranscription, retryTranscription } from '../../src/services/recording';
 import { QueueList } from '../../src/components/activity/QueueList';
 import { FilterChip } from '../../src/components/journal';
-import { hasAnyQueuedJobs, filterJobsByStatus } from '../../src/components/activity/activityQueueUtils';
+import {
+  buildActivityQueueItems,
+  hasAnyQueuedJobs,
+  filterJobsByStatus,
+} from '../../src/components/activity/activityQueueUtils';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
+import {
+  discardPendingTake,
+  retryPendingTake,
+} from '../../src/components/navigation/pendingTakeActions';
 
 const makeStatusTones = (
   colors: ReturnType<typeof useTheme>['colors'],
@@ -32,11 +42,20 @@ export default function ActivityScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const jobs = usePipelineJobs();
+  const pending = useJournalStore((s) => s.pendingTranscriptions);
+  const resolvePendingTranscription = useJournalStore((s) => s.resolvePendingTranscription);
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const statusTones = makeStatusTones(colors);
-  const filteredJobs = filterJobsByStatus(jobs, statusFilter);
+  const items = buildActivityQueueItems(jobs, pending);
+  const filteredItems = filterJobsByStatus(items, statusFilter);
+  const onRetryPending = (jobId: string) => {
+    void retryPendingTake(jobId, retryTranscription, resolvePendingTranscription);
+  };
+  const onDiscardPending = (jobId: string) => {
+    discardPendingTake(jobId, resolvePendingTranscription, discardTranscription);
+  };
 
   return (
     <ScrollView
@@ -86,7 +105,7 @@ export default function ActivityScreen() {
         ))}
       </ScrollView>
 
-      {!hasAnyQueuedJobs(filteredJobs) && (
+      {!hasAnyQueuedJobs(filteredItems) && (
         <View style={styles.emptyState}>
           <Text style={styles.emptyTitle}>All settled</Text>
           <Text style={styles.emptyBody}>
@@ -97,7 +116,11 @@ export default function ActivityScreen() {
         </View>
       )}
 
-      <QueueList jobs={filteredJobs} />
+      <QueueList
+        items={filteredItems}
+        onRetryPending={onRetryPending}
+        onDiscardPending={onDiscardPending}
+      />
     </ScrollView>
   );
 }
