@@ -1,0 +1,154 @@
+# Android — Google Play release runbook
+
+Written for GOO-495 from the 2026-08-19 Android readiness audit (tracker GOO-504). Nothing
+here existed before; the iOS path is documented across `AGENTS.md`, `CLAUDE.md` and
+Decision 008, and Android had inherited its commands without its checks.
+
+**Status (2026-08-19):** iOS is in production. Android has only ever been submitted to the
+**internal** track (vC5 on 2026-06-28, vC12 on 2026-08-16) and is in **closed testing**;
+no production-track submission has been made. The closed-testing AAB (vC12) is not the
+production candidate — see GOO-488.
+
+## 1. Tracks, EAS profiles, channels
+
+| Play track | Purpose | EAS build profile | Update channel | Submit |
+|---|---|---|---|---|
+| Internal testing | Smoke test the exact AAB, up to 100 testers, no review | `internal` (`eas.json`) | `internal` (see note) | `eas submit --profile internal --platform android` (`submit.internal` targets the internal track) |
+| Closed testing | Pre-launch report, license testers, the 12-tester requirement | promote from internal in Play Console | same binary | Play Console → Releases → Closed testing → Promote |
+| Production | Public | `production` | `production` | Play Console → Promote, or `eas submit --profile production --platform android` (creates a **draft** — see below) |
+
+Promotion path is **internal → closed → production**, always promoting the *same* AAB so the
+binary the pre-launch report and testers exercised is the one that ships.
+
+**Channel note.** `eas.json` pins the `internal` build profile to update channel `internal`,
+and the only OTA publisher (`.eas/workflows/publish-production-update.yml`) publishes to
+`production`. `eas channel:list` shows `internal` → branch `internal` with **zero updates
+ever published**. The channel is baked into the AAB manifest at prebuild and cannot be changed
+afterwards, so an `internal`-profile AAB promoted to production would be stranded off OTA
+forever. GOO-488 decides whether the `internal` profile drops its channel (rides `production`
+OTAs) or the publish workflow also publishes to `internal`. **Until that lands, do not promote
+an `internal`-profile build past closed testing.**
+
+**Draft, then roll out by hand.** `submit.production.android` in `eas.json` sets
+`releaseStatus: "draft"`, so an `eas submit` to the production track creates a **draft
+release** rather than eas-json's default `completed` (100% the moment Play approves).
+Nothing goes live until someone opens Play Console → Releases → Production, reviews the
+draft and starts the rollout. Start **staged** (10–20%) and increase once Sentry and the Play
+vitals for the new versionCode are clean; halt there if they are not. Play does not offer a
+staged rollout for an app's **first** release on a track — that one is a full rollout by
+construction, which is the other reason the profile does not hard-code a percentage.
+
+## 2. Cutting a candidate
+
+1. Land every native-relevant change first (adaptive icon GOO-485, notification icon/channel
+   GOO-486, `expo-keep-awake` GOO-482, any `app.json` plugin change). Native changes move the
+   Android fingerprint; a JS-only change after the build still reaches it OTA.
+2. `eas build --profile production --platform android` from the release commit (app-bundle;
+   `autoIncrement` bumps versionCode remotely — `appVersionSource: remote`).
+3. Record the build's **runtime version** (`eas build:view <id>` → runtime) next to the iOS
+   one wherever fingerprints are tracked. When a dependency PR asks whether OTA still reaches
+   shipped builds, measure **both** platforms —
+   `npx @expo/fingerprint fingerprint:generate --platform android` as well as `ios` — and compare
+   against the runtime of the build on each store; the header of
+   `scripts/check-dependency-bump.mjs` explains what actually moves the hash.
+4. Submit to the **internal** track, install from Play on a real device (not a sideload — Play
+   Billing and license testing only work on Play installs), run the smoke list below, then
+   promote through closed testing to production.
+
+### Smoke list on the Play-installed build
+
+- Record a 2-minute take with the screen left alone (keep-awake, GOO-482); a take with a
+  permission dialog / share sheet opened mid-way survives, leaving the app still stops it.
+- First word of a take that starts on the cue is in the transcript (GOO-483).
+- Tab bar clear of the system navigation bar on 3-button and gesture nav, both themes (GOO-481).
+- Paywall shows real prices; a license tester completes and restores a test purchase
+  (GOO-484).
+- A pipeline-complete push arrives with the brand glyph + colour under the "GoodParts"
+  channel (GOO-486); the launcher and themed icon show the "g" mark (GOO-485).
+
+## 3. Play Console forms
+
+These are required before a production release and are answered once, then kept current.
+Answers below are what the app actually does — check them against
+`context/intent/feature-privacy-controls.md` before submitting.
+
+**Data safety**
+
+| Data | Collected | Shared | Purpose / note |
+|---|---|---|---|
+| Audio (microphone) | Yes — transient | Transcription provider only when the user chooses cloud transcription | On-device transcription keeps audio on the phone; cloud transcription uploads the WAV and it is deleted after transcription (feature-privacy-controls). Never used for training. |
+| Journal text (transcripts, parts, insights) | Yes | No | App functionality; stored in Supabase (Postgres) keyed to the user's account. User-deletable in-app. |
+| App activity / diagnostics (crash logs, performance) | Yes | Sentry (processor) | Diagnostics. Sensitive query params are sanitised; console breadcrumbs are dev-only (`src/services/sentry.ts`). |
+| Purchase history | Yes | RevenueCat (processor), Google Play | Entitlement for GoodParts Pro. |
+| Device / push identifiers | Yes | Firebase Cloud Messaging (processor), Expo push service | Pipeline-complete and reminder notifications. |
+| Account identifiers | Anonymous Supabase auth by default; Google Sign-In optional | No | Anonymous users are real rows (session durability: GOO-490). |
+
+- **Encrypted in transit:** yes (HTTPS everywhere). **User can request deletion:** yes — the
+  in-app flow deletes the account and everything in it (feature-privacy-controls). Play also
+  requires a **web URL** for deletion requests for any app that supports account creation:
+  publish/confirm one alongside the privacy policy before the production submission.
+- **Privacy policy URL:** `https://feelingmindful.com/apps/good-parts/privacy`.
+- **Health apps declaration:** GoodParts is a journaling app, not a medical device and not a
+  health-data (Health Connect) consumer; declare accordingly and keep store copy clear of
+  clinical claims (the same constraint as App Store 1.4.1).
+- **Content rating (IARC):** complete the questionnaire honestly — user-generated content is
+  private to the author, no sharing surface, no gambling/violence; typically lands at
+  Everyone/3+. **Target audience:** 18+ (adults); the app is not designed for children.
+- **Ads:** none. **Government app:** no. **News app:** no.
+
+## 4. In-app products ↔ RevenueCat
+
+| Play Console product (package `com.feelingmindful.goodparts`) | Kind | RevenueCat Google app |
+|---|---|---|
+| `com.feelingmindful.goodparts.annual` | Subscription, base plan active | attached to the **Current** offering |
+| `com.feelingmindful.goodparts.monthly` | Subscription, base plan active | attached to the **Current** offering |
+
+`src/revenuecat/config.ts` (`PRODUCT_IDS`), entitlement `GoodParts Pro`. The Android API key
+is `EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY` (`goog_…`) in the production EAS environment,
+gated by `scripts/assert-production-env.mjs`. An empty catalog on Android
+("offerings unavailable", Sentry GOODPARTS-IOS-19) has so far been environmental, not code —
+GOO-484 is the verification with a real test purchase. **License testers** (Play Console →
+Settings → License testing) must be opted in to the closed track and install from Play for
+sandbox purchases to work.
+
+## 5. Signing and credentials
+
+- **Play App Signing.** Google Sign-In from a Play-installed build only works if the **App
+  Signing key** certificate SHA-1/SHA-256 (Play Console → Test and release → App integrity →
+  App signing) — not only the upload key EAS signs with — is registered as an Android OAuth
+  client in the Google Cloud project behind `google-services.json` (`775330661162`) and in the
+  Firebase project settings (`goodparts-prod`). The vC12 crawler's id_token sign-ins succeeded,
+  which suggests it is registered for the internal track; GOO-491 is the explicit
+  confirmation. **Record the registered fingerprints here once confirmed:**
+
+  | Key | SHA-1 | SHA-256 | Registered in |
+  |---|---|---|---|
+  | App signing key | _fill in_ | _fill in_ | Cloud Console OAuth (Android client), Firebase |
+  | Upload key | _fill in_ | _fill in_ | — (not needed for sign-in) |
+
+  `google-services.json` is committed and contract-tested (`expoConfigContract.test.ts`);
+  re-download it after adding a fingerprint in Firebase.
+- **FCM V1.** Expo push reaches Android only if the FCM V1 service-account credential is on
+  the EAS project (`eas credentials` → Android → Push Notifications → FCM V1). No Android
+  build before GOO-488 has ever exercised push (#303 added `google-services.json` after
+  vC12), so verify the credential is present before the candidate build.
+- **Play submit** authenticates with `./play-service-account.json` (gitignored) via
+  `eas submit`; the same service account needs *Release manager* on the Play app.
+
+## 6. Production access for a new developer account
+
+Personal developer accounts created after 13 November 2023 must run a **closed test with at
+least 12 opted-in testers for 14 continuous days** before they can apply for production access
+(Google Play Console Help → "Requirements for new personal developer accounts"; still current
+as of 2026-08). Organisation accounts are exempt. Check Play Console → Dashboard: if the
+"Apply for production" card is present, the requirement applies and the closed-testing
+period is the gating item, not engineering.
+
+## 7. Ownership of status claims
+
+- `context/intent/project-intent.md` states the platform status; keep it at "iOS in
+  production; Android in closed testing" until the first production-track rollout reaches 100%.
+- The fingerprint rule in `AGENTS.md` follows the measured behaviour recorded in
+  `scripts/check-dependency-bump.mjs`: of `package.json`, only the `scripts` field is hashed
+  directly; dependency changes move the fingerprint only when they change the set of
+  autolinked native modules.
