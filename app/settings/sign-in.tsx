@@ -16,6 +16,7 @@ import { GoogleSigninButton } from '@react-native-google-signin/google-signin';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { signIn, AuthCancelledError, type AuthProvider } from '../../src/services/accountAuth';
+import { GoogleSignInError, googleSignInFailureCopy } from '../../src/services/googleSignInErrors';
 import {
   AnonymousDataMergeDeferredError,
   AnonymousDataWouldBeLostError,
@@ -71,9 +72,12 @@ export default function SignInScreen() {
         return;
       }
       // Dismissing the native sheet is not an error — stay on the screen.
-      if (!(e instanceof AuthCancelledError)) {
-        Alert.alert('Sign-in failed', 'We couldn’t sign you in. Please try again.');
-      }
+      if (e instanceof AuthCancelledError) return;
+      // A classified Google failure says what is actually wrong for the two kinds the
+      // user (or the build) can do something about; everything else stays generic
+      // (GOO-491). The Sentry capture already happened where it was classified.
+      const copy = googleSignInFailureCopy(e instanceof GoogleSignInError ? e.kind : 'other');
+      Alert.alert(copy.title, copy.message);
     } finally {
       setPending(null);
     }

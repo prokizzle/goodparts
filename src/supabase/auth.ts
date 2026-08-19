@@ -3,7 +3,6 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import {
   GoogleSignin,
   isSuccessResponse,
-  isErrorWithCode,
   statusCodes,
 } from '@react-native-google-signin/google-signin';
 import type { Session, User } from '@supabase/supabase-js';
@@ -13,6 +12,11 @@ import * as Sentry from '@sentry/react-native';
 
 import { supabase } from './config';
 import { toError } from '../utils/errors';
+import {
+  GoogleSignInError,
+  classifyGoogleSignInError,
+  googleSignInSentryTags,
+} from '../services/googleSignInErrors';
 import {
   AnonymousDataMergeDeferredError,
   AnonymousDataWouldBeLostError,
@@ -102,15 +106,26 @@ async function appleToken(): Promise<NativeToken> {
 
 async function googleToken(): Promise<NativeToken> {
   configureGoogle();
-  await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: false });
   let response: Awaited<ReturnType<typeof GoogleSignin.signIn>>;
   try {
+    // hasPlayServices is inside the try on purpose: a device without (or with outdated)
+    // Play services throws PLAY_SERVICES_NOT_AVAILABLE here, not from signIn().
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: false });
     response = await GoogleSignin.signIn();
   } catch (e) {
-    if (isErrorWithCode(e) && e.code === statusCodes.SIGN_IN_CANCELLED) {
-      throw new AuthCancelledError();
-    }
-    throw e;
+    // Classified rather than swallowed (GOO-491): on Android every failure used to reach
+    // the screen as a generic "Sign-in failed" with no Sentry capture, so DEVELOPER_ERROR
+    // (an unregistered signing-certificate SHA-1 — the Play App Signing key rather than
+    // the upload key — or a wrong client id), a missing Play services, and a plain cancel
+    // were indistinguishable in production. Only a cancel is not worth reporting.
+    const kind = classifyGoogleSignInError(e, statusCodes);
+    if (kind === 'cancelled') throw new AuthCancelledError();
+    const failure = new GoogleSignInError(kind, e);
+    Sentry.captureException(failure, {
+      tags: googleSignInSentryTags(failure),
+      extra: { platform: Platform.OS, message: toError(e).message },
+    });
+    throw failure;
   }
   if (!isSuccessResponse(response)) throw new AuthCancelledError();
   const idToken = response.data.idToken;
