@@ -1,0 +1,148 @@
+import {
+  TRANSCRIBE_BODY_SNIPPET_CHARS,
+  isFunctionsHttpError,
+  transcribeHttpDiagnostics,
+  transcriptionSentryContext,
+  type TranscribeHttpDiagnostics,
+} from '../transcribeDiagnostics';
+import { parseTranscribeResponse } from '../cloudAssemblyAIParse';
+
+function fakeResponse(init: {
+  status: number;
+  headers?: Record<string, string>;
+  body?: string;
+  textThrows?: boolean;
+}) {
+  const headers = new Map(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+  const response = {
+    status: init.status,
+    headers: { get: (name: string) => headers.get(name.toLowerCase()) ?? null },
+    clone: () => response,
+    text: () => (init.textThrows ? Promise.reject(new Error('body consumed')) : Promise.resolve(init.body ?? '')),
+  };
+  return response;
+}
+
+function functionsHttpError(context: unknown) {
+  const error = new Error('Edge Function returned a non-2xx status code');
+  error.name = 'FunctionsHttpError';
+  return Object.assign(error, { context });
+}
+
+describe('isFunctionsHttpError', () => {
+  it('recognises supabase-js FunctionsHttpError by name + Response context', () => {
+    expect(isFunctionsHttpError(functionsHttpError(fakeResponse({ status: 502 })))).toBe(true);
+  });
+
+  it('rejects relay/fetch errors and plain errors', () => {
+    const relay = new Error('Failed to send a request to the Edge Function');
+    relay.name = 'FunctionsFetchError';
+    expect(isFunctionsHttpError(relay)).toBe(false);
+    expect(isFunctionsHttpError(new Error('boom'))).toBe(false);
+    expect(isFunctionsHttpError(null)).toBe(false);
+    expect(isFunctionsHttpError({ name: 'FunctionsHttpError' })).toBe(false);
+  });
+});
+
+describe('transcribeHttpDiagnostics', () => {
+  // GOODPARTS-IOS-13: six events, every one of them "non-2xx" and nothing else — the
+  // status, the proxy headers and the body were on `error.context` the whole time and
+  // were never read. Android has no native HTTP breadcrumbs (iOS gets CFNetwork), so
+  // this is the only place the answer can come from there.
+  it('pulls status, proxy headers and a body snippet off the Response', async () => {
+    const diag = await transcribeHttpDiagnostics(
+      functionsHttpError(
+        fakeResponse({
+          status: 502,
+          headers: { 'cf-ray': '8f1-SJC', server: 'cloudflare', 'content-type': 'text/html' },
+          body: '<html>502 Bad Gateway</html>',
+        }),
+      ),
+    );
+    expect(diag).toEqual({
+      status: 502,
+      cfRay: '8f1-SJC',
+      server: 'cloudflare',
+      contentType: 'text/html',
+      bodySnippet: '<html>502 Bad Gateway</html>',
+    });
+  });
+
+  it('bounds the body snippet — it is the proxy\'s error text, not the transcript', async () => {
+    const diag = await transcribeHttpDiagnostics(
+      functionsHttpError(fakeResponse({ status: 413, body: 'x'.repeat(2000) })),
+    );
+    expect(diag?.bodySnippet).toHaveLength(TRANSCRIBE_BODY_SNIPPET_CHARS);
+    expect(TRANSCRIBE_BODY_SNIPPET_CHARS).toBeLessThanOrEqual(512);
+  });
+
+  it('still reports the status when the body cannot be read', async () => {
+    const diag = await transcribeHttpDiagnostics(
+      functionsHttpError(fakeResponse({ status: 404, textThrows: true })),
+    );
+    expect(diag).toEqual({ status: 404, cfRay: null, server: null, contentType: null, bodySnippet: null });
+  });
+
+  it('reads the body directly when the Response cannot be cloned, and survives a throwing headers.get', async () => {
+    const response = {
+      status: 500,
+      headers: {
+        get: () => {
+          throw new Error('headers detached');
+        },
+      },
+      text: () => Promise.resolve('upstream exploded'),
+    };
+    const diag = await transcribeHttpDiagnostics(functionsHttpError(response));
+    expect(diag).toEqual({
+      status: 500,
+      cfRay: null,
+      server: null,
+      contentType: null,
+      bodySnippet: 'upstream exploded',
+    });
+  });
+
+  it('is null for anything that is not an HTTP error', async () => {
+    await expect(transcribeHttpDiagnostics(new Error('offline'))).resolves.toBeNull();
+    await expect(transcribeHttpDiagnostics(undefined)).resolves.toBeNull();
+  });
+});
+
+describe('parseTranscribeResponse + transcriptionSentryContext', () => {
+  const diag: TranscribeHttpDiagnostics = {
+    status: 502,
+    cfRay: '8f1-SJC',
+    server: 'cloudflare',
+    contentType: 'text/html',
+    bodySnippet: 'Bad Gateway',
+  };
+
+  it('carries the diagnostics on the stable error so the later capture can attach them', () => {
+    let thrown: unknown;
+    try {
+      parseTranscribeResponse(null, new Error('non-2xx'), diag);
+    } catch (e) {
+      thrown = e;
+    }
+    expect((thrown as Error).message).toBe(
+      'The voice transcription service is unavailable. Please try again.',
+    );
+    expect(transcriptionSentryContext(thrown)).toEqual({
+      tags: { 'transcribe.status': '502' },
+      extra: { transcribe: diag },
+    });
+  });
+
+  it('adds nothing for errors without diagnostics', () => {
+    expect(transcriptionSentryContext(new Error('file missing'))).toEqual({ tags: {}, extra: {} });
+    expect(transcriptionSentryContext('not an error')).toEqual({ tags: {}, extra: {} });
+    let thrown: unknown;
+    try {
+      parseTranscribeResponse(null, new Error('non-2xx'));
+    } catch (e) {
+      thrown = e;
+    }
+    expect(transcriptionSentryContext(thrown)).toEqual({ tags: {}, extra: {} });
+  });
+});

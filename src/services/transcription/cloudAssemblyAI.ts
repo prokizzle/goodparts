@@ -1,6 +1,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { supabase, ensureSupabaseAuth } from '../../supabase/config';
 import { parseTranscribeResponse } from './cloudAssemblyAIParse';
+import { transcribeHttpDiagnostics } from './transcribeDiagnostics';
+import { addAppBreadcrumb } from '../sentry';
 import { base64ToBytes } from '../wav';
 import type { Transcriber, TranscribeOptions } from './types';
 
@@ -19,6 +21,11 @@ export const cloudAssemblyAITranscriber: Transcriber = {
     // network-specific should leak into the card copy. parseTranscribeResponse
     // always throws that stable message, so routing any caught error through it
     // (as the `error` arg) gives one exit path for the whole function.
+    let outcome: {
+      data: unknown;
+      error: unknown;
+      diagnostics: Awaited<ReturnType<typeof transcribeHttpDiagnostics>>;
+    };
     try {
       const base64 = await FileSystem.readAsStringAsync(wavUri, {
         encoding: FileSystem.EncodingType.Base64,
@@ -42,13 +49,48 @@ export const cloudAssemblyAITranscriber: Transcriber = {
       const audio = new ArrayBuffer(bytes.byteLength);
       new Uint8Array(audio).set(bytes);
       await ensureSupabaseAuth();
+      // Breadcrumbs on both sides of the invoke: Android has no native HTTP breadcrumbs
+      // (iOS gets CFNetwork's), so without these a failed transcribe on Android shows
+      // up in Sentry with no request at all (GOO-480).
+      const startedAt = Date.now();
+      addAppBreadcrumb('transcribe', 'transcribe request', { bytes: audio.byteLength });
       const { data, error } = await supabase.functions.invoke('transcribe', {
         body: audio,
         headers: { 'content-type': 'application/octet-stream' },
       });
-      return parseTranscribeResponse(data, error);
+      const elapsedMs = Date.now() - startedAt;
+      if (!error) {
+        addAppBreadcrumb('transcribe', 'transcribe response', { status: 200, elapsedMs });
+        outcome = { data, error: null, diagnostics: null };
+      } else {
+        // Read what the Response actually said — status, cf-ray/server, a body snippet —
+        // before it collapses into the stable user message. Non-HTTP errors (fetch/relay)
+        // yield null and are recorded as such.
+        const diagnostics = await transcribeHttpDiagnostics(error);
+        addAppBreadcrumb(
+          'transcribe',
+          // Two labels on purpose: "non-2xx" means a Response came back and its status is
+          // in the data; "no response" means the request never produced one (fetch/relay
+          // error), which is a different failure to investigate.
+          diagnostics ? 'transcribe non-2xx' : 'transcribe no response',
+          {
+            status: diagnostics?.status ?? 'none',
+            cfRay: diagnostics?.cfRay ?? 'none',
+            server: diagnostics?.server ?? 'none',
+            contentType: diagnostics?.contentType ?? 'none',
+            bodySnippet: diagnostics?.bodySnippet ?? 'none',
+            elapsedMs,
+            bytes: audio.byteLength,
+          },
+          'warning',
+        );
+        outcome = { data: null, error, diagnostics };
+      }
     } catch (e) {
       return parseTranscribeResponse(null, e);
     }
+    // Parsed OUTSIDE the try: parseTranscribeResponse throws the stable error, and a
+    // throw inside the try would be caught above and re-wrapped without its diagnostics.
+    return parseTranscribeResponse(outcome.data, outcome.error, outcome.diagnostics);
   },
 };

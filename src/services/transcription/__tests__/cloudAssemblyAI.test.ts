@@ -16,7 +16,13 @@ jest.mock('../../../supabase/config', () => ({
   ensureSupabaseAuth: () => mockEnsureAuth(),
 }));
 
+const mockBreadcrumb = jest.fn();
+jest.mock('../../sentry', () => ({
+  addAppBreadcrumb: (...args: unknown[]) => mockBreadcrumb(...args),
+}));
+
 import { cloudAssemblyAITranscriber } from '../cloudAssemblyAI';
+import { transcriptionSentryContext } from '../transcribeDiagnostics';
 
 // "RIFF" — the first four bytes of any WAV header, so a correctly-transmitted body
 // is recognizable byte-for-byte at the far end.
@@ -77,6 +83,53 @@ describe('cloudAssemblyAITranscriber.transcribe', () => {
     await expect(
       cloudAssemblyAITranscriber.transcribe('file:///take.wav', { language: 'en' }),
     ).rejects.toThrow('The voice transcription service is unavailable. Please try again.');
+  });
+
+  // GOODPARTS-IOS-13 (GOO-480): a non-2xx used to reach Sentry as "non-2xx" and nothing
+  // else. The status, proxy headers and body snippet are read off the Response and ride
+  // on the stable error so the worker's capture can attach them; and the breadcrumb is
+  // the only request record Android has (no native HTTP breadcrumbs there).
+  it('records status, proxy headers and a body snippet for a non-2xx, on the error and as a breadcrumb', async () => {
+    const httpError = Object.assign(new Error('Edge Function returned a non-2xx status code'), {
+      name: 'FunctionsHttpError',
+      context: {
+        status: 502,
+        headers: { get: (name: string) => ({ 'cf-ray': '8f1-SJC', server: 'cloudflare' })[name] ?? null },
+        text: () => Promise.resolve('<html>502</html>'),
+      },
+    });
+    mockInvoke.mockResolvedValue({ data: null, error: httpError });
+
+    let thrown: unknown;
+    await cloudAssemblyAITranscriber.transcribe('file:///take.wav', { language: 'en' }).catch((e) => {
+      thrown = e;
+    });
+
+    expect((thrown as Error).message).toBe('The voice transcription service is unavailable. Please try again.');
+    expect(transcriptionSentryContext(thrown)).toEqual({
+      tags: { 'transcribe.status': '502' },
+      extra: {
+        transcribe: { status: 502, cfRay: '8f1-SJC', server: 'cloudflare', contentType: null, bodySnippet: '<html>502</html>' },
+      },
+    });
+    const nonOk = mockBreadcrumb.mock.calls.find((c) => c[1] === 'transcribe non-2xx');
+    expect(nonOk?.[0]).toBe('transcribe');
+    expect(nonOk?.[2]).toMatchObject({ status: 502, cfRay: '8f1-SJC', bytes: RIFF_BYTES.length });
+    expect(nonOk?.[3]).toBe('warning');
+    expect(mockBreadcrumb.mock.calls.some((c) => c[1] === 'transcribe request')).toBe(true);
+  });
+
+  it('labels a failure with no Response as such, rather than as a non-2xx', async () => {
+    const relay = Object.assign(new Error('Failed to send a request to the Edge Function'), {
+      name: 'FunctionsFetchError',
+    });
+    mockInvoke.mockResolvedValue({ data: null, error: relay });
+    await expect(
+      cloudAssemblyAITranscriber.transcribe('file:///take.wav', { language: 'en' }),
+    ).rejects.toThrow('The voice transcription service is unavailable. Please try again.');
+    const crumb = mockBreadcrumb.mock.calls.find((c) => c[1] === 'transcribe no response');
+    expect(crumb?.[2]).toMatchObject({ status: 'none', cfRay: 'none' });
+    expect(mockBreadcrumb.mock.calls.some((c) => c[1] === 'transcribe non-2xx')).toBe(false);
   });
 
   it('surfaces the stable message when reading the file throws', async () => {

@@ -1,0 +1,113 @@
+/**
+ * What to record when the `transcribe` Edge Function answers with a non-2xx.
+ *
+ * GOODPARTS-IOS-13 was six events that all read "Edge Function returned a non-2xx
+ * status code" and nothing more, while the status, the proxy's `cf-ray` / `server`
+ * headers and the body were sitting on `error.context` (a `Response`) the whole time
+ * (GOO-480). iOS at least leaves CFNetwork breadcrumbs; Android leaves none, so on
+ * Android this is the only place the answer can come from. Pure (no Sentry import):
+ * `cloudAssemblyAI` reads the diagnostics, `parseTranscribeResponse` hangs them on the
+ * stable user-facing error, and the worker's capture attaches them via
+ * `transcriptionSentryContext`.
+ */
+
+/** Enough of the proxy's or our function's error text to recognise it; never user content. */
+export const TRANSCRIBE_BODY_SNIPPET_CHARS = 300;
+
+export interface TranscribeHttpDiagnostics {
+  status: number;
+  cfRay: string | null;
+  server: string | null;
+  contentType: string | null;
+  bodySnippet: string | null;
+}
+
+interface ResponseLike {
+  status: number;
+  headers: { get: (name: string) => string | null };
+  clone?: () => ResponseLike;
+  text: () => Promise<string>;
+}
+
+interface FunctionsHttpErrorLike extends Error {
+  context: ResponseLike;
+}
+
+const DIAGNOSTICS_KEY = 'transcribeDiagnostics';
+
+/**
+ * supabase-js throws `FunctionsHttpError` (name + a `Response` as `context`) for a
+ * non-2xx, and `FunctionsFetchError` / `FunctionsRelayError` for failures that never
+ * produced a response. Duck-typed rather than `instanceof` so this stays free of the
+ * supabase-js runtime and testable with a plain object.
+ */
+export function isFunctionsHttpError(error: unknown): error is FunctionsHttpErrorLike {
+  if (!(error instanceof Error) || error.name !== 'FunctionsHttpError') return false;
+  const context = (error as { context?: unknown }).context;
+  return (
+    typeof context === 'object' &&
+    context !== null &&
+    typeof (context as ResponseLike).status === 'number' &&
+    typeof (context as ResponseLike).text === 'function'
+  );
+}
+
+/** Read status, proxy headers and a bounded body snippet; null for non-HTTP errors. */
+export async function transcribeHttpDiagnostics(
+  error: unknown,
+): Promise<TranscribeHttpDiagnostics | null> {
+  if (!isFunctionsHttpError(error)) return null;
+  const response = error.context;
+  const header = (name: string): string | null => {
+    try {
+      return response.headers.get(name) ?? null;
+    } catch {
+      return null;
+    }
+  };
+  let bodySnippet: string | null = null;
+  try {
+    // Clone when possible: supabase-js may already have consumed the body for its own
+    // error parsing, and a consumed body throws rather than returning ''.
+    const readable = typeof response.clone === 'function' ? response.clone() : response;
+    const text = await readable.text();
+    bodySnippet = text.slice(0, TRANSCRIBE_BODY_SNIPPET_CHARS);
+  } catch {
+    bodySnippet = null;
+  }
+  return {
+    status: response.status,
+    cfRay: header('cf-ray'),
+    server: header('server'),
+    contentType: header('content-type'),
+    bodySnippet,
+  };
+}
+
+/** Attach diagnostics to the error the recording flow will eventually capture. */
+export function withTranscribeDiagnostics<E extends Error>(
+  error: E,
+  diagnostics: TranscribeHttpDiagnostics,
+): E {
+  return Object.assign(error, { [DIAGNOSTICS_KEY]: diagnostics });
+}
+
+/**
+ * Tags and extra for `Sentry.captureException` — a `transcribe.status` tag so the
+ * events group and filter by status, and the full diagnostics as extra. Empty when
+ * the error carries none, so callers can spread it unconditionally.
+ */
+export function transcriptionSentryContext(error: unknown): {
+  tags: Record<string, string>;
+  extra: Record<string, unknown>;
+} {
+  const diagnostics =
+    error instanceof Error
+      ? (error as Partial<Record<typeof DIAGNOSTICS_KEY, TranscribeHttpDiagnostics>>)[DIAGNOSTICS_KEY]
+      : undefined;
+  if (!diagnostics) return { tags: {}, extra: {} };
+  return {
+    tags: { 'transcribe.status': String(diagnostics.status) },
+    extra: { transcribe: diagnostics },
+  };
+}

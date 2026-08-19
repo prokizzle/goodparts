@@ -63,6 +63,7 @@ import {
   type WhisperTranscriptionResult,
 } from './recordingUtils';
 import type { Transcriber, TranscribeOptions } from './transcription/types';
+import { transcriptionSentryContext } from './transcription/transcribeDiagnostics';
 import { activeTranscriberId } from './transcription/registry';
 import { cloudAssemblyAITranscriber } from './transcription/cloudAssemblyAI';
 import { shouldQueueForLater } from './transcriptionOfflineState';
@@ -1381,7 +1382,13 @@ async function drainTranscriptions(): Promise<void> {
         }
 
         if (!gated) {
-          Sentry.captureException(e, { tags: { flow: 'drainTranscriptions' } });
+          // A cloud non-2xx carries its status / proxy headers / body snippet on the
+          // error (transcribeDiagnostics); empty for every other failure (GOO-480).
+          const context = transcriptionSentryContext(e);
+          Sentry.captureException(e, {
+            tags: { flow: 'drainTranscriptions', ...context.tags },
+            extra: context.extra,
+          });
         }
         notifyFailed(
           job.jobId,
