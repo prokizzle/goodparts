@@ -8,7 +8,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ensureSupabaseAuth, USE_SUPABASE } from '../supabase/config';
 import { registerPushToken } from '../supabase/journal';
 import {
+  pushPermissionAction,
   pushPlatform,
+  type PushPermissionMode,
+  type PushPermissionStatus,
   registrationToRemember,
   shouldRegisterPushToken,
   type LastRegistration,
@@ -101,15 +104,26 @@ TaskManager.defineTask(ENTRY_PROCESSING_TASK, async ({ data, error }) => {
   }
 });
 
-export async function registerForPushNotifications(): Promise<string | null> {
+/**
+ * Mint this device's Expo push token, or null when it cannot or should not.
+ *
+ * `mode` defaults to `'if-granted'`: the launch path never shows the system permission
+ * dialog (on Android 13+ that dialog used to appear over the splash on first launch,
+ * ahead of onboarding's own ask — GOO-489). Pass `'request'` only from a surface the
+ * user is looking at, and prefer letting that surface request the permission itself and
+ * then call {@link syncPushTokenToServer}, which will find it granted.
+ */
+export async function registerForPushNotifications(
+  mode: PushPermissionMode = 'if-granted',
+): Promise<string | null> {
   try {
     const { status: existing } = await Notifications.getPermissionsAsync();
-    let finalStatus = existing;
-    if (existing !== 'granted') {
+    const action = pushPermissionAction(existing as PushPermissionStatus, mode);
+    if (action === 'skip') return null;
+    if (action === 'request') {
       const { status } = await Notifications.requestPermissionsAsync();
-      finalStatus = status;
+      if (status !== 'granted') return null;
     }
-    if (finalStatus !== 'granted') return null;
 
     const tokenData = await Notifications.getExpoPushTokenAsync();
     if (__DEV__) console.log('Expo push token:', tokenData.data);

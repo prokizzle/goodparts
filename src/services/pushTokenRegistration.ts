@@ -26,6 +26,32 @@ export function pushPlatform(os: string): PushPlatform | null {
   return os === 'ios' || os === 'android' ? os : null;
 }
 
+export type PushPermissionMode = 'if-granted' | 'request';
+export type PushPermissionAction = 'mint' | 'request' | 'skip';
+/** expo-notifications' PermissionStatus values, as strings so the helper stays import-free. */
+export type PushPermissionStatus = 'granted' | 'denied' | 'undetermined';
+
+/**
+ * Whether the token path may mint, must first ask, or has nothing to do.
+ *
+ * `syncPushTokenToServer` runs on every launch from the root layout. On Android 13+ a
+ * permission request there is the POST_NOTIFICATIONS runtime dialog, so on a fresh
+ * install it appeared over the splash before onboarding explained anything and
+ * pre-empted onboarding's own "Reminders / Allow" row — and Android only lets the app
+ * ask once more (GOO-489). So the launch path runs in `'if-granted'` mode and may never
+ * prompt; only a user-initiated surface (onboarding, a Settings toggle) passes
+ * `'request'`, and even then only an undecided permission is worth asking for — a denial
+ * is final from the app's side on Android and a Settings round-trip on iOS.
+ */
+export function pushPermissionAction(
+  existingStatus: PushPermissionStatus,
+  mode: PushPermissionMode,
+): PushPermissionAction {
+  if (existingStatus === 'granted') return 'mint';
+  if (mode === 'request' && existingStatus === 'undetermined') return 'request';
+  return 'skip';
+}
+
 /** What the last successful registration recorded, or nulls if there has never been one. */
 export interface LastRegistration {
   token: string | null;

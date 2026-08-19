@@ -1,4 +1,5 @@
 import {
+  pushPermissionAction,
   pushPlatform,
   registrationToRemember,
   shouldRegisterPushToken,
@@ -24,6 +25,30 @@ describe('pushPlatform', () => {
     expect(pushPlatform('web')).toBeNull();
     expect(pushPlatform('macos')).toBeNull();
     expect(pushPlatform('')).toBeNull();
+  });
+});
+
+describe('pushPermissionAction', () => {
+  // GOO-489: syncPushTokenToServer runs on every launch from the root layout. On Android
+  // 13+ a request there is the POST_NOTIFICATIONS runtime dialog, so on a fresh install it
+  // appeared over the splash before onboarding explained anything, pre-empting onboarding's
+  // own "Reminders / Allow" row — and Android only lets the app ask once more. The launch
+  // path may MINT when already granted; it may never REQUEST.
+  it('mints when permission is already granted, in either mode', () => {
+    expect(pushPermissionAction('granted', 'if-granted')).toBe('mint');
+    expect(pushPermissionAction('granted', 'request')).toBe('mint');
+  });
+
+  it('never prompts from the launch path', () => {
+    expect(pushPermissionAction('undetermined', 'if-granted')).toBe('skip');
+    expect(pushPermissionAction('denied', 'if-granted')).toBe('skip');
+  });
+
+  it('prompts only when a user-initiated surface asks for it, and only if not yet decided', () => {
+    expect(pushPermissionAction('undetermined', 'request')).toBe('request');
+    // A denial is final from the app's side; re-prompting is a no-op on Android and a
+    // Settings round-trip on iOS, neither of which this path should pretend to do.
+    expect(pushPermissionAction('denied', 'request')).toBe('skip');
   });
 });
 

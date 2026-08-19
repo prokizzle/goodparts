@@ -12,6 +12,7 @@ import {
   APP_LOCK_UNAVAILABLE_MESSAGE,
 } from '../../services/biometricAppLock';
 import { enableRemindersFromPermissionGrant } from '../../services/reminderActivation';
+import { syncPushTokenToServer } from '../../services/notifications';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 
 interface OnboardingPermissionsProps {
@@ -53,6 +54,10 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
       // armed. If activation failed there is nothing to confirm, so the row
       // stays actionable rather than claiming a reminder that will not arrive.
       mark((await enableRemindersFromPermissionGrant()) ? 'granted' : 'idle');
+      // The launch-time sync deliberately never prompts (GOO-489), so a fresh install
+      // reaches here with no token registered; now that the user has granted it, mint
+      // and send. Fire-and-forget: a failure costs a completion push, not onboarding.
+      void syncPushTokenToServer().catch(() => {});
       return;
     }
 

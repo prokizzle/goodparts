@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import {
   Stack,
   useRouter,
@@ -113,6 +113,18 @@ function RootLayout() {
     Promise.resolve(syncPushTokenToServer()).catch(() => {});
     Promise.resolve(restoreScheduledReminders()).catch(() => {});
   }, [initialize]);
+
+  // The launch-time sync never prompts (GOO-489), so a user who grants notifications
+  // later — in system Settings, or on iOS after a denial — would otherwise stay
+  // unregistered until the next cold start. Re-run on every return to the foreground;
+  // it is a getPermissionsAsync read plus a de-duped registration, so the common
+  // "nothing changed" case costs nothing on the wire.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') Promise.resolve(syncPushTokenToServer()).catch(() => {});
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     if (!rootNavigationState?.key) return;
