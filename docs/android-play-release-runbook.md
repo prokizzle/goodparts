@@ -117,14 +117,22 @@ sandbox purchases to work.
   Signing key** certificate SHA-1/SHA-256 (Play Console → Test and release → App integrity →
   App signing) — not only the upload key EAS signs with — is registered as an Android OAuth
   client in the Google Cloud project behind `google-services.json` (`775330661162`) and in the
-  Firebase project settings (`goodparts-prod`). The vC12 crawler's id_token sign-ins succeeded,
-  which suggests it is registered for the internal track; GOO-491 is the explicit
-  confirmation. **Record the registered fingerprints here once confirmed:**
+  Firebase project settings (`goodparts-prod`). **Verified 2026-08-19 (GOO-491)** — the App
+  Signing certificate was read from a Play-signed vC12 artifact (`generatedApks` API →
+  `keytool -printcert`). Both certificates below are registered by their **SHA-1** — as
+  Android OAuth clients in Cloud project `775330661162` (google-services.json `oauth_client`
+  type 1, keyed on the SHA-1) and on the Firebase Android app (which lists SHA-1s only) —
+  which is why the vC12 crawler's id_token sign-ins succeeded. The SHA-256 column is the
+  App Signing key's other fingerprint, recorded for cross-checking against
+  `generatedApks.certificateSha256Hash`; it is not itself a registration:
 
   | Key | SHA-1 | SHA-256 | Registered in |
   |---|---|---|---|
-  | App signing key | _fill in_ | _fill in_ | Cloud Console OAuth (Android client), Firebase |
-  | Upload key | _fill in_ | _fill in_ | — (not needed for sign-in) |
+  | App signing key (Google-held; signs everything Play serves) | `61:9F:DA:1C:C0:48:62:13:75:48:53:C2:DC:BB:0A:99:B9:6C:9D:A6` | `CE:A2:49:8C:02:89:69:5A:51:62:F6:D7:17:32:78:F2:EF:7D:5D:32:A1:49:CC:0E:61:8D:99:3B:7A:B3:45:C3` | Cloud Console OAuth (Android client), Firebase |
+  | Second registered cert (upload/EAS keystore, by elimination — not what Play serves) | `C8:15:F9:E7:3E:61:E3:89:E9:67:C2:8D:7E:96:D5:7C:5B:A3:D5:6A` | — | Cloud Console OAuth (Android client), Firebase |
+
+  Re-verify after any App Signing key rotation: `generatedApks.list` returns the current
+  `certificateSha256Hash` per versionCode.
 
   `google-services.json` is committed and contract-tested (`expoConfigContract.test.ts`);
   re-download it after adding a fingerprint in Firebase.
