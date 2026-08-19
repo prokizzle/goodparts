@@ -7,22 +7,29 @@
 //
 // Reads the file off disk rather than importing it, because EAS reads the on-disk
 // artifact — a bundler-transformed copy would not prove the same thing.
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { Colors } from '../design-tokens/colors';
 import { ANDROID_NOTIFICATION_CHANNEL } from '../services/notificationConstants';
 
 const config = JSON.parse(readFileSync(join(__dirname, '../../app.json'), 'utf8')).expo;
 
-/** Width, height and colour type straight out of a PNG's IHDR chunk — no image library. */
+/**
+ * Width, height, colour type and transparency straight out of the PNG byte stream — no
+ * image library. `hasTransparency` is true for the alpha colour types (4, 6) AND for a
+ * `tRNS` chunk, which lets an otherwise opaque palette or truecolor PNG carry
+ * transparency; checking the colour type alone would let one of those through.
+ */
 function pngHeader(relativePath: string) {
   const bytes = readFileSync(join(__dirname, '../..', relativePath));
   expect(bytes.subarray(1, 4).toString('ascii')).toBe('PNG');
+  // 0 gray, 2 rgb, 3 palette, 4 gray+alpha, 6 rgba
+  const colorType = bytes.readUInt8(25);
   return {
     width: bytes.readUInt32BE(16),
     height: bytes.readUInt32BE(20),
-    // 0 gray, 2 rgb, 3 palette, 4 gray+alpha, 6 rgba
-    colorType: bytes.readUInt8(25),
+    colorType,
+    hasTransparency: colorType === 4 || colorType === 6 || pngHasChunk(bytes, 'tRNS'),
   };
 }
 
@@ -32,6 +39,17 @@ function pluginOptions(name: string): Record<string, unknown> | undefined {
     Array.isArray(p) ? p[0] === name : p === name,
   );
   return Array.isArray(entry) ? (entry[1] as Record<string, unknown>) : undefined;
+}
+
+/** Walk the chunk list (length, type, data, crc) looking for a chunk type. */
+function pngHasChunk(bytes: Buffer, type: string): boolean {
+  let offset = 8; // past the signature
+  while (offset + 8 <= bytes.length) {
+    const length = bytes.readUInt32BE(offset);
+    if (bytes.subarray(offset + 4, offset + 8).toString('ascii') === type) return true;
+    offset += 12 + length;
+  }
+  return false;
 }
 
 describe('OTA delivery contract', () => {
@@ -144,5 +162,54 @@ describe('Android notification presentation contract', () => {
     expect([icon.width, icon.height]).toEqual([96, 96]);
     // Android renders small icons from alpha only; an opaque PNG becomes a solid square.
     expect([4, 6]).toContain(icon.colorType);
+  });
+});
+
+describe('Android launcher icon contract', () => {
+  // With `adaptiveIcon` set, Expo ignores `icon` on Android entirely, so the rebrand
+  // that replaced icon.png (#109) left the launcher on the retired rings mark for four
+  // months without anything noticing (GOO-485). Pin the two Android layers to the same
+  // size the iOS icon ships at and to the artwork's transparency expectations.
+  // Read as a plain object so a missing `adaptiveIcon` fails the first assertion with
+  // a readable diff rather than a TypeError further down.
+  const adaptive: Record<string, string> = config.android?.adaptiveIcon ?? {};
+
+  it('declares both adaptive layers and the background the foreground sits on', () => {
+    expect(adaptive.foregroundImage).toBe('./assets/android-icon.png');
+    expect(adaptive.monochromeImage).toBe('./assets/android-icon-monochrome.png');
+    expect(adaptive.backgroundColor).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
+  it('ships a 1024×1024 opaque foreground', () => {
+    // Tests are independent: a missing layer fails here on the contract, not on a path
+    // error inside readFileSync.
+    expect(typeof adaptive.foregroundImage).toBe('string');
+    const fg = pngHeader(adaptive.foregroundImage);
+    expect([fg.width, fg.height]).toEqual([1024, 1024]);
+    // Full-bleed brand green behind the glyph — any transparency here (alpha channel or
+    // tRNS) would mean the cream adaptive background bleeds through and the launcher no
+    // longer matches iOS.
+    expect(fg.hasTransparency).toBe(false);
+  });
+
+  it('ships a 1024×1024 monochrome layer with transparency for themed icons', () => {
+    expect(typeof adaptive.monochromeImage).toBe('string');
+    const mono = pngHeader(adaptive.monochromeImage);
+    expect([mono.width, mono.height]).toEqual([1024, 1024]);
+    // Material You tints the silhouette's alpha; an opaque layer renders as a solid tile.
+    expect(mono.hasTransparency).toBe(true);
+  });
+
+  // iOS builds use the Icon Composer bundle at `ios.icon` (Liquid Glass layers); the
+  // top-level `icon` PNG is the fallback every other consumer (Expo Go, web, the
+  // legacy path) reads. Both have to be present and well-formed.
+  it('keeps the iOS Icon Composer bundle and the 1024×1024 fallback icon', () => {
+    expect(config.ios?.icon).toMatch(/\.icon$/);
+    const bundle = join(__dirname, '../..', config.ios.icon);
+    expect(existsSync(join(bundle, 'icon.json'))).toBe(true);
+    expect(existsSync(join(bundle, 'Assets'))).toBe(true);
+
+    const fallback = pngHeader(config.icon);
+    expect([fallback.width, fallback.height]).toEqual([1024, 1024]);
   });
 });
