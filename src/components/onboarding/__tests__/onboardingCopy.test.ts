@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import {
   TOTAL_ONBOARDING_STEPS,
   STEP_COPY,
@@ -5,6 +6,7 @@ import {
   skipOrDoneLabel,
   HOW_IT_WORKS_STEPS,
   PERMISSION_ITEMS,
+  permissionItems,
   FIRST_PART_OPTIONS,
   FIRST_PART_FALLBACK_DOT,
   FOCUS_OPTIONS,
@@ -96,9 +98,27 @@ describe('PERMISSION_ITEMS', () => {
     expect(PERMISSION_ITEMS[0].required).toBe(true);
   });
 
-  it('notifications and Face ID are optional', () => {
+  it('notifications and the app lock are optional', () => {
     expect(PERMISSION_ITEMS[1].required).toBe(false);
     expect(PERMISSION_ITEMS[2].required).toBe(false);
+  });
+
+  // GOO-497: the lock row is the only platform-dependent item — "Face ID" on iOS,
+  // "Biometric lock" on Android. Everything else is identical on both.
+  it('names the lock row in the platform\'s own words', () => {
+    expect(permissionItems('ios')[2].title).toBe('Face ID');
+    expect(permissionItems('android')[2].title).toBe('Biometric lock');
+    expect(permissionItems('android').map((p) => p.icon)).toEqual(permissionItems('ios').map((p) => p.icon));
+    expect(PERMISSION_ITEMS).toEqual(permissionItems(Platform.OS));
+  });
+
+  // Android 12+ schedules expo-notifications reminders with inexact alarms (this app
+  // category must not request SCHEDULE_EXACT_ALARM), so under Doze a reminder can land
+  // minutes late. The copy must not promise the minute.
+  it('does not promise exact reminder delivery', () => {
+    for (const os of ['ios', 'android']) {
+      expect(permissionItems(os)[1].desc).toMatch(/around 7:30am/);
+    }
   });
 });
 

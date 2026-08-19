@@ -5,6 +5,7 @@ export {
   STEP_COPY,
   HOW_IT_WORKS_STEPS,
   PERMISSION_ITEMS,
+  permissionItems,
   FIRST_PART_FALLBACK_DOT,
   FIRST_PART_OPTIONS,
   type OnboardingStepCopy,

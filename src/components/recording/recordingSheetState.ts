@@ -207,4 +207,4 @@ export function recordingSheetAccessibilityLabel(
  * tapping".
  */
 export const RECORDING_SHEET_FOREGROUND_NOTE =
-  'Keep GoodParts open — the screen stays on while you record. Recording stops if you leave the app.';
+  'Keep GoodParts open. The screen stays on while you record, and recording stops if you leave the app.';

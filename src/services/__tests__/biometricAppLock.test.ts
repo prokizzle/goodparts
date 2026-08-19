@@ -1,8 +1,12 @@
+import { Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import {
   enableAppLockWithBiometrics,
   APP_LOCK_UNAVAILABLE_MESSAGE,
   DEFAULT_APP_LOCK_PROMPT,
+  appLockRowTitle,
+  appLockSubtitle,
+  appLockUnavailableMessage,
 } from '../biometricAppLock';
 import { setAppLockEnabled } from '../appLockPreferences';
 
@@ -42,7 +46,23 @@ beforeEach(() => {
  */
 describe('shared copy', () => {
   it('names the device passcode, not just Face ID, so a user with no biometrics can act on it', () => {
-    expect(APP_LOCK_UNAVAILABLE_MESSAGE).toBe('Set up Face ID or a device passcode first.');
+    expect(appLockUnavailableMessage('ios')).toBe('Set up Face ID or a device passcode first.');
+    expect(APP_LOCK_UNAVAILABLE_MESSAGE).toBe(appLockUnavailableMessage(Platform.OS));
+  });
+
+  // GOO-497: Android has no Face ID. The same sentence, in Android's own nouns.
+  it('speaks Android on Android — fingerprint / face unlock / device PIN', () => {
+    expect(appLockUnavailableMessage('android')).toBe(
+      'Set up fingerprint or face unlock, or a device PIN, first.',
+    );
+    expect(appLockUnavailableMessage('android')).not.toMatch(/Face ID|passcode/);
+  });
+
+  it('titles and subtitles the lock per platform', () => {
+    expect(appLockRowTitle('ios')).toBe('Face ID');
+    expect(appLockRowTitle('android')).toBe('Biometric lock');
+    expect(appLockSubtitle('ios')).toBe('Require Face ID / passcode');
+    expect(appLockSubtitle('android')).toBe('Require biometrics / device PIN');
   });
 
   it('exposes the default prompt used when a caller supplies none', () => {

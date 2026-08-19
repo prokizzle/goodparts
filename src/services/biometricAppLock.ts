@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { setAppLockEnabled } from './appLockPreferences';
 
@@ -23,7 +24,24 @@ export const DEFAULT_APP_LOCK_PROMPT = 'Confirm to enable App lock';
  * "passcode" because iOS will accept the device passcode as a fallback when Face
  * ID is unavailable, and a user with no biometrics enrolled can still act on it.
  */
-export const APP_LOCK_UNAVAILABLE_MESSAGE = 'Set up Face ID or a device passcode first.';
+export function appLockUnavailableMessage(os: string): string {
+  // Android has no Face ID and no "passcode": the same sentence in its own nouns
+  // (GOO-497). "fingerprint or face unlock" is what Android's own settings call them.
+  if (os === 'android') return 'Set up fingerprint or face unlock, or a device PIN, first.';
+  return 'Set up Face ID or a device passcode first.';
+}
+
+export const APP_LOCK_UNAVAILABLE_MESSAGE = appLockUnavailableMessage(Platform.OS);
+
+/** The onboarding permission row's title for the lock. */
+export function appLockRowTitle(os: string): string {
+  return os === 'android' ? 'Biometric lock' : 'Face ID';
+}
+
+/** The Settings → App lock screen subtitle. */
+export function appLockSubtitle(os: string): string {
+  return os === 'android' ? 'Require biometrics / device PIN' : 'Require Face ID / passcode';
+}
 
 export type BiometricAppLockResult =
   | { ok: true }

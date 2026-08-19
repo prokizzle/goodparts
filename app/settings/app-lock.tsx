@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, Switch, Alert, StyleSheet } from 'react-native';
+import { Pressable, Text, Switch, Alert, StyleSheet, Platform } from 'react-native';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { getAppLock, setAppLockEnabled } from '../../src/services/appLockPreferences';
 import {
   enableAppLockWithBiometrics,
   APP_LOCK_UNAVAILABLE_MESSAGE,
+  appLockSubtitle,
 } from '../../src/services/biometricAppLock';
 import { hitSlopToReach } from '../../src/design-tokens/spacing';
 
@@ -58,7 +59,7 @@ export default function AppLockScreen() {
   };
 
   return (
-    <SettingsScreen title="App lock" subtitle="Require Face ID / passcode">
+    <SettingsScreen title="App lock" subtitle={appLockSubtitle(Platform.OS)}>
       <SettingsCard>
         <Pressable
           style={styles.row}

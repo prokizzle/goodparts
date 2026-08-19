@@ -1,4 +1,5 @@
 /** Pure copy constants for the onboarding flow. No React dependency. */
+import { Platform } from 'react-native';
 
 import type { GoodPartsIconName } from '../iconGlyphs';
 
@@ -52,21 +53,38 @@ export const HOW_IT_WORKS_STEPS: readonly HowItWorksStep[] = [
   { icon: 'book', title: 'Return', desc: 'Revisit them. Get to know them over time.' },
 ];
 
-export const PERMISSION_ITEMS: readonly PermissionItem[] = [
-  { icon: 'mic', title: 'Microphone', desc: 'To record your entries', required: true },
-  {
-    icon: 'bell',
-    title: 'Notifications',
-    // States the real schedule, because granting this now actually arms one.
-    // Deliberately a literal: this module is pure copy and importing the
-    // reminder service would pull AsyncStorage into every consumer of it. The
-    // promise is pinned to DEFAULT_REMINDERS by a test instead — see
-    // onboardingStepCopy.test.ts, which fails if the default schedule moves.
-    desc: 'A quiet check-in at 7:30am on weekdays. Change it in Settings.',
-    required: false,
-  },
-  { icon: 'lock', title: 'Face ID', desc: 'Keep your entries private', required: false },
-];
+/**
+ * The permission rows, by platform. Only the lock row differs — "Face ID" on iOS,
+ * "Biometric lock" on Android, which has no Face ID (GOO-497). Pure: pass `Platform.OS`;
+ * `PERMISSION_ITEMS` below is the running platform's list for existing callers.
+ */
+export function permissionItems(os: string): readonly PermissionItem[] {
+  return [
+    { icon: 'mic', title: 'Microphone', desc: 'To record your entries', required: true },
+    {
+      icon: 'bell',
+      title: 'Notifications',
+      // States the real schedule, because granting this now actually arms one.
+      // Deliberately a literal: this module is pure copy and importing the
+      // reminder service would pull AsyncStorage into every consumer of it. The
+      // promise is pinned to DEFAULT_REMINDERS by a test instead — see
+      // onboardingStepCopy.test.ts, which fails if the default schedule moves.
+      // "around", not "at": Android 12+ delivers these with inexact alarms (this
+      // app category must not request SCHEDULE_EXACT_ALARM), so under Doze a
+      // reminder can land minutes late; iOS can defer for Focus too.
+      desc: 'A quiet check-in around 7:30am on weekdays. Change it in Settings.',
+      required: false,
+    },
+    {
+      icon: 'lock',
+      title: os === 'android' ? 'Biometric lock' : 'Face ID',
+      desc: 'Keep your entries private',
+      required: false,
+    },
+  ];
+}
+
+export const PERMISSION_ITEMS: readonly PermissionItem[] = permissionItems(Platform.OS);
 
 /**
  * The accent color for the app, used as a fallback dot color in the first-part

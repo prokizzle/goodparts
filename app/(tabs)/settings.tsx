@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, Modal, Linking, Alert, TouchableOpacity } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, Modal, Linking, Alert, TouchableOpacity, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import Constants from 'expo-constants';
@@ -14,6 +14,7 @@ import { useJournalStore } from '../../src/store/journalStore';
 import { useRevenueCat } from '../../src/revenuecat/provider';
 import { ENTITLEMENT_ID } from '../../src/revenuecat/config';
 import { isPurchaseUserCancelled } from '../../src/revenuecat/errors';
+import { manageSubscriptionFallback } from '../../src/revenuecat/storeCopy';
 import { PaywallView } from '../../src/components/PaywallView';
 import { getReminders, formatReminderSummary, DEFAULT_REMINDERS } from '../../src/services/reminderPreferences';
 import { getAppLock, DEFAULT_APP_LOCK } from '../../src/services/appLockPreferences';
@@ -97,7 +98,19 @@ export default function SettingsTab() {
     try {
       await Purchases.showManageSubscriptions();
     } catch {
-      Alert.alert('Unavailable', 'Manage your subscription from the App Store.');
+      // Store-specific wording and, on Android, a way through to Play's subscriptions
+      // page (GOO-497).
+      const fallback = manageSubscriptionFallback(Platform.OS);
+      Alert.alert(
+        fallback.title,
+        fallback.message,
+        fallback.url
+          ? [
+              { text: 'Not now', style: 'cancel' },
+              { text: 'Open Google Play', onPress: () => void Linking.openURL(fallback.url!) },
+            ]
+          : undefined,
+      );
     }
   }, [isPro]);
 

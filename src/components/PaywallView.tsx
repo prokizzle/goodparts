@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRevenueCat } from '../revenuecat/provider';
 import { ENTITLEMENT_ID } from '../revenuecat/config';
 import { isPurchaseUserCancelled } from '../revenuecat/errors';
+import { paywallBillingTerms } from '../revenuecat/storeCopy';
 import { useTheme } from '../theme/ThemeContext';
 import { PRO_FEATURES } from './paywallCopy';
 import { PaywallFeatureRow } from './paywall/PaywallFeatureRow';
@@ -142,7 +143,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
           <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
         )}
         <Text style={[type.caption, { marginTop: 24, textAlign: 'center', color: colors.textMuted }]}>
-          Payment will be charged to your {Platform.OS === 'android' ? 'Google Play' : 'Apple ID'} account. Subscription automatically renews unless canceled at least 24 hours before the end of the current period.
+          {paywallBillingTerms(Platform.OS)}
         </Text>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 20, marginTop: 12 }}>
           <TouchableOpacity activeOpacity={ActiveOpacity}

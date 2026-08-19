@@ -203,7 +203,7 @@ export function pcmCaptureTuning(os: string): PcmCaptureTuning {
  * "Didn't catch any speech".
  */
 export const PCM_INIT_FAILED_MESSAGE =
-  'Could not start recording — the microphone is unavailable right now. Please try again.';
+  'Could not start recording. The microphone is unavailable right now. Please try again.';
 
 export type AppStateLike = 'active' | 'background' | 'inactive' | string;
 
