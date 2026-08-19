@@ -13,7 +13,14 @@
     "plugins": [
       "expo-font",
       "expo-router",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#3f5038",
+          "defaultChannel": "default"
+        }
+      ],
       [
         "expo-audio",
         {

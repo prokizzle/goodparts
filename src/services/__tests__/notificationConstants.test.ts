@@ -1,10 +1,54 @@
 import {
+  ANDROID_NOTIFICATION_CHANNEL,
   COMPLETION_NOTIFICATION_BEHAVIOR,
   DEFAULT_NOTIFICATION_BEHAVIOR,
+  REMINDER_KIND,
   buildNotificationHandler,
+  buildReminderRequest,
   entryNotificationId,
   pluckEntryUpdateData,
 } from '../notificationConstants';
+
+describe('ANDROID_NOTIFICATION_CHANNEL', () => {
+  // The channel is created at setup but, before GOO-486, nothing referenced it: reminders
+  // were scheduled without a channelId and the worker's push payload carried none, so every
+  // notification landed in expo-notifications' auto-created "Miscellaneous" channel — the
+  // name users saw in Android settings. The id is shared with app.json's
+  // expo-notifications `defaultChannel` (pinned in expoConfigContract) and the worker.
+  it('is the channel the app, the plugin default and the worker all name', () => {
+    expect(ANDROID_NOTIFICATION_CHANNEL.id).toBe('default');
+    expect(ANDROID_NOTIFICATION_CHANNEL.name).toBe('GoodParts');
+  });
+});
+
+describe('buildReminderRequest', () => {
+  const trigger = { weekday: 2, hour: 9, minute: 30 };
+
+  it('routes the reminder to the GoodParts channel on Android', () => {
+    const request = buildReminderRequest(trigger);
+    // 'weekly' is SchedulableTriggerInputTypes.WEEKLY's value (a public, stable string
+    // enum); the constants file spells the literal rather than importing the enum so it
+    // stays bridge-free — see the comment there.
+    expect(request.trigger).toMatchObject({
+      type: 'weekly',
+      weekday: 2,
+      hour: 9,
+      minute: 30,
+      channelId: ANDROID_NOTIFICATION_CHANNEL.id,
+    });
+  });
+
+  it('tags the content so cancelReminders can find exactly these', () => {
+    expect(buildReminderRequest(trigger).content.data).toEqual({ kind: REMINDER_KIND });
+    expect(REMINDER_KIND).toBe('goodparts-reminder');
+  });
+
+  it('carries fixed, non-clinical copy with no user content', () => {
+    const { content } = buildReminderRequest(trigger);
+    expect(content.title).toBe('A moment with your parts');
+    expect(content.body).toMatch(/check in with how you.re feeling/i);
+  });
+});
 
 describe('DEFAULT_NOTIFICATION_BEHAVIOR', () => {
   it('shows alerts and sounds, but not badges', () => {

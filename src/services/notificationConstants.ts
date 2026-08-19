@@ -1,4 +1,53 @@
-import type { NotificationBehavior } from 'expo-notifications';
+import type {
+  NotificationBehavior,
+  NotificationRequestInput,
+  SchedulableTriggerInputTypes,
+} from 'expo-notifications';
+
+// The string enum's value, without importing the enum: the package root pulls the native
+// bridge (and, under Jest, expo-notifications' Expo Go push warning) into what is otherwise
+// a pure, fully-covered constants file, and `expo-notifications/build/...` is an internal
+// path. `SchedulableTriggerInputTypes.WEEKLY === 'weekly'` is pinned by the test.
+const WEEKLY_TRIGGER = 'weekly' as SchedulableTriggerInputTypes.WEEKLY;
+
+/**
+ * The one Android notification channel this app uses. Created at setup with this name
+ * and importance; every local reminder names it in its trigger and the worker names it
+ * in the push payload, and app.json's expo-notifications `defaultChannel` points at it
+ * too, so nothing falls through to the auto-created "Miscellaneous" channel that Android
+ * settings would otherwise show (GOO-486).
+ */
+export const ANDROID_NOTIFICATION_CHANNEL = { id: 'default', name: 'GoodParts' } as const;
+
+/**
+ * Tags the local notifications this app schedules as daily-practice reminders so
+ * cancelReminders can find and clear exactly those without touching push.
+ */
+export const REMINDER_KIND = 'goodparts-reminder';
+
+export interface WeeklyReminderTrigger {
+  weekday: number;
+  hour: number;
+  minute: number;
+}
+
+/** The reminder notification, copy and routing included, for one weekly slot. */
+export function buildReminderRequest(trigger: WeeklyReminderTrigger): NotificationRequestInput {
+  return {
+    content: {
+      title: 'A moment with your parts',
+      body: 'Take a breath and check in with how you’re feeling.',
+      data: { kind: REMINDER_KIND },
+    },
+    trigger: {
+      type: WEEKLY_TRIGGER,
+      weekday: trigger.weekday,
+      hour: trigger.hour,
+      minute: trigger.minute,
+      channelId: ANDROID_NOTIFICATION_CHANNEL.id,
+    },
+  };
+}
 
 export const DEFAULT_NOTIFICATION_BEHAVIOR: NotificationBehavior = {
   shouldShowAlert: true,

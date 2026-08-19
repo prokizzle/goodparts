@@ -9,8 +9,30 @@
 // artifact — a bundler-transformed copy would not prove the same thing.
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { Colors } from '../design-tokens/colors';
+import { ANDROID_NOTIFICATION_CHANNEL } from '../services/notificationConstants';
 
 const config = JSON.parse(readFileSync(join(__dirname, '../../app.json'), 'utf8')).expo;
+
+/** Width, height and colour type straight out of a PNG's IHDR chunk — no image library. */
+function pngHeader(relativePath: string) {
+  const bytes = readFileSync(join(__dirname, '../..', relativePath));
+  expect(bytes.subarray(1, 4).toString('ascii')).toBe('PNG');
+  return {
+    width: bytes.readUInt32BE(16),
+    height: bytes.readUInt32BE(20),
+    // 0 gray, 2 rgb, 3 palette, 4 gray+alpha, 6 rgba
+    colorType: bytes.readUInt8(25),
+  };
+}
+
+/** The options object for a plugin declared as `[name, options]`; undefined for a bare string. */
+function pluginOptions(name: string): Record<string, unknown> | undefined {
+  const entry = (config.plugins as unknown[]).find((p) =>
+    Array.isArray(p) ? p[0] === name : p === name,
+  );
+  return Array.isArray(entry) ? (entry[1] as Record<string, unknown>) : undefined;
+}
 
 describe('OTA delivery contract', () => {
   // The one that broke production on 2026-07-26.
@@ -97,5 +119,30 @@ describe('Android push notification contract', () => {
 
     expect(googleServices.project_info?.project_id).toBe('goodparts-prod');
     expect(packageNames).toEqual([config.android?.package]);
+  });
+});
+
+describe('Android notification presentation contract', () => {
+  // expo-notifications only writes the small-icon / colour meta-data when the plugin is
+  // given an `icon`; without one the runtime falls back to the adaptive launcher icon,
+  // which Android flattens to a white square in the status bar and shade (GOO-486). The
+  // channel the app creates at setup is only used if something names it.
+  const options = pluginOptions('expo-notifications');
+
+  it('configures the plugin with an icon, a brand colour and the default channel', () => {
+    expect(options).toBeDefined();
+    expect(options?.icon).toBe('./assets/notification-icon.png');
+    expect(options?.color).toBe(Colors.primary);
+    expect(options?.defaultChannel).toBe(ANDROID_NOTIFICATION_CHANNEL.id);
+  });
+
+  it('ships a 96×96 white-on-transparent small icon', () => {
+    // Tests are independent: guard here too so a missing option fails on the contract,
+    // not on a path error inside readFileSync.
+    expect(typeof options?.icon).toBe('string');
+    const icon = pngHeader(options?.icon as string);
+    expect([icon.width, icon.height]).toEqual([96, 96]);
+    // Android renders small icons from alpha only; an opaque PNG becomes a solid square.
+    expect([4, 6]).toContain(icon.colorType);
   });
 });

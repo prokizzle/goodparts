@@ -14,7 +14,10 @@ import {
   type LastRegistration,
 } from './pushTokenRegistration';
 import {
+  ANDROID_NOTIFICATION_CHANNEL,
+  REMINDER_KIND,
   buildNotificationHandler,
+  buildReminderRequest,
   entryNotificationId,
   pluckEntryUpdateData,
 } from './notificationConstants';
@@ -31,9 +34,6 @@ const PUSH_REGISTRATION_KEY = 'goodparts.pushRegistration';
 const SILENT_PUSH_TASK = 'SILENT_PUSH_TASK';
 const ENTRY_PROCESSING_TASK = 'ENTRY_PROCESSING_TASK';
 
-// Tags the local notifications this app schedules as daily-practice reminders so
-// cancelReminders can find and clear exactly those without touching push.
-const REMINDER_KIND = 'goodparts-reminder';
 
 TaskManager.defineTask(SILENT_PUSH_TASK, async ({ data, error }) => {
   try {
@@ -154,8 +154,8 @@ export async function setupNotifications() {
   });
 
   if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('default', {
-      name: 'GoodParts',
+    await Notifications.setNotificationChannelAsync(ANDROID_NOTIFICATION_CHANNEL.id, {
+      name: ANDROID_NOTIFICATION_CHANNEL.name,
       importance: Notifications.AndroidImportance.MAX,
     });
   }
@@ -209,21 +209,7 @@ export async function scheduleReminders(prefs: ReminderPrefs): Promise<boolean> 
   try {
     const triggers = buildWeeklyTriggers(prefs);
     await Promise.all(
-      triggers.map((t) =>
-        Notifications.scheduleNotificationAsync({
-          content: {
-            title: 'A moment with your parts',
-            body: 'Take a breath and check in with how you’re feeling.',
-            data: { kind: REMINDER_KIND },
-          },
-          trigger: {
-            type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
-            weekday: t.weekday,
-            hour: t.hour,
-            minute: t.minute,
-          },
-        }),
-      ),
+      triggers.map((t) => Notifications.scheduleNotificationAsync(buildReminderRequest(t))),
     );
     return true;
   } catch (e) {
