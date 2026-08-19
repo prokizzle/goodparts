@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import BottomSheet, { BottomSheetView } from '@gorhom/bottom-sheet';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tracking, Typography } from '../../design-tokens/typography';
 import { hitSlopToReach } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
-import { TAB_BAR_OCCUPIED_HEIGHT } from '../navigation/tabBarMetrics';
+import { tabBarOccupiedHeight } from '../navigation/tabBarMetrics';
 import {
   RECORDING_SHEET_FOREGROUND_NOTE,
   RECORDING_SHEET_PROMPT_LABEL,
@@ -68,7 +69,16 @@ export function RecordingSheet({
   // must not change, which meant removing any of them kept the whole suite green — the
   // failure that put enableDynamicSizing back to its library default of true. The reasons
   // now live next to assertions; see recordingSheetLayoutProps.
-  const layoutProps = useMemo(() => recordingSheetLayoutProps(TAB_BAR_OCCUPIED_HEIGHT), []);
+  //
+  // The occupied height is a function of the bottom safe-area inset, not a constant: on
+  // Android the tab bar grows by the system navigation bar under edge-to-edge (GOO-481),
+  // and a sheet docked at the bare bar height would sit on top of the tab buttons.
+  const insets = useSafeAreaInsets();
+  const occupiedHeight = tabBarOccupiedHeight(insets.bottom);
+  const layoutProps = useMemo(
+    () => recordingSheetLayoutProps(occupiedHeight),
+    [occupiedHeight],
+  );
 
   const handleStop = useCallback(() => {
     onStop();

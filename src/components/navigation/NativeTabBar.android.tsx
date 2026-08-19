@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Host,
   SegmentedButton,
@@ -9,16 +10,28 @@ import { fillMaxWidth, padding } from '@expo/ui/jetpack-compose/modifiers';
 import { useTheme } from '../../theme/ThemeContext';
 import { TAB_CONFIG, makeTabColors } from './tabConfig';
 import { NativeTabBarProps, navigateToTab, selectedTabName, visibleTabRoutes } from './tabBarUtils';
-import { TAB_BAR_HEIGHT } from './tabBarMetrics';
+import { tabBarHostHeight } from './tabBarMetrics';
 
 export function NativeTabBar(props: NativeTabBarProps) {
   const { colors, resolved } = useTheme();
   const tabColors = makeTabColors(colors);
   const routes = visibleTabRoutes(props.state);
   const selected = selectedTabName(props.state);
+  // SDK 57 forces edge-to-edge, so the system navigation bar draws over the app. The
+  // Compose Host never pads for it (HostView.kt uses window insets only to clamp size),
+  // so the bar grows by the bottom inset itself — the row stays at the top of the Host
+  // and the extra height is what keeps the buttons out from under the nav bar (GOO-481).
+  // Prefer the insets react-navigation resolved for this tab bar; fall back to the
+  // provider's value when rendered outside a navigator.
+  const safeArea = useSafeAreaInsets();
+  const bottomInset = props.insets?.bottom ?? safeArea.bottom;
 
   return (
-    <Host style={styles.host} seedColor={tabColors.active} colorScheme={resolved}>
+    <Host
+      style={[styles.host, { height: tabBarHostHeight(bottomInset, 'android') }]}
+      seedColor={tabColors.active}
+      colorScheme={resolved}
+    >
       <SingleChoiceSegmentedButtonRow modifiers={[fillMaxWidth(), padding(16, 8, 16, 10)]}>
         {routes.map((route) => {
           const tab = TAB_CONFIG[route.name as keyof typeof TAB_CONFIG];
@@ -53,7 +66,6 @@ export function NativeTabBar(props: NativeTabBarProps) {
 
 const styles = StyleSheet.create({
   host: {
-    height: TAB_BAR_HEIGHT.android,
     backgroundColor: 'transparent',
   },
 });

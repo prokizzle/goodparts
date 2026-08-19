@@ -15,9 +15,22 @@ type TabState = {
   routes: Route[];
 };
 
+/**
+ * The safe-area insets react-navigation hands a custom `tabBar` (BottomTabView passes its
+ * resolved SafeAreaInsetsContext value). Optional so the pure helpers and tests can build
+ * props without it; the Android variant falls back to `useSafeAreaInsets()` when absent.
+ */
+export type TabBarInsets = {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+};
+
 export type NativeTabBarProps = {
   state: TabState;
   navigation: Navigation;
+  insets?: TabBarInsets;
 };
 
 export function visibleTabRoutes(state: TabState): Route[] {

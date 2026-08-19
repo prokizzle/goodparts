@@ -18,21 +18,67 @@ export const TAB_BAR_HEIGHT = {
   base: 68,
   /** NativeTabBar.ios.tsx */
   ios: 88,
-  /** NativeTabBar.android.tsx */
+  /** NativeTabBar.android.tsx — the row only; the system bar inset is added at runtime. */
   android: 72,
 } as const;
 
 /** The base variant floats above the screen edge; only it has this margin. */
 export const TAB_BAR_BASE_MARGIN_BOTTOM = 18;
 
+/** Which NativeTabBar variant Metro resolves for an OS — the key into TAB_BAR_HEIGHT. */
+export type TabBarPlatform = keyof typeof TAB_BAR_HEIGHT;
+
+export function tabBarPlatform(os: string = Platform.OS): TabBarPlatform {
+  if (os === 'ios' || os === 'android') return os;
+  return 'base';
+}
+
+/**
+ * The height the tab bar's outer view should be laid out at.
+ *
+ * On Android, SDK 57 forces edge-to-edge on every OS version (the prebuild opt-out no
+ * longer exists), so the system navigation bar — ~48dp on 3-button nav, ~24dp on gesture
+ * nav — is drawn OVER the app rather than below it. The @expo/ui Compose Host uses window
+ * insets only to clamp its size, never to pad, and places its content at the top; so the
+ * bar has to grow by `bottomInset` itself or its buttons sit under the nav-bar scrim and
+ * taps land on Back/Home/Recents (GOO-481).
+ *
+ * iOS already bakes the home indicator into its 88, and the base variant floats clear of
+ * the edge by its own margin, so neither adds the inset — doing so would double-pad.
+ */
+export function tabBarHostHeight(
+  bottomInset: number,
+  platform: TabBarPlatform = tabBarPlatform(),
+): number {
+  if (platform === 'android') return TAB_BAR_HEIGHT.android + safeLength(bottomInset);
+  return TAB_BAR_HEIGHT[platform];
+}
+
 /**
  * Vertical space the tab bar actually occupies on the current platform — what any
  * overlay anchored to the bottom of the screen must clear to sit ABOVE it rather than
  * under it. For the base variant that includes its floating margin, which the raw
- * height alone would miss.
+ * height alone would miss; for Android it includes the system-bar inset the host grew
+ * by, which the raw height alone would also miss.
+ *
+ * A function of the inset rather than a constant because the inset is only known at
+ * render time — components read it from `useSafeAreaInsets()` (or the `insets` prop
+ * react-navigation hands a custom tabBar) and pass it in, mirroring
+ * `appTopBarContentOffset(insets.top)` at the other edge of the screen.
  */
-export const TAB_BAR_OCCUPIED_HEIGHT: number = Platform.select({
-  ios: TAB_BAR_HEIGHT.ios,
-  android: TAB_BAR_HEIGHT.android,
-  default: TAB_BAR_HEIGHT.base + TAB_BAR_BASE_MARGIN_BOTTOM,
-}) as number;
+export function tabBarOccupiedHeight(
+  bottomInset: number,
+  platform: TabBarPlatform = tabBarPlatform(),
+): number {
+  if (platform === 'base') return TAB_BAR_HEIGHT.base + TAB_BAR_BASE_MARGIN_BOTTOM;
+  return tabBarHostHeight(bottomInset, platform);
+}
+
+/**
+ * Negative and non-finite insets are floored to 0. A NaN here would propagate into a
+ * style height and collapse the bar; a negative one would shrink it back under the nav
+ * bar — the same overlap bug arriving by a different route.
+ */
+function safeLength(value: number): number {
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}

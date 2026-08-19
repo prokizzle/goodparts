@@ -133,7 +133,7 @@ export function isRecordingSheetExpanded(index: number): boolean {
  * them left every test passing. Assembled here so the reasons are assertions.
  *
  * `bottomInset` is a parameter rather than an import so this stays pure and testable;
- * the component passes TAB_BAR_OCCUPIED_HEIGHT.
+ * the component passes `tabBarOccupiedHeight(insets.bottom)`.
  */
 export interface RecordingSheetLayoutProps {
   index: number;
