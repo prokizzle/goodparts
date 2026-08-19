@@ -52,6 +52,12 @@
         }
       ],
       [
+        "./plugins/withAndroidNightBackground",
+        {
+          "color": "#1a1e18"
+        }
+      ],
+      [
         "expo-widgets",
         {
           "enablePushNotifications": true

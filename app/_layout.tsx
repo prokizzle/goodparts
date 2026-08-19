@@ -13,6 +13,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { RevenueCatProvider } from "../src/revenuecat/provider";
 import { ThemeProvider } from "../src/theme/ThemeContext";
+import { ThemedStatusBar } from "../src/theme/ThemedStatusBar";
 import { RecordingProvider } from "../src/components/recording/RecordingProvider";
 import { useJournalStore } from "../src/store/journalStore";
 import {
@@ -148,6 +149,9 @@ function RootLayout() {
           fallback ever gains one, this must move outside the boundary. */}
       <GestureHandlerRootView style={{ flex: 1 }}>
         <ThemeProvider>
+          {/* Status-bar icon tint follows the resolved in-app scheme, not the system's
+              uiMode (GOO-487). */}
+          <ThemedStatusBar />
           <RevenueCatProvider>
             <SafeAreaProvider>
               <ForegroundHandoffProvider>
