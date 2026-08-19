@@ -1,6 +1,6 @@
 import { AudioModule, setAudioModeAsync } from 'expo-audio';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from './sentry';
 // SDK 56 split expo-file-system into a new File/Directory/Paths API + a
@@ -49,6 +49,9 @@ import {
   RECORDING_MAX_DURATION_SEC,
   classifyRecordingDuration,
   shouldStopRecordingOnAppState,
+  PCM_SAMPLE_RATE,
+  PCM_INIT_FAILED_MESSAGE,
+  pcmCaptureTuning,
   normalizeRecordingError,
   extractTranscription,
   isTransientHttpStatus,
@@ -87,7 +90,8 @@ import { createEntryAudioUploadUrl, deleteEntryAudio } from '../supabase/journal
 // file once. This is whisper.rn's file `transcribe()` path — accurate over the
 // full take (no slice-boundary drops, no VAD early-cutoff) and no live preview.
 // (Realtime streaming cut recordings short + missed audio; see the design doc.)
-const PCM_SAMPLE_RATE = 16000;
+// PCM_SAMPLE_RATE lives in recordingUtils so the per-OS buffer tuning can be
+// derived from it under test.
 // Base name for the per-recording temp WAV. The transcription jobId is appended
 // (`recording-<jobId>.wav`) so each queued take owns a distinct on-disk file:
 // the scoping key is the monotonic jobId (decoupled from recordingGeneration),
@@ -1812,16 +1816,31 @@ function createPcmCapture(): ActiveCapture {
   const chunks: Uint8Array[] = [];
   let sub: { remove: () => void } | null = null;
   let stopped = false;
+  // Android-specific: the native module skips the first two buffers and its
+  // stop() is a void flag-set, so buffer size sets both head loss and tail clip,
+  // and a short drain after stop keeps the in-flight buffer (GOO-483).
+  const tuning = pcmCaptureTuning(Platform.OS);
   return {
     async start() {
-      LiveAudioStream.init({
-        sampleRate: PCM_SAMPLE_RATE,
-        channels: 1,
-        bitsPerSample: 16,
-        audioSource: ANDROID_AUDIO_SOURCE_VOICE_RECOGNITION,
-        bufferSize: 16 * 1024,
-        wavFile: '', // we assemble the WAV ourselves in finalize
-      });
+      // AWAITED: on Android init() rejects ("AudioRecord initialization failed")
+      // when the mic is held exclusively or the HAL refuses the config, and then
+      // start() is a silent no-op. Unawaited, that was an unhandled rejection,
+      // the timer ran for the whole take, and the user got "Didn't catch any
+      // speech". Rethrown with user-facing copy; the native error rides along as
+      // `cause` so the single Sentry capture in startRecording keeps it. (iOS
+      // init() returns nothing — awaiting undefined is a no-op there.)
+      try {
+        await LiveAudioStream.init({
+          sampleRate: PCM_SAMPLE_RATE,
+          channels: 1,
+          bitsPerSample: 16,
+          audioSource: ANDROID_AUDIO_SOURCE_VOICE_RECOGNITION,
+          bufferSize: tuning.bufferSize,
+          wavFile: '', // we assemble the WAV ourselves in finalize
+        });
+      } catch (e) {
+        throw new Error(PCM_INIT_FAILED_MESSAGE, { cause: e });
+      }
       sub = LiveAudioStream.on('data', (chunk: string) => {
         if (!stopped) chunks.push(base64ToBytes(chunk));
       });
@@ -1837,6 +1856,11 @@ function createPcmCapture(): ActiveCapture {
       } catch (e) {
         Sentry.captureException(e, { tags: { flow: 'pcmStreamStop' } });
       }
+      // Android's stop() resolves before the recording thread has returned from
+      // its blocking read; that read's buffer is emitted afterwards, and the
+      // thread's finally releases the AudioRecord. Keep listening long enough to
+      // catch the buffer and to let the release run before a new take can init().
+      if (tuning.stopDrainMs > 0) await sleep(tuning.stopDrainMs);
       stopped = true;
       if (sub) {
         try { sub.remove(); } catch { /* best effort */ }

@@ -151,6 +151,60 @@ export function secondsUntilCap(
   return Math.max(0, capAt - durationSec);
 }
 
+/** Mic capture format: 16 kHz, 16-bit, mono — what the WAV is built at and what
+ *  whisper expects. One sample is two bytes, so bytes ÷ 32 000 = seconds. */
+export const PCM_SAMPLE_RATE = 16000;
+const PCM_BYTES_PER_SECOND = PCM_SAMPLE_RATE * 2;
+
+/** Milliseconds of audio one PCM buffer of `bufferBytes` holds at the capture format. */
+export function pcmBufferDurationMs(bufferBytes: number): number {
+  return (bufferBytes / PCM_BYTES_PER_SECOND) * 1000;
+}
+
+/** The buffer size that has shipped on iOS (512 ms) — unchanged by GOO-483. */
+export const DEFAULT_PCM_BUFFER_BYTES = 16 * 1024;
+
+/**
+ * Android buffer size (64 ms). @fugood/react-native-audio-pcm-stream's Android module
+ * (RNLiveAudioStreamModule.java) discards the first TWO buffers after start() "to
+ * eliminate click sound" and its stop() is a void flag-set, so the read in flight when
+ * JS stops is emitted after stop() has resolved. With the iOS-sized 16 KiB buffer that
+ * was 1.0 s of head loss and up to 0.5 s of tail clip on every take; at 2 KiB it is
+ * ~0.13 s and ~0.06 s (GOO-483). The module clamps to AudioRecord.getMinBufferSize,
+ * so a device with a larger minimum still gets its minimum.
+ */
+export const ANDROID_PCM_BUFFER_BYTES = 2048;
+
+/**
+ * How long JS keeps listening after the native stop() resolves on Android, so the
+ * in-flight buffer is kept rather than emitted to no listener — and so the recording
+ * thread's `recorder.release(); recorder = null` has run before a new take can
+ * init() a fresh AudioRecord into the same field (the stop→start race).
+ */
+export const ANDROID_PCM_STOP_DRAIN_MS = 300;
+
+export interface PcmCaptureTuning {
+  bufferSize: number;
+  stopDrainMs: number;
+}
+
+/** Per-OS capture tuning. Pure: the caller passes `Platform.OS`. */
+export function pcmCaptureTuning(os: string): PcmCaptureTuning {
+  if (os === 'android') {
+    return { bufferSize: ANDROID_PCM_BUFFER_BYTES, stopDrainMs: ANDROID_PCM_STOP_DRAIN_MS };
+  }
+  return { bufferSize: DEFAULT_PCM_BUFFER_BYTES, stopDrainMs: 0 };
+}
+
+/**
+ * Shown when the native mic stream cannot be initialised (mic held exclusively by
+ * another app, HAL refusal, unsupported config). Before GOO-483 the Android init()
+ * rejection was unawaited, so the UI ran a timer for the whole take and then said
+ * "Didn't catch any speech".
+ */
+export const PCM_INIT_FAILED_MESSAGE =
+  'Could not start recording — the microphone is unavailable right now. Please try again.';
+
 export type AppStateLike = 'active' | 'background' | 'inactive' | string;
 
 /**

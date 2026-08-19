@@ -12,6 +12,13 @@ import {
   classifyRecordingDuration,
   secondsUntilCap,
   shouldStopRecordingOnAppState,
+  PCM_SAMPLE_RATE,
+  ANDROID_PCM_BUFFER_BYTES,
+  ANDROID_PCM_STOP_DRAIN_MS,
+  DEFAULT_PCM_BUFFER_BYTES,
+  PCM_INIT_FAILED_MESSAGE,
+  pcmBufferDurationMs,
+  pcmCaptureTuning,
   normalizeRecordingError,
   extractTranscription,
   stripNonSpeechMarkers,
@@ -161,6 +168,55 @@ describe('shouldStopRecordingOnAppState', () => {
   it('does nothing when foregrounding', () => {
     expect(shouldStopRecordingOnAppState('background', 'active', true)).toBe(false);
     expect(shouldStopRecordingOnAppState('inactive', 'active', true)).toBe(false);
+  });
+});
+
+describe('pcmCaptureTuning', () => {
+  // @fugood/react-native-audio-pcm-stream's Android module discards the first two
+  // buffers after start() ("skip first 2 buffers to eliminate click sound") and its
+  // stop() is a void flag-set, so the buffer in flight when JS stops is emitted after
+  // stop() has resolved. Head loss and tail clip are therefore BOTH proportional to the
+  // buffer size (GOO-483). At 16 kHz / 16-bit / mono one byte-pair is one sample, so
+  // bytes ÷ 32 000 = seconds.
+  it('measures a buffer in milliseconds of audio', () => {
+    expect(pcmBufferDurationMs(16 * 1024)).toBe(512);
+    expect(pcmBufferDurationMs(2048)).toBe(64);
+    expect(pcmBufferDurationMs(0)).toBe(0);
+  });
+
+  it('keeps Android head loss under a fifth of a second', () => {
+    const { bufferSize } = pcmCaptureTuning('android');
+    expect(bufferSize).toBe(ANDROID_PCM_BUFFER_BYTES);
+    // Two buffers are discarded by the native module before the first emit.
+    expect(2 * pcmBufferDurationMs(bufferSize)).toBeLessThan(200);
+  });
+
+  it('drains the in-flight Android buffer before the listener is removed', () => {
+    const { bufferSize, stopDrainMs } = pcmCaptureTuning('android');
+    expect(stopDrainMs).toBe(ANDROID_PCM_STOP_DRAIN_MS);
+    // The native read that was blocking when stop() flipped the flag still emits once
+    // it returns; the drain must outlast that read with room for the bridge hop, and
+    // it also covers the thread's release() so a restart cannot race it.
+    expect(stopDrainMs).toBeGreaterThanOrEqual(2 * pcmBufferDurationMs(bufferSize));
+    expect(stopDrainMs).toBeLessThanOrEqual(500);
+  });
+
+  // iOS RNLiveAudioStream.m has none of these behaviours; leave the tuning that has
+  // shipped there untouched.
+  it('leaves iOS and everything else exactly as shipped', () => {
+    for (const os of ['ios', 'web', 'macos']) {
+      expect(pcmCaptureTuning(os)).toEqual({ bufferSize: DEFAULT_PCM_BUFFER_BYTES, stopDrainMs: 0 });
+    }
+    expect(DEFAULT_PCM_BUFFER_BYTES).toBe(16 * 1024);
+  });
+
+  it('uses the sample rate the WAV is built at', () => {
+    expect(PCM_SAMPLE_RATE).toBe(16000);
+  });
+
+  it('has a user-facing message for an init failure rather than the native string', () => {
+    expect(PCM_INIT_FAILED_MESSAGE).toMatch(/could not start recording/i);
+    expect(PCM_INIT_FAILED_MESSAGE).not.toMatch(/AudioRecord/);
   });
 });
 
