@@ -1,6 +1,7 @@
 import { AudioModule, setAudioModeAsync } from 'expo-audio';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
 import { AppState, Platform, type AppStateStatus } from 'react-native';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from './sentry';
 // SDK 56 split expo-file-system into a new File/Directory/Paths API + a
@@ -48,10 +49,11 @@ import {
   WHISPER_DOWNLOAD_MAX_ATTEMPTS,
   RECORDING_MAX_DURATION_SEC,
   classifyRecordingDuration,
-  shouldStopRecordingOnAppState,
   PCM_SAMPLE_RATE,
   PCM_INIT_FAILED_MESSAGE,
   pcmCaptureTuning,
+  appStateAutoStopAction,
+  appStateAutoStopGraceMs,
   normalizeRecordingError,
   extractTranscription,
   isTransientHttpStatus,
@@ -1649,7 +1651,19 @@ let warnFired = false;
 let isProcessingStop = false;
 let appStateSubscription: { remove: () => void } | null = null;
 let appStateLast: AppStateStatus = 'active';
+// Armed on Android when 'background' arrives; fires the auto-stop only if the app
+// has not come back to 'active' within the grace window. A runtime-permission
+// dialog, the Google account picker or the Play Billing sheet pause the Activity
+// (and so emit 'background') without the user leaving — those must not end the
+// take (GOO-482). Cleared by every teardown path so a late fire can't detach a
+// newer recording.
+let armedAutoStopTimer: ReturnType<typeof setTimeout> | null = null;
 let autoStopInFlight: Promise<void> | null = null;
+// Keep-awake tag held for the lifetime of a take. Without it the Android screen
+// timeout (30 s default) pauses the Activity, which reads as 'background' and
+// ended every take longer than half a minute on release builds — dev builds masked
+// it because Expo's dev tools hold their own keep-awake (GOO-482).
+const RECORDING_KEEP_AWAKE_TAG = 'goodparts.recording';
 // Monotonic id for the current recording. Each recording's teardown paths
 // capture this at detach time and no-op when it's stale, so a late auto-stop or
 // finalize can't flip a newer recording's audio session.
@@ -1871,9 +1885,28 @@ function createPcmCapture(): ActiveCapture {
   };
 }
 
+function clearArmedAutoStop(): void {
+  if (armedAutoStopTimer) { clearTimeout(armedAutoStopTimer); armedAutoStopTimer = null; }
+}
+
+/** Best-effort: a failed keep-awake must never fail the take. */
+function holdScreenAwake(): void {
+  activateKeepAwakeAsync(RECORDING_KEEP_AWAKE_TAG).catch((e) => {
+    Sentry.captureException(e, { tags: { flow: 'keepAwakeActivate' } });
+  });
+}
+
+function releaseScreenAwake(): void {
+  deactivateKeepAwake(RECORDING_KEEP_AWAKE_TAG).catch((e) => {
+    Sentry.captureException(e, { tags: { flow: 'keepAwakeDeactivate' } });
+  });
+}
+
 function resetRecorderState(): void {
   if (timer) { clearInterval(timer); timer = null; }
   if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
+  clearArmedAutoStop();
+  releaseScreenAwake();
   capture = null;
   isProcessingStop = false;
   trackedDuration = 0;
@@ -1994,6 +2027,8 @@ function detachRunningCapture(): {
   isProcessingStop = true;
   if (timer) { clearInterval(timer); timer = null; }
   if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
+  clearArmedAutoStop();
+  releaseScreenAwake();
   return detached;
 }
 
@@ -2149,6 +2184,7 @@ export async function startRecording(
     warnFired = false;
     if (timer) { clearInterval(timer); timer = null; }
     if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
+    clearArmedAutoStop();
     appStateLast = AppState.currentState;
     safeNotify(onStateChange, { isRecording: true, isTranscribing: false, duration: 0, partialTranscript: '', error: null });
     addAppBreadcrumb('recording', 'Recording started');
@@ -2182,6 +2218,7 @@ export async function startRecording(
     capture = active;
     activePromptId = promptId;
     activeSubject = subject;
+    holdScreenAwake();
     timer = setInterval(() => {
       trackedDuration++;
       safeNotify(onStateChange, { duration: trackedDuration });
@@ -2201,11 +2238,33 @@ export async function startRecording(
       }
     }, 1000);
 
+    const autoStopGraceMs = appStateAutoStopGraceMs(Platform.OS);
     appStateSubscription = AppState.addEventListener('change', (next) => {
       const prev = appStateLast;
       appStateLast = next;
-      if (shouldStopRecordingOnAppState(prev, next, capture !== null)) {
+      const action = appStateAutoStopAction(
+        prev,
+        next,
+        capture !== null,
+        armedAutoStopTimer !== null,
+        autoStopGraceMs,
+      );
+      if (action === 'cancel') {
+        clearArmedAutoStop();
+        addAppBreadcrumb('recording', 'Recording kept through brief pause', {
+          durationSec: trackedDuration,
+        });
+      } else if (action === 'stop') {
         void triggerAutoStop('backgrounded', onStateChange, callbacks.onAutoStop);
+      } else if (action === 'arm') {
+        armedAutoStopTimer = setTimeout(() => {
+          armedAutoStopTimer = null;
+          // Re-check: a manual stop or a newer take may have torn this down
+          // (both clear the timer, but the callback can already be queued).
+          if (capture === active) {
+            void triggerAutoStop('backgrounded', onStateChange, callbacks.onAutoStop);
+          }
+        }, autoStopGraceMs);
       }
     });
   } catch (e) {

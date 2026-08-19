@@ -13,9 +13,13 @@ describe('messageForAutoStop', () => {
     expect(msg.error).toBeNull();
   });
 
-  it('returns a hint when backgrounded and transcription succeeded', () => {
+  // The copy used to say "went to the background", which blamed the user for a stop the
+  // OS caused — on Android the screen timing out, or a dialog pausing the Activity, ended
+  // the take (GOO-482). "Interrupted" is true on both platforms and does not blame anyone.
+  it('returns a hint when interrupted and transcription succeeded', () => {
     const msg = messageForAutoStop('backgrounded', true);
-    expect(msg.hint).toContain('background');
+    expect(msg.hint).toContain('interrupted');
+    expect(msg.hint).not.toContain('background');
     expect(msg.hint).toContain('Saving your entry…');
     expect(msg.error).toBeNull();
   });
@@ -27,9 +31,10 @@ describe('messageForAutoStop', () => {
     expect(msg.hint).toBeNull();
   });
 
-  it('returns an error when backgrounded and transcription failed', () => {
+  it('returns an error when interrupted and transcription failed', () => {
     const msg = messageForAutoStop('backgrounded', false);
-    expect(msg.error).toContain('background');
+    expect(msg.error).toContain('interrupted');
+    expect(msg.error).not.toContain('background');
     expect(msg.error).toContain('transcription failed');
     expect(msg.hint).toBeNull();
   });

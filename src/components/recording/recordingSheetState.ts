@@ -195,11 +195,16 @@ export function recordingSheetAccessibilityLabel(
  * The honesty line shown in the expanded sheet.
  *
  * Recording is foreground-only by construction: app.json sets
- * enableBackgroundRecording:false (and no Android foreground service), and
- * shouldStopRecordingOnAppState stops the take on 'background' AND 'inactive'. A
- * persistent, app-wide recording surface implies durability the architecture does not
- * have — the more prominent it is, the more surprising the OS-driven stop becomes — so
- * the sheet says so plainly instead of letting the user infer otherwise.
+ * enableBackgroundRecording:false (and no Android foreground service), and the
+ * AppState listener ends the take on 'background' AND 'inactive' — immediately on
+ * iOS, and on Android only once 'background' has outlasted the grace window in
+ * appStateAutoStopAction, so a dialog pausing the Activity does not count (GOO-482).
+ * A persistent, app-wide recording surface implies durability the
+ * architecture does not have — the more prominent it is, the more surprising the
+ * OS-driven stop becomes — so the sheet says so plainly instead of letting the user
+ * infer otherwise. The take holds a keep-awake lock, so the screen no longer times
+ * out mid-take; the note says that too, so "keep it open" is not read as "keep
+ * tapping".
  */
 export const RECORDING_SHEET_FOREGROUND_NOTE =
-  'Keep GoodParts open. Recording stops if you leave the app.';
+  'Keep GoodParts open — the screen stays on while you record. Recording stops if you leave the app.';

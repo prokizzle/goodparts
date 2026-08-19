@@ -138,6 +138,13 @@ describe('RECORDING_SHEET_FOREGROUND_NOTE', () => {
   it('warns that leaving the app stops recording', () => {
     expect(RECORDING_SHEET_FOREGROUND_NOTE).toMatch(/stops if you leave the app/i);
   });
+
+  // The take now holds a keep-awake lock (GOO-482) — before it, a 30 s screen timeout on
+  // Android ended every take longer than half a minute. Say so, so "keep it open" reads as
+  // a request about the app rather than a request to keep tapping the screen.
+  it('tells the user the screen stays on while recording', () => {
+    expect(RECORDING_SHEET_FOREGROUND_NOTE).toMatch(/screen stays on/i);
+  });
 });
 
 describe('RECORDING_SHEET_SNAP_POINTS', () => {

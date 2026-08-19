@@ -27,7 +27,7 @@ export function messageForAutoStop(
     return {
       hint: reason === 'capped'
         ? `Reached the ${Math.round(RECORDING_MAX_DURATION_SEC / 60)} minute limit. Saving your entry…`
-        : 'Recording stopped when the app went to the background. Saving your entry…',
+        : 'Recording stopped because GoodParts was interrupted. Saving your entry…',
       error: null,
     };
   }
@@ -35,7 +35,7 @@ export function messageForAutoStop(
     hint: null,
     error: reason === 'capped'
       ? `Reached the ${Math.round(RECORDING_MAX_DURATION_SEC / 60)} minute limit but transcription failed.`
-      : 'Recording stopped when the app went to the background and transcription failed.',
+      : 'Recording stopped because GoodParts was interrupted and transcription failed.',
   };
 }
 

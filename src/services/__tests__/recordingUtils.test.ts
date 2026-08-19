@@ -19,6 +19,9 @@ import {
   PCM_INIT_FAILED_MESSAGE,
   pcmBufferDurationMs,
   pcmCaptureTuning,
+  ANDROID_AUTO_STOP_GRACE_MS,
+  appStateAutoStopGraceMs,
+  appStateAutoStopAction,
   normalizeRecordingError,
   extractTranscription,
   stripNonSpeechMarkers,
@@ -217,6 +220,63 @@ describe('pcmCaptureTuning', () => {
   it('has a user-facing message for an init failure rather than the native string', () => {
     expect(PCM_INIT_FAILED_MESSAGE).toMatch(/could not start recording/i);
     expect(PCM_INIT_FAILED_MESSAGE).not.toMatch(/AudioRecord/);
+  });
+});
+
+describe('appStateAutoStopGraceMs', () => {
+  // Android emits 'background' from onHostPause for ANY Activity pause — a permission
+  // dialog, the Google account picker, the Play Billing sheet, the share sheet — and
+  // never emits 'inactive'. A paused-but-visible app is still capturing, so the take
+  // must survive a brief pause and end only if the app really stays away (GOO-482).
+  it('gives Android a grace window long enough to outlast a dialog round-trip', () => {
+    expect(appStateAutoStopGraceMs('android')).toBe(ANDROID_AUTO_STOP_GRACE_MS);
+    expect(ANDROID_AUTO_STOP_GRACE_MS).toBeGreaterThanOrEqual(1000);
+    expect(ANDROID_AUTO_STOP_GRACE_MS).toBeLessThanOrEqual(3000);
+  });
+
+  // iOS distinguishes 'inactive' (control centre, incoming call) from 'background', and
+  // both already meant "stop now" under Decision 013. Leave that behaviour untouched.
+  it('stops immediately on every other platform', () => {
+    expect(appStateAutoStopGraceMs('ios')).toBe(0);
+    expect(appStateAutoStopGraceMs('web')).toBe(0);
+    expect(appStateAutoStopGraceMs('macos')).toBe(0);
+  });
+});
+
+describe('appStateAutoStopAction', () => {
+  const GRACE = 1500;
+
+  it('stops immediately when there is no grace window', () => {
+    expect(appStateAutoStopAction('active', 'background', true, false, 0)).toBe('stop');
+    expect(appStateAutoStopAction('active', 'inactive', true, false, 0)).toBe('stop');
+  });
+
+  it('arms a deferred stop instead of stopping when a grace window applies', () => {
+    expect(appStateAutoStopAction('active', 'background', true, false, GRACE)).toBe('arm');
+  });
+
+  it('cancels the pending stop when the app comes straight back', () => {
+    expect(appStateAutoStopAction('background', 'active', true, true, GRACE)).toBe('cancel');
+  });
+
+  it('does not re-arm while a stop is already pending', () => {
+    // Android can re-emit 'background' (e.g. a second dialog) before the first grace
+    // window has elapsed; the first timer is the one that counts.
+    expect(appStateAutoStopAction('unknown', 'background', true, true, GRACE)).toBe('none');
+  });
+
+  it('never acts when nothing is recording', () => {
+    expect(appStateAutoStopAction('active', 'background', false, false, GRACE)).toBe('none');
+    expect(appStateAutoStopAction('active', 'background', false, false, 0)).toBe('none');
+  });
+
+  it('ignores a return to active when nothing is pending', () => {
+    expect(appStateAutoStopAction('background', 'active', true, false, GRACE)).toBe('none');
+  });
+
+  it('ignores no-op repeats and plain foregrounding', () => {
+    expect(appStateAutoStopAction('background', 'background', true, false, GRACE)).toBe('none');
+    expect(appStateAutoStopAction('active', 'active', true, false, 0)).toBe('none');
   });
 });
 

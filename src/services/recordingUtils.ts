@@ -230,6 +230,56 @@ export function shouldStopRecordingOnAppState(
 }
 
 /**
+ * How long Android's 'background' must persist before a take is ended.
+ *
+ * RN Android emits 'background' from `onHostPause`, which fires for ANY Activity
+ * pause — a runtime-permission dialog, the Google Sign-In account picker, the Play
+ * Billing purchase sheet, the share sheet — and Android never emits 'inactive'. A
+ * paused-but-visible app is still capturing, so stopping on the first 'background'
+ * ended takes that were never left (the Play pre-launch crawler hit this three
+ * times at 17–20 s). 1.5 s outlasts a dialog round-trip but is short enough that a
+ * real departure still flushes well inside the OS's own mic cut-off (GOO-482).
+ */
+export const ANDROID_AUTO_STOP_GRACE_MS = 1500;
+
+/**
+ * Grace window for the auto-stop on a given OS. Only Android gets one: iOS
+ * distinguishes 'inactive' (control centre, incoming call) from 'background' and
+ * both already meant "stop now" under Decision 013 — unchanged here. Pure: the
+ * caller passes `Platform.OS`.
+ */
+export function appStateAutoStopGraceMs(os: string): number {
+  return os === 'android' ? ANDROID_AUTO_STOP_GRACE_MS : 0;
+}
+
+export type AutoStopAction = 'none' | 'stop' | 'arm' | 'cancel';
+
+/**
+ * What the AppState listener should do on a transition, given whether a deferred
+ * stop is already armed and how long the grace window is.
+ *
+ * - `stop`   — end the take now (no grace window).
+ * - `arm`    — start the grace timer; the take ends only if 'background' persists.
+ * - `cancel` — the app came straight back to 'active': drop the armed timer.
+ * - `none`   — nothing to do (not recording, no-op repeat, or a timer is already armed).
+ *
+ * Kept pure so the debounce is covered by tests rather than only by a device
+ * (the service owns the actual timer).
+ */
+export function appStateAutoStopAction(
+  prev: AppStateLike,
+  next: AppStateLike,
+  isRecording: boolean,
+  hasPendingStop: boolean,
+  graceMs: number
+): AutoStopAction {
+  if (hasPendingStop && next === 'active') return 'cancel';
+  if (!shouldStopRecordingOnAppState(prev, next, isRecording)) return 'none';
+  if (graceMs <= 0) return 'stop';
+  return hasPendingStop ? 'none' : 'arm';
+}
+
+/**
  * Narrow an unknown caught value to a user-facing string. Falls back to
  * `fallback` when the value can't be coerced to a meaningful message.
  */
