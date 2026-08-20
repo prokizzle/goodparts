@@ -19,7 +19,10 @@ import {
   classifySecureStoreFailure,
   recoverSecureGet,
   recoverSecureSet,
-  shouldReportSecureStoreFailureAsError,
+  secureGetRetryDelayMs,
+  secureStoreFailureReport,
+  sessionPresenceKey,
+  shouldRetrySecureGet,
 } from '../services/secureStoreAccess';
 import { addAppBreadcrumb } from '../services/sentry';
 import { toError } from '../utils/errors';
@@ -103,12 +106,70 @@ async function deleteQuietly(key: string): Promise<void> {
 
 function reportSecureFailure(error: unknown, flow: string): ReturnType<typeof classifySecureStoreFailure> {
   const kind = classifySecureStoreFailure(error);
-  if (shouldReportSecureStoreFailureAsError(kind)) {
-    Sentry.captureException(toError(error), { tags: { flow, reason: 'securestore-failed' } });
+  const report = secureStoreFailureReport(kind);
+  if (report.level === 'error') {
+    Sentry.captureException(toError(error), { tags: { flow, reason: report.reason } });
   } else {
-    addAppBreadcrumb('secureStorage', 'keychain interaction denied', { flow, reason: 'keychain-locked' }, 'warning');
+    // Warning-level CAPTURE, not only a breadcrumb (GOO-490): Keystore failures on
+    // Android are the path that used to mint a second anonymous user, and they have
+    // to be countable in Sentry by reason without paging as an outage.
+    Sentry.captureMessage(`secure storage ${report.reason}`, {
+      level: 'warning',
+      tags: { flow, reason: report.reason },
+      extra: { originalMessage: toError(error).message },
+    });
+    addAppBreadcrumb('secureStorage', `secure storage ${report.reason}`, { flow }, 'warning');
   }
   return kind;
+}
+
+/**
+ * Best-effort non-secret marker: "a session was persisted on this install" (GOO-490).
+ * Returns the write so callers on ordering-sensitive paths can await it; the hot
+ * set/read paths deliberately fire-and-forget (a late `true` only narrows the guard).
+ */
+function markSessionPresent(key: string, present: boolean): Promise<void> {
+  const marker = sessionPresenceKey(key);
+  return (present ? AsyncStorage.setItem(marker, '1') : AsyncStorage.removeItem(marker)).catch(
+    () => {
+      /* the marker is advisory; losing it degrades to the old behaviour */
+    },
+  );
+}
+
+/**
+ * Whether a session was persisted on this install (GOO-490). Read by
+ * `ensureSupabaseAuth` before minting an anonymous user: storage answering
+ * "nothing" while this says a session exists means UNREADABLE, not absent.
+ */
+export async function hasPersistedSessionMarker(key: string): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(sessionPresenceKey(key))) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * readSecure with a bounded retry on transient Keystore errors (GOO-490):
+ * the Android Keystore daemon recovers in milliseconds, and one failed read
+ * used to become "no session" a moment before signInAnonymously minted a
+ * fresh account over the top of the real one.
+ */
+async function readSecureWithRetry(key: string): Promise<string | null> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await readSecure(key);
+    } catch (e) {
+      if (!shouldRetrySecureGet(classifySecureStoreFailure(e), attempt)) throw e;
+      addAppBreadcrumb('secureStorage', 'retrying secure read after keystore error', { attempt }, 'warning');
+      await sleep(secureGetRetryDelayMs(attempt));
+    }
+  }
 }
 
 async function readSecure(key: string): Promise<string | null> {
@@ -221,6 +282,7 @@ async function fallbackSet(key: string, value: string, reason: string): Promise<
 
 async function remember(key: string, value: string): Promise<void> {
   memoryCache.set(key, value);
+  void markSessionPresent(key, true);
   if (rewrittenKeys.has(key)) return;
   try {
     await writeSecure(key, value);
@@ -234,13 +296,19 @@ export const secureSessionStorage = {
   async getItem(key: string): Promise<string | null> {
     if (!isSafeSecureStoreKey(key)) return fallbackGet(key, 'unsafe-key');
     try {
-      const secure = await readSecure(key);
+      const secure = await readSecureWithRetry(key);
       if (secure !== null) {
         await remember(key, secure);
         return secure;
       }
       const migrated = await migrateFromAsyncStorage(key);
-      if (migrated !== null) memoryCache.set(key, migrated);
+      if (migrated !== null) {
+        memoryCache.set(key, migrated);
+        // A migrated session is a persisted session: without the marker, a Keystore
+        // hiccup on the NEXT launch would sail past the mint guard and orphan the
+        // journal the migration just preserved (review catch on GOO-490).
+        void markSessionPresent(key, true);
+      }
       return migrated;
     } catch (e) {
       const kind = reportSecureFailure(e, 'secureStorage.get');
@@ -257,6 +325,7 @@ export const secureSessionStorage = {
       await writeSecure(key, value);
       memoryCache.set(key, value);
       rewrittenKeys.add(key);
+      void markSessionPresent(key, true);
     } catch (e) {
       const kind = reportSecureFailure(e, 'secureStorage.set');
       if (recoverSecureSet(kind) === 'keep-memory') {
@@ -270,6 +339,12 @@ export const secureSessionStorage = {
   async removeItem(key: string): Promise<void> {
     memoryCache.delete(key);
     rewrittenKeys.delete(key);
+    // A deliberate sign-out means "no session" is now the truth — clear the marker so
+    // the next launch is allowed to mint a fresh anonymous account (GOO-490). AWAITED,
+    // unlike the set-side writes: sign-out/delete-account flows call ensureSupabaseAuth
+    // almost immediately, and an in-flight clear would make the mint guard refuse the
+    // very first re-auth (review catch).
+    await markSessionPresent(key, false);
     if (isSafeSecureStoreKey(key)) {
       try {
         await removeSecure(key);

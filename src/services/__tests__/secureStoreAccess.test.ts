@@ -1,9 +1,15 @@
 import {
   SESSION_KEYCHAIN_ACCESSIBILITY,
+  SECURE_GET_MAX_ATTEMPTS,
   classifySecureStoreFailure,
   recoverSecureGet,
   recoverSecureSet,
+  secureGetRetryDelayMs,
+  secureStoreFailureReport,
+  sessionPresenceKey,
+  shouldBlockAnonymousSignIn,
   shouldReportSecureStoreFailureAsError,
+  shouldRetrySecureGet,
 } from '../secureStoreAccess';
 
 describe('SESSION_KEYCHAIN_ACCESSIBILITY', () => {
@@ -81,9 +87,11 @@ describe('recoverSecureGet', () => {
     expect(recoverSecureGet('interaction-denied', false)).toBe('empty');
   });
 
-  it('still falls back to AsyncStorage when SecureStore is actually unavailable', () => {
-    expect(recoverSecureGet('unavailable', true)).toBe('fallback-async');
+  it('still falls back to AsyncStorage when SecureStore is actually unavailable — but only with no cache', () => {
+    // The pre-migration plaintext copy is the one legitimate fallback target.
+    // With a warm cache the cached session wins for every kind (GOO-490).
     expect(recoverSecureGet('unavailable', false)).toBe('fallback-async');
+    expect(recoverSecureGet('unavailable', true)).toBe('return-cached');
   });
 });
 
@@ -104,5 +112,122 @@ describe('shouldReportSecureStoreFailureAsError', () => {
 
   it('still reports a genuine SecureStore outage', () => {
     expect(shouldReportSecureStoreFailureAsError('unavailable')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// GOO-490 — the Android half of GOODPARTS-IOS-17.
+// ---------------------------------------------------------------------------
+
+describe('classifySecureStoreFailure — Android Keystore (GOO-490)', () => {
+  // Android Keystore reads fail transiently (daemon hiccup, device mid-unlock, OEM
+  // bugs) with messages the iOS-flavoured matcher never saw, so every one of them was
+  // classified 'unavailable' → AsyncStorage fallback → empty after the GOO-356
+  // migration → a fresh anonymous user and an orphaned journal. The Play robo crawl
+  // showed exactly that: a second anonymous signup 73 s after the first, no logout.
+  it('recognises Keystore failure signatures as keystore-error', () => {
+    for (const message of [
+      'Could not decrypt the value for SecureStore',
+      'Could not encrypt the value for SecureStore',
+      'android.security.KeyStoreException: Key user not authenticated',
+      'User not authenticated',
+      'javax.crypto.BadPaddingException: error while decrypting',
+      'GeneralSecurityException thrown by Keystore',
+    ]) {
+      expect(classifySecureStoreFailure(new Error(message))).toBe('keystore-error');
+    }
+  });
+
+  it('walks Error.cause for wrapped Keystore throws', () => {
+    expect(
+      classifySecureStoreFailure(new Error('read failed', { cause: new Error('Keystore is locked') })),
+    ).toBe('keystore-error');
+  });
+
+  it('leaves the iOS classifications untouched', () => {
+    expect(classifySecureStoreFailure(new Error('User interaction is not allowed'))).toBe('interaction-denied');
+    expect(classifySecureStoreFailure(new Error('module missing'))).toBe('unavailable');
+  });
+});
+
+describe('recoverSecureGet — cache first for every failure kind (GOO-490)', () => {
+  // Previously 'unavailable' ignored a warm in-memory session and fell back to
+  // AsyncStorage — dropping a session this process was actively using because one
+  // read threw. Whatever the failure, the cache is the session we already proved.
+  it('returns the cached session for every kind when one exists', () => {
+    expect(recoverSecureGet('interaction-denied', true)).toBe('return-cached');
+    expect(recoverSecureGet('keystore-error', true)).toBe('return-cached');
+    expect(recoverSecureGet('unavailable', true)).toBe('return-cached');
+  });
+
+  it('reads the AsyncStorage fallback on a Keystore error with no cache', () => {
+    // An unmigrated install's only session still lives in AsyncStorage; answering
+    // 'empty' there would orphan it. Post-migration the store is empty, so this
+    // costs nothing for migrated installs — and the SET side still never writes
+    // the refresh token back to plaintext (recoverSecureSet keeps memory).
+    expect(recoverSecureGet('keystore-error', false)).toBe('fallback-async');
+  });
+});
+
+describe('recoverSecureSet — keystore errors keep the in-memory value', () => {
+  it('does not write the refresh token to plaintext on a Keystore hiccup', () => {
+    expect(recoverSecureSet('keystore-error')).toBe('keep-memory');
+  });
+});
+
+describe('secure get retry policy (GOO-490)', () => {
+  it('retries Keystore errors a bounded number of times', () => {
+    expect(SECURE_GET_MAX_ATTEMPTS).toBe(3);
+    expect(shouldRetrySecureGet('keystore-error', 1)).toBe(true);
+    expect(shouldRetrySecureGet('keystore-error', 2)).toBe(true);
+    expect(shouldRetrySecureGet('keystore-error', SECURE_GET_MAX_ATTEMPTS)).toBe(false);
+  });
+
+  it('does not retry kinds that cannot clear in milliseconds', () => {
+    // A locked device stays locked; a missing module stays missing.
+    expect(shouldRetrySecureGet('interaction-denied', 1)).toBe(false);
+    expect(shouldRetrySecureGet('unavailable', 1)).toBe(false);
+  });
+
+  it('backs off between attempts and stays sub-second', () => {
+    expect(secureGetRetryDelayMs(1)).toBe(150);
+    expect(secureGetRetryDelayMs(2)).toBe(300);
+    expect(secureGetRetryDelayMs(2)).toBeLessThan(1000);
+  });
+});
+
+describe('secureStoreFailureReport (GOO-490)', () => {
+  // The ticket's observability half: Keystore failures must reach Sentry with a
+  // reason, but as warnings — they are device weather, not an outage.
+  it('pages only for a genuine SecureStore outage', () => {
+    expect(secureStoreFailureReport('unavailable')).toEqual({ level: 'error', reason: 'securestore-failed' });
+  });
+
+  it('reports locked-keychain and Keystore failures as warnings with reasons', () => {
+    expect(secureStoreFailureReport('interaction-denied')).toEqual({ level: 'warning', reason: 'keychain-locked' });
+    expect(secureStoreFailureReport('keystore-error')).toEqual({ level: 'warning', reason: 'keystore-error' });
+  });
+
+  it('agrees with the legacy error predicate', () => {
+    expect(shouldReportSecureStoreFailureAsError('unavailable')).toBe(true);
+    expect(shouldReportSecureStoreFailureAsError('keystore-error')).toBe(false);
+  });
+});
+
+describe('anonymous sign-in guard (GOO-490)', () => {
+  // The last line of defence: when a session was persisted on this install but
+  // storage answered "nothing", minting a fresh anonymous user orphans the journal.
+  // The presence marker is a non-secret AsyncStorage flag the adapter maintains
+  // alongside the secure write, so it survives a Keystore hiccup by construction.
+  it('derives a stable non-secret marker key', () => {
+    expect(sessionPresenceKey('sb-abc-auth-token')).toBe('goodparts.sessionPresent.sb-abc-auth-token');
+  });
+
+  it('blocks the anonymous signup while the marker says a session exists', () => {
+    expect(shouldBlockAnonymousSignIn(true)).toBe(true);
+  });
+
+  it('lets a genuinely fresh install sign up', () => {
+    expect(shouldBlockAnonymousSignIn(false)).toBe(false);
   });
 });

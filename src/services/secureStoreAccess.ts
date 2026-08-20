@@ -19,7 +19,7 @@
  */
 export const SESSION_KEYCHAIN_ACCESSIBILITY = 'AFTER_FIRST_UNLOCK' as const;
 
-export type SecureStoreFailureKind = 'interaction-denied' | 'unavailable';
+export type SecureStoreFailureKind = 'interaction-denied' | 'keystore-error' | 'unavailable';
 
 export type SecureGetRecovery = 'return-cached' | 'empty' | 'fallback-async';
 
@@ -47,7 +47,20 @@ export function classifySecureStoreFailure(error: unknown): SecureStoreFailureKi
     (text) =>
       /user interaction is not allowed/i.test(text) || /errSecInteractionNotAllowed/i.test(text),
   );
-  return denied ? 'interaction-denied' : 'unavailable';
+  if (denied) return 'interaction-denied';
+  // Android Keystore failure signatures (GOO-490). These are device weather — a
+  // daemon hiccup, a mid-unlock read, an OEM bug — not "SecureStore is gone", and
+  // classifying them 'unavailable' routed a session read to the (post-migration,
+  // empty) AsyncStorage fallback, which is how a second anonymous user got minted.
+  const keystore = texts.some(
+    (text) =>
+      /keystore/i.test(text) ||
+      /user not authenticated/i.test(text) ||
+      /could not (encrypt|decrypt)/i.test(text) ||
+      /error while (encrypting|decrypting)/i.test(text) ||
+      /(GeneralSecurity|BadPadding|InvalidKey)Exception/i.test(text),
+  );
+  return keystore ? 'keystore-error' : 'unavailable';
 }
 
 /**
@@ -63,8 +76,19 @@ export function recoverSecureGet(
   kind: SecureStoreFailureKind,
   hasCachedValue: boolean,
 ): SecureGetRecovery {
+  // Cache first for EVERY kind (GOO-490): the in-memory value is a session this
+  // process already proved; dropping it because one read threw converts a blip
+  // into a re-authentication — or, for an anonymous user, a new account.
+  if (hasCachedValue) return 'return-cached';
+  // With no cache, a Keystore error READS the AsyncStorage fallback (review catch
+  // on GOO-490): an unmigrated install's only session still lives there, and
+  // 'empty' would orphan it — the very failure this ticket fixes. Reading is
+  // harmless (post-migration the store is empty, which equals 'empty'); only the
+  // SET side may never write the refresh token back to plaintext, and
+  // recoverSecureSet keeps that guarantee.
+  if (kind === 'keystore-error') return 'fallback-async';
   if (kind === 'unavailable') return 'fallback-async';
-  return hasCachedValue ? 'return-cached' : 'empty';
+  return 'empty';
 }
 
 /**
@@ -75,7 +99,9 @@ export function recoverSecureGet(
  * SecureStore itself is unavailable.
  */
 export function recoverSecureSet(kind: SecureStoreFailureKind): SecureSetRecovery {
-  return kind === 'interaction-denied' ? 'keep-memory' : 'fallback-async';
+  // Only a genuine outage may move the refresh token to plaintext; a locked
+  // keychain or a Keystore hiccup keeps the value in memory for this process.
+  return kind === 'unavailable' ? 'fallback-async' : 'keep-memory';
 }
 
 /**
@@ -84,4 +110,56 @@ export function recoverSecureSet(kind: SecureStoreFailureKind): SecureSetRecover
  */
 export function shouldReportSecureStoreFailureAsError(kind: SecureStoreFailureKind): boolean {
   return kind === 'unavailable';
+}
+
+export interface SecureStoreFailureReport {
+  level: 'error' | 'warning';
+  reason: 'securestore-failed' | 'keychain-locked' | 'keystore-error';
+}
+
+/**
+ * What the adapter tells Sentry about a failure (GOO-490). A real outage pages;
+ * a locked keychain or a Keystore hiccup is a warning that still carries its
+ * reason, so the Android failure classes stay countable without waking anyone.
+ */
+export function secureStoreFailureReport(kind: SecureStoreFailureKind): SecureStoreFailureReport {
+  if (kind === 'unavailable') return { level: 'error', reason: 'securestore-failed' };
+  if (kind === 'keystore-error') return { level: 'warning', reason: 'keystore-error' };
+  return { level: 'warning', reason: 'keychain-locked' };
+}
+
+/** Total read attempts before the adapter gives up on a transient Keystore error. */
+export const SECURE_GET_MAX_ATTEMPTS = 3;
+
+/**
+ * Only Keystore errors are worth retrying (GOO-490): the daemon recovers in
+ * milliseconds. A locked device stays locked and a missing module stays missing,
+ * so retrying those only delays the recovery path they already have.
+ */
+export function shouldRetrySecureGet(kind: SecureStoreFailureKind, attempt: number): boolean {
+  return kind === 'keystore-error' && attempt < SECURE_GET_MAX_ATTEMPTS;
+}
+
+/** 150ms, 300ms — bounded well under a second so sign-in never visibly stalls. */
+export function secureGetRetryDelayMs(attempt: number): number {
+  return 150 * attempt;
+}
+
+/**
+ * The non-secret "a session was persisted on this install" marker (GOO-490).
+ *
+ * Lives in AsyncStorage next to the secure blob it describes — it carries no
+ * token, only the fact of existence — so a Keystore read failure cannot take
+ * both out at once. `ensureSupabaseAuth` consults it before minting an
+ * anonymous user: storage answering "nothing" while the marker says a session
+ * exists means UNREADABLE, not absent, and a fresh anonymous account would
+ * orphan the journal the session points at (the Play robo crawl's second
+ * signup, 73 s after the first, was exactly this path).
+ */
+export function sessionPresenceKey(storageKey: string): string {
+  return `goodparts.sessionPresent.${storageKey}`;
+}
+
+export function shouldBlockAnonymousSignIn(sessionMarkerPresent: boolean): boolean {
+  return sessionMarkerPresent;
 }
