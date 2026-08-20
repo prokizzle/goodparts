@@ -38,7 +38,7 @@
     "internal": {
       "distribution": "store",
       "autoIncrement": true,
-      "channel": "internal",
+      "channel": "production",
       "environment": "production",
       "android": {
         "buildType": "app-bundle"

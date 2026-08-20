@@ -13,21 +13,22 @@ production candidate — see GOO-488.
 
 | Play track | Purpose | EAS build profile | Update channel | Submit |
 |---|---|---|---|---|
-| Internal testing | Smoke test the exact AAB, up to 100 testers, no review | `internal` (`eas.json`) | `internal` (see note) | `eas submit --profile internal --platform android` (`submit.internal` targets the internal track) |
+| Internal testing | Smoke test the exact AAB, up to 100 testers, no review | `internal` (`eas.json`) | `production` | `eas submit --profile internal --platform android` (`submit.internal` targets the internal track) |
 | Closed testing | Pre-launch report, license testers, the 12-tester requirement | promote from internal in Play Console | same binary | Play Console → Releases → Closed testing → Promote |
 | Production | Public | `production` | `production` | Play Console → Promote, or `eas submit --profile production --platform android` (creates a **draft** — see below) |
 
 Promotion path is **internal → closed → production**, always promoting the *same* AAB so the
 binary the pre-launch report and testers exercised is the one that ships.
 
-**Channel note.** `eas.json` pins the `internal` build profile to update channel `internal`,
-and the only OTA publisher (`.eas/workflows/publish-production-update.yml`) publishes to
-`production`. `eas channel:list` shows `internal` → branch `internal` with **zero updates
-ever published**. The channel is baked into the AAB manifest at prebuild and cannot be changed
-afterwards, so an `internal`-profile AAB promoted to production would be stranded off OTA
-forever. GOO-488 decides whether the `internal` profile drops its channel (rides `production`
-OTAs) or the publish workflow also publishes to `internal`. **Until that lands, do not promote
-an `internal`-profile build past closed testing.**
+**Channel note.** The `internal` build profile rides update channel **`production`**
+(decided under GOO-488, 2026-08-19): internal-track builds are release candidates built from
+the production environment, and the only OTA publisher
+(`.eas/workflows/publish-production-update.yml`) targets `production`. The profile previously
+pinned channel `internal` — a channel nothing ever published to — and since the channel is
+baked into the AAB manifest at prebuild, vC12 shipped permanently unreachable by OTA. That
+binary stays stranded (its channel cannot be changed); the EAS `internal` channel is left in
+place so vC12's update requests keep answering empty rather than erroring. Do not reintroduce
+a per-profile channel without a publisher for it — `easSubmitContract.test.ts` pins this.
 
 **Draft, then roll out by hand.** `submit.production.android` in `eas.json` sets
 `releaseStatus: "draft"`, so an `eas submit` to the production track creates a **draft
