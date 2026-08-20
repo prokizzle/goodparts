@@ -10,6 +10,7 @@ import * as sb from '../supabase/journal';
 import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboardingProfile';
 import { shouldSeedPrompts } from './onboardingSeedGate';
 import { isExpectedGateRejection } from '../data/trial';
+import { toError } from '../utils/errors';
 import { STATUS_BASELINE_FRACTION } from '../data/pipelineUtils';
 import type { Insight, InsightEvidenceEntry, InsightPartReference, JournalEntry } from '../data/model';
 import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
@@ -397,7 +398,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       if (!get().error) void get().maybeSeedOnboardingPrompts();
     } catch (e) {
       addAppBreadcrumb('auth', 'Journal store bootstrap failed', undefined, 'warning');
-      Sentry.captureException(e, {
+      Sentry.captureException(toError(e), {
         tags: {
           module: 'journal',
           phase: 'bootstrap',
@@ -426,7 +427,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       await saveOnboardingProfile({ ...profile, seededAt: Date.now() });
     } catch (e) {
       // Best-effort: client-templated prompts already cover the gap.
-      Sentry.captureException(e, { tags: { module: 'journal', flow: 'seedPrompts' } });
+      Sentry.captureException(toError(e), { tags: { module: 'journal', flow: 'seedPrompts' } });
     }
   },
 
@@ -477,7 +478,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
               hint: pgErr?.hint,
             });
           }
-          Sentry.captureException(e, {
+          Sentry.captureException(toError(e), {
             tags: { flow: 'submitEntry', code: pgErr?.code },
             extra: { message: pgErr?.message, details: pgErr?.details, hint: pgErr?.hint },
           });
@@ -565,7 +566,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
             hint: pgErr?.hint,
           });
         }
-        Sentry.captureException(e, {
+        Sentry.captureException(toError(e), {
           tags: { flow: 'submitAudioEntry', code: pgErr?.code },
           extra: { message: pgErr?.message, details: pgErr?.details, hint: pgErr?.hint },
         });
@@ -677,7 +678,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           // — and would otherwise be indistinguishable from a user who simply
           // has no insights yet.
           sb.loadInsights(20).catch((e) => {
-            Sentry.captureException(e, {
+            Sentry.captureException(toError(e), {
               tags: { module: 'journal', flow: 'initialize', operation: 'loadInsights' },
             });
             return [];
@@ -806,7 +807,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         isLoading: false, error: null,
       });
     } catch (e) {
-      Sentry.captureException(e, { tags: { flow: 'loadAll' } });
+      // GOO-507: capture the normalized Error, never the raw thrown value —
+      // Supabase/Firestore reject with plain objects, and a raw capture produced
+      // production events titled "loadAll" with an empty message and no stack.
+      // `extra.thrown` keeps the original value's shape (Sentry serializes it)
+      // so a message-less throw is still diagnosable.
+      Sentry.captureException(toError(e), { tags: { flow: 'loadAll' }, extra: { thrown: e } });
       // A full reload supersedes any prior pagination state: clear the load-more
       // spinner AND the stale page error (the failure is surfaced via `error`),
       // so the footer retry doesn't linger alongside the full-reload error.
@@ -843,7 +849,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         isLoadingMore: false,
       });
     } catch (e) {
-      Sentry.captureException(e instanceof Error ? e : new Error(String(e)), {
+      Sentry.captureException(toError(e), {
         tags: { module: 'journal', operation: 'load_more', flow: 'feed' },
       });
       // Keep the loaded entries visible; the feed footer surfaces a retry.
@@ -878,7 +884,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     sb.subscribePrompts(scheduleReload)
       .then((fn) => { if (cancelled) fn(); else unsub = fn; })
       .catch((e) => {
-        Sentry.captureException(e instanceof Error ? e : new Error(String(e)), {
+        Sentry.captureException(toError(e), {
           tags: { module: 'journal', operation: 'subscribe_prompts', flow: 'prompts' },
         });
       });
@@ -953,7 +959,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       });
       if (stage && isTerminal && !get().isLoading) {
         void get().loadAll().catch((e) => {
-          Sentry.captureException(e, { tags: { flow: 'loadAllAfterPipeline', entryId } });
+          Sentry.captureException(toError(e), { tags: { flow: 'loadAllAfterPipeline', entryId } });
         });
       }
     };
@@ -983,7 +989,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
             stopPolling();
           }
         } catch (e) {
-          Sentry.captureException(e, { tags: { flow: 'pipelineSnapshot', entryId } });
+          Sentry.captureException(toError(e), { tags: { flow: 'pipelineSnapshot', entryId } });
         }
       };
       // A realtime channel close/timeout is a transport hiccup (e.g. the WebSocket
@@ -1011,7 +1017,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         }
         if (!get().isLoading) {
           void get().loadAll().catch((e) => {
-            Sentry.captureException(e, { tags: { flow: 'pipelinePollGiveUp', entryId } });
+            Sentry.captureException(toError(e), { tags: { flow: 'pipelinePollGiveUp', entryId } });
           });
         }
       };
@@ -1037,7 +1043,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           }
           feed(row); // feed() stops polling + marks done on a terminal status
         } catch (e) {
-          Sentry.captureException(e, { tags: { flow: 'pipelinePoll', entryId } });
+          Sentry.captureException(toError(e), { tags: { flow: 'pipelinePoll', entryId } });
         } finally {
           polling = false;
         }
@@ -1075,11 +1081,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
             const row = await sb.getEntryStatus(entryId);
             if (row && !cancelled && !gotRealtime) feed(row);
           } catch (e) {
-            Sentry.captureException(e, { tags: { flow: 'pipelineSeed', entryId } });
+            Sentry.captureException(toError(e), { tags: { flow: 'pipelineSeed', entryId } });
           }
         })
         .catch((err) => {
-          Sentry.captureException(err, { tags: { flow: 'pipelineListener', entryId } });
+          Sentry.captureException(toError(err), { tags: { flow: 'pipelineListener', entryId } });
           // Listener failed to attach — poll as a fallback rather than erroring out.
           startPolling();
         });
@@ -1099,11 +1105,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           const data = snap.data();
           apply(data.status || 'unknown', dateFromTimestamp(data.updatedAt)?.getTime(), data.analysisError);
         } catch (e) {
-          Sentry.captureException(e, { tags: { flow: 'pipelineSnapshot', entryId } });
+          Sentry.captureException(toError(e), { tags: { flow: 'pipelineSnapshot', entryId } });
         }
       },
       (err) => {
-        Sentry.captureException(err, { tags: { flow: 'pipelineListener', entryId } });
+        Sentry.captureException(toError(err), { tags: { flow: 'pipelineListener', entryId } });
         set((s) => ({
           pipelineErrors: { ...s.pipelineErrors, [entryId]: err.message || String(err) },
         }));
@@ -1208,7 +1214,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     void sb.markInsightRead(insightId).catch((e) => {
       // Normalised to an Error like the rest of this file, so Sentry groups these together
       // and gets a stack rather than a stringified object.
-      Sentry.captureException(e instanceof Error ? e : new Error(String(e)), {
+      Sentry.captureException(toError(e), {
         tags: { module: 'journal', flow: 'markInsightRead' },
         extra: { insightId },
       });
@@ -1228,7 +1234,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           : { insights: [...state.insights, mapped] });
         return mapped;
       } catch (e) {
-        Sentry.captureException(e, { tags: { flow: 'loadInsight', insightId } });
+        Sentry.captureException(toError(e), { tags: { flow: 'loadInsight', insightId } });
         return null;
       }
     }
@@ -1256,7 +1262,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         : { insights: [...state.insights, insight] });
       return insight;
     } catch (e) {
-      Sentry.captureException(e, { tags: { flow: 'loadInsight', insightId } });
+      Sentry.captureException(toError(e), { tags: { flow: 'loadInsight', insightId } });
       return null;
     }
   },
@@ -1272,7 +1278,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       try {
         return await sb.loadEntryParts(entryId);
       } catch (e) {
-        Sentry.captureException(e, { tags: { flow: 'loadEntryParts', entryId } });
+        Sentry.captureException(toError(e), { tags: { flow: 'loadEntryParts', entryId } });
         return [];
       }
     }
@@ -1297,7 +1303,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       });
       return entryParts;
     } catch (e) {
-      Sentry.captureException(e, { tags: { flow: 'loadEntryParts', entryId } });
+      Sentry.captureException(toError(e), { tags: { flow: 'loadEntryParts', entryId } });
       return [];
     }
   },
@@ -1309,7 +1315,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       try {
         return await sb.loadEntryPersons(entryId);
       } catch (e) {
-        Sentry.captureException(e, { tags: { flow: 'loadEntryPersons', entryId } });
+        Sentry.captureException(toError(e), { tags: { flow: 'loadEntryPersons', entryId } });
         return [];
       }
     }
@@ -1326,7 +1332,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       });
       return entryPersons;
     } catch (e) {
-      Sentry.captureException(e, { tags: { flow: 'loadEntryPersons', entryId } });
+      Sentry.captureException(toError(e), { tags: { flow: 'loadEntryPersons', entryId } });
       return [];
     }
   },
@@ -1338,7 +1344,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       try {
         return await sb.loadPartAppearances(partId, limit);
       } catch (e) {
-        Sentry.captureException(e, { tags: { flow: 'loadPartAppearances', partId } });
+        Sentry.captureException(toError(e), { tags: { flow: 'loadPartAppearances', partId } });
         return [];
       }
     }
@@ -1357,7 +1363,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         // Part.color is string | null (GOO-437); FSPart keeps `color?: string`.
         return { ...part, color: part.color ?? undefined };
       } catch (e) {
-        Sentry.captureException(e, { tags: { flow: 'loadPart', partId } });
+        Sentry.captureException(toError(e), { tags: { flow: 'loadPart', partId } });
         return null;
       }
     }
@@ -1378,7 +1384,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         color: data.color ?? undefined,
       };
     } catch (e) {
-      Sentry.captureException(e, { tags: { flow: 'loadPart', partId } });
+      Sentry.captureException(toError(e), { tags: { flow: 'loadPart', partId } });
       return null;
     }
   },
@@ -1390,7 +1396,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       try {
         return await sb.loadMentionAppearances(personId, limit);
       } catch (e) {
-        Sentry.captureException(e, { tags: { flow: 'loadMentionAppearances', personId } });
+        Sentry.captureException(toError(e), { tags: { flow: 'loadMentionAppearances', personId } });
         return [];
       }
     }
@@ -1404,7 +1410,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     try {
       return await sb.loadRelatedParts(personId);
     } catch (e) {
-      Sentry.captureException(e, { tags: { flow: 'loadRelatedParts', personId } });
+      Sentry.captureException(toError(e), { tags: { flow: 'loadRelatedParts', personId } });
       return [];
     }
   },
@@ -1430,7 +1436,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
             }
           : null;
       } catch (e) {
-        Sentry.captureException(e, { tags: { flow: 'loadMention', personId } });
+        Sentry.captureException(toError(e), { tags: { flow: 'loadMention', personId } });
         return null;
       }
     }
@@ -1456,7 +1462,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         summary: data.summary ?? undefined,
       };
     } catch (e) {
-      Sentry.captureException(e, { tags: { flow: 'loadMention', personId } });
+      Sentry.captureException(toError(e), { tags: { flow: 'loadMention', personId } });
       return null;
     }
   },
