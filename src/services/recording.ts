@@ -63,6 +63,9 @@ import {
   extractTranscription,
   isTransientHttpStatus,
   isRetryableDownloadError,
+  hasEnoughDiskForModelDownload,
+  isStorageError,
+  MODEL_STORAGE_MESSAGE,
   shouldResumeIncompleteDownload,
   whisperDownloadBackoffMs,
   type WhisperTranscriptionResult,
@@ -411,11 +414,47 @@ async function ensureModelDownloaded(
         notifyDownloadProgressListener(onDownloadProgress, lastDownloadProgress);
       }
 
-      await FileSystem.makeDirectoryAsync(whisperCacheDir(), { intermediates: true });
+      await FileSystem.makeDirectoryAsync(whisperCacheDir(), { intermediates: true }).catch(
+        async (e) => {
+          // Kotlin's mkdirs() swallows ENOSPC and expo throws a message with no
+          // storage keyword, so isStorageError can't see it. Disambiguate with
+          // the probe: a failed mkdir on a disk too small for the model gets the
+          // storage copy (the gate below would block with it anyway); anything
+          // else propagates untouched.
+          const free = await FileSystem.getFreeDiskStorageAsync().catch(() => null);
+          if (isStorageError(e) || (free != null && !hasEnoughDiskForModelDownload(free, 0))) {
+            throw new Error(MODEL_STORAGE_MESSAGE);
+          }
+          throw e;
+        }
+      );
       await purgeStaleModels();
       let resumeData = await readDownloadResumeData();
+      // Delete a non-resumable orphan BEFORE probing free space, so its bytes
+      // count as reclaimed. Probing first wedged the device that crashed at 90%
+      // of a first download: the ~133 MB orphan depleted `freeBytes`, counted as
+      // 0 downloaded, and every retry threw the storage message while the app
+      // itself held the space (caught in the GOO-501 adversarial review).
       if (info.exists && info.size !== WHISPER_MODEL_BYTES && !resumeData) {
         await FileSystem.deleteAsync(cached, { idempotent: true });
+      }
+
+      // GOO-501: free-space pre-check BEFORE any bytes move. A device without
+      // room for the ~148 MB model previously failed mid-write with ENOSPC and
+      // the copy blamed Wi-Fi. A RESUMABLE partial only needs its remaining
+      // bytes (its own size is already spent from `freeBytes`); a probe failure
+      // fails open (the write still surfaces a real shortage below).
+      const freeBytes = await FileSystem.getFreeDiskStorageAsync().catch(() => null);
+      const partialBytes =
+        info.exists && info.size !== WHISPER_MODEL_BYTES && resumeData ? (info.size ?? 0) : 0;
+      if (!hasEnoughDiskForModelDownload(freeBytes, partialBytes)) {
+        addAppBreadcrumb(
+          'whisper.download',
+          'Blocked whisper model download: not enough free disk space',
+          { freeBytes: freeBytes ?? -1, partialBytes },
+          'warning'
+        );
+        throw new Error(MODEL_STORAGE_MESSAGE);
       }
 
       // Bounded retry with exponential backoff + jitter. Hugging Face's CDN throws
@@ -478,10 +517,14 @@ async function ensureModelDownloaded(
           terminal: !lastFailureRetryable,
         },
       });
+      // GOO-501: a disk-full failure gets the storage message — "try again
+      // later" (let alone Wi-Fi copy upstream) points the user at the wrong fix.
       throw new Error(
-        lastFailureRetryable
-          ? 'The voice model download keeps failing. Please check your connection and try again.'
-          : 'The voice model could not be prepared. Please try again later.'
+        isStorageError(finalError)
+          ? MODEL_STORAGE_MESSAGE
+          : lastFailureRetryable
+            ? 'The voice model download keeps failing. Please check your connection and try again.'
+            : 'The voice model could not be prepared. Please try again later.'
       );
     } finally {
       downloadInFlight = null;

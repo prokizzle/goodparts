@@ -79,8 +79,74 @@ const RETRYABLE_DOWNLOAD_ERROR_PATTERNS = [
 export function isRetryableDownloadError(error: unknown): boolean {
   const message = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
   if (!message) return false;
+  // GOO-501: a disk-full write can wrap a message that also matches a broad
+  // network pattern (e.g. "download failed: No space left on device" contains
+  // "resolve host"-adjacent noise on some OEMs). Storage failures are never
+  // transient — retrying cannot free disk space — so they win outright.
+  if (isStorageError(error)) return false;
   return RETRYABLE_DOWNLOAD_ERROR_PATTERNS.some((pattern) => message.includes(pattern));
 }
+
+// ---------------------------------------------------------------------------
+// GOO-501 — free-space gate for the ~148 MB whisper model download. Without it
+// an ENOSPC write failed terminally and the copy blamed Wi-Fi.
+// ---------------------------------------------------------------------------
+
+/**
+ * Write headroom demanded beyond the model's remaining bytes: temp-file slack,
+ * resume bookkeeping, and room so the download doesn't wedge the device at
+ * 0 bytes free. With the 148 MB model this puts a fresh download's requirement
+ * at ~198 MB — the "about 200 MB" the user-facing copy quotes.
+ */
+export const WHISPER_DOWNLOAD_HEADROOM_BYTES = 50 * 1024 * 1024;
+
+/**
+ * Whether the device has room to download the rest of the model. Resuming a
+ * partial file only needs the REMAINING bytes plus headroom — demanding the
+ * full budget again would wrongly block the resume that finishes the last few
+ * MB. `freeBytes: null` means the free-space probe itself failed; fail OPEN so
+ * a probe error never blocks a download the disk could actually hold (a real
+ * shortage still surfaces as ENOSPC from the write, classified below).
+ */
+export function hasEnoughDiskForModelDownload(
+  freeBytes: number | null,
+  alreadyDownloadedBytes: number
+): boolean {
+  if (freeBytes == null) return true;
+  const remaining = Math.max(WHISPER_MODEL_BYTES - alreadyDownloadedBytes, 0);
+  return freeBytes >= remaining + WHISPER_DOWNLOAD_HEADROOM_BYTES;
+}
+
+// Platform disk-full signatures: POSIX ENOSPC (errno 28) as Android/Linux and
+// iOS surface it, iOS's NSFileWriteOutOfSpaceError, and the plainer phrasings
+// OEM download stacks wrap around them.
+const STORAGE_ERROR_PATTERNS = [
+  'enospc',
+  'no space left',
+  'out of space',
+  'not enough space',
+  // Also matches MODEL_STORAGE_MESSAGE itself, so the stable copy re-entering
+  // the classifier (a wrapped rethrow) still reads as a storage failure.
+  'not enough free space',
+  'disk full',
+  'storage full',
+  'nsfilewriteoutofspaceerror',
+];
+
+/** Whether a thrown download/write error is a disk-space failure. */
+export function isStorageError(error: unknown): boolean {
+  const message = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  if (!message) return false;
+  return STORAGE_ERROR_PATTERNS.some((pattern) => message.includes(pattern));
+}
+
+/**
+ * The stable user-facing storage message. recording.ts throws it (pre-check and
+ * ENOSPC classification) and recordModelStatus passes it through verbatim so the
+ * failure card blames storage instead of Wi-Fi.
+ */
+export const MODEL_STORAGE_MESSAGE =
+  'Not enough free space for the voice model. Free up about 200 MB and tap the mic to retry.';
 
 /**
  * Keep only a genuine partial download for a range resume. Empty or oversized

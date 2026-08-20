@@ -1,4 +1,5 @@
 import type { WhisperPrepState } from '../../hooks/whisperPrepUtils';
+import { MODEL_STORAGE_MESSAGE } from '../../services/recordingUtils';
 
 /** Clamp a [0,1] progress fraction to an integer percent. */
 function clampedPercent(progress: number): number {
@@ -30,7 +31,14 @@ export function recordModelStatus(state: WhisperPrepState): RecordModelStatus {
     case 'ready':
       return { ready: true, hint: null, error: null };
     case 'error':
-      return { ready: false, hint: null, error: PREPARE_FAILED };
+      // GOO-501: an out-of-disk failure carries the stable storage message from
+      // the download pipeline. Pass it through verbatim — telling that user to
+      // find Wi-Fi points them at the wrong fix.
+      return {
+        ready: false,
+        hint: null,
+        error: state.error === MODEL_STORAGE_MESSAGE ? MODEL_STORAGE_MESSAGE : PREPARE_FAILED,
+      };
     case 'downloading':
       return {
         ready: false,

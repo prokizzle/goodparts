@@ -1,4 +1,5 @@
 import { recordModelStatus } from '../recordModelStatus';
+import { MODEL_STORAGE_MESSAGE } from '../../../services/recordingUtils';
 
 describe('recordModelStatus', () => {
   it('is ready only when prep reaches ready', () => {
@@ -35,5 +36,20 @@ describe('recordModelStatus', () => {
       expect(s.hint).toBeTruthy();
       expect(s.error).toBeNull();
     }
+  });
+});
+
+// GOO-501: an out-of-disk failure must surface the storage message, not blame Wi-Fi.
+describe('storage failure copy (GOO-501)', () => {
+  it('passes the storage message through instead of the Wi-Fi retry copy', () => {
+    const s = recordModelStatus({ phase: 'error', progress: 0, error: MODEL_STORAGE_MESSAGE });
+    expect(s.ready).toBe(false);
+    expect(s.error).toBe(MODEL_STORAGE_MESSAGE);
+    expect(s.error).not.toMatch(/wi[-‑‐]?fi/i);
+  });
+
+  it('keeps the generic Wi-Fi retry copy for every other failure', () => {
+    const s = recordModelStatus({ phase: 'error', progress: 0, error: 'Network request failed' });
+    expect(s.error).toMatch(/retry/i);
   });
 });

@@ -27,6 +27,10 @@ import {
   stripNonSpeechMarkers,
   isTransientHttpStatus,
   isRetryableDownloadError,
+  hasEnoughDiskForModelDownload,
+  isStorageError,
+  MODEL_STORAGE_MESSAGE,
+  WHISPER_DOWNLOAD_HEADROOM_BYTES,
   shouldResumeIncompleteDownload,
   whisperDownloadBackoffMs,
 } from '../recordingUtils';
@@ -523,5 +527,73 @@ describe('whisperDownloadBackoffMs', () => {
     const value = whisperDownloadBackoffMs(1);
     expect(value).toBeGreaterThanOrEqual(0);
     expect(value).toBeLessThanOrEqual(WHISPER_DOWNLOAD_BACKOFF_BASE_MS);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// GOO-501 — free-space gate + honest storage-failure classification.
+// ---------------------------------------------------------------------------
+
+describe('model download free-space gate (GOO-501)', () => {
+  const MB = 1024 * 1024;
+
+  it('requires the full model plus headroom on a fresh download', () => {
+    // 148 MB model + write headroom (temp file, resume bookkeeping). 200 MB free
+    // comfortably clears it; 100 MB cannot hold the model at all.
+    expect(hasEnoughDiskForModelDownload(200 * MB, 0)).toBe(true);
+    expect(hasEnoughDiskForModelDownload(100 * MB, 0)).toBe(false);
+  });
+
+  it('only requires the REMAINING bytes when resuming a partial download', () => {
+    // 140 MB already on disk: needing another ~200 MB free would wrongly block
+    // the resume that finishes the last 8 MB.
+    expect(hasEnoughDiskForModelDownload(60 * MB, 140 * MB)).toBe(true);
+  });
+
+  it('fails open when the free-space probe itself failed', () => {
+    // A probe error must not block the download — the write will surface a real
+    // ENOSPC if space is genuinely short.
+    expect(hasEnoughDiskForModelDownload(null, 0)).toBe(true);
+  });
+
+  it('publishes the headroom constant the copy references', () => {
+    expect(WHISPER_DOWNLOAD_HEADROOM_BYTES).toBe(50 * MB);
+  });
+});
+
+describe('isStorageError (GOO-501)', () => {
+  it('recognises the platform disk-full signatures', () => {
+    for (const message of [
+      'ENOSPC: no space left on device',
+      'write failed: No space left on device (28)',
+      'NSFileWriteOutOfSpaceError: the volume is out of space',
+      'There is not enough space to download the file',
+      'Disk full while writing chunk',
+    ]) {
+      expect(isStorageError(new Error(message))).toBe(true);
+    }
+  });
+
+  it('does not classify network or generic failures as storage', () => {
+    expect(isStorageError(new Error('Network request failed'))).toBe(false);
+    expect(isStorageError(new Error('404 not found'))).toBe(false);
+    expect(isStorageError(null)).toBe(false);
+  });
+
+  it('storage errors are never retryable', () => {
+    // The retry loop must break immediately — looping cannot free disk space.
+    expect(isRetryableDownloadError(new Error('ENOSPC: no space left on device'))).toBe(false);
+  });
+});
+
+describe('MODEL_STORAGE_MESSAGE (GOO-501)', () => {
+  it('blames storage, names the amount, and never mentions Wi-Fi', () => {
+    expect(MODEL_STORAGE_MESSAGE).toContain('200 MB');
+    expect(MODEL_STORAGE_MESSAGE).not.toMatch(/wi[-‑‐]?fi/i);
+  });
+
+  it('is itself classified as a storage error when rethrown', () => {
+    // A wrapped rethrow of the stable copy must not lose its classification.
+    expect(isStorageError(new Error(MODEL_STORAGE_MESSAGE))).toBe(true);
   });
 });
