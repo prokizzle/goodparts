@@ -27,6 +27,7 @@ import {
   stripNonSpeechMarkers,
   isTransientHttpStatus,
   isRetryableDownloadError,
+  audioFocusStopAction,
   hasEnoughDiskForModelDownload,
   isStorageError,
   MODEL_STORAGE_MESSAGE,
@@ -595,5 +596,31 @@ describe('MODEL_STORAGE_MESSAGE (GOO-501)', () => {
   it('is itself classified as a storage error when rethrown', () => {
     // A wrapped rethrow of the stable copy must not lose its classification.
     expect(isStorageError(new Error(MODEL_STORAGE_MESSAGE))).toBe(true);
+  });
+});
+
+describe('audioFocusStopAction (GOO-500)', () => {
+  it('ends the take when another app takes the microphone/audio focus', () => {
+    // A phone call surfaces as transient loss; a media app grabbing full focus
+    // as loss. Both silence the mic at the HAL — keeping the take running would
+    // produce a silent WAV with no explanation.
+    expect(audioFocusStopAction('loss')).toBe('stop');
+    expect(audioFocusStopAction('transient-loss')).toBe('stop');
+  });
+
+  it('ignores focus events that do not silence the mic', () => {
+    // Ducking lowers PLAYBACK volume only; gain means focus came back.
+    expect(audioFocusStopAction('transient-loss-duck')).toBe('none');
+    expect(audioFocusStopAction('gain')).toBe('none');
+    expect(audioFocusStopAction('unknown')).toBe('none');
+  });
+});
+
+describe('audioFocusStopAction — silenced (GOO-500 review)', () => {
+  it('ends the take when the HAL reports our capture client silenced', () => {
+    // Covers the call-BEFORE-take ordering: a focus request denied mid-call
+    // never enters the focus stack, so no loss event ever fires — the silenced
+    // recording-config callback is the only honest signal.
+    expect(audioFocusStopAction('silenced')).toBe('stop');
   });
 });

@@ -16,8 +16,10 @@ export interface RecordingFlowMessage {
  * hard error, or nothing. A successful transcription (result non-null)
  * always becomes a hint regardless of reason.
  */
+export type AutoStopReason = 'capped' | 'backgrounded' | 'interrupted';
+
 export function messageForAutoStop(
-  reason: 'capped' | 'backgrounded',
+  reason: AutoStopReason,
   hasResult: boolean
 ): RecordingFlowMessage {
   if (hasResult) {
@@ -27,7 +29,10 @@ export function messageForAutoStop(
     return {
       hint: reason === 'capped'
         ? `Reached the ${Math.round(RECORDING_MAX_DURATION_SEC / 60)} minute limit. Saving your entry…`
-        : 'Recording stopped because GoodParts was interrupted. Saving your entry…',
+        : reason === 'interrupted'
+          // GOO-500: another app took the microphone (phone call, assistant).
+          ? 'Recording was interrupted by another app using the microphone. Saving what was captured…'
+          : 'Recording stopped because GoodParts was interrupted. Saving your entry…',
       error: null,
     };
   }
@@ -35,7 +40,9 @@ export function messageForAutoStop(
     hint: null,
     error: reason === 'capped'
       ? `Reached the ${Math.round(RECORDING_MAX_DURATION_SEC / 60)} minute limit but transcription failed.`
-      : 'Recording stopped because GoodParts was interrupted and transcription failed.',
+      : reason === 'interrupted'
+        ? 'Recording was interrupted by another app using the microphone and transcription failed.'
+        : 'Recording stopped because GoodParts was interrupted and transcription failed.',
   };
 }
 

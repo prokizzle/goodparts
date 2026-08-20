@@ -148,6 +148,33 @@ export function isStorageError(error: unknown): boolean {
 export const MODEL_STORAGE_MESSAGE =
   'Not enough free space for the voice model. Free up about 200 MB and tap the mic to retry.';
 
+// ---------------------------------------------------------------------------
+// GOO-500 — Android audio focus during capture. The AudioFocus local module
+// emits these change types; this decides what the running take does about them.
+// ---------------------------------------------------------------------------
+
+/** Focus change types emitted by modules/audio-focus (Android only). */
+export type AudioFocusChangeType =
+  | 'loss'
+  | 'transient-loss'
+  | 'transient-loss-duck'
+  | 'gain'
+  | 'silenced';
+
+/**
+ * What a running take should do on an audio-focus change. A phone call DURING a
+ * take surfaces as transient loss and a media app grabbing full focus as loss —
+ * both silence the mic at the HAL, so keeping the take running would only
+ * produce a silent WAV with no explanation. 'silenced' is the recording-config
+ * callback reporting our capture client silenced (API 29+): it covers the
+ * call-BEFORE-take ordering, where the focus request is denied outright and no
+ * loss event can ever fire. Ducking affects playback volume, not capture, and
+ * gain means focus came back; neither ends the take.
+ */
+export function audioFocusStopAction(type: string): 'stop' | 'none' {
+  return type === 'loss' || type === 'transient-loss' || type === 'silenced' ? 'stop' : 'none';
+}
+
 /**
  * Keep only a genuine partial download for a range resume. Empty or oversized
  * files cannot be continued safely and must restart from zero.

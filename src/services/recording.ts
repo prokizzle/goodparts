@@ -4,6 +4,12 @@ import { AppState, Platform, type AppStateStatus } from 'react-native';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from './sentry';
+import {
+  abandonRecordingFocus,
+  requestRecordingFocus,
+  subscribeAudioFocusChange,
+} from './audioFocus';
+import type { AutoStopReason } from './recordingFlowMessages';
 // SDK 56 split expo-file-system into a new File/Directory/Paths API + a
 // legacy subpath. The download-with-progress helper we need lives in the
 // legacy module; switch to the new API in a follow-up refactor.
@@ -59,6 +65,7 @@ import {
   pcmCaptureTuning,
   appStateAutoStopAction,
   appStateAutoStopGraceMs,
+  audioFocusStopAction,
   normalizeRecordingError,
   extractTranscription,
   isTransientHttpStatus,
@@ -1699,7 +1706,7 @@ export interface StartRecordingCallbacks {
    * persisting the result via this callback — there is no return-value path
    * for non-user-initiated stops.
    */
-  onAutoStop?: (result: RecordingResult | null, reason: 'capped' | 'backgrounded') => void;
+  onAutoStop?: (result: RecordingResult | null, reason: AutoStopReason) => void;
 }
 
 /** A live mic capture: `start()` opens the PCM stream, `stop()` closes it and
@@ -1715,6 +1722,13 @@ let trackedDuration = 0;
 let warnFired = false;
 let isProcessingStop = false;
 let appStateSubscription: { remove: () => void } | null = null;
+// GOO-500 (Android): transient audio focus held for the take + the focus-change
+// subscription that ends it honestly when another app takes the microphone.
+let audioFocusUnsub: (() => void) | null = null;
+// A stop-worthy focus event that landed BEFORE `capture` was committed (the
+// native 'silenced' event is edge-triggered and never re-fires) — applied the
+// moment the take goes live, cleared on every teardown.
+let pendingFocusInterrupt: string | null = null;
 let appStateLast: AppStateStatus = 'active';
 // Armed on Android when 'background' arrives; fires the auto-stop only if the app
 // has not come back to 'active' within the grace window. A runtime-permission
@@ -1950,6 +1964,19 @@ function createPcmCapture(): ActiveCapture {
   };
 }
 
+/**
+ * GOO-500: drop the focus-change subscription and give transient audio focus
+ * back so paused media can resume. Best effort; safe to call when never taken.
+ */
+function releaseAudioFocus(): void {
+  pendingFocusInterrupt = null;
+  if (audioFocusUnsub) {
+    try { audioFocusUnsub(); } catch { /* best effort */ }
+    audioFocusUnsub = null;
+  }
+  abandonRecordingFocus();
+}
+
 function clearArmedAutoStop(): void {
   if (armedAutoStopTimer) { clearTimeout(armedAutoStopTimer); armedAutoStopTimer = null; }
 }
@@ -1970,6 +1997,7 @@ function releaseScreenAwake(): void {
 function resetRecorderState(): void {
   if (timer) { clearInterval(timer); timer = null; }
   if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
+  releaseAudioFocus();
   clearArmedAutoStop();
   releaseScreenAwake();
   capture = null;
@@ -2092,15 +2120,16 @@ function detachRunningCapture(): {
   isProcessingStop = true;
   if (timer) { clearInterval(timer); timer = null; }
   if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
+  releaseAudioFocus();
   clearArmedAutoStop();
   releaseScreenAwake();
   return detached;
 }
 
 async function triggerAutoStop(
-  reason: 'capped' | 'backgrounded',
+  reason: AutoStopReason,
   onStateChange: (state: Partial<RecordingState>) => void,
-  onAutoStop?: (result: RecordingResult | null, reason: 'capped' | 'backgrounded') => void
+  onAutoStop?: (result: RecordingResult | null, reason: AutoStopReason) => void
 ): Promise<void> {
   if (autoStopInFlight) return;
   const detached = detachRunningCapture();
@@ -2249,9 +2278,41 @@ export async function startRecording(
     warnFired = false;
     if (timer) { clearInterval(timer); timer = null; }
     if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
+    releaseAudioFocus();
     clearArmedAutoStop();
     appStateLast = AppState.currentState;
     safeNotify(onStateChange, { isRecording: true, isTranscribing: false, duration: 0, partialTranscript: '', error: null });
+    // GOO-500 (Android; 'unavailable' elsewhere): take transient audio focus
+    // BEFORE capture starts so other media pauses instead of playing into the
+    // first moments of the take, and the API 29+ silenced-recording callback is
+    // registered before any audio flows (a take started mid-call is silenced
+    // from its very first buffer). A call DURING the take surfaces as transient
+    // loss; a call BEFORE it denies the request outright and is caught by the
+    // 'silenced' event instead — a denied request never enters the focus stack,
+    // so no loss event can fire for it. Denied focus is non-fatal: the take
+    // still records. Only a genuine DENIAL is breadcrumbed — 'unavailable' is
+    // every iOS take and must stay silent. Every failure/teardown path below
+    // runs releaseAudioFocus(), so a failed start cannot leak the focus.
+    const focusOutcome = requestRecordingFocus();
+    if (focusOutcome === 'denied') {
+      addAppBreadcrumb('recording', 'Transient audio focus denied', undefined, 'warning');
+    }
+    pendingFocusInterrupt = null;
+    audioFocusUnsub = subscribeAudioFocusChange((type) => {
+      if (audioFocusStopAction(type) !== 'stop') return;
+      if (capture === active) {
+        addAppBreadcrumb('recording', 'Recording interrupted by audio focus loss', { type });
+        void triggerAutoStop('interrupted', onStateChange, callbacks.onAutoStop);
+      } else {
+        // `capture` is committed only after start() resolves, and the native
+        // 'silenced' event is edge-triggered — it never re-fires. Dropping an
+        // event in that window would leave a mid-call take recording HAL
+        // silence to the cap, so LATCH it and apply it the moment the take
+        // goes live below. Teardown paths clear the latch.
+        pendingFocusInterrupt = type;
+      }
+    });
+
     addAppBreadcrumb('recording', 'Recording started');
     // Bounded like the other native awaits — a wedged start() must not latch
     // startInFlight true and brick the mic button (the finally clears it).
@@ -2283,6 +2344,13 @@ export async function startRecording(
     capture = active;
     activePromptId = promptId;
     activeSubject = subject;
+    if (pendingFocusInterrupt !== null) {
+      // A stop-worthy focus event fired while start() was still resolving.
+      const type = pendingFocusInterrupt;
+      pendingFocusInterrupt = null;
+      addAppBreadcrumb('recording', 'Recording interrupted by audio focus loss', { type });
+      void triggerAutoStop('interrupted', onStateChange, callbacks.onAutoStop);
+    }
     holdScreenAwake();
     timer = setInterval(() => {
       trackedDuration++;
@@ -2332,6 +2400,7 @@ export async function startRecording(
         }, autoStopGraceMs);
       }
     });
+
   } catch (e) {
     // Stop the capture THIS call created (not the module global) so its mic
     // stream can't leak if start() partially succeeded. Fire-and-forget: awaiting

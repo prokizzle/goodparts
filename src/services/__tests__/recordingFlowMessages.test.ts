@@ -80,3 +80,20 @@ describe('emptyFlowMessage', () => {
     expect(msg.error).toBeNull();
   });
 });
+
+// GOO-500: another app taking audio focus (phone call, assistant) ends the take
+// with honest copy instead of leaving a silently-truncated WAV unexplained.
+describe('messageForAutoStop — interrupted (GOO-500)', () => {
+  it('surfaces a saving hint when the interrupted take was captured', () => {
+    const m = messageForAutoStop('interrupted', true);
+    expect(m.error).toBeNull();
+    expect(m.hint).toMatch(/interrupted|microphone/i);
+    expect(m.hint).toMatch(/saving/i);
+  });
+
+  it('surfaces an error when the interrupted take also failed to transcribe', () => {
+    const m = messageForAutoStop('interrupted', false);
+    expect(m.hint).toBeNull();
+    expect(m.error).toMatch(/interrupted|microphone/i);
+  });
+});
