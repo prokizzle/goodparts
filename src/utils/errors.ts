@@ -48,3 +48,31 @@ export function isUnsupportedPushEnvironmentError(value: unknown): boolean {
   // surfaces at error level instead of being downgraded to a warning.
   return m.includes('firebaseapp is not initialized') || m.includes('googleservicesfile');
 }
+
+/**
+ * True when a thrown value is a transient server-side failure from Expo's
+ * push-token service. `expo-notifications` wraps every non-OK response from
+ * the token endpoint as "Error encountered while fetching Expo token, expected
+ * an OK response, received: <status> (body: ...)" — and a 5xx there is an
+ * Expo-side outage the app can neither cause nor fix (GOO-509 was a Gateway
+ * Timeout). Callers downgrade these to warning-level so a passing outage does
+ * not page as an app error; 4xx from the same wrapper stays at error level
+ * because a client-side mistake (bad projectId, revoked credentials) IS
+ * actionable. The "fetching Expo token" marker keeps unrelated gateway
+ * timeouts (Supabase, model download) out of this classifier.
+ */
+export function isTransientPushTokenServiceError(value: unknown): boolean {
+  const message = messageOf(value);
+  if (message === undefined) return false;
+  const m = message.toLowerCase();
+  if (!m.includes('fetching expo token')) return false;
+  return (
+    m.includes('gateway timeout') ||
+    m.includes('bad gateway') ||
+    m.includes('service unavailable') ||
+    m.includes('internal server error') ||
+    // HTTP/2 responses have no reason phrase, so the wrapper's statusInfo
+    // falls back to the bare numeric status: "received: 504 (body: ...)".
+    /received:\s*5\d\d\b/.test(m)
+  );
+}

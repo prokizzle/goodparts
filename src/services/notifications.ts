@@ -3,7 +3,11 @@ import * as Sentry from '@sentry/react-native';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 import { getReminders, buildWeeklyTriggers, type ReminderPrefs } from './reminderPreferences';
-import { toError, isUnsupportedPushEnvironmentError } from '../utils/errors';
+import {
+  toError,
+  isUnsupportedPushEnvironmentError,
+  isTransientPushTokenServiceError,
+} from '../utils/errors';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ensureSupabaseAuth, USE_SUPABASE } from '../supabase/config';
 import { registerPushToken } from '../supabase/journal';
@@ -145,6 +149,21 @@ export async function registerForPushNotifications(
         },
         // Keep the original message so a misclassification (or an upstream
         // wording change) is still diagnosable without re-raising to error.
+        extra: { originalMessage: toError(e).message },
+      });
+      return null;
+    }
+    // A 5xx from Expo's token endpoint is their outage, not our bug (GOO-509
+    // was a Gateway Timeout): warn, don't error — the next launch retries.
+    if (isTransientPushTokenServiceError(e)) {
+      Sentry.captureMessage('Push token unavailable: Expo token service transient failure', {
+        level: 'warning',
+        tags: {
+          module: 'notifications',
+          phase: 'register',
+          operation: 'push_token',
+          flow: 'notifications',
+        },
         extra: { originalMessage: toError(e).message },
       });
       return null;

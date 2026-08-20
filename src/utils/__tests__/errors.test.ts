@@ -1,4 +1,8 @@
-import { toError, isUnsupportedPushEnvironmentError } from '../errors';
+import {
+  toError,
+  isUnsupportedPushEnvironmentError,
+  isTransientPushTokenServiceError,
+} from '../errors';
 
 describe('toError', () => {
   it('returns the same Error instance when given an Error', () => {
@@ -84,5 +88,84 @@ describe('isUnsupportedPushEnvironmentError', () => {
     expect(isUnsupportedPushEnvironmentError(undefined)).toBe(false);
     expect(isUnsupportedPushEnvironmentError({ code: 12 })).toBe(false);
     expect(isUnsupportedPushEnvironmentError(42)).toBe(false);
+  });
+});
+
+describe('isTransientPushTokenServiceError (GOO-509)', () => {
+  // The exact production signature that filed the ticket.
+  const gatewayTimeout =
+    'Error encountered while fetching Expo token, expected an OK response, received: Gateway Timeout (body: "").';
+
+  it('matches the Gateway Timeout signature from Sentry', () => {
+    expect(isTransientPushTokenServiceError(new Error(gatewayTimeout))).toBe(true);
+  });
+
+  it.each(['Bad Gateway', 'Service Unavailable', 'Internal Server Error'])(
+    'matches sibling 5xx status "%s" from the same wrapper',
+    (status) => {
+      expect(
+        isTransientPushTokenServiceError(
+          new Error(
+            `Error encountered while fetching Expo token, expected an OK response, received: ${status} (body: "").`,
+          ),
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it('matches a non-Error object carrying the signature message', () => {
+    expect(isTransientPushTokenServiceError({ message: gatewayTimeout })).toBe(true);
+  });
+
+  it.each(['500', '502', '503', '504'])(
+    'matches a bare numeric 5xx "%s" (HTTP/2 has no reason phrase)',
+    (code) => {
+      expect(
+        isTransientPushTokenServiceError(
+          new Error(
+            `Error encountered while fetching Expo token, expected an OK response, received: ${code} (body: "").`,
+          ),
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it('does NOT match a bare numeric 4xx from the token endpoint', () => {
+    expect(
+      isTransientPushTokenServiceError(
+        new Error(
+          'Error encountered while fetching Expo token, expected an OK response, received: 403 (body: "").',
+        ),
+      ),
+    ).toBe(false);
+  });
+
+  it('does NOT match a 4xx from the token endpoint — client errors are actionable', () => {
+    expect(
+      isTransientPushTokenServiceError(
+        new Error(
+          'Error encountered while fetching Expo token, expected an OK response, received: Forbidden (body: "").',
+        ),
+      ),
+    ).toBe(false);
+  });
+
+  it('does NOT match a gateway timeout from some other service (needs the token-fetch marker)', () => {
+    expect(isTransientPushTokenServiceError(new Error('Gateway Timeout'))).toBe(false);
+    expect(
+      isTransientPushTokenServiceError(new Error('supabase request failed: Gateway Timeout')),
+    ).toBe(false);
+  });
+
+  it('does NOT match the missing-FCM-config signature (that is the other classifier)', () => {
+    expect(
+      isTransientPushTokenServiceError(new Error('Default FirebaseApp is not initialized')),
+    ).toBe(false);
+  });
+
+  it('returns false when there is no usable message', () => {
+    expect(isTransientPushTokenServiceError(null)).toBe(false);
+    expect(isTransientPushTokenServiceError(undefined)).toBe(false);
+    expect(isTransientPushTokenServiceError({ code: 504 })).toBe(false);
   });
 });
