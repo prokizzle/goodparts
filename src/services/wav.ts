@@ -78,51 +78,24 @@ export function wavHeader(
 }
 
 /**
- * Assemble already-decoded PCM byte chunks into a full WAV file, returned as
- * base64 (write it with `FileSystem.writeAsStringAsync(uri, out, { encoding:
- * Base64 })`). Returns null when there is no audio.
+ * The WAV file as a sequence of byte chunks — the 44-byte header first, then the
+ * non-empty PCM chunks BY REFERENCE (GOO-492). Returns null when there is no audio.
  *
- * Taking raw bytes (rather than base64 strings) lets the recorder decode each
- * mic chunk as it arrives and hold the capture buffer as `Uint8Array`s — ~1
- * byte per PCM byte instead of ~2.67 (base64 chars in a UTF-16 JS string) — so
- * a long unattended recording keeps a much smaller live footprint.
+ * Deliberately not an assembled buffer and not base64: a 30-minute take is 57.6 MB
+ * of PCM, and the previous stop path built a second full-size Uint8Array and then a
+ * 76.8-million-char base64 string to hand across the bridge — a several-hundred-MB
+ * Hermes transient and a multi-second JS freeze, OOM/LMK territory on 3–4 GB
+ * devices. The writer streams these chunks through a FileHandle instead, so the
+ * peak transient on stop is one mic chunk.
  */
-export function buildWavBase64FromBytes(
+export function wavFileChunks(
   pcmChunks: Uint8Array[],
   sampleRate = 16000,
   channels = 1,
   bitsPerSample = 16,
-): string | null {
+): Uint8Array[] | null {
   const parts = pcmChunks.filter((p) => p.length > 0);
   const dataLength = parts.reduce((n, p) => n + p.length, 0);
   if (dataLength === 0) return null;
-
-  const header = wavHeader(dataLength, sampleRate, channels, bitsPerSample);
-  const wav = new Uint8Array(header.length + dataLength);
-  wav.set(header, 0);
-  let offset = header.length;
-  for (const p of parts) {
-    wav.set(p, offset);
-    offset += p.length;
-  }
-  return bytesToBase64(wav);
-}
-
-/**
- * Assemble the mic's base64 PCM chunks into a full WAV file, returned as base64.
- * Convenience wrapper over `buildWavBase64FromBytes` for callers that still hold
- * base64 chunks. Returns null when there is no audio.
- */
-export function buildWavBase64(
-  pcmChunksBase64: string[],
-  sampleRate = 16000,
-  channels = 1,
-  bitsPerSample = 16,
-): string | null {
-  return buildWavBase64FromBytes(
-    pcmChunksBase64.map(base64ToBytes),
-    sampleRate,
-    channels,
-    bitsPerSample,
-  );
+  return [wavHeader(dataLength, sampleRate, channels, bitsPerSample), ...parts];
 }

@@ -13,7 +13,12 @@ import { initWhisper } from 'whisper.rn';
 // @ts-ignore - @fugood/react-native-audio-pcm-stream ships types under a different module name.
 import LiveAudioStream from '@fugood/react-native-audio-pcm-stream';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { base64ToBytes, buildWavBase64FromBytes } from './wav';
+import { base64ToBytes, wavFileChunks } from './wav';
+// The NEW expo-file-system API, alongside the legacy import above: FileHandle's
+// synchronous writeBytes passes Uint8Arrays over JSI by reference, which is what
+// lets the stop path write a 30-minute WAV without ever materialising it as one
+// buffer or as base64 (GOO-492). Migrating the legacy download helpers is separate.
+import { File, FileMode } from 'expo-file-system';
 import {
   initialQueueState,
   enqueue,
@@ -1417,8 +1422,8 @@ async function enqueueTranscription(
   onStateChange: (state: Partial<RecordingState>) => void,
   owns: () => boolean,
 ): Promise<void> {
-  const wavBase64 = chunks.length > 0 ? buildWavBase64FromBytes(chunks, PCM_SAMPLE_RATE) : null;
-  if (!wavBase64) {
+  const wavChunks = chunks.length > 0 ? wavFileChunks(chunks, PCM_SAMPLE_RATE) : null;
+  if (!wavChunks) {
     // Nothing captured — surface the transient banner only if we still own the
     // UI (a newer recording may have claimed it during capture.stop()).
     if (owns()) {
@@ -1440,9 +1445,19 @@ async function enqueueTranscription(
   const createdAt = Date.now();
 
   await FileSystem.makeDirectoryAsync(whisperCacheDir(), { intermediates: true });
-  await FileSystem.writeAsStringAsync(wavUri, wavBase64, {
-    encoding: FileSystem.EncodingType.Base64,
-  });
+  // Stream header + PCM chunks through a FileHandle instead of one base64 string
+  // (GOO-492): the old writeAsStringAsync path shipped ~2.67 base64 chars per PCM
+  // byte across the bridge — ~77 M chars for a 30-minute take — with a full-WAV
+  // Uint8Array behind it. writeBytes is synchronous JSI; each chunk crosses by
+  // reference and the peak transient on this path is one mic chunk.
+  const wavFile = new File(wavUri);
+  wavFile.create({ overwrite: true, intermediates: true });
+  const handle = wavFile.open(FileMode.Truncate);
+  try {
+    for (const part of wavChunks) handle.writeBytes(part);
+  } finally {
+    handle.close();
+  }
 
   // Stamped at creation, from the session that actually recorded it. Never re-derived
   // later: by the time the worker drains this job the current uid may have rotated, and

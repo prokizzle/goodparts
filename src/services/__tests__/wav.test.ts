@@ -1,10 +1,4 @@
-import {
-  base64ToBytes,
-  bytesToBase64,
-  wavHeader,
-  buildWavBase64,
-  buildWavBase64FromBytes,
-} from '../wav';
+import { base64ToBytes, bytesToBase64, wavHeader, wavFileChunks } from '../wav';
 
 const bytes = (...b: number[]) => new Uint8Array(b);
 
@@ -69,42 +63,42 @@ describe('wavHeader', () => {
   });
 });
 
-describe('buildWavBase64', () => {
-  it('returns null when there is no audio', () => {
-    expect(buildWavBase64([])).toBeNull();
-    expect(buildWavBase64([''])).toBeNull();
-  });
-
-  it('prepends a valid header and concatenates the PCM chunks', () => {
-    const pcmA = bytes(1, 2, 3, 4);
-    const pcmB = bytes(5, 6);
-    const out = buildWavBase64([bytesToBase64(pcmA), bytesToBase64(pcmB)]);
+describe('wavFileChunks (GOO-492)', () => {
+  // The stop path used to assemble the whole WAV into one Uint8Array and then one
+  // base64 string — a 30-minute take is 57.6 MB of PCM, 76.8 M base64 chars, and a
+  // several-hundred-MB Hermes transient plus a multi-second JS freeze on low-RAM
+  // devices. The writer now streams these chunks through a FileHandle instead, so
+  // the peak transient is one mic chunk. This helper owns the byte math.
+  it('returns the header first, then the non-empty PCM chunks, uncopied', () => {
+    const a = bytes(1, 2, 3);
+    const b = bytes(4, 5);
+    const out = wavFileChunks([a, bytes(), b]);
     expect(out).not.toBeNull();
-    const wav = base64ToBytes(out!);
-    expect(wav.length).toBe(44 + 6);
-    expect(String.fromCharCode(...Array.from(wav.slice(0, 4)))).toBe('RIFF');
-    expect(new DataView(wav.buffer).getUint32(40, true)).toBe(6); // data length
-    expect(Array.from(wav.slice(44))).toEqual([1, 2, 3, 4, 5, 6]); // concatenated PCM
-  });
-});
-
-describe('buildWavBase64FromBytes', () => {
-  it('returns null when there is no audio', () => {
-    expect(buildWavBase64FromBytes([])).toBeNull();
-    expect(buildWavBase64FromBytes([bytes()])).toBeNull(); // only empty chunks
+    expect(out).toHaveLength(3);
+    // Same references — the whole point is no concatenated copy.
+    expect(out![1]).toBe(a);
+    expect(out![2]).toBe(b);
   });
 
-  it('assembles byte chunks with default 16k/mono/16-bit args', () => {
-    // Called with a single arg so the default sampleRate/channels/bitsPerSample
-    // params are exercised (the base64 wrapper always passes them explicitly).
-    const out = buildWavBase64FromBytes([bytes(1, 2, 3, 4), bytes(5, 6)]);
-    expect(out).not.toBeNull();
-    const wav = base64ToBytes(out!);
-    expect(wav.length).toBe(44 + 6);
-    const v = new DataView(wav.buffer);
-    expect(v.getUint32(24, true)).toBe(16000); // default sample rate
-    expect(v.getUint16(22, true)).toBe(1); // default mono
-    expect(v.getUint16(34, true)).toBe(16); // default bits
-    expect(Array.from(wav.slice(44))).toEqual([1, 2, 3, 4, 5, 6]);
+  it('sizes the header for the total PCM byte length', () => {
+    const out = wavFileChunks([bytes(1, 2, 3), bytes(4, 5)])!;
+    const header = out[0];
+    expect(header).toHaveLength(44);
+    const v = new DataView(header.buffer, header.byteOffset, header.byteLength);
+    expect(v.getUint32(40, true)).toBe(5); // data chunk size
+    expect(v.getUint32(4, true)).toBe(36 + 5); // RIFF size
+  });
+
+  it('passes sample-rate and format through to the header', () => {
+    const out = wavFileChunks([bytes(1, 2)], 16000, 1, 16)!;
+    const v = new DataView(out[0].buffer);
+    expect(v.getUint32(24, true)).toBe(16000);
+    expect(v.getUint16(22, true)).toBe(1);
+    expect(v.getUint16(34, true)).toBe(16);
+  });
+
+  it('returns null when there is no audio — empty chunks are not a WAV', () => {
+    expect(wavFileChunks([])).toBeNull();
+    expect(wavFileChunks([bytes(), bytes()])).toBeNull();
   });
 });
