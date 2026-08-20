@@ -58,6 +58,7 @@
         }
       ],
       "./plugins/withAndroidNoBackup",
+      "./plugins/withAndroidLargeScreenPortrait",
       [
         "expo-widgets",
         {
