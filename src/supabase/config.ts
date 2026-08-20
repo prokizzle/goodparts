@@ -1,8 +1,13 @@
 import 'react-native-url-polyfill/auto';
 import { createClient } from '@supabase/supabase-js';
 
-import { secureSessionStorage, hasPersistedSessionMarker } from './secureStorage';
-import { shouldBlockAnonymousSignIn } from '../services/secureStoreAccess';
+import {
+  clearSessionMarker,
+  hasPersistedSessionMarker,
+  probePersistedSessionBlob,
+  secureSessionStorage,
+} from './secureStorage';
+import { shouldBlockAnonymousSignInWithBlobProbe } from '../services/secureStoreAccess';
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL;
 // Accept either name for the anon (publishable) key.
@@ -67,8 +72,15 @@ export async function ensureSupabaseAuth(): Promise<string> {
   // robo crawl's second signup, 73 s after the first, was this path). The adapter
   // maintains a non-secret marker alongside the secure blob; while it says a session
   // exists, fail this call — the next one retries the read — rather than sign up.
-  if (shouldBlockAnonymousSignIn(await hasPersistedSessionMarker(SESSION_STORAGE_KEY))) {
+  const sessionMarkerPresent = await hasPersistedSessionMarker(SESSION_STORAGE_KEY);
+  const blobProbe = sessionMarkerPresent
+    ? await probePersistedSessionBlob(SESSION_STORAGE_KEY)
+    : 'absent';
+  if (shouldBlockAnonymousSignInWithBlobProbe(sessionMarkerPresent, blobProbe)) {
     throw new Error('Your session could not be read from secure storage. Please try again.');
+  }
+  if (sessionMarkerPresent && blobProbe === 'absent') {
+    await clearSessionMarker(SESSION_STORAGE_KEY);
   }
 
   // De-dupe concurrent callers so two simultaneous calls don't each create an

@@ -8,6 +8,7 @@ import {
   secureStoreFailureReport,
   sessionPresenceKey,
   shouldBlockAnonymousSignIn,
+  shouldBlockAnonymousSignInWithBlobProbe,
   shouldReportSecureStoreFailureAsError,
   shouldRetrySecureGet,
 } from '../secureStoreAccess';
@@ -229,5 +230,18 @@ describe('anonymous sign-in guard (GOO-490)', () => {
 
   it('lets a genuinely fresh install sign up', () => {
     expect(shouldBlockAnonymousSignIn(false)).toBe(false);
+  });
+
+  it('does not block when the marker outlived a removed session blob', () => {
+    expect(shouldBlockAnonymousSignInWithBlobProbe(true, 'absent')).toBe(false);
+  });
+
+  it('still blocks while the blob exists but is unreadable', () => {
+    expect(shouldBlockAnonymousSignInWithBlobProbe(true, 'present')).toBe(true);
+    expect(shouldBlockAnonymousSignInWithBlobProbe(true, 'unreadable')).toBe(true);
+  });
+
+  it('lets sign-up proceed when neither marker nor blob exists', () => {
+    expect(shouldBlockAnonymousSignInWithBlobProbe(false, 'absent')).toBe(false);
   });
 });

@@ -163,3 +163,21 @@ export function sessionPresenceKey(storageKey: string): string {
 export function shouldBlockAnonymousSignIn(sessionMarkerPresent: boolean): boolean {
   return sessionMarkerPresent;
 }
+
+/** Whether a persisted session blob still exists anywhere we wrote one (GOO-490). */
+export type SessionBlobProbe = 'present' | 'absent' | 'unreadable';
+
+/**
+ * GOO-490 blocks minting while the marker says a session existed. The marker can
+ * outlive the blob — sign-out clears secure storage first and the marker clear is
+ * best-effort, so a failed AsyncStorage.remove leaves marker=true with no blob and
+ * bricks bootstrap until app data is cleared. Only block when the blob probe says
+ * present or unreadable (fail closed on Keystore hiccups while probing).
+ */
+export function shouldBlockAnonymousSignInWithBlobProbe(
+  sessionMarkerPresent: boolean,
+  blobProbe: SessionBlobProbe,
+): boolean {
+  if (!sessionMarkerPresent) return false;
+  return blobProbe !== 'absent';
+}

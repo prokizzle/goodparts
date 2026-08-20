@@ -23,6 +23,7 @@ import {
   secureStoreFailureReport,
   sessionPresenceKey,
   shouldRetrySecureGet,
+  type SessionBlobProbe,
 } from '../services/secureStoreAccess';
 import { addAppBreadcrumb } from '../services/sentry';
 import { toError } from '../utils/errors';
@@ -147,6 +148,43 @@ export async function hasPersistedSessionMarker(key: string): Promise<boolean> {
     return (await AsyncStorage.getItem(sessionPresenceKey(key))) === '1';
   } catch {
     return false;
+  }
+}
+
+/** Clear a stale presence marker after confirming the session blob is gone. */
+export async function clearSessionMarker(key: string): Promise<void> {
+  await markSessionPresent(key, false);
+}
+
+/**
+ * Whether any session bytes still exist in secure or legacy storage (GOO-490).
+ * Used before blocking anonymous sign-in on a presence marker alone.
+ */
+export async function probePersistedSessionBlob(key: string): Promise<SessionBlobProbe> {
+  if (!isSafeSecureStoreKey(key)) {
+    try {
+      return (await AsyncStorage.getItem(key)) !== null ? 'present' : 'absent';
+    } catch {
+      return 'unreadable';
+    }
+  }
+  try {
+    const meta = decodeChunkMeta(await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS));
+    if (meta) return 'present';
+  } catch (e) {
+    // Any failure to READ the secure store means we cannot rule the blob out —
+    // fail closed as 'unreadable'. Only a genuine 'unavailable' (SecureStore
+    // module missing) falls through: there the plaintext AsyncStorage copy is
+    // the only place a blob could live, matching recoverSecureGet's fallback
+    // rule. Falling through on interaction-denied (locked device) or a Keystore
+    // hiccup would read empty AsyncStorage post-migration, answer 'absent', and
+    // clear the marker guarding a session that still exists.
+    if (classifySecureStoreFailure(e) !== 'unavailable') return 'unreadable';
+  }
+  try {
+    return (await AsyncStorage.getItem(key)) !== null ? 'present' : 'absent';
+  } catch {
+    return 'unreadable';
   }
 }
 
