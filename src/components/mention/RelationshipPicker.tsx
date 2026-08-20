@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { Tracking } from '../../design-tokens/typography';
@@ -22,6 +23,7 @@ interface RelationshipPickerProps {
  *  Selecting hands the field to the user; Clear returns it to the model. */
 export function RelationshipPicker({ visible, personName, current, onSelect, onClose }: RelationshipPickerProps) {
   const { colors, type } = useTheme();
+  const insets = useSafeAreaInsets();
   const styles = makeStyles(colors);
   const [custom, setCustom] = useState('');
 
@@ -39,8 +41,20 @@ export function RelationshipPicker({ visible, personName, current, onSelect, onC
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
-      <Pressable style={styles.backdrop} onPress={close} accessibilityRole="button" accessibilityLabel="Close relationship picker">
-        <Pressable style={styles.sheet} onPress={() => {}} accessible={false}>
+      {/* The "Something else…" row is a TextInput at the bottom of the sheet, and under
+          edge-to-edge Android adjustResize no longer resizes modal content (RN forces
+          modals edge-to-edge at the host level) — without this the keyboard covers the
+          field while typing (GOO-493). `padding` behaves on both platforms. */}
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
+        <Pressable style={styles.backdrop} onPress={close} accessibilityRole="button" accessibilityLabel="Close relationship picker">
+          {/* Bottom inset added at render, mirroring ContentMenu: the sheet sits on the
+              screen edge, and under edge-to-edge the last row otherwise lands under the
+              home indicator / 3-button nav scrim. */}
+          <Pressable
+            style={[styles.sheet, { paddingBottom: styles.sheet.paddingVertical + insets.bottom }]}
+            onPress={() => {}}
+            accessible={false}
+          >
           <Text style={[type.sectionEyebrow, styles.heading, { color: colors.textSecondary }]}>
             {`How do you know ${personName}?`}
           </Text>
@@ -97,14 +111,16 @@ export function RelationshipPicker({ visible, personName, current, onSelect, onC
               </TouchableOpacity>
             ) : null}
           </ScrollView>
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
+    flex: { flex: 1 },
     backdrop: {
       flex: 1,
       backgroundColor: colors.scrim,

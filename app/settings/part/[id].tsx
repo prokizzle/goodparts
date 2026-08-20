@@ -274,7 +274,11 @@ export default function ManagePart() {
 
       {/* Merge picker */}
       <Modal visible={mergeOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setMergeOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: 12 }}>
+        {/* pageSheet is iOS-only; Android renders this as a full-screen edge-to-edge
+            dialog, so without the top inset the title and Close sit under the status
+            bar (GOO-493). Same shape as RecordModal (insets.top + a small nudge);
+            12 keeps this modal's previous visual rhythm. */}
+        <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top + 12 }}>
           <View style={styles.modalHead}>
             <Text style={[type.title2, { color: colors.textPrimary }]}>Merge into “{part.name}”</Text>
             <TouchableOpacity
