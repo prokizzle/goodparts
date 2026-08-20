@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { View, Text, Animated, StyleSheet } from 'react-native';
 import { PipelineJob, stagesFor, jobProgress } from '../data/pipeline';
-import { Tracking } from '../design-tokens/typography';
+import { FontFamilies, Tracking } from '../design-tokens/typography';
 import { useTheme } from '../theme/ThemeContext';
 import { useReduceMotionLive } from '../hooks/useReduceMotionLive';
 import { Motion } from '../design-tokens/motion';
@@ -69,6 +69,6 @@ const styles = StyleSheet.create({
     position: 'absolute', left: -4, top: -4,
     width: 16, height: 16, borderRadius: 8, borderWidth: 1.5,
   },
-  label: { fontSize: 12.5, fontWeight: '600', letterSpacing: Tracking.label },
-  pct: { fontSize: 11.5, fontWeight: '500' },
+  label: { fontFamily: FontFamilies.sansBold, fontSize: 12.5, fontWeight: '600', letterSpacing: Tracking.label },
+  pct: { fontFamily: FontFamilies.sans, fontSize: 11.5, fontWeight: '500' },
 });

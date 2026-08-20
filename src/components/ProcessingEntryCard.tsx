@@ -2,7 +2,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { PipelineJob, stagesFor, jobProgress } from '../data/pipeline';
 import { Radius } from '../design-tokens/spacing';
-import { Tracking } from '../design-tokens/typography';
+import { FontFamilies, Tracking } from '../design-tokens/typography';
 import { useTheme } from '../theme/ThemeContext';
 import { WorkingIndicator } from './WorkingIndicator';
 import { GoodPartsIcon } from './GoodPartsIcon';
@@ -65,8 +65,8 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet
   },
   cardFailed: { borderColor: 'rgba(196,91,74,0.2)' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  hint: { fontSize: 11.5, fontWeight: '600', color: colors.textMuted, letterSpacing: Tracking.subtle },
-  voiceBadge: { fontSize: 11.5, fontWeight: '600' },
+  hint: { fontFamily: FontFamilies.sansBold, fontSize: 11.5, fontWeight: '600', color: colors.textMuted, letterSpacing: Tracking.subtle },
+  voiceBadge: { fontFamily: FontFamilies.sansBold, fontSize: 11.5, fontWeight: '600' },
   statusText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, fontStyle: 'italic', marginBottom: 10 },
   statusTextFailed: { color: colors.textPrimary },
   progressTrack: {

@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { HitTarget, hitSlopToReach } from '../../src/design-tokens/spacing';
+import { FontFamilies } from '../../src/design-tokens/typography';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { JOB_TYPES, stagesFor } from '../../src/data/pipeline';
 import { JobStateChip } from '../../src/components/JobStateChip';
@@ -131,7 +132,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       alignItems: 'center',
       gap: 4,
     },
-    backText: { fontSize: 14, color: c.primary, fontWeight: '600' },
+    backText: { fontFamily: FontFamilies.sansBold, fontSize: 14, color: c.primary, fontWeight: '600' },
     headerRight: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     body: { paddingHorizontal: 20, paddingTop: 6 },
   });

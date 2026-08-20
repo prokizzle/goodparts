@@ -3,7 +3,7 @@ import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../src/design-tokens/colors';
-import { Tracking, Typography } from '../../src/design-tokens/typography';
+import { FontFamilies, Tracking, Typography } from '../../src/design-tokens/typography';
 import { HitTarget, Radius } from '../../src/design-tokens/spacing';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
@@ -295,7 +295,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
     appearanceList: { gap: 10 },
     appearance: { padding: 14, borderRadius: Radius.lg, minHeight: HitTarget, justifyContent: 'center' },
     appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    appearanceDate: { fontSize: 11.5, fontWeight: '700', color: colors.textMuted },
+    appearanceDate: { fontFamily: FontFamilies.sansBold, fontSize: 11.5, fontWeight: '700', color: colors.textMuted },
     cap: { textAlign: 'center', paddingTop: 4 },
     // One tone for all five stances. The vocabulary is roughly ordered, so a colour
     // ramp across it would read as a scale — and GOO-377 forbids anything that turns

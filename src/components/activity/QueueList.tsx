@@ -2,6 +2,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../theme/ThemeContext';
 import { Radius } from '../../design-tokens/spacing';
+import { FontFamilies } from '../../design-tokens/typography';
 import { JOB_TYPES } from '../../data/pipeline';
 import { JobStateChip } from '../JobStateChip';
 import { PendingTakePeek } from '../navigation/PendingTakePeek';
@@ -80,6 +81,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet
   pendingRow: { borderRadius: Radius.lg, overflow: 'hidden' },
   rowContent: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   typeIndicator: { width: 10, height: 10, borderRadius: 5, flexShrink: 0 },
-  rowTitle: { fontSize: 14.5, fontWeight: '600', color: colors.textPrimary },
+  // GOO-502: bare fontWeight falls back to the system font; pair with the bold face.
+  rowTitle: { fontFamily: FontFamilies.sansBold, fontSize: 14.5, fontWeight: '600', color: colors.textPrimary },
   rowSub: { fontSize: 12.5, color: colors.textMuted, marginTop: 2 },
 });

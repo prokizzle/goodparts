@@ -1,6 +1,7 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { Radius } from '../../design-tokens/spacing';
+import { FontFamilies } from '../../design-tokens/typography';
 
 interface JobDonePanelProps {
   onView: () => void;
@@ -47,5 +48,5 @@ const styles = StyleSheet.create({
   },
   // Ink comes from the theme at render — '#fff' on the dark palette's light-sage
   // accent was 2.17:1 (GOO-437's Layer B, literal-coded so the token sweep missed it).
-  viewEntryText: { fontWeight: '600', fontSize: 14.5 },
+  viewEntryText: { fontFamily: FontFamilies.sansBold, fontWeight: '600', fontSize: 14.5 },
 });

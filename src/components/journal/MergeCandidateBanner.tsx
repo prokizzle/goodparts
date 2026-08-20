@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { HitTarget, Radius } from '../../design-tokens/spacing';
-import { Tracking } from '../../design-tokens/typography';
+import { FontFamilies, Tracking } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { useJournalStore } from '../../store/journalStore';
 import { GoodPartsIcon } from '../GoodPartsIcon';
@@ -132,8 +132,8 @@ const makeStyles = (
       justifyContent: 'center',
     },
     // GOO-437: on-accentDeep ink — textOnPrimary flips per palette (white was 2.67:1 in dark).
-    mergeText: { fontSize: 14, fontWeight: '700', color: colors.textOnPrimary },
+    mergeText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '700', color: colors.textOnPrimary },
     dismissBtn: { minHeight: HitTarget, paddingHorizontal: 8, justifyContent: 'center' },
-    dismissText: { fontSize: 14, fontWeight: '600', color: colors.textSecondary },
+    dismissText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '600', color: colors.textSecondary },
     disabled: { opacity: 0.5 },
   });

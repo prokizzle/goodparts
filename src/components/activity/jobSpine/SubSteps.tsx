@@ -1,6 +1,7 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { PipelineJob, PipelineStage } from '../../../data/pipeline';
 import { useTheme } from '../../../theme/ThemeContext';
+import { FontFamilies } from '../../../design-tokens/typography';
 import { GoodPartsIcon } from '../../GoodPartsIcon';
 
 interface SubStepsProps {
@@ -32,7 +33,7 @@ export function SubSteps({ stage, job }: SubStepsProps) {
               style={[
                 styles.subText,
                 { color: colors.textSecondary },
-                subActive && { fontWeight: '600', color: colors.textPrimary },
+                subActive && { fontFamily: FontFamilies.sansBold, fontWeight: '600', color: colors.textPrimary },
               ]}
             >
               {sub}
@@ -47,6 +48,6 @@ export function SubSteps({ stage, job }: SubStepsProps) {
 const styles = StyleSheet.create({
   subSteps: { marginTop: 7, gap: 4 },
   subStep: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  subDot: { width: 13, textAlign: 'center', fontWeight: '800', fontSize: 12 },
+  subDot: { width: 13, textAlign: 'center', fontFamily: FontFamilies.sansBold, fontWeight: '800', fontSize: 12 },
   subText: { fontSize: 12.5, lineHeight: 18 },
 });

@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../src/design-tokens/colors';
 import { HitTarget, hitSlopToReach, Radius } from '../../src/design-tokens/spacing';
 import { transcriptDisclosure } from '../../src/components/journal/transcriptDisclosure';
-import { Typography } from '../../src/design-tokens/typography';
+import { FontFamilies, Typography } from '../../src/design-tokens/typography';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { PartChip, SectionHead, SurfaceCard } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
@@ -354,7 +354,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   },
   backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
   statusBadge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 6 },
-  statusBadgeText: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
+  statusBadgeText: { fontFamily: FontFamilies.sansBold, fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
   body: { paddingHorizontal: 18 },
   reflect: { marginTop: 24, alignSelf: 'flex-start' },
   // GOO-449: grouping is SHOWN by spacing, not asserted by the heading — a
@@ -370,7 +370,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   // GOO-438: link-like disclosure label — informational text; accentDeep was
   // 2.82:1 on the light surface, so it reads in accentText.
   transcriptToggleText: {
-    fontFamily: Typography.body.fontFamily,
+    fontFamily: FontFamilies.sansBold,
     fontSize: 13.5,
     fontWeight: '600',
     color: colors.accentText,

@@ -1,6 +1,6 @@
 import { StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { Tracking, type ThemedTypography } from '../../design-tokens/typography';
+import { FontFamilies, Tracking, type ThemedTypography } from '../../design-tokens/typography';
 
 export const makeStyles = (
   colors: ReturnType<typeof useTheme>['colors'],
@@ -72,6 +72,7 @@ export const makeStyles = (
     // GOO-438: link-like label — accentDeep measured 2.82:1 on the light
     // surface, so the "Read" affordance reads in accentText.
     readLinkText: {
+      fontFamily: FontFamilies.sansBold,
       fontSize: 13,
       fontWeight: '700',
       color: colors.accentText,

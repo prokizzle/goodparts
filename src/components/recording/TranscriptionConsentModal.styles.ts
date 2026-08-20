@@ -1,5 +1,6 @@
 import { StyleSheet } from 'react-native';
 import { Radius } from '../../design-tokens/spacing';
+import { FontFamilies } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 
 type Colors = ReturnType<typeof useTheme>['colors'];
@@ -33,12 +34,12 @@ export const makeStyles = (colors: Colors) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    primaryText: { fontSize: 15, fontWeight: '700' },
+    primaryText: { fontFamily: FontFamilies.sansBold, fontSize: 15, fontWeight: '700' },
     secondaryBtn: {
       height: 48,
       alignItems: 'center',
       justifyContent: 'center',
       marginTop: 6,
     },
-    secondaryText: { fontSize: 14, fontWeight: '600' },
+    secondaryText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '600' },
   });

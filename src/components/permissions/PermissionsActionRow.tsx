@@ -1,5 +1,6 @@
 import { StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { Radius } from '../../design-tokens/spacing';
+import { FontFamilies } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import type { PermissionItem } from './permissionsCopy';
@@ -49,6 +50,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       backgroundColor: c.surface,
     },
     buttonText: {
+      fontFamily: FontFamilies.sansBold,
       fontSize: 15,
       fontWeight: '700',
       color: c.textOnPrimary,

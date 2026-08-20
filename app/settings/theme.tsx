@@ -77,7 +77,6 @@ const styles = StyleSheet.create({
   },
   check: {
     fontSize: 18,
-    fontWeight: '600',
     width: 20,
     textAlign: 'center',
   },

@@ -1,5 +1,6 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { hitSlopToReach, Radius } from '../../design-tokens/spacing';
+import { FontFamilies } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { IconButton } from '../primitives';
@@ -94,6 +95,7 @@ const makeStyles = (
       borderColor: colors.background,
     },
     iconBadgeText: {
+      fontFamily: FontFamilies.sansBold,
       fontSize: 9,
       fontWeight: '700',
       // GOO-437: badge fill is accent — light in dark mode, so the on-fill ink

@@ -10,4 +10,12 @@ const { getDefaultConfig } = require('expo/metro-config');
 
 const config = getDefaultConfig(__dirname);
 
+// GOO-502: the Android tab bar requires assets/tab-icons/*.xml (VectorDrawables
+// rendered by @expo/ui's Compose Icon). Expo's default assetExts includes xml
+// today; pin it explicitly so a Metro/Expo upgrade that drops the default can't
+// silently break the tab bar bundle.
+if (!config.resolver.assetExts.includes('xml')) {
+  config.resolver.assetExts.push('xml');
+}
+
 module.exports = config;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, TextInput, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Tracking, Typography } from '../../src/design-tokens/typography';
+import { FontFamilies, Tracking, Typography } from '../../src/design-tokens/typography';
 import { HitTarget, Radius, hitSlopToReach } from '../../src/design-tokens/spacing';
 import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
@@ -514,13 +514,13 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
       backgroundColor: colors.surfaceCard,
     },
     relatedGlyph: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-    relatedName: { flexShrink: 1, fontSize: 13.5, fontWeight: '700', color: colors.textPrimary },
+    relatedName: { flexShrink: 1, fontFamily: FontFamilies.sansBold, fontSize: 13.5, fontWeight: '700', color: colors.textPrimary },
     loading: { paddingVertical: 12, alignItems: 'flex-start' },
     empty: { marginTop: 2 },
     appearanceList: { gap: 10 },
     appearance: { padding: 14, borderRadius: Radius.lg, minHeight: HitTarget, justifyContent: 'center' },
     appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    appearanceDate: { fontSize: 11.5, fontWeight: '700', color: colors.textMuted },
+    appearanceDate: { fontFamily: FontFamilies.sansBold, fontSize: 11.5, fontWeight: '700', color: colors.textMuted },
     context: {
       marginTop: 8,
       fontFamily: Typography.body.fontFamily,

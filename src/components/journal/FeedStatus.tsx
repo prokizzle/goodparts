@@ -1,5 +1,6 @@
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { hitSlopToReach } from '../../design-tokens/spacing';
+import { FontFamilies } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 
@@ -60,5 +61,5 @@ const styles = StyleSheet.create({
   bannerText: { fontSize: 13, textAlign: 'center' },
   footer: { alignItems: 'center', paddingVertical: 18, gap: 8 },
   errorText: { fontSize: 13 },
-  retry: { fontSize: 14, fontWeight: '700' },
+  retry: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '700' },
 });

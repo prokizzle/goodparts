@@ -2,11 +2,14 @@ import { StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Host,
+  Icon,
+  Row,
   SegmentedButton,
   SingleChoiceSegmentedButtonRow,
+  Spacer,
   Text,
 } from '@expo/ui/jetpack-compose';
-import { fillMaxWidth, padding } from '@expo/ui/jetpack-compose/modifiers';
+import { fillMaxWidth, padding, width } from '@expo/ui/jetpack-compose/modifiers';
 import { useTheme } from '../../theme/ThemeContext';
 import { TAB_CONFIG, makeTabColors } from './tabConfig';
 import { NativeTabBarProps, navigateToTab, selectedTabName, visibleTabRoutes } from './tabBarUtils';
@@ -49,12 +52,22 @@ export function NativeTabBar(props: NativeTabBarProps) {
               }}
             >
               <SegmentedButton.Label>
-                <Text
-                  color={active ? tabColors.active : tabColors.inactive}
-                  style={{ typography: 'labelMedium', fontWeight: '700' }}
-                >
-                  {tab.label}
-                </Text>
+                {/* GOO-502: iOS shows SF Symbols + labels; parity via the
+                    generated Ionicons-shape drawables (tabConfig.androidIcon). */}
+                <Row verticalAlignment="center">
+                  <Icon
+                    source={tab.androidIcon}
+                    size={16}
+                    tint={active ? tabColors.active : tabColors.inactive}
+                  />
+                  <Spacer modifiers={[width(6)]} />
+                  <Text
+                    color={active ? tabColors.active : tabColors.inactive}
+                    style={{ typography: 'labelMedium', fontWeight: '700' }}
+                  >
+                    {tab.label}
+                  </Text>
+                </Row>
               </SegmentedButton.Label>
             </SegmentedButton>
           );

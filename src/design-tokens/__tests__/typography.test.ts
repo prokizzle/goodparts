@@ -1,5 +1,5 @@
 import type { TextStyle } from 'react-native';
-import { Typography, makeTypography, type TypographyVariant } from '../typography';
+import { Typography, makeTypography, type TypographyVariant, FontFamilies } from '../typography';
 import { Colors, ColorsDark, type ThemeColors } from '../colors';
 
 describe('Typography', () => {
@@ -149,4 +149,30 @@ describe('contrast matrix: every variant x every surface x both palettes', () =>
       expect(contrastRatio(textColor, surfaceColor)).toBeGreaterThanOrEqual(minimum);
     },
   );
+});
+
+// GOO-502: without includeFontPadding:false Android reserves extra vertical
+// space above/below DM Serif/DM Sans and baselines sit visibly lower than iOS
+// in fixed-height rows. iOS ignores the flag, so it lives on every variant.
+describe('includeFontPadding (GOO-502)', () => {
+  it('is disabled on every typography variant', () => {
+    for (const [name, style] of Object.entries(Typography)) {
+      expect({ name, includeFontPadding: (style as { includeFontPadding?: boolean }).includeFontPadding }).toEqual({
+        name,
+        includeFontPadding: false,
+      });
+    }
+  });
+});
+
+describe('FontFamilies (GOO-502)', () => {
+  it('exports the three loaded faces for call sites that set weight', () => {
+    // A bare fontWeight without a family falls back to the system font on both
+    // platforms; sweep sites use these names instead of retyping strings.
+    expect(FontFamilies).toEqual({
+      serif: 'DMSerifDisplay-Regular',
+      sans: 'DMSans-Regular',
+      sansBold: 'DMSans-Bold',
+    });
+  });
 });

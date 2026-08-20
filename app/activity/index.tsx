@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { STATUS_FILTERS, StatusFilter } from '../../src/design-tokens/colors';
 import { HitTarget, Radius } from '../../src/design-tokens/spacing';
+import { FontFamilies } from '../../src/design-tokens/typography';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { useJournalStore } from '../../src/store/journalStore';
@@ -143,7 +144,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       alignItems: 'center',
       gap: 4,
     },
-    headerButtonText: { fontSize: 14, color: colors.primary, fontWeight: '600' },
+    headerButtonText: { fontFamily: FontFamilies.sansBold, fontSize: 14, color: colors.primary, fontWeight: '600' },
     titleSection: { paddingHorizontal: 24, paddingBottom: 14 },
     filterRail: {
       paddingHorizontal: 20,
@@ -163,6 +164,6 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderColor: colors.hairline,
       alignItems: 'center',
     },
-    emptyTitle: { fontSize: 18, fontWeight: '600', color: colors.textPrimary, marginBottom: 6 },
+    emptyTitle: { fontFamily: FontFamilies.sansBold, fontSize: 18, fontWeight: '600', color: colors.textPrimary, marginBottom: 6 },
     emptyBody: { fontSize: 13.5, color: colors.textSecondary, textAlign: 'center', lineHeight: 19 },
   });

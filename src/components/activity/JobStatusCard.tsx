@@ -5,6 +5,7 @@ import { GoodPartsIcon } from '../GoodPartsIcon';
 import { statusTone, headlineStatus, headlineSubtext } from './activityDetailUtils';
 import { makeStyles } from './JobStatusCard.styles';
 import { useTheme } from '../../theme/ThemeContext';
+import { FontFamilies } from '../../design-tokens/typography';
 
 interface JobStatusCardProps {
   job: PipelineJob;
@@ -37,7 +38,8 @@ export function JobStatusCard({ job, stage }: JobStatusCardProps) {
         ) : (
           <View style={[styles.statusIcon, { backgroundColor: `${tone}1c`, borderColor: `${tone}55`, borderWidth: 1 }]}>
             {job.state === 'failed' ? (
-              <Text style={{ fontSize: 20, color: tone, fontWeight: '800' }}>!</Text>
+              // GOO-502: bare fontWeight falls back to the system font; pair with the bold face.
+              <Text style={{ fontFamily: FontFamilies.sansBold, fontSize: 20, color: tone, fontWeight: '800' }}>!</Text>
             ) : (
               <GoodPartsIcon name={job.state === 'done' ? 'check' : 'spinner'} size={20} color={tone} />
             )}

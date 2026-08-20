@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { Motion } from '../../design-tokens/motion';
+import { FontFamilies } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { JobStatusCard } from '../activity/JobStatusCard';
 import {
@@ -98,5 +99,10 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     footer: { height: 44, alignItems: 'center', justifyContent: 'center' },
     // GOO-438: link-like footer action — informational text; accentDeep was
     // 2.82:1 on light surfaces, so it reads in accentText.
-    footerText: { fontSize: 13, fontWeight: '600', color: colors.accentText },
+    footerText: {
+      fontFamily: FontFamilies.sansBold,
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.accentText,
+    },
   });

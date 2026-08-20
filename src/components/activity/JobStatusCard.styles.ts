@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native';
-import { type ThemedTypography } from '../../design-tokens/typography';
+import { FontFamilies, type ThemedTypography } from '../../design-tokens/typography';
 import { Radius } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 
@@ -45,11 +45,11 @@ export const makeStyles = (
       color: colors.textPrimary,
       lineHeight: type.title3.lineHeight,
     },
-    statusPct: { fontSize: 12.5, color: colors.textMuted, fontWeight: '600' },
+    statusPct: { fontFamily: FontFamilies.sansBold, fontSize: 12.5, color: colors.textMuted, fontWeight: '600' },
     statusSub: { fontSize: 12.5, color: colors.textMuted, marginTop: 2 },
     elapsedBlock: { alignItems: 'flex-end' },
-    elapsedLabel: { fontSize: 11, color: colors.textMuted, fontWeight: '500' },
-    elapsedValue: { fontSize: 13, color: colors.textPrimary, fontWeight: '600' },
+    elapsedLabel: { fontFamily: FontFamilies.sans, fontSize: 11, color: colors.textMuted, fontWeight: '500' },
+    elapsedValue: { fontFamily: FontFamilies.sansBold, fontSize: 13, color: colors.textPrimary, fontWeight: '600' },
     overallTrack: {
       height: 5,
       borderRadius: 3,

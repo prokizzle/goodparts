@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { JournalEntry } from '../../data/model';
 import { useTheme } from '../../theme/ThemeContext';
 import { Radius } from '../../design-tokens/spacing';
+import { FontFamilies } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { PressableSurface, SurfaceCard } from '../primitives';
 import { formatEntryDate, entrySnippet, entryStatusHint } from './journalEntrySelectors';
@@ -79,17 +80,22 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     entryMeta: {
       flex: 1,
+      fontFamily: FontFamilies.sansBold,
       fontSize: 11.5,
       fontWeight: '700',
       color: colors.textMuted,
     },
     statusHint: {
+      // GOO-502: italic dropped with the family fix — no DM Sans italic face is
+      // loaded, so iOS synthesized an oblique while Android (with the explicit
+      // family) would render upright anyway. Bold-only reads the same on both.
+      fontFamily: FontFamilies.sansBold,
       fontSize: 11.5,
       fontWeight: '600',
-      fontStyle: 'italic',
     },
     entryTitle: {
       marginTop: 8,
+      fontFamily: FontFamilies.sansBold,
       fontSize: 16,
       fontWeight: '700',
       lineHeight: 21,

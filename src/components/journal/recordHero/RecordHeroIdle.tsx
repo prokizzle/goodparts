@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { HitTarget, hitSlopToReach } from "../../../design-tokens/spacing";
+import { FontFamilies } from "../../../design-tokens/typography";
 import { useTheme } from "../../../theme/ThemeContext";
 import { ContentMenu } from "../../ContentMenu";
 import { GoodPartsIcon } from "../../GoodPartsIcon";
@@ -406,6 +407,9 @@ const makeStyles = (
       gap: 4,
     },
     freeLinkText: {
+      // GOO-502: a bare fontWeight falls back to the system font; pair it with
+      // the loaded bold face (iOS still reads the weight).
+      fontFamily: FontFamilies.sansBold,
       fontSize: 13.5,
       fontWeight: "600",
       color: colors.textSecondary,

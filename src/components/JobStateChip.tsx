@@ -1,7 +1,7 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { JobState, JOB_STATES } from '../data/pipeline';
 import { Radius } from '../design-tokens/spacing';
-import { Tracking } from '../design-tokens/typography';
+import { FontFamilies, Tracking } from '../design-tokens/typography';
 import { GoodPartsIcon } from './GoodPartsIcon';
 import { jobStateIcon } from './jobStateIcon';
 
@@ -26,6 +26,6 @@ export function JobStateChip({ state, compact = false }: Props) {
 const styles = StyleSheet.create({
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 3, borderRadius: Radius.pill },
   chipCompact: { paddingHorizontal: 7, paddingVertical: 2 },
-  label: { fontSize: 11.5, fontWeight: '600', letterSpacing: Tracking.subtle },
+  label: { fontFamily: FontFamilies.sansBold, fontSize: 11.5, fontWeight: '600', letterSpacing: Tracking.subtle },
   labelCompact: { fontSize: 10.5 },
 });

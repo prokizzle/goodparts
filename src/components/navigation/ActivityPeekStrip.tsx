@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget } from '../../design-tokens/spacing';
+import { FontFamilies } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { PressableSurface } from '../primitives';
 import type { PeekSummary } from './activityDrawerState';
@@ -60,7 +61,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderBottomWidth: 1,
       borderBottomColor: colors.hairline,
     },
-    label: { fontSize: 12.5, fontWeight: '600', color: colors.textSecondary, flexShrink: 1 },
+    label: { fontFamily: FontFamilies.sansBold, fontSize: 12.5, fontWeight: '600', color: colors.textSecondary, flexShrink: 1 },
     track: {
       flex: 1,
       height: 3,

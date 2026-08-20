@@ -1,4 +1,5 @@
 import { StyleProp, StyleSheet, Text, TouchableOpacity, View, ViewStyle } from 'react-native';
+import { FontFamilies } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 
@@ -47,6 +48,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   sectionActionText: {
+    fontFamily: FontFamilies.sansBold,
     fontSize: 13,
     fontWeight: '600',
   },

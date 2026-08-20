@@ -5,6 +5,16 @@ const serif = 'DMSerifDisplay-Regular';
 const sans = 'DMSans-Regular';
 const sansBold = 'DMSans-Bold';
 
+/** The loaded faces, for call sites that set a weight inline: a bare
+ *  `fontWeight` without a family falls back to the system font on BOTH
+ *  platforms (GOO-502) — pair weight with `FontFamilies.sansBold`. */
+export const FontFamilies = { serif, sans, sansBold } as const;
+
+// GOO-502: Android reserves extra vertical space for ascenders/descenders by
+// default (`includeFontPadding`), sinking DM Serif/DM Sans baselines visibly
+// below their iOS positions in fixed-height rows. iOS ignores the flag.
+const noFontPadding = { includeFontPadding: false as const };
+
 // Color is deliberately ABSENT from every static variant. RN <Text> does not
 // inherit color from parent views and has no global default we control, so a
 // baked-in hex here becomes the color everywhere a call site forgets to
@@ -15,27 +25,27 @@ const sansBold = 'DMSans-Bold';
 // in one. Theme-correct color is merged per variant by makeTypography below;
 // consume `type` from useTheme(), not this constant, for anything user-facing.
 export const Typography = StyleSheet.create({
-  display: { fontFamily: serif, fontSize: 34, lineHeight: 38, letterSpacing: -0.3 },
-  title: { fontFamily: serif, fontSize: 28, lineHeight: 32 },
-  title2: { fontFamily: serif, fontSize: 22, lineHeight: 26 },
+  display: { ...noFontPadding, fontFamily: serif, fontSize: 34, lineHeight: 38, letterSpacing: -0.3 },
+  title: { ...noFontPadding, fontFamily: serif, fontSize: 28, lineHeight: 32 },
+  title2: { ...noFontPadding, fontFamily: serif, fontSize: 22, lineHeight: 26 },
   // GOO-446: title3 is the serif FLOOR — DM Serif Display is optically wrong
   // below ~20 (the audit found it doing body work at 17-19). A serif heading
   // smaller than this becomes headline (sans), not a smaller serif.
-  title3: { fontFamily: serif, fontSize: 20, lineHeight: 24 },
-  headline: { fontFamily: sansBold, fontSize: 17, fontWeight: '600', lineHeight: 22 },
-  body: { fontFamily: sans, fontSize: 17, lineHeight: 24 },
-  subheadline: { fontFamily: sans, fontSize: 15, lineHeight: 20 },
+  title3: { ...noFontPadding, fontFamily: serif, fontSize: 20, lineHeight: 24 },
+  headline: { ...noFontPadding, fontFamily: sansBold, fontSize: 17, fontWeight: '600', lineHeight: 22 },
+  body: { ...noFontPadding, fontFamily: sans, fontSize: 17, lineHeight: 24 },
+  subheadline: { ...noFontPadding, fontFamily: sans, fontSize: 15, lineHeight: 20 },
   // GOO-446: the single most-used size in the app (22 sites) was not on the
   // scale — the scale was HIG sizes copied verbatim, describing an app other
   // than this one. Now it is on the scale.
-  callout: { fontFamily: sans, fontSize: 14, lineHeight: 19 },
-  footnote: { fontFamily: sans, fontSize: 13, lineHeight: 18 },
-  caption: { fontFamily: sans, fontSize: 12, lineHeight: 16 },
-  captionBold: { fontFamily: sansBold, fontSize: 12, fontWeight: '600', lineHeight: 16 },
-  sectionEyebrow: { fontFamily: sansBold, fontSize: 12, fontWeight: '600', letterSpacing: 1.5, textTransform: 'uppercase' },
-  tabLabel: { fontFamily: sansBold, fontSize: 10, fontWeight: '600', letterSpacing: 0.3 },
-  journalBody: { fontFamily: sans, fontSize: 17, lineHeight: 25 },
-  journalTime: { fontFamily: sans, fontSize: 12, fontVariant: ['tabular-nums'] },
+  callout: { ...noFontPadding, fontFamily: sans, fontSize: 14, lineHeight: 19 },
+  footnote: { ...noFontPadding, fontFamily: sans, fontSize: 13, lineHeight: 18 },
+  caption: { ...noFontPadding, fontFamily: sans, fontSize: 12, lineHeight: 16 },
+  captionBold: { ...noFontPadding, fontFamily: sansBold, fontSize: 12, fontWeight: '600', lineHeight: 16 },
+  sectionEyebrow: { ...noFontPadding, fontFamily: sansBold, fontSize: 12, fontWeight: '600', letterSpacing: 1.5, textTransform: 'uppercase' },
+  tabLabel: { ...noFontPadding, fontFamily: sansBold, fontSize: 10, fontWeight: '600', letterSpacing: 0.3 },
+  journalBody: { ...noFontPadding, fontFamily: sans, fontSize: 17, lineHeight: 25 },
+  journalTime: { ...noFontPadding, fontFamily: sans, fontSize: 12, fontVariant: ['tabular-nums'] },
 });
 
 // GOO-446: letter-spacing was 7 ad-hoc values across 25 declarations. Four

@@ -1,6 +1,7 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { PipelineJob, PipelineStage, StageStatus } from '../../../data/pipeline';
 import { useTheme } from '../../../theme/ThemeContext';
+import { FontFamilies } from '../../../design-tokens/typography';
 import { StageGlyph } from '../../StageGlyph';
 import { GoodPartsIcon } from '../../GoodPartsIcon';
 import { glyphStatusFor } from '../activityDetailUtils';
@@ -26,7 +27,7 @@ export function SpineRow({ stage, status, isLast, job, isRunning, stageBelowIsDo
         <View style={styles.spineGlyphCol}>
           {status === 'failed' ? (
             <View style={[styles.failedCircle, { borderColor: colors.error }]}>
-              <Text style={{ color: colors.error, fontWeight: '800', fontSize: 16 }}>!</Text>
+              <Text style={{ color: colors.error, fontFamily: FontFamilies.sansBold, fontWeight: '800', fontSize: 16 }}>!</Text>
             </View>
           ) : (
             <StageGlyph stage={stage} status={glyphStatus} size={38} />
@@ -78,10 +79,10 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'space-between',
       alignItems: 'baseline',
     },
-    stageName: { fontWeight: '600', fontSize: 15.5, color: colors.textPrimary },
+    stageName: { fontFamily: FontFamilies.sansBold, fontWeight: '600', fontSize: 15.5, color: colors.textPrimary },
     stageNameGhost: { color: 'rgba(46,59,42,0.40)' },
     // GOO-438: same ink as the inline spinner icon above — a status graphic.
-    spinner: { fontSize: 14, color: colors.accentText, fontWeight: '800' },
+    spinner: { fontSize: 14, color: colors.accentText, fontFamily: FontFamilies.sansBold, fontWeight: '800' },
     failedCircle: {
       width: 38,
       height: 38,

@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import * as Sentry from '@sentry/react-native';
-import type { ThemedTypography } from '../design-tokens/typography';
+import { FontFamilies, type ThemedTypography } from '../design-tokens/typography';
 import { HitTarget, Radius } from '../design-tokens/spacing';
 import { useTheme } from '../theme/ThemeContext';
 
@@ -63,5 +63,5 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ThemedT
     borderRadius: Radius.md, backgroundColor: colors.primary,
     minHeight: HitTarget, alignItems: 'center', justifyContent: 'center',
   },
-  buttonText: { color: colors.textOnPrimary, fontWeight: '600', fontSize: 14.5 },
+  buttonText: { color: colors.textOnPrimary, fontFamily: FontFamilies.sansBold, fontWeight: '600', fontSize: 14.5 },
 });

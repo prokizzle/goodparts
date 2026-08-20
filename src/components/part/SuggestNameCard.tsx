@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } fr
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget, hitSlopToReach, Radius } from '../../design-tokens/spacing';
-import { Tracking } from '../../design-tokens/typography';
+import { FontFamilies, Tracking } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { useJournalStore } from '../../store/journalStore';
 import { USE_SUPABASE } from '../../supabase/config';
@@ -281,7 +281,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     hint: { color: colors.textMuted, marginTop: 12 },
     rowStart: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
     loadingText: { color: colors.textMuted },
-    retry: { color: colors.primary, fontWeight: '700' },
+    retry: { color: colors.primary, fontFamily: FontFamilies.sansBold, fontWeight: '700' },
     suggestBtn: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -296,11 +296,11 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderColor: colors.hairline,
       backgroundColor: colors.surfaceCard,
     },
-    suggestBtnText: { fontSize: 13.5, fontWeight: '700', color: colors.primary },
+    suggestBtnText: { fontFamily: FontFamilies.sansBold, fontSize: 13.5, fontWeight: '700', color: colors.primary },
     suggestions: { marginTop: 14, gap: 8 },
     suggestionsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     eyebrow: { color: colors.textSecondary, letterSpacing: Tracking.label },
-    dismiss: { color: colors.textMuted, fontWeight: '700' },
+    dismiss: { color: colors.textMuted, fontFamily: FontFamilies.sansBold, fontWeight: '700' },
     disabled: { opacity: 0.4 },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip: {
@@ -314,5 +314,5 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       backgroundColor: colors.accent + '14',
     },
     chipApplying: { opacity: 0.7, minWidth: 60, alignItems: 'center' },
-    chipText: { fontSize: 14, fontWeight: '700', color: colors.textPrimary },
+    chipText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '700', color: colors.textPrimary },
   });

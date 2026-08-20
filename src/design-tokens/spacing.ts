@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 // Foundation spacing / radii / shadow tokens, mirroring the Feeling Mindful
 // design system (ds-tokens.css: --space-*, --radius-*, --shadow-*, --hit-target).
 // Components still inline these values today; migrate to the tokens incrementally
@@ -32,7 +33,13 @@ export const Radius = {
 } as const;
 
 // Minimum tappable target in points (--hit-target).
-export const HitTarget = 44;
+// iOS HIG says 44 pt; Material and the Play pre-launch accessibility scanner
+// expect 48 dp (GOO-502) — controls at 44 get flagged as small targets there.
+export function minHitTarget(os: string): number {
+  return os === 'android' ? 48 : 44;
+}
+
+export const HitTarget = minHitTarget(Platform.OS);
 
 /** GOO-439: hitSlop insets that extend a touchable whose VISUAL is (width x height)
  *  to at least HitTarget on both axes. Use this instead of hand-rolled hitSlop so

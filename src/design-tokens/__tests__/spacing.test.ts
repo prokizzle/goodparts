@@ -1,4 +1,5 @@
-import { Spacing, Radius, HitTarget, Shadow, hitSlopToReach } from '../spacing';
+import { Platform } from 'react-native';
+import { Spacing, Radius, HitTarget, minHitTarget, Shadow, hitSlopToReach } from '../spacing';
 
 describe('Spacing', () => {
   it('matches the design-system scale', () => {
@@ -26,8 +27,8 @@ describe('Radius', () => {
 });
 
 describe('HitTarget', () => {
-  it('is the 44pt minimum touch target', () => {
-    expect(HitTarget).toBe(44);
+  it('is the platform minimum touch target', () => {
+    expect(HitTarget).toBe(minHitTarget(Platform.OS));
   });
 });
 
@@ -78,5 +79,21 @@ describe('Shadow', () => {
     expect(Shadow.cardSubtle.shadowOpacity).toBe(0.04);
     expect(Shadow.toast.elevation).toBe(6);
     expect(Shadow.hero.shadowOpacity).toBe(0.4);
+  });
+});
+
+// GOO-502: Material and the Play pre-launch accessibility scanner expect 48 dp
+// touch targets; iOS HIG stays at 44 pt.
+describe('minHitTarget (GOO-502)', () => {
+  it('is 48 on Android and 44 everywhere else', () => {
+    expect(minHitTarget('android')).toBe(48);
+    expect(minHitTarget('ios')).toBe(44);
+    expect(minHitTarget('web')).toBe(44);
+  });
+
+  it('feeds the HitTarget constant for the running platform', () => {
+    // jest-expo runs as iOS by default; the constant must resolve through the
+    // same helper rather than hardcoding either number.
+    expect(HitTarget).toBe(minHitTarget(Platform.OS));
   });
 });

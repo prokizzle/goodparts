@@ -25,7 +25,7 @@ import {
 } from '../../src/services/anonymousDataGuard';
 import { useJournalStore } from '../../src/store/journalStore';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
-import { Radius } from '../../src/design-tokens/spacing';
+import { Radius, hitSlopToReach } from '../../src/design-tokens/spacing';
 
 export default function SignInScreen() {
   const { colors, scheme, type } = useTheme();
@@ -90,7 +90,9 @@ export default function SignInScreen() {
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Pressable
           onPress={() => router.back()}
-          hitSlop={12}
+          // GOO-502/GOO-439: derived, not hand-rolled — floors the 36pt visual
+          // at the platform hit target (48 dp on Android, 44 pt on iOS).
+          hitSlop={hitSlopToReach(36, 36)}
           accessibilityRole="button"
           accessibilityLabel="Close"
           style={({ pressed }) => [styles.closeButton, pressed && { opacity: ActiveOpacity }]}

@@ -1,5 +1,6 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { HitTarget, Radius, hitSlopToReach } from '../../design-tokens/spacing';
+import { FontFamilies } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 
 interface FilterChipProps {
@@ -60,6 +61,9 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: 3,
     },
     filterText: {
+      // GOO-502: a bare fontWeight falls back to the system font; pair it with
+      // the loaded bold face (iOS still reads the weight).
+      fontFamily: FontFamilies.sansBold,
       fontSize: 13,
       fontWeight: '700',
       color: c.textSecondary,

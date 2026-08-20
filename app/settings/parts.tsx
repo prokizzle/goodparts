@@ -14,6 +14,7 @@ import {
   SettingsCard,
 } from '../../src/components/settings/SettingsScreen';
 import { HitTarget, Radius } from '../../src/design-tokens/spacing';
+import { FontFamilies } from '../../src/design-tokens/typography';
 import { selectRenameSuggestions } from '../../src/components/settings/renamePrompts';
 
 type Part = {
@@ -466,6 +467,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   dupName: {
+    fontFamily: FontFamilies.sansBold,
     fontWeight: '600',
   },
   dupActions: {
@@ -487,6 +489,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
   },
   dupMergeLabel: {
+    fontFamily: FontFamilies.sansBold,
     fontWeight: '600',
   },
 });

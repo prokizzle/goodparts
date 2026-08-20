@@ -11,6 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget, Radius } from '../../design-tokens/spacing';
+import { FontFamilies } from '../../design-tokens/typography';
 import { Motion } from '../../design-tokens/motion';
 import type { PendingPeekContent } from './peekSurfaceState';
 
@@ -156,7 +157,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     dot: { width: 7, height: 7, borderRadius: 4 },
-    label: { fontSize: 13, fontWeight: '700', color: colors.textPrimary, flexShrink: 1 },
+    label: { fontFamily: FontFamilies.sansBold, fontSize: 13, fontWeight: '700', color: colors.textPrimary, flexShrink: 1 },
     detail: { fontSize: 12.5, lineHeight: 17, color: colors.textSecondary },
     track: {
       height: 3,
@@ -174,5 +175,5 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'center',
     },
     actionGhost: { backgroundColor: 'transparent', borderWidth: 1 },
-    actionText: { fontSize: 14, fontWeight: '700' },
+    actionText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '700' },
   });
