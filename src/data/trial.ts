@@ -13,6 +13,36 @@ export function isTrialBlocked(
   return trialEntriesUsed >= limit;
 }
 
+export interface TrialGateInputs {
+  rcReady: boolean;
+  rcError: string | null;
+  productsUnavailable: boolean;
+  trialEntriesUsed: number;
+  subscribed: boolean;
+}
+
+/**
+ * Whether the record button should hit the paywall instead of recording (GOO-484).
+ *
+ * The gate only fires when RevenueCat is SETTLED and the catalog is not
+ * KNOWN-UNAVAILABLE (`productsUnavailable` is set only after the retry ladder
+ * exhausts — while products are still loading the gate stays closed on purpose,
+ * since the paywall shows its loading state and failing open during every
+ * cold-start load window would briefly bypass the gate for everyone). The app's
+ * standing rule for a provider-level failure (rcError) is to skip the client gate and
+ * let the server's `trial_exhausted` backstop enforce the limit; an exhausted catalog
+ * load (`productsUnavailable`, set after the 5s/30s/120s retries) now follows the same
+ * rule. The alternative — the previous behaviour — was a paywall with nothing to sell:
+ * a hard lock with no path forward, which every Android build-12 session hit
+ * (GOODPARTS-IOS-19). Failing open costs at worst a server-rejected take whose WAV is
+ * retained on a failed card, retryable after the store recovers and the user subscribes.
+ */
+export function shouldBlockRecordingForTrial(inputs: TrialGateInputs): boolean {
+  const rcSettled = inputs.rcReady && !inputs.rcError;
+  if (!rcSettled || inputs.productsUnavailable) return false;
+  return isTrialBlocked(inputs.trialEntriesUsed, inputs.subscribed);
+}
+
 // The submit_entry RPC raises `trial_exhausted` (Postgres P0001) when a free
 // user is over the cap. Backstop for when the client pre-check was stale.
 export function isTrialExhaustedError(e: unknown): boolean {

@@ -5,7 +5,7 @@ import { useJournalStore } from '../../store/journalStore';
 import { resumeTranscriptionForSession } from '../../services/recording';
 import { useRevenueCat } from '../../revenuecat/provider';
 import { PaywallView } from '../PaywallView';
-import { isTrialBlocked, isTrialExhaustedError } from '../../data/trial';
+import { isTrialExhaustedError, shouldBlockRecordingForTrial } from '../../data/trial';
 import type { ReflectSubject, ReflectSubjectRef } from '../../data/reflectSubject';
 import { useWhisperModelPreparation } from '../../hooks/useWhisperModelPreparation';
 import { recordModelStatus } from './recordModelStatus';
@@ -108,7 +108,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const uid = useJournalStore((s) => s.uid);
   const trialEntriesUsed = useJournalStore((s) => s.trialEntriesUsed);
   const subscriptionStatus = useJournalStore((s) => s.subscriptionStatus);
-  const { isPro, isReady: rcReady, error: rcError } = useRevenueCat();
+  const { isPro, isReady: rcReady, error: rcError, productsUnavailable } = useRevenueCat();
 
   // Queued takes are owned by the session that recorded them, and the startup sweep runs
   // on mount BEFORE auth resolves a uid — so the session-dependent half of startup (adopt
@@ -149,7 +149,6 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const [activePromptText, setActivePromptText] = useState<string | undefined>(undefined);
 
   const subscribed = isPro || subscriptionStatus === 'active' || subscriptionStatus === 'inGracePeriod';
-  const rcSettled = rcReady && !rcError;
 
   // Backstop: if the client trial pre-check was stale and submit_entry rejects
   // with the server trial gate, show the paywall. Re-throw so the background
@@ -274,8 +273,19 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
 
       // Trial gate BEFORE the consent gate: a trial-blocked user must hit the paywall,
       // never the consent modal (else they could start a take from the modal handlers
-      // without ever passing the trial check).
-      if (rcSettled && isTrialBlocked(trialEntriesUsed, subscribed)) {
+      // without ever passing the trial check). The gate fails OPEN while RC is
+      // unsettled OR the catalog never loaded (GOO-484): a paywall with nothing to
+      // sell is a hard lock, and the server's trial_exhausted backstop still enforces
+      // the limit — a rejected take lands on a failed card with its WAV retained.
+      if (
+        shouldBlockRecordingForTrial({
+          rcReady,
+          rcError,
+          productsUnavailable,
+          trialEntriesUsed,
+          subscribed,
+        })
+      ) {
         setPaywallVisible(true);
         return false;
       }
@@ -305,7 +315,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       void handleMic(promptId, opts?.subject ?? null);
       return true;
     },
-    [recording, rcSettled, trialEntriesUsed, subscribed, handleMic, model.ready, model.error, retryModel],
+    [recording, rcReady, rcError, productsUnavailable, trialEntriesUsed, subscribed, handleMic, model.ready, model.error, retryModel],
   );
 
   // Only one take at a time: don't open the reflect modal over an in-flight

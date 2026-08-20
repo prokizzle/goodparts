@@ -1,4 +1,4 @@
-import { isTrialBlocked, isTrialExhaustedError, isExpectedGateRejection, TRIAL_LIMIT } from '../trial';
+import { isTrialBlocked, isTrialExhaustedError, shouldBlockRecordingForTrial, isExpectedGateRejection, TRIAL_LIMIT } from '../trial';
 
 describe('isTrialBlocked', () => {
   it('never blocks a subscriber, regardless of usage', () => {
@@ -19,6 +19,33 @@ describe('isTrialBlocked', () => {
   it('honors a custom limit', () => {
     expect(isTrialBlocked(2, false, 2)).toBe(true);
     expect(isTrialBlocked(1, false, 2)).toBe(false);
+  });
+});
+
+describe('shouldBlockRecordingForTrial (GOO-484)', () => {
+  const base = { rcReady: true, rcError: null, productsUnavailable: false, trialEntriesUsed: TRIAL_LIMIT, subscribed: false };
+
+  it('blocks a trial-exhausted free user when the store is healthy', () => {
+    expect(shouldBlockRecordingForTrial(base)).toBe(true);
+  });
+
+  it('never blocks a subscriber or an under-limit user', () => {
+    expect(shouldBlockRecordingForTrial({ ...base, subscribed: true })).toBe(false);
+    expect(shouldBlockRecordingForTrial({ ...base, trialEntriesUsed: 2 })).toBe(false);
+  });
+
+  // The app's standing rule for provider-level RC failure (rcError → gate skipped,
+  // server backstop enforces) extends to an exhausted catalog load: a paywall with
+  // nothing to sell is a hard lock with no path forward, while failing open costs at
+  // worst a server-rejected take whose WAV is retained for retry-after-subscribe.
+  // Every build-12 Android session hit exactly this lock (GOODPARTS-IOS-19).
+  it('fails open when the catalog never loaded — the server gate holds the line', () => {
+    expect(shouldBlockRecordingForTrial({ ...base, productsUnavailable: true })).toBe(false);
+  });
+
+  it('fails open while RC is unsettled, matching the existing gate', () => {
+    expect(shouldBlockRecordingForTrial({ ...base, rcReady: false })).toBe(false);
+    expect(shouldBlockRecordingForTrial({ ...base, rcError: 'configure failed' })).toBe(false);
   });
 });
 
