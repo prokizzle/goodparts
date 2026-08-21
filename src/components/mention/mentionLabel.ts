@@ -9,8 +9,11 @@ function formatLabelCase(value: string): string {
 
 /** The subtype descriptor for a mention (GOO-320): the detected relationship
  *  (capitalized, e.g. "Parent", "Coworker") when there is one, otherwise the mention
- *  type capitalized (e.g. "Pet", "Place" — GOO-328). Falls back to "Person" so a card
- *  never shows an empty descriptor (title-cased to match the rest of the labels). */
+ *  type capitalized (e.g. "Pet", "Place" — GOO-328). The legacy Firestore 'scenario'
+ *  value folds into "Situation" (GOO-461) — the chip rail and the kind glyph both
+ *  read scenario as situation, and the caption must speak the same word. Falls back
+ *  to "Person" so a card never shows an empty descriptor (title-cased to match the
+ *  rest of the labels). */
 export function mentionSubtypeLabel(mention: {
   type?: string | null;
   relationship?: string | null;
@@ -18,7 +21,8 @@ export function mentionSubtypeLabel(mention: {
   const relationship = mention.relationship?.trim();
   if (relationship) return formatLabelCase(relationship);
   const type = mention.type?.trim();
-  return type ? formatLabelCase(type) : 'Person';
+  if (!type) return 'Person';
+  return type.toLowerCase() === 'scenario' ? 'Situation' : formatLabelCase(type);
 }
 
 export interface ValenceTone {

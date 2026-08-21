@@ -17,6 +17,13 @@ describe('mentionSubtypeLabel', () => {
     expect(mentionSubtypeLabel({ type: 'situation' })).toBe('Situation');
   });
 
+  it("folds the legacy Firestore 'scenario' value into the situation vocabulary (GOO-461)", () => {
+    // The chip rail and the kind glyph both read scenario as situation; the
+    // caption must speak the same word or one card shows two vocabularies.
+    expect(mentionSubtypeLabel({ type: 'scenario' })).toBe('Situation');
+    expect(mentionSubtypeLabel({ type: ' Scenario ' })).toBe('Situation');
+  });
+
   it('normalizes an all-caps value rather than leaking it through', () => {
     expect(mentionSubtypeLabel({ type: 'PLACE', relationship: null })).toBe('Place');
     expect(mentionSubtypeLabel({ type: 'person', relationship: 'COWORKER' })).toBe('Coworker');

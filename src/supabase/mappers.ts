@@ -145,12 +145,16 @@ export function rowToPart(r: PartRow): Part {
   };
 }
 
-/** Coerce the backend's persons.kind to a Mention.type. Only 'pet'/'place' are
- *  populated so far (GOO-328); anything missing/unknown (incl. legacy rows before
- *  the kind column) reads as 'person', the historical default. */
+/** Coerce the backend's persons.kind to a Mention.type. The allowlist names the
+ *  known server kinds: 'pet'/'place' (GOO-328) and 'situation' (GOO-461, the
+ *  mention_kind enum in the feeling-mindful-supabase repo). Anything else —
+ *  legacy pre-kind rows, and any enum value newer than this client — degrades
+ *  to 'person', the historical default, on purpose: an old client shows a new
+ *  kind as a plain person mention rather than crashing or hiding it. ('scenario'
+ *  is not a server value; it exists only on the legacy Firestore path.) */
 export function normalizeMentionKind(kind: string | null | undefined): Mention['type'] {
   const k = kind?.trim().toLowerCase();
-  return k === 'pet' || k === 'place' ? k : 'person';
+  return k === 'pet' || k === 'place' || k === 'situation' ? k : 'person';
 }
 
 export function rowToMention(r: PersonRow): Mention {

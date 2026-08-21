@@ -159,10 +159,11 @@ describe('rowToMention', () => {
     expect(m.lastMentioned).toBeUndefined();
   });
 
-  it('maps the stored kind through to the mention type (GOO-328)', () => {
+  it('maps the stored kind through to the mention type (GOO-328; situation since GOO-461)', () => {
     const base = { id: 'm3', name: 'Rex', canonical_name: 'rex', relationship: null, valence: null, frequency: 1, summary: null, first_mentioned: null, last_mentioned: null };
     expect(rowToMention({ ...base, kind: 'pet' }).type).toBe('pet');
     expect(rowToMention({ ...base, kind: 'place' }).type).toBe('place');
+    expect(rowToMention({ ...base, kind: 'situation' }).type).toBe('situation');
   });
 
   it('defaults nullable fields (kind null → person)', () => {
@@ -177,9 +178,11 @@ describe('rowToMention', () => {
 });
 
 describe('normalizeMentionKind', () => {
-  it('keeps pet and place (case-insensitive, trimmed)', () => {
+  it('keeps pet, place, and situation (case-insensitive, trimmed)', () => {
     expect(normalizeMentionKind('pet')).toBe('pet');
     expect(normalizeMentionKind('  Place ')).toBe('place');
+    expect(normalizeMentionKind('situation')).toBe('situation');
+    expect(normalizeMentionKind(' Situation ')).toBe('situation');
   });
 
   it('maps person, unknown, empty, null, and undefined to person', () => {
