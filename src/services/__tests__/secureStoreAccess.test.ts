@@ -2,6 +2,7 @@ import {
   SESSION_KEYCHAIN_ACCESSIBILITY,
   SECURE_GET_MAX_ATTEMPTS,
   classifySecureStoreFailure,
+  isSecureStoreModuleMissing,
   recoverSecureGet,
   recoverSecureSet,
   secureGetRetryDelayMs,
@@ -243,5 +244,29 @@ describe('anonymous sign-in guard (GOO-490)', () => {
 
   it('lets sign-up proceed when neither marker nor blob exists', () => {
     expect(shouldBlockAnonymousSignInWithBlobProbe(false, 'absent')).toBe(false);
+  });
+});
+
+describe('isSecureStoreModuleMissing', () => {
+  it('recognises a missing native module', () => {
+    expect(isSecureStoreModuleMissing(new Error('module missing'))).toBe(true);
+    expect(isSecureStoreModuleMissing(new Error('Cannot find native module ExpoSecureStore'))).toBe(true);
+    expect(isSecureStoreModuleMissing(new Error('expo.modules.securestore not linked'))).toBe(true);
+  });
+
+  it("recognises the New Architecture TurboModuleRegistry missing-module signature", () => {
+    expect(
+      isSecureStoreModuleMissing(
+        new Error(
+          "TurboModuleRegistry.getEnforcing(...): 'ExpoSecureStore' could not be found. Verify that a module by this name is registered in the native binary.",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it('does not treat transient keychain outages as module missing', () => {
+    expect(isSecureStoreModuleMissing(new Error('Keychain is unavailable'))).toBe(false);
+    expect(isSecureStoreModuleMissing({ code: 'ERR_SECURESTORE' })).toBe(false);
+    expect(isSecureStoreModuleMissing(new Error('User interaction is not allowed'))).toBe(false);
   });
 });

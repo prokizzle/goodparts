@@ -17,6 +17,7 @@ import {
 import {
   SESSION_KEYCHAIN_ACCESSIBILITY,
   classifySecureStoreFailure,
+  isSecureStoreModuleMissing,
   recoverSecureGet,
   recoverSecureSet,
   secureGetRetryDelayMs,
@@ -173,13 +174,13 @@ export async function probePersistedSessionBlob(key: string): Promise<SessionBlo
     if (meta) return 'present';
   } catch (e) {
     // Any failure to READ the secure store means we cannot rule the blob out —
-    // fail closed as 'unreadable'. Only a genuine 'unavailable' (SecureStore
-    // module missing) falls through: there the plaintext AsyncStorage copy is
-    // the only place a blob could live, matching recoverSecureGet's fallback
-    // rule. Falling through on interaction-denied (locked device) or a Keystore
-    // hiccup would read empty AsyncStorage post-migration, answer 'absent', and
-    // clear the marker guarding a session that still exists.
-    if (classifySecureStoreFailure(e) !== 'unavailable') return 'unreadable';
+    // fail closed as 'unreadable'. Only a genuine module-missing install falls
+    // through: there the plaintext AsyncStorage copy is the only place a blob
+    // could live, matching recoverSecureGet's fallback rule. Falling through on
+    // "Keychain is unavailable" or ERR_SECURESTORE (also classified 'unavailable')
+    // would read empty AsyncStorage post-migration, answer 'absent', and clear the
+    // marker guarding a session that still exists.
+    if (!isSecureStoreModuleMissing(e)) return 'unreadable';
   }
   try {
     return (await AsyncStorage.getItem(key)) !== null ? 'present' : 'absent';

@@ -64,6 +64,25 @@ export function classifySecureStoreFailure(error: unknown): SecureStoreFailureKi
 }
 
 /**
+ * True only when expo-secure-store is genuinely absent from the binary (Expo Go,
+ * a dev build without the native module). Transient keychain/Keystore outages
+ * are classified 'unavailable' too but must NOT fall through to AsyncStorage
+ * during a blob probe — post-migration that store is empty and the probe would
+ * answer 'absent', clearing the marker and minting a second anonymous user.
+ */
+export function isSecureStoreModuleMissing(error: unknown): boolean {
+  const texts = textsOf(error, new Set());
+  return texts.some((text) =>
+    // The last two alternatives are the New Architecture shape: TurboModuleRegistry
+    // throws "'ExpoSecureStore' could not be found. Verify that a module by this
+    // name is registered in the native binary."
+    /module (is )?missing|cannot find native module|expo\.modules\.securestore|turbomoduleregistry|verify that a module by this name is registered/i.test(
+      text,
+    ),
+  );
+}
+
+/**
  * How a failed get should recover.
  *
  * A locked-device miss with a cached session must return the cache — `null`
