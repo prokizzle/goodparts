@@ -159,6 +159,11 @@ export function shouldRetrySecureGet(kind: SecureStoreFailureKind, attempt: numb
   return kind === 'keystore-error' && attempt < SECURE_GET_MAX_ATTEMPTS;
 }
 
+/** Same bounded retry policy as reads — Keystore write hiccups are equally transient. */
+export function shouldRetrySecureSet(kind: SecureStoreFailureKind, attempt: number): boolean {
+  return shouldRetrySecureGet(kind, attempt);
+}
+
 /** 150ms, 300ms — bounded well under a second so sign-in never visibly stalls. */
 export function secureGetRetryDelayMs(attempt: number): number {
   return 150 * attempt;
@@ -187,16 +192,13 @@ export function shouldBlockAnonymousSignIn(sessionMarkerPresent: boolean): boole
 export type SessionBlobProbe = 'present' | 'absent' | 'unreadable';
 
 /**
- * GOO-490 blocks minting while the marker says a session existed. The marker can
- * outlive the blob — sign-out clears secure storage first and the marker clear is
- * best-effort, so a failed AsyncStorage.remove leaves marker=true with no blob and
- * bricks bootstrap until app data is cleared. Only block when the blob probe says
- * present or unreadable (fail closed on Keystore hiccups while probing).
+ * GOO-490 blocks minting when a persisted session blob still exists or cannot be
+ * ruled out. The marker is advisory — a successful secure write can outlive a failed
+ * marker write, and probing only when marker=true skipped that case and minted a
+ * second anonymous user over the real session (journal orphan). The marker can also
+ * outlive the blob (stale marker); caller clears marker=true + blob=absent before
+ * minting.
  */
-export function shouldBlockAnonymousSignInWithBlobProbe(
-  sessionMarkerPresent: boolean,
-  blobProbe: SessionBlobProbe,
-): boolean {
-  if (!sessionMarkerPresent) return false;
+export function shouldBlockAnonymousSignInWithBlobProbe(blobProbe: SessionBlobProbe): boolean {
   return blobProbe !== 'absent';
 }

@@ -24,6 +24,7 @@ import {
   secureStoreFailureReport,
   sessionPresenceKey,
   shouldRetrySecureGet,
+  shouldRetrySecureSet,
   type SessionBlobProbe,
 } from '../services/secureStoreAccess';
 import { addAppBreadcrumb } from '../services/sentry';
@@ -170,8 +171,29 @@ export async function probePersistedSessionBlob(key: string): Promise<SessionBlo
     }
   }
   try {
-    const meta = decodeChunkMeta(await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS));
-    if (meta) return 'present';
+    // Bounded retry on transient Keystore errors, mirroring readSecureWithRetry:
+    // a fresh-install probe that answers 'unreadable' on a one-off Keystore hiccup
+    // blocks anonymous sign-in entirely — minting is refused while the blob cannot
+    // be ruled out (GOO-490). Only a retry-exhausted or non-transient failure is
+    // allowed to fail closed below.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const meta = decodeChunkMeta(
+          await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS),
+        );
+        if (meta) return 'present';
+        break; // clean read, no meta — fall through to the legacy AsyncStorage check
+      } catch (e) {
+        if (!shouldRetrySecureGet(classifySecureStoreFailure(e), attempt)) throw e;
+        addAppBreadcrumb(
+          'secureStorage',
+          'retrying session-blob probe after keystore error',
+          { attempt },
+          'warning',
+        );
+        await sleep(secureGetRetryDelayMs(attempt));
+      }
+    }
   } catch (e) {
     // Any failure to READ the secure store means we cannot rule the blob out —
     // fail closed as 'unreadable'. Only a genuine module-missing install falls
@@ -250,6 +272,19 @@ async function writeSecure(key: string, value: string): Promise<void> {
     await deleteQuietly(stale);
   }
   logSizeOnce(key, value, chunks.length);
+}
+
+async function writeSecureWithRetry(key: string, value: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await writeSecure(key, value);
+      return;
+    } catch (e) {
+      if (!shouldRetrySecureSet(classifySecureStoreFailure(e), attempt)) throw e;
+      addAppBreadcrumb('secureStorage', 'retrying secure write after keystore error', { attempt }, 'warning');
+      await sleep(secureGetRetryDelayMs(attempt));
+    }
+  }
 }
 
 async function removeSecure(key: string): Promise<void> {
@@ -361,7 +396,7 @@ export const secureSessionStorage = {
   async setItem(key: string, value: string): Promise<void> {
     if (!isSafeSecureStoreKey(key)) return fallbackSet(key, value, 'unsafe-key');
     try {
-      await writeSecure(key, value);
+      await writeSecureWithRetry(key, value);
       memoryCache.set(key, value);
       rewrittenKeys.add(key);
       void markSessionPresent(key, true);

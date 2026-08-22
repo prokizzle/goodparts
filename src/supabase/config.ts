@@ -73,10 +73,8 @@ export async function ensureSupabaseAuth(): Promise<string> {
   // maintains a non-secret marker alongside the secure blob; while it says a session
   // exists, fail this call — the next one retries the read — rather than sign up.
   const sessionMarkerPresent = await hasPersistedSessionMarker(SESSION_STORAGE_KEY);
-  const blobProbe = sessionMarkerPresent
-    ? await probePersistedSessionBlob(SESSION_STORAGE_KEY)
-    : 'absent';
-  if (shouldBlockAnonymousSignInWithBlobProbe(sessionMarkerPresent, blobProbe)) {
+  const blobProbe = await probePersistedSessionBlob(SESSION_STORAGE_KEY);
+  if (shouldBlockAnonymousSignInWithBlobProbe(blobProbe)) {
     throw new Error('Your session could not be read from secure storage. Please try again.');
   }
   if (sessionMarkerPresent && blobProbe === 'absent') {

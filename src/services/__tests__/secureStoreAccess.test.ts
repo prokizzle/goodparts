@@ -12,6 +12,7 @@ import {
   shouldBlockAnonymousSignInWithBlobProbe,
   shouldReportSecureStoreFailureAsError,
   shouldRetrySecureGet,
+  shouldRetrySecureSet,
 } from '../secureStoreAccess';
 
 describe('SESSION_KEYCHAIN_ACCESSIBILITY', () => {
@@ -234,16 +235,29 @@ describe('anonymous sign-in guard (GOO-490)', () => {
   });
 
   it('does not block when the marker outlived a removed session blob', () => {
-    expect(shouldBlockAnonymousSignInWithBlobProbe(true, 'absent')).toBe(false);
+    expect(shouldBlockAnonymousSignInWithBlobProbe('absent')).toBe(false);
   });
 
   it('still blocks while the blob exists but is unreadable', () => {
-    expect(shouldBlockAnonymousSignInWithBlobProbe(true, 'present')).toBe(true);
-    expect(shouldBlockAnonymousSignInWithBlobProbe(true, 'unreadable')).toBe(true);
+    expect(shouldBlockAnonymousSignInWithBlobProbe('present')).toBe(true);
+    expect(shouldBlockAnonymousSignInWithBlobProbe('unreadable')).toBe(true);
   });
 
   it('lets sign-up proceed when neither marker nor blob exists', () => {
-    expect(shouldBlockAnonymousSignInWithBlobProbe(false, 'absent')).toBe(false);
+    expect(shouldBlockAnonymousSignInWithBlobProbe('absent')).toBe(false);
+  });
+
+  it('blocks when a blob exists even if the marker write failed', () => {
+    expect(shouldBlockAnonymousSignInWithBlobProbe('present')).toBe(true);
+    expect(shouldBlockAnonymousSignInWithBlobProbe('unreadable')).toBe(true);
+  });
+});
+
+describe('shouldRetrySecureSet', () => {
+  it('mirrors the read retry policy for Keystore errors', () => {
+    expect(shouldRetrySecureSet('keystore-error', 1)).toBe(true);
+    expect(shouldRetrySecureSet('keystore-error', SECURE_GET_MAX_ATTEMPTS)).toBe(false);
+    expect(shouldRetrySecureSet('interaction-denied', 1)).toBe(false);
   });
 });
 
