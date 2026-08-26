@@ -7,7 +7,7 @@ import {
   probePersistedSessionBlob,
   secureSessionStorage,
 } from './secureStorage';
-import { shouldBlockAnonymousSignInWithBlobProbe } from '../services/secureStoreAccess';
+import { resolveAnonymousSignInGate } from '../services/secureStoreAccess';
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL;
 // Accept either name for the anon (publishable) key.
@@ -74,10 +74,11 @@ export async function ensureSupabaseAuth(): Promise<string> {
   // exists, fail this call — the next one retries the read — rather than sign up.
   const sessionMarkerPresent = await hasPersistedSessionMarker(SESSION_STORAGE_KEY);
   const blobProbe = await probePersistedSessionBlob(SESSION_STORAGE_KEY);
-  if (shouldBlockAnonymousSignInWithBlobProbe(blobProbe)) {
+  const gate = resolveAnonymousSignInGate(sessionMarkerPresent, blobProbe);
+  if (gate === 'block') {
     throw new Error('Your session could not be read from secure storage. Please try again.');
   }
-  if (sessionMarkerPresent && blobProbe === 'absent') {
+  if (gate === 'clear-marker-then-mint') {
     await clearSessionMarker(SESSION_STORAGE_KEY);
   }
 

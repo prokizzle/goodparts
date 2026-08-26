@@ -202,3 +202,19 @@ export type SessionBlobProbe = 'present' | 'absent' | 'unreadable';
 export function shouldBlockAnonymousSignInWithBlobProbe(blobProbe: SessionBlobProbe): boolean {
   return blobProbe !== 'absent';
 }
+
+/** Outcome for ensureSupabaseAuth once marker + blob probe have both been read. */
+export type AnonymousSignInGateDecision = 'block' | 'clear-marker-then-mint' | 'mint';
+
+/**
+ * Decide whether to block minting, clear a stale marker first, or mint immediately.
+ * ensureSupabaseAuth always probes the blob (#345) and then applies this decision.
+ */
+export function resolveAnonymousSignInGate(
+  sessionMarkerPresent: boolean,
+  blobProbe: SessionBlobProbe,
+): AnonymousSignInGateDecision {
+  if (shouldBlockAnonymousSignInWithBlobProbe(blobProbe)) return 'block';
+  if (sessionMarkerPresent && blobProbe === 'absent') return 'clear-marker-then-mint';
+  return 'mint';
+}

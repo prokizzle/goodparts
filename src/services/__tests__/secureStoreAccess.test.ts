@@ -9,6 +9,7 @@ import {
   secureStoreFailureReport,
   sessionPresenceKey,
   shouldBlockAnonymousSignIn,
+  resolveAnonymousSignInGate,
   shouldBlockAnonymousSignInWithBlobProbe,
   shouldReportSecureStoreFailureAsError,
   shouldRetrySecureGet,
@@ -250,6 +251,32 @@ describe('anonymous sign-in guard (GOO-490)', () => {
   it('blocks when a blob exists even if the marker write failed', () => {
     expect(shouldBlockAnonymousSignInWithBlobProbe('present')).toBe(true);
     expect(shouldBlockAnonymousSignInWithBlobProbe('unreadable')).toBe(true);
+  });
+});
+
+describe('resolveAnonymousSignInGate (#345 orchestration)', () => {
+  // #345: a secure write can outlive a failed marker write. Probing only when
+  // marker=true skipped that case and minted a second anonymous user. The fix is
+  // always probe; this function encodes what ensureSupabaseAuth does with the result.
+  it('blocks when the blob exists but the marker is unset (failed marker write)', () => {
+    expect(resolveAnonymousSignInGate(false, 'present')).toBe('block');
+  });
+
+  it('blocks when the blob cannot be ruled out after a transient outage', () => {
+    expect(resolveAnonymousSignInGate(false, 'unreadable')).toBe('block');
+    expect(resolveAnonymousSignInGate(true, 'unreadable')).toBe('block');
+  });
+
+  it('clears a stale marker only after the probe confirms the blob is gone', () => {
+    expect(resolveAnonymousSignInGate(true, 'absent')).toBe('clear-marker-then-mint');
+  });
+
+  it('mints on a genuinely fresh install (no marker, no blob)', () => {
+    expect(resolveAnonymousSignInGate(false, 'absent')).toBe('mint');
+  });
+
+  it('does not clear the marker when the blob still exists', () => {
+    expect(resolveAnonymousSignInGate(true, 'present')).toBe('block');
   });
 });
 
