@@ -10,6 +10,7 @@ import {
   hydrate,
   withCurrentWavPaths,
   orphanWavJobIds,
+  shouldDeleteOrphanWavs,
   storageObjectKey,
   isAlreadySubmitted,
   isDrainableBy,
@@ -269,6 +270,16 @@ describe('withCurrentWavPaths', () => {
     const { state, dropped } = hydrate(withCurrentWavPaths([stale], currentPath), ['1']);
     expect(dropped).toEqual([]);
     expect(state.queue[0].wavUri).toBe(currentPath('1'));
+  });
+});
+
+describe('shouldDeleteOrphanWavs', () => {
+  it('allows orphan cleanup when the durable queue was read successfully', () => {
+    expect(shouldDeleteOrphanWavs(false)).toBe(true);
+  });
+
+  it('blocks orphan cleanup when the durable queue could not be read', () => {
+    expect(shouldDeleteOrphanWavs(true)).toBe(false);
   });
 });
 

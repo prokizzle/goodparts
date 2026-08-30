@@ -236,6 +236,15 @@ export function orphanWavJobIds(
 }
 
 /**
+ * Whether startup may delete on-disk WAVs with no matching persisted job.
+ * When the durable queue could not be read, the survivor set is unknowable —
+ * deleting orphans would treat every WAV as unreferenced and destroy recordings.
+ */
+export function shouldDeleteOrphanWavs(persistedJobsUnreadable: boolean): boolean {
+  return !persistedJobsUnreadable;
+}
+
+/**
  * Deterministic, per-submission Storage object-key suffix for a long cloud
  * take's `entry-audio` upload. recording.ts passes the key straight to
  * `createEntryAudioUploadUrl` (supabase/journal.ts), which is what prefixes

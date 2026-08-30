@@ -35,6 +35,7 @@ import {
   hydrate,
   withCurrentWavPaths,
   orphanWavJobIds,
+  shouldDeleteOrphanWavs,
   storageObjectKey,
   subjectForJob,
   isAlreadySubmitted,
@@ -1684,9 +1685,11 @@ async function runStartupSweep(): Promise<void> {
     // prompt and timestamp) on a card that then never resolves, because the drain would
     // decline the job. resumeTranscriptionForSession() does both once a uid exists.
 
-    const survivorIds = state.queue.map((j) => j.jobId);
-    for (const orphanId of orphanWavJobIds(existingWavJobIds, survivorIds)) {
-      await deleteWav(wavPathForJob(orphanId));
+    if (shouldDeleteOrphanWavs(persistedJobsUnreadable)) {
+      const survivorIds = state.queue.map((j) => j.jobId);
+      for (const orphanId of orphanWavJobIds(existingWavJobIds, survivorIds)) {
+        await deleteWav(wavPathForJob(orphanId));
+      }
     }
 
     // Orphan cleanup above is uid-independent (a WAV with no persisted job belongs to
