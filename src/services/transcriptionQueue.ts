@@ -237,11 +237,45 @@ export function orphanWavJobIds(
 
 /**
  * Whether startup may delete on-disk WAVs with no matching persisted job.
- * When the durable queue could not be read, the survivor set is unknowable —
- * deleting orphans would treat every WAV as unreferenced and destroy recordings.
+ * When the durable queue could not be read, or the WAV directory could not be
+ * listed, the survivor set is unknowable — deleting orphans would treat every
+ * WAV as unreferenced and destroy recordings.
  */
-export function shouldDeleteOrphanWavs(persistedJobsUnreadable: boolean): boolean {
-  return !persistedJobsUnreadable;
+export function shouldDeleteOrphanWavs(
+  persistedJobsUnreadable: boolean,
+  wavListingUnreadable: boolean,
+): boolean {
+  return !persistedJobsUnreadable && !wavListingUnreadable;
+}
+
+/**
+ * Whether startup may drop persisted jobs whose WAV was not seen on disk.
+ * An empty listing from a failed directory read is indistinguishable from
+ * "no WAVs exist" — purging on that signal drops the durable queue itself.
+ */
+export function shouldPurgeJobsMissingWav(wavListingUnreadable: boolean): boolean {
+  return !wavListingUnreadable;
+}
+
+/**
+ * JobIds treated as referenced when deciding which on-disk WAVs are orphans.
+ * When listing failed, fall back to the persisted set rather than the hydrated
+ * survivor list (which would be empty if hydrate ran against a failed listing).
+ */
+export function survivorJobIdsForOrphanCleanup(
+  hydratedSurvivorIds: readonly string[],
+  persistedJobIds: readonly string[],
+  wavListingUnreadable: boolean,
+): string[] {
+  return wavListingUnreadable ? [...persistedJobIds] : [...hydratedSurvivorIds];
+}
+
+/** Whether {@link pendingTakeCount} can answer confidently (not fail-closed to null). */
+export function pendingTakesKnowable(
+  persistedJobsUnreadable: boolean,
+  wavListingUnreadable: boolean,
+): boolean {
+  return !persistedJobsUnreadable && !wavListingUnreadable;
 }
 
 /**

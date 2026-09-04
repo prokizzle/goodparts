@@ -10,7 +10,10 @@ import {
   hydrate,
   withCurrentWavPaths,
   orphanWavJobIds,
+  pendingTakesKnowable,
   shouldDeleteOrphanWavs,
+  shouldPurgeJobsMissingWav,
+  survivorJobIdsForOrphanCleanup,
   storageObjectKey,
   isAlreadySubmitted,
   isDrainableBy,
@@ -274,12 +277,44 @@ describe('withCurrentWavPaths', () => {
 });
 
 describe('shouldDeleteOrphanWavs', () => {
-  it('allows orphan cleanup when the durable queue was read successfully', () => {
-    expect(shouldDeleteOrphanWavs(false)).toBe(true);
+  it('allows orphan cleanup when the durable queue and WAV listing were read successfully', () => {
+    expect(shouldDeleteOrphanWavs(false, false)).toBe(true);
   });
 
   it('blocks orphan cleanup when the durable queue could not be read', () => {
-    expect(shouldDeleteOrphanWavs(true)).toBe(false);
+    expect(shouldDeleteOrphanWavs(true, false)).toBe(false);
+  });
+
+  it('blocks orphan cleanup when the WAV directory could not be listed', () => {
+    expect(shouldDeleteOrphanWavs(false, true)).toBe(false);
+  });
+});
+
+describe('shouldPurgeJobsMissingWav', () => {
+  it('allows purging jobs whose WAV is gone when listing succeeded', () => {
+    expect(shouldPurgeJobsMissingWav(false)).toBe(true);
+  });
+
+  it('blocks purging when listing failed (empty listing is not proof of absence)', () => {
+    expect(shouldPurgeJobsMissingWav(true)).toBe(false);
+  });
+});
+
+describe('survivorJobIdsForOrphanCleanup', () => {
+  it('uses hydrated survivors when listing succeeded', () => {
+    expect(survivorJobIdsForOrphanCleanup(['1'], ['1', '2'], false)).toEqual(['1']);
+  });
+
+  it('falls back to persisted job ids when listing failed', () => {
+    expect(survivorJobIdsForOrphanCleanup([], ['1', '2'], true)).toEqual(['1', '2']);
+  });
+});
+
+describe('pendingTakesKnowable', () => {
+  it('is true only when both queue read and WAV listing succeeded', () => {
+    expect(pendingTakesKnowable(false, false)).toBe(true);
+    expect(pendingTakesKnowable(true, false)).toBe(false);
+    expect(pendingTakesKnowable(false, true)).toBe(false);
   });
 });
 
