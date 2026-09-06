@@ -408,3 +408,26 @@ export function park(state: QueueState, jobId: string): QueueState {
     activeId: state.activeId === jobId ? null : state.activeId,
   };
 }
+
+/**
+ * Apply a partial update to one job in BOTH the runtime queue and the durable
+ * snapshot. recording.ts keeps these in lock-step whenever a field must survive
+ * a kill (submittedEntryId, networkAttempts); diverging them would make a relaunch
+ * read stale persistence while the worker sees fresh runtime state.
+ */
+export function patchJobInSnapshots(
+  queue: QueueState,
+  persisted: readonly TranscriptionJob[],
+  jobId: string,
+  patch: Partial<TranscriptionJob>,
+): { queue: QueueState; persisted: TranscriptionJob[] } {
+  const apply = (job: TranscriptionJob): TranscriptionJob =>
+    job.jobId === jobId ? { ...job, ...patch } : job;
+  return {
+    persisted: persisted.map(apply),
+    queue: {
+      ...queue,
+      queue: queue.queue.map(apply),
+    },
+  };
+}

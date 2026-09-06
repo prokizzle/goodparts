@@ -45,6 +45,7 @@ import {
   isDrainableBy,
   adoptOwnerlessJobs,
   park as parkJob,
+  patchJobInSnapshots,
   type QueueState,
   type TranscriptionJob,
 } from './transcriptionQueue';
@@ -1060,15 +1061,11 @@ async function persistMarkSubmitted(jobId: string, entryId: string): Promise<voi
   return serializePersist(async () => {
     const beforeJobs = persistedJobs;
     const beforeQueue = queueState;
-    persistedJobs = persistedJobs.map((job) =>
-      job.jobId === jobId ? { ...job, submittedEntryId: entryId } : job,
-    );
-    queueState = {
-      ...queueState,
-      queue: queueState.queue.map((job) =>
-        job.jobId === jobId ? { ...job, submittedEntryId: entryId } : job,
-      ),
-    };
+    const patched = patchJobInSnapshots(queueState, persistedJobs, jobId, {
+      submittedEntryId: entryId,
+    });
+    persistedJobs = patched.persisted;
+    queueState = patched.queue;
     if (!(await writePersistedJobs(persistedJobs))) {
       persistedJobs = beforeJobs;
       queueState = beforeQueue;
@@ -1086,15 +1083,11 @@ async function persistNetworkAttempt(jobId: string, attempts: number): Promise<v
   return serializePersist(async () => {
     const beforeJobs = persistedJobs;
     const beforeQueue = queueState;
-    persistedJobs = persistedJobs.map((job) =>
-      job.jobId === jobId ? { ...job, networkAttempts: attempts } : job,
-    );
-    queueState = {
-      ...queueState,
-      queue: queueState.queue.map((job) =>
-        job.jobId === jobId ? { ...job, networkAttempts: attempts } : job,
-      ),
-    };
+    const patched = patchJobInSnapshots(queueState, persistedJobs, jobId, {
+      networkAttempts: attempts,
+    });
+    persistedJobs = patched.persisted;
+    queueState = patched.queue;
     if (!(await writePersistedJobs(persistedJobs))) {
       persistedJobs = beforeJobs;
       queueState = beforeQueue;

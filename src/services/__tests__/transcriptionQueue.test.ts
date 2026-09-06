@@ -19,6 +19,7 @@ import {
   isDrainableBy,
   adoptOwnerlessJobs,
   park,
+  patchJobInSnapshots,
   subjectForJob,
 } from '../transcriptionQueue';
 
@@ -452,6 +453,52 @@ describe('adoptOwnerlessJobs', () => {
     const jobs = [ownerless('1')];
     adoptOwnerlessJobs(jobs, 'alice');
     expect(jobs[0].uid).toBeUndefined();
+  });
+});
+
+describe('patchJobInSnapshots', () => {
+  const job = (jobId: string, overrides: Partial<TranscriptionJob> = {}): TranscriptionJob => ({
+    jobId,
+    wavUri: `f-${jobId}.wav`,
+    durationSec: 1,
+    promptId: null,
+    createdAt: 1,
+    uid: 'alice',
+    ...overrides,
+  });
+
+  it('stamps submittedEntryId on the matching job in both snapshots', () => {
+    const queue: QueueState = { queue: [job('1'), job('2')], activeId: '1' };
+    const persisted = [job('1'), job('2')];
+
+    const out = patchJobInSnapshots(queue, persisted, '1', { submittedEntryId: 'entry-9' });
+
+    expect(out.persisted[0].submittedEntryId).toBe('entry-9');
+    expect(out.persisted[1].submittedEntryId).toBeUndefined();
+    expect(out.queue.queue[0].submittedEntryId).toBe('entry-9');
+    expect(out.queue.queue[1].submittedEntryId).toBeUndefined();
+  });
+
+  it('stamps networkAttempts on the matching job in both snapshots', () => {
+    const queue: QueueState = { queue: [job('3')], activeId: null };
+    const persisted = [job('3')];
+
+    const out = patchJobInSnapshots(queue, persisted, '3', { networkAttempts: 2 });
+
+    expect(out.persisted[0].networkAttempts).toBe(2);
+    expect(out.queue.queue[0].networkAttempts).toBe(2);
+  });
+
+  it('does not mutate its inputs', () => {
+    const queue: QueueState = { queue: [job('1')], activeId: null };
+    const persisted = [job('1')];
+    const queueBefore = queue.queue[0];
+    const persistedBefore = persisted[0];
+
+    patchJobInSnapshots(queue, persisted, '1', { submittedEntryId: 'entry-1' });
+
+    expect(queue.queue[0]).toBe(queueBefore);
+    expect(persisted[0]).toBe(persistedBefore);
   });
 });
 
