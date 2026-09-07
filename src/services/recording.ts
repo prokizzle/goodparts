@@ -34,11 +34,10 @@ import {
   defer as deferJob,
   hydrate,
   withCurrentWavPaths,
-  orphanWavJobIds,
-  pendingTakesKnowable,
-  shouldDeleteOrphanWavs,
-  shouldPurgeJobsMissingWav,
-  survivorJobIdsForOrphanCleanup,
+  planOrphanWavDeletions,
+  planStartupPersistedRewrite,
+  queueAfterPersistAdd,
+  resolvedPendingTakeCount,
   storageObjectKey,
   subjectForJob,
   isAlreadySubmitted,
@@ -1534,10 +1533,9 @@ async function enqueueTranscription(
   // later: by the time the worker drains this job the current uid may have rotated, and
   // reading it then is exactly the leak this field exists to prevent.
   const job: TranscriptionJob = { jobId, wavUri, durationSec, promptId, subject, createdAt, uid: activeUid() };
-  queueState = enqueue(queueState, job);
   const persisted = await persistAddJob(job);
+  queueState = queueAfterPersistAdd(queueState, job, persisted);
   if (!persisted) {
-    queueState = failJob(queueState, jobId);
     await deleteWav(wavUri);
     if (owns()) {
       safeNotify(onStateChange, {
@@ -1588,8 +1586,11 @@ export async function pendingTakeCount(): Promise<number | null> {
   // leaves `persistedJobs` empty, which is indistinguishable from a device with no
   // takes — and answering 0 there waves through the exact session switch this count
   // exists to stop.
-  if (!pendingTakesKnowable(persistedJobsUnreadable, wavListingUnreadable)) return null;
-  return persistedJobs.length;
+  return resolvedPendingTakeCount(
+    persistedJobs.length,
+    persistedJobsUnreadable,
+    wavListingUnreadable,
+  );
 }
 
 export async function retryTranscription(jobId: string): Promise<boolean> {
@@ -1707,10 +1708,7 @@ async function runStartupSweep(): Promise<void> {
     // `state.queue` is still used below, for the persistence purge and the orphan-WAV
     // survivor set. Both are uid-independent and neither needs the runtime queue.
     // Purge persisted jobs whose WAV is gone (dropped survivors).
-    if (
-      shouldPurgeJobsMissingWav(wavListingUnreadable) &&
-      state.queue.length !== persistedJobs.length
-    ) {
+    if (planStartupPersistedRewrite(wavListingUnreadable, persistedJobs.length, state.queue.length) === 'rewrite') {
       const before = persistedJobs;
       persistedJobs = state.queue;
       if (!(await writePersistedJobs(persistedJobs))) persistedJobs = before;
@@ -1722,15 +1720,14 @@ async function runStartupSweep(): Promise<void> {
     // prompt and timestamp) on a card that then never resolves, because the drain would
     // decline the job. resumeTranscriptionForSession() does both once a uid exists.
 
-    if (shouldDeleteOrphanWavs(persistedJobsUnreadable, wavListingUnreadable)) {
-      const survivorIds = survivorJobIdsForOrphanCleanup(
-        state.queue.map((j) => j.jobId),
-        persistedJobs.map((j) => j.jobId),
-        wavListingUnreadable,
-      );
-      for (const orphanId of orphanWavJobIds(existingWavJobIds, survivorIds)) {
-        await deleteWav(wavPathForJob(orphanId));
-      }
+    for (const orphanId of planOrphanWavDeletions(
+      existingWavJobIds,
+      state.queue.map((j) => j.jobId),
+      persistedJobs.map((j) => j.jobId),
+      persistedJobsUnreadable,
+      wavListingUnreadable,
+    )) {
+      await deleteWav(wavPathForJob(orphanId));
     }
 
     // Orphan cleanup above is uid-independent (a WAV with no persisted job belongs to

@@ -279,6 +279,68 @@ export function pendingTakesKnowable(
 }
 
 /**
+ * Startup persistence rewrite plan. When listing succeeded and hydrate dropped jobs
+ * whose WAV is gone, the durable set should shrink to survivors only. Returns null when
+ * no rewrite should be attempted (listing failed, or counts already match).
+ */
+export function planStartupPersistedRewrite(
+  wavListingUnreadable: boolean,
+  persistedCount: number,
+  survivorCount: number,
+): 'rewrite' | 'skip' {
+  if (!shouldPurgeJobsMissingWav(wavListingUnreadable)) return 'skip';
+  if (survivorCount === persistedCount) return 'skip';
+  return 'rewrite';
+}
+
+/**
+ * Orphan WAV jobIds safe to delete on startup. Empty when either the durable queue or
+ * the WAV directory could not be read — the exact fail-closed contract runStartupSweep
+ * must honor before calling deleteWav.
+ */
+export function planOrphanWavDeletions(
+  allWavJobIds: readonly string[],
+  hydratedSurvivorIds: readonly string[],
+  persistedJobIds: readonly string[],
+  persistedJobsUnreadable: boolean,
+  wavListingUnreadable: boolean,
+): string[] {
+  if (!shouldDeleteOrphanWavs(persistedJobsUnreadable, wavListingUnreadable)) return [];
+  const survivorIds = survivorJobIdsForOrphanCleanup(
+    hydratedSurvivorIds,
+    persistedJobIds,
+    wavListingUnreadable,
+  );
+  return orphanWavJobIds([...allWavJobIds], survivorIds);
+}
+
+/**
+ * Pending-take count for auth gating. Returns null (unknown) when either startup read
+ * failed — never 0, which would let account linking proceed while takes may exist.
+ */
+export function resolvedPendingTakeCount(
+  persistedJobCount: number,
+  persistedJobsUnreadable: boolean,
+  wavListingUnreadable: boolean,
+): number | null {
+  if (!pendingTakesKnowable(persistedJobsUnreadable, wavListingUnreadable)) return null;
+  return persistedJobCount;
+}
+
+/**
+ * Runtime queue after enqueue + durable persist. When persistence fails, roll back the
+ * in-memory enqueue so the worker never sees a job with no durable record.
+ */
+export function queueAfterPersistAdd(
+  state: QueueState,
+  job: TranscriptionJob,
+  persisted: boolean,
+): QueueState {
+  const enqueued = enqueue(state, job);
+  return persisted ? enqueued : fail(enqueued, job.jobId);
+}
+
+/**
  * Deterministic, per-submission Storage object-key suffix for a long cloud
  * take's `entry-audio` upload. recording.ts passes the key straight to
  * `createEntryAudioUploadUrl` (supabase/journal.ts), which is what prefixes

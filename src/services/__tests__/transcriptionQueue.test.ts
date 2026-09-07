@@ -11,6 +11,10 @@ import {
   withCurrentWavPaths,
   orphanWavJobIds,
   pendingTakesKnowable,
+  planOrphanWavDeletions,
+  planStartupPersistedRewrite,
+  queueAfterPersistAdd,
+  resolvedPendingTakeCount,
   shouldDeleteOrphanWavs,
   shouldPurgeJobsMissingWav,
   survivorJobIdsForOrphanCleanup,
@@ -316,6 +320,92 @@ describe('pendingTakesKnowable', () => {
     expect(pendingTakesKnowable(false, false)).toBe(true);
     expect(pendingTakesKnowable(true, false)).toBe(false);
     expect(pendingTakesKnowable(false, true)).toBe(false);
+  });
+});
+
+describe('planStartupPersistedRewrite', () => {
+  it('rewrites when listing succeeded and hydrate dropped jobs', () => {
+    expect(planStartupPersistedRewrite(false, 3, 1)).toBe('rewrite');
+  });
+
+  it('skips when survivor count already matches persisted count', () => {
+    expect(planStartupPersistedRewrite(false, 2, 2)).toBe('skip');
+  });
+
+  it('skips when listing failed — empty survivor set is not proof of absence', () => {
+    expect(planStartupPersistedRewrite(true, 3, 0)).toBe('skip');
+  });
+});
+
+describe('planOrphanWavDeletions', () => {
+  it('returns orphan ids only when both reads succeeded', () => {
+    expect(
+      planOrphanWavDeletions(['1', '2', '3'], ['2'], ['2'], false, false),
+    ).toEqual(['1', '3']);
+  });
+
+  it('returns nothing when the durable queue could not be read', () => {
+    expect(
+      planOrphanWavDeletions(['1', '2'], [], ['1'], true, false),
+    ).toEqual([]);
+  });
+
+  it('returns nothing when WAV listing failed', () => {
+    expect(
+      planOrphanWavDeletions(['1', '2'], [], ['1', '2'], false, true),
+    ).toEqual([]);
+  });
+
+  it('returns nothing when WAV listing failed even if persisted ids exist', () => {
+    expect(
+      planOrphanWavDeletions(['1', '2'], [], ['1'], false, true),
+    ).toEqual([]);
+  });
+});
+
+describe('resolvedPendingTakeCount', () => {
+  it('returns the persisted count when startup evidence is complete', () => {
+    expect(resolvedPendingTakeCount(2, false, false)).toBe(2);
+    expect(resolvedPendingTakeCount(0, false, false)).toBe(0);
+  });
+
+  it('returns null when the durable queue could not be read', () => {
+    expect(resolvedPendingTakeCount(0, true, false)).toBeNull();
+  });
+
+  it('returns null when WAV listing failed', () => {
+    expect(resolvedPendingTakeCount(3, false, true)).toBeNull();
+  });
+});
+
+describe('queueAfterPersistAdd', () => {
+  const job = (jobId: string): TranscriptionJob => ({
+    jobId,
+    wavUri: `f-${jobId}.wav`,
+    durationSec: 1,
+    promptId: null,
+    createdAt: 1,
+    uid: 'alice',
+  });
+
+  it('keeps the job enqueued when persistence succeeds', () => {
+    const state = initialQueueState();
+    const out = queueAfterPersistAdd(state, job('1'), true);
+    expect(out.queue.map((j) => j.jobId)).toEqual(['1']);
+    expect(out.activeId).toBeNull();
+  });
+
+  it('rolls back the enqueue when persistence fails', () => {
+    const state = initialQueueState();
+    const out = queueAfterPersistAdd(state, job('1'), false);
+    expect(out.queue).toEqual([]);
+    expect(out.activeId).toBeNull();
+  });
+
+  it('does not mutate its input', () => {
+    const state = initialQueueState();
+    queueAfterPersistAdd(state, job('1'), false);
+    expect(state.queue).toEqual([]);
   });
 });
 
