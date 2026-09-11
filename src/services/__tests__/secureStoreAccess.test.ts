@@ -2,15 +2,18 @@ import {
   SESSION_KEYCHAIN_ACCESSIBILITY,
   SECURE_GET_MAX_ATTEMPTS,
   classifySecureStoreFailure,
+  isSecureStoreModuleMissing,
   recoverSecureGet,
   recoverSecureSet,
   secureGetRetryDelayMs,
   secureStoreFailureReport,
   sessionPresenceKey,
   shouldBlockAnonymousSignIn,
+  resolveAnonymousSignInGate,
   shouldBlockAnonymousSignInWithBlobProbe,
   shouldReportSecureStoreFailureAsError,
   shouldRetrySecureGet,
+  shouldRetrySecureSet,
 } from '../secureStoreAccess';
 
 describe('SESSION_KEYCHAIN_ACCESSIBILITY', () => {
@@ -233,15 +236,78 @@ describe('anonymous sign-in guard (GOO-490)', () => {
   });
 
   it('does not block when the marker outlived a removed session blob', () => {
-    expect(shouldBlockAnonymousSignInWithBlobProbe(true, 'absent')).toBe(false);
+    expect(shouldBlockAnonymousSignInWithBlobProbe('absent')).toBe(false);
   });
 
   it('still blocks while the blob exists but is unreadable', () => {
-    expect(shouldBlockAnonymousSignInWithBlobProbe(true, 'present')).toBe(true);
-    expect(shouldBlockAnonymousSignInWithBlobProbe(true, 'unreadable')).toBe(true);
+    expect(shouldBlockAnonymousSignInWithBlobProbe('present')).toBe(true);
+    expect(shouldBlockAnonymousSignInWithBlobProbe('unreadable')).toBe(true);
   });
 
   it('lets sign-up proceed when neither marker nor blob exists', () => {
-    expect(shouldBlockAnonymousSignInWithBlobProbe(false, 'absent')).toBe(false);
+    expect(shouldBlockAnonymousSignInWithBlobProbe('absent')).toBe(false);
+  });
+
+  it('blocks when a blob exists even if the marker write failed', () => {
+    expect(shouldBlockAnonymousSignInWithBlobProbe('present')).toBe(true);
+    expect(shouldBlockAnonymousSignInWithBlobProbe('unreadable')).toBe(true);
+  });
+});
+
+describe('resolveAnonymousSignInGate (#345 orchestration)', () => {
+  // #345: a secure write can outlive a failed marker write. Probing only when
+  // marker=true skipped that case and minted a second anonymous user. The fix is
+  // always probe; this function encodes what ensureSupabaseAuth does with the result.
+  it('blocks when the blob exists but the marker is unset (failed marker write)', () => {
+    expect(resolveAnonymousSignInGate(false, 'present')).toBe('block');
+  });
+
+  it('blocks when the blob cannot be ruled out after a transient outage', () => {
+    expect(resolveAnonymousSignInGate(false, 'unreadable')).toBe('block');
+    expect(resolveAnonymousSignInGate(true, 'unreadable')).toBe('block');
+  });
+
+  it('clears a stale marker only after the probe confirms the blob is gone', () => {
+    expect(resolveAnonymousSignInGate(true, 'absent')).toBe('clear-marker-then-mint');
+  });
+
+  it('mints on a genuinely fresh install (no marker, no blob)', () => {
+    expect(resolveAnonymousSignInGate(false, 'absent')).toBe('mint');
+  });
+
+  it('does not clear the marker when the blob still exists', () => {
+    expect(resolveAnonymousSignInGate(true, 'present')).toBe('block');
+  });
+});
+
+describe('shouldRetrySecureSet', () => {
+  it('mirrors the read retry policy for Keystore errors', () => {
+    expect(shouldRetrySecureSet('keystore-error', 1)).toBe(true);
+    expect(shouldRetrySecureSet('keystore-error', SECURE_GET_MAX_ATTEMPTS)).toBe(false);
+    expect(shouldRetrySecureSet('interaction-denied', 1)).toBe(false);
+  });
+});
+
+describe('isSecureStoreModuleMissing', () => {
+  it('recognises a missing native module', () => {
+    expect(isSecureStoreModuleMissing(new Error('module missing'))).toBe(true);
+    expect(isSecureStoreModuleMissing(new Error('Cannot find native module ExpoSecureStore'))).toBe(true);
+    expect(isSecureStoreModuleMissing(new Error('expo.modules.securestore not linked'))).toBe(true);
+  });
+
+  it("recognises the New Architecture TurboModuleRegistry missing-module signature", () => {
+    expect(
+      isSecureStoreModuleMissing(
+        new Error(
+          "TurboModuleRegistry.getEnforcing(...): 'ExpoSecureStore' could not be found. Verify that a module by this name is registered in the native binary.",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it('does not treat transient keychain outages as module missing', () => {
+    expect(isSecureStoreModuleMissing(new Error('Keychain is unavailable'))).toBe(false);
+    expect(isSecureStoreModuleMissing({ code: 'ERR_SECURESTORE' })).toBe(false);
+    expect(isSecureStoreModuleMissing(new Error('User interaction is not allowed'))).toBe(false);
   });
 });

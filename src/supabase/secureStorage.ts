@@ -17,12 +17,14 @@ import {
 import {
   SESSION_KEYCHAIN_ACCESSIBILITY,
   classifySecureStoreFailure,
+  isSecureStoreModuleMissing,
   recoverSecureGet,
   recoverSecureSet,
   secureGetRetryDelayMs,
   secureStoreFailureReport,
   sessionPresenceKey,
   shouldRetrySecureGet,
+  shouldRetrySecureSet,
   type SessionBlobProbe,
 } from '../services/secureStoreAccess';
 import { addAppBreadcrumb } from '../services/sentry';
@@ -169,17 +171,38 @@ export async function probePersistedSessionBlob(key: string): Promise<SessionBlo
     }
   }
   try {
-    const meta = decodeChunkMeta(await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS));
-    if (meta) return 'present';
+    // Bounded retry on transient Keystore errors, mirroring readSecureWithRetry:
+    // a fresh-install probe that answers 'unreadable' on a one-off Keystore hiccup
+    // blocks anonymous sign-in entirely — minting is refused while the blob cannot
+    // be ruled out (GOO-490). Only a retry-exhausted or non-transient failure is
+    // allowed to fail closed below.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const meta = decodeChunkMeta(
+          await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS),
+        );
+        if (meta) return 'present';
+        break; // clean read, no meta — fall through to the legacy AsyncStorage check
+      } catch (e) {
+        if (!shouldRetrySecureGet(classifySecureStoreFailure(e), attempt)) throw e;
+        addAppBreadcrumb(
+          'secureStorage',
+          'retrying session-blob probe after keystore error',
+          { attempt },
+          'warning',
+        );
+        await sleep(secureGetRetryDelayMs(attempt));
+      }
+    }
   } catch (e) {
     // Any failure to READ the secure store means we cannot rule the blob out —
-    // fail closed as 'unreadable'. Only a genuine 'unavailable' (SecureStore
-    // module missing) falls through: there the plaintext AsyncStorage copy is
-    // the only place a blob could live, matching recoverSecureGet's fallback
-    // rule. Falling through on interaction-denied (locked device) or a Keystore
-    // hiccup would read empty AsyncStorage post-migration, answer 'absent', and
-    // clear the marker guarding a session that still exists.
-    if (classifySecureStoreFailure(e) !== 'unavailable') return 'unreadable';
+    // fail closed as 'unreadable'. Only a genuine module-missing install falls
+    // through: there the plaintext AsyncStorage copy is the only place a blob
+    // could live, matching recoverSecureGet's fallback rule. Falling through on
+    // "Keychain is unavailable" or ERR_SECURESTORE (also classified 'unavailable')
+    // would read empty AsyncStorage post-migration, answer 'absent', and clear the
+    // marker guarding a session that still exists.
+    if (!isSecureStoreModuleMissing(e)) return 'unreadable';
   }
   try {
     return (await AsyncStorage.getItem(key)) !== null ? 'present' : 'absent';
@@ -249,6 +272,19 @@ async function writeSecure(key: string, value: string): Promise<void> {
     await deleteQuietly(stale);
   }
   logSizeOnce(key, value, chunks.length);
+}
+
+async function writeSecureWithRetry(key: string, value: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await writeSecure(key, value);
+      return;
+    } catch (e) {
+      if (!shouldRetrySecureSet(classifySecureStoreFailure(e), attempt)) throw e;
+      addAppBreadcrumb('secureStorage', 'retrying secure write after keystore error', { attempt }, 'warning');
+      await sleep(secureGetRetryDelayMs(attempt));
+    }
+  }
 }
 
 async function removeSecure(key: string): Promise<void> {
@@ -360,7 +396,7 @@ export const secureSessionStorage = {
   async setItem(key: string, value: string): Promise<void> {
     if (!isSafeSecureStoreKey(key)) return fallbackSet(key, value, 'unsafe-key');
     try {
-      await writeSecure(key, value);
+      await writeSecureWithRetry(key, value);
       memoryCache.set(key, value);
       rewrittenKeys.add(key);
       void markSessionPresent(key, true);

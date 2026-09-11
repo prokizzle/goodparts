@@ -10,11 +10,20 @@ import {
   hydrate,
   withCurrentWavPaths,
   orphanWavJobIds,
+  pendingTakesKnowable,
+  planOrphanWavDeletions,
+  planStartupPersistedRewrite,
+  queueAfterPersistAdd,
+  resolvedPendingTakeCount,
+  shouldDeleteOrphanWavs,
+  shouldPurgeJobsMissingWav,
+  survivorJobIdsForOrphanCleanup,
   storageObjectKey,
   isAlreadySubmitted,
   isDrainableBy,
   adoptOwnerlessJobs,
   park,
+  patchJobInSnapshots,
   subjectForJob,
 } from '../transcriptionQueue';
 
@@ -272,6 +281,134 @@ describe('withCurrentWavPaths', () => {
   });
 });
 
+describe('shouldDeleteOrphanWavs', () => {
+  it('allows orphan cleanup when the durable queue and WAV listing were read successfully', () => {
+    expect(shouldDeleteOrphanWavs(false, false)).toBe(true);
+  });
+
+  it('blocks orphan cleanup when the durable queue could not be read', () => {
+    expect(shouldDeleteOrphanWavs(true, false)).toBe(false);
+  });
+
+  it('blocks orphan cleanup when the WAV directory could not be listed', () => {
+    expect(shouldDeleteOrphanWavs(false, true)).toBe(false);
+  });
+});
+
+describe('shouldPurgeJobsMissingWav', () => {
+  it('allows purging jobs whose WAV is gone when listing succeeded', () => {
+    expect(shouldPurgeJobsMissingWav(false)).toBe(true);
+  });
+
+  it('blocks purging when listing failed (empty listing is not proof of absence)', () => {
+    expect(shouldPurgeJobsMissingWav(true)).toBe(false);
+  });
+});
+
+describe('survivorJobIdsForOrphanCleanup', () => {
+  it('uses hydrated survivors when listing succeeded', () => {
+    expect(survivorJobIdsForOrphanCleanup(['1'], ['1', '2'], false)).toEqual(['1']);
+  });
+
+  it('falls back to persisted job ids when listing failed', () => {
+    expect(survivorJobIdsForOrphanCleanup([], ['1', '2'], true)).toEqual(['1', '2']);
+  });
+});
+
+describe('pendingTakesKnowable', () => {
+  it('is true only when both queue read and WAV listing succeeded', () => {
+    expect(pendingTakesKnowable(false, false)).toBe(true);
+    expect(pendingTakesKnowable(true, false)).toBe(false);
+    expect(pendingTakesKnowable(false, true)).toBe(false);
+  });
+});
+
+describe('planStartupPersistedRewrite', () => {
+  it('rewrites when listing succeeded and hydrate dropped jobs', () => {
+    expect(planStartupPersistedRewrite(false, 3, 1)).toBe('rewrite');
+  });
+
+  it('skips when survivor count already matches persisted count', () => {
+    expect(planStartupPersistedRewrite(false, 2, 2)).toBe('skip');
+  });
+
+  it('skips when listing failed — empty survivor set is not proof of absence', () => {
+    expect(planStartupPersistedRewrite(true, 3, 0)).toBe('skip');
+  });
+});
+
+describe('planOrphanWavDeletions', () => {
+  it('returns orphan ids only when both reads succeeded', () => {
+    expect(
+      planOrphanWavDeletions(['1', '2', '3'], ['2'], ['2'], false, false),
+    ).toEqual(['1', '3']);
+  });
+
+  it('returns nothing when the durable queue could not be read', () => {
+    expect(
+      planOrphanWavDeletions(['1', '2'], [], ['1'], true, false),
+    ).toEqual([]);
+  });
+
+  it('returns nothing when WAV listing failed', () => {
+    expect(
+      planOrphanWavDeletions(['1', '2'], [], ['1', '2'], false, true),
+    ).toEqual([]);
+  });
+
+  it('returns nothing when WAV listing failed even if persisted ids exist', () => {
+    expect(
+      planOrphanWavDeletions(['1', '2'], [], ['1'], false, true),
+    ).toEqual([]);
+  });
+});
+
+describe('resolvedPendingTakeCount', () => {
+  it('returns the persisted count when startup evidence is complete', () => {
+    expect(resolvedPendingTakeCount(2, false, false)).toBe(2);
+    expect(resolvedPendingTakeCount(0, false, false)).toBe(0);
+  });
+
+  it('returns null when the durable queue could not be read', () => {
+    expect(resolvedPendingTakeCount(0, true, false)).toBeNull();
+  });
+
+  it('returns null when WAV listing failed', () => {
+    expect(resolvedPendingTakeCount(3, false, true)).toBeNull();
+  });
+});
+
+describe('queueAfterPersistAdd', () => {
+  const job = (jobId: string): TranscriptionJob => ({
+    jobId,
+    wavUri: `f-${jobId}.wav`,
+    durationSec: 1,
+    promptId: null,
+    createdAt: 1,
+    uid: 'alice',
+  });
+
+  it('keeps the job enqueued when persistence succeeds', () => {
+    const state = initialQueueState();
+    const out = queueAfterPersistAdd(state, job('1'), true);
+    expect(out.queue.map((j) => j.jobId)).toEqual(['1']);
+    expect(out.activeId).toBeNull();
+  });
+
+  it('rolls back the enqueue when persistence fails', () => {
+    const state = initialQueueState();
+    const out = queueAfterPersistAdd(state, job('1'), false);
+    expect(out.queue).toEqual([]);
+    expect(out.activeId).toBeNull();
+  });
+
+  it('does not mutate its input', () => {
+    const state = initialQueueState();
+    queueAfterPersistAdd(state, job('1'), false);
+    expect(state.queue).toEqual([]);
+  });
+});
+
 describe('orphanWavJobIds', () => {
   it('returns WAV jobIds not present in the persisted set', () => {
     expect(orphanWavJobIds(['1', '2', '3'], ['2'])).toEqual(['1', '3']);
@@ -406,6 +543,52 @@ describe('adoptOwnerlessJobs', () => {
     const jobs = [ownerless('1')];
     adoptOwnerlessJobs(jobs, 'alice');
     expect(jobs[0].uid).toBeUndefined();
+  });
+});
+
+describe('patchJobInSnapshots', () => {
+  const job = (jobId: string, overrides: Partial<TranscriptionJob> = {}): TranscriptionJob => ({
+    jobId,
+    wavUri: `f-${jobId}.wav`,
+    durationSec: 1,
+    promptId: null,
+    createdAt: 1,
+    uid: 'alice',
+    ...overrides,
+  });
+
+  it('stamps submittedEntryId on the matching job in both snapshots', () => {
+    const queue: QueueState = { queue: [job('1'), job('2')], activeId: '1' };
+    const persisted = [job('1'), job('2')];
+
+    const out = patchJobInSnapshots(queue, persisted, '1', { submittedEntryId: 'entry-9' });
+
+    expect(out.persisted[0].submittedEntryId).toBe('entry-9');
+    expect(out.persisted[1].submittedEntryId).toBeUndefined();
+    expect(out.queue.queue[0].submittedEntryId).toBe('entry-9');
+    expect(out.queue.queue[1].submittedEntryId).toBeUndefined();
+  });
+
+  it('stamps networkAttempts on the matching job in both snapshots', () => {
+    const queue: QueueState = { queue: [job('3')], activeId: null };
+    const persisted = [job('3')];
+
+    const out = patchJobInSnapshots(queue, persisted, '3', { networkAttempts: 2 });
+
+    expect(out.persisted[0].networkAttempts).toBe(2);
+    expect(out.queue.queue[0].networkAttempts).toBe(2);
+  });
+
+  it('does not mutate its inputs', () => {
+    const queue: QueueState = { queue: [job('1')], activeId: null };
+    const persisted = [job('1')];
+    const queueBefore = queue.queue[0];
+    const persistedBefore = persisted[0];
+
+    patchJobInSnapshots(queue, persisted, '1', { submittedEntryId: 'entry-1' });
+
+    expect(queue.queue[0]).toBe(queueBefore);
+    expect(persisted[0]).toBe(persistedBefore);
   });
 });
 

@@ -64,6 +64,25 @@ export function classifySecureStoreFailure(error: unknown): SecureStoreFailureKi
 }
 
 /**
+ * True only when expo-secure-store is genuinely absent from the binary (Expo Go,
+ * a dev build without the native module). Transient keychain/Keystore outages
+ * are classified 'unavailable' too but must NOT fall through to AsyncStorage
+ * during a blob probe — post-migration that store is empty and the probe would
+ * answer 'absent', clearing the marker and minting a second anonymous user.
+ */
+export function isSecureStoreModuleMissing(error: unknown): boolean {
+  const texts = textsOf(error, new Set());
+  return texts.some((text) =>
+    // The last two alternatives are the New Architecture shape: TurboModuleRegistry
+    // throws "'ExpoSecureStore' could not be found. Verify that a module by this
+    // name is registered in the native binary."
+    /module (is )?missing|cannot find native module|expo\.modules\.securestore|turbomoduleregistry|verify that a module by this name is registered/i.test(
+      text,
+    ),
+  );
+}
+
+/**
  * How a failed get should recover.
  *
  * A locked-device miss with a cached session must return the cache — `null`
@@ -140,6 +159,11 @@ export function shouldRetrySecureGet(kind: SecureStoreFailureKind, attempt: numb
   return kind === 'keystore-error' && attempt < SECURE_GET_MAX_ATTEMPTS;
 }
 
+/** Same bounded retry policy as reads — Keystore write hiccups are equally transient. */
+export function shouldRetrySecureSet(kind: SecureStoreFailureKind, attempt: number): boolean {
+  return shouldRetrySecureGet(kind, attempt);
+}
+
 /** 150ms, 300ms — bounded well under a second so sign-in never visibly stalls. */
 export function secureGetRetryDelayMs(attempt: number): number {
   return 150 * attempt;
@@ -168,16 +192,29 @@ export function shouldBlockAnonymousSignIn(sessionMarkerPresent: boolean): boole
 export type SessionBlobProbe = 'present' | 'absent' | 'unreadable';
 
 /**
- * GOO-490 blocks minting while the marker says a session existed. The marker can
- * outlive the blob — sign-out clears secure storage first and the marker clear is
- * best-effort, so a failed AsyncStorage.remove leaves marker=true with no blob and
- * bricks bootstrap until app data is cleared. Only block when the blob probe says
- * present or unreadable (fail closed on Keystore hiccups while probing).
+ * GOO-490 blocks minting when a persisted session blob still exists or cannot be
+ * ruled out. The marker is advisory — a successful secure write can outlive a failed
+ * marker write, and probing only when marker=true skipped that case and minted a
+ * second anonymous user over the real session (journal orphan). The marker can also
+ * outlive the blob (stale marker); caller clears marker=true + blob=absent before
+ * minting.
  */
-export function shouldBlockAnonymousSignInWithBlobProbe(
+export function shouldBlockAnonymousSignInWithBlobProbe(blobProbe: SessionBlobProbe): boolean {
+  return blobProbe !== 'absent';
+}
+
+/** Outcome for ensureSupabaseAuth once marker + blob probe have both been read. */
+export type AnonymousSignInGateDecision = 'block' | 'clear-marker-then-mint' | 'mint';
+
+/**
+ * Decide whether to block minting, clear a stale marker first, or mint immediately.
+ * ensureSupabaseAuth always probes the blob (#345) and then applies this decision.
+ */
+export function resolveAnonymousSignInGate(
   sessionMarkerPresent: boolean,
   blobProbe: SessionBlobProbe,
-): boolean {
-  if (!sessionMarkerPresent) return false;
-  return blobProbe !== 'absent';
+): AnonymousSignInGateDecision {
+  if (shouldBlockAnonymousSignInWithBlobProbe(blobProbe)) return 'block';
+  if (sessionMarkerPresent && blobProbe === 'absent') return 'clear-marker-then-mint';
+  return 'mint';
 }

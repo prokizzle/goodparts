@@ -236,6 +236,111 @@ export function orphanWavJobIds(
 }
 
 /**
+ * Whether startup may delete on-disk WAVs with no matching persisted job.
+ * When the durable queue could not be read, or the WAV directory could not be
+ * listed, the survivor set is unknowable — deleting orphans would treat every
+ * WAV as unreferenced and destroy recordings.
+ */
+export function shouldDeleteOrphanWavs(
+  persistedJobsUnreadable: boolean,
+  wavListingUnreadable: boolean,
+): boolean {
+  return !persistedJobsUnreadable && !wavListingUnreadable;
+}
+
+/**
+ * Whether startup may drop persisted jobs whose WAV was not seen on disk.
+ * An empty listing from a failed directory read is indistinguishable from
+ * "no WAVs exist" — purging on that signal drops the durable queue itself.
+ */
+export function shouldPurgeJobsMissingWav(wavListingUnreadable: boolean): boolean {
+  return !wavListingUnreadable;
+}
+
+/**
+ * JobIds treated as referenced when deciding which on-disk WAVs are orphans.
+ * When listing failed, fall back to the persisted set rather than the hydrated
+ * survivor list (which would be empty if hydrate ran against a failed listing).
+ */
+export function survivorJobIdsForOrphanCleanup(
+  hydratedSurvivorIds: readonly string[],
+  persistedJobIds: readonly string[],
+  wavListingUnreadable: boolean,
+): string[] {
+  return wavListingUnreadable ? [...persistedJobIds] : [...hydratedSurvivorIds];
+}
+
+/** Whether {@link pendingTakeCount} can answer confidently (not fail-closed to null). */
+export function pendingTakesKnowable(
+  persistedJobsUnreadable: boolean,
+  wavListingUnreadable: boolean,
+): boolean {
+  return !persistedJobsUnreadable && !wavListingUnreadable;
+}
+
+/**
+ * Startup persistence rewrite plan. When listing succeeded and hydrate dropped jobs
+ * whose WAV is gone, the durable set should shrink to survivors only. Returns null when
+ * no rewrite should be attempted (listing failed, or counts already match).
+ */
+export function planStartupPersistedRewrite(
+  wavListingUnreadable: boolean,
+  persistedCount: number,
+  survivorCount: number,
+): 'rewrite' | 'skip' {
+  if (!shouldPurgeJobsMissingWav(wavListingUnreadable)) return 'skip';
+  if (survivorCount === persistedCount) return 'skip';
+  return 'rewrite';
+}
+
+/**
+ * Orphan WAV jobIds safe to delete on startup. Empty when either the durable queue or
+ * the WAV directory could not be read — the exact fail-closed contract runStartupSweep
+ * must honor before calling deleteWav.
+ */
+export function planOrphanWavDeletions(
+  allWavJobIds: readonly string[],
+  hydratedSurvivorIds: readonly string[],
+  persistedJobIds: readonly string[],
+  persistedJobsUnreadable: boolean,
+  wavListingUnreadable: boolean,
+): string[] {
+  if (!shouldDeleteOrphanWavs(persistedJobsUnreadable, wavListingUnreadable)) return [];
+  const survivorIds = survivorJobIdsForOrphanCleanup(
+    hydratedSurvivorIds,
+    persistedJobIds,
+    wavListingUnreadable,
+  );
+  return orphanWavJobIds([...allWavJobIds], survivorIds);
+}
+
+/**
+ * Pending-take count for auth gating. Returns null (unknown) when either startup read
+ * failed — never 0, which would let account linking proceed while takes may exist.
+ */
+export function resolvedPendingTakeCount(
+  persistedJobCount: number,
+  persistedJobsUnreadable: boolean,
+  wavListingUnreadable: boolean,
+): number | null {
+  if (!pendingTakesKnowable(persistedJobsUnreadable, wavListingUnreadable)) return null;
+  return persistedJobCount;
+}
+
+/**
+ * Runtime queue after enqueue + durable persist. When persistence fails, roll back the
+ * in-memory enqueue so the worker never sees a job with no durable record.
+ */
+export function queueAfterPersistAdd(
+  state: QueueState,
+  job: TranscriptionJob,
+  persisted: boolean,
+): QueueState {
+  const enqueued = enqueue(state, job);
+  return persisted ? enqueued : fail(enqueued, job.jobId);
+}
+
+/**
  * Deterministic, per-submission Storage object-key suffix for a long cloud
  * take's `entry-audio` upload. recording.ts passes the key straight to
  * `createEntryAudioUploadUrl` (supabase/journal.ts), which is what prefixes
@@ -363,5 +468,28 @@ export function park(state: QueueState, jobId: string): QueueState {
   return {
     queue: state.queue.filter((job) => job.jobId !== jobId),
     activeId: state.activeId === jobId ? null : state.activeId,
+  };
+}
+
+/**
+ * Apply a partial update to one job in BOTH the runtime queue and the durable
+ * snapshot. recording.ts keeps these in lock-step whenever a field must survive
+ * a kill (submittedEntryId, networkAttempts); diverging them would make a relaunch
+ * read stale persistence while the worker sees fresh runtime state.
+ */
+export function patchJobInSnapshots(
+  queue: QueueState,
+  persisted: readonly TranscriptionJob[],
+  jobId: string,
+  patch: Partial<TranscriptionJob>,
+): { queue: QueueState; persisted: TranscriptionJob[] } {
+  const apply = (job: TranscriptionJob): TranscriptionJob =>
+    job.jobId === jobId ? { ...job, ...patch } : job;
+  return {
+    persisted: persisted.map(apply),
+    queue: {
+      ...queue,
+      queue: queue.queue.map(apply),
+    },
   };
 }

@@ -34,13 +34,17 @@ import {
   defer as deferJob,
   hydrate,
   withCurrentWavPaths,
-  orphanWavJobIds,
+  planOrphanWavDeletions,
+  planStartupPersistedRewrite,
+  queueAfterPersistAdd,
+  resolvedPendingTakeCount,
   storageObjectKey,
   subjectForJob,
   isAlreadySubmitted,
   isDrainableBy,
   adoptOwnerlessJobs,
   park as parkJob,
+  patchJobInSnapshots,
   type QueueState,
   type TranscriptionJob,
 } from './transcriptionQueue';
@@ -982,6 +986,8 @@ async function uploadWavFile(signedUrl: string, wavUri: string): Promise<void> {
  * that distinction, so it is recorded rather than inferred from a length.
  */
 let persistedJobsUnreadable = false;
+/** Set when listing `recording-*.wav` fails — empty listing is not trustworthy. */
+let wavListingUnreadable = false;
 
 async function readPersistedJobs(): Promise<TranscriptionJob[]> {
   try {
@@ -1005,11 +1011,13 @@ async function readPersistedJobs(): Promise<TranscriptionJob[]> {
   }
 }
 
-async function writePersistedJobs(jobs: TranscriptionJob[]): Promise<void> {
+async function writePersistedJobs(jobs: TranscriptionJob[]): Promise<boolean> {
   try {
     await AsyncStorage.setItem(TRANSCRIPTION_QUEUE_KEY, JSON.stringify(jobs));
+    return true;
   } catch (e) {
     Sentry.captureException(e, { tags: { flow: 'writePersistedQueue' } });
+    return false;
   }
 }
 
@@ -1026,35 +1034,41 @@ function serializePersist(op: () => Promise<void>): Promise<void> {
   return run;
 }
 
-async function persistAddJob(job: TranscriptionJob): Promise<void> {
-  return serializePersist(async () => {
+async function persistAddJob(job: TranscriptionJob): Promise<boolean> {
+  let persisted = true;
+  await serializePersist(async () => {
     if (persistedJobs.some((j) => j.jobId === job.jobId)) return;
+    const before = persistedJobs;
     persistedJobs = [...persistedJobs, job];
-    await writePersistedJobs(persistedJobs);
+    persisted = await writePersistedJobs(persistedJobs);
+    if (!persisted) persistedJobs = before;
   });
+  return persisted;
 }
 
 /** Drop a jobId from the durable set and rewrite it (success / discard). */
 async function persistRemoveJob(jobId: string): Promise<void> {
   return serializePersist(async () => {
+    const before = persistedJobs;
     persistedJobs = persistedJobs.filter((j) => j.jobId !== jobId);
-    await writePersistedJobs(persistedJobs);
+    if (!(await writePersistedJobs(persistedJobs))) persistedJobs = before;
   });
 }
 
 /** Stamp the server entry id onto a queued job immediately after submit succeeds. */
 async function persistMarkSubmitted(jobId: string, entryId: string): Promise<void> {
   return serializePersist(async () => {
-    persistedJobs = persistedJobs.map((job) =>
-      job.jobId === jobId ? { ...job, submittedEntryId: entryId } : job,
-    );
-    queueState = {
-      ...queueState,
-      queue: queueState.queue.map((job) =>
-        job.jobId === jobId ? { ...job, submittedEntryId: entryId } : job,
-      ),
-    };
-    await writePersistedJobs(persistedJobs);
+    const beforeJobs = persistedJobs;
+    const beforeQueue = queueState;
+    const patched = patchJobInSnapshots(queueState, persistedJobs, jobId, {
+      submittedEntryId: entryId,
+    });
+    persistedJobs = patched.persisted;
+    queueState = patched.queue;
+    if (!(await writePersistedJobs(persistedJobs))) {
+      persistedJobs = beforeJobs;
+      queueState = beforeQueue;
+    }
   });
 }
 
@@ -1066,16 +1080,17 @@ async function persistMarkSubmitted(jobId: string, entryId: string): Promise<voi
  */
 async function persistNetworkAttempt(jobId: string, attempts: number): Promise<void> {
   return serializePersist(async () => {
-    persistedJobs = persistedJobs.map((job) =>
-      job.jobId === jobId ? { ...job, networkAttempts: attempts } : job,
-    );
-    queueState = {
-      ...queueState,
-      queue: queueState.queue.map((job) =>
-        job.jobId === jobId ? { ...job, networkAttempts: attempts } : job,
-      ),
-    };
-    await writePersistedJobs(persistedJobs);
+    const beforeJobs = persistedJobs;
+    const beforeQueue = queueState;
+    const patched = patchJobInSnapshots(queueState, persistedJobs, jobId, {
+      networkAttempts: attempts,
+    });
+    persistedJobs = patched.persisted;
+    queueState = patched.queue;
+    if (!(await writePersistedJobs(persistedJobs))) {
+      persistedJobs = beforeJobs;
+      queueState = beforeQueue;
+    }
   });
 }
 
@@ -1097,7 +1112,10 @@ async function listRecordingWavJobIds(): Promise<string[]> {
   try {
     const dir = whisperCacheDir();
     const info = await FileSystem.getInfoAsync(dir);
-    if (!info.exists) return [];
+    if (!info.exists) {
+      wavListingUnreadable = false;
+      return [];
+    }
     const names = await FileSystem.readDirectoryAsync(dir);
     const pattern = new RegExp(`^${RECORDING_WAV_PREFIX}-(.+)\\.wav$`);
     const ids: string[] = [];
@@ -1105,8 +1123,10 @@ async function listRecordingWavJobIds(): Promise<string[]> {
       const match = pattern.exec(name);
       if (match) ids.push(match[1]);
     }
+    wavListingUnreadable = false;
     return ids;
   } catch (e) {
+    wavListingUnreadable = true;
     Sentry.captureException(e, { tags: { flow: 'listRecordingWavs' } });
     return [];
   }
@@ -1513,8 +1533,19 @@ async function enqueueTranscription(
   // later: by the time the worker drains this job the current uid may have rotated, and
   // reading it then is exactly the leak this field exists to prevent.
   const job: TranscriptionJob = { jobId, wavUri, durationSec, promptId, subject, createdAt, uid: activeUid() };
-  queueState = enqueue(queueState, job);
-  await persistAddJob(job);
+  const persisted = await persistAddJob(job);
+  queueState = queueAfterPersistAdd(queueState, job, persisted);
+  if (!persisted) {
+    await deleteWav(wavUri);
+    if (owns()) {
+      safeNotify(onStateChange, {
+        error: 'Could not save your recording. Try again.',
+        isRecording: false,
+        isTranscribing: false,
+      });
+    }
+    return;
+  }
   notifyPending(jobId, durationSec, promptId, createdAt);
   void drainTranscriptions();
 }
@@ -1555,8 +1586,11 @@ export async function pendingTakeCount(): Promise<number | null> {
   // leaves `persistedJobs` empty, which is indistinguishable from a device with no
   // takes — and answering 0 there waves through the exact session switch this count
   // exists to stop.
-  if (persistedJobsUnreadable) return null;
-  return persistedJobs.length;
+  return resolvedPendingTakeCount(
+    persistedJobs.length,
+    persistedJobsUnreadable,
+    wavListingUnreadable,
+  );
 }
 
 export async function retryTranscription(jobId: string): Promise<boolean> {
@@ -1617,8 +1651,9 @@ export async function resumeTranscriptionForSession(): Promise<void> {
     // nothing to adopt, so a normal launch performs no write.
     const adopted = adoptOwnerlessJobs(persistedJobs, uid);
     if (adopted !== persistedJobs) {
+      const before = persistedJobs;
       persistedJobs = adopted;
-      await writePersistedJobs(persistedJobs);
+      if (!(await writePersistedJobs(persistedJobs))) persistedJobs = before;
     }
 
     // Only this session's takes re-enter the runtime queue and get a card. A foreign job
@@ -1673,9 +1708,10 @@ async function runStartupSweep(): Promise<void> {
     // `state.queue` is still used below, for the persistence purge and the orphan-WAV
     // survivor set. Both are uid-independent and neither needs the runtime queue.
     // Purge persisted jobs whose WAV is gone (dropped survivors).
-    if (state.queue.length !== persistedJobs.length) {
+    if (planStartupPersistedRewrite(wavListingUnreadable, persistedJobs.length, state.queue.length) === 'rewrite') {
+      const before = persistedJobs;
       persistedJobs = state.queue;
-      await writePersistedJobs(persistedJobs);
+      if (!(await writePersistedJobs(persistedJobs))) persistedJobs = before;
     }
 
     // Pending cards and the drain are BOTH session-dependent, so neither happens here:
@@ -1684,8 +1720,13 @@ async function runStartupSweep(): Promise<void> {
     // prompt and timestamp) on a card that then never resolves, because the drain would
     // decline the job. resumeTranscriptionForSession() does both once a uid exists.
 
-    const survivorIds = state.queue.map((j) => j.jobId);
-    for (const orphanId of orphanWavJobIds(existingWavJobIds, survivorIds)) {
+    for (const orphanId of planOrphanWavDeletions(
+      existingWavJobIds,
+      state.queue.map((j) => j.jobId),
+      persistedJobs.map((j) => j.jobId),
+      persistedJobsUnreadable,
+      wavListingUnreadable,
+    )) {
       await deleteWav(wavPathForJob(orphanId));
     }
 
