@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { AppState, Platform } from "react-native";
 import {
   Stack,
@@ -27,6 +27,7 @@ import { useOTAUpdates } from "../src/hooks/useOTAUpdates";
 import { AppLockGate } from "../src/components/AppLockGate";
 import { isRunningInExpoGo } from "expo";
 import { loadTranscriptionPreference } from "../src/services/transcriptionPreference";
+import { createForegroundReload } from "../src/services/foregroundReload";
 import {
   beforeBreadcrumb,
   buildSentryIntegrations,
@@ -114,6 +115,32 @@ function RootLayout() {
     Promise.resolve(restoreScheduledReminders()).catch(() => {});
   }, [initialize]);
 
+  // loadAll swallows its own errors — it records the failure as `error` in the store and
+  // resolves — and initialize() is the only other caller, mounted once. So a failed load
+  // leaves the journal empty or stale until the next COLD launch, which on a phone is days.
+  // Retry it on the next resume, the same way the push-token sync below is retried.
+  const loadAll = useJournalStore((s) => s.loadAll);
+  const retryFailedLoad = useMemo(
+    () =>
+      createForegroundReload({
+        // Read at call time: both the error and the session change while backgrounded.
+        // `!isLoading` matters as much as the error: loadAll leaves the previous `error` in
+        // place while it sets isLoading (journalStore.ts:652-656), so during ANOTHER caller's
+        // refresh — pull-to-refresh, a pipeline completion — this predicate would still read
+        // true and start a second concurrent load. The single-flight below only serialises
+        // this module's own calls, not every path into the store.
+        shouldReload: () => {
+          const s = useJournalStore.getState();
+          return s.error !== null && s.uid !== null && !s.isLoading;
+        },
+        reload: async () => {
+          await loadAll();
+          return useJournalStore.getState().error === null;
+        },
+      }),
+    [loadAll],
+  );
+
   // The launch-time sync never prompts (GOO-489), so a user who grants notifications
   // later — in system Settings, or on iOS after a denial — would otherwise stay
   // unregistered until the next cold start. Re-run on every return to the foreground;
@@ -121,10 +148,15 @@ function RootLayout() {
   // "nothing changed" case costs nothing on the wire.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') Promise.resolve(syncPushTokenToServer()).catch(() => {});
+      if (next !== 'active') return;
+      Promise.resolve(syncPushTokenToServer()).catch(() => {});
+      // Same listener rather than its own: both are "re-check what a cold start checked".
+      // The healthy case is one synchronous store read, which is what makes it cheap enough
+      // to run on every resume.
+      void retryFailedLoad();
     });
     return () => sub.remove();
-  }, []);
+  }, [retryFailedLoad]);
 
   useEffect(() => {
     if (!rootNavigationState?.key) return;
