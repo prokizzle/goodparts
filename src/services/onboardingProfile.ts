@@ -14,12 +14,23 @@ export interface OnboardingProfile {
   focus: FocusKey | null;
   /** Epoch ms the backend seed RPC fired, so it never re-fires. */
   seededAt: number | null;
+  /**
+   * The account these answers were captured for, or null for a profile written before this
+   * field existed.
+   *
+   * The record is one device-wide AsyncStorage key with no account in it, so without this a
+   * switch let a NEW account read the previous one's answers and send them to the
+   * account-scoped `seed_prompts` RPC — seeding B's prompts from A's onboarding, and stamping
+   * the shared `seededAt` so the account that actually needed it never got seeded (GOO-556).
+   */
+  capturedForUid: string | null;
 }
 
 export const EMPTY_ONBOARDING_PROFILE: OnboardingProfile = {
   firstPart: null,
   focus: null,
   seededAt: null,
+  capturedForUid: null,
 };
 
 /**
@@ -43,6 +54,7 @@ export async function getOnboardingProfile(): Promise<OnboardingProfile> {
       firstPart: firstPart.length > 0 ? firstPart : null,
       focus: isFocusKey(obj.focus) ? obj.focus : null,
       seededAt: typeof obj.seededAt === 'number' ? obj.seededAt : null,
+      capturedForUid: typeof obj.capturedForUid === 'string' ? obj.capturedForUid : null,
     };
   } catch {
     return { ...EMPTY_ONBOARDING_PROFILE };

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, TextInput, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,6 +21,8 @@ import { ReflectButton } from '../../src/components/ReflectButton';
 import { mentionSubject } from '../../src/data/reflectSubject';
 import { mentionFields } from '../../src/services/contentActions';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
+import { useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
+import { captureSession } from '../../src/store/sessionScope';
 
 type Appearance = { entryId: string; context: string | null; createdAt: string | null };
 
@@ -57,6 +59,19 @@ export default function MentionDetail() {
   const [resolved, setResolved] = useState<{ id: string; mention: FSMention | null } | null>(null);
   const [appearances, setAppearances] = useState<Appearance[]>([]);
   const [relatedParts, setRelatedParts] = useState<RelatedPart[]>([]);
+
+  // Drop this screen's own copy when the account changes. It stays mounted while
+  // Settings and sign-in are pushed over it, and it falls back to this local copy exactly
+  // when the store is empty — which is the state a switch leaves the store in (GOO-556).
+  const accountUid = useJournalStore((s) => s.uid);
+  useResetOnAccountChange(
+    accountUid,
+    useCallback(() => {
+      setResolved(null);
+    setAppearances([]);
+    setRelatedParts([]);
+    }, []),
+  );
   const [loading, setLoading] = useState(false);
   // Rename is opt-in rather than an always-live field: this screen is mostly read-only,
   // and a bare TextInput on the title invites edits nobody meant to make.
@@ -167,9 +182,13 @@ export default function MentionDetail() {
   const onRename = async () => {
     if (!renameDirty || busy) return;
     setBusy(true);
+    // `mounted` tracks unmount, not the account, and this screen stays mounted across a switch.
+    // Without the scope, a rename that resolves after switching writes the previous account's
+    // mention back into `resolved` — right after useResetOnAccountChange cleared it (GOO-556).
+    const session = captureSession(() => useJournalStore.getState().sessionIdentity());
     try {
       const plan = planRename(await renamePerson(mention.id, trimmedDraft), trimmedDraft, mentions);
-      if (!mounted.current) return;
+      if (!mounted.current || !session.isCurrent()) return;
 
       if (plan.action === 'applied') {
         setEditing(false);
@@ -347,10 +366,14 @@ export default function MentionDetail() {
         onClose={() => setPickingRelationship(false)}
         onSelect={(value) => {
           setPickingRelationship(false);
+          // Same scope as the rename above: the patch below targets the previous account's
+          // mention if the account changed while the update was in flight.
+          const session = captureSession(() => useJournalStore.getState().sessionIdentity());
           void useJournalStore
             .getState()
             .updatePersonRelationship(mention.id, value)
             .then(() => {
+              if (!session.isCurrent()) return;
               // loadAll refreshed the store copy; the direct-fetch copy needs the
               // same patch or the edit snaps back on uncached mentions.
               setResolved((prev) =>

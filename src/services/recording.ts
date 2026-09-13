@@ -1646,6 +1646,13 @@ export async function resumeTranscriptionForSession(): Promise<void> {
 
   try {
     await ensureTranscriptionStartup();
+    // Re-checked after every await below, not just once at the top. Startup and the adoption
+    // write can both outlast an account switch, and `notifyPending` puts a card straight into
+    // the journal store — so a replay that resumed for the previous account would repopulate
+    // the list the store's auth subscription has just cleared, visible under the new account
+    // (GOO-556). The resume RecordingProvider starts for the account now active replays that
+    // account's jobs instead.
+    if (activeUid() !== uid) return;
 
     // Adopt jobs written before `uid` existed. Returns the same array when there is
     // nothing to adopt, so a normal launch performs no write.
@@ -1654,6 +1661,7 @@ export async function resumeTranscriptionForSession(): Promise<void> {
       const before = persistedJobs;
       persistedJobs = adopted;
       if (!(await writePersistedJobs(persistedJobs))) persistedJobs = before;
+      if (activeUid() !== uid) return;
     }
 
     // Only this session's takes re-enter the runtime queue and get a card. A foreign job

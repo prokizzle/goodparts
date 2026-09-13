@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,6 +16,7 @@ import { insightFields } from '../../src/services/contentActions';
 import { useJournalStore, type FSInsight } from '../../src/store/journalStore';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
+import { useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
 
 export default function InsightDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -30,6 +31,17 @@ export default function InsightDetail() {
     storeInsight ? { id, insight: storeInsight } : null,
   );
   const insight = currentInsight(storeInsight, resolved, id);
+
+  // Drop this screen's own copy when the account changes. It stays mounted while
+  // Settings and sign-in are pushed over it, and it falls back to this local copy exactly
+  // when the store is empty — which is the state a switch leaves the store in (GOO-556).
+  const accountUid = useJournalStore((s) => s.uid);
+  useResetOnAccountChange(
+    accountUid,
+    useCallback(() => {
+      setResolved(null);
+    }, []),
+  );
   const isResolved = !!storeInsight || resolved?.id === id;
 
   useEffect(() => {

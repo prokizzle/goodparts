@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,6 +18,7 @@ import { ReflectButton } from '../../src/components/ReflectButton';
 import { partSubject } from '../../src/data/reflectSubject';
 import { partFields } from '../../src/services/contentActions';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
+import { useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
 
 type Appearance = {
   entryId: string;
@@ -47,6 +48,18 @@ export default function PartDetail() {
   // can never be shown for a different part.
   const [resolved, setResolved] = useState<{ id: string; part: FSPart | null } | null>(null);
   const [appearances, setAppearances] = useState<Appearance[]>([]);
+
+  // Drop this screen's own copy when the account changes. It stays mounted while
+  // Settings and sign-in are pushed over it, and it falls back to this local copy exactly
+  // when the store is empty — which is the state a switch leaves the store in (GOO-556).
+  const accountUid = useJournalStore((s) => s.uid);
+  useResetOnAccountChange(
+    accountUid,
+    useCallback(() => {
+      setResolved(null);
+    setAppearances([]);
+    }, []),
+  );
   const [loading, setLoading] = useState(false);
 
   const part = storePart ?? (resolved && resolved.id === id ? resolved.part : null);

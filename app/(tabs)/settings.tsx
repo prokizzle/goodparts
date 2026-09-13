@@ -134,17 +134,32 @@ export default function SettingsTab() {
 
   const handleAuth = useCallback(async () => {
     if (account.signedIn) {
-      const next = await accountSignOut();
-      setAccount(next);
-      // Clear in-memory journal state immediately (same as account deletion), then
-      // bootstrap a fresh anonymous session. initialize() alone left stale pending
-      // transcription cards from the signed-out user on screen.
-      useJournalStore.getState().reset();
+      try {
+        const next = await accountSignOut();
+        setAccount(next);
+        // Clear in-memory journal state immediately (same as account deletion), then
+        // bootstrap a fresh anonymous session. initialize() alone left stale pending
+        // transcription cards from the signed-out user on screen.
+        useJournalStore.getState().reset();
+      } catch {
+        // Not reset() here: whether the user is still signed in depends on where signOut
+        // failed. auth-js removes the local session and emits SIGNED_OUT even when the server
+        // rejects the revoke, and the store's auth subscription has already cleared in that
+        // case; a failure earlier than that leaves the account in place. The bootstrap below
+        // loads whichever session actually survived (GOO-556).
+        //
+        // Refresh the screen's own account state for the same reason. When auth-js removed the
+        // session before rejecting, this screen would otherwise keep rendering the user as
+        // signed in and offering sign-out again. A failed read keeps what is shown, since then
+        // there is no better answer to show.
+        setAccount(await getAccount().catch(() => account));
+        Alert.alert('Sign-out failed', 'We couldn’t sign you out. Please try again.');
+      }
       await useJournalStore.getState().initialize();
     } else {
       router.push('/settings/sign-in');
     }
-  }, [account.signedIn, router]);
+  }, [account, router]);
 
   const handleDeleteAccount = useCallback(() => {
     // Signed out still means "has data" — ensureSupabaseAuth keeps an anonymous user, so

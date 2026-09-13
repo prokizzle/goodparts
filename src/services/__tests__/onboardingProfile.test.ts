@@ -21,7 +21,12 @@ beforeEach(() => {
 
 describe('EMPTY_ONBOARDING_PROFILE', () => {
   it('is all-null', () => {
-    expect(EMPTY_ONBOARDING_PROFILE).toEqual({ firstPart: null, focus: null, seededAt: null });
+    expect(EMPTY_ONBOARDING_PROFILE).toEqual({
+      firstPart: null,
+      focus: null,
+      seededAt: null,
+      capturedForUid: null,
+    });
   });
 });
 
@@ -39,6 +44,7 @@ describe('getOnboardingProfile', () => {
       firstPart: 'Inner Critic',
       focus: 'stress',
       seededAt: 1720000000000,
+      capturedForUid: null,
     });
   });
 
@@ -57,6 +63,7 @@ describe('getOnboardingProfile', () => {
       firstPart: 'Inner Critic',
       focus: 'stress',
       seededAt: null,
+      capturedForUid: null,
     });
 
     getItem.mockResolvedValue(JSON.stringify({ firstPart: '   ', focus: null, seededAt: null }));
@@ -71,6 +78,7 @@ describe('getOnboardingProfile', () => {
       firstPart: 'The Withdrawer',
       focus: null,
       seededAt: null,
+      capturedForUid: null,
     });
   });
 
@@ -95,9 +103,32 @@ describe('getOnboardingProfile', () => {
   });
 });
 
+describe('capturedForUid', () => {
+  it('reads the account the answers were captured for', async () => {
+    getItem.mockResolvedValueOnce(
+      JSON.stringify({ firstPart: 'Inner Critic', focus: 'stress', seededAt: null, capturedForUid: 'user-a' }),
+    );
+    expect((await getOnboardingProfile()).capturedForUid).toBe('user-a');
+  });
+
+  it('nulls a non-string account, like every other field', async () => {
+    // A corrupt value must not be compared against a real uid: `42 !== 'user-a'` would refuse
+    // to seed forever rather than fall back to the legacy "unknown account" behaviour.
+    getItem.mockResolvedValueOnce(
+      JSON.stringify({ firstPart: 'Inner Critic', focus: 'stress', seededAt: null, capturedForUid: 42 }),
+    );
+    expect((await getOnboardingProfile()).capturedForUid).toBeNull();
+  });
+});
+
 describe('saveOnboardingProfile', () => {
   it('persists the profile as JSON under the sibling key', async () => {
-    const profile: OnboardingProfile = { firstPart: 'The Perfectionist', focus: 'habits', seededAt: null };
+    const profile: OnboardingProfile = {
+      firstPart: 'The Perfectionist',
+      focus: 'habits',
+      seededAt: null,
+      capturedForUid: 'user-a',
+    };
     await saveOnboardingProfile(profile);
     expect(setItem).toHaveBeenCalledWith('goodparts:onboarding-profile', JSON.stringify(profile));
   });

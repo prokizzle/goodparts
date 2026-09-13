@@ -4,7 +4,7 @@ import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from '../services/sentry';
 import { collection, query, orderBy, limit, getDocs, getDoc, addDoc, Timestamp, doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db, ensureAuthenticated } from '../firebase/config';
-import { USE_SUPABASE, ensureSupabaseAuth } from '../supabase/config';
+import { USE_SUPABASE, ensureSupabaseAuth, supabase } from '../supabase/config';
 import { redeemPendingMergeClaim } from '../supabase/auth';
 import * as sb from '../supabase/journal';
 import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboardingProfile';
@@ -23,6 +23,8 @@ import {
   type PendingTranscription,
 } from './pendingTranscriptions';
 import { pendingTranscriptionsAfterSessionChange } from './pendingTranscriptionSession';
+import { captureSession, type SessionIdentity } from './sessionScope';
+import { authSessionTransition } from './authSessionSync';
 /** Shared so both submit paths reject with the identical, user-facing wording. */
 const SUBMIT_TIMEOUT_MESSAGE = 'Saving timed out. Please try again.';
 
@@ -135,6 +137,8 @@ interface FSEntry {
 
 interface JournalState {
   uid: string | null; isAuthenticated: boolean; isLoading: boolean;
+  /** Advanced on every session transition; see SessionIdentity. */
+  sessionEpoch: number;
   entries: FSEntry[]; parts: FSPart[]; mentions: FSMention[]; insights: FSInsight[];
   pipelineStatuses: Record<string, PipelineStatusRecord>;
   pipelineErrors: Record<string, string>;
@@ -195,6 +199,14 @@ interface JournalState {
   /** Drop the card matching `jobId` — the success handoff AND the Discard drop. */
   resolvePendingTranscription: (jobId: string) => void;
   loadAll: () => Promise<void>;
+  /** Clear every slice that belongs to one account, keeping session identity itself. */
+  clearAccountScopedState: () => void;
+  /** The current session identity, for session-scoped writes (see sessionScope.ts). */
+  sessionIdentity: () => SessionIdentity;
+  /** Apply a Supabase auth state change to the store's session identity (GOO-556). */
+  syncAuthSession: (sessionUserId: string | null) => void;
+  /** Subscribe the store to Supabase auth state changes; returns the unsubscribe. */
+  watchAuthSession: () => () => void;
   /** Fetch the next page for the feed's infinite scroll (Supabase path). */
   loadMoreEntries: () => Promise<void>;
   watchPipeline: (entryId: string) => () => void;
@@ -329,6 +341,7 @@ function toFSInsight(x: Insight): FSInsight {
 
 export const useJournalStore = create<JournalState>((set, get) => ({
   uid: null, isAuthenticated: false, isLoading: true,
+  sessionEpoch: 0,
   entries: [], parts: [], mentions: [], insights: [],
   pipelineStatuses: {}, pipelineErrors: {}, entryIds: [],
   hasMoreEntries: false, isLoadingMore: false, entriesPageError: null,
@@ -338,22 +351,13 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   pendingTranscriptions: [],
   error: null,
 
-  reset: () => {
-    // Deliberately does NOT touch the durable transcription queue. Ownership is enforced
-    // structurally instead: each job carries the uid that recorded it and the worker
-    // refuses to drain a job for a different session (transcriptionQueue.isDrainableBy).
-    // Purging here would give a synchronous store method an un-awaitable, irreversible
-    // filesystem side effect, and would destroy takes the app is explicitly holding for
-    // Retry — before the sign-out that justified destroying them is known to have
-    // succeeded.
-    //
-    // The optimistic-read set IS cleared: it is per-account, and uuids make a collision
-    // impossible, but inheriting another user's read state is not a thing to leave to
-    // chance on a shared device.
+  // Everything in the store that belongs to ONE account. `reset()` clears it at sign-out and
+  // `initialize()` clears it when it finds a different uid than the store held — the two must
+  // agree on what "account-scoped" means, so they share one definition rather than two lists
+  // that drift (GOO-556).
+  clearAccountScopedState: () => {
     locallyReadInsightIds.clear();
     set({
-      uid: null,
-      isAuthenticated: false,
       entries: [],
       parts: [],
       mentions: [],
@@ -367,16 +371,103 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       trialEntriesUsed: 0,
       subscriptionStatus: null,
       serverPrompts: [],
-      pendingTranscriptions: [],
+      pendingTranscriptions: pendingTranscriptionsAfterSessionChange(get().pendingTranscriptions),
       error: null,
+    });
+  },
+
+  sessionIdentity: () => ({ uid: get().uid, epoch: get().sessionEpoch }),
+
+  syncAuthSession: (sessionUserId) => {
+    const transition = authSessionTransition(get().uid, sessionUserId);
+    if (transition.kind === 'none') return;
+    // Every transition advances the epoch, so a scope captured before it can never read as
+    // current again — including after A -> B -> A, where the uid alone would match.
+    const sessionEpoch = get().sessionEpoch + 1;
+    if (transition.kind === 'signed-out') {
+      get().clearAccountScopedState();
+      set({ uid: null, isAuthenticated: false, isLoading: false, sessionEpoch });
+      return;
+    }
+    if (transition.clear) get().clearAccountScopedState();
+    // `isLoading: false` because any load still running belongs to the previous account: its
+    // scope no longer matches, so its own `isLoading: false` will be dropped and nothing else
+    // would clear the spinner. A load for the new account cannot have started yet — it needs
+    // this uid to start.
+    set({
+      uid: transition.uid,
+      isAuthenticated: true,
+      sessionEpoch,
+      ...(transition.clear ? { isLoading: false } : {}),
+    });
+  },
+
+  watchAuthSession: () => {
+    if (!USE_SUPABASE) return () => {};
+    // The callback must stay synchronous and must not call back into supabase: auth-js awaits
+    // subscribers while it holds its session lock, so an awaited supabase call from here would
+    // deadlock the very sign-in that fired it. It only moves store state.
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      get().syncAuthSession(session?.user?.id ?? null);
+    });
+    return () => data.subscription.unsubscribe();
+  },
+
+  reset: () => {
+    // Deliberately does NOT touch the durable transcription queue. Ownership is enforced
+    // structurally instead: each job carries the uid that recorded it and the worker
+    // refuses to drain a job for a different session (transcriptionQueue.isDrainableBy).
+    // Purging here would give a synchronous store method an un-awaitable, irreversible
+    // filesystem side effect, and would destroy takes the app is explicitly holding for
+    // Retry — before the sign-out that justified destroying them is known to have
+    // succeeded.
+    //
+    // The optimistic-read set IS cleared: it is per-account, and uuids make a collision
+    // impossible, but inheriting another user's read state is not a thing to leave to
+    // chance on a shared device.
+    get().clearAccountScopedState();
+    set({
+      uid: null,
+      isAuthenticated: false,
+      sessionEpoch: get().sessionEpoch + 1,
+      // Cleared here because a load in flight at sign-out no longer clears it: that load's
+      // writes are now dropped by its session scope (GOO-556), including the `isLoading:
+      // false` it used to carry, which would otherwise strand the spinner until the next
+      // sign-in.
+      isLoading: false,
     });
   },
 
   initialize: async () => {
     addAppBreadcrumb('auth', 'Journal store bootstrap started');
     try {
+      // No pre-clear needed on the Supabase path: `syncAuthSession` already adopted and cleared
+      // at the swap, before the sign-in call that switched accounts returned — so by the time
+      // this runs, a failed auth read below leaves the NEW account's empty store, never the
+      // previous account's rows.
       set({ isLoading: true, error: null });
+      const uidBeforeAuth = get().uid;
       const uid = USE_SUPABASE ? await ensureSupabaseAuth() : await ensureAuthenticated();
+      if (USE_SUPABASE) {
+        // The auth subscription is the authority on which account the store holds, and it is
+        // newer than this read whenever the two disagree. A bootstrap that resumes after the
+        // subscription adopted a DIFFERENT account, or after a sign-out cleared the account it
+        // started with, is stale: writing its uid would reinstate the previous account over the
+        // live session, and its loadAll would then capture that uid as current and repopulate
+        // the wrong journal (GOO-556). Whoever changed the session re-bootstraps for it — the
+        // sign-in screen and the sign-out handler both do.
+        const adoptedOther = get().uid !== null && get().uid !== uid;
+        const signedOutDuring = uidBeforeAuth !== null && get().uid === null;
+        if (adoptedOther || signedOutDuring) {
+          addAppBreadcrumb('auth', 'Stale bootstrap abandoned after a session change');
+          return;
+        }
+      } else if (get().uid !== null && get().uid !== uid) {
+        // The Firestore path has no auth subscription, so a different uid is cleared, and the
+        // transition recorded, here.
+        get().clearAccountScopedState();
+        set({ sessionEpoch: get().sessionEpoch + 1 });
+      }
       set({ uid, isAuthenticated: true });
       addAppBreadcrumb('auth', USE_SUPABASE ? 'Supabase auth ready' : 'Firebase auth ready');
       // Finish a merge that did not complete at sign-in — a crash, a kill or a
@@ -420,10 +511,40 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // bootstrap, but only the Supabase path with a brand-new (entry-less) user can
     // ever seed, so skip the disk read on the Firebase path / for returning users.
     if (!USE_SUPABASE || get().entries.length > 0) return;
+    // Scoped even though it writes no store state: `seed_prompts` is account-scoped on the
+    // server, and the AsyncStorage read below is an await a switch can land inside. Seeding
+    // one account's onboarding answers into another's prompts — and stamping the shared
+    // profile seeded, so it never retries — is the one failure here that is not best-effort
+    // (GOO-556).
+    const session = captureSession(() => get().sessionIdentity());
     try {
-      const profile = await getOnboardingProfile();
-      if (!shouldSeedPrompts({ useSupabase: USE_SUPABASE, entryCount: get().entries.length, profile })) return;
+      const stored = await getOnboardingProfile();
+      if (!session.isCurrent()) return;
+      // A profile with no account is claimed by the first account that seeds from it. Onboarding
+      // can finish before the first anonymous session exists (offline first launch, or a fast
+      // tap-through that beats the bootstrap), which writes `capturedForUid: null`; left null it
+      // would stay a wildcard any later account could seed from. Onboarding happens before any
+      // sign-in is possible, so the first account to bootstrap afterwards is the one that gave
+      // the answers.
+      const profile = stored.capturedForUid === null ? { ...stored, capturedForUid: session.uid } : stored;
+      if (!shouldSeedPrompts({ useSupabase: USE_SUPABASE, entryCount: get().entries.length, profile, uid: get().uid })) return;
+      if (stored.capturedForUid === null) {
+        await saveOnboardingProfile(profile);
+        // That write is an await too. Without this check a switch landing inside it would
+        // carry the previous account's answers straight into the new account's RPC below.
+        if (!session.isCurrent()) return;
+      }
       await sb.seedPrompts(profile.firstPart, profile.focus);
+      // Re-checked AFTER the RPC: `sb.seedPrompts` awaits `ensureSupabaseAuth()` of its own, so
+      // a switch can land inside the call even though the scope was current before it. Skipping
+      // the stamp keeps the profile seedable, so the account these answers belong to can still
+      // be seeded on its next bootstrap rather than being locked out by a `seededAt` written
+      // for someone else.
+      //
+      // It does NOT unsend the RPC. `seed_prompts` is scoped to `auth.uid()` server-side, so a
+      // switch inside that call seeds the new account from this profile's answers; closing that
+      // needs the RPC to name the account it is seeding, which is a server contract change.
+      if (!session.isCurrent()) return;
       await saveOnboardingProfile({ ...profile, seededAt: Date.now() });
     } catch (e) {
       // Best-effort: client-templated prompts already cover the gap.
@@ -434,6 +555,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   addEntry: async (transcript, audioDuration, promptId, hooks) => {
     const { uid } = get();
     if (!uid) throw new Error('Not authenticated');
+    const session = captureSession(() => get().sessionIdentity());
     const trimmed = transcript.trim();
     if (!trimmed) throw new Error('Cannot save an empty entry');
     // Capture the server-assigned id from whichever backend admits the entry. It
@@ -531,7 +653,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // wholesale and dedups by id, so the real row supersedes this placeholder —
     // never a duplicate. This runs in the same macrotask as loadAll's `set`, so
     // React batching still coalesces "entry present + card gone" into one render.
-    if (!get().entries.some((e) => e.id === entryId)) {
+    // Session-scoped for the same reason as loadAll (GOO-556): the submit and the reload
+    // above are both awaited, so a switch can land before this placeholder is inserted, and
+    // an entry id belonging to the previous account must not appear in the new one's feed.
+    if (session.isCurrent() && !get().entries.some((e) => e.id === entryId)) {
       set((s) => ({
         entries: [
           { id: entryId, transcript: trimmed, status: 'received', createdAt: new Date() },
@@ -546,6 +671,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     const { uid } = get();
     if (!uid) throw new Error('Not authenticated');
     if (!USE_SUPABASE) throw new Error('Audio-first entries require the Supabase backend');
+    const session = captureSession(() => get().sessionIdentity());
     let entryId: string;
     try {
       entryId = await withStoreTimeout(
@@ -616,7 +742,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // leading ENTRY_STAGES entry, so it renders correctly. There's no
     // transcript text yet either — the server transcribes this one
     // asynchronously — so it seeds empty.
-    if (!get().entries.some((e) => e.id === entryId)) {
+    // Same session scoping as addEntry's placeholder (GOO-556).
+    if (session.isCurrent() && !get().entries.some((e) => e.id === entryId)) {
       set((s) => ({
         entries: [
           { id: entryId, transcript: '', status: 'transcribing', createdAt: new Date() },
@@ -652,6 +779,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   loadAll: async () => {
     const { uid } = get();
     if (!uid) return;
+    // Captured before the fetches start, checked before each write: six requests fan out
+    // below and the store is written when they resolve, so a sign-out or an account switch
+    // in between would otherwise land the old session's rows under the new one (GOO-556).
+    const session = captureSession(() => get().sessionIdentity());
     try {
       set({ isLoading: true });
 
@@ -712,7 +843,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         // OR in toFSInsight, never assignment: a read this session outranks a server row
         // fetched before the write landed. Monotonic, so it can only agree with server.
         const sbInsights: FSInsight[] = i.map(toFSInsight);
-        set({
+        session.write(() => set({
           entries: sbEntries.sort(sortByCreatedAtDesc),
           parts: sbParts, mentions: sbMentions, insights: sbInsights,
           trialEntriesUsed: prof.trialEntriesUsed,
@@ -721,7 +852,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           hasMoreEntries: hasMore,
           isLoadingMore: false, entriesPageError: null,
           isLoading: false, error: null,
-        });
+        }));
         return;
       }
 
@@ -800,12 +931,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         });
       });
 
-      set({
+      session.write(() => set({
         entries: entries.sort(sortByCreatedAtDesc), parts, mentions, insights,
         // The legacy Firestore path loads a single page and does not paginate.
         hasMoreEntries: false, isLoadingMore: false, entriesPageError: null,
         isLoading: false, error: null,
-      });
+      }));
     } catch (e) {
       // GOO-507: capture the normalized Error, never the raw thrown value —
       // Supabase/Firestore reject with plain objects, and a raw capture produced
@@ -816,7 +947,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // A full reload supersedes any prior pagination state: clear the load-more
       // spinner AND the stale page error (the failure is surfaced via `error`),
       // so the footer retry doesn't linger alongside the full-reload error.
-      set({ error: String(e), isLoading: false, isLoadingMore: false, entriesPageError: null });
+      // Scoped like the success paths, and for the same reason: a failure belonging to the
+      // previous session must not paint an error banner over the new one's journal, nor
+      // clear an isLoading that the new session's own load has just set.
+      session.write(() => set({ error: String(e), isLoading: false, isLoadingMore: false, entriesPageError: null }));
     }
   },
 
@@ -827,9 +961,15 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!USE_SUPABASE || isLoadingMore || !hasMoreEntries) return;
     const cursor = nextCursor(entries);
     if (!cursor) return;
+    // The cursor check below is not a session check. It catches a concurrent loadAll, but a
+    // sign-in switch leaves `entries` populated (initialize() used to swap the uid without
+    // clearing), so an old page could match the cursor and append onto the new account's feed
+    // (GOO-556).
+    const session = captureSession(() => get().sessionIdentity());
     set({ isLoadingMore: true, entriesPageError: null });
     try {
       const page = (await sb.loadMoreEntries(cursor, PAGE_SIZE)).map(toFSEntry);
+      if (!session.isCurrent()) return;
       const current = get().entries;
       // A concurrent loadAll (e.g. pipeline completion) may have replaced the feed
       // while this page was in flight. If the tail cursor moved, our page was
@@ -852,8 +992,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       Sentry.captureException(toError(e), {
         tags: { module: 'journal', operation: 'load_more', flow: 'feed' },
       });
-      // Keep the loaded entries visible; the feed footer surfaces a retry.
-      set({ isLoadingMore: false, entriesPageError: 'Could not load more entries.' });
+      // Keep the loaded entries visible; the feed footer surfaces a retry. Scoped like the
+      // success path: a page error from the previous account must not put a retry footer on
+      // the new account's feed.
+      session.write(() => set({ isLoadingMore: false, entriesPageError: 'Could not load more entries.' }));
     }
   },
 
@@ -869,9 +1011,17 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // entry is already 'enriched'. A generation guard drops out-of-order
       // responses so an overlapping reload can't apply stale prompts. Keep
       // current prompts on failure (no error state).
+      // Session-scoped as well as generation-scoped. `usePromptSync` stays mounted across a
+      // sign-in — `isAuthenticated` is true for the anonymous session too — so a reload
+      // started for the previous account would otherwise set its prompts after the switch
+      // (GOO-556). `reqGen` only orders reloads within one session; it says nothing about
+      // which account asked.
       const gen = ++reqGen;
+      const session = captureSession(() => get().sessionIdentity());
       void sb.loadPrompts(20)
-        .then((prompts) => { if (!cancelled && gen === reqGen) set({ serverPrompts: prompts }); })
+        .then((prompts) => {
+          if (!cancelled && gen === reqGen) session.write(() => set({ serverPrompts: prompts }));
+        })
         .catch(() => {});
     };
     const scheduleReload = () => {
@@ -1148,8 +1298,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   },
   suggestPartNames: async (partId, limit) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
-    // Read-only (no store mutation) — the caller applies a pick via renamePart.
-    return sb.suggestPartNames(partId, limit);
+    // Read-only (no store mutation) — the caller applies a pick via renamePart. Scoped anyway:
+    // the caller RENDERS these suggestions, and a pick applies renamePart to a part id from
+    // the previous account (GOO-556).
+    const session = captureSession(() => get().sessionIdentity());
+    const suggestions = await sb.suggestPartNames(partId, limit);
+    // 'insufficient' is the existing shape for "nothing to offer", so a dropped response
+    // renders as the empty state the caller already handles rather than a new one.
+    return session.isCurrent() ? suggestions : { suggestions: [], source: 'insufficient' };
   },
   deletePart: async (partId) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
@@ -1181,7 +1337,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   },
   getUndoableMerge: async (primaryId) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
-    return sb.getUndoableMerge(primaryId);
+    // Scoped for the same reason as suggestPartNames: the caller offers an Undo built from
+    // this merge id, and undoing the previous account's merge is a write, not just a render
+    // (GOO-556).
+    const session = captureSession(() => get().sessionIdentity());
+    const merge = await sb.getUndoableMerge(primaryId);
+    return session.isCurrent() ? merge : null;
   },
   undoMerge: async (mergeId) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
@@ -1224,14 +1385,19 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   loadInsight: async (insightId) => {
     const { uid } = get();
     if (!uid) return null;
+    const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
       try {
         const insight = await sb.loadInsight(insightId);
         if (!insight) return null;
         const mapped = toFSInsight(insight);
-        set((state) => state.insights.some((item) => item.id === mapped.id)
+        // Scoped like loadAll (GOO-556). Returning null rather than the insight is part of
+        // the guard: the caller is a detail screen belonging to the session that asked, and
+        // handing it another account's row to render would leak it even though the store was
+        // never written.
+        if (!session.write(() => set((state) => state.insights.some((item) => item.id === mapped.id)
           ? state
-          : { insights: [...state.insights, mapped] });
+          : { insights: [...state.insights, mapped] }))) return null;
         return mapped;
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadInsight', insightId } });
@@ -1257,9 +1423,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         evidence: [],
         parts: [],
       };
-      set((state) => state.insights.some((item) => item.id === insight.id)
+      // Same session scoping as the Supabase branch above (GOO-556).
+      if (!session.write(() => set((state) => state.insights.some((item) => item.id === insight.id)
         ? state
-        : { insights: [...state.insights, insight] });
+        : { insights: [...state.insights, insight] }))) return null;
       return insight;
     } catch (e) {
       Sentry.captureException(toError(e), { tags: { flow: 'loadInsight', insightId } });
@@ -1274,9 +1441,16 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   loadEntryParts: async (entryId: string) => {
     const { uid } = get();
     if (!uid) return [];
+    // These loaders never write the store — they hand rows straight to a detail screen, whose
+    // own `alive`/`active` flag tracks unmount, not the session. So an account switch mid-flight
+    // renders the previous account's part, mention or appearance under the new one. Scoped for
+    // the same reason loadInsight is, and the answer is dropped rather than returned (GOO-556).
+    const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
       try {
-        return await sb.loadEntryParts(entryId);
+        const rows = await sb.loadEntryParts(entryId);
+        // Dropped, not returned: the session moved while this was in flight (GOO-556).
+        return session.isCurrent() ? rows : [];
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadEntryParts', entryId } });
         return [];
@@ -1284,6 +1458,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     }
     try {
       const snap = await getDocs(collection(db, 'users', uid, 'entries', entryId, 'parts'));
+      if (!session.isCurrent()) return [];
       const entryParts: Array<{
         partId: string;
         name: string;
@@ -1311,9 +1486,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   loadEntryPersons: async (entryId: string) => {
     const { uid } = get();
     if (!uid) return [];
+    const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
       try {
-        return await sb.loadEntryPersons(entryId);
+        const rows = await sb.loadEntryPersons(entryId);
+        // Dropped, not returned: the session moved while this was in flight (GOO-556).
+        return session.isCurrent() ? rows : [];
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadEntryPersons', entryId } });
         return [];
@@ -1321,6 +1499,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     }
     try {
       const snap = await getDocs(collection(db, 'users', uid, 'entries', entryId, 'persons'));
+      if (!session.isCurrent()) return [];
       const entryPersons: Array<{ personId: string | null; name: string; context: string | null }> = [];
       snap.forEach((d) => {
         const data = d.data();
@@ -1340,9 +1519,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   loadPartAppearances: async (partId: string, limit?: number) => {
     const { uid } = get();
     if (!uid) return [];
+    const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
       try {
-        return await sb.loadPartAppearances(partId, limit);
+        const rows = await sb.loadPartAppearances(partId, limit);
+        // Dropped, not returned: the session moved while this was in flight (GOO-556).
+        return session.isCurrent() ? rows : [];
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadPartAppearances', partId } });
         return [];
@@ -1356,10 +1538,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   loadPart: async (partId: string) => {
     const { uid } = get();
     if (!uid) return null;
+    const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
       try {
         const part = await sb.loadPart(partId);
-        if (!part) return null;
+        // Same drop as the list loaders above (GOO-556).
+        if (!part || !session.isCurrent()) return null;
         // Part.color is string | null (GOO-437); FSPart keeps `color?: string`.
         return { ...part, color: part.color ?? undefined };
       } catch (e) {
@@ -1369,7 +1553,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     }
     try {
       const snap = await getDoc(doc(db, 'users', uid, 'parts', partId));
-      if (!snap.exists()) return null;
+      if (!snap.exists() || !session.isCurrent()) return null;
       const data = snap.data();
       const role = (data.roleCategory || 'unknown').toLowerCase();
       return {
@@ -1392,9 +1576,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   loadMentionAppearances: async (personId: string, limit?: number) => {
     const { uid } = get();
     if (!uid) return [];
+    const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
       try {
-        return await sb.loadMentionAppearances(personId, limit);
+        const rows = await sb.loadMentionAppearances(personId, limit);
+        // Dropped, not returned: the session moved while this was in flight (GOO-556).
+        return session.isCurrent() ? rows : [];
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadMentionAppearances', personId } });
         return [];
@@ -1407,8 +1594,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   loadRelatedParts: async (personId: string) => {
     const { uid } = get();
     if (!uid || !USE_SUPABASE) return [];
+    const session = captureSession(() => get().sessionIdentity());
     try {
-      return await sb.loadRelatedParts(personId);
+      const rows = await sb.loadRelatedParts(personId);
+      // Dropped, not returned: the session moved while this was in flight (GOO-556).
+      return session.isCurrent() ? rows : [];
     } catch (e) {
       Sentry.captureException(toError(e), { tags: { flow: 'loadRelatedParts', personId } });
       return [];
@@ -1418,9 +1608,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   loadMention: async (personId: string) => {
     const { uid } = get();
     if (!uid) return null;
+    const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
       try {
         const m = await sb.loadMention(personId);
+        if (!session.isCurrent()) return null;
         return m
           ? {
               id: m.id,
@@ -1442,7 +1634,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     }
     try {
       const snap = await getDoc(doc(db, 'users', uid, 'persons', personId));
-      if (!snap.exists()) return null;
+      if (!snap.exists() || !session.isCurrent()) return null;
       const data = snap.data();
       return {
         id: snap.id,

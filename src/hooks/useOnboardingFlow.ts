@@ -10,6 +10,7 @@ import { activeTranscriberId, cloudTranscriptionEnabled } from '../services/tran
 import type { FocusKey } from '../components/journal/promptGenerator';
 import { shouldComplete, nextStep, prevStep } from '../components/onboarding/onboardingNavigation';
 import { TOTAL_ONBOARDING_STEPS } from '../components/onboarding/onboardingCopy';
+import { useJournalStore } from '../store/journalStore';
 
 export interface OnboardingFlowState {
   step: number;
@@ -58,7 +59,14 @@ export function useOnboardingFlow(onComplete?: () => void): {
   const finishOnboarding = useCallback(() => {
     // Single write of both answers before marking onboarding complete. Best-effort:
     // a failed persist must never block finishing onboarding.
-    saveOnboardingProfile({ ...answersRef.current, seededAt: null })
+    // Stamped with the account that gave these answers: the profile is one device-wide
+    // record, so without it a later switch would let a different account seed its prompts
+    // from them (GOO-556).
+    saveOnboardingProfile({
+      ...answersRef.current,
+      seededAt: null,
+      capturedForUid: useJournalStore.getState().uid,
+    })
       .catch(() => {})
       .finally(() => {
         markOnboardingComplete()

@@ -100,6 +100,12 @@ function RootLayout() {
     "DMSans-Bold": require("../assets/fonts/DMSans-700.ttf"),
   });
 
+  // Subscribed before initialize() below, so the first anonymous sign-in at launch is seen as
+  // it happens. From then on the store's uid moves at every auth swap rather than trailing it
+  // until the next bootstrap — the property every session-scoped write depends on (GOO-556).
+  const watchAuthSession = useJournalStore((s) => s.watchAuthSession);
+  useEffect(() => watchAuthSession(), [watchAuthSession]);
+
   const initialize = useJournalStore((s) => s.initialize);
   useEffect(() => {
     initialize();

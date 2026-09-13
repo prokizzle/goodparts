@@ -36,6 +36,12 @@ export default function SignInScreen() {
   const handleSignIn = async (provider: AuthProvider) => {
     if (pending) return;
     setPending(provider);
+    // Whether the store has been re-bootstrapped by the time we leave. If the session swapped
+    // and something after the swap then failed (the merge-claim redemption, say), the store has
+    // already adopted and cleared the new account via its auth subscription, but nothing has
+    // loaded that account's journal yet (GOO-556). Every exit re-bootstraps; this only avoids
+    // doing it twice on the paths that already did.
+    let reBootstrapped = false;
     try {
       const account = await signIn(provider);
       // signIn resolves without throwing even if the session didn't end up
@@ -50,6 +56,7 @@ export default function SignInScreen() {
       // initialize() handles its own errors (captures to Sentry, sets store.error,
       // never rethrows), so no catch is needed here.
       await useJournalStore.getState().initialize();
+      reBootstrapped = true;
       router.back();
     } catch (e) {
       // Refused rather than failed: this device holds entries that signing in to
@@ -61,6 +68,7 @@ export default function SignInScreen() {
       // why the journal looks emptier than they expect. A retry runs on next launch.
       if (e instanceof AnonymousDataMergeDeferredError) {
         await useJournalStore.getState().initialize();
+        reBootstrapped = true;
         const warning = mergeDeferredWarning();
         Alert.alert(warning.title, warning.message);
         router.back();
@@ -80,6 +88,10 @@ export default function SignInScreen() {
       Alert.alert(copy.title, copy.message);
     } finally {
       setPending(null);
+      // Cheap on the paths that never switched (a cancelled sheet, a refused sign-in): it
+      // re-reads the session already in place. On the paths that DID switch and then failed,
+      // it is the only thing that loads the account the store has already switched to.
+      if (!reBootstrapped) await useJournalStore.getState().initialize();
     }
   };
 

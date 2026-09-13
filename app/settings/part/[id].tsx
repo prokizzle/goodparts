@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ScrollView,
   View,
@@ -22,6 +22,8 @@ import { partRoleGlyph } from '../../../src/components/partRoleGlyph';
 import { useJournalStore, type FSPart } from '../../../src/store/journalStore';
 import { loadParts } from '../../../src/supabase/journal';
 import { ActiveOpacity } from '../../../src/design-tokens/interaction';
+import { useResetOnAccountChange } from '../../../src/hooks/useResetOnAccountChange';
+import { captureSession } from '../../../src/store/sessionScope';
 
 // Dedicated part-management screen (distinct from the read-only /part/[id]).
 // Rename / merge-into / delete, backed by the server owner-scoped RPCs.
@@ -63,20 +65,41 @@ export default function ManagePart() {
   // top-N (loadAll limits parts to 20), so load the complete set when the picker
   // opens so a user with many parts can pick any of them. Falls back to the cache.
   const [pickerParts, setPickerParts] = useState<FSPart[] | null>(null);
+
+  // Drop this screen's own copy when the account changes. It stays mounted while
+  // Settings and sign-in are pushed over it, and it falls back to this local copy exactly
+  // when the store is empty — which is the state a switch leaves the store in (GOO-556).
+  const accountUid = useJournalStore((s) => s.uid);
+  useResetOnAccountChange(
+    accountUid,
+    useCallback(() => {
+      setPart(null);
+      setPickerParts(null);
+    }, []),
+  );
   useEffect(() => {
     if (!mergeOpen || pickerParts) return;
     let active = true;
+    // `active` tracks unmount, not the account — and this screen stays mounted across a
+    // switch. Both arms re-check the session: the success arm would cache the previous
+    // account's parts, and the catch arm closes over a `parts` array captured before the
+    // switch. The picker cache wins over the store list, so either would outlive the clear
+    // (GOO-556).
+    // A session scope rather than a uid comparison: after A -> B -> A the uid matches again,
+    // and a request that ran under B would cache B's full part list into this picker.
+    const pickerSession = captureSession(() => useJournalStore.getState().sessionIdentity());
+    const stillSameAccount = () => pickerSession.isCurrent();
     loadParts(500)
       .then((ps) => {
-        if (active) setPickerParts(ps as unknown as FSPart[]);
+        if (active && stillSameAccount()) setPickerParts(ps as unknown as FSPart[]);
       })
       .catch(() => {
-        if (active) setPickerParts(parts);
+        if (active && stillSameAccount()) setPickerParts(parts);
       });
     return () => {
       active = false;
     };
-  }, [mergeOpen, pickerParts, parts]);
+  }, [mergeOpen, pickerParts, parts, accountUid]);
   const others = useMemo(
     () => (pickerParts ?? parts).filter((p) => p.id !== id),
     [pickerParts, parts, id],
@@ -129,8 +152,13 @@ export default function ManagePart() {
   const onRename = async () => {
     if (!dirty) return;
     setBusy(true);
+    // The success arm writes the closed-over `part` back with its new name. Across an account
+    // switch that is the previous account's part, restored into the local copy this screen
+    // falls back to when the store is empty — so B would see A's part again (GOO-556).
+    const session = captureSession(() => useJournalStore.getState().sessionIdentity());
     try {
       const res = await renamePart(part.id, trimmed);
+      if (!session.isCurrent()) return;
       if (res.collision) {
         if (res.collisionPartId) {
           const other = parts.find((p) => p.id === res.collisionPartId);

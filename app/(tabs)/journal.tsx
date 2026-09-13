@@ -35,6 +35,7 @@ import {
 import { firstSessionPrompt } from '../../src/components/journal/firstSessionPrompt';
 import { getOnboardingProfile, type OnboardingProfile } from '../../src/services/onboardingProfile';
 import type { JournalEntry } from '../../src/data/model';
+import { onboardingSeedFor } from '../../src/store/onboardingSeedGate';
 
 export default function JournalTab() {
   const { colors } = useTheme();
@@ -139,18 +140,22 @@ export default function JournalTab() {
   // generatePrompts ignores the seed as soon as a real part/mention lands, and
   // server prompts still lead the pager options below — so the seed self-retires.
   const [onboardingSeed, setOnboardingSeed] = useState<OnboardingProfile | null>(null);
+  // Re-read on an account change as well as on mount. The profile is one device-wide record,
+  // and `onboardingSeedFor` below withholds it from any account other than the one that gave
+  // the answers — so a stale read taken for the previous account must not linger (GOO-556).
+  const seedUid = useJournalStore((s) => s.uid);
   useEffect(() => {
     let active = true;
     getOnboardingProfile()
       .then((p) => { if (active) setOnboardingSeed(p); })
       .catch(() => {});
     return () => { active = false; };
-  }, []);
+  }, [seedUid]);
 
   // A prompt drawn from the user's own parts + people (or the onboarding seed when
   // none exist yet), rotating once per day. Offset by the local timezone so the day
   // boundary is local midnight, not UTC.
-  const prompts = useJournalStore((s) => selectGeneratedPrompts(s, onboardingSeed));
+  const prompts = useJournalStore((s) => selectGeneratedPrompts(s, onboardingSeedFor(onboardingSeed, s.uid)));
   const localDay = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000);
   const dayPrompt = pickPrompt(prompts, localDay);
 
