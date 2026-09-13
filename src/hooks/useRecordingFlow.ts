@@ -40,6 +40,9 @@ interface UseRecordingFlowOptions {
     /** What the take reflected on, or null. Same provenance as `promptId`: captured
      *  at record START and carried on the job, never read live at save time. */
     subject: ReflectSubjectRef | null,
+    /** The account that recorded the take, from the job. Same provenance again, and for the
+     *  same reason: the save must name this account, not the live one (GOO-557). */
+    ownerUid: string | null,
   ) => Promise<unknown>;
   /**
    * Store action: admit an audio-first entry from an already-uploaded WAV (a
@@ -52,6 +55,8 @@ interface UseRecordingFlowOptions {
     promptId: string | null,
     jobId: string,
     subject: ReflectSubjectRef | null,
+    /** See saveEntry's `ownerUid`. */
+    ownerUid: string | null,
   ) => Promise<unknown>;
   /** Store action: add/upsert the optimistic pending card when a job is enqueued. */
   addPendingTranscription: (pending: PendingTranscription) => void;
@@ -155,12 +160,12 @@ export function useRecordingFlow({
           createdAt,
           status: 'transcribing',
         }),
-      onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject) => {
+      onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject, ownerUid) => {
         // Resolve-after-insert: saveEntry inserts the real entry (submit_entry +
         // loadAll) and only THEN do we drop the pending card — same macrotask, no
         // awaited I/O between the two store writes — so React 18 batches "entry
         // present + card gone" into a single render (no double-show, no gap).
-        await wiring.current.saveEntry(text, durationSec, promptId, jobId, clientKey, subject);
+        await wiring.current.saveEntry(text, durationSec, promptId, jobId, clientKey, subject, ownerUid);
         wiring.current.resolvePendingTranscription(jobId);
       },
       onFailed: (jobId, err) => wiring.current.failPendingTranscription(jobId, err),
@@ -176,7 +181,7 @@ export function useRecordingFlow({
         await wiring.current.reloadEntries();
         wiring.current.resolvePendingTranscription(jobId);
       },
-      onAudioUploaded: async (storagePath, durationSec, promptId, jobId, subject) => {
+      onAudioUploaded: async (storagePath, durationSec, promptId, jobId, subject, ownerUid) => {
         // Same resolve-after-insert shape as onTranscribed: admit the
         // audio-first entry (submit_audio_entry + loadAll) first, THEN drop the
         // pending card — the entry is already in local `entries` by the time it
@@ -184,7 +189,7 @@ export function useRecordingFlow({
         // Realtime itself (that would leak a channel it can never unsubscribe);
         // `usePipelineJobs` ref-counts the subscription for this entry off its
         // 'transcribing' status, exactly as for every other running entry.
-        await wiring.current.submitAudioEntry(storagePath, durationSec, promptId, jobId, subject);
+        await wiring.current.submitAudioEntry(storagePath, durationSec, promptId, jobId, subject, ownerUid);
         wiring.current.resolvePendingTranscription(jobId);
       },
     });

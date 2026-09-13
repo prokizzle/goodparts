@@ -1,4 +1,5 @@
 import { supabase, requireSupabaseSession } from './config';
+import { SESSION_MISMATCH, withExpectedCaller } from './expectedCaller';
 import { isMissingEmbedError, isMissingInsightDetailColumnError } from './schemaErrors';
 import {
   rowToEntry,
@@ -33,6 +34,9 @@ export async function submitEntry(
   /** What this entry was a reflection on — stored as entries.subject_kind/subject_id
    *  (20260808000002_entry_subject_reference). Null/omitted for a free take. */
   subject?: ReflectSubjectRef | null,
+  /** The account this take was recorded under. The server rejects the call with
+   *  `session_mismatch` if the request arrives under a different one (GOO-557). */
+  expectedUid?: string | null,
 ): Promise<string> {
   const trimmed = transcript.trim();
   if (trimmed.length === 0) throw new Error('Cannot submit an empty entry');
@@ -50,15 +54,18 @@ export async function submitEntry(
   // required one — and Postgres would reject the call outright. When there is a subject
   // to store, send p_client_key explicitly (null is fine; the server treats an empty key
   // as "no idempotency key" exactly as an omitted one) so the 6-arg form is selected.
-  const { data, error } = await supabase.rpc('submit_entry', {
-    p_transcript: trimmed,
-    p_audio_duration: audioDuration ?? null,
-    p_prompt_id: promptId ?? null,
-    ...(clientKey ? { p_client_key: clientKey } : {}),
-    ...(subject
-      ? { p_client_key: clientKey ?? null, p_subject_kind: subject.kind, p_subject_id: subject.id }
-      : {}),
-  });
+  const { data, error } = await withExpectedCaller(
+    supabase.rpc('submit_entry', {
+      p_transcript: trimmed,
+      p_audio_duration: audioDuration ?? null,
+      p_prompt_id: promptId ?? null,
+      ...(clientKey ? { p_client_key: clientKey } : {}),
+      ...(subject
+        ? { p_client_key: clientKey ?? null, p_subject_kind: subject.kind, p_subject_id: subject.id }
+        : {}),
+    }),
+    expectedUid,
+  );
   if (error) throw error;
   if (typeof data !== 'string' || data.length === 0) {
     throw new Error('submit_entry returned an unexpected response');
@@ -104,13 +111,23 @@ export interface EntryAudioUploadTarget {
  */
 export async function createEntryAudioUploadUrl(
   objectKey: string,
+  /**
+   * The account that recorded the take. When given, the upload is refused unless the live
+   * session IS that account (GOO-557). Without this, a job drained after an account switch
+   * would mint under the new account's prefix and upload the previous account's audio there
+   * before submit_audio_entry could refuse it — and the new account can read its own prefix.
+   */
+  ownerUid?: string | null,
 ): Promise<EntryAudioUploadTarget> {
-  // Derive the uid from the session we just validated rather than taking it as a
-  // parameter, mirroring submitEntry/submitAudioEntry. A caller-supplied uid can
-  // disagree with the authenticated session (stale value, store-derived copy),
-  // and the only symptom would be an opaque RLS/403 on a prefix the caller isn't
-  // allowed to write. Deriving it here makes that state unrepresentable.
+  // The path's uid still comes from the session, never from the caller: a caller-supplied uid
+  // that disagreed with the session would only surface as an opaque RLS 403. The owner is used
+  // as an ASSERTION instead — checked before anything is minted, so a mismatch uploads nothing.
   const uid = await requireSupabaseSession();
+  if (ownerUid && ownerUid !== uid) {
+    // Same message the server raises, so callers treat it identically: not reported, and the
+    // job is retained for its own account.
+    throw Object.assign(new Error(SESSION_MISMATCH), { code: '28000' });
+  }
   const path = `${uid}/${objectKey}.wav`;
   const { data, error } = await supabase.storage
     .from('entry-audio')
@@ -166,6 +183,8 @@ export async function submitAudioEntry(
   audioDuration?: number,
   promptId?: string | null,
   subject?: ReflectSubjectRef | null,
+  /** The account this upload belongs to; see submitEntry (GOO-557). */
+  expectedUid?: string | null,
 ): Promise<string> {
   // Submit the trimmed value, matching submitEntry's handling of the transcript
   // — validating one string and sending another would let stray whitespace pass
@@ -177,12 +196,15 @@ export async function submitAudioEntry(
   await requireSupabaseSession();
   // Every parameter after p_storage_path has a default here, so unlike submit_entry
   // there is only one overload and adding the subject cannot change which one is called.
-  const { data, error } = await supabase.rpc('submit_audio_entry', {
-    p_storage_path: objectPath,
-    p_audio_duration: audioDuration ?? null,
-    p_prompt_id: promptId ?? null,
-    ...(subject ? { p_subject_kind: subject.kind, p_subject_id: subject.id } : {}),
-  });
+  const { data, error } = await withExpectedCaller(
+    supabase.rpc('submit_audio_entry', {
+      p_storage_path: objectPath,
+      p_audio_duration: audioDuration ?? null,
+      p_prompt_id: promptId ?? null,
+      ...(subject ? { p_subject_kind: subject.kind, p_subject_id: subject.id } : {}),
+    }),
+    expectedUid,
+  );
   if (error) throw error;
   if (typeof data !== 'string' || data.length === 0) {
     throw new Error('submit_audio_entry returned an unexpected response');
@@ -231,12 +253,20 @@ export async function registerLiveActivityToken(token: string): Promise<void> {
   if (error) throw error;
 }
 
-export async function seedPrompts(firstPart: string | null, focus: string | null): Promise<void> {
+export async function seedPrompts(
+  firstPart: string | null,
+  focus: string | null,
+  /** The account whose onboarding answers these are; see submitEntry (GOO-557). */
+  expectedUid?: string | null,
+): Promise<void> {
   await requireSupabaseSession();
-  const { error } = await supabase.rpc('seed_prompts', {
-    p_first_part: firstPart,
-    p_focus: focus,
-  });
+  const { error } = await withExpectedCaller(
+    supabase.rpc('seed_prompts', {
+      p_first_part: firstPart,
+      p_focus: focus,
+    }),
+    expectedUid,
+  );
   if (error) throw error;
 }
 
@@ -1033,8 +1063,15 @@ export async function createMergeClaim(): Promise<string> {
  * Called after the session has switched, so `auth.uid()` is the destination. The
  * RPC is single-use and dies with the anonymous account it consumes.
  */
-export async function claimAnonymousData(token: string): Promise<void> {
+export async function claimAnonymousData(
+  token: string,
+  /** The DESTINATION account the journal should move into; see submitEntry (GOO-557). */
+  expectedUid?: string | null,
+): Promise<void> {
   await requireSupabaseSession();
-  const { error } = await supabase.rpc('claim_anonymous_data', { p_token: token });
+  const { error } = await withExpectedCaller(
+    supabase.rpc('claim_anonymous_data', { p_token: token }),
+    expectedUid,
+  );
   if (error) throw error;
 }

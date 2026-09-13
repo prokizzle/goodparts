@@ -20,10 +20,12 @@ import {
 import {
   AnonymousDataMergeDeferredError,
   AnonymousDataWouldBeLostError,
+  pendingClaimDecision,
   shouldBlockExistingAccountSignIn,
 } from '../services/anonymousDataGuard';
 import { pendingTakeCount } from '../services/recording';
 import { claimAnonymousData, createMergeClaim } from './journal';
+import { isSessionMismatch } from './expectedCaller';
 
 // Native (id-token) auth integration. This is device-only, side-effecting glue —
 // it acquires an Apple/Google id token, then converts the CURRENT anonymous
@@ -149,6 +151,12 @@ async function googleToken(): Promise<NativeToken> {
  * server-side, so a stale token is inert rather than dangerous.
  */
 const MERGE_CLAIM_KEY = 'goodparts.pendingMergeClaim';
+/**
+ * The account a pending claim was minted to move the journal INTO, written once the sign-in's
+ * session switch has succeeded. The token alone names only the source, so without this any later
+ * session could redeem it into itself; see pendingClaimDecision (GOO-557).
+ */
+const MERGE_CLAIM_DESTINATION_KEY = 'goodparts.pendingMergeClaimDestination';
 
 /**
  * Redeem a claim and clear it. Returns whether the journal actually moved.
@@ -158,11 +166,17 @@ const MERGE_CLAIM_KEY = 'goodparts.pendingMergeClaim';
  * not arrived. The token is deliberately LEFT in storage on failure so
  * {@link redeemPendingMergeClaim} can finish the job later.
  */
-async function redeemMergeClaim(claimToken: string): Promise<boolean> {
+async function redeemMergeClaim(claimToken: string, destinationUid: string | null): Promise<boolean> {
   try {
-    await claimAnonymousData(claimToken);
+    // Named explicitly: the destination is the account signInWithIdToken just returned, and the
+    // server refuses the redemption if the request arrives under any other (GOO-557).
+    await claimAnonymousData(claimToken, destinationUid);
   } catch (e) {
-    Sentry.captureException(toError(e), { tags: { flow: 'claimAnonymousData' } });
+    // Not reported when the server refused because the session already moved on: the claim
+    // is untouched and stays pending for the bootstrap of the account that is live (GOO-557).
+    if (!isSessionMismatch(e)) {
+      Sentry.captureException(toError(e), { tags: { flow: 'claimAnonymousData' } });
+    }
     return false;
   }
   // The merge HAS happened by here. Clearing the key is housekeeping, so a storage
@@ -182,6 +196,8 @@ async function redeemMergeClaim(claimToken: string): Promise<boolean> {
  */
 async function clearMergeClaim(): Promise<void> {
   await secureSessionStorage.removeItem(MERGE_CLAIM_KEY);
+  // The destination only means anything alongside its token, so it goes with it.
+  await secureSessionStorage.removeItem(MERGE_CLAIM_DESTINATION_KEY);
 }
 
 /**
@@ -199,6 +215,8 @@ export async function redeemPendingMergeClaim(
    * because this module cannot import the store (the store imports it).
    */
   isStillCurrent: () => boolean = () => true,
+  /** The account this bootstrap adopted, and so the destination the journal should move into. */
+  expectedUid: string | null = null,
 ): Promise<boolean> {
   let claimToken: string | null = null;
   try {
@@ -207,18 +225,28 @@ export async function redeemPendingMergeClaim(
     return false;
   }
   if (!claimToken) return false;
+  // Only the account this claim was minted to move into may redeem it. Any other session holds
+  // it untouched: the token is left in place for its own account, whose next bootstrap redeems
+  // it (GOO-557).
+  let destinationUid: string | null = null;
+  try {
+    destinationUid = await secureSessionStorage.getItem(MERGE_CLAIM_DESTINATION_KEY);
+  } catch {
+    return false;
+  }
+  if (pendingClaimDecision(destinationUid, expectedUid) === 'hold') return false;
   // Checked after the storage read and before the RPC. If the account changed while the token
   // was being read, redeeming now would move the anonymous journal into whichever account
   // signed in meanwhile (GOO-556). The token is kept, not cleared: the bootstrap for the account
   // that is live now gets its own chance at it.
   //
-  // This narrows the window; it does not close it. claimAnonymousData() awaits
-  // requireSupabaseSession() before claim_anonymous_data, which acts for auth.uid() server-side —
-  // the gap tracked in GOO-557.
+  // The server closes the rest: claimAnonymousData() names expectedUid, and
+  // claim_anonymous_data refuses with session_mismatch if the request arrives under a different
+  // account, even if the switch lands inside the call itself (GOO-557).
   if (!isStillCurrent()) return false;
 
   try {
-    await claimAnonymousData(claimToken);
+    await claimAnonymousData(claimToken, expectedUid);
   } catch (e) {
     // Three ways a claim is spent rather than merely failing, and all of them mean
     // stop carrying it: it expired or was already consumed (claim_not_found), its
@@ -226,6 +254,10 @@ export async function redeemPendingMergeClaim(
     // so we are still the account that minted it (cannot_claim_self — the sign-in
     // that stored this token failed). Retrying any of those forever would report the
     // same error on every launch until the TTL ran out.
+    // A session_mismatch spends nothing: the server refused before looking the claim up,
+    // because the session moved during the call. Keep the token for the next bootstrap, and
+    // do not report the guard doing its job (GOO-557).
+    if (isSessionMismatch(e)) return false;
     const message = toError(e).message;
     if (
       message.includes('claim_not_found') ||
@@ -355,10 +387,19 @@ export async function nativeSignIn(provider: NativeProvider): Promise<User | nul
     }
     user = data.user;
 
+    // Record where this claim is meant to go BEFORE trying to redeem it. If the redemption below
+    // is refused or interrupted, the token stays pending, and without a recorded destination the
+    // next bootstrap of ANY account would redeem it into itself (GOO-557). Written only now,
+    // because until the switch succeeded there was no destination to name. Not read back: if this
+    // write is lost, the claim simply keeps the previous behaviour; see pendingClaimDecision.
+    if (claimToken && user?.id) {
+      await secureSessionStorage.setItem(MERGE_CLAIM_DESTINATION_KEY, user.id);
+    }
+
     // Redeem AFTER the switch, because the RPC moves rows into `auth.uid()` and that
     // has to be the destination account by now.
     if (claimToken) {
-      const merged = await redeemMergeClaim(claimToken);
+      const merged = await redeemMergeClaim(claimToken, user?.id ?? null);
       if (!merged) {
         // Signed in, but the journal has not moved. Nothing is lost — the claim is
         // unconsumed and the anonymous account is intact — but the user's entries are

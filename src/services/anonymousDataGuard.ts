@@ -134,3 +134,26 @@ export function mergeDeferredWarning(): AnonymousDataWarning {
       'they will appear once it succeeds.',
   };
 }
+
+/**
+ * Whether a merge claim left pending by an earlier sign-in may be redeemed by THIS session.
+ *
+ * The claim token itself names only the anonymous SOURCE account; nothing in it says where the
+ * journal should go. So once a sign-in to B has minted it, a later session could redeem it into
+ * a different account entirely: B's own redemption is refused with session_mismatch because the
+ * session has already moved on to C, the token stays pending, and C's next bootstrap redeems it
+ * — naming C, which matches C's session, so the server allows it and A's journal lands in C
+ * (GOO-557).
+ *
+ * The sign-in now records the destination next to the token as soon as the switch succeeds.
+ * A pending claim is redeemed only by that destination; any other session holds it untouched,
+ * for the account it belongs to. A claim with no recorded destination predates this, or its
+ * destination write did not land, and keeps the previous behaviour rather than being stranded.
+ */
+export function pendingClaimDecision(
+  storedDestinationUid: string | null,
+  currentUid: string | null,
+): 'redeem' | 'hold' {
+  if (storedDestinationUid === null) return 'redeem';
+  return storedDestinationUid === currentUid ? 'redeem' : 'hold';
+}

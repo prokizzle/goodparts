@@ -161,12 +161,16 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       jobId: string,
       clientKey: string,
       subject: ReflectSubjectRef | null,
+      ownerUid: string | null,
     ) => {
       try {
         return await addEntry(transcript, audioDuration, promptId, {
           onEntrySubmitted: (entryId) => markJobSubmitted(jobId, entryId),
           clientKey,
           subject,
+          // The account that recorded the take, so the server refuses the save if the
+          // session has since moved to a different one (GOO-557).
+          expectedUid: ownerUid,
         });
       } catch (e) {
         if (isTrialExhaustedError(e)) setPaywallVisible(true);
@@ -186,11 +190,13 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       promptId: string | null,
       jobId: string,
       subject: ReflectSubjectRef | null,
+      ownerUid: string | null,
     ) => {
       try {
         return await storeSubmitAudioEntry(storagePath, audioDuration, promptId, {
           onEntrySubmitted: (entryId) => markJobSubmitted(jobId, entryId),
           subject,
+          expectedUid: ownerUid,
         });
       } catch (e) {
         if (isTrialExhaustedError(e)) setPaywallVisible(true);

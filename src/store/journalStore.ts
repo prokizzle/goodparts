@@ -10,6 +10,7 @@ import * as sb from '../supabase/journal';
 import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboardingProfile';
 import { shouldSeedPrompts } from './onboardingSeedGate';
 import { isExpectedGateRejection } from '../data/trial';
+import { isSessionMismatch } from '../supabase/expectedCaller';
 import { toError } from '../utils/errors';
 import { STATUS_BASELINE_FRACTION } from '../data/pipelineUtils';
 import type { Insight, InsightEvidenceEntry, InsightPartReference, JournalEntry } from '../data/model';
@@ -77,6 +78,14 @@ export interface EntrySubmitOptions {
    * reflection saved there records the entry, just not what prompted it.
    */
   subject?: ReflectSubjectRef | null;
+  /**
+   * The account the entry belongs to, sent to the server so it refuses the submit if the
+   * request arrives under a different session (GOO-557). A transcription job supplies the uid
+   * it was stamped with when recorded; that is the one that must be named, because the drain
+   * can reach this save after an account switch, when the live uid is already someone else's.
+   * Omitted, the action names the uid it started under.
+   */
+  expectedUid?: string | null;
 }
 
 // Re-export the pending-transcription type through the store so consumers can
@@ -493,7 +502,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // awaits a secure-storage read before its RPC, and a switch landing there would redeem
       // this device's pending claim into whichever account signed in meanwhile (GOO-556).
       const bootstrapSession = captureSession(() => get().sessionIdentity());
-      if (USE_SUPABASE && (await redeemPendingMergeClaim(bootstrapSession.isCurrent))) {
+      if (USE_SUPABASE && (await redeemPendingMergeClaim(bootstrapSession.isCurrent, uid))) {
         addAppBreadcrumb('auth', 'Pending account merge completed');
       }
       // Re-checked after redemption, and restarted rather than abandoned. If the session moved
@@ -569,7 +578,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         // carry the previous account's answers straight into the new account's RPC below.
         if (!session.isCurrent()) return;
       }
-      await sb.seedPrompts(profile.firstPart, profile.focus);
+      await sb.seedPrompts(profile.firstPart, profile.focus, session.uid);
       // Re-checked AFTER the RPC: `sb.seedPrompts` awaits `requireSupabaseSession()` of its own, so
       // a switch can land inside the call even though the scope was current before it. Skipping
       // the stamp keeps the profile seedable, so the account these answers belong to can still
@@ -600,7 +609,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (USE_SUPABASE) {
       try {
         entryId = await withStoreTimeout(
-          sb.submitEntry(trimmed, audioDuration, promptId, hooks?.clientKey, hooks?.subject),
+          // The recording account when a job supplied one, else the account this action started
+          // under. Never the live uid read later: that is how a drained take would be accepted
+          // into whichever account is signed in by then (GOO-557).
+          sb.submitEntry(trimmed, audioDuration, promptId, hooks?.clientKey, hooks?.subject, hooks?.expectedUid ?? uid),
           SUBMIT_TIMEOUT_MS,
           SUBMIT_TIMEOUT_MESSAGE,
         );
@@ -621,8 +633,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         // idempotency key on submit_entry to close — see the PR discussion.
 
         // Expected gate rejections (trial/quota) are handled by the paywall, not
-        // bugs — only capture genuine save failures.
-        if (!isExpectedGateRejection(e)) {
+        // bugs — only capture genuine save failures. session_mismatch is expected too: it is
+        // the server refusing a save for an account the session has already switched away
+        // from, which is the guard doing its job (GOO-557).
+        if (!isExpectedGateRejection(e) && !isSessionMismatch(e)) {
           // Supabase/Postgrest errors are bare objects ({message,code,details,
           // hint}); capturing them directly yields a useless "keys: message"
           // event, so surface the real fields here and attach them to Sentry.
@@ -710,14 +724,15 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     let entryId: string;
     try {
       entryId = await withStoreTimeout(
-        sb.submitAudioEntry(storagePath, audioDuration, promptId, hooks?.subject),
+        sb.submitAudioEntry(storagePath, audioDuration, promptId, hooks?.subject, hooks?.expectedUid ?? uid),
         SUBMIT_TIMEOUT_MS,
         SUBMIT_TIMEOUT_MESSAGE,
       );
     } catch (e) {
       // Same gate-rejection handling as addEntry: a trial/quota rejection is
-      // EXPECTED (the paywall handles it), not a bug worth a Sentry report.
-      if (!isExpectedGateRejection(e)) {
+      // EXPECTED (the paywall handles it), not a bug worth a Sentry report — and so is
+      // session_mismatch (GOO-557).
+      if (!isExpectedGateRejection(e) && !isSessionMismatch(e)) {
         const pgErr = e as { message?: string; code?: string; details?: string; hint?: string };
         if (__DEV__) {
           console.error('[goodparts] submitAudioEntry failed:', {

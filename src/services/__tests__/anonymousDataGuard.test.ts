@@ -4,6 +4,7 @@ import {
   anonymousDataWarning,
   mergeDeferredWarning,
   shouldBlockExistingAccountSignIn,
+  pendingClaimDecision,
 } from '../anonymousDataGuard';
 
 describe('shouldBlockExistingAccountSignIn', () => {
@@ -160,5 +161,28 @@ describe('mergeDeferredWarning', () => {
 
   it('promises the retry rather than leaving the user to act', () => {
     expect(mergeDeferredWarning().message).toContain('keep trying');
+  });
+});
+
+describe('pendingClaimDecision', () => {
+  it('lets the recorded destination redeem its claim', () => {
+    expect(pendingClaimDecision('user-b', 'user-b')).toBe('redeem');
+  });
+
+  it('holds a claim for a different account than the one it was minted to move into', () => {
+    // B signed in, B's redemption was refused because the session had already moved to C, and
+    // C's bootstrap is now looking at the pending token. Redeeming would move A's journal into C.
+    expect(pendingClaimDecision('user-b', 'user-c')).toBe('hold');
+  });
+
+  it('holds when there is no session to compare against', () => {
+    expect(pendingClaimDecision('user-b', null)).toBe('hold');
+  });
+
+  it('keeps the previous behaviour for a claim with no recorded destination', () => {
+    // Minted before destinations were recorded, or the destination write did not land. Holding
+    // it would strand the journal for the claim's whole TTL.
+    expect(pendingClaimDecision(null, 'user-c')).toBe('redeem');
+    expect(pendingClaimDecision(null, null)).toBe('redeem');
   });
 });

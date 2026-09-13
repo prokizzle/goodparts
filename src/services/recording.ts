@@ -92,6 +92,7 @@ import { shouldUseAsyncTranscription } from './transcription/asyncTranscriptionS
 // rejection, not a bug: it must not spam Sentry, and its card copy is
 // save-specific (the take transcribed fine) rather than "couldn't transcribe".
 import { isExpectedGateRejection } from '../data/trial';
+import { isSessionMismatch } from '../supabase/expectedCaller';
 import {
   TRANSCRIPTION_HANDLER_UNCONFIGURED,
   shouldDiscardUploadedAudio,
@@ -672,6 +673,13 @@ export interface TranscriptionCallbacks {
      *  Carried on the job, so a reflection still attributes correctly when the drain
      *  runs after the modal closed or in a later session (GOO-375). */
     subject: ReflectSubjectRef | null,
+    /**
+     * The account that RECORDED this take — the uid stamped on the job at creation. The save
+     * must name this account to the server, not whichever session is live when the drain gets
+     * here: a take can finish transcribing after a switch, and naming the live account would
+     * make the server accept the previous account's transcript into the new one (GOO-557).
+     */
+    ownerUid: string | null,
   ) => Promise<void>;
   /** Fired on transcribe error, timeout, empty/no-speech, OR save failure. */
   onFailed: (jobId: string, error: string) => void;
@@ -702,6 +710,8 @@ export interface TranscriptionCallbacks {
     /** See onTranscribed's `subject` — a long reflection goes up as audio, so the
      *  attribution must not depend on how long the user spoke (GOO-375). */
     subject: ReflectSubjectRef | null,
+    /** See onTranscribed's `ownerUid`. */
+    ownerUid: string | null,
   ) => Promise<void>;
   /** Fired when a persisted job already has `submittedEntryId` — finish handoff
    *  without re-transcribing or re-submitting. Must load the entry before it
@@ -858,13 +868,14 @@ async function notifyTranscribed(
   jobId: string,
   clientKey: string,
   subject: ReflectSubjectRef | null,
+  ownerUid: string | null,
 ): Promise<void> {
   const cb = transcriptionCallbacks;
   // No callback ⇒ nothing can save this yet. Reject so the worker retains the
   // WAV + persisted meta and the job auto-retries on the next launch (once a
   // callback is wired), rather than being silently dropped.
   if (!cb) throw new Error('Transcription handler not configured');
-  await cb.onTranscribed(text, durationSec, promptId, jobId, clientKey, subject);
+  await cb.onTranscribed(text, durationSec, promptId, jobId, clientKey, subject, ownerUid);
 }
 
 async function notifyAudioUploaded(
@@ -873,6 +884,7 @@ async function notifyAudioUploaded(
   promptId: string | null,
   jobId: string,
   subject: ReflectSubjectRef | null,
+  ownerUid: string | null,
 ): Promise<void> {
   const cb = transcriptionCallbacks;
   // Same reasoning as notifyTranscribed: no callback ⇒ reject so the WAV +
@@ -881,7 +893,7 @@ async function notifyAudioUploaded(
   // shouldDiscardUploadedAudio matches on it — this rejection happens before any
   // RPC is issued, so it's one of the cases where deleting the object is safe.
   if (!cb) throw new Error(TRANSCRIPTION_HANDLER_UNCONFIGURED);
-  await cb.onAudioUploaded(storagePath, durationSec, promptId, jobId, subject);
+  await cb.onAudioUploaded(storagePath, durationSec, promptId, jobId, subject, ownerUid);
 }
 
 /** Null when no callbacks are wired yet, which drains nothing — the safe direction. */
@@ -1346,16 +1358,19 @@ async function drainTranscriptions(): Promise<void> {
           // recurs after an app restart (transcriptionSeq resets when the
           // queue is empty at startup) can never upsert over an unrelated
           // take's still-pending audio — see its doc in transcriptionQueue.ts.
-          // createEntryAudioUploadUrl derives the uid from the session itself,
-          // so the `{uid}/…` prefix can never disagree with the authenticated
-          // user; a rejection there (USE_SUPABASE off, a genuine auth failure)
-          // is the "no uid" case and lands in the SAME catch below.
+          // createEntryAudioUploadUrl derives the `{uid}/…` prefix from the session
+          // and refuses outright when that session is not the account that
+          // recorded this take (job.uid) — so a job drained after an account
+          // switch uploads nothing, rather than placing the previous account's
+          // audio under the new account's readable prefix (GOO-557). That refusal,
+          // like any other failure there, lands in the SAME catch below with the
+          // WAV and job retained.
           // Mint + transfer share ONE timeout budget (not one each) so the
           // whole async-upload leg stays bounded by UPLOAD_TIMEOUT_MS, same as
           // the single-call byte-upload this replaced.
           const path = await withTimeout(
             (async () => {
-              const target = await createEntryAudioUploadUrl(storageObjectKey(job));
+              const target = await createEntryAudioUploadUrl(storageObjectKey(job), job.uid ?? null);
               await uploadWavFile(target.signedUrl, job.wavUri);
               return target.path;
             })(),
@@ -1363,7 +1378,7 @@ async function drainTranscriptions(): Promise<void> {
             'Upload timed out. Please try again.',
           );
           try {
-            await notifyAudioUploaded(path, job.durationSec, job.promptId, job.jobId, subjectForJob(job));
+            await notifyAudioUploaded(path, job.durationSec, job.promptId, job.jobId, subjectForJob(job), job.uid ?? null);
           } catch (e) {
             // The WAV may be in Storage with no entry claiming it (typically the
             // RPC hit the trial/quota gate). Nothing server-side will ever
@@ -1425,6 +1440,8 @@ async function drainTranscriptions(): Promise<void> {
           // Not `job.subject`: jobs persisted before this field existed have no such
           // key and must submit as free takes — see subjectForJob.
           subjectForJob(job),
+          // The recording account, not the live one (GOO-557).
+          job.uid ?? null,
         );
         // Success: drop from runtime queue + durable set, then delete the WAV.
         queueState = complete(queueState, job.jobId);
@@ -1475,7 +1492,11 @@ async function drainTranscriptions(): Promise<void> {
           break;
         }
 
-        if (!gated) {
+        // session_mismatch is not reported either: the server refused this take because the
+        // session is no longer the account that recorded it, which is the guard working. The
+        // WAV and job are retained like any other failure, so the take is still retryable once
+        // its own account is signed in again (GOO-557).
+        if (!gated && !isSessionMismatch(e)) {
           // A cloud non-2xx carries its status / proxy headers / body snippet on the
           // error (transcribeDiagnostics); empty for every other failure (GOO-480).
           const context = transcriptionSentryContext(e);
@@ -1511,6 +1532,8 @@ async function enqueueTranscription(
   subject: ReflectSubjectRef | null,
   onStateChange: (state: Partial<RecordingState>) => void,
   owns: () => boolean,
+  /** The account captured when this take STARTED; see activeOwnerUid. */
+  ownerUid: string | null,
 ): Promise<void> {
   const wavChunks = chunks.length > 0 ? wavFileChunks(chunks, PCM_SAMPLE_RATE) : null;
   if (!wavChunks) {
@@ -1552,7 +1575,13 @@ async function enqueueTranscription(
   // Stamped at creation, from the session that actually recorded it. Never re-derived
   // later: by the time the worker drains this job the current uid may have rotated, and
   // reading it then is exactly the leak this field exists to prevent.
-  const job: TranscriptionJob = { jobId, wavUri, durationSec, promptId, subject, createdAt, uid: activeUid() };
+  // The account the take started under, not whichever is live after the stop path's awaits.
+  // Falls back to the live uid only when there was no session at all when recording began, the
+  // same stamp this line always used.
+  const job: TranscriptionJob = {
+    jobId, wavUri, durationSec, promptId, subject, createdAt,
+    uid: ownerUid ?? activeUid(),
+  };
   const persisted = await persistAddJob(job);
   queueState = queueAfterPersistAdd(queueState, job, persisted);
   if (!persisted) {
@@ -1839,6 +1868,14 @@ let activePromptId: string | null = null;
 /** The subject the LIVE take is reflecting on, captured at start beside
  *  {@link activePromptId} and cleared with it. Null for a free take (GOO-375). */
 let activeSubject: ReflectSubjectRef | null = null;
+/**
+ * The account the LIVE take belongs to, captured when the user started recording and cleared
+ * with {@link activePromptId}. Stamped onto the job at stop instead of reading the live uid
+ * then: stopping, detaching and writing the WAV all await, so an account switch in that window
+ * would otherwise stamp this take as the NEW account's — and the save names the job's account
+ * to the server, which would then accept it (GOO-557).
+ */
+let activeOwnerUid: string | null = null;
 
 // Bound the native/network awaits in startRecording so a stall can't leave
 // startInFlight latched true forever (which would brick the mic button). The
@@ -2075,6 +2112,7 @@ function resetRecorderState(): void {
   warnFired = false;
   activePromptId = null;
   activeSubject = null;
+  activeOwnerUid = null;
   appStateLast = 'active';
   // Clear any leftover auto-stop promise. If a prior recording's
   // finalize hangs (transcription stuck), leaving this set blocks the
@@ -2129,7 +2167,8 @@ async function finalizeRecording(
   promptId: string | null,
   subject: ReflectSubjectRef | null,
   onStateChange: (state: Partial<RecordingState>) => void,
-  gen: number
+  gen: number,
+  ownerUid: string | null,
 ): Promise<void> {
   // Hero returns to idle the instant capture stops — "transcribing" now lives
   // per-card in the feed, not on the record button.
@@ -2145,7 +2184,7 @@ async function finalizeRecording(
     // new live recording). The transcription enqueue below proceeds regardless.
     if (owns()) await restoreAudioSession();
 
-    await enqueueTranscription(chunks, capturedDuration, promptId, subject, onStateChange, owns);
+    await enqueueTranscription(chunks, capturedDuration, promptId, subject, onStateChange, owns, ownerUid);
   } catch (e) {
     const err = e as { message?: string; code?: string };
     if (__DEV__) {
@@ -2176,6 +2215,7 @@ function detachRunningCapture(): {
   gen: number;
   promptId: string | null;
   subject: ReflectSubjectRef | null;
+  ownerUid: string | null;
 } | null {
   if (!capture) return null;
   const detached = {
@@ -2184,6 +2224,7 @@ function detachRunningCapture(): {
     gen: recordingGeneration,
     promptId: activePromptId,
     subject: activeSubject,
+    ownerUid: activeOwnerUid,
   };
   capture = null;
   isProcessingStop = true;
@@ -2215,7 +2256,8 @@ async function triggerAutoStop(
     detached.promptId,
     detached.subject,
     onStateChange,
-    detached.gen
+    detached.gen,
+    detached.ownerUid,
   ).finally(() => {
     autoStopInFlight = null;
   });
@@ -2246,6 +2288,10 @@ export async function startRecording(
   // leak its forever-ticking interval.
   if (startInFlight) return;
   startInFlight = true;
+  // Read before the first await, with the start guard: the account the user was in when they
+  // tapped record. Everything below awaits permission, model preparation and the native start,
+  // and a switch landing in there must not re-attribute the take (GOO-557).
+  const ownerAtStart = activeUid();
   // New recording generation. Teardown side-effects capture this and no-op once
   // a newer recording supersedes them, so a stale finalize/auto-stop can't flip
   // this recording's audio session.
@@ -2413,6 +2459,7 @@ export async function startRecording(
     capture = active;
     activePromptId = promptId;
     activeSubject = subject;
+    activeOwnerUid = ownerAtStart;
     if (pendingFocusInterrupt !== null) {
       // A stop-worthy focus event fired while start() was still resolving.
       const type = pendingFocusInterrupt;
@@ -2539,7 +2586,8 @@ export async function stopRecording(
     detached.promptId,
     detached.subject,
     onStateChange,
-    detached.gen
+    detached.gen,
+    detached.ownerUid,
   );
   return null;
 }
