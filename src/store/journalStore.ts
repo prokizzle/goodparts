@@ -204,7 +204,7 @@ interface JournalState {
   /** The current session identity, for session-scoped writes (see sessionScope.ts). */
   sessionIdentity: () => SessionIdentity;
   /** Apply a Supabase auth state change to the store's session identity (GOO-556). */
-  syncAuthSession: (sessionUserId: string | null) => void;
+  syncAuthSession: (sessionUserId: string | null, event: string) => void;
   /** Subscribe the store to Supabase auth state changes; returns the unsubscribe. */
   watchAuthSession: () => () => void;
   /** Fetch the next page for the feed's infinite scroll (Supabase path). */
@@ -378,8 +378,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
 
   sessionIdentity: () => ({ uid: get().uid, epoch: get().sessionEpoch }),
 
-  syncAuthSession: (sessionUserId) => {
-    const transition = authSessionTransition(get().uid, sessionUserId);
+  syncAuthSession: (sessionUserId, event) => {
+    const transition = authSessionTransition(get().uid, sessionUserId, event);
     if (transition.kind === 'none') return;
     // Every transition advances the epoch, so a scope captured before it can never read as
     // current again — including after A -> B -> A, where the uid alone would match.
@@ -407,8 +407,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // The callback must stay synchronous and must not call back into supabase: auth-js awaits
     // subscribers while it holds its session lock, so an awaited supabase call from here would
     // deadlock the very sign-in that fired it. It only moves store state.
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      get().syncAuthSession(session?.user?.id ?? null);
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      get().syncAuthSession(session?.user?.id ?? null, event);
     });
     return () => data.subscription.unsubscribe();
   },
@@ -446,20 +446,34 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // this runs, a failed auth read below leaves the NEW account's empty store, never the
       // previous account's rows.
       set({ isLoading: true, error: null });
+      const epochBeforeAuth = get().sessionEpoch;
       const uidBeforeAuth = get().uid;
       const uid = USE_SUPABASE ? await ensureSupabaseAuth() : await ensureAuthenticated();
       if (USE_SUPABASE) {
         // The auth subscription is the authority on which account the store holds, and it is
-        // newer than this read whenever the two disagree. A bootstrap that resumes after the
-        // subscription adopted a DIFFERENT account, or after a sign-out cleared the account it
-        // started with, is stale: writing its uid would reinstate the previous account over the
-        // live session, and its loadAll would then capture that uid as current and repopulate
-        // the wrong journal (GOO-556). Whoever changed the session re-bootstraps for it — the
-        // sign-in screen and the sign-out handler both do.
-        const adoptedOther = get().uid !== null && get().uid !== uid;
-        const signedOutDuring = uidBeforeAuth !== null && get().uid === null;
-        if (adoptedOther || signedOutDuring) {
-          addAppBreadcrumb('auth', 'Stale bootstrap abandoned after a session change');
+        // newer than this read whenever the two disagree. If any session transition landed
+        // while this bootstrap was reading auth, the uid it read may belong to a session that
+        // is already gone — writing it would reinstate that account over the live session,
+        // and its loadAll would capture that uid as current (GOO-556).
+        //
+        // Judged by the epoch rather than by comparing uids. A uid comparison missed the launch
+        // case: this bootstrap starts with a null uid, so "persisted session A read, then signed
+        // out before the read returned" left the store null again and looked like no change.
+        //
+        // Exactly one transition is expected and not stale: the first anonymous sign-in inside
+        // ensureSupabaseAuth() itself, which moves the store from no account to the uid this
+        // call returns in a single step. Anything else is stale — including A -> B -> A, where
+        // the final uid matches the one this read returned but an intermediate switch happened,
+        // so the bootstrap must not go on to redeem a merge claim or load for it.
+        const epochMoves = get().sessionEpoch - epochBeforeAuth;
+        const ownFirstSignIn = epochMoves === 1 && uidBeforeAuth === null && get().uid === uid;
+        if (epochMoves !== 0 && !ownFirstSignIn) {
+          // Abandon this bootstrap, but do not leave the store unbootstrapped. Most transitions
+          // come from a flow that re-bootstraps for itself (sign-in, sign-out), but not all: a
+          // sign-out auth-js performs on its own at launch, after a failed token refresh, has
+          // no caller waiting to reload. Starting over reads the session that is live now.
+          addAppBreadcrumb('auth', 'Stale bootstrap restarted after a session change');
+          void get().initialize();
           return;
         }
       } else if (get().uid !== null && get().uid !== uid) {
@@ -475,10 +489,31 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // waiting. BEFORE loadAll, so a successful retry means this bootstrap already
       // shows the reclaimed journal instead of an empty one until the next launch.
       // Never throws; a failure just means the entries are still pending.
-      if (USE_SUPABASE && (await redeemPendingMergeClaim())) {
+      // Scoped like everything else this bootstrap does after adopting the uid. The redemption
+      // awaits a secure-storage read before its RPC, and a switch landing there would redeem
+      // this device's pending claim into whichever account signed in meanwhile (GOO-556).
+      const bootstrapSession = captureSession(() => get().sessionIdentity());
+      if (USE_SUPABASE && (await redeemPendingMergeClaim(bootstrapSession.isCurrent))) {
         addAppBreadcrumb('auth', 'Pending account merge completed');
       }
+      // Re-checked after redemption, and restarted rather than abandoned. If the session moved
+      // during the claim read, falling through would reach loadAll() with whatever uid is live —
+      // null after an autonomous sign-out, where loadAll returns immediately — and no caller
+      // would ever bootstrap the new session (GOO-556).
+      if (!bootstrapSession.isCurrent()) {
+        addAppBreadcrumb('auth', 'Bootstrap restarted after a session change during claim redemption');
+        void get().initialize();
+        return;
+      }
       await get().loadAll();
+      // And after the load. If the session moved while it was in flight, loadAll dropped its
+      // writes without setting `error`, so the seed gate below would read an empty store as a
+      // brand-new user and seed the new session while its journal was never loaded (GOO-556).
+      if (!bootstrapSession.isCurrent()) {
+        addAppBreadcrumb('auth', 'Bootstrap restarted after a session change during load');
+        void get().initialize();
+        return;
+      }
       addAppBreadcrumb('journal', 'Journal data loaded');
       // Fire-and-forget after data loads (entry count is known): a brand-new user
       // gets backend-personalized prompts. Best-effort — must not block or fail
@@ -1048,6 +1083,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   watchPipeline: (entryId) => {
     const { uid } = get();
     if (!uid) return () => {};
+    // Every write below — realtime rows, polling ticks, give-up, listener errors — lands through
+    // callbacks that outlive an account switch: `usePipelineJobs` tears these watchers down in a
+    // later React effect, after the auth subscription has already cleared the maps. Without the
+    // scope, a queued callback for the previous account repopulates pipelineStatuses and
+    // pipelineErrors and triggers its loadAll under the new one (GOO-556).
+    const session = captureSession(() => get().sessionIdentity());
     // This map recognizes a status and carries its fraction — nothing else. Both
     // of those come from somewhere shared rather than being restated here.
     //
@@ -1076,6 +1117,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
 
     // Shared applier — Firestore snapshots and Supabase realtime both feed it.
     const apply = (status: string, updatedAtMs: number | undefined, rawError: unknown) => {
+      if (!session.isCurrent()) return;
       const stage = stages[status];
       const isTerminal = status === 'enriched' || status === 'failed';
       const finishedAt = isTerminal ? (updatedAtMs ?? Date.now()) : undefined;
@@ -1151,6 +1193,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       let pollCount = 0; // shared ceiling across the whole watch lifetime
       const POLL_MAX = 150; // ceiling on poll attempts (~10 min at 4s spacing)
       const giveUp = () => {
+        if (!session.isCurrent()) return;
         // Gave up live tracking (ceiling reached, incl. persistent errors) — one
         // authoritative refresh so the UI isn't stranded on a stale stage, stop.
         // Mark done so a later channel error can't restart polling / re-run this.
@@ -1175,6 +1218,15 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         // Bail if stopped (cleared interval may have a callback already queued) or
         // a request is still in flight.
         if (cancelled || polling || pollTimer === null) return;
+        // Before ANY supabase call, and stopping the timer rather than just skipping this tick.
+        // React tears this watcher down in a later effect than the auth change, so a queued tick
+        // can still fire after sign-out — and getEntryStatus calls ensureSupabaseAuth(), which
+        // would mint a fresh anonymous session from a dead watcher and undo the sign-out
+        // (GOO-556).
+        if (!session.isCurrent()) {
+          stopPolling();
+          return;
+        }
         // Ceiling check runs before the request, so persistent errors can't bypass it.
         if (pollCount >= POLL_MAX) return giveUp();
         polling = true;
@@ -1199,10 +1251,13 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         }
       };
       const startPolling = () => {
-        if (pollTimer || cancelled || done) return;
+        // A stale watcher must not start the timer at all: every tick reaches getEntryStatus,
+        // and through it ensureSupabaseAuth() (GOO-556, GOO-559).
+        if (pollTimer || cancelled || done || !session.isCurrent()) return;
         pollTimer = setInterval(() => void tick(), 4000);
       };
       const onErr = (_reason: string) => {
+        if (!session.isCurrent()) return;
         // Don't mark the entry failed — recover progress by polling, unless we've
         // already reached a terminal status (ignore a late channel close).
         if (done) return;
@@ -1220,7 +1275,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           onErr,
         )
         .then(async (u) => {
-          if (cancelled) {
+          // subscribeEntryStatus awaited ensureSupabaseAuth() before resolving, so the session
+          // may have moved. Tear the channel down rather than seed through a dead watcher.
+          if (cancelled || !session.isCurrent()) {
             u();
             return;
           }
@@ -1229,13 +1286,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           // but skip if a realtime update already landed (avoid a stale overwrite).
           try {
             const row = await sb.getEntryStatus(entryId);
-            if (row && !cancelled && !gotRealtime) feed(row);
+            if (row && !cancelled && !gotRealtime && session.isCurrent()) feed(row);
           } catch (e) {
             Sentry.captureException(toError(e), { tags: { flow: 'pipelineSeed', entryId } });
           }
         })
         .catch((err) => {
           Sentry.captureException(toError(err), { tags: { flow: 'pipelineListener', entryId } });
+          if (!session.isCurrent()) return;
           // Listener failed to attach — poll as a fallback rather than erroring out.
           startPolling();
         });
@@ -1260,6 +1318,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       },
       (err) => {
         Sentry.captureException(toError(err), { tags: { flow: 'pipelineListener', entryId } });
+        if (!session.isCurrent()) return;
         set((s) => ({
           pipelineErrors: { ...s.pipelineErrors, [entryId]: err.message || String(err) },
         }));

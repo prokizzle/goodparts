@@ -193,7 +193,13 @@ async function clearMergeClaim(): Promise<void> {
  * simply fails and is dropped — retrying it forever would be noise, and the
  * anonymous account it named is either already merged or now unreachable either way.
  */
-export async function redeemPendingMergeClaim(): Promise<boolean> {
+export async function redeemPendingMergeClaim(
+  /**
+   * Whether the caller's session is still the one that asked. A predicate rather than a value
+   * because this module cannot import the store (the store imports it).
+   */
+  isStillCurrent: () => boolean = () => true,
+): Promise<boolean> {
   let claimToken: string | null = null;
   try {
     claimToken = await secureSessionStorage.getItem(MERGE_CLAIM_KEY);
@@ -201,6 +207,15 @@ export async function redeemPendingMergeClaim(): Promise<boolean> {
     return false;
   }
   if (!claimToken) return false;
+  // Checked after the storage read and before the RPC. If the account changed while the token
+  // was being read, redeeming now would move the anonymous journal into whichever account
+  // signed in meanwhile (GOO-556). The token is kept, not cleared: the bootstrap for the account
+  // that is live now gets its own chance at it.
+  //
+  // This narrows the window; it does not close it. claimAnonymousData() awaits
+  // ensureSupabaseAuth() before claim_anonymous_data, which acts for auth.uid() server-side —
+  // the gap tracked in GOO-557.
+  if (!isStillCurrent()) return false;
 
   try {
     await claimAnonymousData(claimToken);

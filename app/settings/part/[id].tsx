@@ -23,7 +23,7 @@ import { useJournalStore, type FSPart } from '../../../src/store/journalStore';
 import { loadParts } from '../../../src/supabase/journal';
 import { ActiveOpacity } from '../../../src/design-tokens/interaction';
 import { useResetOnAccountChange } from '../../../src/hooks/useResetOnAccountChange';
-import { captureSession } from '../../../src/store/sessionScope';
+import { captureSession, type SessionScope } from '../../../src/store/sessionScope';
 
 // Dedicated part-management screen (distinct from the read-only /part/[id]).
 // Rename / merge-into / delete, backed by the server owner-scoped RPCs.
@@ -125,11 +125,24 @@ export default function ManagePart() {
   const trimmed = name.trim();
   const dirty = trimmed.length > 0 && trimmed !== part.name;
 
-  const doMerge = async (primaryId: string, secondaryId: string, mergedName?: string) => {
+  const doMerge = async (
+    primaryId: string,
+    secondaryId: string,
+    mergedName: string | undefined,
+    // The scope of the moment the merge was OFFERED — when its Alert opened and the part ids
+    // were read. Required, with no default: a default would be evaluated when Merge is pressed,
+    // and an Alert can be answered after an account switch, so it would capture the NEW account
+    // and wave the stale ids through (GOO-556).
+    offeredIn: SessionScope,
+  ) => {
+    if (!offeredIn.isCurrent()) return;
     setBusy(true);
     let navigated = false;
     try {
       await mergeParts(primaryId, secondaryId, mergedName ?? null);
+      // And after the RPC: the continuation pops the screen or mutates picker state, which
+      // would act on the new account's screen.
+      if (!offeredIn.isCurrent()) return;
       // If THIS part was absorbed (it was the secondary), leave the screen.
       if (secondaryId === part.id) {
         navigated = true;
@@ -141,6 +154,9 @@ export default function ManagePart() {
       // secondary is gone now, and the stale list would still offer it.
       setPickerParts(null);
     } catch {
+      // Same scope as the success path: a merge offered under the previous account must not
+      // raise an alert on the new account's screen either.
+      if (!offeredIn.isCurrent()) return;
       Alert.alert('Merge failed', 'Could not merge these parts. Please try again.');
     } finally {
       // Don't setState after router.back() unmounts this screen; only un-freeze
@@ -167,7 +183,7 @@ export default function ManagePart() {
             `"${other?.name ?? trimmed}" already exists. Merge this part into it?`,
             [
               { text: 'Cancel', style: 'cancel' },
-              { text: 'Merge', onPress: () => void doMerge(res.collisionPartId!, part.id, trimmed) },
+              { text: 'Merge', onPress: () => void doMerge(res.collisionPartId!, part.id, trimmed, session) },
             ],
           );
         } else {
@@ -335,12 +351,14 @@ export default function ManagePart() {
                   accessibilityRole="button"
                   // The raw text reads "name, role" with no hint of the merge action.
                   accessibilityLabel={`Merge ${p.name} into ${part.name}`}
-                  onPress={() =>
+                  onPress={() => {
+                    // Captured as the Alert opens, when these part ids are read — see doMerge.
+                    const offeredIn = captureSession(() => useJournalStore.getState().sessionIdentity());
                     Alert.alert('Merge parts?', `Absorb "${p.name}" into "${part.name}"? This can't be undone.`, [
                       { text: 'Cancel', style: 'cancel' },
-                      { text: 'Merge', onPress: () => void doMerge(part.id, p.id) },
-                    ])
-                  }
+                      { text: 'Merge', onPress: () => void doMerge(part.id, p.id, undefined, offeredIn) },
+                    ]);
+                  }}
                   style={[styles.pickRow, { borderBottomColor: colors.hairline }]}
                 >
                   <View style={[styles.dot, { backgroundColor: rInfo.color }]} />

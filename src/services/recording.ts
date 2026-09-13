@@ -797,14 +797,33 @@ export function configureTranscription(cb: TranscriptionCallbacks): void {
   void ensureTranscriptionStartup();
 }
 
+/**
+ * Whether a job's card may be written for the account that is active NOW.
+ *
+ * The drain awaits preparation, transcription and upload with no session held across them. If
+ * the account changes while that work is in flight, its failure and offline callbacks would
+ * put the previous account's card back into a journal store the auth subscription has just
+ * cleared (GOO-556). The drain itself is already owner-safe via `isDrainableBy`; this closes the
+ * same gap for the cards.
+ *
+ * Takes the owner from the caller rather than looking the job up. An earlier version looked it
+ * up in `persistedJobs` and let a missing job through, which a retry defeated: it awaits a
+ * persist, a concurrent discard removes the job, and the lookup then found nothing and re-added
+ * the previous account's card. Every caller already holds the job it is reporting on.
+ */
+function cardBelongsToActiveSession(ownerUid: TranscriptionJob['uid']): boolean {
+  return isDrainableBy({ uid: ownerUid }, activeUid());
+}
+
 function notifyPending(
   jobId: string,
   durationSec: number,
   promptId: string | null,
   createdAt: number,
+  ownerUid: TranscriptionJob['uid'],
 ): void {
   const cb = transcriptionCallbacks;
-  if (!cb) return;
+  if (!cb || !cardBelongsToActiveSession(ownerUid)) return;
   try {
     cb.onPending(jobId, durationSec, promptId, createdAt);
   } catch (e) {
@@ -812,9 +831,9 @@ function notifyPending(
   }
 }
 
-function notifyFailed(jobId: string, error: string): void {
+function notifyFailed(jobId: string, error: string, ownerUid: TranscriptionJob['uid']): void {
   const cb = transcriptionCallbacks;
-  if (!cb) return;
+  if (!cb || !cardBelongsToActiveSession(ownerUid)) return;
   try {
     cb.onFailed(jobId, error);
   } catch (e) {
@@ -822,9 +841,9 @@ function notifyFailed(jobId: string, error: string): void {
   }
 }
 
-function notifyOffline(jobId: string): void {
+function notifyOffline(jobId: string, ownerUid: TranscriptionJob['uid']): void {
   const cb = transcriptionCallbacks;
-  if (!cb) return;
+  if (!cb || !cardBelongsToActiveSession(ownerUid)) return;
   try {
     cb.onOffline(jobId);
   } catch (e) {
@@ -1260,7 +1279,7 @@ async function drainTranscriptions(): Promise<void> {
             });
           }
           Sentry.captureException(e, { tags: { flow: 'completeSubmittedJob' } });
-          notifyFailed(job.jobId, 'Could not finish saving. Please try again.');
+          notifyFailed(job.jobId, 'Could not finish saving. Please try again.', job.uid);
           queueState = failJob(queueState, job.jobId);
         }
         continue;
@@ -1287,7 +1306,7 @@ async function drainTranscriptions(): Promise<void> {
         transcriber.id === 'cloudAssemblyAI' &&
         shouldQueueForLater({ engine: 'cloudAssemblyAI', online: await isOnlineNow() })
       ) {
-        notifyOffline(job.jobId);
+        notifyOffline(job.jobId, job.uid);
         queueState = deferJob(queueState, job.jobId);
         registerReconnectDrain();
         break;
@@ -1304,7 +1323,7 @@ async function drainTranscriptions(): Promise<void> {
         ready = false;
       }
       if (!ready) {
-        notifyFailed(job.jobId, 'Could not start transcription. Please try again.');
+        notifyFailed(job.jobId, 'Could not start transcription. Please try again.', job.uid);
         queueState = failJob(queueState, job.jobId);
         continue;
       }
@@ -1381,7 +1400,7 @@ async function drainTranscriptions(): Promise<void> {
           // WAV would re-transcribe it on every relaunch forever. Surface the
           // "no speech" card, then PURGE (drop the WAV + persisted meta) so it
           // can't loop. Not a Sentry error — silence is a normal outcome.
-          notifyFailed(job.jobId, NO_SPEECH_MESSAGE);
+          notifyFailed(job.jobId, NO_SPEECH_MESSAGE, job.uid);
           queueState = failJob(queueState, job.jobId);
           await persistRemoveJob(job.jobId);
           await deleteWav(job.wavUri);
@@ -1468,6 +1487,7 @@ async function drainTranscriptions(): Promise<void> {
         notifyFailed(
           job.jobId,
           gated ? SAVE_GATE_MESSAGE : normalizeRecordingError(e, 'Transcription failed'),
+          job.uid,
         );
         // Failure: drop from the runtime queue but RETAIN the WAV + persisted
         // meta so Retry re-transcribes the same file and relaunch auto-retries.
@@ -1546,7 +1566,7 @@ async function enqueueTranscription(
     }
     return;
   }
-  notifyPending(jobId, durationSec, promptId, createdAt);
+  notifyPending(jobId, durationSec, promptId, createdAt, job.uid);
   void drainTranscriptions();
 }
 
@@ -1606,7 +1626,7 @@ export async function retryTranscription(jobId: string): Promise<boolean> {
   // would fail terminally on the very next blip, every time it was retried.
   await persistNetworkAttempt(jobId, 0);
   queueState = enqueue(queueState, { ...job, networkAttempts: 0 });
-  notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt);
+  notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid);
   void drainTranscriptions();
   return true;
 }
@@ -1670,7 +1690,7 @@ export async function resumeTranscriptionForSession(): Promise<void> {
     for (const job of persistedJobs) {
       if (!isDrainableBy(job, uid)) continue;
       queueState = enqueue(queueState, job);
-      notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt);
+      notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid);
     }
 
     void drainTranscriptions();

@@ -32,7 +32,14 @@ export type AuthSessionTransition =
 export function authSessionTransition(
   storeUid: string | null,
   sessionUserId: string | null,
+  /** The auth-js event name. Only `SIGNED_OUT` is treated specially. */
+  event: string,
 ): AuthSessionTransition {
+  // A sign-out is always a transition, even when the store already holds no account. At launch
+  // the store is still null while a bootstrap reads a persisted session; if SIGNED_OUT arrives
+  // then, comparing uids sees null -> null and records nothing, so the bootstrap's read of the
+  // now-gone session would look current and reinstate it (GOO-556).
+  if (event === 'SIGNED_OUT') return { kind: 'signed-out' };
   if (sessionUserId === storeUid) return { kind: 'none' };
   if (sessionUserId === null) return { kind: 'signed-out' };
   return { kind: 'adopt', uid: sessionUserId, clear: storeUid !== null };
