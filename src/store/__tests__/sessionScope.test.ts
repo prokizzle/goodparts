@@ -46,7 +46,7 @@ describe('captureSession', () => {
   });
 
   it('drops the write after A -> B -> A, even though the uid matches again', () => {
-    // The Supabase loaders call ensureSupabaseAuth() inside their awaits, so a request captured
+    // The Supabase loaders call requireSupabaseSession() inside their awaits, so a request captured
     // under A can go out under B and resolve once the user is back on A. Comparing uids alone
     // would accept B's rows into A's journal.
     const s = session('user-a');

@@ -97,7 +97,7 @@ import {
   shouldDiscardUploadedAudio,
 } from './audioCleanupPolicy';
 // `supabase/journal.ts` IS a new module-graph edge: cloudAssemblyAI.ts only
-// imports `ensureSupabaseAuth` from `supabase/config.ts` and never touches
+// imports `requireSupabaseSession` from `supabase/config.ts` and never touches
 // `supabase/journal.ts`, so recording.ts is the only importer of it under
 // src/services/. That's fine: `supabase/journal.ts` is a data-access module
 // (RPC/Storage wrappers), not the Zustand store, so it doesn't violate the

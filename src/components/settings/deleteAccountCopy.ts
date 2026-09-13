@@ -7,7 +7,7 @@
  * out permanently" and never learns their journal went with it.
  *
  * The signed-out wording is the more interesting half. The app is never truly account-less:
- * `ensureSupabaseAuth()` lazily creates an anonymous user, and signing out lands on a fresh
+ * every bootstrap creates an anonymous user when there is none, and signing out lands on a fresh
  * one, so `Account.signedIn` means "has a linked provider", not "has data". Someone who has
  * never signed in still has entries, parts and insights on the server under an anonymous
  * uid. Offering them "Delete account" is confusing — they do not believe they have one —

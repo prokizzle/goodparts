@@ -162,7 +162,7 @@ export default function SettingsTab() {
   }, [account, router]);
 
   const handleDeleteAccount = useCallback(() => {
-    // Signed out still means "has data" — ensureSupabaseAuth keeps an anonymous user, so
+    // Signed out still means "has data" — the bootstrap keeps an anonymous user, so
     // someone who never signed in still has entries on the server (GOO-376).
     const copy = deleteAccountCopy(account.signedIn);
     Alert.alert(

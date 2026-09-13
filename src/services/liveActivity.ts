@@ -87,7 +87,7 @@ export function currentPushToken(): string | null {
  */
 function publishToken(token: string | null): void {
   // The RPC only exists on the Supabase backend. On the Firebase path every call would
-  // throw out of ensureSupabaseAuth, clear the memo, and be retried by the next tick —
+  // throw out of requireSupabaseSession, clear the memo, and be retried by the next tick —
   // a breadcrumb every few seconds for the life of the pipeline, about a feature that
   // cannot work on that backend anyway. Same guard, same reason, as
   // `syncPushTokenToServer`.

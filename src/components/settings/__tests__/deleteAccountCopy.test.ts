@@ -34,7 +34,7 @@ describe('deleteAccountCopy — signed out', () => {
   });
 
   it('explains there is no account, without implying there is no data', () => {
-    // The distinction the whole signed-out branch exists for: ensureSupabaseAuth keeps an
+    // The distinction the whole signed-out branch exists for: the bootstrap always keeps an
     // anonymous user, so signedIn === false means "no linked provider", never "no data".
     expect(copy.dialogMessage).toMatch(/no account to delete/i);
     expect(copy.dialogMessage).toMatch(/journal stored/i);

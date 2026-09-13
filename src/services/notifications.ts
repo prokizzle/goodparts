@@ -9,7 +9,8 @@ import {
   isTransientPushTokenServiceError,
 } from '../utils/errors';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ensureSupabaseAuth, USE_SUPABASE } from '../supabase/config';
+import { requireSupabaseSession, USE_SUPABASE } from '../supabase/config';
+import { isNoSupabaseSession } from '../supabase/sessionRead';
 import { registerPushToken } from '../supabase/journal';
 import {
   pushPermissionAction,
@@ -286,13 +287,18 @@ export async function syncPushTokenToServer(): Promise<void> {
     // session do any work on its account.
     if (!token) return;
 
-    // ensureSupabaseAuth, not a bare getSession read. On a fresh install this runs
-    // alongside the store's own bootstrap, and a plain read would find no session yet,
-    // skip, and leave the install unregistered until its SECOND launch — so a brand new
-    // user's first entry would finish with nothing to tell them. This is de-duped
-    // internally (one in-flight sign-in, no second anonymous user), and registerPushToken
-    // awaits it anyway, so the decision now uses the same uid the RPC will.
-    const uid = await ensureSupabaseAuth();
+    // requireSupabaseSession, not ensureSupabaseAuth: this runs on every return to the
+    // foreground, including right after a sign-out, and must never be the thing that signs a
+    // new anonymous user up (GOO-559). On a fresh install it still gets a uid, because it
+    // waits for the bootstrap sign-in already in flight rather than skipping. When there is
+    // genuinely no session it returns quietly, and the next foreground retries.
+    let uid: string;
+    try {
+      uid = await requireSupabaseSession();
+    } catch (e) {
+      if (isNoSupabaseSession(e)) return;
+      throw e;
+    }
     const last = await readLastRegistration();
     if (!shouldRegisterPushToken(token, uid, last)) return;
 
@@ -305,6 +311,10 @@ export async function syncPushTokenToServer(): Promise<void> {
       JSON.stringify(registrationToRemember(token, uid)),
     );
   } catch (e) {
+    // registerPushToken reads the session again after the awaits above, so a sign-out landing
+    // in between surfaces here rather than at the first read. It is the same quiet no-op: the
+    // next foreground retries (GOO-559).
+    if (isNoSupabaseSession(e)) return;
     Sentry.captureException(toError(e), {
       tags: { module: 'notifications', flow: 'syncPushTokenToServer' },
     });

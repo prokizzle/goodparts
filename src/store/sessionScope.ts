@@ -13,7 +13,7 @@
  *
  * Identity is the uid AND an epoch that the store advances on every session transition. The
  * uid alone cannot tell A -> B -> A from "nothing happened": the Supabase loaders call
- * `ensureSupabaseAuth()` inside their own awaits, so a request captured under A can go out
+ * `requireSupabaseSession()` inside their own awaits, so a request captured under A can go out
  * under B and resolve after the user is back on A, where a uid comparison accepts B's rows.
  * The epoch has exactly one writer — the store's session transitions — which is what an
  * earlier generation counter lacked: it was marked from several places, and each owner could

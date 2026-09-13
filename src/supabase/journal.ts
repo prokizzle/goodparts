@@ -1,4 +1,4 @@
-import { supabase, ensureSupabaseAuth } from './config';
+import { supabase, requireSupabaseSession } from './config';
 import { isMissingEmbedError, isMissingInsightDetailColumnError } from './schemaErrors';
 import {
   rowToEntry,
@@ -36,7 +36,7 @@ export async function submitEntry(
 ): Promise<string> {
   const trimmed = transcript.trim();
   if (trimmed.length === 0) throw new Error('Cannot submit an empty entry');
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   // Answering a prompt: the RPC stores entries.prompt_id and flips the prompt to
   // 'answered' (retires it from suggest-prompts); the worker uses it as analysis
   // context. Omitted/null = a plain, prompt-less entry.
@@ -110,7 +110,7 @@ export async function createEntryAudioUploadUrl(
   // disagree with the authenticated session (stale value, store-derived copy),
   // and the only symptom would be an opaque RLS/403 on a prefix the caller isn't
   // allowed to write. Deriving it here makes that state unrepresentable.
-  const uid = await ensureSupabaseAuth();
+  const uid = await requireSupabaseSession();
   const path = `${uid}/${objectKey}.wav`;
   const { data, error } = await supabase.storage
     .from('entry-audio')
@@ -154,7 +154,7 @@ export async function deleteEntryAudio(path: string): Promise<void> {
   // opaque Storage "not found".
   const objectPath = path.trim();
   if (objectPath.length === 0) throw new Error('Cannot delete without a storage path');
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { error } = await supabase.storage.from('entry-audio').remove([objectPath]);
   if (error) throw error;
 }
@@ -174,7 +174,7 @@ export async function submitAudioEntry(
   if (objectPath.length === 0) {
     throw new Error('Cannot submit an entry without a storage path');
   }
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   // Every parameter after p_storage_path has a default here, so unlike submit_entry
   // there is only one overload and adding the subject cannot change which one is called.
   const { data, error } = await supabase.rpc('submit_audio_entry', {
@@ -207,7 +207,7 @@ export async function submitAudioEntry(
  * previous one.
  */
 export async function registerPushToken(token: string, platform: 'ios' | 'android'): Promise<void> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { error } = await supabase.rpc('register_push_token', {
     p_token: token,
     p_platform: platform,
@@ -226,13 +226,13 @@ export async function registerPushToken(token: string, platform: 'ios' | 'androi
  * caller could point at that is not already theirs.
  */
 export async function registerLiveActivityToken(token: string): Promise<void> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { error } = await supabase.rpc('register_live_activity_token', { p_token: token });
   if (error) throw error;
 }
 
 export async function seedPrompts(firstPart: string | null, focus: string | null): Promise<void> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { error } = await supabase.rpc('seed_prompts', {
     p_first_part: firstPart,
     p_focus: focus,
@@ -275,7 +275,7 @@ function toPayload(value: unknown): DisambiguatePayload | null {
 
 /** The user's open server prompts, highest priority first. */
 export async function loadPrompts(limit = 20): Promise<ServerPrompt[]> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase
     .from('prompts')
     .select('id,type,text,target_kind,target_id,target_id_2,payload,priority')
@@ -312,7 +312,7 @@ export async function resolvePrompt(
   promptId: string,
   status: 'answered' | 'dismissed',
 ): Promise<void> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { error } = await supabase.rpc('resolve_prompt', {
     p_prompt_id: promptId,
     p_status: status,
@@ -322,7 +322,7 @@ export async function resolvePrompt(
 
 /** The current user's trial usage + subscription state (own row via RLS). */
 export async function loadProfile(): Promise<{ trialEntriesUsed: number; subscriptionStatus: string | null }> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase
     .from('profiles')
     .select('trial_entries_used,subscription_status')
@@ -343,7 +343,7 @@ const ENTRIES_SELECT =
   'id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,created_at,updated_at,entry_parts(parts(role_category,name))';
 
 export async function loadEntries(limit = 50): Promise<JournalEntry[]> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase
     .from('entries')
     .select(ENTRIES_SELECT)
@@ -358,7 +358,7 @@ export async function loadEntries(limit = 50): Promise<JournalEntry[]> {
  *  paging is insert-safe — a new entry added while scrolling can't shift the
  *  window the way an offset would. */
 export async function loadMoreEntries(beforeCreatedAt: string, limit = 20): Promise<JournalEntry[]> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase
     .from('entries')
     .select(ENTRIES_SELECT)
@@ -370,7 +370,7 @@ export async function loadMoreEntries(beforeCreatedAt: string, limit = 20): Prom
 }
 
 export async function loadParts(limit = 200): Promise<Part[]> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase
     .from('parts')
     .select('id,name,canonical_name,role_category,description,summary,frequency,color,first_seen,last_seen')
@@ -381,7 +381,7 @@ export async function loadParts(limit = 200): Promise<Part[]> {
 }
 
 export async function loadMentions(limit = 200): Promise<Mention[]> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase
     .from('persons')
     .select('id,name,canonical_name,relationship,kind,valence,frequency,summary,first_mentioned,last_mentioned')
@@ -405,7 +405,7 @@ const INSIGHT_SELECT = `${INSIGHT_COLUMNS},${INSIGHT_EVIDENCE_EMBED},${INSIGHT_P
 const LEGACY_INSIGHT_SELECT = `${LEGACY_INSIGHT_COLUMNS},${INSIGHT_EVIDENCE_EMBED}`;
 
 export async function loadInsights(limit = 20): Promise<Insight[]> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const nowIso = new Date().toISOString();
   const select = (columns: string) =>
     supabase
@@ -444,7 +444,7 @@ export async function loadInsights(limit = 20): Promise<Insight[]> {
 
 /** One insight for a detail route that was opened outside the cached top 20. */
 export async function loadInsight(insightId: string): Promise<Insight | null> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const select = (columns: string) =>
     supabase.from('insights').select(columns).eq('id', insightId).maybeSingle();
   let { data, error } = await select(INSIGHT_SELECT);
@@ -465,7 +465,7 @@ export async function loadInsight(insightId: string): Promise<Insight | null> {
 
 /** Mark an insight read (RLS + column grant allow only this field). */
 export async function markInsightRead(insightId: string): Promise<void> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { error } = await supabase.from('insights').update({ is_read: true }).eq('id', insightId);
   if (error) throw error;
 }
@@ -476,7 +476,7 @@ export async function loadEntryParts(
 ): Promise<
   { partId: string; name: string; roleCategory: string; quote: string | null; sentiment: number | null }[]
 > {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase
     .from('entry_parts')
     .select('part_id,name,role_category,quote,sentiment')
@@ -531,7 +531,7 @@ export async function loadEntryParts(
 export async function loadEntryPersons(
   entryId: string,
 ): Promise<{ personId: string | null; name: string; context: string | null }[]> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase
     .from('entry_persons')
     .select('person_id,name,context,persons(name)')
@@ -582,7 +582,7 @@ export async function loadPartAppearances(
 ): Promise<
   { entryId: string; quote: string | null; sentiment: number | null; stance: string | null; createdAt: string | null }[]
 > {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase
     .from('entry_parts')
     .select('entry_id,quote,sentiment,stance,created_at')
@@ -626,7 +626,7 @@ export async function loadPartAppearances(
 
 /** Fetch one part by id — fallback when it isn't in the cached top-N parts list. */
 export async function loadPart(partId: string): Promise<Part | null> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase
     .from('parts')
     .select('id,name,canonical_name,role_category,description,summary,frequency,color,first_seen,last_seen')
@@ -641,7 +641,7 @@ export async function loadMentionAppearances(
   personId: string,
   limit = 100,
 ): Promise<{ entryId: string; context: string | null; createdAt: string | null }[]> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase
     .from('entry_persons')
     .select('entry_id,context,created_at')
@@ -656,7 +656,7 @@ export async function loadMentionAppearances(
 
 /** Fetch one mention/person by id — fallback when it isn't in the cached top-N list. */
 export async function loadMention(personId: string): Promise<Mention | null> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase
     .from('persons')
     .select('id,name,canonical_name,relationship,kind,valence,frequency,summary,first_mentioned,last_mentioned')
@@ -678,7 +678,7 @@ export interface RelatedPart {
 /** Parts detected in the same entries a person appears in, ranked by shared-entry
  *  count (GOO-307). Owner-scoped via the RPC. Response is normalized defensively. */
 export async function loadRelatedParts(personId: string, limit?: number): Promise<RelatedPart[]> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase.rpc('related_parts_for_mention', {
     p_person_id: personId,
     ...(limit != null ? { p_limit: limit } : {}),
@@ -699,7 +699,7 @@ export async function loadRelatedParts(personId: string, limit?: number): Promis
 
 /** Re-run the pipeline for an existing entry (resets status + re-enqueues, server-side). */
 export async function reanalyzeEntry(entryId: string): Promise<void> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { error } = await supabase.rpc('reanalyze_entry', { p_entry_id: entryId });
   if (error) throw error;
 }
@@ -736,7 +736,7 @@ export async function suggestPartNames(
   partId: string,
   limit?: number,
 ): Promise<PartNameSuggestions> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase.functions.invoke('suggest-part-names', {
     body: { partId, ...(limit != null ? { limit } : {}) },
   });
@@ -772,7 +772,7 @@ export async function suggestPartNames(
 /** Rename a part (server recomputes canonical_name). On a canonical collision the
  *  RPC does NOT mutate and returns collision info so the UI can offer a merge. */
 export async function renamePart(partId: string, name: string): Promise<RenamePartResult> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase.rpc('rename_part', { p_part_id: partId, p_name: name });
   if (error) throw error;
   const row = (Array.isArray(data) ? data[0] : data) as
@@ -791,7 +791,7 @@ export async function renamePart(partId: string, name: string): Promise<RenamePa
 
 /** Delete a part. entry_parts history survives (FK SET NULL); relationships cascade. */
 export async function deletePart(partId: string): Promise<void> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { error } = await supabase.rpc('delete_part', { p_part_id: partId });
   if (error) throw error;
 }
@@ -804,7 +804,7 @@ export async function mergeParts(
   name?: string | null,
   description?: string | null,
 ): Promise<string> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase.rpc('merge_parts', {
     p_primary_part_id: primaryId,
     p_secondary_part_id: secondaryId,
@@ -836,7 +836,7 @@ export interface RenamePersonResult {
  *  it survive re-detection: a later entry still using the old name resolves back to this
  *  row instead of minting a duplicate (GOO-346). */
 export async function renamePerson(personId: string, name: string): Promise<RenamePersonResult> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase.rpc('rename_person', { p_person_id: personId, p_name: name });
   if (error) throw error;
   const row = (Array.isArray(data) ? data[0] : data) as
@@ -863,7 +863,7 @@ export async function updatePersonRelationship(
   personId: string,
   relationship: string | null,
 ): Promise<{ id: string; relationship: string | null; setBy: string }> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase.rpc('update_person_relationship', {
     p_person_id: personId,
     p_relationship: relationship,
@@ -882,7 +882,7 @@ export async function updatePersonRelationship(
   };
 }
 export async function mergePersons(primaryId: string, secondaryId: string): Promise<string> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase.rpc('merge_persons', {
     p_primary_person_id: primaryId,
     p_secondary_person_id: secondaryId,
@@ -902,7 +902,7 @@ export interface UndoableMerge {
 }
 
 export async function getUndoableMerge(primaryId: string): Promise<UndoableMerge | null> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase.rpc('get_undoable_merge', { p_primary_part_id: primaryId });
   if (error) throw error;
   const row = (Array.isArray(data) ? data[0] : data) as
@@ -918,7 +918,7 @@ export async function getUndoableMerge(primaryId: string): Promise<UndoableMerge
 /** Reverse a merge (GOO-312): restores both parts to their pre-merge state.
  *  Returns the restored secondary part id. */
 export async function undoMerge(mergeId: string): Promise<string> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase.rpc('undo_merge', { p_merge_id: mergeId });
   if (error) throw error;
   if (typeof data !== 'string' || data.length === 0) {
@@ -946,7 +946,7 @@ export async function subscribeEntryStatus(
 ): Promise<() => void> {
   // Ensure a session (and respect the USE_SUPABASE flag-gate) before the
   // realtime channel subscribes, so RLS doesn't silently drop updates.
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const channel = supabase
     .channel(`entry:${entryId}:${++channelSeq}`)
     .on(
@@ -976,7 +976,7 @@ export async function subscribePrompts(
   onChange: () => void,
   onError?: (reason: string) => void,
 ): Promise<() => void> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const channel = supabase
     .channel(`prompts:${++channelSeq}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'prompts' }, () => onChange())
@@ -1001,7 +1001,7 @@ export async function subscribePrompts(
 
 /** Current row for one entry — used to seed status before realtime delivers UPDATEs. */
 export async function getEntryStatus(entryId: string): Promise<EntryRow | null> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase
     .from('entries')
     .select('id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,created_at,updated_at')
@@ -1018,7 +1018,7 @@ export async function getEntryStatus(entryId: string): Promise<EntryRow | null> 
  * kind of session, because redeeming a claim deletes the account it names.
  */
 export async function createMergeClaim(): Promise<string> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { data, error } = await supabase.rpc('create_merge_claim');
   if (error) throw error;
   if (typeof data !== 'string' || data.length === 0) {
@@ -1034,7 +1034,7 @@ export async function createMergeClaim(): Promise<string> {
  * RPC is single-use and dies with the anonymous account it consumes.
  */
 export async function claimAnonymousData(token: string): Promise<void> {
-  await ensureSupabaseAuth();
+  await requireSupabaseSession();
   const { error } = await supabase.rpc('claim_anonymous_data', { p_token: token });
   if (error) throw error;
 }

@@ -570,7 +570,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         if (!session.isCurrent()) return;
       }
       await sb.seedPrompts(profile.firstPart, profile.focus);
-      // Re-checked AFTER the RPC: `sb.seedPrompts` awaits `ensureSupabaseAuth()` of its own, so
+      // Re-checked AFTER the RPC: `sb.seedPrompts` awaits `requireSupabaseSession()` of its own, so
       // a switch can land inside the call even though the scope was current before it. Skipping
       // the stamp keeps the profile seedable, so the account these answers belong to can still
       // be seeded on its next bootstrap rather than being locked out by a `seededAt` written
@@ -1220,8 +1220,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         if (cancelled || polling || pollTimer === null) return;
         // Before ANY supabase call, and stopping the timer rather than just skipping this tick.
         // React tears this watcher down in a later effect than the auth change, so a queued tick
-        // can still fire after sign-out — and getEntryStatus calls ensureSupabaseAuth(), which
-        // would mint a fresh anonymous session from a dead watcher and undo the sign-out
+        // can still fire after sign-out. Its getEntryStatus call can no longer create a session
+        // (GOO-559), but a dead watcher should neither make the request nor keep ticking
         // (GOO-556).
         if (!session.isCurrent()) {
           stopPolling();
@@ -1251,8 +1251,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         }
       };
       const startPolling = () => {
-        // A stale watcher must not start the timer at all: every tick reaches getEntryStatus,
-        // and through it ensureSupabaseAuth() (GOO-556, GOO-559).
+        // A stale watcher must not start the timer at all: every tick would issue a request
+        // for a session that is gone (GOO-556).
         if (pollTimer || cancelled || done || !session.isCurrent()) return;
         pollTimer = setInterval(() => void tick(), 4000);
       };
@@ -1275,8 +1275,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           onErr,
         )
         .then(async (u) => {
-          // subscribeEntryStatus awaited ensureSupabaseAuth() before resolving, so the session
-          // may have moved. Tear the channel down rather than seed through a dead watcher.
+          // subscribeEntryStatus awaited a session read before resolving, so the session may
+          // have moved. Tear the channel down rather than seed through a dead watcher.
           if (cancelled || !session.isCurrent()) {
             u();
             return;

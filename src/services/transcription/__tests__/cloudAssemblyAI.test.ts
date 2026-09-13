@@ -13,7 +13,7 @@ jest.mock('expo-file-system/legacy', () => ({
 
 jest.mock('../../../supabase/config', () => ({
   supabase: { functions: { invoke: (...args: unknown[]) => mockInvoke(...args) } },
-  ensureSupabaseAuth: () => mockEnsureAuth(),
+  requireSupabaseSession: () => mockEnsureAuth(),
 }));
 
 const mockBreadcrumb = jest.fn();
@@ -63,7 +63,7 @@ describe('cloudAssemblyAITranscriber.transcribe', () => {
   });
 
   // Asserts ORDER, not just that both ran. The Edge Function rejects an unauthenticated
-  // caller with 401, so an invoke that raced ahead of ensureSupabaseAuth would fail for a
+  // caller with 401, so an invoke that raced ahead of requireSupabaseSession would fail for a
   // reason the user-facing copy cannot distinguish from a real outage. `toHaveBeenCalled`
   // alone would stay green through exactly that regression.
   it('authenticates before invoking, so the function never sees an anonymous caller', async () => {

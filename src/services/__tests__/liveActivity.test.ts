@@ -458,7 +458,7 @@ describe('publishing the token to the server', () => {
   });
 
   it('sends nothing on the Firebase backend, where the RPC does not exist', async () => {
-    // Every call would throw out of ensureSupabaseAuth, clear the memo, and be retried
+    // Every call would throw out of requireSupabaseSession, clear the memo, and be retried
     // by the next tick — a breadcrumb every few seconds about a feature that cannot work
     // on that backend at all.
     const register = jest.fn();

@@ -213,7 +213,7 @@ export async function redeemPendingMergeClaim(
   // that is live now gets its own chance at it.
   //
   // This narrows the window; it does not close it. claimAnonymousData() awaits
-  // ensureSupabaseAuth() before claim_anonymous_data, which acts for auth.uid() server-side —
+  // requireSupabaseSession() before claim_anonymous_data, which acts for auth.uid() server-side —
   // the gap tracked in GOO-557.
   if (!isStillCurrent()) return false;
 
@@ -408,8 +408,9 @@ export async function currentUser(): Promise<User | null> {
   return data.user;
 }
 
-/** Sign out of the linked account. A fresh anonymous session is created lazily
- *  by the next `ensureSupabaseAuth()` call, so the app keeps working offline. */
+/** Sign out of the linked account. A fresh anonymous session is created by the next
+ *  bootstrap — the caller re-runs `initialize()` — so the app keeps working offline. Data calls
+ *  never create one on their own (GOO-559). */
 export async function nativeSignOut(): Promise<void> {
   try {
     await GoogleSignin.signOut();
@@ -472,8 +473,8 @@ async function purgeOwnAudio(userId: string): Promise<void> {
  *  client, because Storage cannot be reached from the RPC (see purgeOwnAudio). The
  *  delete_account RPC then removes the caller's auth.users row; every user-owned table is
  *  ON DELETE CASCADE and the FK-less llm_calls is purged explicitly, so the rest goes with
- *  it. Then sign out locally — the next ensureSupabaseAuth() lazily creates a fresh
- *  anonymous user, so the app keeps working as a new, empty account. */
+ *  it. Then sign out locally — the caller's next bootstrap creates a fresh anonymous user, so
+ *  the app keeps working as a new, empty account. */
 export async function deleteAccount(): Promise<void> {
   // Before the RPC, not after: the JWT is invalid once the account is gone, so this is the
   // last moment the user has permission to touch their own bucket prefix.
@@ -492,6 +493,6 @@ export async function deleteAccount(): Promise<void> {
   // The account is gone server-side now; local sign-out is best-effort cleanup — a
   // failure here must NOT surface as "delete failed" and make the user retry a
   // deletion that already succeeded. The stale/invalid session is replaced by a
-  // fresh anonymous one on the next ensureSupabaseAuth() regardless.
+  // fresh anonymous one on the next bootstrap regardless.
   await nativeSignOut().catch(() => {});
 }

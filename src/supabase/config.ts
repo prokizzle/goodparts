@@ -8,6 +8,7 @@ import {
   secureSessionStorage,
 } from './secureStorage';
 import { resolveAnonymousSignInGate } from '../services/secureStoreAccess';
+import { NoSupabaseSessionError, sessionReadOutcome } from './sessionRead';
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL;
 // Accept either name for the anon (publishable) key.
@@ -52,9 +53,50 @@ const SESSION_STORAGE_KEY = `sb-${(() => {
 })()}-auth-token`;
 
 let signInInFlight: Promise<string> | null = null;
+/** The whole of ensureSupabaseAuth(), from its first read to its result. */
+let bootstrapInFlight: Promise<string> | null = null;
 
-/** Reuse the persisted anonymous session, or create one. Returns the user id. */
-export async function ensureSupabaseAuth(): Promise<string> {
+/**
+ * The current session's uid, for DATA calls. Never signs anyone up.
+ *
+ * Waits for a bootstrap sign-in already in flight, and otherwise throws
+ * `NoSupabaseSessionError`. Only `initialize()` may create a session, through
+ * `ensureSupabaseAuth()` below; see `./sessionRead` for why (GOO-559).
+ */
+export async function requireSupabaseSession(): Promise<string> {
+  if (!USE_SUPABASE) {
+    throw new Error('requireSupabaseSession called while EXPO_PUBLIC_USE_SUPABASE is not enabled');
+  }
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  const outcome = sessionReadOutcome(session?.user?.id ?? null, bootstrapInFlight !== null);
+  if (outcome.kind === 'use') return outcome.uid;
+  if (outcome.kind === 'await-sign-in' && bootstrapInFlight) return bootstrapInFlight;
+  throw new NoSupabaseSessionError();
+}
+
+/**
+ * Reuse the persisted session, or CREATE an anonymous one.
+ *
+ * Bootstrap only — `initialize()` in the journal store. Data helpers must call
+ * `requireSupabaseSession()` instead: a sign-up reachable from a data read is how a stale
+ * request undid a sign-out (GOO-559).
+ */
+export function ensureSupabaseAuth(): Promise<string> {
+  // The WHOLE bootstrap is published as one promise, before its first await — not just the
+  // sign-in step at the end. requireSupabaseSession() waits on this, and a data call made while
+  // the marker and blob probes below are still running would otherwise find no session and
+  // nothing in flight, and give up (GOO-559). It also dedupes concurrent bootstraps end to end.
+  bootstrapInFlight ??= runSupabaseBootstrap().finally(() => {
+    bootstrapInFlight = null;
+  });
+  return bootstrapInFlight;
+}
+
+async function runSupabaseBootstrap(): Promise<string> {
   if (!USE_SUPABASE) {
     throw new Error('ensureSupabaseAuth called while EXPO_PUBLIC_USE_SUPABASE is not enabled');
   }

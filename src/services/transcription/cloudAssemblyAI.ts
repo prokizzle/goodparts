@@ -1,5 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import { supabase, ensureSupabaseAuth } from '../../supabase/config';
+import { supabase, requireSupabaseSession } from '../../supabase/config';
 import { parseTranscribeResponse } from './cloudAssemblyAIParse';
 import { transcribeHttpDiagnostics } from './transcribeDiagnostics';
 import { addAppBreadcrumb } from '../sentry';
@@ -48,7 +48,7 @@ export const cloudAssemblyAITranscriber: Transcriber = {
       // sync path's own size cap and is dwarfed by the base64 string already in memory.
       const audio = new ArrayBuffer(bytes.byteLength);
       new Uint8Array(audio).set(bytes);
-      await ensureSupabaseAuth();
+      await requireSupabaseSession();
       // Breadcrumbs on both sides of the invoke: Android has no native HTTP breadcrumbs
       // (iOS gets CFNetwork's), so without these a failed transcribe on Android shows
       // up in Sentry with no request at all (GOO-480).
