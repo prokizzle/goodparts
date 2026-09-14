@@ -80,7 +80,8 @@ See [config-contract-test](../knowledge/patterns/config-contract-test.md).
 **CI runs both gates.** `.github/workflows/ci.yml` (self-hosted Linux, Node 22, 25-minute
 timeout) runs `npm ci`, then `npm run typecheck` (`tsc --noEmit`, `strict`), then
 `npm run test:ci` (`jest --forceExit --coverage`). Types and coverage are the two things
-that can block a merge.
+that can block a merge. (That was the gate when this decision was written. The gates today,
+and when `ci` skips them, are under Outcomes, 2026-09-14.)
 
 ## Rationale
 
@@ -228,6 +229,13 @@ remain resolved only under `jest-expo`.
   are verified by running the app, not by CI.
 - Removing `react-native-worklets/jest/resolver.js` or changing an `app.json` invariant
   fails with a message that explains itself, not with an opaque native-binding error.
+- **2026-09-14 (GOO-583).** Types and coverage are no longer the only things that block a
+  merge. The required `ci` job also fails on `npx expo export --platform all` and on the
+  PostgREST embed check (`scripts/check-postgrest-embeds.mjs`, skipped when the Supabase
+  secrets are absent), and the required `deps` job gates dependency changes against the SDK
+  baseline. On a PR into `main` that touches nothing the app reads, `ci` skips every step
+  after its detect step and reports success; `deps` does the same when none of its inputs
+  changed.
 
 ## Related
 

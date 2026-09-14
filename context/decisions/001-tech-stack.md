@@ -101,8 +101,9 @@ with `react-native-worklets` 0.10.1, `@gorhom/bottom-sheet` 5, `expo-local-authe
 
 - One codebase produces both platforms; `app.json` is the single description of the
   native configuration.
-- `npm run typecheck` and `npm run test:ci` are the two gates, and both run in CI on
-  every push (`.github/workflows/ci.yml`, Node 22, 25-minute timeout).
+- `npm run typecheck` and `npm run test:ci` are two of the gates, and both run in CI
+  (`.github/workflows/ci.yml`, Node 22, 25-minute timeout).
+  [011-testing-strategy](011-testing-strategy.md) lists the others and when `ci` skips them.
 - The Expo-Go-is-not-supported constraint is permanent and has to be re-explained to
   every new environment; it is documented in `CLAUDE.md` and in
   [002-on-device-transcription](002-on-device-transcription.md).

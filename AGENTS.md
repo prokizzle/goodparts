@@ -29,7 +29,7 @@ Use `eas build --profile development` for a dev client build. **Expo Go is not s
 - Coverage threshold: 100% on `src/**/*.ts` (enforced in CI). **`.tsx` is not collected** — see the testing decision below for why that shapes where logic goes.
 - Run a single test: `npx jest path/to/file.test.ts`
 - TypeScript `strict: true`. Run `npm run typecheck` before committing.
-- CI runs on every PR (self-hosted runner, Node 22). Failing typecheck or tests blocks merge.
+- CI (`ci` and `deps` in `.github/workflows/ci.yml`, self-hosted Linux pool, Node 22.23.2) reports on every PR. On a PR into `main`, each job's detect step (right after checkout) skips the rest when nothing it reads changed; otherwise a failing typecheck, test run, bundle export, PostgREST embed check or dependency gate blocks merge.
 
 ## Testing Instructions
 
