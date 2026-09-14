@@ -1,5 +1,6 @@
 import { makeStyles } from '../JobStatusCard.styles';
-import { Colors } from '../../../design-tokens/colors';
+import { Colors, ColorsDark } from '../../../design-tokens/colors';
+import { Shadow } from '../../../design-tokens/spacing';
 import { makeTypography } from '../../../design-tokens/typography';
 
 it('exports a styles object with expected keys', () => {
@@ -8,9 +9,7 @@ it('exports a styles object with expected keys', () => {
   expect(styles.overallTrack).toBeDefined();
 });
 
-it('defaults type when the caller omits it and takes the serif family from it (GOO-435)', () => {
-  // JobStatusCard.tsx still calls makeStyles(colors); the default keeps the
-  // headline's serif family flowing from the themed variants.
+it('takes the serif family from the themed title3 variant (GOO-435)', () => {
   const styles = makeStyles(Colors, makeTypography(Colors));
   expect(styles.statusHeadline.fontFamily).toBe(makeTypography(Colors).title3.fontFamily);
 });
@@ -25,4 +24,20 @@ it('accepts an explicit type; the headline tracks title3 INCLUDING the text scal
   expect(styles.statusHeadline.fontSize).toBe(scaled.title3.fontSize);
   expect(styles.statusHeadline.lineHeight).toBe(scaled.title3.lineHeight);
   expect(styles.statusHeadline.color).toBe(Colors.textPrimary);
+});
+
+it('uses the shared warm card shadow rather than an inline one', () => {
+  const styles = makeStyles(Colors, makeTypography(Colors));
+  expect(styles.statusCard).toMatchObject(Shadow.cardWarm);
+});
+
+it('renders the progress track in the theme hairline, in both palettes', () => {
+  expect(makeStyles(Colors, makeTypography(Colors)).overallTrack.backgroundColor).toBe(Colors.hairline);
+  expect(makeStyles(ColorsDark, makeTypography(ColorsDark)).overallTrack.backgroundColor).toBe(ColorsDark.hairline);
+});
+
+it('sets tabular figures on the ticking percentage and elapsed time', () => {
+  const styles = makeStyles(Colors, makeTypography(Colors));
+  expect(styles.statusPct.fontVariant).toEqual(['tabular-nums']);
+  expect(styles.elapsedValue.fontVariant).toEqual(['tabular-nums']);
 });

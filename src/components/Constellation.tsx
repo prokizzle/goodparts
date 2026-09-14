@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
 import { PipelineJob, stagesFor } from '../data/pipeline';
+import { stageTone } from '../data/jobTones';
+import { useReduceMotionLive } from '../hooks/useReduceMotionLive';
+import { useTheme } from '../theme/ThemeContext';
 import { ConstellationBreatheSoft } from './constellation/ConstellationBreatheSoft';
 import { ConstellationDot } from './constellation/ConstellationDot';
 
@@ -18,10 +20,11 @@ interface Props {
 }
 
 export function Constellation({ jobs, size = 56, reduceMotion: override }: Props) {
-  // Defaulted to `false` until now, and no caller ever passed anything, so the breathing
-  // and the orbiting dots ran regardless of the setting (GOO-369 follow-up).
-  const systemReduceMotion = useReducedMotion();
-  const reduceMotion = override ?? systemReduceMotion;
+  const { colors } = useTheme();
+  // Live, not Reanimated's useReducedMotion (captured once at launch). `null` means
+  // not yet known: hold still until the OS says motion is allowed.
+  const systemReduceMotion = useReduceMotionLive();
+  const reduceMotion = override ?? systemReduceMotion !== false;
   const running = useMemo(() => jobs.filter((j) => j.state === 'running'), [jobs]);
   if (running.length === 0) return null;
 
@@ -38,7 +41,7 @@ export function Constellation({ jobs, size = 56, reduceMotion: override }: Props
             key={job.id}
             index={i}
             total={dotCount}
-            colour={stage.tone}
+            colour={stageTone(colors, stage.tone)}
             size={size}
             reduceMotion={reduceMotion}
           />

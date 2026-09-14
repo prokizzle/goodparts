@@ -6,8 +6,12 @@ import { CollectionStateView, RefreshErrorBanner } from '../../src/components/pr
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph, partRoleLabel } from '../../src/components/partRoleGlyph';
 import { roleCategoryToColor } from '../../src/design-tokens/colors';
-import { Radius } from '../../src/design-tokens/spacing';
+import { Radius, Spacing } from '../../src/design-tokens/spacing';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { useTheme } from '../../src/theme/ThemeContext';
+
+// Scroll clearance under the floating tab bar, shared by the tab screens' lists.
+const TAB_BAR_CLEARANCE = 120;
 
 export default function PartsTab() {
   // Tracks the peek region's height, so a transcribing strip cannot draw over the
@@ -16,31 +20,35 @@ export default function PartsTab() {
   const router = useRouter();
   const { colors, type } = useTheme();
   const { parts, isLoading, error } = useJournalStore();
+  // A count is only a fact once a load has succeeded: "0 parts" over a failed or
+  // in-flight load would read as an empty account.
+  const countKnown = parts.length > 0 || (!isLoading && !error);
+  const retry = () => { void useJournalStore.getState().initialize(); };
   return (
-    <ScrollView contentContainerStyle={{ paddingTop: topOffset + 10, paddingBottom: 120 }} style={{ backgroundColor: colors.background }}>
-      <View style={{ paddingHorizontal: 24, paddingBottom: 16 }}>
+    <ScrollView contentContainerStyle={{ paddingTop: topOffset + Spacing.sm, paddingBottom: TAB_BAR_CLEARANCE }} style={{ backgroundColor: colors.background }}>
+      <View style={styles.header}>
         <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>PARTS</Text>
         {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation
             (WCAG 1.4.3 decoration exemption). Do not "re-fix" to accentText. */}
-        <Text style={[type.display, { fontSize: 32, marginTop: 4 }]}>{isLoading && parts.length === 0 ? 'Parts' : `${parts.length} parts`}<Text style={{ color: colors.accent }}>.</Text></Text>
-        <Text style={[type.subheadline, { marginTop: 4, color: colors.textSecondary }]}>Each carries something. Tap to explore.</Text>
+        <Text style={[type.display, styles.title]}>{countKnown ? `${parts.length} parts` : 'Parts'}<Text style={{ color: colors.accent }}>.</Text></Text>
+        <Text style={[type.subheadline, styles.subtitle, { color: colors.textSecondary }]}>Each carries something. Tap to explore.</Text>
       </View>
-      {error && parts.length > 0 && (
-        <RefreshErrorBanner onRetry={() => { void useJournalStore.getState().initialize(); }} />
-      )}
+      {error && parts.length > 0 && <RefreshErrorBanner onRetry={retry} />}
       {parts.length === 0 ? (
         <CollectionStateView
           isLoading={isLoading}
           error={error}
           emptyText="No parts yet. As you journal, the parts you mention will gather here."
-          onRetry={() => { void useJournalStore.getState().initialize(); }}
+          onRetry={retry}
+          actionLabel="Record an entry"
+          onAction={() => router.navigate('/journal')}
         />
       ) : (
         parts.map((p) => (
           <TouchableOpacity
             key={p.id}
             style={[styles.card, { backgroundColor: colors.surfaceCard, borderColor: colors.hairline }]}
-            activeOpacity={0.74}
+            activeOpacity={ActiveOpacity}
             onPress={() => router.push({ pathname: '/part/[id]', params: { id: p.id } })}
             accessibilityRole="button"
             accessibilityLabel={`Open the ${p.name} part, ${partRoleLabel(p.roleCategory)}`}
@@ -55,9 +63,9 @@ export default function PartsTab() {
               <View style={[styles.avatar, { backgroundColor: (p.color || roleCategoryToColor(colors, p.roleCategory)) + '22' }]}>
                 <GoodPartsIcon name={partRoleGlyph(p.roleCategory)} size={22} color={p.color || roleCategoryToColor(colors, p.roleCategory)} />
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[type.title2, { fontSize: 20 }]}>{p.name}</Text>
-                <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]}>
+              <View style={styles.rowText}>
+                <Text numberOfLines={1} style={[type.title2, { fontSize: 20 }]}>{p.name}</Text>
+                <Text numberOfLines={1} style={[type.caption, styles.meta, { color: colors.textMuted }]}>
                   {p.roleCategory}{p.frequency != null ? ` · ${p.frequency} entries` : ''}
                 </Text>
               </View>
@@ -69,7 +77,12 @@ export default function PartsTab() {
   );
 }
 const styles = StyleSheet.create({
-  card: { marginHorizontal: 18, marginBottom: 10, padding: 16, borderRadius: Radius.lg, borderWidth: 0.5 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  header: { paddingHorizontal: Spacing.xxl, paddingBottom: Spacing.lg },
+  title: { fontSize: 32, marginTop: Spacing.xs, fontVariant: ['tabular-nums'] },
+  subtitle: { marginTop: Spacing.xs },
+  card: { marginHorizontal: Spacing.screenHorizontal, marginBottom: Spacing.md, padding: Spacing.cardPadding, borderRadius: Radius.lg, borderWidth: 0.5 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  rowText: { flex: 1 },
+  meta: { marginTop: Spacing.xs, fontVariant: ['tabular-nums'] },
   avatar: { width: 48, height: 48, borderRadius: Radius.lg, alignItems: 'center', justifyContent: 'center' },
 });

@@ -15,6 +15,15 @@ export const FontFamilies = { serif, sans, sansBold } as const;
 // below their iOS positions in fixed-height rows. iOS ignores the flag.
 const noFontPadding = { includeFontPadding: false as const };
 
+// GOO-446: letter-spacing was 7 ad-hoc values across 25 declarations. Four
+// named tracks; the letterSpacing scan holds source to these.
+export const Tracking = {
+  subtle: 0.3,
+  label: 0.5,
+  wide: 1.2,
+  eyebrow: 1.5,
+} as const;
+
 // Color is deliberately ABSENT from every static variant. RN <Text> does not
 // inherit color from parent views and has no global default we control, so a
 // baked-in hex here becomes the color everywhere a call site forgets to
@@ -46,16 +55,18 @@ export const Typography = StyleSheet.create({
   tabLabel: { ...noFontPadding, fontFamily: sansBold, fontSize: 10, fontWeight: '600', letterSpacing: 0.3 },
   journalBody: { ...noFontPadding, fontFamily: sans, fontSize: 17, lineHeight: 25 },
   journalTime: { ...noFontPadding, fontFamily: sans, fontSize: 12, fontVariant: ['tabular-nums'] },
+  // Tracked variants: the size/weight/track combinations components were
+  // assembling inline with `letterSpacing: Tracking.*`, so a call site picks a
+  // variant instead of restating the metrics.
+  captionLabel: { ...noFontPadding, fontFamily: sans, fontSize: 12, lineHeight: 16, letterSpacing: Tracking.label, textTransform: 'uppercase' },
+  captionBoldTracked: { ...noFontPadding, fontFamily: sansBold, fontSize: 12, fontWeight: '600', lineHeight: 16, letterSpacing: Tracking.subtle },
+  captionBoldLabel: { ...noFontPadding, fontFamily: sansBold, fontSize: 12, fontWeight: '600', lineHeight: 16, letterSpacing: Tracking.label },
+  chipLabel: { ...noFontPadding, fontFamily: sansBold, fontSize: 11.5, fontWeight: '600', letterSpacing: Tracking.subtle },
+  microLabel: { ...noFontPadding, fontFamily: sansBold, fontSize: 11, fontWeight: '700', letterSpacing: Tracking.label },
+  microWide: { ...noFontPadding, fontFamily: sansBold, fontSize: 11, fontWeight: '600', letterSpacing: Tracking.wide },
+  microEyebrow: { ...noFontPadding, fontFamily: sansBold, fontSize: 11, fontWeight: '600', letterSpacing: Tracking.eyebrow },
+  badgeLabel: { ...noFontPadding, fontFamily: sansBold, fontSize: 10, fontWeight: '600', letterSpacing: Tracking.wide },
 });
-
-// GOO-446: letter-spacing was 7 ad-hoc values across 25 declarations. Four
-// named tracks; the letterSpacing scan holds source to these.
-export const Tracking = {
-  subtle: 0.3,
-  label: 0.5,
-  wide: 1.2,
-  eyebrow: 1.5,
-} as const;
 
 export type TypographyVariant = keyof typeof Typography;
 export type ThemedTypography = Record<TypographyVariant, TextStyle>;
@@ -80,6 +91,14 @@ const VARIANT_TEXT_ROLE: Record<
   caption: 'textMuted',
   captionBold: 'textMuted',
   journalTime: 'textMuted',
+  captionLabel: 'textMuted',
+  captionBoldTracked: 'textMuted',
+  captionBoldLabel: 'textMuted',
+  chipLabel: 'textMuted',
+  microLabel: 'textMuted',
+  microWide: 'textMuted',
+  microEyebrow: 'textSecondary',
+  badgeLabel: 'textMuted',
 };
 
 // Builds the theme-aware variant set: same metrics as Typography with the

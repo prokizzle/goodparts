@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { HitTarget } from '../../design-tokens/spacing';
+import { HitTarget, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { PressableSurface } from '../primitives';
@@ -54,9 +54,9 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       flexDirection: 'row',
       alignItems: 'center',
       minHeight: HitTarget,
-      gap: 10,
-      paddingHorizontal: 20,
-      paddingVertical: 8,
+      gap: Spacing.sm,
+      paddingHorizontal: Spacing.xl,
+      paddingVertical: Spacing.sm,
       backgroundColor: colors.surfaceCard,
       borderBottomWidth: 1,
       borderBottomColor: colors.hairline,

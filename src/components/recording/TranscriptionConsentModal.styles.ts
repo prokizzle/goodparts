@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native';
-import { Radius } from '../../design-tokens/spacing';
+import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 
@@ -13,21 +13,21 @@ export const makeStyles = (colors: Colors) =>
       backgroundColor: colors.scrim,
       alignItems: 'center',
       justifyContent: 'center',
-      padding: 28,
+      padding: Spacing.xxl,
     },
     card: {
       width: '100%',
       maxWidth: 420,
-      borderRadius: 20,
-      padding: 24,
+      borderRadius: Radius.xxl,
+      padding: Spacing.xxl,
       // GOO-442: the one modal-panel fill — in dark this is a visible lift
       // above the card, which the scrim alone cannot provide.
       backgroundColor: colors.surfaceOverlay,
     },
-    title: { marginBottom: 10 },
+    title: { marginBottom: Spacing.sm },
     // GOO-443: no lineHeight override — type.body carries the SCALED line box;
     // a fixed 22 clipped descenders on every line at the largest text step.
-    body: { marginBottom: 22 },
+    body: { marginBottom: Spacing.xxl },
     primaryBtn: {
       height: 52,
       borderRadius: Radius.lg,
@@ -36,10 +36,10 @@ export const makeStyles = (colors: Colors) =>
     },
     primaryText: { fontFamily: FontFamilies.sansBold, fontSize: 15, fontWeight: '700' },
     secondaryBtn: {
-      height: 48,
+      minHeight: HitTarget,
       alignItems: 'center',
       justifyContent: 'center',
-      marginTop: 6,
+      marginTop: Spacing.sm,
     },
     secondaryText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '600' },
   });

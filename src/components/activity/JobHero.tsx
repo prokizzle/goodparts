@@ -1,30 +1,27 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { JobType, PipelineJob } from '../../data/pipeline';
+import { jobTypeTone } from '../../data/jobTones';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { TYPE_ICONS } from './activityDetailUtils';
-import { Tracking } from '../../design-tokens/typography';
+import { Spacing } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 
 interface JobHeroProps {
   job: PipelineJob;
-  typeInfo: { label: string; tone: string };
+  /** Only the label is read; the tone is resolved from the theme by job type. */
+  typeInfo: { label: string };
 }
 
 export function JobHero({ job, typeInfo }: JobHeroProps) {
   const { colors, type } = useTheme();
   return (
     <View style={styles.heroRow}>
-      <JobTypeBadge type={job.type} tone={typeInfo.tone} size={48} />
-      <View style={{ flex: 1 }}>
-        <Text style={[type.sectionEyebrow, styles.eyebrow]}>
+      <JobTypeBadge type={job.type} tone={jobTypeTone(colors, job.type)} size={48} />
+      <View style={styles.copy}>
+        <Text style={[type.captionBoldTracked, { color: colors.textSecondary }]} numberOfLines={1}>
           {typeInfo.label}
         </Text>
-        <Text
-          style={[
-            styles.heroTitle,
-            { fontFamily: type.title2.fontFamily, color: colors.textPrimary },
-          ]}
-        >
+        <Text style={[type.title2, styles.heroTitle, { color: colors.textPrimary }]} numberOfLines={3}>
           {job.title}
         </Text>
       </View>
@@ -48,6 +45,8 @@ export function JobTypeBadge({ type, tone, size = 40 }: JobTypeBadgeProps) {
           height: size,
           borderRadius: size * 0.3,
           backgroundColor: `${tone}18`,
+          // Border follows the badge's own tone (0x42 ≈ 26%), not a fixed accent.
+          borderColor: `${tone}42`,
         },
       ]}
     >
@@ -60,22 +59,16 @@ const styles = StyleSheet.create({
   heroRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 13,
-    marginBottom: 14,
+    gap: Spacing.md,
+    marginBottom: Spacing.md,
   },
-  eyebrow: {
-    textTransform: 'none',
-    letterSpacing: Tracking.subtle,
-  },
+  copy: { flex: 1 },
   heroTitle: {
-    fontSize: 22,
-    lineHeight: 26,
-    marginTop: 3,
+    marginTop: Spacing.xs,
   },
   typeBadge: {
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(196,149,106,0.26)',
   },
 });

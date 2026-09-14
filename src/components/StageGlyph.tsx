@@ -1,8 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
 import { PipelineStage } from '../data/pipeline';
+import { stageTone } from '../data/jobTones';
 import { Motion } from '../design-tokens/motion';
+import { useReduceMotionLive } from '../hooks/useReduceMotionLive';
+import { useTheme } from '../theme/ThemeContext';
 import { GoodPartsIcon, GoodPartsIconName } from './GoodPartsIcon';
 import { resolveStageIcon } from './stageIconMap';
 
@@ -18,13 +20,15 @@ interface Props {
 }
 
 export const StageGlyph = React.memo(function StageGlyph({ stage, status, size = 38, reduceMotion }: Props) {
-  const tone = stage.tone;
+  const { colors } = useTheme();
+  // stageTone, not stage.tone: the stage hexes are light-palette ink.
+  const tone = stageTone(colors, stage.tone);
   const icon = resolveStageIcon(stage.icon);
 
   if (status === 'done') {
     return (
       <View style={[styles.node, { width: size, height: size, borderRadius: size / 2, backgroundColor: tone }]}>
-        <GoodPartsIcon name="check" size={size * 0.44} color="#fff" />
+        <GoodPartsIcon name="check" size={size * 0.44} color={colors.textOnPrimary} />
       </View>
     );
   }
@@ -36,9 +40,9 @@ export const StageGlyph = React.memo(function StageGlyph({ stage, status, size =
   return (
     <View style={[styles.node, {
       width: size, height: size, borderRadius: size / 2,
-      backgroundColor: 'rgba(46,59,42,0.04)', borderWidth: 1, borderColor: 'rgba(46,59,42,0.10)',
+      backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairlineStrong,
     }]}>
-      <GoodPartsIcon name={icon} size={size * 0.44} color="rgba(46,59,42,0.28)" />
+      <GoodPartsIcon name={icon} size={size * 0.44} color={colors.textMuted} />
     </View>
   );
 });
@@ -47,12 +51,14 @@ function ActiveGlyph({ tone, icon, size, reduceMotion: override }: {
   tone: string; icon: GoodPartsIconName; size: number; reduceMotion?: boolean;
 }) {
   // Read here rather than in StageGlyph: this is the only branch that animates, and
-  // StageGlyph returns early for every other status before reaching it.
-  const systemReduceMotion = useReducedMotion();
+  // StageGlyph returns early for every other status before reaching it. The live hook,
+  // not Reanimated's useReducedMotion, which never updates after launch.
+  const systemReduceMotion = useReduceMotionLive();
   const reduceMotion = override ?? systemReduceMotion;
   const haloOpacity = useRef(new Animated.Value(0.3)).current;
   useEffect(() => {
-    if (reduceMotion) {
+    // `!== false`: while the check is pending (null) the halo stays still.
+    if (reduceMotion !== false) {
       haloOpacity.setValue(0.3);
       return;
     }

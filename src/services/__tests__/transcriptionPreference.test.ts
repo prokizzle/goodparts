@@ -5,6 +5,7 @@ import {
   loadTranscriptionPreference,
   saveTranscriptionChoice,
   saveCloudConsent,
+  saveCloudChoiceWithConsent,
 } from '../transcriptionPreference';
 import { DEFAULT_TRANSCRIPTION_PREFERENCE } from '../transcriptionPreferenceState';
 
@@ -47,6 +48,18 @@ describe('loadTranscriptionPreference', () => {
     expect(getItem).toHaveBeenCalledWith(KEY);
   });
 
+  it('does not let a slow startup read undo a choice saved while it was pending', async () => {
+    let finishRead: (raw: string) => void = () => {};
+    getItem.mockImplementationOnce(() => new Promise<string>((r) => { finishRead = r; }));
+    const loading = loadTranscriptionPreference();
+
+    await saveTranscriptionChoice('onDevice');
+    finishRead(JSON.stringify({ choice: 'cloud', cloudConsentGrantedAt: 42 }));
+
+    await expect(loading).resolves.toEqual({ choice: 'onDevice', cloudConsentGrantedAt: null });
+    expect(cachedTranscriptionPreference()).toEqual({ choice: 'onDevice', cloudConsentGrantedAt: null });
+  });
+
   it('falls back to the default when storage is empty', async () => {
     getItem.mockResolvedValueOnce(null);
     expect(await loadTranscriptionPreference()).toEqual(DEFAULT_TRANSCRIPTION_PREFERENCE);
@@ -72,7 +85,7 @@ describe('loadTranscriptionPreference', () => {
 
 describe('saveTranscriptionChoice', () => {
   it('updates the cache and persists the serialized preference', async () => {
-    await saveTranscriptionChoice('onDevice');
+    await expect(saveTranscriptionChoice('onDevice')).resolves.toBe(true);
     expect(cachedTranscriptionPreference()).toEqual({
       choice: 'onDevice',
       cloudConsentGrantedAt: null,
@@ -83,15 +96,46 @@ describe('saveTranscriptionChoice', () => {
     );
   });
 
-  it('logs to Sentry and does not reject when the write fails', async () => {
+  it('logs to Sentry and resolves false (never rejects) when the write fails', async () => {
     const err = new Error('write boom');
     setItem.mockRejectedValueOnce(err);
-    await expect(saveTranscriptionChoice('cloud')).resolves.toBeUndefined();
-    // The in-memory cache still reflects the new value even though the write failed.
-    expect(cachedTranscriptionPreference().choice).toBe('cloud');
+    await expect(saveTranscriptionChoice('cloud')).resolves.toBe(false);
+    // The cache is restored to what storage holds, so the runtime never acts on the failed value.
+    expect(cachedTranscriptionPreference()).toEqual(DEFAULT_TRANSCRIPTION_PREFERENCE);
     expect(captureException).toHaveBeenCalledWith(err, {
       tags: { flow: 'saveTranscriptionPreference' },
     });
+  });
+
+  it('rolls a failed write back to the last persisted value, not the default', async () => {
+    await saveTranscriptionChoice('onDevice');
+    setItem.mockRejectedValueOnce(new Error('write boom'));
+    await expect(saveTranscriptionChoice('cloud')).resolves.toBe(false);
+    expect(cachedTranscriptionPreference()).toEqual({ choice: 'onDevice', cloudConsentGrantedAt: null });
+  });
+
+  it('keeps a newer queued write when an older one fails', async () => {
+    setItem.mockRejectedValueOnce(new Error('write boom'));
+    const [first, second] = await Promise.all([saveTranscriptionChoice('cloud'), saveCloudConsent(5)]);
+    expect([first, second]).toEqual([false, true]);
+    expect(cachedTranscriptionPreference()).toEqual({ choice: 'cloud', cloudConsentGrantedAt: 5 });
+  });
+});
+
+describe('saveCloudChoiceWithConsent', () => {
+  it('writes the choice and consent together in one write', async () => {
+    await saveTranscriptionChoice('onDevice');
+    setItem.mockClear();
+    await expect(saveCloudChoiceWithConsent(11)).resolves.toBe(true);
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(setItem).toHaveBeenCalledWith(KEY, JSON.stringify({ choice: 'cloud', cloudConsentGrantedAt: 11 }));
+  });
+
+  it('leaves neither the choice nor the consent behind when the write fails', async () => {
+    await saveTranscriptionChoice('onDevice');
+    setItem.mockRejectedValueOnce(new Error('write boom'));
+    await expect(saveCloudChoiceWithConsent(11)).resolves.toBe(false);
+    expect(cachedTranscriptionPreference()).toEqual({ choice: 'onDevice', cloudConsentGrantedAt: null });
   });
 });
 
@@ -102,14 +146,16 @@ describe('write serialization', () => {
     captureException.mockImplementationOnce(() => {
       throw new Error('reporter blew up');
     });
-    // The returned promise still resolves (no unhandled rejection under `void save…`)...
-    await expect(saveTranscriptionChoice('cloud')).resolves.toBeUndefined();
+    // The returned promise still resolves, reporting the failure (no unhandled rejection
+    // under `void save…`)...
+    await expect(saveTranscriptionChoice('cloud')).resolves.toBe(false);
     // ...and the chain is not wedged, so a later write still runs and lands.
-    await saveCloudConsent(7);
-    expect(cachedTranscriptionPreference()).toEqual({ choice: 'cloud', cloudConsentGrantedAt: 7 });
+    await expect(saveCloudConsent(7)).resolves.toBe(true);
+    // The failed choice was rolled back, so the consent write lands on the persisted default.
+    expect(cachedTranscriptionPreference()).toEqual({ choice: null, cloudConsentGrantedAt: 7 });
     expect(setItem).toHaveBeenLastCalledWith(
       KEY,
-      JSON.stringify({ choice: 'cloud', cloudConsentGrantedAt: 7 }),
+      JSON.stringify({ choice: null, cloudConsentGrantedAt: 7 }),
     );
   });
 

@@ -8,7 +8,7 @@ import {
   glyphStatusFor,
   currentStage,
 } from '../activityDetailUtils';
-import { Colors } from '../../../design-tokens/colors';
+import { Colors, ColorsDark } from '../../../design-tokens/colors';
 import { PipelineStage } from '../../../data/pipeline';
 
 // ---------------------------------------------------------------------------
@@ -63,26 +63,31 @@ describe('clampSubIndex', () => {
 // ---------------------------------------------------------------------------
 
 describe('statusTone', () => {
-  const stageTone = '#abc123';
+  // A legacy pipeline hex (secondary) — running maps it onto the active palette.
+  const legacyStageTone = '#5c6b5a';
 
-  it('returns error color for failed state', () => {
-    expect(statusTone('failed', stageTone)).toBe(Colors.error);
+  it('returns the palette error color for failed state', () => {
+    expect(statusTone(Colors, 'failed', legacyStageTone)).toBe(Colors.error);
+    expect(statusTone(ColorsDark, 'failed', legacyStageTone)).toBe(ColorsDark.error);
   });
 
-  it('returns success color for done state', () => {
-    expect(statusTone('done', stageTone)).toBe(Colors.success);
+  it('returns the palette success color for done state', () => {
+    expect(statusTone(Colors, 'done', legacyStageTone)).toBe(Colors.success);
+    expect(statusTone(ColorsDark, 'done', legacyStageTone)).toBe(ColorsDark.success);
   });
 
-  it('returns the stage tone for running state', () => {
-    expect(statusTone('running', stageTone)).toBe(stageTone);
+  it('maps the stage tone onto the theme for running state', () => {
+    expect(statusTone(Colors, 'running', legacyStageTone)).toBe(Colors.secondary);
+    expect(statusTone(ColorsDark, 'running', legacyStageTone)).toBe(ColorsDark.secondary);
   });
 
-  it('returns muted gray for queued state', () => {
-    expect(statusTone('queued', stageTone)).toBe('#8a9385');
+  it('falls back to textMuted for an unknown stage tone while running', () => {
+    expect(statusTone(ColorsDark, 'running', '#abc123')).toBe(ColorsDark.textMuted);
   });
 
-  it('returns muted gray for paused state', () => {
-    expect(statusTone('paused', stageTone)).toBe('#8a9385');
+  it('returns textMuted for queued and paused, never a light-palette literal', () => {
+    expect(statusTone(Colors, 'queued', legacyStageTone)).toBe(Colors.textMuted);
+    expect(statusTone(ColorsDark, 'paused', legacyStageTone)).toBe(ColorsDark.textMuted);
   });
 });
 

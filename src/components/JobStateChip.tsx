@@ -1,7 +1,8 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { JobState, JOB_STATES } from '../data/pipeline';
-import { Radius } from '../design-tokens/spacing';
-import { FontFamilies, Tracking } from '../design-tokens/typography';
+import { jobStateTone } from '../data/jobTones';
+import { Radius, Spacing } from '../design-tokens/spacing';
+import { useTheme } from '../theme/ThemeContext';
 import { GoodPartsIcon } from './GoodPartsIcon';
 import { jobStateIcon } from './jobStateIcon';
 
@@ -11,12 +12,19 @@ interface Props {
 }
 
 export function JobStateChip({ state, compact = false }: Props) {
+  const { colors, type } = useTheme();
   const s = JOB_STATES[state];
+  // Theme-aware: JOB_STATES[state].tone is a light-palette hex.
+  const tone = jobStateTone(colors, state);
   const icon = jobStateIcon(state);
   return (
-    <View style={[styles.chip, compact && styles.chipCompact, { backgroundColor: `${s.tone}1a` }]}>
-      <GoodPartsIcon name={icon} size={compact ? 10 : 11} color={s.tone} />
-      <Text style={[styles.label, compact && styles.labelCompact, { color: s.tone }]}>
+    <View style={[styles.chip, compact && styles.chipCompact, { backgroundColor: `${tone}1a` }]}>
+      <GoodPartsIcon name={icon} size={compact ? 10 : 11} color={tone} />
+      {/* `error` is a fill token and fails AA as text on its own tint; the label uses errorText. */}
+      <Text
+        style={[type.chipLabel, compact && styles.labelCompact, { color: state === 'failed' ? colors.errorText : tone }]}
+        numberOfLines={1}
+      >
         {s.label}
       </Text>
     </View>
@@ -24,8 +32,14 @@ export function JobStateChip({ state, compact = false }: Props) {
 }
 
 const styles = StyleSheet.create({
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 3, borderRadius: Radius.pill },
-  chipCompact: { paddingHorizontal: 7, paddingVertical: 2 },
-  label: { fontFamily: FontFamilies.sansBold, fontSize: 11.5, fontWeight: '600', letterSpacing: Tracking.subtle },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    borderRadius: Radius.pill,
+  },
+  chipCompact: { paddingHorizontal: Spacing.sm, paddingVertical: Spacing.xs / 2 },
   labelCompact: { fontSize: 10.5 },
 });

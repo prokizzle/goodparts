@@ -1,4 +1,5 @@
 import { jobProgress, stagesFor, type PipelineJob, type PipelineStage } from '../../data/pipeline';
+import { Motion } from '../../design-tokens/motion';
 
 /** How many job rows the expanded drawer shows before deferring to /activity. */
 export const ACTIVITY_DRAWER_MAX_ROWS = 4;
@@ -66,6 +67,16 @@ export function peekSummary(jobs: readonly PipelineJob[]): PeekSummary | null {
       : `Activity. ${label}`,
     progress: totalProgress / jobs.length,
   };
+}
+
+/**
+ * How long the drawer's slide/fade takes. Reduce Motion jumps (0); otherwise it is
+ * micro-feedback to a tap, so the fast token. A pending check (null) also jumps —
+ * the drawer only moves on a tap, and a Reduce Motion user must not see the first one
+ * animate while the setting is still being read.
+ */
+export function activityDrawerDuration(reduceMotion: boolean | null): number {
+  return reduceMotion === false ? Motion.fast : 0;
 }
 
 /** Footer copy that states exactly how much work the four-row preview omits. */

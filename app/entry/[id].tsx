@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
-import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../src/design-tokens/colors';
-import { HitTarget, hitSlopToReach, Radius } from '../../src/design-tokens/spacing';
+import { HitTarget, hitSlopToReach, Radius, Spacing } from '../../src/design-tokens/spacing';
 import { transcriptDisclosure } from '../../src/components/journal/transcriptDisclosure';
 import { FontFamilies, Typography } from '../../src/design-tokens/typography';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { PartChip, SectionHead, SurfaceCard } from '../../src/components/primitives';
+import { InlineError, PartChip, SectionHead, SkeletonRows, SurfaceCard } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import * as Sentry from '@sentry/react-native';
 import { useJournalStore } from '../../src/store/journalStore';
@@ -18,6 +18,7 @@ import { ReflectButton } from '../../src/components/ReflectButton';
 import { entrySubject } from '../../src/data/reflectSubject';
 import { entryFields } from '../../src/services/contentActions';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
+import { useKeyedLoad } from '../../src/hooks/useKeyedLoad';
 
 type EntryPart = {
   partId: string;
@@ -27,6 +28,7 @@ type EntryPart = {
   sentiment: number | null;
 };
 type EntryPerson = { personId: string | null; name: string; context: string | null };
+type EntryAnalysisRows = { parts: EntryPart[]; persons: EntryPerson[] };
 
 export default function EntryDetail() {
   const { colors, type } = useTheme();
@@ -42,12 +44,13 @@ export default function EntryDetail() {
   const loadEntryPersons = useJournalStore((s) => s.loadEntryPersons);
   const retryEntry = useJournalStore((s) => s.retryEntry);
 
-  const [parts, setParts] = useState<EntryPart[]>([]);
-  const [persons, setPersons] = useState<EntryPerson[]>([]);
-  const [partsLoading, setPartsLoading] = useState(false);
-  // Per-entry, and reset on id change below: opening one long transcript must not leave
-  // every subsequent entry expanded (GOO-380).
-  const [transcriptExpanded, setTranscriptExpanded] = useState(false);
+  // Collapse state is keyed by the entry it was opened on, so opening one long
+  // transcript never leaves the next entry expanded (GOO-380) — and, unlike a
+  // reset effect, a pipeline finishing mid-read cannot collapse it either.
+  const [expandedFor, setExpandedFor] = useState<string | null>(null);
+  const transcriptExpanded = !!id && expandedFor === id;
+  // Keyed the same way: a failed retry on one entry must not show on the next.
+  const [retryFailedFor, setRetryFailedFor] = useState<string | null>(null);
 
   // Prefer the live pipeline status (seeded by watchPipeline) over the possibly
   // stale entry.status, so the screen reacts the moment a stage completes.
@@ -59,52 +62,28 @@ export default function EntryDetail() {
   const isProcessing = !!entry && isRunningStatus(liveStatus);
 
   // Subscribe to live pipeline status only while a known stage is in flight.
+  // (An external subscription — the one job an effect is for here.)
   useEffect(() => {
     if (!id || !isProcessing) return;
     return watchPipeline(id);
   }, [id, isProcessing, watchPipeline]);
 
-  // Collapse the transcript whenever the entry changes (GOO-380).
-  //
-  // Its own effect, keyed on `id` ALONE, for two reasons that pull in opposite directions.
-  // Folding it into the parts effect below missed the early-return branch, so expanding a
-  // long transcript and then opening a processing or failed entry left the new one expanded
-  // — the exact leak the local state exists to prevent. And that effect also depends on
-  // `isEnriched`, so it would fire when the pipeline finished while the user was reading,
-  // collapsing a transcript they had just opened.
-  useEffect(() => {
-    setTranscriptExpanded(false);
-  }, [id]);
-
-  // Per-entry parts + people, once analysis is complete. Clears on id change or
-  // when the entry isn't enriched, so quick navigation can't leave stale data.
-  useEffect(() => {
-    if (!id || !isEnriched) {
-      setParts([]);
-      setPersons([]);
-      setPartsLoading(false);
-      return;
-    }
-    let alive = true;
-    setPartsLoading(true);
-    Promise.all([loadEntryParts(id), loadEntryPersons(id)])
-      .then(([p, ppl]) => {
-        if (alive) {
-          setParts(p);
-          setPersons(ppl);
-        }
-      })
-      .finally(() => {
-        if (alive) setPartsLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [id, isEnriched, loadEntryParts, loadEntryPersons]);
+  // Per-entry parts + people, once analysis is complete. Keyed by id, so quick
+  // navigation can never show another entry's rows, and a failure is its own
+  // state rather than "No parts".
+  const loadAnalysisRows = useCallback(
+    (entryId: string): Promise<EntryAnalysisRows> =>
+      Promise.all([loadEntryParts(entryId), loadEntryPersons(entryId)]).then(([parts, persons]) => ({ parts, persons })),
+    [loadEntryParts, loadEntryPersons],
+  );
+  const analysisRows = useKeyedLoad(id, loadAnalysisRows, isEnriched);
+  const rows = analysisRows.view.status === 'ready' ? analysisRows.view.value : null;
+  const parts = rows?.parts ?? [];
+  const persons = rows?.persons ?? [];
 
   if (!entry) {
     return (
-      <View style={[styles.notFound, { paddingTop: insets.top + 60 }]}>
+      <View style={[styles.notFound, { paddingTop: insets.top + Spacing.xxxl }]}>
         <TouchableOpacity
           activeOpacity={ActiveOpacity}
           onPress={() => router.back()}
@@ -115,8 +94,8 @@ export default function EntryDetail() {
           <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
           <Text style={styles.backText}>Back</Text>
         </TouchableOpacity>
-        <Text style={[type.title2, { marginTop: 24 }]}>Entry not found</Text>
-        <Text style={[type.subheadline, { marginTop: 6 }]}>
+        <Text style={[type.title2, styles.notFoundTitle]}>Entry not found</Text>
+        <Text style={[type.subheadline, styles.notFoundBody]}>
           It may still be loading, or it has been removed.
         </Text>
       </View>
@@ -135,9 +114,18 @@ export default function EntryDetail() {
   // entry actually has. Coercing here would hide that from the type system.
   const disclosure = transcriptDisclosure(entry.transcript, transcriptExpanded);
 
+  const onRetryAnalysis = () => {
+    if (!id) return;
+    setRetryFailedFor(null);
+    void retryEntry(id).catch((e) => {
+      Sentry.captureException(e, { tags: { flow: 'entryRetry', entryId: id } });
+      setRetryFailedFor(id);
+    });
+  };
+
   return (
     <ScrollView
-      contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 60 }}
+      contentContainerStyle={{ paddingTop: insets.top, paddingBottom: Spacing.xxxl }}
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
@@ -168,7 +156,7 @@ export default function EntryDetail() {
             title2 it shared with everything else; largest-to-smallest on this
             screen moves from 1.69:1 to 2.15:1. */}
         <Text style={type.title}>{entry.title || fmt.date}</Text>
-        <Text style={[type.subheadline, { marginTop: 2 }]}>
+        <Text style={[type.subheadline, styles.dateLine]}>
           {entry.title ? `${fmt.date} · ${fmt.time}` : fmt.time}
         </Text>
 
@@ -179,7 +167,7 @@ export default function EntryDetail() {
             <Text style={type.headline}>
               {stageLabelForStatus(liveStatus) ?? 'Tending to this entry…'}
             </Text>
-            <Text style={[type.subheadline, { marginTop: 4 }]}>
+            <Text style={[type.subheadline, styles.statusBody]}>
               Still working through what came up.
             </Text>
             <View style={styles.track}>
@@ -192,18 +180,13 @@ export default function EntryDetail() {
 
         {isFailed && (
           <SurfaceCard style={[styles.statusCard, styles.failedCard]}>
-            <Text style={[type.headline, { color: colors.error }]}>This one needs you</Text>
-            <Text style={[type.subheadline, { marginTop: 4 }]}>
+            <Text style={[type.headline, { color: colors.errorText }]}>This one needs you</Text>
+            <Text style={[type.subheadline, styles.statusBody]}>
               {errorMessage || 'Something went wrong while analyzing this entry.'}
             </Text>
             <TouchableOpacity activeOpacity={ActiveOpacity}
               style={styles.retryBtn}
-              onPress={() => {
-                if (id)
-                  void retryEntry(id).catch((e) =>
-                    Sentry.captureException(e, { tags: { flow: 'entryRetry', entryId: id } }),
-                  );
-              }}
+              onPress={onRetryAnalysis}
               accessibilityRole="button"
               accessibilityLabel="Retry analysis"
             >
@@ -211,6 +194,12 @@ export default function EntryDetail() {
               <GoodPartsIcon name="refresh" size={15} color={colors.textOnPrimary} />
               <Text style={styles.retryText}>Try again</Text>
             </TouchableOpacity>
+            {retryFailedFor === id ? (
+              <InlineError
+                message="Couldn’t restart the analysis. Check your connection and try again."
+                style={styles.retryError}
+              />
+            ) : null}
           </SurfaceCard>
         )}
 
@@ -220,10 +209,11 @@ export default function EntryDetail() {
             <View style={styles.chipWrap}>
               {/* GOO-438: chip tone paints the chip's label text — accentDeep
                   measured 2.82:1 on the light surface, so the mood chip moves
-                  to accentText. */}
+                  to accentText. Themes stay neutral so the view carries one
+                  accent hue; the label carries the meaning. */}
               {mood && <PartChip label={mood} tone={colors.accentText} />}
               {themes.map((t) => (
-                <PartChip key={t} label={t} tone={colors.secondary} />
+                <PartChip key={t} label={t} tone={colors.textSecondary} />
               ))}
             </View>
           </>
@@ -241,20 +231,31 @@ export default function EntryDetail() {
         {isEnriched && (
           <>
             <SectionHead title="Parts that showed up" style={styles.section} />
-            {partsLoading ? (
-              <View style={styles.partsLoading}>
-                <ActivityIndicator color={colors.textMuted} />
-              </View>
+            {analysisRows.view.status === 'loading' ? (
+              <SkeletonRows count={2} style={styles.partsLoading} />
+            ) : analysisRows.view.status === 'error' ? (
+              <InlineError
+                message="Couldn’t load the parts and people for this entry."
+                onRetry={analysisRows.retry}
+              />
             ) : parts.length === 0 ? (
-              <Text style={[type.subheadline, styles.partsEmpty]}>
-                No parts surfaced in this entry.
-              </Text>
+              <View style={styles.partsEmpty}>
+                <Text style={type.subheadline}>No parts surfaced in this entry.</Text>
+                <TouchableOpacity
+                  activeOpacity={ActiveOpacity}
+                  onPress={() => router.push('/parts')}
+                  style={styles.emptyAction}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.emptyActionText}>See all your parts</Text>
+                </TouchableOpacity>
+              </View>
             ) : (
               <View style={styles.partList}>
                 {parts.map((p, i) => (
                   <View key={`${p.partId}-${i}`} style={styles.partRow}>
                     <TouchableOpacity
-                      activeOpacity={0.74}
+                      activeOpacity={ActiveOpacity}
                       onPress={() => router.push({ pathname: '/part/[id]', params: { id: p.partId } })}
                       accessibilityRole="button"
                       accessibilityLabel={`Open the ${p.name} part`}
@@ -300,7 +301,7 @@ export default function EntryDetail() {
           </Text>
           {disclosure.collapsible && (
             <TouchableOpacity activeOpacity={ActiveOpacity}
-              onPress={() => setTranscriptExpanded((v) => !v)}
+              onPress={() => setExpandedFor(transcriptExpanded ? null : id)}
               style={styles.transcriptToggle}
               accessibilityRole="button"
               accessibilityLabel={disclosure.accessibilityLabel}
@@ -334,39 +335,43 @@ const PART_CHIP_SLOP = hitSlopToReach(36, 24);
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-  notFound: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 18 },
+  notFound: { flex: 1, backgroundColor: colors.background, paddingHorizontal: Spacing.screenHorizontal },
+  notFoundTitle: { marginTop: Spacing.xxl },
+  notFoundBody: { marginTop: Spacing.sm },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingTop: 8,
-    paddingBottom: 4,
+    paddingHorizontal: Spacing.screenHorizontal,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.xs,
   },
   backBtn: {
-    paddingVertical: 6,
-    paddingRight: 12,
+    paddingVertical: Spacing.xs,
+    paddingRight: Spacing.md,
     minHeight: HitTarget,
     justifyContent: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: Spacing.xs,
   },
   backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
-  statusBadge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 6 },
+  statusBadge: { paddingHorizontal: Spacing.sm, paddingVertical: Spacing.xs, borderRadius: Radius.sm },
   statusBadgeText: { fontFamily: FontFamilies.sansBold, fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
-  body: { paddingHorizontal: 18 },
-  reflect: { marginTop: 24, alignSelf: 'flex-start' },
+  body: { paddingHorizontal: Spacing.screenHorizontal },
+  // Date and time: tabular so digits don't jitter between entries.
+  dateLine: { marginTop: Spacing.xs, fontVariant: ['tabular-nums'] },
+  reflect: { marginTop: Spacing.xxl, alignSelf: 'flex-start' },
   // GOO-449: grouping is SHOWN by spacing, not asserted by the heading — a
   // section separates from the previous group by 32 and binds to its own
   // content by 8 (4:1), against 8-12pt gaps within a group.
-  section: { paddingHorizontal: 0, paddingTop: 32, paddingBottom: 8 },
-  card: { padding: 16 },
+  section: { paddingHorizontal: 0, paddingTop: Spacing.xxxl, paddingBottom: Spacing.sm },
+  card: { padding: Spacing.cardPadding },
   // Inside the transcript card rather than below it, so the control reads as belonging to
   // the text it reveals. The row carries the full HitTarget itself: RN hit rects are view
   // bounds + hitSlop only, so the 12pt marginTop is NOT tappable and must not be
   // subtracted from the minimum (GOO-439).
-  transcriptToggle: { marginTop: 12, minHeight: HitTarget, justifyContent: 'center' },
+  transcriptToggle: { marginTop: Spacing.md, minHeight: HitTarget, justifyContent: 'center' },
   // GOO-438: link-like disclosure label — informational text; accentDeep was
   // 2.82:1 on the light surface, so it reads in accentText.
   transcriptToggleText: {
@@ -375,10 +380,11 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     fontWeight: '600',
     color: colors.accentText,
   },
-  statusCard: { padding: 16, marginTop: 16 },
+  statusCard: { padding: Spacing.cardPadding, marginTop: Spacing.lg },
+  statusBody: { marginTop: Spacing.xs },
   failedCard: { borderColor: colors.error + '55', borderWidth: 1 },
   track: {
-    marginTop: 12,
+    marginTop: Spacing.md,
     height: 6,
     borderRadius: 3,
     backgroundColor: colors.surface,
@@ -386,24 +392,27 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   },
   trackFill: { height: 6, borderRadius: 3, backgroundColor: colors.primary },
   retryBtn: {
-    marginTop: 14,
+    marginTop: Spacing.md,
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     minHeight: HitTarget,
     borderRadius: Radius.pill,
     backgroundColor: colors.primary,
   },
+  retryError: { marginTop: Spacing.sm },
   // GOO-437: on-primary ink (white was 2.15:1 on the dark palette's sage primary).
   retryText: { fontFamily: Typography.headline.fontFamily, fontSize: 14, color: colors.textOnPrimary },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  partsLoading: { paddingVertical: 12, alignItems: 'flex-start' },
-  partsEmpty: { marginTop: 2 },
-  partList: { gap: 12 },
-  partRow: { gap: 6, alignItems: 'flex-start' },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+  partsLoading: { paddingVertical: Spacing.md },
+  partsEmpty: { marginTop: Spacing.xs, alignItems: 'flex-start' },
+  emptyAction: { minHeight: HitTarget, justifyContent: 'center' },
+  emptyActionText: { fontFamily: Typography.headline.fontFamily, fontSize: 14, color: colors.accentText },
+  partList: { gap: Spacing.md },
+  partRow: { gap: Spacing.xs, alignItems: 'flex-start' },
   // partRow is full-width (stretched in partList), so capping the tap target at
   // 100% gives the chip a definite width to wrap a long part name against
   // instead of letting it overflow on one line.
@@ -414,7 +423,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     lineHeight: 20,
     fontStyle: 'italic',
     color: colors.textSecondary,
-    paddingLeft: 4,
+    paddingLeft: Spacing.xs,
   },
   personRow: { gap: 2 },
   personName: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textPrimary },

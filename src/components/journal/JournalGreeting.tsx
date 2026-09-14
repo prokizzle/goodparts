@@ -1,4 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
+import { Spacing } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 
 interface JournalGreetingProps {
@@ -34,16 +35,16 @@ export function JournalGreeting({ todayLabel, lastEntryLabel }: JournalGreetingP
 
 const styles = StyleSheet.create({
   greeting: {
-    paddingHorizontal: 22,
-    paddingTop: 4,
-    paddingBottom: 2,
+    paddingHorizontal: Spacing.xxl,
+    paddingTop: Spacing.xs,
+    paddingBottom: Spacing.xs,
   },
   greetingTitle: {
     // GOO-443 class: fontSize override owns its lineHeight (the scaled display
     // box is smaller than 36 at the small text step).
     fontSize: 36,
     lineHeight: 40,
-    marginTop: 7,
+    marginTop: Spacing.sm,
   },
-  orientation: { marginTop: 9 },
+  orientation: { marginTop: Spacing.sm },
 });

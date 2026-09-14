@@ -1,6 +1,7 @@
-import { Colors } from '../../design-tokens/colors';
+import type { ThemeColors } from '../../design-tokens/colors';
 import type { GoodPartsIconName } from '../iconGlyphs';
 import { JobType, PipelineJob, PipelineStage, StageStatus, agoText } from '../../data/pipeline';
+import { stageTone as themedStageTone } from '../../data/jobTones';
 
 /** GOO-447: hero-badge icon per job type — GoodPartsIcon names, not raw
  *  glyphs (the old dingbats resolved through platform font fallback). */
@@ -23,16 +24,18 @@ export function clampSubIndex(subIndex: number, subLength: number): number {
 
 /**
  * Derive the accent color for the status card based on job state and stage tone.
- * Failed → error red, done → success green, running → stage tone, else muted gray.
+ * Failed → error, done → success, running → the stage tone mapped onto the theme,
+ * else muted. Every branch reads the active palette, so dark mode gets dark ink.
  */
 export function statusTone(
+  colors: ThemeColors,
   state: PipelineJob['state'],
   stageTone: string
 ): string {
-  if (state === 'failed') return Colors.error;
-  if (state === 'done') return Colors.success;
-  if (state === 'running') return stageTone;
-  return '#8a9385';
+  if (state === 'failed') return colors.error;
+  if (state === 'done') return colors.success;
+  if (state === 'running') return themedStageTone(colors, stageTone);
+  return colors.textMuted;
 }
 
 /**

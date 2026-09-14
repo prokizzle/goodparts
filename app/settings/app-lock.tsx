@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, Switch, Alert, StyleSheet, Platform } from 'react-native';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
+import { InlineError } from '../../src/components/primitives';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { getAppLock, setAppLockEnabled } from '../../src/services/appLockPreferences';
 import {
@@ -8,7 +9,7 @@ import {
   APP_LOCK_UNAVAILABLE_MESSAGE,
   appLockSubtitle,
 } from '../../src/services/biometricAppLock';
-import { hitSlopToReach } from '../../src/design-tokens/spacing';
+import { HitTarget, Spacing, hitSlopToReach } from '../../src/design-tokens/spacing';
 
 // The native switch renders at ~51x31. hitSlop lifts the touch height on iOS,
 // but on Android it is a NO-OP for a native Switch (RN 0.86 TouchTargetHelper
@@ -16,9 +17,12 @@ import { hitSlopToReach } from '../../src/design-tokens/spacing';
 // ReactViewGroup) — so the whole row is also pressable below.
 const SWITCH_SLOP = hitSlopToReach(51, 31);
 
+const TOGGLE_FAILED = 'Couldn’t change app lock. Please try again.';
+
 export default function AppLockScreen() {
   const { colors, type } = useTheme();
   const [enabled, setEnabled] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   // Two touch paths reach handleToggle (the Switch AND the row, for the
   // Android hitSlop gap) — the guard keeps a second tap from starting a
   // concurrent biometric prompt while the first is still awaiting.
@@ -26,9 +30,13 @@ export default function AppLockScreen() {
 
   useEffect(() => {
     let active = true;
-    getAppLock().then((prefs) => {
-      if (active) setEnabled(prefs.enabled);
-    });
+    getAppLock()
+      .then((prefs) => {
+        if (active) setEnabled(prefs.enabled);
+      })
+      .catch(() => {
+        if (active) setError('Couldn’t read your app lock setting.');
+      });
     return () => {
       active = false;
     };
@@ -37,6 +45,7 @@ export default function AppLockScreen() {
   const handleToggle = async (next: boolean) => {
     if (toggling.current) return;
     toggling.current = true;
+    setError(null);
     try {
       if (!next) {
         await setAppLockEnabled(false);
@@ -49,10 +58,17 @@ export default function AppLockScreen() {
         // A declined prompt needs no explanation — the user just dismissed it.
         if (result.reason === 'unavailable') {
           Alert.alert('Not available', APP_LOCK_UNAVAILABLE_MESSAGE);
+        } else if (result.reason === 'error') {
+          // The service reports native/storage failures as a result, not a throw.
+          setError(TOGGLE_FAILED);
         }
         return;
       }
       setEnabled(true);
+    } catch {
+      // `enabled` only moves after a successful save, so the switch already shows
+      // the stored value; say why it didn't change.
+      setError(TOGGLE_FAILED);
     } finally {
       toggling.current = false;
     }
@@ -74,16 +90,17 @@ export default function AppLockScreen() {
             // The row is accessible={false}, so the Switch must carry its own name.
             accessibilityLabel="Require unlock"
             hitSlop={SWITCH_SLOP}
-            trackColor={{ false: colors.hairline, true: colors.primary }}
-            // GOO-437: theme-invariant white — platform switch thumbs stay white
-            // in dark mode (this mirrors UISwitch/Material behavior).
-            thumbColor="#ffffff"
-            ios_backgroundColor={colors.hairline}
+            // switchTrackOff, not hairline: the 8% hairline all but vanishes in dark mode.
+            trackColor={{ false: colors.switchTrackOff, true: colors.primary }}
+            // Platform switch thumbs stay white in dark mode (UISwitch/Material).
+            thumbColor={colors.switchThumb}
+            ios_backgroundColor={colors.switchTrackOff}
           />
         </Pressable>
       </SettingsCard>
+      {error ? <InlineError message={error} style={styles.error} /> : null}
 
-      <Text style={[type.caption, { color: colors.textMuted, paddingHorizontal: 4 }]}>
+      <Text style={[type.caption, styles.note, { color: colors.textMuted }]}>
         GoodParts will lock when you leave the app and ask to unlock when you return. Takes effect
         next time you reopen the app.
       </Text>
@@ -96,8 +113,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    minHeight: 56,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.lg,
+    minHeight: HitTarget,
   },
+  error: { marginBottom: Spacing.sm, paddingHorizontal: Spacing.xs },
+  note: { paddingHorizontal: Spacing.xs },
 });

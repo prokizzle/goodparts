@@ -11,7 +11,11 @@ import { FilterChip } from '../../src/components/journal';
 import { filterMentionsByKind, mentionKindChips, resolveKindFilter, type MentionKindFilter } from '../../src/components/mention/mentionKindFilter';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { Radius } from '../../src/design-tokens/spacing';
+import { Radius, Spacing } from '../../src/design-tokens/spacing';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
+
+// Scroll clearance under the floating tab bar, shared by the tab screens' lists.
+const TAB_BAR_CLEARANCE = 120;
 
 export default function MentionsTab() {
   // Tracks the peek region's height, so a transcribing strip cannot draw over the
@@ -27,13 +31,17 @@ export default function MentionsTab() {
   const chips = mentionKindChips(mentions);
   const active = resolveKindFilter(chips, kindFilter);
   const visibleMentions = filterMentionsByKind(mentions, active);
+  // A count is only a fact once a load has succeeded: "0 mentions" over a failed
+  // or in-flight load would read as an empty account.
+  const countKnown = mentions.length > 0 || (!isLoading && !error);
+  const retry = () => { void useJournalStore.getState().initialize(); };
   return (
-    <ScrollView contentContainerStyle={{ paddingTop: topOffset + 10, paddingBottom: 120 }} style={{ backgroundColor: colors.background }}>
-      <View style={{ paddingHorizontal: 24, paddingBottom: 16 }}>
+    <ScrollView contentContainerStyle={{ paddingTop: topOffset + Spacing.sm, paddingBottom: TAB_BAR_CLEARANCE }} style={{ backgroundColor: colors.background }}>
+      <View style={styles.header}>
         <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>MENTIONS</Text>
         {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation
             (WCAG 1.4.3 decoration exemption). Do not "re-fix" to accentText. */}
-        <Text style={[type.display, { fontSize: 32, marginTop: 4 }]}>{isLoading && mentions.length === 0 ? 'Mentions' : `${mentions.length} mentions`}<Text style={{ color: colors.accent }}>.</Text></Text>
+        <Text style={[type.display, styles.title]}>{countKnown ? `${mentions.length} mentions` : 'Mentions'}<Text style={{ color: colors.accent }}>.</Text></Text>
       </View>
       {/* "These two might be the same person — merge?" (GOO-330), surfaced here so
           it's actionable without opening a mention. */}
@@ -50,15 +58,15 @@ export default function MentionsTab() {
           ))}
         </ScrollView>
       )}
-      {error && mentions.length > 0 && (
-        <RefreshErrorBanner onRetry={() => { void useJournalStore.getState().initialize(); }} />
-      )}
+      {error && mentions.length > 0 && <RefreshErrorBanner onRetry={retry} />}
       {mentions.length === 0 ? (
         <CollectionStateView
           isLoading={isLoading}
           error={error}
           emptyText="No mentions yet. People, places, and situations you talk about will show up here."
-          onRetry={() => { void useJournalStore.getState().initialize(); }}
+          onRetry={retry}
+          actionLabel="Record an entry"
+          onAction={() => router.navigate('/journal')}
         />
       ) : (
         visibleMentions.map((m) => {
@@ -67,7 +75,7 @@ export default function MentionsTab() {
           <TouchableOpacity
             key={m.id}
             style={styles.card}
-            activeOpacity={0.74}
+            activeOpacity={ActiveOpacity}
             onPress={() => router.push({ pathname: '/mention/[id]', params: { id: m.id } })}
             accessibilityRole="button"
             accessibilityLabel={`Open the ${m.name || m.canonicalName || 'unnamed'} mention`}
@@ -83,9 +91,9 @@ export default function MentionsTab() {
                   <Text style={[type.title2, { color: colors.accentText }]}>{(m.name || m.canonicalName || '?')[0].toUpperCase()}</Text>
                 )}
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={type.title3}>{m.name || m.canonicalName}</Text>
-                <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]}>{mentionSubtypeLabel(m)}{m.frequency != null ? ` · ${m.frequency} entries` : ''}</Text>
+              <View style={styles.rowText}>
+                <Text numberOfLines={1} style={type.title3}>{m.name || m.canonicalName}</Text>
+                <Text numberOfLines={1} style={[type.caption, styles.meta, { color: colors.textMuted }]}>{mentionSubtypeLabel(m)}{m.frequency != null ? ` · ${m.frequency} entries` : ''}</Text>
               </View>
             </View>
           </TouchableOpacity>
@@ -96,8 +104,12 @@ export default function MentionsTab() {
   );
 }
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
-  kindRail: { flexDirection: 'row', gap: 8, paddingHorizontal: 24, paddingBottom: 12 },
-  card: { marginHorizontal: 18, marginBottom: 10, padding: 16, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard, borderWidth: 0.5, borderColor: colors.hairline },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  avatar: { width: 40, height: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  header: { paddingHorizontal: Spacing.xxl, paddingBottom: Spacing.lg },
+  title: { fontSize: 32, marginTop: Spacing.xs, fontVariant: ['tabular-nums'] },
+  kindRail: { flexDirection: 'row', gap: Spacing.sm, paddingHorizontal: Spacing.xxl, paddingBottom: Spacing.md },
+  card: { marginHorizontal: Spacing.screenHorizontal, marginBottom: Spacing.md, padding: Spacing.cardPadding, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard, borderWidth: 0.5, borderColor: colors.hairline },
+  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  rowText: { flex: 1 },
+  meta: { marginTop: Spacing.xs, fontVariant: ['tabular-nums'] },
+  avatar: { width: 40, height: 40, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center' },
 });

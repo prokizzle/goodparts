@@ -341,6 +341,44 @@ export function queueAfterPersistAdd(
 }
 
 /**
+ * How far a discard got. `audio-kept`: the WAV delete failed, so nothing changed and the take is
+ * whole. `record-kept`: the WAV is gone but the durable record could not be dropped.
+ */
+export type DiscardOutcome = 'discarded' | 'audio-kept' | 'record-kept';
+
+/** The I/O a discard needs, each step resolving false when it did not land. */
+export interface DiscardJobDeps {
+  /** Delete the WAV at this URI. */
+  deleteWav: (wavUri: string) => Promise<boolean>;
+  /** Drop this job's record from the durable queue. */
+  removeRecord: (jobId: string) => Promise<boolean>;
+  /** The WAV path for a job with no durable record to read it from. */
+  wavPathForJob: (jobId: string) => string;
+}
+
+/**
+ * Discard a take's WAV, then its durable record.
+ *
+ * WAV first, because the pending card's Retry needs the record, and a record-first discard
+ * whose WAV delete failed left a card with no record behind it. Retry then took the
+ * missing-record branch and removed the card, while the WAV sat on disk. Stopping at a failed
+ * WAV delete leaves the take whole, so Retry and Discard both still work.
+ *
+ * The other partial state is a record whose WAV is gone. A second Discard finishes it, because
+ * deleting an absent WAV succeeds, and the next launch purges the record when it hydrates. It is
+ * reported apart from `audio-kept` so the card does not claim the recording is still there.
+ */
+export async function discardJobArtifacts(
+  jobId: string,
+  persisted: readonly TranscriptionJob[],
+  deps: DiscardJobDeps,
+): Promise<DiscardOutcome> {
+  const job = persisted.find((j) => j.jobId === jobId);
+  if (!(await deps.deleteWav(job ? job.wavUri : deps.wavPathForJob(jobId)))) return 'audio-kept';
+  return (await deps.removeRecord(jobId)) ? 'discarded' : 'record-kept';
+}
+
+/**
  * Deterministic, per-submission Storage object-key suffix for a long cloud
  * take's `entry-audio` upload. recording.ts passes the key straight to
  * `createEntryAudioUploadUrl` (supabase/journal.ts), which is what prefixes

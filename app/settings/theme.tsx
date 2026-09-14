@@ -1,6 +1,8 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../src/theme/ThemeContext';
+import { Spacing } from '../../src/design-tokens/spacing';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { GoodPartsIcon, type GoodPartsIconName } from '../../src/components/GoodPartsIcon';
 import {
   SettingsScreen,
@@ -27,7 +29,7 @@ export default function ThemeSettingsScreen() {
           return (
             <TouchableOpacity
               key={option.value}
-              activeOpacity={0.6}
+              activeOpacity={ActiveOpacity}
               onPress={() => setScheme(option.value)}
               // The check glyph is hidden from the accessibility tree, so the
               // active theme must be announced via accessibilityState.
@@ -63,9 +65,9 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 16,
-    paddingHorizontal: 16,
-    gap: 14,
+    paddingVertical: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.lg,
   },
   icon: {
     fontSize: 20,
@@ -84,7 +86,7 @@ const styles = StyleSheet.create({
     width: 20,
   },
   helper: {
-    paddingHorizontal: 4,
-    marginTop: 2,
+    paddingHorizontal: Spacing.xs,
+    marginTop: Spacing.xs,
   },
 });

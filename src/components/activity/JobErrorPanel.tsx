@@ -1,26 +1,29 @@
 import { useState } from 'react';
 import * as Sentry from '@sentry/react-native';
-import { View, Text, TouchableOpacity, Alert, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { Radius } from '../../design-tokens/spacing';
+import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
 import { useJournalStore } from '../../store/journalStore';
 import { PipelineJob } from '../../data/pipeline';
 import { GoodPartsIcon } from '../GoodPartsIcon';
+import { InlineError } from '../primitives/InlineError';
 
 interface JobErrorPanelProps {
   job: PipelineJob;
 }
 
 export function JobErrorPanel({ job }: JobErrorPanelProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const retryEntry = useJournalStore((s) => s.retryEntry);
   const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
 
   const handleRetry = async () => {
     if (retrying) return;
     setRetrying(true);
+    setRetryError(null);
     try {
       await retryEntry(job.id);
     } catch (err) {
@@ -32,7 +35,8 @@ export function JobErrorPanel({ job }: JobErrorPanelProps) {
           flow: 'entryDetail',
         },
       });
-      Alert.alert('Retry failed', err instanceof Error ? err.message : 'Please try again.');
+      // Shown in the card, under the button that failed — not a system Alert.
+      setRetryError(`Retry failed. ${err instanceof Error ? err.message : 'Please try again.'}`);
     } finally {
       setRetrying(false);
     }
@@ -40,24 +44,25 @@ export function JobErrorPanel({ job }: JobErrorPanelProps) {
 
   return (
     <View style={styles.errorCard}>
-      <Text style={styles.errorText}>{job.error ?? 'Processing did not complete.'}</Text>
+      <Text style={[type.footnote, styles.errorText]}>{job.error ?? 'Processing did not complete.'}</Text>
       <TouchableOpacity
         onPress={handleRetry}
         disabled={retrying}
         style={[styles.retryBtn, retrying && styles.retryBtnDisabled]}
         activeOpacity={0.85}
         accessibilityRole="button"
-        accessibilityState={{ busy: retrying }}
+        accessibilityState={{ busy: retrying, disabled: retrying }}
       >
         {retrying ? (
           <Text style={styles.retryText}>Retrying…</Text>
         ) : (
           <View style={styles.retryContent}>
-            <GoodPartsIcon name="refresh" size={14.5} color="#fff" />
+            <GoodPartsIcon name="refresh" size={14.5} color={colors.textOnPrimary} />
             <Text style={styles.retryText}>Try again</Text>
           </View>
         )}
       </TouchableOpacity>
+      {retryError ? <InlineError message={retryError} style={styles.inlineError} /> : null}
     </View>
   );
 }
@@ -65,28 +70,27 @@ export function JobErrorPanel({ job }: JobErrorPanelProps) {
 const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     errorCard: {
-      marginTop: 12,
+      marginTop: Spacing.md,
       borderRadius: Radius.xl,
-      padding: 16,
-      backgroundColor: 'rgba(196,91,74,0.08)',
+      padding: Spacing.lg,
+      // Error tints from the theme: 0x14 ≈ 8%, 0x38 ≈ 22% (the old rgba alphas).
+      backgroundColor: `${c.error}14`,
       borderWidth: 1,
-      borderColor: 'rgba(196,91,74,0.22)',
+      borderColor: `${c.error}38`,
     },
-    errorText: { fontSize: 13.5, lineHeight: 20, color: '#9a3f31' },
+    errorText: { lineHeight: 20, color: c.errorText },
+    // No coloured glow: the error fill already carries the emphasis.
     retryBtn: {
-      marginTop: 13,
-      height: 44,
+      marginTop: Spacing.md,
+      minHeight: HitTarget,
       borderRadius: Radius.md,
       backgroundColor: c.error,
       alignItems: 'center',
       justifyContent: 'center',
-      shadowColor: c.error,
-      shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: 0.3,
-      shadowRadius: 10,
     },
     retryBtnDisabled: { opacity: 0.6 },
-    retryContent: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+    retryContent: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
     // Same GOO-437 Layer B fix as JobDonePanel: '#fff' on the dark error fill was 3.03:1.
     retryText: { color: c.textOnPrimary, fontFamily: FontFamilies.sansBold, fontWeight: '600', fontSize: 14.5 },
+    inlineError: { marginTop: Spacing.sm },
   });

@@ -2,6 +2,8 @@ import { View, Text, StyleSheet } from 'react-native';
 import { PipelineJob, PipelineStage, StageStatus } from '../../../data/pipeline';
 import { useTheme } from '../../../theme/ThemeContext';
 import { FontFamilies } from '../../../design-tokens/typography';
+import { Spacing } from '../../../design-tokens/spacing';
+import { stageTone } from '../../../data/jobTones';
 import { StageGlyph } from '../../StageGlyph';
 import { GoodPartsIcon } from '../../GoodPartsIcon';
 import { glyphStatusFor } from '../activityDetailUtils';
@@ -33,7 +35,7 @@ export function SpineRow({ stage, status, isLast, job, isRunning, stageBelowIsDo
             <StageGlyph stage={stage} status={glyphStatus} size={38} />
           )}
         </View>
-        <View style={{ flex: 1, paddingBottom: isLast ? 6 : 16 }}>
+        <View style={[styles.copy, isLast ? styles.copyLast : styles.copyInner]}>
           <View style={styles.stageNameRow}>
             <Text style={[styles.stageName, status === 'upcoming' && styles.stageNameGhost]}>
               {stage.gentle}
@@ -60,7 +62,7 @@ export function SpineRow({ stage, status, isLast, job, isRunning, stageBelowIsDo
               styles.connectorFill,
               {
                 height: `${stageBelowIsDone ? 100 : 0}%` as `${number}%`,
-                backgroundColor: stage.tone,
+                backgroundColor: stageTone(colors, stage.tone),
               },
             ]}
           />
@@ -72,15 +74,18 @@ export function SpineRow({ stage, status, isLast, job, isRunning, stageBelowIsDo
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    spineRow: { flexDirection: 'row', gap: 14 },
+    spineRow: { flexDirection: 'row', gap: Spacing.md },
     spineGlyphCol: { flexShrink: 0 },
+    copy: { flex: 1 },
+    copyInner: { paddingBottom: Spacing.lg },
+    copyLast: { paddingBottom: Spacing.sm },
     stageNameRow: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'baseline',
     },
     stageName: { fontFamily: FontFamilies.sansBold, fontWeight: '600', fontSize: 15.5, color: colors.textPrimary },
-    stageNameGhost: { color: 'rgba(46,59,42,0.40)' },
+    stageNameGhost: { color: colors.textMuted },
     // GOO-438: same ink as the inline spinner icon above — a status graphic.
     spinner: { fontSize: 14, color: colors.accentText, fontFamily: FontFamilies.sansBold, fontWeight: '800' },
     failedCircle: {
@@ -91,7 +96,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    failedNote: { marginTop: 6, fontSize: 12.5, color: '#a8493b', lineHeight: 18 },
-    connector: { width: 2, backgroundColor: 'rgba(46,59,42,0.08)', borderRadius: 2, overflow: 'hidden' },
+    failedNote: { marginTop: Spacing.sm, fontSize: 12.5, color: colors.errorText, lineHeight: 18 },
+    connector: { width: 2, backgroundColor: colors.hairline, borderRadius: 2, overflow: 'hidden' },
     connectorFill: { width: 2, borderRadius: 2 },
   });

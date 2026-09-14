@@ -47,7 +47,9 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
       ];
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+    // Bottom inset as well as top: the steps fill this view to its bottom edge, and
+    // nothing below it keeps their content clear of the home indicator.
+    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <OnboardingStepShell step={step} onBack={goBack} onSkip={skip}>
         {steps[step]}
       </OnboardingStepShell>

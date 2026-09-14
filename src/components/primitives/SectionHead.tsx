@@ -1,6 +1,7 @@
 import { StyleProp, StyleSheet, Text, TouchableOpacity, View, ViewStyle } from 'react-native';
 import { FontFamilies } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
+import { HitTarget, Spacing } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 
 interface SectionHeadProps {
@@ -14,7 +15,9 @@ export function SectionHead({ title, action, onAction, style }: SectionHeadProps
   const { colors, type } = useTheme();
   return (
     <View style={[styles.sectionHead, style]}>
-      <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>{title}</Text>
+      <Text style={[type.sectionEyebrow, styles.title, { color: colors.textSecondary }]} numberOfLines={1}>
+        {title}
+      </Text>
       {action && onAction && (
         <TouchableOpacity
           onPress={onAction}
@@ -33,19 +36,20 @@ export function SectionHead({ title, action, onAction, style }: SectionHeadProps
 
 const styles = StyleSheet.create({
   sectionHead: {
-    paddingHorizontal: 20,
-    paddingTop: 24,
-    paddingBottom: 10,
+    paddingHorizontal: Spacing.screenHorizontal,
+    paddingTop: Spacing.xxl,
+    paddingBottom: Spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: Spacing.md,
   },
+  title: { flexShrink: 1 },
   sectionAction: {
-    minHeight: 44,
+    minHeight: HitTarget,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: Spacing.xs,
   },
   sectionActionText: {
     fontFamily: FontFamilies.sansBold,

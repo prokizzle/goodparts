@@ -7,6 +7,7 @@ import {
   complete,
   fail,
   defer,
+  discardJobArtifacts,
   hydrate,
   withCurrentWavPaths,
   orphanWavJobIds,
@@ -648,5 +649,52 @@ describe('enqueue carries the subject (GOO-375)', () => {
   it('leaves a free take with no subject', () => {
     const state = enqueue(initialQueueState(), base);
     expect(subjectForJob(state.queue[0])).toBeNull();
+  });
+});
+
+describe('discardJobArtifacts', () => {
+  /** Records the I/O in the order it ran, each step resolving its given outcome. */
+  function deps(audioDeleted: boolean, recordRemoved: boolean) {
+    const calls: string[] = [];
+    return {
+      calls,
+      deleteWav: jest.fn(async (wavUri: string) => {
+        calls.push(`deleteWav:${wavUri}`);
+        return audioDeleted;
+      }),
+      removeRecord: jest.fn(async (jobId: string) => {
+        calls.push(`removeRecord:${jobId}`);
+        return recordRemoved;
+      }),
+      wavPathForJob: jest.fn((jobId: string) => `file:///derived/recording-${jobId}.wav`),
+    };
+  }
+  const persisted = [makeJob('7')];
+
+  it("deletes the job's own WAV before dropping its durable record", async () => {
+    const d = deps(true, true);
+    await expect(discardJobArtifacts('7', persisted, d)).resolves.toBe('discarded');
+    expect(d.calls).toEqual(['deleteWav:file:///whisper/recording-7.wav', 'removeRecord:7']);
+    expect(d.wavPathForJob).not.toHaveBeenCalled();
+  });
+
+  it('derives the WAV path for a job with no durable record', async () => {
+    const d = deps(true, true);
+    await expect(discardJobArtifacts('9', persisted, d)).resolves.toBe('discarded');
+    expect(d.calls).toEqual(['deleteWav:file:///derived/recording-9.wav', 'removeRecord:9']);
+  });
+
+  // The failure Copilot found on PR #382: with the record dropped first, a failed WAV delete
+  // left a card whose Retry found no record and removed the card, stranding the audio.
+  it('keeps the durable record when the WAV delete fails, so the take stays retryable', async () => {
+    const d = deps(false, true);
+    await expect(discardJobArtifacts('7', persisted, d)).resolves.toBe('audio-kept');
+    expect(d.removeRecord).not.toHaveBeenCalled();
+  });
+
+  it('reports a record write that fails after the WAV is gone apart from a kept recording', async () => {
+    const d = deps(true, false);
+    await expect(discardJobArtifacts('7', persisted, d)).resolves.toBe('record-kept');
+    expect(d.calls).toEqual(['deleteWav:file:///whisper/recording-7.wav', 'removeRecord:7']);
   });
 });

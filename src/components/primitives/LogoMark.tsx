@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Typography } from '../../design-tokens/typography';
+import { Shadow } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 
 interface LogoMarkProps {
@@ -14,7 +15,6 @@ export function LogoMark({ size = 30 }: LogoMarkProps) {
         styles.logoMark,
         {
           backgroundColor: colors.primary,
-          shadowColor: colors.primaryDeep,
           width: size,
           height: size,
           borderRadius: Math.round(size * 0.28),
@@ -41,9 +41,7 @@ const styles = StyleSheet.create({
   logoMark: {
     alignItems: 'center',
     justifyContent: 'center',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
+    ...Shadow.card,
   },
   logoText: {
     fontFamily: Typography.title2.fontFamily,

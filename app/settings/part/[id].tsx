@@ -6,24 +6,33 @@ import {
   TextInput,
   TouchableOpacity,
   ActivityIndicator,
-  Alert,
   Modal,
   StyleSheet,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../../src/design-tokens/colors';
-import { HitTarget, Radius, hitSlopToReach } from '../../../src/design-tokens/spacing';
-import { Tracking, Typography } from '../../../src/design-tokens/typography';
+import { HitTarget, Radius, Spacing, hitSlopToReach } from '../../../src/design-tokens/spacing';
+import { Typography } from '../../../src/design-tokens/typography';
 import { useTheme } from '../../../src/theme/ThemeContext';
-import { PartChip, SurfaceCard } from '../../../src/components/primitives';
+import {
+  confirmDestructive,
+  InlineError,
+  PartChip,
+  Skeleton,
+  SkeletonCard,
+  LOADING_REGION_A11Y,
+  SurfaceCard,
+} from '../../../src/components/primitives';
 import { GoodPartsIcon } from '../../../src/components/GoodPartsIcon';
 import { partRoleGlyph } from '../../../src/components/partRoleGlyph';
 import { useJournalStore, type FSPart } from '../../../src/store/journalStore';
 import { loadParts } from '../../../src/supabase/journal';
 import { ActiveOpacity } from '../../../src/design-tokens/interaction';
-import { useResetOnAccountChange } from '../../../src/hooks/useResetOnAccountChange';
+import { accountDataKey, useResetOnAccountChange } from '../../../src/hooks/useResetOnAccountChange';
 import { captureSession, type SessionScope } from '../../../src/store/sessionScope';
+
+type ActionError = { where: 'name' | 'merge' | 'delete'; message: string };
 
 // Dedicated part-management screen (distinct from the read-only /part/[id]).
 // Rename / merge-into / delete, backed by the server owner-scoped RPCs.
@@ -45,21 +54,32 @@ export default function ManagePart() {
   const [name, setName] = useState(cached?.name ?? '');
   const [busy, setBusy] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
+  // The direct fetch below: pending until it settles, then found (part set), missing, or failed.
+  const [lookup, setLookup] = useState<'pending' | 'missing' | 'failed'>('pending');
+  const [lookupAttempt, setLookupAttempt] = useState(0);
+  const [actionError, setActionError] = useState<ActionError | null>(null);
 
   // Seed from a direct fetch if the top-N cache didn't include this part.
   useEffect(() => {
     if (part || !id) return;
     let active = true;
-    loadPart(id).then((p) => {
-      if (active && p) {
-        setPart(p);
-        setName(p.name);
-      }
-    });
+    loadPart(id)
+      .then((p) => {
+        if (!active) return;
+        if (p) {
+          setPart(p);
+          setName(p.name);
+        } else {
+          setLookup('missing');
+        }
+      })
+      .catch(() => {
+        if (active) setLookup('failed');
+      });
     return () => {
       active = false;
     };
-  }, [id, part, loadPart]);
+  }, [id, part, loadPart, lookupAttempt]);
 
   // Full parts list for the "merge into" picker: the store cache is only the
   // top-N (loadAll limits parts to 20), so load the complete set when the picker
@@ -69,12 +89,18 @@ export default function ManagePart() {
   // Drop this screen's own copy when the account changes. It stays mounted while
   // Settings and sign-in are pushed over it, and it falls back to this local copy exactly
   // when the store is empty — which is the state a switch leaves the store in (GOO-556).
+  // Also when rows move into the account under the same uid, as a merge does (GOO-523).
   const accountUid = useJournalStore((s) => s.uid);
+  const accountKey = useJournalStore((s) => accountDataKey(s.uid, s.accountDataGeneration));
   useResetOnAccountChange(
-    accountUid,
+    accountKey,
     useCallback(() => {
       setPart(null);
       setPickerParts(null);
+      // When a lookup is pending `part` is already null, so clearing it would not rerun the
+      // lookup; restart it explicitly so the new account's part is fetched.
+      setLookup('pending');
+      setLookupAttempt((n) => n + 1);
     }, []),
   );
   useEffect(() => {
@@ -107,11 +133,33 @@ export default function ManagePart() {
 
   if (!part) {
     return (
-      <View style={[styles.center, { paddingTop: insets.top + 60, backgroundColor: colors.background }]}>
-        {parts.length === 0 ? (
-          <ActivityIndicator color={colors.textMuted} />
+      <View style={[styles.fill, { paddingTop: insets.top + Spacing.xxxl }]}>
+        {lookup === 'failed' ? (
+          <View style={styles.body}>
+            <InlineError
+              message="Couldn’t load this part. Check your connection."
+              onRetry={() => {
+                setLookup('pending');
+                setLookupAttempt((n) => n + 1);
+              }}
+            />
+          </View>
+        ) : lookup === 'missing' || !id ? (
+          <View style={styles.body}>
+            <Text style={[type.title2, { color: colors.textPrimary }]}>Part not found</Text>
+          </View>
         ) : (
-          <Text style={[type.title2, { color: colors.textPrimary }]}>Part not found</Text>
+          <View {...LOADING_REGION_A11Y} style={styles.body}>
+            <View style={styles.hero}>
+              <Skeleton width={52} height={52} radius={Radius.full} />
+              <View style={styles.heroText}>
+                <Skeleton width="60%" height={20} />
+                <Skeleton width={72} height={16} />
+              </View>
+            </View>
+            <SkeletonCard lines={1} />
+            <SkeletonCard lines={2} />
+          </View>
         )}
       </View>
     );
@@ -137,6 +185,7 @@ export default function ManagePart() {
   ) => {
     if (!offeredIn.isCurrent()) return;
     setBusy(true);
+    setActionError(null);
     let navigated = false;
     try {
       await mergeParts(primaryId, secondaryId, mergedName ?? null);
@@ -155,9 +204,9 @@ export default function ManagePart() {
       setPickerParts(null);
     } catch {
       // Same scope as the success path: a merge offered under the previous account must not
-      // raise an alert on the new account's screen either.
+      // raise an error on the new account's screen either.
       if (!offeredIn.isCurrent()) return;
-      Alert.alert('Merge failed', 'Could not merge these parts. Please try again.');
+      setActionError({ where: 'merge', message: 'Could not merge these parts. Please try again.' });
     } finally {
       // Don't setState after router.back() unmounts this screen; only un-freeze
       // when we're staying (merge into another part, or a failure).
@@ -168,6 +217,7 @@ export default function ManagePart() {
   const onRename = async () => {
     if (!dirty) return;
     setBusy(true);
+    setActionError(null);
     // The success arm writes the closed-over `part` back with its new name. Across an account
     // switch that is the previous account's part, restored into the local copy this screen
     // falls back to when the store is empty — so B would see A's part again (GOO-556).
@@ -177,57 +227,66 @@ export default function ManagePart() {
       if (!session.isCurrent()) return;
       if (res.collision) {
         if (res.collisionPartId) {
-          const other = parts.find((p) => p.id === res.collisionPartId);
-          Alert.alert(
-            'A part with that name exists',
-            `"${other?.name ?? trimmed}" already exists. Merge this part into it?`,
-            [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Merge', onPress: () => void doMerge(res.collisionPartId!, part.id, trimmed, session) },
-            ],
-          );
+          const targetId = res.collisionPartId;
+          const other = parts.find((p) => p.id === targetId);
+          confirmDestructive({
+            title: 'A part with that name exists',
+            message: `"${other?.name ?? trimmed}" already exists. Merge this part into it? This can't be undone.`,
+            confirmLabel: 'Merge',
+            onConfirm: () => void doMerge(targetId, part.id, trimmed, session),
+          });
         } else {
           // collision without a target id shouldn't happen, but never report success.
-          Alert.alert('Rename failed', 'That name conflicts with another part. Please try a different one.');
+          setActionError({ where: 'name', message: 'That name conflicts with another part. Please try a different one.' });
         }
       } else {
         setPart({ ...part, name: trimmed, canonicalName: res.canonicalName });
         setName(trimmed); // normalize the field to the saved (trimmed) value
       }
     } catch {
-      Alert.alert('Rename failed', 'Could not rename this part. Please try again.');
+      setActionError({ where: 'name', message: 'Could not rename this part. Please try again.' });
     } finally {
       setBusy(false);
     }
   };
 
   const onDelete = () => {
-    Alert.alert(
-      'Delete part?',
-      `"${part.name}" will be removed. Your entries stay. They just won't be grouped under this part anymore.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            setBusy(true);
-            try {
-              await deletePart(part.id);
-              router.back();
-            } catch {
-              Alert.alert('Delete failed', 'Could not delete this part. Please try again.');
-              setBusy(false);
-            }
-          },
-        },
-      ],
-    );
+    // Captured as the confirm opens, when `part.id` is read — same reason as doMerge's
+    // `offeredIn`: the Alert can be answered after an account switch, and the delete would
+    // then send the previous account's part id through the new account's write path.
+    const offeredIn = captureSession(() => useJournalStore.getState().sessionIdentity());
+    confirmDestructive({
+      title: 'Delete part?',
+      message: `"${part.name}" will be removed. Your entries stay. They just won't be grouped under this part anymore.`,
+      confirmLabel: 'Delete',
+      onConfirm: async () => {
+        if (!offeredIn.isCurrent()) return;
+        setBusy(true);
+        setActionError(null);
+        let navigated = false;
+        try {
+          await deletePart(part.id);
+          // The continuation pops the screen or reports, both on whatever account is now current.
+          if (!offeredIn.isCurrent()) return;
+          navigated = true;
+          router.back();
+        } catch {
+          if (!offeredIn.isCurrent()) return;
+          setActionError({ where: 'delete', message: 'Could not delete this part. Please try again.' });
+        } finally {
+          // Same as doMerge: only un-freeze when staying, never after router.back() unmounts.
+          if (!navigated) setBusy(false);
+        }
+      },
+    });
   };
 
+  const errorAt = (where: ActionError['where']) =>
+    actionError?.where === where ? <InlineError message={actionError.message} /> : null;
+
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 60 }}>
+    <View style={styles.fill}>
+      <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: insets.bottom + Spacing.xxxl }}>
         <View style={styles.header}>
           <TouchableOpacity
             activeOpacity={ActiveOpacity}
@@ -248,8 +307,8 @@ export default function ManagePart() {
             <View style={[styles.avatar, { backgroundColor: accent + '22' }]}>
               <GoodPartsIcon name={partRoleGlyph(role)} size={24} color={accent} />
             </View>
-            <View style={{ flex: 1, gap: 6 }}>
-              <Text style={[type.title2, { color: colors.textPrimary }]}>{part.name}</Text>
+            <View style={styles.heroText}>
+              <Text style={[type.title2, { color: colors.textPrimary }]} numberOfLines={2}>{part.name}</Text>
               <View style={{ flexDirection: 'row' }}>
                 <PartChip role={role} label={roleInfo.label} tone={accent} compact />
               </View>
@@ -257,7 +316,7 @@ export default function ManagePart() {
           </View>
 
           {/* Rename */}
-          <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>NAME</Text>
+          <Text style={[type.microWide, styles.sectionLabel, { color: colors.textSecondary }]}>NAME</Text>
           <SurfaceCard style={styles.card}>
             <TextInput
               value={name}
@@ -280,9 +339,10 @@ export default function ManagePart() {
           >
             <Text style={[styles.ctaText, { color: colors.textOnPrimary }]}>Save name</Text>
           </TouchableOpacity>
+          {errorAt('name')}
 
           {/* Merge */}
-          <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>MERGE</Text>
+          <Text style={[type.microWide, styles.sectionLabel, { color: colors.textSecondary }]}>MERGE</Text>
           <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => setMergeOpen(true)}
             disabled={busy || others.length === 0}
@@ -295,9 +355,10 @@ export default function ManagePart() {
             </Text>
             <GoodPartsIcon name="chevronRight" size={18} color={colors.textMuted} />
           </TouchableOpacity>
+          {mergeOpen ? null : errorAt('merge')}
 
           {/* Delete */}
-          <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>DANGER</Text>
+          <Text style={[type.microWide, styles.sectionLabel, { color: colors.textSecondary }]}>DANGER</Text>
           <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={onDelete}
             disabled={busy}
@@ -305,8 +366,9 @@ export default function ManagePart() {
             style={[styles.rowBtn, { borderColor: colors.hairline }]}
           >
             <GoodPartsIcon name="alert" size={18} color={colors.error} />
-            <Text style={[styles.rowBtnText, { color: colors.error }]}>Delete this part</Text>
+            <Text style={[styles.rowBtnText, { color: colors.errorText }]}>Delete this part</Text>
           </TouchableOpacity>
+          {errorAt('delete')}
         </View>
       </ScrollView>
 
@@ -320,11 +382,12 @@ export default function ManagePart() {
       <Modal visible={mergeOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setMergeOpen(false)}>
         {/* pageSheet is iOS-only; Android renders this as a full-screen edge-to-edge
             dialog, so without the top inset the title and Close sit under the status
-            bar (GOO-493). Same shape as RecordModal (insets.top + a small nudge);
-            12 keeps this modal's previous visual rhythm. */}
-        <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top + 12 }}>
+            bar (GOO-493). Same shape as RecordModal (insets.top + a small nudge). */}
+        <View style={[styles.fill, { paddingTop: insets.top + Spacing.md, paddingBottom: insets.bottom }]}>
           <View style={styles.modalHead}>
-            <Text style={[type.title2, { color: colors.textPrimary }]}>Merge into “{part.name}”</Text>
+            <Text style={[type.title2, styles.modalTitle, { color: colors.textPrimary }]} numberOfLines={2}>
+              Merge into “{part.name}”
+            </Text>
             <TouchableOpacity
               activeOpacity={ActiveOpacity}
               onPress={() => setMergeOpen(false)}
@@ -336,9 +399,12 @@ export default function ManagePart() {
               <GoodPartsIcon name="close" size={18} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
-          <Text style={[type.caption, { color: colors.textSecondary, paddingHorizontal: 20, marginBottom: 8 }]}>
+          <Text style={[type.caption, styles.modalCaption, { color: colors.textSecondary }]}>
             The part you pick is absorbed into this one and removed.
           </Text>
+          {mergeOpen && actionError?.where === 'merge' ? (
+            <InlineError message={actionError.message} style={styles.modalError} />
+          ) : null}
           <ScrollView>
             {others.map((p) => {
               const rk = (p.roleCategory || 'unknown').toLowerCase() as RoleKey;
@@ -352,12 +418,14 @@ export default function ManagePart() {
                   // The raw text reads "name, role" with no hint of the merge action.
                   accessibilityLabel={`Merge ${p.name} into ${part.name}`}
                   onPress={() => {
-                    // Captured as the Alert opens, when these part ids are read — see doMerge.
+                    // Captured as the confirm opens, when these part ids are read — see doMerge.
                     const offeredIn = captureSession(() => useJournalStore.getState().sessionIdentity());
-                    Alert.alert('Merge parts?', `Absorb "${p.name}" into "${part.name}"? This can't be undone.`, [
-                      { text: 'Cancel', style: 'cancel' },
-                      { text: 'Merge', onPress: () => void doMerge(part.id, p.id, undefined, offeredIn) },
-                    ]);
+                    confirmDestructive({
+                      title: 'Merge parts?',
+                      message: `Absorb "${p.name}" into "${part.name}"? This can't be undone.`,
+                      confirmLabel: 'Merge',
+                      onConfirm: () => void doMerge(part.id, p.id, undefined, offeredIn),
+                    });
                   }}
                   style={[styles.pickRow, { borderBottomColor: colors.hairline }]}
                 >
@@ -365,7 +433,7 @@ export default function ManagePart() {
                   <Text style={[type.body, { color: colors.textPrimary, flex: 1 }]} numberOfLines={1}>
                     {p.name}
                   </Text>
-                  <Text style={[type.caption, { color: colors.textMuted }]}>
+                  <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={1}>
                     {rInfo.label}
                   </Text>
                 </TouchableOpacity>
@@ -385,30 +453,33 @@ const CLOSE_SLOP = hitSlopToReach(12, 18);
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    center: { flex: 1, alignItems: 'center' },
-    header: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4 },
-    backBtn: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingVertical: 6, minHeight: HitTarget },
+    fill: { flex: 1, backgroundColor: colors.background },
+    header: { paddingHorizontal: Spacing.lg, paddingTop: Spacing.sm, paddingBottom: Spacing.xs },
+    backBtn: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, alignSelf: 'flex-start', paddingVertical: Spacing.sm, minHeight: HitTarget },
     backText: { fontFamily: Typography.body.fontFamily, fontSize: 16 },
-    body: { paddingHorizontal: 20, gap: 10 },
-    hero: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 8 },
+    body: { paddingHorizontal: Spacing.xl, gap: Spacing.md },
+    hero: { flexDirection: 'row', alignItems: 'center', gap: Spacing.lg, marginBottom: Spacing.sm },
+    heroText: { flex: 1, gap: Spacing.sm },
     avatar: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
-    sectionLabel: {
-      fontFamily: Typography.captionBold.fontFamily,
-      fontSize: 11,
-      fontWeight: '600',
-      letterSpacing: Tracking.wide,
-      marginTop: 14,
+    sectionLabel: { marginTop: Spacing.lg },
+    card: { padding: Spacing.xs },
+    input: { fontFamily: Typography.body.fontFamily, fontSize: 16, paddingHorizontal: Spacing.md, paddingVertical: Spacing.md },
+    cta: {
+      minHeight: HitTarget,
+      paddingVertical: Spacing.md,
+      borderRadius: Radius.lg,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: Spacing.xs,
     },
-    card: { padding: 4 },
-    input: { fontFamily: Typography.body.fontFamily, fontSize: 16, paddingHorizontal: 12, paddingVertical: 12 },
-    cta: { height: 48, borderRadius: Radius.lg, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
     ctaText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, fontWeight: '700' },
     rowBtn: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 12,
-      paddingHorizontal: 14,
-      paddingVertical: 15,
+      gap: Spacing.md,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.lg,
+      minHeight: HitTarget,
       borderRadius: Radius.lg,
       borderWidth: StyleSheet.hairlineWidth,
     },
@@ -418,15 +489,19 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: 20,
-      paddingVertical: 12,
+      gap: Spacing.md,
+      paddingHorizontal: Spacing.xl,
+      paddingVertical: Spacing.md,
     },
+    modalTitle: { flex: 1 },
+    modalCaption: { paddingHorizontal: Spacing.xl, marginBottom: Spacing.sm },
+    modalError: { paddingHorizontal: Spacing.xl, marginBottom: Spacing.sm },
     pickRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 12,
-      paddingHorizontal: 20,
-      paddingVertical: 16,
+      gap: Spacing.md,
+      paddingHorizontal: Spacing.xl,
+      paddingVertical: Spacing.lg,
       borderBottomWidth: StyleSheet.hairlineWidth,
     },
     dot: { width: 10, height: 10, borderRadius: 5 },

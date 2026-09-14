@@ -1,7 +1,21 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * Clears a screen's LOCAL copy of account data when the account changes.
+ * The key a detail screen resets on: the account, plus the store's `accountDataGeneration`.
+ *
+ * The uid alone misses rows that arrive in an account without a session transition. Signing in
+ * swaps the session first and redeems the merge claim after, so a screen reset at the swap
+ * refetches before the anonymous account's rows have moved, and settles on "not found" or an
+ * empty list. A deferred claim can land much later, from a foreground or reconnect retry, still
+ * under the same uid (GOO-523). The generation advances whenever those rows may have arrived.
+ */
+export function accountDataKey(uid: string | null, generation: number): string | null {
+  return uid === null ? null : `${uid}#${generation}`;
+}
+
+/**
+ * Clears a screen's LOCAL copy of account data when the account changes, or when rows may have
+ * moved into it (see {@link accountDataKey}).
  *
  * The store's session guards stop another account's rows being written into the store, and
  * `clearAccountScopedState` empties it at a switch — but a mounted detail screen keeps its own
@@ -10,21 +24,18 @@ import { useEffect, useRef } from 'react';
  * on top, so a switch can otherwise leave the previous account's insight, part or mention on
  * screen behind the sheet that switched it (GOO-556).
  *
- * Takes `uid` rather than reading the store, so this stays testable: importing journalStore
+ * Takes the key rather than reading the store, so this stays testable: importing journalStore
  * here would pull supabase-js and the Firebase SDK into the hook's test environment, which is
  * the same reason the store itself has no test file.
- *
- * Keyed on `uid` rather than the session generation because a screen only cares that the
- * account changed, and `uid` is already what it renders against.
  */
-export function useResetOnAccountChange(uid: string | null, reset: () => void): void {
-  // Seeded with the CURRENT uid, not null: a screen mounted after sign-in would otherwise see
+export function useResetOnAccountChange(accountKey: string | null, reset: () => void): void {
+  // Seeded with the CURRENT key, not null: a screen mounted after sign-in would otherwise see
   // a change on its first effect and throw away a load that is perfectly valid.
-  const seen = useRef(uid);
+  const seen = useRef(accountKey);
 
   useEffect(() => {
-    if (seen.current === uid) return;
-    seen.current = uid;
+    if (seen.current === accountKey) return;
+    seen.current = accountKey;
     reset();
-  }, [uid, reset]);
+  }, [accountKey, reset]);
 }

@@ -1,5 +1,6 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { hitSlopToReach, Radius } from '../../design-tokens/spacing';
+import { hitSlopToReach, Radius, Spacing } from '../../design-tokens/spacing';
+import { ActiveOpacity } from '../../design-tokens/interaction';
 import { FontFamilies } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
@@ -35,7 +36,7 @@ export function JournalTopBarActions({
           onPress={onOpenPro}
           hitSlop={PRO_PILL_SLOP}
           style={styles.proPill}
-          activeOpacity={0.7}
+          activeOpacity={ActiveOpacity}
           accessibilityLabel="Open GoodParts Pro"
           accessibilityRole="button"
         >
@@ -87,7 +88,7 @@ const makeStyles = (
       minWidth: 17,
       height: 17,
       borderRadius: Radius.pill,
-      paddingHorizontal: 4,
+      paddingHorizontal: Spacing.xs,
       backgroundColor: colors.accent,
       alignItems: 'center',
       justifyContent: 'center',
@@ -101,13 +102,14 @@ const makeStyles = (
       // GOO-437: badge fill is accent — light in dark mode, so the on-fill ink
       // must flip with the palette (raw white was 2.17:1 there).
       color: colors.textOnPrimary,
+      fontVariant: ['tabular-nums'],
     },
     proPill: {
       minHeight: 36,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 5,
-      paddingHorizontal: 11,
+      gap: Spacing.xs,
+      paddingHorizontal: Spacing.md,
       borderRadius: Radius.pill,
       backgroundColor: `${colors.accent}22`,
     },

@@ -1,4 +1,5 @@
 import { StyleSheet, Text } from 'react-native';
+import { Spacing } from '../../design-tokens/spacing';
 import { Typography } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
@@ -29,7 +30,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       fontSize: 22,
       lineHeight: 27,
       color: c.textPrimary,
-      marginTop: 16,
+      marginTop: Spacing.lg,
       textAlign: 'center',
     },
     body: {
@@ -37,7 +38,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       lineHeight: 20,
       color: c.textSecondary,
       textAlign: 'center',
-      marginTop: 10,
-      marginBottom: 24,
+      marginTop: Spacing.sm,
+      marginBottom: Spacing.xxl,
     },
   });

@@ -2,8 +2,9 @@ import { useEffect, useRef } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
-import { hitSlopToReach } from '../../design-tokens/spacing';
+import { hitSlopToReach, Radius, Shadow, Spacing } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
+import { InlineError } from '../primitives/InlineError';
 import { RecordHeroRecording } from '../journal/recordHero/RecordHeroRecording';
 import { formatRecordingDuration } from '../../services/recordingFlowMessages';
 import { ActiveOpacity } from '../../design-tokens/interaction';
@@ -115,7 +116,12 @@ export function RecordModal({
 
   return (
     <Modal visible={!!subject} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
-      <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top + 8 }]}>
+      <View
+        style={[
+          styles.root,
+          { backgroundColor: colors.background, paddingTop: insets.top + Spacing.sm, paddingBottom: insets.bottom },
+        ]}
+      >
         <View style={styles.header}>
           <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={handleClose}
@@ -123,20 +129,22 @@ export function RecordModal({
             accessibilityRole="button"
             accessibilityLabel="Close"
           >
-            <GoodPartsIcon name="close" size={18} color={colors.textSecondary} />
+            <GoodPartsIcon name="close" size={CLOSE_GLYPH} color={colors.textSecondary} />
           </TouchableOpacity>
           <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>REFLECT</Text>
-          <View style={{ width: 18 }} />
+          <View style={styles.closeBalance} />
         </View>
         <ScrollView contentContainerStyle={styles.body}>
           {presentation && (
             <View style={[styles.subjectCard, { backgroundColor: colors.surfaceCard, borderColor: colors.hairline }]}>
-              {/* GOO-438: eyebrow is informational text — accentText fallback
-                  (a subject-supplied accentColor still overrides). */}
+              {/* A subject-supplied accentColor (a role hue — semantic) still overrides.
+                  The fallback is textSecondary, not accentText: primary is this view's one
+                  accent (the record orb), so the eyebrow stays neutral. */}
               <Text
                 style={[
                   type.sectionEyebrow,
-                  { color: presentation.accentColor || colors.accentText, marginBottom: 4 },
+                  styles.subjectEyebrow,
+                  { color: presentation.accentColor || colors.textSecondary },
                 ]}
               >
                 {presentation.eyebrow}
@@ -145,7 +153,7 @@ export function RecordModal({
               {/* Dropped rather than rendered empty: a part or mention detected in a single
                   entry often has no summary yet, and a blank line reads as a loading state. */}
               {presentation.body && (
-                <Text style={[type.subheadline, { marginTop: 6, color: colors.textSecondary }]}>
+                <Text style={[type.subheadline, styles.subjectBody, { color: colors.textSecondary }]} numberOfLines={4}>
                   {presentation.body}
                 </Text>
               )}
@@ -162,7 +170,7 @@ export function RecordModal({
               <Text style={[styles.prompt, { color: colors.textSecondary }]}>Speak freely about this.</Text>
               <TouchableOpacity
                 onPress={onRecord}
-                style={[styles.orb, { backgroundColor: colors.primary, shadowColor: colors.primaryDeep }]}
+                style={[styles.orb, { backgroundColor: colors.primary }]}
                 activeOpacity={0.86}
                 accessibilityRole="button"
                 accessibilityLabel="Start recording"
@@ -173,9 +181,13 @@ export function RecordModal({
               </TouchableOpacity>
             </View>
           )}
-          {(hint || error) && (
-            <Text style={[styles.footer, { color: error ? colors.error : colors.textMuted }]}>{error || hint}</Text>
-          )}
+          {/* A failed start is shown next to the orb that caused it, in the legible
+              errorText role and announced as an alert; a hint stays quiet copy. */}
+          {error ? (
+            <InlineError message={error} style={styles.footer} />
+          ) : hint ? (
+            <Text style={[styles.footer, styles.hint, { color: colors.textMuted }]}>{hint}</Text>
+          ) : null}
         </ScrollView>
       </View>
     </Modal>
@@ -186,6 +198,9 @@ export function RecordModal({
 // the earlier "38pt" number, which had the old 10pt hand-rolled slop priced in.
 // Width is underestimated so the slop errs large.
 const CLOSE_SLOP = hitSlopToReach(12, 18);
+/** The close glyph's size; a same-width spacer balances the centered eyebrow. */
+const CLOSE_GLYPH = 18;
+const ORB_SIZE = 84;
 
 const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
@@ -194,22 +209,25 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: 20,
-      paddingBottom: 8,
+      paddingHorizontal: Spacing.screenHorizontal,
+      paddingBottom: Spacing.sm,
     },
-    body: { padding: 20, paddingBottom: 48 },
-    subjectCard: { padding: 18, borderRadius: 18, borderWidth: 0.5, marginBottom: 28 },
-    idle: { alignItems: 'center', paddingVertical: 24, gap: 18 },
+    closeBalance: { width: CLOSE_GLYPH },
+    body: { padding: Spacing.xl },
+    subjectCard: { padding: Spacing.lg, borderRadius: Radius.xl, borderWidth: 0.5, marginBottom: Spacing.xxl },
+    subjectEyebrow: { marginBottom: Spacing.xs },
+    subjectBody: { marginTop: Spacing.sm },
+    idle: { alignItems: 'center', paddingVertical: Spacing.xxl, gap: Spacing.lg },
     prompt: { fontSize: 14, textAlign: 'center' },
+    // Shadow.hero replaces the tinted primaryDeep glow: a neutral lift that reads in both themes.
     orb: {
-      width: 84,
-      height: 84,
-      borderRadius: 42,
+      width: ORB_SIZE,
+      height: ORB_SIZE,
+      borderRadius: ORB_SIZE / 2,
       alignItems: 'center',
       justifyContent: 'center',
-      shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: 0.24,
-      shadowRadius: 16,
+      ...Shadow.hero,
     },
-    footer: { fontSize: 13, textAlign: 'center', marginTop: 20 },
+    footer: { marginTop: Spacing.xl },
+    hint: { fontSize: 13, textAlign: 'center' },
   });

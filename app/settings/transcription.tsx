@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { SettingsScreen, SettingsCard, SettingsGroupLabel } from '../../src/components/settings/SettingsScreen';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
+import { InlineError } from '../../src/components/primitives';
 import { useTheme } from '../../src/theme/ThemeContext';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
+import { Spacing } from '../../src/design-tokens/spacing';
 import {
   cachedTranscriptionPreference,
   saveTranscriptionChoice,
-  saveCloudConsent,
+  saveCloudChoiceWithConsent,
 } from '../../src/services/transcriptionPreference';
 import type { TranscriptionChoice } from '../../src/services/transcriptionPreferenceState';
 import { prefetchWhisperModel } from '../../src/services/recording';
@@ -22,25 +25,62 @@ const OPTIONS: readonly EngineOption[] = [
   { value: 'onDevice', label: 'Private · on-device', desc: 'Never leaves your device and works offline. Downloads a ~148 MB model.' },
 ];
 
+type InlineFailure = { message: string; retry?: () => void };
+
 export default function TranscriptionSettingsScreen() {
   const { colors, type } = useTheme();
   // null (unchosen) resolves to the cloud default, so mirror that here.
   const [choice, setChoice] = useState<TranscriptionChoice>(
     cachedTranscriptionPreference().choice === 'onDevice' ? 'onDevice' : 'cloud',
   );
+  const [failure, setFailure] = useState<InlineFailure | null>(null);
+  // The last choice that actually persisted — what a failed save rolls back to.
+  const saved = useRef(choice);
+  // Only the newest selection may roll back or report.
+  const latest = useRef(0);
 
-  const select = (next: TranscriptionChoice) => {
-    setChoice(next);
-    if (next === 'cloud') {
-      // Switching to Cloud captures consent here (the second consent surface) so the
-      // next off-device upload proceeds without a separate prompt.
-      void saveTranscriptionChoice('cloud');
-      void saveCloudConsent(Date.now());
-    } else {
-      // Switching to Private starts the on-device model download so it's ready to record.
-      void saveTranscriptionChoice('onDevice');
-      prefetchWhisperModel().catch(() => {});
+  const startDownload = async (seq: number) => {
+    try {
+      await prefetchWhisperModel();
+    } catch {
+      // The choice is saved; only the download failed, so keep the choice and offer a retry.
+      if (seq === latest.current) {
+        setFailure({
+          message: 'The on-device model didn’t download. Check your connection.',
+          retry: () => {
+            setFailure(null);
+            void startDownload(seq);
+          },
+        });
+      }
     }
+  };
+
+  const select = async (next: TranscriptionChoice) => {
+    const seq = ++latest.current;
+    setChoice(next);
+    setFailure(null);
+    try {
+      // The savers never reject — they resolve false on a failed write — so a false
+      // result is turned into the rollback path here.
+      // Switching to Cloud captures consent here (the second consent surface) so the
+      // next off-device upload proceeds without a separate prompt. Choice and consent go
+      // in one write: a failure then leaves neither in storage, and the service restores
+      // its cache to what storage holds, so this rollback matches the runtime.
+      const ok =
+        next === 'cloud'
+          ? await saveCloudChoiceWithConsent(Date.now())
+          : await saveTranscriptionChoice(next);
+      if (!ok) throw new Error('transcription choice not saved');
+      saved.current = next;
+    } catch {
+      if (seq !== latest.current) return;
+      setChoice(saved.current);
+      setFailure({ message: 'Couldn’t save your transcription choice. Please try again.' });
+      return;
+    }
+    // Switching to Private starts the on-device model download so it's ready to record.
+    if (next === 'onDevice') await startDownload(seq);
   };
 
   return (
@@ -52,8 +92,8 @@ export default function TranscriptionSettingsScreen() {
           return (
             <TouchableOpacity
               key={option.value}
-              activeOpacity={0.7}
-              onPress={() => select(option.value)}
+              activeOpacity={ActiveOpacity}
+              onPress={() => void select(option.value)}
               accessibilityRole="radio"
               accessibilityState={{ checked: selected }}
               style={[
@@ -61,9 +101,9 @@ export default function TranscriptionSettingsScreen() {
                 index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
               ]}
             >
-              <View style={{ flex: 1 }}>
+              <View style={styles.rowText}>
                 <Text style={[type.body, { color: colors.textPrimary }]}>{option.label}</Text>
-                <Text style={[type.footnote, { color: colors.textSecondary, marginTop: 3 }]}>
+                <Text style={[type.footnote, styles.desc, { color: colors.textSecondary }]}>
                   {option.desc}
                 </Text>
               </View>
@@ -74,6 +114,9 @@ export default function TranscriptionSettingsScreen() {
           );
         })}
       </SettingsCard>
+      {failure ? (
+        <InlineError message={failure.message} onRetry={failure.retry} style={styles.error} />
+      ) : null}
 
       <Text style={[type.caption, { color: colors.textMuted }, styles.note]}>
         With Cloud, your recording is sent securely off-device, transcribed, then deleted. It's
@@ -88,9 +131,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingVertical: 16,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: Spacing.lg,
   },
-  check: { fontSize: 16, marginLeft: 12 },
-  note: { paddingHorizontal: 4, marginTop: 2 },
+  rowText: { flex: 1 },
+  desc: { marginTop: Spacing.xs },
+  check: { fontSize: 16, marginLeft: Spacing.md },
+  error: { marginBottom: Spacing.sm, paddingHorizontal: Spacing.xs },
+  note: { paddingHorizontal: Spacing.xs, marginTop: Spacing.xs },
 });

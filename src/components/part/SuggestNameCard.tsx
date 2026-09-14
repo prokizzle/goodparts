@@ -2,14 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../theme/ThemeContext';
-import { HitTarget, hitSlopToReach, Radius } from '../../design-tokens/spacing';
-import { FontFamilies, Tracking } from '../../design-tokens/typography';
+import { HitTarget, hitSlopToReach, Radius, Spacing } from '../../design-tokens/spacing';
+import { FontFamilies } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { useJournalStore } from '../../store/journalStore';
+import { captureSession } from '../../store/sessionScope';
 import { USE_SUPABASE } from '../../supabase/config';
 import type { PartNameSuggestion } from '../../supabase/journal';
 import { canSuggestNames, dedupeSuggestions } from './suggestNames';
 import { ActiveOpacity } from '../../design-tokens/interaction';
+import { InlineError } from '../primitives/InlineError';
+import { Skeleton } from '../primitives/Skeleton';
+import { LOADING_REGION_A11Y } from '../primitives/skeletonLayout';
 
 interface SuggestNameCardProps {
   partId: string;
@@ -26,6 +30,13 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_SUGGESTIONS = 3;
 
 type Phase = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
+
+// Shown under the chips (next to the action that failed), not in a system Alert.
+export const RENAME_FAILED = 'Something went wrong applying that name. Please try again.';
+export const NAME_TAKEN = 'Another part already uses that name. Try a different one.';
+export const MERGE_FAILED = 'Something went wrong merging these parts. Please try again.';
+/** Placeholder chip widths while names load — three, like the capped result. */
+const SKELETON_CHIP_WIDTHS = [96, 80, 112] as const;
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -51,6 +62,7 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
   const [phase, setPhase] = useState<Phase>('idle');
   const [suggestions, setSuggestions] = useState<PartNameSuggestion[]>([]);
   const [applying, setApplying] = useState<string | null>(null);
+  const [applyError, setApplyError] = useState<string | null>(null);
 
   // The requests outlive a quick back-navigation; don't setState after unmount.
   const alive = useRef(true);
@@ -91,6 +103,7 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
     if (busy.current) return;
     busy.current = true;
     setApplying(name);
+    setApplyError(null);
     // Release the lock + clear the applying state at each terminal point. The
     // collision alert holds the lock until the user picks an action, so it can't
     // be released in a finally.
@@ -98,13 +111,15 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
       busy.current = false;
       if (alive.current) setApplying(null);
     };
+    // Captured before `partId` is sent: the rename, its collision Alert and the merge that
+    // Alert offers can each finish after an account switch, and must then not act on the
+    // previous account's part through the new account's writes or navigation.
+    const session = captureSession(() => useJournalStore.getState().sessionIdentity());
     let result: Awaited<ReturnType<typeof renamePart>>;
     try {
       result = await renamePart(partId, name);
     } catch {
-      if (alive.current) {
-        Alert.alert('Could not rename', 'Something went wrong applying that name. Please try again.');
-      }
+      if (alive.current && session.isCurrent()) setApplyError(RENAME_FAILED);
       release();
       return;
     }
@@ -112,11 +127,15 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
       busy.current = false;
       return;
     }
+    if (!session.isCurrent()) {
+      release();
+      return;
+    }
     if (result.collision) {
       // Collision without a target id: the name is taken but we can't offer a
       // merge — surface an error instead of silently treating it as applied.
       if (!result.collisionPartId) {
-        Alert.alert('That name is taken', 'Another part already uses that name. Try a different one.');
+        setApplyError(NAME_TAKEN);
         release();
         return;
       }
@@ -130,20 +149,19 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
             text: 'Merge',
             style: 'destructive',
             onPress: () => {
+              if (!session.isCurrent()) {
+                release();
+                return;
+              }
               void (async () => {
                 try {
                   await mergeParts(collisionId, partId, name);
                   // Release before navigating — if back is a no-op (empty stack),
                   // the card must not stay locked.
                   release();
-                  router.back();
+                  if (session.isCurrent()) router.back();
                 } catch {
-                  if (alive.current) {
-                    Alert.alert(
-                      'Could not merge',
-                      'Something went wrong merging these parts. Please try again.',
-                    );
-                  }
+                  if (alive.current && session.isCurrent()) setApplyError(MERGE_FAILED);
                   release();
                 }
               })();
@@ -168,20 +186,23 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
   // Firebase mode the store action always throws, so hide the affordance entirely.
   if (!USE_SUPABASE) return null;
 
-  // A part with no entries has nothing to ground a suggestion on.
+  // A part with no entries has nothing to ground a suggestion on. Its one action is
+  // the part screen's own Reflect button, rendered just below this card — a second
+  // copy here would put two identical buttons on one screen, so the hint points at it.
   if (!canSuggestNames(entryCount)) {
     return (
       <Text style={[type.caption, styles.hint]}>
-        Journal more entries to get naming suggestions.
+        Reflect on this part to get naming suggestions.
       </Text>
     );
   }
 
   if (phase === 'loading') {
     return (
-      <View style={styles.rowStart}>
-        <ActivityIndicator color={colors.textMuted} size="small" />
-        <Text style={[type.caption, styles.loadingText]}>Finding names…</Text>
+      <View {...LOADING_REGION_A11Y} accessibilityLabel="Finding names" style={[styles.chips, styles.loading]}>
+        {SKELETON_CHIP_WIDTHS.map((width) => (
+          <Skeleton key={width} width={width} height={HitTarget} radius={Radius.pill} />
+        ))}
       </View>
     );
   }
@@ -190,9 +211,12 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
     return (
       <View style={styles.suggestions}>
         <View style={styles.suggestionsHead}>
-          <Text style={[type.caption, styles.eyebrow]}>A FEW IDEAS</Text>
+          <Text style={[type.captionLabel, styles.eyebrow]}>A FEW IDEAS</Text>
           <TouchableOpacity activeOpacity={ActiveOpacity}
-            onPress={() => setPhase('idle')}
+            onPress={() => {
+              setApplyError(null);
+              setPhase('idle');
+            }}
             disabled={applying !== null}
             hitSlop={DISMISS_SLOP}
             accessibilityLabel="Dismiss suggestions"
@@ -217,11 +241,12 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
               {applying === s.name ? (
                 <ActivityIndicator color={colors.primary} size="small" />
               ) : (
-                <Text style={styles.chipText}>{s.name}</Text>
+                <Text style={styles.chipText} numberOfLines={1}>{s.name}</Text>
               )}
             </TouchableOpacity>
           ))}
         </View>
+        {applyError ? <InlineError message={applyError} /> : null}
       </View>
     );
   }
@@ -278,40 +303,41 @@ const RETRY_SLOP = hitSlopToReach(32, 16);
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    hint: { color: colors.textMuted, marginTop: 12 },
-    rowStart: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
-    loadingText: { color: colors.textMuted },
+    hint: { color: colors.textMuted, marginTop: Spacing.md },
+    rowStart: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginTop: Spacing.md },
+    loading: { marginTop: Spacing.md },
     retry: { color: colors.primary, fontFamily: FontFamilies.sansBold, fontWeight: '700' },
     suggestBtn: {
       flexDirection: 'row',
       alignItems: 'center',
       minHeight: HitTarget,
-      gap: 6,
+      gap: Spacing.sm,
       alignSelf: 'flex-start',
-      marginTop: 12,
-      paddingVertical: 8,
-      paddingHorizontal: 13,
+      marginTop: Spacing.md,
+      paddingVertical: Spacing.sm,
+      paddingHorizontal: Spacing.md,
       borderRadius: Radius.pill,
       borderWidth: 1,
       borderColor: colors.hairline,
       backgroundColor: colors.surfaceCard,
     },
     suggestBtnText: { fontFamily: FontFamilies.sansBold, fontSize: 13.5, fontWeight: '700', color: colors.primary },
-    suggestions: { marginTop: 14, gap: 8 },
+    suggestions: { marginTop: Spacing.md, gap: Spacing.sm },
     suggestionsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    eyebrow: { color: colors.textSecondary, letterSpacing: Tracking.label },
+    eyebrow: { color: colors.textSecondary },
     dismiss: { color: colors.textMuted, fontFamily: FontFamilies.sansBold, fontWeight: '700' },
     disabled: { opacity: 0.4 },
-    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
     chip: {
       minHeight: HitTarget,
       justifyContent: 'center',
-      paddingVertical: 8,
-      paddingHorizontal: 14,
+      paddingVertical: Spacing.sm,
+      paddingHorizontal: Spacing.md,
       borderRadius: Radius.pill,
       borderWidth: 1,
-      borderColor: colors.accent + '55',
-      backgroundColor: colors.accent + '14',
+      // primary, like the Suggest button and Retry on this card: one accent per view.
+      borderColor: colors.primary + '55',
+      backgroundColor: colors.primary + '14',
     },
     chipApplying: { opacity: 0.7, minWidth: 60, alignItems: 'center' },
     chipText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '700', color: colors.textPrimary },

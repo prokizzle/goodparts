@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { Radius } from '../../design-tokens/spacing';
+import { Spacing } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { STEP_COPY } from './onboardingCopy';
+import { makeOnboardingStyles } from './onboardingStyles';
 import {
   saveTranscriptionChoice,
-  saveCloudConsent,
+  saveCloudChoiceWithConsent,
 } from '../../services/transcriptionPreference';
 import { prefetchWhisperModel } from '../../services/recording';
 
@@ -39,14 +40,14 @@ const copy = STEP_COPY[3];
  */
 export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps) {
   const { colors, type } = useTheme();
-  const styles = makeStyles(colors, type);
+  const base = makeOnboardingStyles(colors, type);
   const [selected, setSelected] = useState(0);
 
   const handleContinue = () => {
     if (selected === 0) {
-      // Cloud: record the choice and capture consent in the same step.
-      void saveTranscriptionChoice('cloud');
-      void saveCloudConsent(Date.now());
+      // Cloud: record the choice and capture consent in one write, so storage can never
+      // hold the choice without the consent.
+      void saveCloudChoiceWithConsent(Date.now());
     } else {
       // Private: record the choice and start the on-device model download now so it
       // is ready by the time the user records.
@@ -57,31 +58,27 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView contentContainerStyle={base.screen}>
       <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>{copy.eyebrow}</Text>
-      <Text style={[type.display, { fontSize: 26, marginTop: 10 }]}>{copy.headline}</Text>
-      <Text style={[type.subheadline, { marginTop: 10, color: colors.textSecondary }]}>
-        {copy.subCopy}
-      </Text>
+      <Text style={[type.display, base.headline, { fontSize: 26 }]}>{copy.headline}</Text>
+      <Text style={[type.subheadline, base.subCopy]}>{copy.subCopy}</Text>
 
-      <View style={{ marginTop: 24, gap: 10 }}>
+      <View style={base.list}>
         {OPTIONS.map((opt, i) => (
           <TouchableOpacity
             key={i}
-            style={[styles.card, selected === i && styles.cardSelected]}
+            style={[base.card, selected === i && base.cardSelected]}
             onPress={() => setSelected(i)}
             activeOpacity={0.7}
             accessibilityRole="radio"
             accessibilityState={{ checked: selected === i }}
           >
-            <View style={[styles.radio, selected === i && styles.radioSelected]}>
-              {selected === i && <GoodPartsIcon name="check" size={12} color="#fff" />}
+            <View style={[base.radio, selected === i && base.radioSelected]}>
+              {selected === i && <GoodPartsIcon name="check" size={12} color={colors.textOnPrimary} />}
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={styles.text}>
               <Text style={type.title3}>{opt.label}</Text>
-              <Text style={[type.footnote, { marginTop: 4, color: colors.textSecondary }]}>
-                {opt.desc}
-              </Text>
+              <Text style={[type.footnote, styles.desc, { color: colors.textSecondary }]}>{opt.desc}</Text>
             </View>
           </TouchableOpacity>
         ))}
@@ -92,24 +89,16 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
         It's never used to train AI. Switch to Private any time in Settings.
       </Text>
 
-      <TouchableOpacity style={styles.cta} onPress={handleContinue} activeOpacity={0.85} accessibilityRole="button">
-        <Text style={styles.ctaText}>{copy.ctaLabel}</Text>
+      <TouchableOpacity style={base.cta} onPress={handleContinue} activeOpacity={0.85} accessibilityRole="button">
+        <Text style={base.ctaText}>{copy.ctaLabel}</Text>
       </TouchableOpacity>
     </ScrollView>
   );
 }
 
-const makeStyles = (
-  colors: ReturnType<typeof useTheme>['colors'],
-  type: ReturnType<typeof useTheme>['type'],
-) => StyleSheet.create({
-  screen: { padding: 32, paddingBottom: 160 },
+const styles = StyleSheet.create({
+  text: { flex: 1 },
+  desc: { marginTop: Spacing.xs },
   // GOO-443: type.footnote owns the scaled line box.
-  disclosure: { marginTop: 20 },
-  cta: { marginTop: 24, height: 54, borderRadius: Radius.xl, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
-  ctaText: { fontFamily: type.headline.fontFamily, fontSize: 15, fontWeight: '700', color: colors.textOnPrimary },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.hairline },
-  cardSelected: { borderColor: colors.primary, backgroundColor: colors.primary + '08' },
-  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: 'rgba(46,59,42,0.18)', alignItems: 'center', justifyContent: 'center' },
-  radioSelected: { borderColor: colors.primary, backgroundColor: colors.primary },
+  disclosure: { marginTop: Spacing.xl },
 });

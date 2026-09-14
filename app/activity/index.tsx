@@ -3,8 +3,8 @@ import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { STATUS_FILTERS, StatusFilter } from '../../src/design-tokens/colors';
-import { HitTarget, Radius } from '../../src/design-tokens/spacing';
-import { FontFamilies } from '../../src/design-tokens/typography';
+import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
+import { FontFamilies, Typography } from '../../src/design-tokens/typography';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { useJournalStore } from '../../src/store/journalStore';
@@ -23,18 +23,6 @@ import {
   retryPendingTake,
 } from '../../src/components/navigation/pendingTakeActions';
 
-const makeStatusTones = (
-  colors: ReturnType<typeof useTheme>['colors'],
-): Record<StatusFilter, string> => ({
-  all: colors.primary,
-  // GOO-438: stays `accent` deliberately — the tone only paints FilterChip's
-  // 6px legend dot, decorative colour-coding next to a textSecondary label
-  // that carries the information by itself. Not a text duty.
-  processing: colors.accent,
-  complete: colors.success,
-  failed: colors.error,
-});
-
 // Single activity screen: the grouped Working / Waiting / Complete queue. Reached
 // from the journal (top-bar button + pipeline banner); job cards open the detail.
 // The pipeline-status filter lives here (moved off the journal feed, GOO-310) —
@@ -48,7 +36,6 @@ export default function ActivityScreen() {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const statusTones = makeStatusTones(colors);
   const items = buildActivityQueueItems(jobs, pending);
   const filteredItems = filterJobsByStatus(items, statusFilter);
   const onRetryPending = (jobId: string) => {
@@ -60,7 +47,7 @@ export default function ActivityScreen() {
 
   return (
     <ScrollView
-      contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 50 }}
+      contentContainerStyle={{ paddingTop: insets.top + Spacing.sm, paddingBottom: Spacing.xxxl }}
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
@@ -87,7 +74,7 @@ export default function ActivityScreen() {
       </View>
       <View style={styles.titleSection}>
         <Text style={type.sectionEyebrow}>Background activity</Text>
-        <Text style={[type.display, { fontSize: 32, marginTop: 6 }]}>What&apos;s tending</Text>
+        <Text style={[type.display, styles.title]}>What&apos;s tending</Text>
       </View>
 
       <ScrollView
@@ -99,7 +86,9 @@ export default function ActivityScreen() {
           <FilterChip
             key={`status-${key}`}
             label={STATUS_FILTERS[key].label}
-            tone={statusTones[key]}
+            // One accent: the active chip's primary fill. Inactive dots stay
+            // neutral — four legend hues competed with it and with the label.
+            tone={colors.textMuted}
             active={statusFilter === key}
             onPress={() => setStatusFilter(key)}
           />
@@ -112,8 +101,19 @@ export default function ActivityScreen() {
           <Text style={styles.emptyBody}>
             {statusFilter === 'all'
               ? 'Nothing is being processed and no entries have completed today.'
-              : 'Nothing here right now. Try another filter.'}
+              : 'Nothing here right now.'}
           </Text>
+          {/* Exactly one way forward: widen a filtered view, or go home from an empty one. */}
+          <TouchableOpacity
+            activeOpacity={ActiveOpacity}
+            onPress={statusFilter === 'all' ? () => router.replace('/journal') : () => setStatusFilter('all')}
+            style={styles.emptyAction}
+            accessibilityRole="button"
+          >
+            <Text style={styles.emptyActionText}>
+              {statusFilter === 'all' ? 'Back to journal' : 'Show all'}
+            </Text>
+          </TouchableOpacity>
         </View>
       )}
 
@@ -132,38 +132,41 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      paddingHorizontal: 20,
-      paddingVertical: 8,
+      paddingHorizontal: Spacing.screenHorizontal,
+      paddingVertical: Spacing.sm,
     },
     headerButton: {
-      paddingVertical: 4,
+      paddingVertical: Spacing.xs,
       minWidth: 52,
       minHeight: HitTarget,
       justifyContent: 'center',
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 4,
+      gap: Spacing.xs,
     },
     headerButtonText: { fontFamily: FontFamilies.sansBold, fontSize: 14, color: colors.primary, fontWeight: '600' },
-    titleSection: { paddingHorizontal: 24, paddingBottom: 14 },
+    titleSection: { paddingHorizontal: Spacing.xxl, paddingBottom: Spacing.md },
+    title: { fontSize: 32, marginTop: Spacing.sm },
     filterRail: {
-      paddingHorizontal: 20,
-      paddingBottom: 12,
-      gap: 8,
+      paddingHorizontal: Spacing.screenHorizontal,
+      paddingBottom: Spacing.md,
+      gap: Spacing.sm,
       flexDirection: 'row',
       alignItems: 'center',
     },
     emptyState: {
-      marginHorizontal: 24,
-      marginTop: 16,
-      marginBottom: 20,
-      padding: 20,
+      marginHorizontal: Spacing.xxl,
+      marginTop: Spacing.lg,
+      marginBottom: Spacing.xl,
+      padding: Spacing.xl,
       borderRadius: Radius.xl,
       backgroundColor: colors.surfaceCard,
       borderWidth: 0.5,
       borderColor: colors.hairline,
       alignItems: 'center',
     },
-    emptyTitle: { fontFamily: FontFamilies.sansBold, fontSize: 18, fontWeight: '600', color: colors.textPrimary, marginBottom: 6 },
+    emptyTitle: { fontFamily: FontFamilies.sansBold, fontSize: 18, fontWeight: '600', color: colors.textPrimary, marginBottom: Spacing.xs },
     emptyBody: { fontSize: 13.5, color: colors.textSecondary, textAlign: 'center', lineHeight: 19 },
+    emptyAction: { marginTop: Spacing.sm, minHeight: HitTarget, paddingHorizontal: Spacing.md, justifyContent: 'center' },
+    emptyActionText: { fontFamily: Typography.headline.fontFamily, fontSize: 14, color: colors.primary },
   });

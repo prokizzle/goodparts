@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Share, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Share } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sentry from '@sentry/react-native';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { Radius } from '../../src/design-tokens/spacing';
+import { Radius, Spacing } from '../../src/design-tokens/spacing';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
+import { InlineError } from '../../src/components/primitives';
 import { useJournalStore } from '../../src/store/journalStore';
 
 function pluralize(count: number, singular: string, plural: string): string {
@@ -14,6 +15,7 @@ function pluralize(count: number, singular: string, plural: string): string {
 export default function ExportScreen() {
   const { colors, type } = useTheme();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Subscribe to live counts so the summary reflects current data.
   const entries = useJournalStore((s) => s.entries);
@@ -31,6 +33,7 @@ export default function ExportScreen() {
   async function handleExport() {
     if (busy) return;
     setBusy(true);
+    setError(null);
     try {
       const state = useJournalStore.getState();
       const payload = {
@@ -45,7 +48,7 @@ export default function ExportScreen() {
       // writing to a "null..." path.
       const dir = FileSystem.documentDirectory ?? FileSystem.cacheDirectory;
       if (!dir) {
-        Alert.alert('Export failed', 'Could not access local storage to write the export.');
+        setError('Export failed: could not access local storage to write the export.');
         return;
       }
       const uri = dir + 'goodparts-export.json';
@@ -82,7 +85,7 @@ export default function ExportScreen() {
         await Share.share({ url: uri, message: `My GoodParts journal export\n${uri}` });
       }
     } catch {
-      Alert.alert('Export failed', 'Could not create the export file.');
+      setError('Export failed: could not create the export file.');
     } finally {
       setBusy(false);
     }
@@ -99,7 +102,7 @@ export default function ExportScreen() {
               i < summaryRows.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
             ]}
           >
-            <Text style={[type.body, { color: colors.textPrimary }]}>{row}</Text>
+            <Text style={[type.body, styles.count, { color: colors.textPrimary }]}>{row}</Text>
           </View>
         ))}
       </SettingsCard>
@@ -121,6 +124,9 @@ export default function ExportScreen() {
           <Text style={[type.headline, { color: colors.textOnPrimary }]}>Export</Text>
         )}
       </TouchableOpacity>
+      {error ? (
+        <InlineError message={error} onRetry={() => void handleExport()} style={styles.error} />
+      ) : null}
 
       <Text style={[type.caption, styles.caption, { color: colors.textMuted }]}>
         Includes transcripts, detected parts, people, and insights. Audio files are not included.
@@ -131,24 +137,26 @@ export default function ExportScreen() {
 
 const styles = StyleSheet.create({
   summaryCard: {
-    marginTop: 18,
-    paddingHorizontal: 16,
-    paddingVertical: 2,
+    marginTop: Spacing.xl,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.xs,
   },
   summaryRow: {
-    paddingVertical: 14,
+    paddingVertical: Spacing.lg,
   },
+  count: { fontVariant: ['tabular-nums'] },
   exportButton: {
-    marginTop: 20,
+    marginTop: Spacing.xl,
     borderRadius: Radius.xl,
-    paddingVertical: 16,
+    paddingVertical: Spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 54,
   },
+  error: { marginTop: Spacing.sm, paddingHorizontal: Spacing.xs },
   caption: {
-    marginTop: 14,
-    paddingHorizontal: 4,
+    marginTop: Spacing.lg,
+    paddingHorizontal: Spacing.xs,
     lineHeight: 18,
   },
 });

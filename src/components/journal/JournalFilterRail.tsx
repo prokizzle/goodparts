@@ -1,5 +1,6 @@
 import { ScrollView, StyleSheet } from 'react-native';
 import { RoleKey } from '../../design-tokens/colors';
+import { Spacing } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { FilterChip } from './FilterChip';
 import { JournalFilter } from './types';
@@ -36,9 +37,9 @@ export function JournalFilterRail({ activeFilter, onChange }: JournalFilterRailP
 
 const styles = StyleSheet.create({
   filterRail: {
-    paddingHorizontal: 20,
-    paddingBottom: 13,
-    gap: 8,
+    paddingHorizontal: Spacing.xl,
+    paddingBottom: Spacing.md,
+    gap: Spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
   },

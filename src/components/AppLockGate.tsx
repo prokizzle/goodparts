@@ -2,9 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, AppState, StyleSheet, type AppStateStatus } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { getAppLock } from '../services/appLockPreferences';
-import { Radius } from '../design-tokens/spacing';
+import { HitTarget, Radius, Spacing } from '../design-tokens/spacing';
 import { useTheme } from '../theme/ThemeContext';
 import { GoodPartsIcon } from './GoodPartsIcon';
+import { InlineError } from './primitives/InlineError';
+
+const CANCELLED_MESSAGE = 'Unlock was cancelled. Tap Unlock when you are ready.';
+const FAILED_MESSAGE = "Couldn't unlock. Try again.";
 
 // Gates the app behind a biometric prompt when App lock is enabled. Re-locks
 // whenever the app leaves the foreground, so returning to it requires Face ID /
@@ -14,6 +18,9 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
   const { colors, type } = useTheme();
   const [locked, setLockedState] = useState(false);
   const [authing, setAuthing] = useState(false);
+  // A failed or cancelled prompt used to leave the lock screen unchanged, so the
+  // user could not tell a dismissed prompt from one that never appeared.
+  const [authError, setAuthError] = useState<string | null>(null);
   const enabledRef = useRef(false);
   const lockedRef = useRef(false); // mirrors `locked` for use inside stable listeners
   const authingRef = useRef(false); // guards against overlapping prompts (race)
@@ -27,6 +34,7 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
     if (authingRef.current) return; // a prompt is already in flight — don't stack another
     authingRef.current = true;
     setAuthing(true);
+    setAuthError(null);
     try {
       const enrolled = (await LocalAuthentication.hasHardwareAsync()) && (await LocalAuthentication.isEnrolledAsync());
       if (!enrolled) {
@@ -37,9 +45,15 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
         promptMessage: 'Unlock GoodParts',
         fallbackLabel: 'Use passcode',
       });
-      if (result.success) setLocked(false);
+      if (result.success) {
+        setLocked(false);
+      } else {
+        const cancelled = result.error === 'user_cancel' || result.error === 'system_cancel' || result.error === 'app_cancel';
+        setAuthError(cancelled ? CANCELLED_MESSAGE : FAILED_MESSAGE);
+      }
     } catch {
-      // Leave locked on error; the user can retry with the Unlock button.
+      // Stay locked; say so next to the Unlock button so the retry is obvious.
+      setAuthError(FAILED_MESSAGE);
     } finally {
       authingRef.current = false;
       setAuthing(false);
@@ -93,8 +107,8 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <GoodPartsIcon name="lock" size={44} color={colors.textPrimary} style={styles.glyph} />
-      <Text style={[type.title2, { color: colors.textPrimary, marginBottom: 8 }]}>GoodParts is locked</Text>
-      <Text style={[type.body, { color: colors.textSecondary, marginBottom: 28, textAlign: 'center' }]}>
+      <Text style={[type.title2, styles.title, { color: colors.textPrimary }]}>GoodParts is locked</Text>
+      <Text style={[type.body, styles.body, { color: colors.textSecondary }]}>
         Unlock to continue your practice.
       </Text>
       <TouchableOpacity
@@ -103,17 +117,29 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
         disabled={authing}
         activeOpacity={0.8}
         accessibilityRole="button"
+        accessibilityState={{ busy: authing, disabled: authing }}
       >
         <Text style={[type.headline, { color: colors.textOnPrimary }]}>
           {authing ? 'Unlocking…' : 'Unlock'}
         </Text>
       </TouchableOpacity>
+      {authError ? <InlineError message={authError} style={styles.error} /> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40 },
-  glyph: { marginBottom: 18 },
-  button: { paddingHorizontal: 32, paddingVertical: 14, borderRadius: Radius.pill },
+  root: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.xxxl },
+  glyph: { marginBottom: Spacing.lg },
+  title: { marginBottom: Spacing.sm },
+  body: { marginBottom: Spacing.xxl, textAlign: 'center' },
+  button: {
+    minHeight: HitTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.xxxl,
+    paddingVertical: Spacing.md,
+    borderRadius: Radius.pill,
+  },
+  error: { marginTop: Spacing.md },
 });

@@ -1,0 +1,125 @@
+import React from 'react';
+import { StyleSheet } from 'react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import * as Sentry from '@sentry/react-native';
+import EntryDetail from '../../../../app/entry/[id]';
+import { useJournalStore } from '../../../store/journalStore';
+
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+let mockId = 'entry-1';
+
+jest.mock('expo-router', () => ({
+  useLocalSearchParams: () => ({ id: mockId }),
+  useRouter: () => ({ push: mockPush, back: mockBack, replace: jest.fn() }),
+}));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
+jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
+jest.mock('../../../theme/ThemeContext', () => {
+  const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
+  const { Colors: palette, makeRoles } = jest.requireActual('../../../design-tokens/colors');
+  return { useTheme: () => ({ colors: palette, roles: makeRoles(palette), type: makeTypography(palette) }) };
+});
+jest.mock('../../ContentMenu', () => ({ ContentMenu: () => null }));
+jest.mock('../../ReflectButton', () => ({ ReflectButton: () => null }));
+jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
+
+const mockStore = useJournalStore as unknown as jest.Mock;
+
+const LONG_TRANSCRIPT = Array.from({ length: 80 }, (_, i) => `word${i}`).join(' ').repeat(6);
+
+function entry(id: string, status: string) {
+  return {
+    id,
+    title: 'Sunday',
+    status,
+    transcript: LONG_TRANSCRIPT,
+    createdAt: new Date('2026-08-09T10:00:00Z'),
+    analysis: { summary: 'A pause.', themes: ['rest'], mood: { primary: 'calm' } },
+  };
+}
+
+function mountStore(overrides: Record<string, unknown> = {}) {
+  const state = {
+    entries: [entry('entry-1', 'enriched'), entry('entry-2', 'enriched')],
+    pipelineStatuses: {},
+    watchPipeline: jest.fn(() => () => {}),
+    loadEntryParts: jest.fn().mockResolvedValue([]),
+    loadEntryPersons: jest.fn().mockResolvedValue([]),
+    retryEntry: jest.fn().mockResolvedValue(undefined),
+    ...overrides,
+  };
+  mockStore.mockImplementation((selector: (s: unknown) => unknown) => selector(state));
+  return state;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockId = 'entry-1';
+});
+
+describe('EntryDetail', () => {
+  it('shows a failed parts load as an error with Retry, not as "No parts"', async () => {
+    const loadEntryParts = jest.fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([{ partId: 'p1', name: 'The Planner', roleCategory: 'manager', quote: 'Keep going', sentiment: null }]);
+    mountStore({ loadEntryParts });
+
+    await render(<EntryDetail />);
+
+    await waitFor(() => expect(screen.getByText('Couldn’t load the parts and people for this entry.')).toBeTruthy());
+    expect(screen.queryByText('No parts surfaced in this entry.')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByLabelText('Open the The Planner part')).toBeTruthy());
+    expect(loadEntryParts).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows skeleton rows while parts load', async () => {
+    mountStore({ loadEntryParts: jest.fn(() => new Promise(() => {})) });
+    await render(<EntryDetail />);
+    expect(screen.getByLabelText('Loading')).toBeTruthy();
+  });
+
+  it('gives the empty parts section one action', async () => {
+    mountStore();
+    await render(<EntryDetail />);
+    await waitFor(() => expect(screen.getByText('No parts surfaced in this entry.')).toBeTruthy());
+    await fireEvent.press(screen.getByRole('button', { name: 'See all your parts' }));
+    expect(mockPush).toHaveBeenCalledWith('/parts');
+  });
+
+  it('renders the date line with tabular numerals', async () => {
+    mountStore();
+    await render(<EntryDetail />);
+    const dateLine = screen.getByText(/·/);
+    expect(StyleSheet.flatten(dateLine.props.style).fontVariant).toEqual(['tabular-nums']);
+  });
+
+  it('shows a failed retry inline under the button, and clears it on the next try', async () => {
+    const retryEntry = jest.fn().mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(new Promise(() => {}));
+    mountStore({ entries: [entry('entry-1', 'failed')], retryEntry });
+
+    await render(<EntryDetail />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry analysis' }));
+
+    await waitFor(() => expect(screen.getByText(/Couldn’t restart the analysis/)).toBeTruthy());
+    expect(Sentry.captureException).toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry analysis' }));
+    expect(screen.queryByText(/Couldn’t restart the analysis/)).toBeNull();
+  });
+
+  it('does not carry an expanded transcript over to the next entry', async () => {
+    mountStore();
+    const view = await render(<EntryDetail />);
+    await fireEvent.press(screen.getByRole('button', { expanded: false }));
+    expect(screen.getByRole('button', { expanded: true })).toBeTruthy();
+
+    mockId = 'entry-2';
+    await view.rerender(<EntryDetail />);
+    expect(screen.queryByRole('button', { expanded: true })).toBeNull();
+    expect(screen.getByRole('button', { expanded: false })).toBeTruthy();
+  });
+});

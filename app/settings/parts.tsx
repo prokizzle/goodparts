@@ -8,12 +8,15 @@ import { useJournalStore } from '../../src/store/journalStore';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { offerMergeUndo } from '../../src/components/part/mergeUndo';
 import { selectMergeCandidates } from '../../src/components/part/mergeCandidates';
+import { confirmDestructive, InlineError } from '../../src/components/primitives';
 import type { ServerPrompt } from '../../src/supabase/journal';
+import { captureSession, type SessionScope } from '../../src/store/sessionScope';
 import {
   SettingsScreen,
   SettingsCard,
 } from '../../src/components/settings/SettingsScreen';
-import { HitTarget, Radius } from '../../src/design-tokens/spacing';
+import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { FontFamilies } from '../../src/design-tokens/typography';
 import { selectRenameSuggestions } from '../../src/components/settings/renamePrompts';
 
@@ -26,6 +29,9 @@ type Part = {
   frequency?: number;
   color?: string;
 };
+
+const MERGE_FAILED = 'We couldn’t merge these parts. Please try again.';
+const DISMISS_FAILED = 'Couldn’t dismiss this suggestion. Please try again.';
 
 // Turn a raw roleCategory (e.g. "self_energy") into a friendly label when the
 // role isn't one of the known ROLE_LABELS keys.
@@ -63,14 +69,20 @@ function DuplicateRow({
   const getUndoableMerge = useJournalStore((s) => s.getUndoableMerge);
   const undoMerge = useJournalStore((s) => s.undoMerge);
   const [busy, setBusy] = useState<'merge' | 'dismiss' | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const suggestedName = prompt.payload?.suggestedName?.trim() || primary.name;
 
-  const onMerge = async () => {
-    if (busy) return;
+  const runMerge = async (offeredIn: SessionScope) => {
+    // The confirm can be answered after an account switch; these ids belong to the account
+    // that was current when it opened, so never send them through another account's writes.
+    if (!offeredIn.isCurrent()) return;
     setBusy('merge');
+    setError(null);
     try {
       await mergeParts(primary.id, secondary.id, suggestedName);
+      // The follow-ups (retire, Undo offer) would act on whatever account is now current.
+      if (!offeredIn.isCurrent()) return;
       // The merge succeeded — retiring the prompt is best-effort cleanup, not
       // part of the merge's success. Don't let its failure surface a misleading
       // "Merge failed"; the stale suggestion self-heals anyway (the worker
@@ -81,7 +93,7 @@ function DuplicateRow({
       // keep the row busy after the merge already succeeded.
       void offerMergeUndo(primary.id, { getUndoableMerge, undoMerge });
     } catch {
-      Alert.alert('Merge failed', 'We couldn’t merge these parts. Please try again.');
+      if (offeredIn.isCurrent()) setError(MERGE_FAILED);
     } finally {
       // Always un-freeze the buttons. On success the row usually unmounts as
       // `parts` reloads (React 18 no-ops setState then); if it doesn't, or on
@@ -90,13 +102,27 @@ function DuplicateRow({
     }
   };
 
+  // Confirm first: the Undo offered afterwards is a lookup that can come back
+  // empty, so it is a convenience, not the safety net.
+  const onMerge = () => {
+    if (busy) return;
+    const offeredIn = captureSession(() => useJournalStore.getState().sessionIdentity());
+    confirmDestructive({
+      title: 'Merge parts?',
+      message: `Keep “${suggestedName}” and move every entry from “${primary.name}” and “${secondary.name}” onto it.`,
+      confirmLabel: 'Merge',
+      onConfirm: () => void runMerge(offeredIn),
+    });
+  };
+
   const onDismiss = async () => {
     if (busy) return;
     setBusy('dismiss');
+    setError(null);
     try {
       await resolvePrompt(prompt.id, 'dismissed');
     } catch {
-      Alert.alert('Something went wrong', 'Please try again.');
+      setError(DISMISS_FAILED);
     } finally {
       setBusy(null);
     }
@@ -116,11 +142,11 @@ function DuplicateRow({
         {' look like the same part.'}
       </Text>
       {prompt.payload?.reason ? (
-        <Text style={[type.caption, { color: colors.textSecondary, marginTop: 4 }]}>
+        <Text style={[type.caption, styles.dupDetail, { color: colors.textSecondary }]} numberOfLines={3}>
           {prompt.payload.reason}
         </Text>
       ) : null}
-      <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>
+      <Text style={[type.caption, styles.dupDetail, { color: colors.textMuted }]}>
         Merging keeps “{suggestedName}” and moves all entries onto it.
       </Text>
 
@@ -130,7 +156,7 @@ function DuplicateRow({
           disabled={busy !== null}
           accessibilityRole="button"
           accessibilityLabel="Dismiss duplicate suggestion"
-          style={({ pressed }) => [styles.dupBtn, { opacity: busy && busy !== 'dismiss' ? 0.4 : pressed ? 0.7 : 1 }]}
+          style={({ pressed }) => [styles.dupBtn, { opacity: busy && busy !== 'dismiss' ? 0.4 : pressed ? ActiveOpacity : 1 }]}
         >
           {busy === 'dismiss' ? (
             <ActivityIndicator size="small" color={colors.textSecondary} />
@@ -156,6 +182,7 @@ function DuplicateRow({
           )}
         </Pressable>
       </View>
+      {error ? <InlineError message={error} style={styles.rowError} /> : null}
     </View>
   );
 }
@@ -179,6 +206,7 @@ function RenameSuggestionRow({
   const getUndoableMerge = useJournalStore((s) => s.getUndoableMerge);
   const undoMerge = useJournalStore((s) => s.undoMerge);
   const [busy, setBusy] = useState<'rename' | 'dismiss' | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   // Retiring the prompt is best-effort cleanup, not part of the rename's success —
   // the worker rewrites the open rename set and this screen drops prompts whose
@@ -189,8 +217,17 @@ function RenameSuggestionRow({
   const onRename = async () => {
     if (busy) return;
     setBusy('rename');
+    setError(null);
+    // Captured before `part.id` is sent: the rename, its collision Alert and the merge that
+    // Alert offers can each finish after an account switch, and must then not act on the
+    // previous account's part through the new account's writes.
+    const session = captureSession(() => useJournalStore.getState().sessionIdentity());
     try {
       const res = await renamePart(part.id, suggestedName);
+      if (!session.isCurrent()) {
+        setBusy(null);
+        return;
+      }
       if (!res.collision) {
         await retire();
         setBusy(null);
@@ -198,7 +235,7 @@ function RenameSuggestionRow({
       }
       if (!res.collisionPartId) {
         // Collision without a target id shouldn't happen; never report success.
-        Alert.alert('Rename failed', 'That name conflicts with another part. Please try a different one.');
+        setError('That name conflicts with another part. Please try a different one.');
         setBusy(null);
         return;
       }
@@ -215,14 +252,17 @@ function RenameSuggestionRow({
           { text: 'Not now', style: 'cancel', onPress: () => setBusy(null) },
           {
             text: 'Merge',
+            style: 'destructive',
             onPress: () =>
               void (async () => {
                 try {
+                  if (!session.isCurrent()) return;
                   await mergeParts(otherId, part.id, suggestedName);
+                  if (!session.isCurrent()) return;
                   await retire();
                   void offerMergeUndo(otherId, { getUndoableMerge, undoMerge });
                 } catch {
-                  Alert.alert('Merge failed', 'We couldn’t merge these parts. Please try again.');
+                  if (session.isCurrent()) setError(MERGE_FAILED);
                 } finally {
                   setBusy(null);
                 }
@@ -232,7 +272,7 @@ function RenameSuggestionRow({
         { cancelable: true, onDismiss: () => setBusy(null) },
       );
     } catch {
-      Alert.alert('Rename failed', 'We couldn’t rename this part. Please try again.');
+      setError('We couldn’t rename this part. Please try again.');
       setBusy(null);
     }
   };
@@ -240,10 +280,11 @@ function RenameSuggestionRow({
   const onDismiss = async () => {
     if (busy) return;
     setBusy('dismiss');
+    setError(null);
     try {
       await resolvePrompt(prompt.id, 'dismissed');
     } catch {
-      Alert.alert('Something went wrong', 'Please try again.');
+      setError(DISMISS_FAILED);
     } finally {
       setBusy(null);
     }
@@ -261,11 +302,11 @@ function RenameSuggestionRow({
         {' could use a clearer name.'}
       </Text>
       {prompt.payload?.reason ? (
-        <Text style={[type.caption, { color: colors.textSecondary, marginTop: 4 }]}>
+        <Text style={[type.caption, styles.dupDetail, { color: colors.textSecondary }]} numberOfLines={3}>
           {prompt.payload.reason}
         </Text>
       ) : null}
-      <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>
+      <Text style={[type.caption, styles.dupDetail, { color: colors.textMuted }]}>
         Rename to “{suggestedName}”?
       </Text>
 
@@ -275,7 +316,7 @@ function RenameSuggestionRow({
           disabled={busy !== null}
           accessibilityRole="button"
           accessibilityLabel="Dismiss rename suggestion"
-          style={({ pressed }) => [styles.dupBtn, { opacity: busy && busy !== 'dismiss' ? 0.4 : pressed ? 0.7 : 1 }]}
+          style={({ pressed }) => [styles.dupBtn, { opacity: busy && busy !== 'dismiss' ? 0.4 : pressed ? ActiveOpacity : 1 }]}
         >
           {busy === 'dismiss' ? (
             <ActivityIndicator size="small" color={colors.textSecondary} />
@@ -301,6 +342,7 @@ function RenameSuggestionRow({
           )}
         </Pressable>
       </View>
+      {error ? <InlineError message={error} style={styles.rowError} /> : null}
     </View>
   );
 }
@@ -374,6 +416,19 @@ export default function PartsSettingsScreen() {
             >
               No parts yet. They'll appear as you journal.
             </Text>
+            <Pressable
+              onPress={() => router.replace('/journal')}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.emptyAction,
+                { backgroundColor: colors.primary },
+                pressed && { opacity: ActiveOpacity },
+              ]}
+            >
+              <Text style={[type.body, styles.dupMergeLabel, { color: colors.textOnPrimary }]}>
+                Start journaling
+              </Text>
+            </Pressable>
           </View>
         </SettingsCard>
       ) : (
@@ -393,7 +448,7 @@ export default function PartsSettingsScreen() {
                     borderBottomWidth: StyleSheet.hairlineWidth,
                     borderBottomColor: colors.hairline,
                   },
-                  pressed && { opacity: 0.6 },
+                  pressed && { opacity: ActiveOpacity },
                 ]}
               >
                 <View
@@ -413,7 +468,8 @@ export default function PartsSettingsScreen() {
                   <Text
                     style={[
                       type.caption,
-                      { color: colors.textSecondary, marginTop: 2 },
+                      styles.rowRole,
+                      { color: colors.textSecondary },
                     ]}
                     numberOfLines={1}
                   >
@@ -432,17 +488,25 @@ export default function PartsSettingsScreen() {
 
 const styles = StyleSheet.create({
   emptyState: {
-    paddingVertical: 28,
-    paddingHorizontal: 20,
+    paddingVertical: Spacing.xxxl,
+    paddingHorizontal: Spacing.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.lg,
+  },
+  emptyAction: {
+    minHeight: HitTarget,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.xl,
     alignItems: 'center',
     justifyContent: 'center',
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    gap: 12,
+    paddingVertical: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.md,
   },
   dot: {
     width: 10,
@@ -452,20 +516,22 @@ const styles = StyleSheet.create({
   rowText: {
     flex: 1,
   },
+  rowRole: { marginTop: Spacing.xs },
   chevron: {
     fontSize: 22,
     lineHeight: 22,
-    marginLeft: 8,
+    marginLeft: Spacing.sm,
   },
   dupHeader: {
-    marginTop: 4,
-    marginBottom: 8,
-    marginLeft: 4,
+    marginTop: Spacing.xs,
+    marginBottom: Spacing.sm,
+    marginLeft: Spacing.xs,
   },
   dupRow: {
-    paddingVertical: 16,
-    paddingHorizontal: 16,
+    paddingVertical: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
   },
+  dupDetail: { marginTop: Spacing.xs },
   dupName: {
     fontFamily: FontFamilies.sansBold,
     fontWeight: '600',
@@ -474,8 +540,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'flex-end',
     alignItems: 'center',
-    gap: 10,
-    marginTop: 14,
+    gap: Spacing.md,
+    marginTop: Spacing.lg,
   },
   dupBtn: {
     minWidth: 84,
@@ -483,13 +549,14 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: Spacing.lg,
   },
   dupBtnPrimary: {
-    paddingHorizontal: 22,
+    paddingHorizontal: Spacing.xxl,
   },
   dupMergeLabel: {
     fontFamily: FontFamilies.sansBold,
     fontWeight: '600',
   },
+  rowError: { marginTop: Spacing.sm },
 });

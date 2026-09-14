@@ -1,5 +1,6 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { HitTarget, Radius, hitSlopToReach } from '../../design-tokens/spacing';
+import { HitTarget, Radius, Spacing, hitSlopToReach } from '../../design-tokens/spacing';
+import { ActiveOpacity } from '../../design-tokens/interaction';
 import { FontFamilies } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 
@@ -19,7 +20,7 @@ export function FilterChip({ label, active, tone, onPress }: FilterChipProps) {
       onPress={onPress}
       hitSlop={CHIP_SLOP}
       style={[styles.filterChip, active && { backgroundColor: colors.primary, borderColor: colors.primary }]}
-      activeOpacity={0.74}
+      activeOpacity={ActiveOpacity}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
     >
@@ -46,14 +47,14 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     filterChip: {
       minHeight: 36,
       maxWidth: 160,
-      paddingHorizontal: 13,
+      paddingHorizontal: Spacing.md,
       borderRadius: Radius.pill,
       backgroundColor: c.surfaceCard,
       borderWidth: 0.5,
       borderColor: c.hairline,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 6,
+      gap: Spacing.sm,
     },
     filterDot: {
       width: 6,

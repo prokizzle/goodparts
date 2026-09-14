@@ -1,9 +1,9 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../theme/ThemeContext';
-import { Radius } from '../../design-tokens/spacing';
+import { Radius, Shadow, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
-import { JOB_TYPES } from '../../data/pipeline';
+import { jobTypeTone } from '../../data/jobTones';
 import { JobStateChip } from '../JobStateChip';
 import { PendingTakePeek } from '../navigation/PendingTakePeek';
 import { pendingPeekContent } from '../navigation/peekSurfaceState';
@@ -25,7 +25,7 @@ export function QueueList({ items, onRetryPending, onDiscardPending }: QueueList
         const rows = items.filter(group.filter);
         if (rows.length === 0) return null;
         return (
-          <View key={group.key} style={{ marginBottom: 6 }}>
+          <View key={group.key} style={styles.group}>
             <View style={styles.sectionHead}>
               <Text style={type.sectionEyebrow}>{group.label}</Text>
             </View>
@@ -34,6 +34,7 @@ export function QueueList({ items, onRetryPending, onDiscardPending }: QueueList
                 if (item.kind === 'pending') {
                   return (
                     <View key={item.key} style={styles.pendingRow}>
+                      {/* Discard confirms inside discardPendingTake; no second prompt here. */}
                       <PendingTakePeek
                         content={pendingPeekContent(item.take, 0)}
                         onRetry={onRetryPending}
@@ -52,8 +53,8 @@ export function QueueList({ items, onRetryPending, onDiscardPending }: QueueList
                     accessibilityRole="button"
                   >
                     <View style={styles.rowContent}>
-                      <View style={[styles.typeIndicator, { backgroundColor: JOB_TYPES[job.type].tone }]} />
-                      <View style={{ flex: 1 }}>
+                      <View style={[styles.typeIndicator, { backgroundColor: jobTypeTone(colors, job.type) }]} />
+                      <View style={styles.rowCopy}>
                         <Text style={styles.rowTitle} numberOfLines={1}>{job.title}</Text>
                         <Text style={styles.rowSub} numberOfLines={1}>{queueRowSub(job)}</Text>
                       </View>
@@ -71,17 +72,19 @@ export function QueueList({ items, onRetryPending, onDiscardPending }: QueueList
 }
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
-  sectionHead: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 10 },
-  list: { paddingHorizontal: 18, gap: 9 },
+  group: { marginBottom: Spacing.sm },
+  sectionHead: { paddingHorizontal: Spacing.xxl, paddingTop: Spacing.md, paddingBottom: Spacing.md },
+  list: { paddingHorizontal: Spacing.lg, gap: Spacing.sm },
   row: {
-    padding: 14, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard,
+    padding: Spacing.md, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard,
     borderWidth: 0.5, borderColor: colors.hairline,
-    shadowColor: '#2e3b2a', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2,
+    ...Shadow.cardSubtle,
   },
   pendingRow: { borderRadius: Radius.lg, overflow: 'hidden' },
-  rowContent: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  rowContent: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  rowCopy: { flex: 1 },
   typeIndicator: { width: 10, height: 10, borderRadius: 5, flexShrink: 0 },
   // GOO-502: bare fontWeight falls back to the system font; pair with the bold face.
   rowTitle: { fontFamily: FontFamilies.sansBold, fontSize: 14.5, fontWeight: '600', color: colors.textPrimary },
-  rowSub: { fontSize: 12.5, color: colors.textMuted, marginTop: 2 },
+  rowSub: { fontSize: 12.5, color: colors.textMuted, marginTop: Spacing.xs / 2 },
 });

@@ -3,8 +3,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, type StyleProp, t
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
-import { Tracking, Typography } from '../../design-tokens/typography';
-import { hitSlopToReach, Radius } from '../../design-tokens/spacing';
+import { hitSlopToReach, Radius, Spacing } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 
@@ -25,7 +24,7 @@ export function SettingsScreen({
   const { colors, type } = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
+      <View style={[styles.header, { paddingTop: insets.top + Spacing.sm }]}>
         <TouchableOpacity activeOpacity={ActiveOpacity}
           onPress={() => router.back()}
           hitSlop={BACK_SLOP}
@@ -37,11 +36,14 @@ export function SettingsScreen({
         <View style={{ flex: 1 }}>
           <Text style={[type.title2, { color: colors.textPrimary }]}>{title}</Text>
           {subtitle ? (
-            <Text style={[type.caption, { color: colors.textSecondary, marginTop: 2 }]}>{subtitle}</Text>
+            <Text style={[type.caption, styles.subtitle, { color: colors.textSecondary }]}>{subtitle}</Text>
           ) : null}
         </View>
       </View>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 80 }}>{children}</ScrollView>
+      {/* Bottom clearance rides the safe-area inset so the last card clears the home indicator. */}
+      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + Spacing.xxxl * 2 }]}>
+        {children}
+      </ScrollView>
     </View>
   );
 }
@@ -63,8 +65,12 @@ export function SettingsCard({ children, style }: { children: React.ReactNode; s
 }
 
 export function SettingsGroupLabel({ children }: { children: string }) {
-  const { colors } = useTheme();
-  return <Text style={[styles.groupLabel, { color: colors.textSecondary }]}>{children.toUpperCase()}</Text>;
+  const { colors, type } = useTheme();
+  return (
+    <Text style={[type.microEyebrow, styles.groupLabel, { color: colors.textSecondary }]}>
+      {children.toUpperCase()}
+    </Text>
+  );
 }
 
 // GOO-439: the visual is the bare '‹' glyph — ~10pt of advance width at
@@ -73,16 +79,15 @@ export function SettingsGroupLabel({ children }: { children: string }) {
 const BACK_SLOP = hitSlopToReach(10, 34);
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingBottom: 16 },
-  chevron: { marginTop: -4 },
-  card: { borderRadius: Radius.lg, overflow: 'hidden', borderWidth: 0.5, marginBottom: 18 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingHorizontal: Spacing.screenHorizontal, paddingBottom: Spacing.lg },
+  // Optical nudge: the '‹' glyph sits low in its 34pt line box.
+  chevron: { marginTop: -Spacing.xs },
+  subtitle: { marginTop: Spacing.xs },
+  body: { paddingHorizontal: Spacing.screenHorizontal },
+  card: { borderRadius: Radius.lg, overflow: 'hidden', borderWidth: 0.5, marginBottom: Spacing.lg },
   groupLabel: {
-    fontFamily: Typography.captionBold.fontFamily,
-    fontSize: 11,
-    fontWeight: '600',
-    letterSpacing: Tracking.eyebrow,
-    paddingLeft: 4,
-    marginBottom: 8,
-    marginTop: 4,
+    paddingLeft: Spacing.xs,
+    marginBottom: Spacing.sm,
+    marginTop: Spacing.xs,
   },
 });

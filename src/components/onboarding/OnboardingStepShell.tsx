@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { hitSlopToReach } from '../../design-tokens/spacing';
+import { hitSlopToReach, Spacing } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { canGoBack, dotCount, activeDotIndex } from './onboardingNavigation';
 import { skipOrDoneLabel, TOTAL_ONBOARDING_STEPS } from './onboardingCopy';
@@ -22,7 +22,7 @@ export function OnboardingStepShell({
   children,
 }: OnboardingStepShellProps) {
   const { colors, type } = useTheme();
-  const styles = makeStyles(type);
+  const styles = makeStyles(colors, type);
   // One fewer step when cloud transcription is off (the transcription select step is
   // hidden — see app/onboarding.tsx), so the dots + Done label track the real length.
   const total = cloudTranscriptionEnabled() ? TOTAL_ONBOARDING_STEPS : TOTAL_ONBOARDING_STEPS - 1;
@@ -96,28 +96,34 @@ export function OnboardingStepShell({
 const BACK_SLOP = hitSlopToReach(8, 28);
 const SKIP_SLOP = hitSlopToReach(24, 17);
 
+const DOT_SIZE = 6;
+const DOT_ACTIVE_WIDTH = 22;
+
 // Factory (not a module-level StyleSheet) because skipText needs the themed
-// typography, which only exists inside the hook.
-const makeStyles = (type: ReturnType<typeof useTheme>['type']) => StyleSheet.create({
+// typography and the dots the themed hairline, which only exist inside the hook.
+const makeStyles = (
+  colors: ReturnType<typeof useTheme>['colors'],
+  type: ReturnType<typeof useTheme>['type'],
+) => StyleSheet.create({
   topBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingHorizontal: Spacing.screenHorizontal,
+    paddingVertical: Spacing.md,
   },
-  backPlaceholder: { width: 32 },
+  backPlaceholder: { width: Spacing.xxxl },
   skipText: {
     fontFamily: type.captionBold.fontFamily,
     fontSize: 13,
     fontWeight: '600',
   },
-  dots: { flexDirection: 'row', gap: 6 },
+  dots: { flexDirection: 'row', gap: Spacing.sm },
   dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(46,59,42,0.18)',
+    width: DOT_SIZE,
+    height: DOT_SIZE,
+    borderRadius: DOT_SIZE / 2,
+    backgroundColor: colors.hairlineStrong,
   },
-  dotActive: { width: 22 },
+  dotActive: { width: DOT_ACTIVE_WIDTH },
 });

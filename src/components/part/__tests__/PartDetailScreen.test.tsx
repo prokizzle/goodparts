@@ -1,0 +1,149 @@
+import React from 'react';
+import { StyleSheet } from 'react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import PartDetail from '../../../../app/part/[id]';
+import { useJournalStore } from '../../../store/journalStore';
+
+const mockPush = jest.fn();
+const mockReplace = jest.fn();
+
+jest.mock('expo-router', () => ({
+  useLocalSearchParams: () => ({ id: 'part-1' }),
+  useRouter: () => ({ push: mockPush, back: jest.fn(), replace: mockReplace }),
+}));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
+jest.mock('../../../theme/ThemeContext', () => {
+  const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
+  const { Colors: palette, makeRoles } = jest.requireActual('../../../design-tokens/colors');
+  return { useTheme: () => ({ colors: palette, roles: makeRoles(palette), type: makeTypography(palette) }) };
+});
+jest.mock('../../ContentMenu', () => ({ ContentMenu: () => null }));
+jest.mock('../../ReflectButton', () => ({ ReflectButton: () => null }));
+jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
+jest.mock('../SuggestNameCard', () => ({ SuggestNameCard: () => null }));
+
+const mockStore = useJournalStore as unknown as jest.Mock;
+const part = {
+  id: 'part-1',
+  name: 'The Planner',
+  canonicalName: 'The Planner',
+  roleCategory: 'manager',
+  frequency: 12,
+  firstSeen: new Date('2026-07-01'),
+  lastSeen: new Date('2026-08-01'),
+};
+
+function mountStore(overrides: Record<string, unknown> = {}) {
+  const state = {
+    uid: 'u1',
+    accountDataGeneration: 0,
+    parts: [part],
+    loadPart: jest.fn().mockResolvedValue(null),
+    loadPartAppearances: jest.fn().mockResolvedValue([]),
+    ...overrides,
+  };
+  mockStore.mockImplementation((selector: (s: unknown) => unknown) => selector(state));
+  return state;
+}
+
+beforeEach(() => jest.clearAllMocks());
+
+describe('PartDetail', () => {
+  it('shows a failed appearances load as an inline error that retries', async () => {
+    const loadPartAppearances = jest.fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([{ entryId: 'e1', quote: 'Keep going', sentiment: null, stance: null, createdAt: '2026-08-01T10:00:00Z' }]);
+    mountStore({ loadPartAppearances });
+
+    await render(<PartDetail />);
+
+    await waitFor(() => expect(screen.getByText('Couldn’t load where this part showed up.')).toBeTruthy());
+    expect(screen.queryByText('No quotes recorded for this part yet.')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+
+    const quote = await screen.findByText('“Keep going”');
+    expect(quote.props.numberOfLines).toBe(3);
+    expect(loadPartAppearances).toHaveBeenCalledWith('part-1', 100);
+  });
+
+  it('shows a skeleton while appearances load', async () => {
+    mountStore({ loadPartAppearances: jest.fn(() => new Promise(() => {})) });
+    await render(<PartDetail />);
+    expect(screen.getByLabelText('Loading')).toBeTruthy();
+  });
+
+  it('gives the empty appearances section one action', async () => {
+    mountStore();
+    await render(<PartDetail />);
+    await waitFor(() => expect(screen.getByText('No quotes recorded for this part yet.')).toBeTruthy());
+    await fireEvent.press(screen.getByRole('button', { name: 'Back to journal' }));
+    expect(mockReplace).toHaveBeenCalledWith('/journal');
+  });
+
+  it('renders stat values with tabular numerals', async () => {
+    mountStore();
+    await render(<PartDetail />);
+    expect(StyleSheet.flatten(screen.getByText('12').props.style).fontVariant).toEqual(['tabular-nums']);
+  });
+
+  it('shows a failed part fetch as an error that retries, not as "not found"', async () => {
+    const loadPart = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(part);
+    mountStore({ parts: [], loadPart });
+    await render(<PartDetail />);
+
+    await waitFor(() => expect(screen.getByText('Couldn’t load this part.')).toBeTruthy());
+    expect(screen.queryByText('Part not found')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('The Planner')).toBeTruthy();
+    expect(loadPart).toHaveBeenCalledTimes(2);
+  });
+
+  it('still shows "not found" when the part fetch resolves empty', async () => {
+    mountStore({ parts: [] });
+    await render(<PartDetail />);
+    expect(await screen.findByText('Part not found')).toBeTruthy();
+  });
+
+  it('starts a fresh part fetch for the new account when the account changes mid-load', async () => {
+    const loadPart = jest.fn()
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce(part);
+    const state = mountStore({ parts: [], loadPart });
+
+    await render(<PartDetail />);
+    expect(loadPart).toHaveBeenCalledTimes(1);
+
+    state.uid = 'u2';
+    await screen.rerender(<PartDetail />);
+
+    expect(await screen.findByText('The Planner')).toBeTruthy();
+    expect(loadPart).toHaveBeenCalledTimes(2);
+  });
+
+  // A merge claim moves the anonymous account's rows in after the sign-in swap, so the uid does
+  // not change when they arrive (GOO-523).
+  it('refetches the part and its quotes when rows move into the same account', async () => {
+    const loadPart = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(part);
+    const loadPartAppearances = jest.fn().mockResolvedValue([]);
+    const state = mountStore({ parts: [], loadPart, loadPartAppearances });
+
+    await render(<PartDetail />);
+    expect(await screen.findByText('Part not found')).toBeTruthy();
+
+    state.accountDataGeneration = 1;
+    await screen.rerender(<PartDetail />);
+
+    expect(await screen.findByText('The Planner')).toBeTruthy();
+    expect(loadPart).toHaveBeenCalledTimes(2);
+    expect(loadPartAppearances).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a skeleton, not a spinner, while an uncached part resolves', async () => {
+    mountStore({ parts: [], loadPart: jest.fn(() => new Promise(() => {})) });
+    await render(<PartDetail />);
+    expect(screen.getAllByLabelText('Loading').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Part not found')).toBeNull();
+  });
+});

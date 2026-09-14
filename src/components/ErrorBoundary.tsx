@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { FontFamilies, type ThemedTypography } from '../design-tokens/typography';
-import { HitTarget, Radius } from '../design-tokens/spacing';
+import { HitTarget, Radius, Spacing } from '../design-tokens/spacing';
 import { useTheme } from '../theme/ThemeContext';
 
 interface Props {
@@ -53,13 +53,13 @@ function ErrorFallback({ fallbackTitle, onReset }: { fallbackTitle?: string; onR
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ThemedTypography) => StyleSheet.create({
   container: {
-    flex: 1, padding: 24, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: colors.background, gap: 12,
+    flex: 1, padding: Spacing.xxl, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.background, gap: Spacing.md,
   },
-  title: { fontFamily: type.title2.fontFamily, fontSize: 22, color: colors.textPrimary, textAlign: 'center' },
-  body: { fontSize: 14, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 },
+  title: { ...type.title2, color: colors.textPrimary, textAlign: 'center' },
+  body: { ...type.callout, color: colors.textSecondary, textAlign: 'center' },
   button: {
-    marginTop: 8, paddingHorizontal: 20, paddingVertical: 12,
+    marginTop: Spacing.sm, paddingHorizontal: Spacing.xl, paddingVertical: Spacing.md,
     borderRadius: Radius.md, backgroundColor: colors.primary,
     minHeight: HitTarget, alignItems: 'center', justifyContent: 'center',
   },

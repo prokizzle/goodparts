@@ -25,6 +25,9 @@ import { useRecording } from '../recording/RecordingProvider';
 import { useTheme } from '../../theme/ThemeContext';
 import { Motion } from '../../design-tokens/motion';
 import { HitTarget, Radius, Shadow, Spacing } from '../../design-tokens/spacing';
+import { FontFamilies } from '../../design-tokens/typography';
+import { ZIndex } from '../../design-tokens/zIndex';
+import { useReduceMotionLive } from '../../hooks/useReduceMotionLive';
 import { markFirstCompletionSeen } from '../../services/firstCompletionSeen';
 import {
   effectiveEntryStatuses,
@@ -104,7 +107,9 @@ export function ForegroundHandoffPresenter() {
   const insets = useSafeAreaInsets();
   const { colors, type } = useTheme();
   const progress = useRef(new Animated.Value(0)).current;
-  const reduceMotion = useRef(true);
+  // Live: a one-shot isReduceMotionEnabled read missed a setting changed while running.
+  // `null` (not yet known) is treated as reduced so nothing slides in before the OS answers.
+  const reduceMotion = useReduceMotionLive() !== false;
   const entryIds = handoff?.entryIds;
   const dismiss = handoff?.dismiss;
   const setBlocked = handoff?.setBlocked;
@@ -114,12 +119,6 @@ export function ForegroundHandoffPresenter() {
     setBlocked(handoffBlocked);
     return () => setBlocked(true);
   }, [setBlocked, handoffBlocked]);
-
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      reduceMotion.current = enabled;
-    });
-  }, []);
 
   const visibleIds = useMemo(
     () => eligibleHandoffIds(entryIds ?? [], pathname),
@@ -140,8 +139,14 @@ export function ForegroundHandoffPresenter() {
     // flag here prevents that screen from handing off the same first completion again.
     void markFirstCompletionSeen().catch(() => {});
     AccessibilityInfo.announceForAccessibility(content.title);
-    progress.setValue(reduceMotion.current ? 1 : 0);
-    if (reduceMotion.current) return;
+  }, [content]);
+
+  // Separate from the announcement so a live Reduce Motion change re-evaluates the
+  // entrance without announcing the same handoff twice.
+  useEffect(() => {
+    if (!content) return;
+    progress.setValue(reduceMotion ? 1 : 0);
+    if (reduceMotion) return;
     const animation = Animated.timing(progress, {
       toValue: 1,
       duration: Motion.gentle,
@@ -228,7 +233,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: Spacing.screenHorizontal,
     right: Spacing.screenHorizontal,
-    zIndex: 1000,
+    zIndex: ZIndex.toast,
   },
   surface: {
     minHeight: HitTarget,
@@ -240,5 +245,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   copy: { flex: 1, paddingRight: Spacing.md },
-  action: { fontFamily: 'DMSans-Bold' },
+  action: { fontFamily: FontFamilies.sansBold },
 });

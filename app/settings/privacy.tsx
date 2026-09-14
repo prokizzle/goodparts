@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useTheme } from '../../src/theme/ThemeContext';
+import { Spacing } from '../../src/design-tokens/spacing';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
 import { GoodPartsIcon, type GoodPartsIconName } from '../../src/components/GoodPartsIcon';
 
@@ -58,7 +59,7 @@ export default function PrivacyScreen() {
 }
 
 const styles = StyleSheet.create({
-  cardBody: { padding: 18 },
-  headingRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+  cardBody: { padding: Spacing.xl },
+  headingRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginBottom: Spacing.sm },
   heading: { flex: 1 },
 });

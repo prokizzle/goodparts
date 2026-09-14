@@ -3,16 +3,16 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withRepeat,
   withTiming,
   Easing,
 } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
-import { HitTarget, Radius } from '../../design-tokens/spacing';
+import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
 import { Motion } from '../../design-tokens/motion';
+import { useReduceMotionLive } from '../../hooks/useReduceMotionLive';
 import type { PendingPeekContent } from './peekSurfaceState';
 
 interface PendingTakePeekProps {
@@ -41,7 +41,8 @@ const SHIMMER_WIDTH_RATIO = 0.4;
 export function PendingTakePeek({ content, onRetry, onDiscard }: PendingTakePeekProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
-  const reduceMotion = useReducedMotion();
+  // The live hook, not Reanimated's useReducedMotion (captured at launch, never updates).
+  const reduceMotion = useReduceMotionLive();
   const shimmer = useSharedValue(0);
   // Measured rather than expressed as a percentage. `translateX` accepts a
   // percentage string in React Native's own types, but that resolution happens in
@@ -56,7 +57,8 @@ export function PendingTakePeek({ content, onRetry, onDiscard }: PendingTakePeek
   // instance). Without it the effect would re-run with `indeterminate: false`,
   // hide the track, and leave the old loop driving the shared value forever.
   useEffect(() => {
-    if (!content.indeterminate || reduceMotion || trackWidth === 0) return;
+    // `!== false`: a pending check (null) keeps the shimmer still.
+    if (!content.indeterminate || reduceMotion !== false || trackWidth === 0) return;
     shimmer.value = 0;
     shimmer.value = withRepeat(
       withTiming(1, { duration: Motion.drift, easing: Easing.inOut(Easing.quad) }),
@@ -147,17 +149,17 @@ export function PendingTakePeek({ content, onRetry, onDiscard }: PendingTakePeek
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     panel: {
-      paddingHorizontal: 20,
-      paddingTop: 10,
-      paddingBottom: 12,
-      gap: 8,
+      paddingHorizontal: Spacing.xl,
+      paddingTop: Spacing.sm,
+      paddingBottom: Spacing.md,
+      gap: Spacing.sm,
       backgroundColor: colors.surfaceCard,
       borderBottomWidth: 1,
       borderBottomColor: colors.hairline,
     },
-    statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    statusRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
     dot: { width: 7, height: 7, borderRadius: 4 },
-    label: { fontFamily: FontFamilies.sansBold, fontSize: 13, fontWeight: '700', color: colors.textPrimary, flexShrink: 1 },
+    label: { fontFamily: FontFamilies.sansBold, fontSize: 13, fontWeight: '700', color: colors.textPrimary, flexShrink: 1, fontVariant: ['tabular-nums'] },
     detail: { fontSize: 12.5, lineHeight: 17, color: colors.textSecondary },
     track: {
       height: 3,
@@ -166,10 +168,10 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       overflow: 'hidden',
     },
     shimmer: { height: 3, borderRadius: 2 },
-    actionRow: { flexDirection: 'row', gap: 10, marginTop: 2 },
+    actionRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.xs },
     action: {
       minHeight: HitTarget,
-      paddingHorizontal: 18,
+      paddingHorizontal: Spacing.lg,
       borderRadius: Radius.md,
       alignItems: 'center',
       justifyContent: 'center',

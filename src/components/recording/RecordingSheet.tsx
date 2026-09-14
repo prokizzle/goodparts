@@ -2,8 +2,8 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import BottomSheet, { BottomSheetView } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Tracking, Typography } from '../../design-tokens/typography';
-import { hitSlopToReach } from '../../design-tokens/spacing';
+import { Typography } from '../../design-tokens/typography';
+import { hitSlopToReach, Spacing } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { tabBarOccupiedHeight } from '../navigation/tabBarMetrics';
@@ -55,7 +55,7 @@ export function RecordingSheet({
   promptText,
   onStop,
 }: RecordingSheetProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const sheetRef = useRef<BottomSheet>(null);
   // Seeded through the same predicate onChange uses, rather than a comparison written out
   // here. It gates the expanded content's mount AND the status row's screen-reader label,
@@ -109,7 +109,7 @@ export function RecordingSheet({
             importantForAccessibility="no-hide-descendants"
           />
           <Text
-            style={styles.barLabel}
+            style={[type.microWide, styles.barLabel]}
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
           >
@@ -150,8 +150,10 @@ export function RecordingSheet({
           <View style={styles.expanded}>
             {promptText ? (
               <>
-                <Text style={styles.promptLabel}>{RECORDING_SHEET_PROMPT_LABEL}</Text>
-                <Text style={styles.promptText}>{promptText}</Text>
+                <Text style={[type.microWide, styles.promptLabel]}>{RECORDING_SHEET_PROMPT_LABEL}</Text>
+                <Text style={styles.promptText} numberOfLines={3}>
+                  {promptText}
+                </Text>
               </>
             ) : null}
             <Text style={styles.foregroundNote}>{RECORDING_SHEET_FOREGROUND_NOTE}</Text>
@@ -175,17 +177,17 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     // Detached sheets float, so they carry their own horizontal inset.
     detachedSheet: {
-      marginHorizontal: 12,
+      marginHorizontal: Spacing.md,
     },
     content: {
       flex: 1,
-      paddingHorizontal: 20,
+      paddingHorizontal: Spacing.screenHorizontal,
     },
     bar: {
       height: 56,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 10,
+      gap: Spacing.sm,
     },
     liveDot: {
       width: 8,
@@ -193,12 +195,9 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: 4,
       backgroundColor: colors.error,
     },
+    // Metrics from type.microWide; errorText keeps the live label legible (light `error` fails AA as text).
     barLabel: {
-      fontFamily: Typography.captionBold.fontFamily,
-      fontSize: 11,
-      fontWeight: '700',
-      color: colors.error,
-      letterSpacing: Tracking.wide,
+      color: colors.errorText,
     },
     barTimer: {
       flex: 1,
@@ -216,15 +215,12 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'center',
     },
     expanded: {
-      paddingTop: 10,
+      paddingTop: Spacing.sm,
     },
+    // Metrics from type.microWide.
     promptLabel: {
-      fontFamily: Typography.captionBold.fontFamily,
-      fontSize: 11,
-      fontWeight: '700',
       color: colors.textMuted,
-      letterSpacing: Tracking.wide,
-      marginBottom: 6,
+      marginBottom: Spacing.sm,
     },
     promptText: {
       // GOO-446: serif floor — display@19 sat below DM Serif's optical minimum;
@@ -234,7 +230,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       color: colors.textPrimary,
     },
     foregroundNote: {
-      marginTop: 16,
+      marginTop: Spacing.lg,
       fontSize: 12.5,
       lineHeight: 18,
       color: colors.textSecondary,

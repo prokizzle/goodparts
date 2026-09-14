@@ -1,17 +1,23 @@
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { HitTarget, Radius } from '../../design-tokens/spacing';
-import { FontFamilies, Tracking } from '../../design-tokens/typography';
+import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
+import { FontFamilies } from '../../design-tokens/typography';
 import { useJournalStore } from '../../store/journalStore';
 import { GoodPartsIcon } from '../GoodPartsIcon';
+import { confirmDestructive } from '../primitives/confirmDestructive';
+import { InlineError } from '../primitives/InlineError';
 import { selectMergeCandidates } from '../part/mergeCandidates';
+import { captureSession, type SessionScope } from '../../store/sessionScope';
+
+export const MERGE_FAILED = 'We couldn’t merge these people. Please try again.';
+export const DISMISS_FAILED = 'Something went wrong. Please try again.';
 
 /** Surfaces the top "these two might be the same person" disambiguation candidate on
  *  the Mentions tab (GOO-330), so it's actionable in context. Merge folds them
- *  (merge_persons keeps the primary's name); Not now retires the prompt. Renders
- *  nothing when there are no candidates.
+ *  (merge_persons keeps the primary's name) after a confirmation, because it cannot
+ *  be undone; Not now retires the prompt. Renders nothing when there are no candidates.
  */
 export function PersonMergeCandidateBanner() {
   const { colors, type } = useTheme();
@@ -21,6 +27,7 @@ export function PersonMergeCandidateBanner() {
   const mergePersons = useJournalStore((s) => s.mergePersons);
   const resolvePrompt = useJournalStore((s) => s.resolvePrompt);
   const [busy, setBusy] = useState<'merge' | 'dismiss' | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const candidate = useMemo(
     () => selectMergeCandidates(serverPrompts, mentions, 'person')[0] ?? null,
@@ -30,26 +37,42 @@ export function PersonMergeCandidateBanner() {
 
   const { prompt, primary, secondary } = candidate;
 
-  const onMerge = async () => {
-    if (busy) return;
+  const merge = async (offeredIn: SessionScope) => {
+    // The confirm can be answered after an account switch; these ids belong to the account
+    // that was current when it opened, so never send them through another account's writes.
+    if (!offeredIn.isCurrent()) return;
     setBusy('merge');
+    setError(null);
     try {
       await mergePersons(primary.id, secondary.id);
+      if (!offeredIn.isCurrent()) return;
       await resolvePrompt(prompt.id, 'answered').catch((e) => Sentry.captureException(e));
     } catch {
-      Alert.alert('Merge failed', 'We couldn’t merge these people. Please try again.');
+      if (offeredIn.isCurrent()) setError(MERGE_FAILED);
     } finally {
       setBusy(null);
     }
   };
 
+  const onMerge = () => {
+    if (busy) return;
+    const offeredIn = captureSession(() => useJournalStore.getState().sessionIdentity());
+    confirmDestructive({
+      title: 'Merge these people?',
+      message: `${secondary.name} will be folded into ${primary.name}. This can’t be undone.`,
+      confirmLabel: 'Merge',
+      onConfirm: () => void merge(offeredIn),
+    });
+  };
+
   const onDismiss = async () => {
     if (busy) return;
     setBusy('dismiss');
+    setError(null);
     try {
       await resolvePrompt(prompt.id, 'dismissed');
     } catch {
-      Alert.alert('Something went wrong', 'Please try again.');
+      setError(DISMISS_FAILED);
     } finally {
       setBusy(null);
     }
@@ -62,7 +85,7 @@ export function PersonMergeCandidateBanner() {
           this is not a 1.4.11 meaningful graphic. */}
       <View style={styles.head}>
         <GoodPartsIcon name="sparkles" size={15} color={colors.accent} />
-        <Text style={[type.caption, styles.eyebrow]}>THESE MIGHT BE THE SAME PERSON</Text>
+        <Text style={[type.captionLabel, styles.eyebrow]} numberOfLines={1}>THESE MIGHT BE THE SAME PERSON</Text>
       </View>
       <Text style={styles.names} numberOfLines={2}>
         {primary.name} <Text style={styles.dot}>·</Text> {secondary.name}
@@ -75,6 +98,7 @@ export function PersonMergeCandidateBanner() {
           activeOpacity={0.8}
           accessibilityLabel={`Merge ${primary.name} and ${secondary.name}`}
           accessibilityRole="button"
+          accessibilityState={{ disabled: busy !== null, busy: busy === 'merge' }}
         >
           {busy === 'merge' ? (
             <ActivityIndicator size="small" color={colors.textOnPrimary} />
@@ -89,10 +113,12 @@ export function PersonMergeCandidateBanner() {
           activeOpacity={0.7}
           accessibilityLabel="Dismiss this suggestion"
           accessibilityRole="button"
+          accessibilityState={{ disabled: busy !== null }}
         >
           <Text style={[styles.dismissText, busy !== null && styles.disabled]}>Not now</Text>
         </TouchableOpacity>
       </View>
+      {error ? <InlineError message={error} style={styles.error} /> : null}
     </View>
   );
 }
@@ -103,23 +129,23 @@ const makeStyles = (
 ) =>
   StyleSheet.create({
     banner: {
-      marginHorizontal: 18,
-      marginBottom: 12,
-      padding: 15,
+      marginHorizontal: Spacing.screenHorizontal,
+      marginBottom: Spacing.md,
+      padding: Spacing.lg,
       borderRadius: Radius.xl,
       backgroundColor: colors.surfaceCard,
       borderWidth: 1,
       borderColor: colors.accent + '33',
     },
-    head: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    eyebrow: { color: colors.textSecondary, letterSpacing: Tracking.label },
-    names: { marginTop: 8, ...type.title3 },
+    head: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+    eyebrow: { color: colors.textSecondary, flexShrink: 1 },
+    names: { marginTop: Spacing.sm, ...type.title3 },
     dot: { color: colors.textMuted },
-    actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 },
+    actions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginTop: Spacing.md },
     mergeBtn: {
       minWidth: 84,
       minHeight: HitTarget,
-      paddingHorizontal: 18,
+      paddingHorizontal: Spacing.lg,
       borderRadius: Radius.pill,
       backgroundColor: colors.accentDeep,
       alignItems: 'center',
@@ -127,7 +153,8 @@ const makeStyles = (
     },
     // GOO-437: on-accentDeep ink — textOnPrimary flips per palette (white was 2.67:1 in dark).
     mergeText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '700', color: colors.textOnPrimary },
-    dismissBtn: { minHeight: HitTarget, paddingHorizontal: 8, justifyContent: 'center' },
+    dismissBtn: { minHeight: HitTarget, paddingHorizontal: Spacing.sm, justifyContent: 'center' },
     dismissText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '600', color: colors.textSecondary },
     disabled: { opacity: 0.5 },
+    error: { marginTop: Spacing.sm },
   });

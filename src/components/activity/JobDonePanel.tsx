@@ -1,6 +1,6 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { Radius } from '../../design-tokens/spacing';
+import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
 
 interface JobDonePanelProps {
@@ -8,15 +8,21 @@ interface JobDonePanelProps {
 }
 
 export function JobDonePanel({ onView }: JobDonePanelProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   return (
-    <View style={styles.doneCard}>
-      <Text style={[styles.doneText, { color: colors.textPrimary }]}>
+    <View
+      style={[
+        styles.doneCard,
+        // Success tints from the theme: 0x17 ≈ 9%, 0x33 = 20% (the old rgba alphas).
+        { backgroundColor: `${colors.success}17`, borderColor: `${colors.success}33` },
+      ]}
+    >
+      <Text style={[type.footnote, styles.doneText, { color: colors.textPrimary }]}>
         Everything settled. Your entry is ready, with what came up gathered alongside it.
       </Text>
       <TouchableOpacity
         onPress={onView}
-        style={[styles.viewEntryBtn, { backgroundColor: colors.accent, shadowColor: colors.accent }]}
+        style={[styles.viewEntryBtn, { backgroundColor: colors.accent }]}
         activeOpacity={0.85}
         accessibilityRole="button"
       >
@@ -28,23 +34,19 @@ export function JobDonePanel({ onView }: JobDonePanelProps) {
 
 const styles = StyleSheet.create({
   doneCard: {
-    marginTop: 12,
+    marginTop: Spacing.md,
     borderRadius: Radius.xl,
-    padding: 16,
-    backgroundColor: 'rgba(92,138,84,0.09)',
+    padding: Spacing.lg,
     borderWidth: 1,
-    borderColor: 'rgba(92,138,84,0.20)',
   },
-  doneText: { fontSize: 13.5, lineHeight: 20 },
+  doneText: { lineHeight: 20 },
+  // No coloured glow: the accent fill carries the emphasis on its own.
   viewEntryBtn: {
-    marginTop: 13,
-    height: 44,
+    marginTop: Spacing.md,
+    minHeight: HitTarget,
     borderRadius: Radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
   },
   // Ink comes from the theme at render — '#fff' on the dark palette's light-sage
   // accent was 2.17:1 (GOO-437's Layer B, literal-coded so the token sweep missed it).

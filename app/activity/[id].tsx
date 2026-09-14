@@ -2,7 +2,7 @@ import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-nati
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { HitTarget, hitSlopToReach } from '../../src/design-tokens/spacing';
+import { HitTarget, hitSlopToReach, Spacing } from '../../src/design-tokens/spacing';
 import { FontFamilies } from '../../src/design-tokens/typography';
 import { usePipelineJobs } from '../../src/hooks/usePipelineJobs';
 import { JOB_TYPES, stagesFor } from '../../src/data/pipeline';
@@ -27,7 +27,7 @@ export default function ActivityDetail() {
 
   if (!job) {
     return (
-      <View style={[styles.container, { paddingTop: insets.top + 60 }]}>
+      <View style={[styles.container, { paddingTop: insets.top + Spacing.xxxl }]}>
         <View style={styles.notFoundHeader}>
           <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => router.back()}
@@ -48,7 +48,7 @@ export default function ActivityDetail() {
             <Text style={styles.backText}>Home</Text>
           </TouchableOpacity>
         </View>
-        <Text style={[type.headline, { marginTop: 20 }]}>Job not found</Text>
+        <Text style={[type.headline, styles.notFoundTitle]}>Job not found</Text>
         <Text style={styles.notFoundSub}>
           This entry may still be loading or has been removed.
         </Text>
@@ -65,7 +65,7 @@ export default function ActivityDetail() {
 
   return (
     <ScrollView
-      contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 50 }}
+      contentContainerStyle={{ paddingTop: insets.top, paddingBottom: Spacing.xxxl }}
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
@@ -113,26 +113,27 @@ const HOME_SLOP = hitSlopToReach(38, HitTarget);
 
 const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.background, paddingHorizontal: 20 },
+    container: { flex: 1, backgroundColor: c.background, paddingHorizontal: Spacing.screenHorizontal },
     notFoundHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    notFoundSub: { marginTop: 8, fontSize: 13, color: c.textMuted, lineHeight: 18 },
+    notFoundTitle: { marginTop: Spacing.xl },
+    notFoundSub: { marginTop: Spacing.sm, fontSize: 13, color: c.textMuted, lineHeight: 18 },
     header: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: 20,
-      paddingVertical: 12,
+      paddingHorizontal: Spacing.screenHorizontal,
+      paddingVertical: Spacing.md,
       backgroundColor: c.background + 'DB', // ~0.86 alpha, theme-aware
     },
     backBtn: {
-      paddingVertical: 4,
+      paddingVertical: Spacing.xs,
       minHeight: HitTarget,
       justifyContent: 'center',
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 4,
+      gap: Spacing.xs,
     },
     backText: { fontFamily: FontFamilies.sansBold, fontSize: 14, color: c.primary, fontWeight: '600' },
-    headerRight: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-    body: { paddingHorizontal: 20, paddingTop: 6 },
+    headerRight: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+    body: { paddingHorizontal: Spacing.screenHorizontal, paddingTop: Spacing.sm },
   });

@@ -1,4 +1,5 @@
 import { Colors } from '../../../design-tokens/colors';
+import { Spacing } from '../../../design-tokens/spacing';
 import { makeTypography } from '../../../design-tokens/typography';
 import { makeStyles } from '../InsightBriefCard.styles';
 
@@ -8,13 +9,20 @@ it('exports a styles object with expected keys', () => {
   expect(styles.readLink).toBeDefined();
 });
 
-it('defaults type when the caller omits it and takes font families from it (GOO-435)', () => {
-  // InsightBriefCard.tsx still calls makeStyles(colors); the default keeps the
-  // families flowing from the themed variants.
+it('carries no decorative glow blob (baseline-ui: no glows or colour washes)', () => {
+  const styles = makeStyles(Colors, makeTypography(Colors)) as Record<string, unknown>;
+  expect(styles.insightGlow).toBeUndefined();
+});
+
+it('takes card spacing from the Spacing scale', () => {
   const styles = makeStyles(Colors, makeTypography(Colors));
-  const type = makeTypography(Colors);
-  expect(styles.insightTitle.fontFamily).toBe(type.title2.fontFamily);
-  expect(styles.insightEyebrow.fontFamily).toBe(type.captionBold.fontFamily);
+  expect(styles.insightCard.marginHorizontal).toBe(Spacing.xl);
+  expect(styles.insightCard.padding).toBe(Spacing.xl);
+});
+
+it('takes the title font family from the themed variants (GOO-435)', () => {
+  const styles = makeStyles(Colors, makeTypography(Colors));
+  expect(styles.insightTitle.fontFamily).toBe(makeTypography(Colors).title2.fontFamily);
 });
 
 it('accepts an explicit type and keeps the deliberate size and color overrides', () => {

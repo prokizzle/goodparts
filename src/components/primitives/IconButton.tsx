@@ -1,6 +1,7 @@
 import { ReactNode } from 'react';
 import { StyleSheet, TouchableOpacity } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { HitTarget } from '../../design-tokens/spacing';
 import { GoodPartsIcon, GoodPartsIconName } from '../GoodPartsIcon';
 
 interface IconButtonProps {
@@ -47,9 +48,9 @@ export function IconButton({
 const styles = StyleSheet.create({
   iconButton: {
     position: 'relative',
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: HitTarget,
+    height: HitTarget,
+    borderRadius: HitTarget / 2,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 0.5,

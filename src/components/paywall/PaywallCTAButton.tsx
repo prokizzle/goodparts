@@ -1,5 +1,5 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Radius } from '../../design-tokens/spacing';
+import { Radius, Spacing } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { packageTypeLabel, ctaLabel } from '../paywallCopy';
 
@@ -71,10 +71,10 @@ const makeStyles = (
       alignItems: 'center',
       backgroundColor: colors.surfaceCard,
       borderRadius: Radius.lg,
-      padding: 16,
+      padding: Spacing.lg,
       borderWidth: 0.5,
       borderColor: colors.hairline,
-      gap: 12,
+      gap: Spacing.md,
     },
     left: {
       flex: 1,
@@ -83,15 +83,18 @@ const makeStyles = (
       ...type.headline,
       color: colors.textPrimary,
     },
+    // Prices compare across stacked cards — tabular figures keep the digits aligned.
     price: {
       ...type.body,
       color: colors.textSecondary,
       marginTop: 2,
+      fontVariant: ['tabular-nums'],
     },
     priceDetail: {
       ...type.caption,
       color: colors.textMuted,
       marginTop: 2,
+      fontVariant: ['tabular-nums'],
     },
     // The recommended card is distinguished by border weight alone. Deliberately
     // no accent background: the sheet is read by someone who was just stopped
@@ -101,8 +104,8 @@ const makeStyles = (
       borderColor: colors.primary,
     },
     btn: {
-      paddingHorizontal: 20,
-      paddingVertical: 10,
+      paddingHorizontal: Spacing.xl,
+      paddingVertical: Spacing.md,
       borderRadius: Radius.pill,
     },
     btnPrimary: {

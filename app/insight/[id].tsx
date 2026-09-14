@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ContentMenu } from '../../src/components/ContentMenu';
@@ -8,7 +8,7 @@ import { ReflectButton } from '../../src/components/ReflectButton';
 import { evidenceCaption, evidenceLabel } from '../../src/components/journal/insightEvidenceSelectors';
 import { currentInsight, insightDetailParagraphs } from '../../src/components/journal/insightDetailSelectors';
 import { entryRefLabel, splitEntryRefs } from '../../src/components/journal/insightRefs';
-import { SectionHead, PressableSurface } from '../../src/components/primitives';
+import { InlineError, LOADING_REGION_A11Y, SectionHead, PressableSurface, Skeleton } from '../../src/components/primitives';
 import { Typography } from '../../src/design-tokens/typography';
 import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
 import { insightSubject } from '../../src/data/reflectSubject';
@@ -16,7 +16,7 @@ import { insightFields } from '../../src/services/contentActions';
 import { useJournalStore, type FSInsight } from '../../src/store/journalStore';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
-import { useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
+import { accountDataKey, useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
 
 export default function InsightDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -31,18 +31,28 @@ export default function InsightDetail() {
     storeInsight ? { id, insight: storeInsight } : null,
   );
   const insight = currentInsight(storeInsight, resolved, id);
+  // A rejected fetch is not a missing insight: keep it apart from `resolved` (which means the
+  // server answered) so a transient failure offers Retry instead of claiming it's gone.
+  const [failedId, setFailedId] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   // Drop this screen's own copy when the account changes. It stays mounted while
   // Settings and sign-in are pushed over it, and it falls back to this local copy exactly
   // when the store is empty — which is the state a switch leaves the store in (GOO-556).
-  const accountUid = useJournalStore((s) => s.uid);
+  // Also when rows move into the account under the same uid, as a merge does (GOO-523).
+  const accountKey = useJournalStore((s) => accountDataKey(s.uid, s.accountDataGeneration));
   useResetOnAccountChange(
-    accountUid,
+    accountKey,
     useCallback(() => {
       setResolved(null);
+      setFailedId(null);
+      // A fetch that was pending (resolved already null) or already failed would otherwise
+      // leave every load dependency unchanged, so no request for the new account would start.
+      setAttempt((n) => n + 1);
     }, []),
   );
   const isResolved = !!storeInsight || resolved?.id === id;
+  const loadFailed = !isResolved && failedId === id;
 
   useEffect(() => {
     if (!insight) return;
@@ -52,13 +62,19 @@ export default function InsightDetail() {
   useEffect(() => {
     if (!id || storeInsight || resolved?.id === id) return;
     let alive = true;
-    loadInsight(id).then((value) => {
-      if (!alive) return;
-      setResolved({ id, insight: value });
-      if (value) markInsightRead(id);
-    });
+    loadInsight(id)
+      .then((value) => {
+        if (!alive) return;
+        setResolved({ id, insight: value });
+        if (value) markInsightRead(id);
+      })
+      .catch(() => {
+        // A failed fetch must settle, or the skeleton would stand forever — but as a
+        // failure, not as "no longer available".
+        if (alive) setFailedId(id);
+      });
     return () => { alive = false; };
-  }, [id, storeInsight, resolved, loadInsight, markInsightRead]);
+  }, [id, storeInsight, resolved, loadInsight, markInsightRead, attempt]);
 
   if (!insight) {
     return (
@@ -67,15 +83,30 @@ export default function InsightDetail() {
           <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
           <Text style={styles.backText}>Back</Text>
         </TouchableOpacity>
-        {!isResolved ? <ActivityIndicator color={colors.textMuted} style={styles.loader} /> : (
+        {loadFailed ? (
+          <InlineError
+            message="Couldn’t load this insight. Check your connection."
+            onRetry={() => {
+              setFailedId(null);
+              setAttempt((n) => n + 1);
+            }}
+            style={styles.loadError}
+          />
+        ) : !isResolved ? (
+          <View {...LOADING_REGION_A11Y} style={styles.loader}>
+            <Skeleton width="30%" height={12} />
+            <Skeleton width="80%" height={28} />
+            <Skeleton width="100%" />
+            <Skeleton width="92%" />
+            <Skeleton width="64%" />
+          </View>
+        ) : (
           <>
             <Text style={[type.title2, styles.missingTitle]}>Insight no longer available</Text>
             <Text style={[type.subheadline, styles.missingBody]}>Your current insights may have been refreshed since this one was opened.</Text>
             {/* GOO-438: link-like action labels are informational text — accentText
-                (accent was 2.37:1 on the light background). */}
-            <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => setResolved(null)} style={styles.currentButton} accessibilityRole="button">
-              <Text style={[type.subheadline, { color: colors.accentText }]}>Try again</Text>
-            </TouchableOpacity>
+                (accent was 2.37:1 on the light background). One action: the
+                current insights are where this one's replacement lives. */}
             <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.replace('/insights')} style={styles.currentButton} accessibilityRole="button">
               <Text style={[type.subheadline, { color: colors.accentText }]}>See current insights</Text>
             </TouchableOpacity>
@@ -95,11 +126,12 @@ export default function InsightDetail() {
         <ContentMenu fields={insightFields(insight)} shareHeading={insight.title} contentLabel="insight" />
       </View>
       <View style={styles.body}>
-        {/* GOO-438: the eyebrow is informational — accentText fallback (a
-            server-supplied accentColor still overrides). The trailing '.' on the
+        {/* GOO-438: the eyebrow is informational — accentText. The server's
+            accentColor is not used: it is a light-palette hex that ignores the
+            theme and would add a second accent hue to the view. The trailing '.' on the
             title stays `accent`: decorative punctuation (WCAG 1.4.3 decoration
             exemption) — do not "re-fix" it. */}
-        <Text style={[type.sectionEyebrow, { color: insight.accentColor || colors.accentText }]}>{insight.type.toUpperCase()}</Text>
+        <Text style={[type.sectionEyebrow, { color: colors.accentText }]}>{insight.type.toUpperCase()}</Text>
         <Text style={[type.display, styles.title]}>{insight.title}<Text style={{ color: colors.accent }}>.</Text></Text>
         {/* GOO-456: summary leads (textPrimary), expanded copy follows — the
             model is told not to repeat the summary in the detail.
@@ -140,7 +172,7 @@ export default function InsightDetail() {
                     <Text style={[type.subheadline, styles.rowTitle]} numberOfLines={2}>{evidenceLabel(entry)}</Text>
                     <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />
                   </View>
-                  <Text style={[type.caption, { color: colors.textMuted }]}>{evidenceCaption(entry)}</Text>
+                  <Text style={[type.caption, styles.tabular, { color: colors.textMuted }]} numberOfLines={1}>{evidenceCaption(entry)}</Text>
                 </PressableSurface>
               ))}
             </View>
@@ -154,8 +186,8 @@ export default function InsightDetail() {
               {insight.parts.map((part) => (
                 <PressableSurface key={part.id} elevated={false} style={styles.partRow} onPress={() => router.push({ pathname: '/part/[id]', params: { id: part.id } })} accessibilityLabel={`Open part: ${part.name}`}>
                   <View style={styles.rowTitle}>
-                    <Text style={[type.subheadline, { color: colors.textPrimary }]}>{part.name}</Text>
-                    <Text style={[type.caption, { color: colors.textMuted }]}>{part.roleCategory}</Text>
+                    <Text style={[type.subheadline, { color: colors.textPrimary }]} numberOfLines={2}>{part.name}</Text>
+                    <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={1}>{part.roleCategory}</Text>
                   </View>
                   <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />
                 </PressableSurface>
@@ -170,12 +202,13 @@ export default function InsightDetail() {
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
   missing: { flex: 1, backgroundColor: colors.background, paddingHorizontal: Spacing.screenHorizontal },
-  loader: { marginTop: Spacing.xxxl, alignSelf: 'flex-start' },
+  loader: { marginTop: Spacing.xxxl, gap: Spacing.md },
+  loadError: { marginTop: Spacing.xxxl },
   missingTitle: { marginTop: Spacing.xxl, color: colors.textPrimary },
   missingBody: { marginTop: Spacing.sm, color: colors.textSecondary },
   currentButton: { minHeight: HitTarget + Spacing.xs, justifyContent: 'center', alignSelf: 'flex-start', marginTop: Spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.screenHorizontal, paddingVertical: Spacing.sm },
-  backButton: { minHeight: HitTarget + Spacing.xs, flexDirection: 'row', alignItems: 'center', gap: 4, justifyContent: 'center', paddingRight: Spacing.md, alignSelf: 'flex-start' },
+  backButton: { minHeight: HitTarget + Spacing.xs, flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, justifyContent: 'center', paddingRight: Spacing.md, alignSelf: 'flex-start' },
   backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
   body: { paddingHorizontal: Spacing.screenHorizontal, paddingTop: Spacing.sm },
   title: { marginTop: Spacing.xs, color: colors.textPrimary },
@@ -190,5 +223,6 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet
   row: { padding: Spacing.lg, borderRadius: Radius.lg, minHeight: HitTarget + Spacing.xs },
   rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.md },
   rowTitle: { flex: 1, color: colors.textPrimary },
+  tabular: { fontVariant: ['tabular-nums'] },
   partRow: { padding: Spacing.lg, borderRadius: Radius.lg, minHeight: HitTarget + Spacing.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 });

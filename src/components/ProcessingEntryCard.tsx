@@ -1,8 +1,8 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { PipelineJob, stagesFor, jobProgress } from '../data/pipeline';
-import { Radius } from '../design-tokens/spacing';
-import { FontFamilies, Tracking } from '../design-tokens/typography';
+import { stageTone } from '../data/jobTones';
+import { Radius, Shadow, Spacing } from '../design-tokens/spacing';
 import { useTheme } from '../theme/ThemeContext';
 import { WorkingIndicator } from './WorkingIndicator';
 import { GoodPartsIcon } from './GoodPartsIcon';
@@ -14,12 +14,13 @@ interface Props {
 
 export function ProcessingEntryCard({ job }: Props) {
   const router = useRouter();
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const isFailed = job.state === 'failed';
   const jobStages = stagesFor(job);
   const stage = jobStages[Math.min(Math.max(job.stageIndex, 0), jobStages.length - 1)] ?? jobStages[0];
-  const tone = isFailed ? colors.error : stage.tone;
+  // stageTone, not stage.tone: the stage hexes are light-palette ink.
+  const tone = isFailed ? colors.error : stageTone(colors, stage.tone);
 
   return (
     <PressableSurface
@@ -29,14 +30,16 @@ export function ProcessingEntryCard({ job }: Props) {
       accessibilityLabel={`Open background job: ${job.title}`}
     >
       <View style={styles.header}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
-          <Text style={styles.hint}>{job.entryHint || 'Just now'}</Text>
+        <View style={styles.meta}>
+          <Text style={[type.chipLabel, styles.hint]} numberOfLines={1}>
+            {job.entryHint || 'Just now'}
+          </Text>
           {/* GOO-438: the voice badge (11px!) and its '~' glyph are
               informational — accentText (accent was 2.67:1 on the card). */}
           {job.sub && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-              <Text style={{ fontSize: 11, color: colors.accentText }}>~</Text>
-              <Text style={[styles.voiceBadge, { color: colors.accentText }]}>
+            <View style={styles.voice}>
+              <Text style={[type.chipLabel, { color: colors.accentText }]}>~</Text>
+              <Text style={[type.chipLabel, { color: colors.accentText }]} numberOfLines={1}>
                 {job.sub.replace('Voice · ', '')}
               </Text>
             </View>
@@ -59,19 +62,20 @@ export function ProcessingEntryCard({ job }: Props) {
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
   card: {
-    padding: 14, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard,
+    padding: Spacing.cardPadding, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard,
     borderWidth: 1, borderColor: colors.hairline,
-    shadowColor: '#2e3b2a', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 2,
+    ...Shadow.cardSubtle,
   },
-  cardFailed: { borderColor: 'rgba(196,91,74,0.2)' },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  hint: { fontFamily: FontFamilies.sansBold, fontSize: 11.5, fontWeight: '600', color: colors.textMuted, letterSpacing: Tracking.subtle },
-  voiceBadge: { fontFamily: FontFamilies.sansBold, fontSize: 11.5, fontWeight: '600' },
-  statusText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, fontStyle: 'italic', marginBottom: 10 },
+  cardFailed: { borderColor: `${colors.error}33` },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.md },
+  meta: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, flex: 1 },
+  hint: { flexShrink: 1 },
+  voice: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, flexShrink: 1 },
+  statusText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, fontStyle: 'italic', marginBottom: Spacing.md },
   statusTextFailed: { color: colors.textPrimary },
   progressTrack: {
-    height: 4, borderRadius: 2, marginTop: 10,
-    backgroundColor: 'rgba(46,59,42,0.07)', overflow: 'hidden',
+    height: 4, borderRadius: 2, marginTop: Spacing.md,
+    backgroundColor: colors.hairline, overflow: 'hidden',
   },
   progressFill: { height: 4, borderRadius: 2 },
 });

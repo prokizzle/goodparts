@@ -53,10 +53,6 @@ export const ConstellationDot = React.memo(function ConstellationDot({
           top: y,
           backgroundColor: colour,
           transform: [{ scale }],
-          shadowColor: colour,
-          shadowOffset: { width: 0, height: 0 },
-          shadowOpacity: 0.13,
-          shadowRadius: 3,
         },
       ]}
     />

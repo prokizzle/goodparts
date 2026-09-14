@@ -1,5 +1,5 @@
 import type { TextStyle } from 'react-native';
-import { Typography, makeTypography, type TypographyVariant, FontFamilies } from '../typography';
+import { Typography, makeTypography, type TypographyVariant, FontFamilies, Tracking } from '../typography';
 import { Colors, ColorsDark, type ThemeColors } from '../colors';
 
 describe('Typography', () => {
@@ -38,6 +38,25 @@ describe('Typography', () => {
     },
   );
 
+  it.each([
+    ['captionLabel', 12, 'DMSans-Regular', Tracking.label],
+    ['captionBoldTracked', 12, 'DMSans-Bold', Tracking.subtle],
+    ['captionBoldLabel', 12, 'DMSans-Bold', Tracking.label],
+    ['chipLabel', 11.5, 'DMSans-Bold', Tracking.subtle],
+    ['microLabel', 11, 'DMSans-Bold', Tracking.label],
+    ['microWide', 11, 'DMSans-Bold', Tracking.wide],
+    ['microEyebrow', 11, 'DMSans-Bold', Tracking.eyebrow],
+    ['badgeLabel', 10, 'DMSans-Bold', Tracking.wide],
+  ] as const)('tracked variant %s is %spt %s on its Tracking token', (variant, size, family, track) => {
+    expect(Typography[variant].fontSize).toBe(size);
+    expect(Typography[variant].fontFamily).toBe(family);
+    expect(Typography[variant].letterSpacing).toBe(track);
+  });
+
+  it('captionLabel uppercases, so stat labels and eyebrows need no transform of their own', () => {
+    expect(Typography.captionLabel.textTransform).toBe('uppercase');
+  });
+
   it('keeps non-color styling intact', () => {
     expect(Typography.journalTime.fontVariant).toEqual(['tabular-nums']);
     expect(Typography.sectionEyebrow.textTransform).toBe('uppercase');
@@ -61,6 +80,14 @@ describe('makeTypography', () => {
     caption: 'textMuted',
     captionBold: 'textMuted',
     journalTime: 'textMuted',
+    captionLabel: 'textMuted',
+    captionBoldTracked: 'textMuted',
+    captionBoldLabel: 'textMuted',
+    chipLabel: 'textMuted',
+    microLabel: 'textMuted',
+    microWide: 'textMuted',
+    microEyebrow: 'textSecondary',
+    badgeLabel: 'textMuted',
   };
 
   it.each(Object.entries(VARIANT_ROLE))(

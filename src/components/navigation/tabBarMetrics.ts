@@ -25,6 +25,15 @@ export const TAB_BAR_HEIGHT = {
 /** The base variant floats above the screen edge; only it has this margin. */
 export const TAB_BAR_BASE_MARGIN_BOTTOM = 18;
 
+/**
+ * The base variant's bottom margin at render time: its floating gap PLUS the bottom
+ * safe-area inset, so the bar clears the home indicator / gesture bar instead of
+ * floating 18pt above the raw screen edge and under the system chrome.
+ */
+export function tabBarBaseMarginBottom(bottomInset: number): number {
+  return TAB_BAR_BASE_MARGIN_BOTTOM + safeLength(bottomInset);
+}
+
 /** Which NativeTabBar variant Metro resolves for an OS — the key into TAB_BAR_HEIGHT. */
 export type TabBarPlatform = keyof typeof TAB_BAR_HEIGHT;
 
@@ -43,8 +52,9 @@ export function tabBarPlatform(os: string = Platform.OS): TabBarPlatform {
  * bar has to grow by `bottomInset` itself or its buttons sit under the nav-bar scrim and
  * taps land on Back/Home/Recents (GOO-481).
  *
- * iOS already bakes the home indicator into its 88, and the base variant floats clear of
- * the edge by its own margin, so neither adds the inset — doing so would double-pad.
+ * iOS already bakes the home indicator into its 88, and the base variant carries the inset
+ * in its bottom MARGIN (tabBarBaseMarginBottom), not its height — adding it here would
+ * double-pad.
  */
 export function tabBarHostHeight(
   bottomInset: number,
@@ -70,7 +80,7 @@ export function tabBarOccupiedHeight(
   bottomInset: number,
   platform: TabBarPlatform = tabBarPlatform(),
 ): number {
-  if (platform === 'base') return TAB_BAR_HEIGHT.base + TAB_BAR_BASE_MARGIN_BOTTOM;
+  if (platform === 'base') return TAB_BAR_HEIGHT.base + tabBarBaseMarginBottom(bottomInset);
   return tabBarHostHeight(bottomInset, platform);
 }
 

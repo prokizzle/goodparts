@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, TextInput, Alert } from 'react-native';
+import { ScrollView, View, Text, TouchableOpacity, StyleSheet, TextInput, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { FontFamilies, Tracking, Typography } from '../../src/design-tokens/typography';
-import { HitTarget, Radius, hitSlopToReach } from '../../src/design-tokens/spacing';
-import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
+import { FontFamilies, Typography } from '../../src/design-tokens/typography';
+import { HitTarget, Radius, Spacing, hitSlopToReach } from '../../src/design-tokens/spacing';
+import {
+  InlineError,
+  PartChip,
+  SectionHead,
+  SkeletonCards,
+  SkeletonRows,
+  SurfaceCard,
+  PressableSurface,
+} from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph } from '../../src/components/partRoleGlyph';
 import { mentionTypeGlyph } from '../../src/components/mentionTypeGlyph';
@@ -21,7 +29,8 @@ import { ReflectButton } from '../../src/components/ReflectButton';
 import { mentionSubject } from '../../src/data/reflectSubject';
 import { mentionFields } from '../../src/services/contentActions';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
-import { useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
+import { accountDataKey, useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
+import { useKeyedLoad } from '../../src/hooks/useKeyedLoad';
 import { captureSession } from '../../src/store/sessionScope';
 
 type Appearance = { entryId: string; context: string | null; createdAt: string | null };
@@ -56,23 +65,37 @@ export default function MentionDetail() {
   const mentions = useJournalStore((s) => s.mentions);
 
   // Direct-fetch result keyed by id, so a stale fetch can't show for another mention.
-  const [resolved, setResolved] = useState<{ id: string; mention: FSMention | null } | null>(null);
-  const [appearances, setAppearances] = useState<Appearance[]>([]);
-  const [relatedParts, setRelatedParts] = useState<RelatedPart[]>([]);
+  // `failed` keeps a rejected fetch apart from "not found", so an outage offers Retry.
+  const [resolved, setResolved] = useState<{ id: string; mention: FSMention | null; failed?: boolean } | null>(null);
+  // Bumped on an account switch: when a direct fetch is pending, `resolved` is already null,
+  // so clearing it alone would not restart the fetch for the new account.
+  const [directAttempt, setDirectAttempt] = useState(0);
+  // Both lists are keyed by id, so a previous mention's rows can never show for
+  // this one, and a failed load is an error rather than an empty section.
+  const loadAppearances = useCallback(
+    (personId: string): Promise<Appearance[]> => loadMentionAppearances(personId, APPEARANCE_CAP),
+    [loadMentionAppearances],
+  );
+  const appearanceLoad = useKeyedLoad(id, loadAppearances);
+  const relatedLoad = useKeyedLoad<RelatedPart[]>(id, loadRelatedParts);
+  const retryAppearances = appearanceLoad.retry;
+  const retryRelated = relatedLoad.retry;
 
   // Drop this screen's own copy when the account changes. It stays mounted while
   // Settings and sign-in are pushed over it, and it falls back to this local copy exactly
   // when the store is empty — which is the state a switch leaves the store in (GOO-556).
-  const accountUid = useJournalStore((s) => s.uid);
+  // Also when rows move into the account under the same uid, as a merge does (GOO-523).
+  const accountKey = useJournalStore((s) => accountDataKey(s.uid, s.accountDataGeneration));
   useResetOnAccountChange(
-    accountUid,
+    accountKey,
     useCallback(() => {
       setResolved(null);
-    setAppearances([]);
-    setRelatedParts([]);
-    }, []),
+      setDirectAttempt((n) => n + 1);
+      // Reload for the new account rather than leaving the previous one's rows.
+      retryAppearances();
+      retryRelated();
+    }, [retryAppearances, retryRelated]),
   );
-  const [loading, setLoading] = useState(false);
   // Rename is opt-in rather than an always-live field: this screen is mostly read-only,
   // and a bare TextInput on the title invites edits nobody meant to make.
   const [editing, setEditing] = useState(false);
@@ -97,53 +120,16 @@ export default function MentionDetail() {
         if (alive) setResolved({ id, mention: m });
       })
       .catch(() => {
-        if (alive) setResolved({ id, mention: null });
+        if (alive) setResolved({ id, mention: null, failed: true });
       });
     return () => {
       alive = false;
     };
-  }, [id, storeMention, resolved, loadMention]);
-
-  // Appearances — cleared on id change so a previous mention's entries don't linger.
-  useEffect(() => {
-    setAppearances([]);
-    if (!id) {
-      setLoading(false);
-      return;
-    }
-    let alive = true;
-    setLoading(true);
-    loadMentionAppearances(id, APPEARANCE_CAP)
-      .then((a) => {
-        if (alive) setAppearances(a);
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [id, loadMentionAppearances]);
-
-  // Related parts (parts co-occurring in this person's entries, GOO-307). Cleared on
-  // id change so a previous mention's parts don't linger.
-  useEffect(() => {
-    setRelatedParts([]);
-    if (!id) return;
-    let alive = true;
-    loadRelatedParts(id)
-      .then((r) => {
-        if (alive) setRelatedParts(r);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [id, loadRelatedParts]);
+  }, [id, storeMention, resolved, loadMention, directAttempt]);
 
   if (!mention) {
     return (
-      <View style={[styles.notFound, { paddingTop: insets.top + 60 }]}>
+      <View style={[styles.notFound, { paddingTop: insets.top + Spacing.xxxl }]}>
         <TouchableOpacity
           activeOpacity={ActiveOpacity}
           onPress={() => router.back()}
@@ -155,13 +141,21 @@ export default function MentionDetail() {
           <Text style={styles.backText}>Back</Text>
         </TouchableOpacity>
         {!mentionResolved ? (
-          <View style={{ marginTop: 32, alignItems: 'flex-start' }}>
-            <ActivityIndicator color={colors.textMuted} />
+          <View style={styles.notFoundLoading}>
+            <SkeletonRows count={1} />
+            <SkeletonCards count={1} />
           </View>
+        ) : resolved?.failed ? (
+          // Clearing `resolved` re-runs the direct fetch above.
+          <InlineError
+            message="Couldn’t load this mention."
+            onRetry={() => setResolved(null)}
+            style={styles.notFoundTitle}
+          />
         ) : (
           <>
-            <Text style={[type.title2, { marginTop: 24 }]}>Mention not found</Text>
-            <Text style={[type.subheadline, { marginTop: 6 }]}>
+            <Text style={[type.title2, styles.notFoundTitle]}>Mention not found</Text>
+            <Text style={[type.subheadline, styles.notFoundBody]}>
               It may still be loading, or it has been removed.
             </Text>
           </>
@@ -214,7 +208,12 @@ export default function MentionDetail() {
           { text: 'Cancel', style: 'cancel' },
           {
             text: 'Merge',
+            // Irreversible: this mention is folded into the other and its screen closes.
+            style: 'destructive',
             onPress: () => {
+              // The Alert can be answered after an account switch; these ids belong to the
+              // account the rename ran under, so never merge them through another account.
+              if (!session.isCurrent()) return;
               void (async () => {
                 setBusy(true);
                 try {
@@ -225,9 +224,13 @@ export default function MentionDetail() {
                   // it does not complete the screen would be left disabled with a permanent
                   // "Saving…" and no way back out of it.
                   if (mounted.current) setBusy(false);
-                  router.back();
+                  if (session.isCurrent()) router.back();
                 } catch {
                   if (!mounted.current) return;
+                  if (!session.isCurrent()) {
+                    setBusy(false);
+                    return;
+                  }
                   Alert.alert('Merge failed', 'Could not merge these mentions. Please try again.');
                   setBusy(false);
                 }
@@ -246,7 +249,7 @@ export default function MentionDetail() {
 
   return (
     <ScrollView
-      contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 60 }}
+      contentContainerStyle={{ paddingTop: insets.top, paddingBottom: Spacing.xxxl }}
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
@@ -280,9 +283,9 @@ export default function MentionDetail() {
               </Text>
             )}
           </View>
-          <View style={{ flex: 1, gap: 6 }}>
+          <View style={styles.heroText}>
             {editing ? (
-              <View style={{ gap: 8 }}>
+              <View style={styles.renameStack}>
                 <TextInput
                   value={draft}
                   onChangeText={setDraft}
@@ -295,7 +298,7 @@ export default function MentionDetail() {
                   onSubmitEditing={() => void onRename()}
                   returnKeyType="done"
                 />
-                <View style={{ flexDirection: 'row', gap: 12 }}>
+                <View style={styles.renameActions}>
                   <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => setEditing(false)} disabled={busy} hitSlop={CANCEL_SLOP} accessibilityRole="button">
                     <Text style={styles.renameAction}>Cancel</Text>
                   </TouchableOpacity>
@@ -307,7 +310,7 @@ export default function MentionDetail() {
                 </View>
               </View>
             ) : (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View style={styles.nameRow}>
                 <Text style={[type.title2, { flexShrink: 1 }]}>
                   {mention.name || mention.canonicalName}
                 </Text>
@@ -343,9 +346,9 @@ export default function MentionDetail() {
               {(() => {
                 const v = valenceLabel(mention.valence);
                 if (!v) return null;
-                const tone =
-                  v.tone === 'warm' ? colors.success : v.tone === 'tense' ? colors.error : colors.textMuted;
-                return <PartChip label={v.label} tone={tone} compact />;
+                // One neutral tone for every valence: the relationship chip already
+                // carries the view's accent, and the word ("Warm", "Tense") says it.
+                return <PartChip label={v.label} tone={colors.textSecondary} compact />;
               })()}
             </View>
           </View>
@@ -408,11 +411,17 @@ export default function MentionDetail() {
           )}
         </View>
 
-        {relatedParts.length > 0 && (
+        {relatedLoad.view.status === 'error' && (
+          <>
+            <SectionHead title="Related parts" style={styles.section} />
+            <InlineError message="Couldn’t load the related parts." onRetry={relatedLoad.retry} />
+          </>
+        )}
+        {relatedLoad.view.status === 'ready' && relatedLoad.view.value.length > 0 && (
           <>
             <SectionHead title="Related parts" style={styles.section} />
             <View style={styles.relatedList}>
-              {relatedParts.map((p) => {
+              {relatedLoad.view.value.map((p) => {
                 const tone =
                   // GOO-437: themed fallback — resolved per render, not baked at load.
                   p.color && HEX_COLOR.test(p.color) ? p.color : roleCategoryToColor(colors, p.roleCategory);
@@ -420,7 +429,7 @@ export default function MentionDetail() {
                   <TouchableOpacity
                     key={p.id}
                     style={[styles.relatedChip, { borderColor: tone + '55' }]}
-                    activeOpacity={0.74}
+                    activeOpacity={ActiveOpacity}
                     onPress={() => router.push({ pathname: '/part/[id]', params: { id: p.id } })}
                     accessibilityLabel={`Open the ${p.name} part`}
                     accessibilityRole="button"
@@ -437,15 +446,25 @@ export default function MentionDetail() {
         )}
 
         <SectionHead title="Where they came up" style={styles.section} />
-        {loading ? (
-          <View style={styles.loading}>
-            <ActivityIndicator color={colors.textMuted} />
+        {appearanceLoad.view.status === 'loading' ? (
+          <SkeletonCards count={3} lines={2} style={styles.loading} />
+        ) : appearanceLoad.view.status === 'error' ? (
+          <InlineError message="Couldn’t load where this mention came up." onRetry={appearanceLoad.retry} />
+        ) : appearanceLoad.view.value.length === 0 ? (
+          <View style={styles.empty}>
+            <Text style={type.subheadline}>No entries recorded for this mention yet.</Text>
+            <TouchableOpacity
+              activeOpacity={ActiveOpacity}
+              onPress={() => router.replace('/journal')}
+              style={styles.emptyAction}
+              accessibilityRole="button"
+            >
+              <Text style={styles.renameAction}>Back to journal</Text>
+            </TouchableOpacity>
           </View>
-        ) : appearances.length === 0 ? (
-          <Text style={[type.subheadline, styles.empty]}>No entries recorded for this mention yet.</Text>
         ) : (
           <View style={styles.appearanceList}>
-            {appearances.map((a, i) => {
+            {appearanceLoad.view.value.map((a, i) => {
               const dateLabel = a.createdAt ? formatEntryDate(new Date(a.createdAt)).date : null;
               return (
                 <PressableSurface
@@ -459,11 +478,11 @@ export default function MentionDetail() {
                     <Text style={styles.appearanceDate}>{dateLabel ?? 'Entry'}</Text>
                     <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />
                   </View>
-                  {a.context ? <Text style={styles.context}>{a.context}</Text> : null}
+                  {a.context ? <Text style={styles.context} numberOfLines={3}>{a.context}</Text> : null}
                 </PressableSurface>
               );
             })}
-            {appearances.length >= APPEARANCE_CAP && (
+            {appearanceLoad.view.value.length >= APPEARANCE_CAP && (
               <Text style={[type.caption, styles.cap]}>Showing the {APPEARANCE_CAP} most recent.</Text>
             )}
           </View>
@@ -475,21 +494,28 @@ export default function MentionDetail() {
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnType<typeof useTheme>['type']) =>
   StyleSheet.create({
-    notFound: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 18 },
+    notFound: { flex: 1, backgroundColor: colors.background, paddingHorizontal: Spacing.screenHorizontal },
+    notFoundLoading: { marginTop: Spacing.xxxl, gap: Spacing.lg },
+    notFoundTitle: { marginTop: Spacing.xxl },
+    notFoundBody: { marginTop: Spacing.sm },
     // Row, so the ContentMenu sits beside the back button rather than under it.
     // entry/[id].tsx was already a row; these two only ever held one child.
     header: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: 18,
-      paddingTop: 8,
-      paddingBottom: 4,
+      paddingHorizontal: Spacing.screenHorizontal,
+      paddingTop: Spacing.sm,
+      paddingBottom: Spacing.xs,
     },
-    backBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6, paddingRight: 12, alignSelf: 'flex-start', minHeight: HitTarget, justifyContent: 'center' },
+    backBtn: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, paddingVertical: Spacing.xs, paddingRight: Spacing.md, alignSelf: 'flex-start', minHeight: HitTarget, justifyContent: 'center' },
     backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
-    body: { paddingHorizontal: 18 },
-    hero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },
+    body: { paddingHorizontal: Spacing.screenHorizontal },
+    hero: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingTop: Spacing.xs },
+    heroText: { flex: 1, gap: Spacing.xs },
+    renameStack: { gap: Spacing.sm },
+    renameActions: { flexDirection: 'row', gap: Spacing.md },
+    nameRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
     // GOO-438: link-like action label — informational text, accentText.
     renameAction: {
       fontFamily: Typography.headline.fontFamily,
@@ -505,7 +531,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
       // meaningful UI graphic (WCAG 1.4.11 needs 3:1; accent was 2.37:1 on the
       // light background), so it takes the same ink as the action label.
       borderBottomColor: colors.accentText,
-      paddingVertical: 4,
+      paddingVertical: Spacing.xs,
     },
     avatar: {
       width: 52,
@@ -515,41 +541,49 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
       justifyContent: 'center',
       backgroundColor: colors.accent + '22',
     },
-    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-    card: { padding: 16, marginTop: 18 },
-    reflect: { marginTop: 18, alignSelf: 'flex-start' },
-    statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 22, marginTop: 18 },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+    card: { padding: Spacing.cardPadding, marginTop: Spacing.lg },
+    reflect: { marginTop: Spacing.lg, alignSelf: 'flex-start' },
+    statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xl, marginTop: Spacing.lg },
     stat: { gap: 2 },
-    statValue: { ...type.title3 },
-    statLabel: { ...type.caption, textTransform: 'uppercase', letterSpacing: Tracking.label },
-    section: { paddingHorizontal: 0, paddingTop: 24, paddingBottom: 8 },
-    relatedList: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    // Counts and dates: tabular so the stats sit on even digit widths.
+    statValue: { ...type.title3, fontVariant: ['tabular-nums'] },
+    statLabel: { ...type.captionLabel },
+    section: { paddingHorizontal: 0, paddingTop: Spacing.xxl, paddingBottom: Spacing.sm },
+    relatedList: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
     relatedChip: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
+      gap: Spacing.sm,
       maxWidth: '100%',
       minHeight: HitTarget,
-      paddingVertical: 7,
-      paddingHorizontal: 11,
+      paddingVertical: Spacing.sm,
+      paddingHorizontal: Spacing.md,
       borderRadius: Radius.pill,
       borderWidth: 1,
       backgroundColor: colors.surfaceCard,
     },
     relatedGlyph: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
     relatedName: { flexShrink: 1, fontFamily: FontFamilies.sansBold, fontSize: 13.5, fontWeight: '700', color: colors.textPrimary },
-    loading: { paddingVertical: 12, alignItems: 'flex-start' },
-    empty: { marginTop: 2 },
-    appearanceList: { gap: 10 },
-    appearance: { padding: 14, borderRadius: Radius.lg, minHeight: HitTarget, justifyContent: 'center' },
+    loading: { paddingVertical: Spacing.xs },
+    empty: { marginTop: Spacing.xs, alignItems: 'flex-start' },
+    emptyAction: { minHeight: HitTarget, justifyContent: 'center' },
+    appearanceList: { gap: Spacing.sm },
+    appearance: { padding: Spacing.md, borderRadius: Radius.lg, minHeight: HitTarget, justifyContent: 'center' },
     appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    appearanceDate: { fontFamily: FontFamilies.sansBold, fontSize: 11.5, fontWeight: '700', color: colors.textMuted },
+    appearanceDate: {
+      fontFamily: FontFamilies.sansBold,
+      fontSize: 11.5,
+      fontWeight: '700',
+      color: colors.textMuted,
+      fontVariant: ['tabular-nums'],
+    },
     context: {
-      marginTop: 8,
+      marginTop: Spacing.sm,
       fontFamily: Typography.body.fontFamily,
       fontSize: 14,
       lineHeight: 20,
       color: colors.textSecondary,
     },
-    cap: { textAlign: 'center', paddingTop: 4 },
+    cap: { textAlign: 'center', paddingTop: Spacing.xs },
   });

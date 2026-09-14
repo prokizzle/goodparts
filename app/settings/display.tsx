@@ -3,6 +3,8 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { SettingsScreen, SettingsCard, SettingsGroupLabel } from '../../src/components/settings/SettingsScreen';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { useTheme } from '../../src/theme/ThemeContext';
+import { Spacing } from '../../src/design-tokens/spacing';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
 
 type SizeOption = {
   value: 'small' | 'medium' | 'large';
@@ -31,7 +33,7 @@ export default function DisplaySettingsScreen() {
           return (
             <TouchableOpacity
               key={option.value}
-              activeOpacity={0.7}
+              activeOpacity={ActiveOpacity}
               onPress={() => setTextSize(option.value)}
               // Radio, not button: sizes are an exclusive choice, and the
               // checkmark icon is hidden from VoiceOver — {checked} is the only
@@ -92,19 +94,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingVertical: 16,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: Spacing.lg,
   },
   check: {
     fontSize: 16,
-    marginLeft: 12,
+    marginLeft: Spacing.md,
   },
   previewBody: {
-    paddingHorizontal: 18,
-    paddingVertical: 18,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: Spacing.xl,
   },
   note: {
-    paddingHorizontal: 4,
-    marginTop: 2,
+    paddingHorizontal: Spacing.xs,
+    marginTop: Spacing.xs,
   },
 });

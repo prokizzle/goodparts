@@ -1,4 +1,5 @@
 import { StyleSheet, Text } from 'react-native';
+import { Spacing } from '../../../design-tokens/spacing';
 import { useTheme } from '../../../theme/ThemeContext';
 
 interface RecordHeroFooterProps {
@@ -6,11 +7,17 @@ interface RecordHeroFooterProps {
   hint?: string | null;
 }
 
+/** Sits directly under the mic, so a recording error is shown next to the action
+ *  that raised it. Announced as an alert when it appears. */
 export function RecordHeroFooter({ error, hint }: RecordHeroFooterProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
   if (error) {
-    return <Text style={styles.errorText}>{error}</Text>;
+    return (
+      <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="polite">
+        {error}
+      </Text>
+    );
   }
   if (hint) {
     return <Text style={styles.hintText}>{hint}</Text>;
@@ -20,17 +27,18 @@ export function RecordHeroFooter({ error, hint }: RecordHeroFooterProps) {
 
 const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
+    // errorText, not error: `error` is the fill colour and fails AA as copy.
     errorText: {
-      marginTop: 12,
+      marginTop: Spacing.md,
       fontSize: 12,
       lineHeight: 17,
-      color: c.error,
+      color: c.errorText,
       textAlign: 'center',
     },
     // GOO-438: 12px informational hint — accentDeep measured 2.82:1 on light
     // surfaces, so it reads in accentText.
     hintText: {
-      marginTop: 12,
+      marginTop: Spacing.md,
       fontSize: 12,
       lineHeight: 17,
       color: c.accentText,

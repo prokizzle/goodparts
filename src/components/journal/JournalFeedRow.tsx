@@ -1,4 +1,5 @@
 import { View, StyleSheet } from 'react-native';
+import { Spacing } from '../../design-tokens/spacing';
 import type { JournalEntry } from '../../data/model';
 import type { JournalFeedItem } from './journalFeedItems';
 import { JournalEntryCard } from './JournalEntryCard';
@@ -32,5 +33,5 @@ export function JournalFeedRow({ item, onOpenEntry }: JournalFeedRowProps) {
 const styles = StyleSheet.create({
   // ProcessingEntryCard carries no padding or margin of its own, so it gets both
   // here. JournalEntryCard already self-pads.
-  row: { paddingHorizontal: 18, marginBottom: 10 },
+  row: { paddingHorizontal: Spacing.xl, marginBottom: Spacing.md },
 });

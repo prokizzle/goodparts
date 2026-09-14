@@ -58,6 +58,11 @@ export const Colors = {
   textMuted: '#5e645b',
   textOnPrimary: '#ffffff',
   error: '#c45b4a',
+  // `error` is a FILL/border colour; as text it fails AA on every light surface
+  // (3.771 bg, 3.148 surface, 4.249 card). errorText is the same hue scaled
+  // darker until it clears 4.5:1 on bg/surface/card AND on the `${error}1a` /
+  // `${error}22` tints error copy sits on (floor 4.517, 22-tint over surface).
+  errorText: '#8f4236',
   success: '#5c8a54',
   // GOO-445: role hues re-spread for CVD separability — every pair now
   // measures >= 10 dE00 under protanopia, deuteranopia AND tritanopia
@@ -72,7 +77,21 @@ export const Colors = {
   protector: '#626c90',
   selfEnergy: '#a8b5a0',
   unknown: '#7f867d',
+  // Faint ink for dividers, progress tracks and spine connectors (0.07-0.08).
   hairline: 'rgba(46,59,42,0.07)',
+  // The heavier faint ink: radio/step outlines, dashed rings, inactive dots
+  // (the 0.10-0.18 literals).
+  hairlineStrong: 'rgba(46,59,42,0.18)',
+  // Custom toggles mimic the platform switch: iOS systemFill off-track, and a
+  // thumb that stays white in both themes.
+  switchTrackOff: 'rgba(120,120,128,0.18)',
+  switchThumb: '#ffffff',
+  // Brand-mandated sign-in surfaces (and their busy placeholders). Apple: black
+  // button on light, white on dark. Google: its Light / Dark button fills.
+  appleButton: '#000000',
+  appleButtonText: '#ffffff',
+  googleButton: '#ffffff',
+  googleButtonText: '#1f1f1f',
 } as const;
 
 // Every theme palette shares this shape. ColorsDark is checked against it
@@ -145,6 +164,10 @@ export const ColorsDark = {
   textMuted: '#8e9a83',
   textOnPrimary: '#1a1e18',
   error: '#d97a68',
+  // Dark error passes as text on the bare surfaces but dips to 3.74 on its own
+  // `${error}22` tint; errorText is error lifted toward white until every
+  // surface and tint host clears 4.5:1 (floor 4.518).
+  errorText: '#df8f80',
   success: '#84b078',
   // GOO-437: these role hues actually render now (roles resolve through the
   // theme instead of a module-scope ROLES bound to Colors.*). They carry TWO
@@ -174,6 +197,14 @@ export const ColorsDark = {
   // dark it is the border + fill that carry elevation (shadows don't render on
   // a dark canvas; see Shadow in spacing.ts).
   hairline: 'rgba(255,255,255,0.08)',
+  hairlineStrong: 'rgba(255,255,255,0.18)',
+  // iOS systemFill's dark value — the light 18% grey vanishes on the dark canvas.
+  switchTrackOff: 'rgba(120,120,128,0.32)',
+  switchThumb: '#ffffff',
+  appleButton: '#ffffff',
+  appleButtonText: '#000000',
+  googleButton: '#131314',
+  googleButtonText: '#e3e3e3',
 } satisfies ThemeColors;
 
 // Role vocabulary mirrors the backend analysis output (PROTECTOR / EXILE /

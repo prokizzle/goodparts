@@ -1,7 +1,9 @@
 import { useRef } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../../theme/ThemeContext';
-import { Tracking } from '../../../design-tokens/typography';
+import { Spacing } from '../../../design-tokens/spacing';
+import { ActiveOpacity } from '../../../design-tokens/interaction';
+import { useReduceMotionLive } from '../../../hooks/useReduceMotionLive';
 import { GoodPartsIcon } from '../../GoodPartsIcon';
 
 interface RecordHeroRecordingProps {
@@ -16,6 +18,9 @@ export function RecordHeroRecording({ durationLabel, partialTranscript, promptTe
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
   const scrollRef = useRef<ScrollView>(null);
+  // Live Reduce Motion: the transcript follows its tail with a jump instead of a
+  // smooth scroll when the user has asked for less motion.
+  const reduceMotion = useReduceMotionLive();
   const hasText = !!partialTranscript && partialTranscript.trim().length > 0;
   return (
     <View style={styles.recordContent}>
@@ -26,7 +31,7 @@ export function RecordHeroRecording({ durationLabel, partialTranscript, promptTe
       ) : null}
       <View style={styles.recordingStateRow}>
         <View style={styles.liveDot} />
-        <Text style={styles.recordingLabel}>RECORDING</Text>
+        <Text style={[type.microWide, styles.recordingLabel]}>RECORDING</Text>
       </View>
       <Text style={styles.recordTimer}>{durationLabel}</Text>
       {hasText ? (
@@ -34,7 +39,7 @@ export function RecordHeroRecording({ durationLabel, partialTranscript, promptTe
           ref={scrollRef}
           style={styles.transcriptBox}
           contentContainerStyle={styles.transcriptContent}
-          onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+          onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: reduceMotion !== true })}
           showsVerticalScrollIndicator={false}
         >
           <Text style={styles.transcriptText}>{partialTranscript}</Text>
@@ -45,7 +50,7 @@ export function RecordHeroRecording({ durationLabel, partialTranscript, promptTe
       <TouchableOpacity
         onPress={onPress}
         style={styles.recordOrbStop}
-        activeOpacity={0.86}
+        activeOpacity={ActiveOpacity}
         accessibilityLabel="Stop recording"
         accessibilityRole="button"
       >
@@ -71,14 +76,14 @@ const makeStyles = (
     lineHeight: 18,
     color: colors.textSecondary,
     textAlign: 'center',
-    marginBottom: 10,
-    paddingHorizontal: 8,
+    marginBottom: Spacing.md,
+    paddingHorizontal: Spacing.sm,
   },
   recordingStateRow: {
     minHeight: 28,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: Spacing.sm,
   },
   liveDot: {
     width: 8,
@@ -86,12 +91,9 @@ const makeStyles = (
     borderRadius: 4,
     backgroundColor: colors.error,
   },
+  // Copy on the canvas takes errorText; `error` stays the fill (dot, stop orb).
   recordingLabel: {
-    fontFamily: type.captionBold.fontFamily,
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.error,
-    letterSpacing: Tracking.wide,
+    color: colors.errorText,
   },
   recordTimer: {
     fontFamily: type.display.fontFamily,
@@ -105,16 +107,16 @@ const makeStyles = (
     lineHeight: 19,
     color: colors.textSecondary,
     textAlign: 'center',
-    marginTop: 8,
+    marginTop: Spacing.sm,
   },
   transcriptBox: {
     alignSelf: 'stretch',
     maxHeight: 132,
-    marginTop: 12,
-    marginHorizontal: 4,
+    marginTop: Spacing.md,
+    marginHorizontal: Spacing.xs,
   },
   transcriptContent: {
-    paddingVertical: 2,
+    paddingVertical: Spacing.xs,
   },
   transcriptText: {
     fontFamily: type.journalBody.fontFamily,
@@ -123,17 +125,14 @@ const makeStyles = (
     color: colors.textPrimary,
     textAlign: 'center',
   },
+  // No coloured glow under the stop orb: the solid error fill carries it.
   recordOrbStop: {
     width: 78,
     height: 78,
     borderRadius: 39,
-    marginTop: 18,
+    marginTop: Spacing.xl,
     backgroundColor: colors.error,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: colors.error,
-    shadowOffset: { width: 0, height: 7 },
-    shadowOpacity: 0.28,
-    shadowRadius: 16,
   },
   });

@@ -9,12 +9,14 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
-import { useReducedMotion } from "react-native-reanimated";
-import { HitTarget, hitSlopToReach } from "../../../design-tokens/spacing";
+import { HitTarget, Shadow, Spacing, hitSlopToReach } from "../../../design-tokens/spacing";
+import { ActiveOpacity } from "../../../design-tokens/interaction";
+import { useReduceMotionLive } from "../../../hooks/useReduceMotionLive";
 import { FontFamilies } from "../../../design-tokens/typography";
 import { useTheme } from "../../../theme/ThemeContext";
 import { ContentMenu } from "../../ContentMenu";
 import { GoodPartsIcon } from "../../GoodPartsIcon";
+import { confirmDestructive } from "../../primitives";
 import { isSpecificPrompt, type PromptOption } from "../promptGenerator";
 import {
   CHEVRON_GUTTER,
@@ -95,16 +97,26 @@ export function RecordHeroIdle({
           label: "Stop asking this",
           // Optional call: canDismissPrompt already proved the handler is wired, but the
           // narrowing does not survive the helper, and asserting would outlive the check.
-          onPress: () => onDismissPrompt?.(selected.id as string),
+          //
+          // Retiring a prompt cannot be undone from the app, so it confirms first.
+          onPress: () =>
+            confirmDestructive({
+              title: "Stop asking this?",
+              message: "This question won't be suggested again.",
+              confirmLabel: "Stop asking",
+              onConfirm: () => onDismissPrompt?.(selected.id as string),
+            }),
         },
       ]}
     />
   ) : null;
-  const reduceMotion = useReducedMotion();
+  // Live, not Reanimated's start-up snapshot. Unknown (null) counts as reduced, so a
+  // Reduce Motion user never sees a first rotation before the async check resolves.
+  const reduceMotion = useReduceMotionLive();
   const autoRotate = shouldAutoRotate({
     count: options.length,
     hasInteracted,
-    reduceMotion,
+    reduceMotion: reduceMotion !== false,
   });
 
   // Keep the pager aligned to the selected index when it changes externally (e.g.
@@ -196,7 +208,7 @@ export function RecordHeroIdle({
               <TouchableOpacity
                 onPress={() => step(-1)}
                 style={[styles.chevron, styles.chevronLeft]}
-                activeOpacity={0.6}
+                activeOpacity={ActiveOpacity}
                 accessibilityLabel="Previous prompt"
                 accessibilityRole="button"
               >
@@ -211,7 +223,7 @@ export function RecordHeroIdle({
               <TouchableOpacity
                 onPress={() => step(1)}
                 style={[styles.chevron, styles.chevronRight]}
-                activeOpacity={0.6}
+                activeOpacity={ActiveOpacity}
                 accessibilityLabel="Next prompt"
                 accessibilityRole="button"
               >
@@ -227,9 +239,9 @@ export function RecordHeroIdle({
               read as a row of decoration — the report's "they also look like they could
               be a design separator" — while one stretched marker among circles is the
               shape people already know as pagination. */}
-          {/* GOO-438: the active dot stays `accent` — colour is NOT the sole
-              indicator (the active marker is the elongated pill, per the comment
-              above), so this is decorative reinforcement, not a 1.4.11 graphic. */}
+          {/* The active dot takes textSecondary, not accent: the mic orb is this
+              card's one accent. Colour is still not the sole indicator — the active
+              marker is the elongated pill, per the comment above. */}
           <View style={styles.dots}>
             {options.map((opt, i) => (
               <View
@@ -239,7 +251,7 @@ export function RecordHeroIdle({
                   i === index && styles.dotActive,
                   {
                     backgroundColor:
-                      i === index ? colors.accent : colors.hairline,
+                      i === index ? colors.textSecondary : colors.hairline,
                   },
                 ]}
               />
@@ -273,7 +285,7 @@ export function RecordHeroIdle({
       <TouchableOpacity
         onPress={onPress}
         style={styles.recordOrb}
-        activeOpacity={0.86}
+        activeOpacity={ActiveOpacity}
         accessibilityLabel={
           isSpecific
             ? "Record a response to this prompt"
@@ -288,7 +300,7 @@ export function RecordHeroIdle({
       {isSpecific && (
         <TouchableOpacity
           onPress={onRecordFree}
-          activeOpacity={0.7}
+          activeOpacity={ActiveOpacity}
           hitSlop={FREE_LINK_SLOP}
           style={styles.freeLink}
           accessibilityLabel="Record a free entry instead"
@@ -306,8 +318,8 @@ export function RecordHeroIdle({
   );
 }
 
-// GOO-439: link width is content-driven and credibly >= 44; the 8pt top slop
-// stays inside the 14pt margin below the orb, so the two targets don't overlap.
+// GOO-439: link width is content-driven and credibly >= HitTarget; the top slop
+// stays inside the Spacing.lg margin below the orb, so the two targets don't overlap.
 const FREE_LINK_SLOP = hitSlopToReach(HitTarget, 28);
 
 const makeStyles = (
@@ -364,13 +376,13 @@ const makeStyles = (
       lineHeight: 25,
       color: colors.textPrimary,
       textAlign: "center",
-      marginTop: 6,
-      marginBottom: 14,
+      marginTop: Spacing.sm,
+      marginBottom: Spacing.lg,
     },
     dots: {
       flexDirection: "row",
-      gap: 6,
-      marginBottom: 14,
+      gap: Spacing.sm,
+      marginBottom: Spacing.lg,
       // Stretch + centre, so the row spans the card and the dots stay optically centred
       // within it. Without the stretch the row sizes to the dots' intrinsic width and the
       // absolutely-positioned menu anchors to THAT — landing on top of the dots near the
@@ -393,18 +405,16 @@ const makeStyles = (
       backgroundColor: colors.accentDeep,
       alignItems: "center",
       justifyContent: "center",
-      shadowColor: colors.accentDeep,
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.28,
-      shadowRadius: 14,
+      // A neutral token shadow, not an accent-tinted glow.
+      ...Shadow.card,
     },
     freeLink: {
       minHeight: 28,
-      marginTop: 14,
+      marginTop: Spacing.lg,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 4,
+      gap: Spacing.xs,
     },
     freeLinkText: {
       // GOO-502: a bare fontWeight falls back to the system font; pair it with

@@ -1,9 +1,10 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { Radius } from '../../design-tokens/spacing';
+import { Radius, Spacing } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { STEP_COPY, HOW_IT_WORKS_STEPS } from './onboardingCopy';
+import { makeOnboardingStyles } from './onboardingStyles';
 
 interface OnboardingHowItWorksProps {
   onNext: () => void;
@@ -13,53 +14,64 @@ const copy = STEP_COPY[2];
 
 export function OnboardingHowItWorks({ onNext }: OnboardingHowItWorksProps) {
   const { colors, type } = useTheme();
-  const styles = makeStyles(colors, type);
+  const base = makeOnboardingStyles(colors, type);
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView contentContainerStyle={base.screen}>
       <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>{copy.eyebrow}</Text>
-      {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation
-          (WCAG 1.4.3 decoration exemption). Do not "re-fix" to accentText. */}
-      <Text style={[type.display, { fontSize: 30, marginTop: 10 }]}>
-        Speak, then listen<Text style={{ color: colors.accent }}>.</Text>
+      {/* Decorative punctuation (WCAG 1.4.3 decoration exemption) on the view's one
+          accent — primary, shared with the highlighted first step and the CTA. */}
+      <Text style={[type.display, base.headline, { fontSize: 30 }]}>
+        Speak, then listen<Text style={base.accentMark}>.</Text>
       </Text>
-      <View style={{ marginTop: 24, gap: 12 }}>
+      <View style={base.list}>
         {HOW_IT_WORKS_STEPS.map((s, i) => (
           <View
             key={i}
             style={[
               styles.howStep,
-              i === 0 && { backgroundColor: colors.primary + '14', borderColor: colors.primary + '33' },
+              { backgroundColor: colors.surfaceCard, borderColor: colors.hairline },
+              i === 0 && { backgroundColor: `${colors.primary}14`, borderColor: `${colors.primary}33` },
             ]}
           >
-            <View style={[styles.howStepIcon, i === 0 && { backgroundColor: colors.primary }]}>
+            <View
+              style={[styles.howStepIcon, { backgroundColor: i === 0 ? colors.primary : colors.surface }]}
+            >
               <GoodPartsIcon name={s.icon} size={20} color={i === 0 ? colors.textOnPrimary : colors.textPrimary} />
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={styles.text}>
               <Text style={[type.headline, { color: i === 0 ? colors.primary : colors.textPrimary }]}>
                 {s.title}
               </Text>
-              <Text style={[type.caption, { color: colors.textSecondary, marginTop: 2 }]}>
-                {s.desc}
-              </Text>
+              <Text style={[type.caption, styles.desc, { color: colors.textSecondary }]}>{s.desc}</Text>
             </View>
           </View>
         ))}
       </View>
-      <TouchableOpacity style={styles.cta} onPress={onNext} activeOpacity={0.85} accessibilityRole="button">
-        <Text style={styles.ctaText}>{copy.ctaLabel}</Text>
+      <TouchableOpacity style={base.cta} onPress={onNext} activeOpacity={0.85} accessibilityRole="button">
+        <Text style={base.ctaText}>{copy.ctaLabel}</Text>
       </TouchableOpacity>
     </ScrollView>
   );
 }
 
-const makeStyles = (
-  colors: ReturnType<typeof useTheme>['colors'],
-  type: ReturnType<typeof useTheme>['type'],
-) =>
-  StyleSheet.create({
-    screen: { padding: 32, paddingBottom: 160 },
-    cta: { marginTop: 32, height: 54, borderRadius: Radius.xl, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(63,80,56,0.25)' },
-    ctaText: { fontFamily: type.headline.fontFamily, fontSize: 15, fontWeight: '700', color: colors.textOnPrimary },
-    howStep: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: Radius.lg, backgroundColor: colors.surfaceCard, borderWidth: 0.5, borderColor: colors.hairline },
-    howStepIcon: { width: 46, height: 46, borderRadius: Radius.md, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
-  });
+const ICON_TILE = 46;
+
+const styles = StyleSheet.create({
+  howStep: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    padding: Spacing.lg,
+    borderRadius: Radius.lg,
+    borderWidth: 0.5,
+  },
+  howStepIcon: {
+    width: ICON_TILE,
+    height: ICON_TILE,
+    borderRadius: Radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  text: { flex: 1 },
+  desc: { marginTop: Spacing.xs },
+});

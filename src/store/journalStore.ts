@@ -25,7 +25,7 @@ import {
   type PendingTranscription,
 } from './pendingTranscriptions';
 import { pendingTranscriptionsAfterSessionChange } from './pendingTranscriptionSession';
-import { captureSession, type SessionIdentity } from './sessionScope';
+import { captureSession, type SessionIdentity, type SessionScope } from './sessionScope';
 import { authSessionTransition } from './authSessionSync';
 import { isStaleBootstrapAfterAuthRead } from './bootstrapSessionCheck';
 import { createLoadSequencer } from './loadSequence';
@@ -167,6 +167,12 @@ interface JournalState {
   uid: string | null; isAuthenticated: boolean; isLoading: boolean;
   /** Advanced on every session transition; see SessionIdentity. */
   sessionEpoch: number;
+  /**
+   * Advanced when rows may have moved into the current account without a session transition:
+   * after every bootstrap, which follows a sign-in's merge, and when a deferred merge retry's
+   * reload lands. Detail screens key their own fetches on it; see hooks/useResetOnAccountChange.
+   */
+  accountDataGeneration: number;
   entries: FSEntry[]; parts: FSPart[]; mentions: FSMention[]; insights: FSInsight[];
   pipelineStatuses: Record<string, PipelineStatusRecord>;
   pipelineErrors: Record<string, string>;
@@ -237,6 +243,8 @@ interface JournalState {
   clearAccountScopedState: () => void;
   /** The current session identity, for session-scoped writes (see sessionScope.ts). */
   sessionIdentity: () => SessionIdentity;
+  /** Advances accountDataGeneration, so mounted detail screens refetch what they hold. */
+  markAccountDataChanged: () => void;
   /** Apply a Supabase auth state change to the store's session identity (GOO-556). */
   syncAuthSession: (sessionUserId: string | null, event: string) => void;
   /** Subscribe the store to Supabase auth state changes; returns the unsubscribe. */
@@ -373,9 +381,23 @@ function toFSInsight(x: Insight): FSInsight {
   };
 }
 
+/**
+ * The catch arm of the detail-screen loaders (entry parts/persons, part and mention
+ * appearances, related parts, part, mention). They rethrow instead of resolving `[]`/`null`
+ * because the screens tell a failed load (inline error + Retry) from an empty one ("not
+ * found", "none yet"): swallowing the error rendered every outage as missing data. A session
+ * that moved while the request was in flight still resolves empty, failure or not — that
+ * answer belongs to an account that is gone, so there is nothing to retry (GOO-556).
+ */
+function rethrowUnlessStale<T>(error: unknown, session: SessionScope, empty: T): T {
+  if (!session.isCurrent()) return empty;
+  throw error;
+}
+
 export const useJournalStore = create<JournalState>((set, get) => ({
   uid: null, isAuthenticated: false, isLoading: true,
   sessionEpoch: 0,
+  accountDataGeneration: 0,
   entries: [], parts: [], mentions: [], insights: [],
   pipelineStatuses: {}, pipelineErrors: {}, entryIds: [],
   hasMoreEntries: false, isLoadingMore: false, entriesPageError: null,
@@ -411,6 +433,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   },
 
   sessionIdentity: () => ({ uid: get().uid, epoch: get().sessionEpoch }),
+
+  markAccountDataChanged: () => set({ accountDataGeneration: get().accountDataGeneration + 1 }),
 
   syncAuthSession: (sessionUserId, event) => {
     const transition = authSessionTransition(get().uid, sessionUserId, event);
@@ -571,6 +595,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         void get().initialize();
         return;
       }
+      // Rows can arrive in this account under the same uid: the sign-in before this bootstrap
+      // redeemed its merge claim after swapping sessions, or this bootstrap redeemed a deferred
+      // one. Detail screens that refetched at the swap hold answers from before the rows moved.
+      get().markAccountDataChanged();
       addAppBreadcrumb('journal', 'Journal data loaded');
       // A claim this bootstrap could not settle gets follow-ups, and so do rows it moved that the
       // load above did not put on screen. This bootstrap is often the one straight after a deferred
@@ -1629,7 +1657,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         return session.isCurrent() ? rows : [];
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadEntryParts', entryId } });
-        return [];
+        return rethrowUnlessStale(e, session, []);
       }
     }
     try {
@@ -1655,7 +1683,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       return entryParts;
     } catch (e) {
       Sentry.captureException(toError(e), { tags: { flow: 'loadEntryParts', entryId } });
-      return [];
+      return rethrowUnlessStale(e, session, []);
     }
   },
 
@@ -1670,7 +1698,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         return session.isCurrent() ? rows : [];
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadEntryPersons', entryId } });
-        return [];
+        return rethrowUnlessStale(e, session, []);
       }
     }
     try {
@@ -1688,7 +1716,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       return entryPersons;
     } catch (e) {
       Sentry.captureException(toError(e), { tags: { flow: 'loadEntryPersons', entryId } });
-      return [];
+      return rethrowUnlessStale(e, session, []);
     }
   },
 
@@ -1703,7 +1731,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         return session.isCurrent() ? rows : [];
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadPartAppearances', partId } });
-        return [];
+        return rethrowUnlessStale(e, session, []);
       }
     }
     // Firestore has no efficient reverse entry_parts lookup (would scan every
@@ -1724,7 +1752,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         return { ...part, color: part.color ?? undefined };
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadPart', partId } });
-        return null;
+        return rethrowUnlessStale(e, session, null);
       }
     }
     try {
@@ -1745,7 +1773,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       };
     } catch (e) {
       Sentry.captureException(toError(e), { tags: { flow: 'loadPart', partId } });
-      return null;
+      return rethrowUnlessStale(e, session, null);
     }
   },
 
@@ -1760,7 +1788,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         return session.isCurrent() ? rows : [];
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadMentionAppearances', personId } });
-        return [];
+        return rethrowUnlessStale(e, session, []);
       }
     }
     // No efficient reverse entry_persons lookup in Firestore — Supabase-only.
@@ -1777,7 +1805,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       return session.isCurrent() ? rows : [];
     } catch (e) {
       Sentry.captureException(toError(e), { tags: { flow: 'loadRelatedParts', personId } });
-      return [];
+      return rethrowUnlessStale(e, session, []);
     }
   },
 
@@ -1805,7 +1833,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           : null;
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadMention', personId } });
-        return null;
+        return rethrowUnlessStale(e, session, null);
       }
     }
     try {
@@ -1831,7 +1859,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       };
     } catch (e) {
       Sentry.captureException(toError(e), { tags: { flow: 'loadMention', personId } });
-      return null;
+      return rethrowUnlessStale(e, session, null);
     }
   },
 }));
@@ -1863,7 +1891,11 @@ const mergeClaimRetry = createMergeClaimRetry({
     } catch {
       return false;
     }
-    return scope.isCurrent() && useJournalStore.getState().error === null;
+    const landed = scope.isCurrent() && useJournalStore.getState().error === null;
+    // The claim moved rows into this account without changing its uid, so the detail screens'
+    // own fetches need the refresh the store just had (GOO-523).
+    if (landed) useJournalStore.getState().markAccountDataChanged();
+    return landed;
   },
   // 'inactive' counts as foreground: iOS reports it for system sheets and Notification Centre over
   // a running app, and 'unknown' at launch. Only a backgrounded app skips a follow-up.

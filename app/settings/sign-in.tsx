@@ -29,13 +29,19 @@ import {
 import { useJournalStore } from '../../src/store/journalStore';
 import { hasPendingMergeClaim } from '../../src/supabase/auth';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
-import { Radius, hitSlopToReach } from '../../src/design-tokens/spacing';
+import { Radius, Spacing, hitSlopToReach } from '../../src/design-tokens/spacing';
+import { InlineError } from '../../src/components/primitives';
+
+const SIGN_IN_FAILED_MESSAGE = 'We couldn’t sign you in. Please try again.';
 
 export default function SignInScreen() {
-  const { colors, scheme, type } = useTheme();
+  // `resolved`, not `scheme`: scheme stays 'system' on a dark device, and the brand buttons
+  // must match the palette actually in use.
+  const { colors, resolved, type } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [pending, setPending] = useState<AuthProvider | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   // Set synchronously on tap. `pending` is read from the render that handled the tap, and two
   // taps before the next render share it, so it cannot stop a second native flow on its own.
   const inFlight = useRef(false);
@@ -48,11 +54,19 @@ export default function SignInScreen() {
       mounted.current = false;
     };
   }, []);
+  // Inline while the screen is up. A failure that lands after Close would set state on a screen
+  // that is gone, and the user would hear nothing, so it falls back to the Alert this screen used
+  // before these failures moved inline.
+  const reportFailure = (inline: string, title: string, message: string) => {
+    if (mounted.current) setFailure(inline);
+    else Alert.alert(title, message);
+  };
 
   const handleSignIn = async (provider: AuthProvider) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setPending(provider);
+    setFailure(null);
     // Whether the store has been re-bootstrapped by the time we leave. If the session swapped
     // and something after the swap then failed (the merge-claim redemption, say), the store has
     // already adopted and cleared the new account via its auth subscription, but nothing has
@@ -65,7 +79,7 @@ export default function SignInScreen() {
       // permanent (deriveAccount → signed-out). Don't navigate away as if it
       // worked — surface a failure and stay put.
       if (!account.signedIn) {
-        Alert.alert('Sign-in failed', 'We couldn’t sign you in. Please try again.');
+        reportFailure(SIGN_IN_FAILED_MESSAGE, 'Sign-in failed', SIGN_IN_FAILED_MESSAGE);
         return;
       }
       // Re-bootstrap: on a new device the fallback path switches uid, so reload
@@ -123,7 +137,7 @@ export default function SignInScreen() {
       // user (or the build) can do something about; everything else stays generic
       // (GOO-491). The Sentry capture already happened where it was classified.
       const copy = googleSignInFailureCopy(e instanceof GoogleSignInError ? e.kind : 'other');
-      Alert.alert(copy.title, copy.message);
+      reportFailure(`${copy.title}. ${copy.message}`, copy.title, copy.message);
     } finally {
       inFlight.current = false;
       setPending(null);
@@ -138,7 +152,7 @@ export default function SignInScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+      <View style={[styles.header, { paddingTop: insets.top + Spacing.sm }]}>
         <Pressable
           onPress={() => router.back()}
           // GOO-502/GOO-439: derived, not hand-rolled — floors the 36pt visual
@@ -170,16 +184,15 @@ export default function SignInScreen() {
               pointerEvents={busy ? 'none' : 'auto'}
             >
               {pending === 'apple' ? (
-                <View style={[styles.appleBusy, { backgroundColor: '#000000' }]}>
-                  {/* GOO-437: theme-invariant white — this placeholder mirrors the
-                      Apple-branded black button, whose ink is white in both themes. */}
-                  <ActivityIndicator color="#ffffff" />
+                <View style={[styles.appleBusy, { backgroundColor: colors.appleButton }]}>
+                  {/* Mirrors the Apple-branded button, which flips black/white with the scheme. */}
+                  <ActivityIndicator color={colors.appleButtonText} />
                 </View>
               ) : (
                 <AppleAuthentication.AppleAuthenticationButton
                   buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
                   buttonStyle={
-                    scheme === 'dark'
+                    resolved === 'dark'
                       ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
                       : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
                   }
@@ -193,17 +206,15 @@ export default function SignInScreen() {
 
           <View style={styles.googleWrap}>
             {pending === 'google' ? (
-              // GOO-437: theme-invariant white — mirrors the Google-branded
-              // sign-in button surface, which Google renders white regardless
-              // of app theme. Not a palette token on purpose.
-              <View style={[styles.googleBusy, { borderColor: colors.hairline, backgroundColor: '#ffffff' }]}>
-                <ActivityIndicator color="#1a1a1a" />
+              // Mirrors the Google-branded button, which follows the scheme (Light/Dark).
+              <View style={[styles.googleBusy, { borderColor: colors.hairline, backgroundColor: colors.googleButton }]}>
+                <ActivityIndicator color={colors.googleButtonText} />
               </View>
             ) : (
               <GoogleSigninButton
                 size={GoogleSigninButton.Size.Wide}
                 color={
-                  scheme === 'dark'
+                  resolved === 'dark'
                     ? GoogleSigninButton.Color.Dark
                     : GoogleSigninButton.Color.Light
                 }
@@ -214,6 +225,7 @@ export default function SignInScreen() {
             )}
           </View>
         </View>
+        {failure ? <InlineError message={failure} style={styles.failure} /> : null}
 
         <Text style={[type.caption, styles.disclaimer, { color: colors.textMuted }]}>
           Signing in links this journal to your account so your parts sync across devices.
@@ -229,7 +241,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    paddingHorizontal: 20,
+    paddingHorizontal: Spacing.xl,
   },
   closeButton: {
     width: 36,
@@ -239,26 +251,26 @@ const styles = StyleSheet.create({
   },
   body: {
     flex: 1,
-    paddingHorizontal: 28,
+    paddingHorizontal: Spacing.xxxl,
     justifyContent: 'center',
     alignItems: 'center',
   },
   glyph: {
-    marginBottom: 20,
+    marginBottom: Spacing.xl,
   },
   title: {
     textAlign: 'center',
-    marginBottom: 12,
+    marginBottom: Spacing.md,
   },
   subtitle: {
     textAlign: 'center',
-    marginBottom: 36,
+    marginBottom: Spacing.xxxl,
     maxWidth: 280,
   },
   buttons: {
     alignSelf: 'stretch',
     alignItems: 'center',
-    gap: 14,
+    gap: Spacing.lg,
   },
   appleWrap: {
     alignSelf: 'stretch',
@@ -289,9 +301,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  failure: {
+    alignSelf: 'stretch',
+    marginTop: Spacing.md,
+  },
   disclaimer: {
     textAlign: 'center',
-    marginTop: 28,
+    marginTop: Spacing.xxxl,
     maxWidth: 300,
   },
 });

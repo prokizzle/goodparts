@@ -1,5 +1,5 @@
 import { StyleSheet, Text, TouchableOpacity } from 'react-native';
-import { Radius } from '../../design-tokens/spacing';
+import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
@@ -21,6 +21,7 @@ export function PermissionsActionRow({ item, requesting, onPress }: Props) {
       disabled={requesting}
       activeOpacity={0.82}
       accessibilityRole="button"
+      accessibilityState={{ disabled: requesting, busy: requesting }}
     >
       <GoodPartsIcon
         name={item.iconFillName as any}
@@ -38,13 +39,13 @@ export function PermissionsActionRow({ item, requesting, onPress }: Props) {
 const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     button: {
-      minHeight: 48,
-      paddingHorizontal: 24,
+      minHeight: HitTarget,
+      paddingHorizontal: Spacing.xxl,
       borderRadius: Radius.lg,
       backgroundColor: c.accent,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 10,
+      gap: Spacing.sm,
     },
     buttonDisabled: {
       backgroundColor: c.surface,

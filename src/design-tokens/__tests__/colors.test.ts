@@ -435,6 +435,62 @@ describe('GOO-438: accent-as-text duty guard', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// THE ERROR-AS-TEXT DUTY GUARD
+//
+// Same split as accent/accentText: `error` fills dots, borders and tints;
+// `errorText` carries copy. Gated on every text surface AND on the error tints
+// that error copy sits on (`${error}1a` chips, `${error}22` panels).
+// ---------------------------------------------------------------------------
+describe('error-as-text duty guard', () => {
+  const TEXT_SURFACES = ['background', 'surface', 'surfaceCard'] as const;
+  const ERROR_TINT_ALPHAS = [0x1a / 255, 0x22 / 255];
+
+  it.each([
+    ['light', Colors],
+    ['dark', ColorsDark],
+  ] as const)('%s: errorText clears AA on every surface and every error tint', (_name, palette) => {
+    for (const surface of TEXT_SURFACES) {
+      expect(contrastRatio(palette.errorText, palette[surface])).toBeGreaterThanOrEqual(4.5);
+      for (const alpha of ERROR_TINT_ALPHAS) {
+        const tint = compositeAlpha(palette.error, alpha, palette[surface]);
+        expect(contrastRatio(palette.errorText, tint)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('control: light error itself fails AA as text on every surface', () => {
+    for (const surface of TEXT_SURFACES) {
+      expect(contrastRatio(Colors.error, Colors[surface])).toBeLessThan(4.5);
+    }
+  });
+});
+
+describe('control and brand tokens', () => {
+  it('switch thumb stays white in both themes, like the platform switch', () => {
+    expect(Colors.switchThumb).toBe('#ffffff');
+    expect(ColorsDark.switchThumb).toBe('#ffffff');
+  });
+
+  it('switch off-track is heavier in dark, where the light 18% grey vanishes', () => {
+    expect(Colors.switchTrackOff).toBe('rgba(120,120,128,0.18)');
+    expect(ColorsDark.switchTrackOff).toBe('rgba(120,120,128,0.32)');
+  });
+
+  it('Apple button is black on light and white on dark, with inverted ink', () => {
+    expect([Colors.appleButton, Colors.appleButtonText]).toEqual(['#000000', '#ffffff']);
+    expect([ColorsDark.appleButton, ColorsDark.appleButtonText]).toEqual(['#ffffff', '#000000']);
+  });
+
+  it.each([
+    ['light', Colors],
+    ['dark', ColorsDark],
+  ] as const)('%s: brand button ink clears AA on its own fill', (_name, palette) => {
+    expect(contrastRatio(palette.appleButtonText, palette.appleButton)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(palette.googleButtonText, palette.googleButton)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe('roleCategoryToColor prototype-collision inputs (regression)', () => {
   // Same latent bug as partRoleGlyph: a bare lookup on an object literal returns a
   // function for a prototype-member key, which `?? colors.unknown` cannot catch.

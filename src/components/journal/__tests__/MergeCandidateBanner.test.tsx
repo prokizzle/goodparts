@@ -1,7 +1,13 @@
 import React from 'react';
+import { Alert, type AlertButton } from 'react-native';
+import * as Sentry from '@sentry/react-native';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 
-import { MergeCandidateBanner } from '../MergeCandidateBanner';
+import {
+  DISMISS_FAILED_MESSAGE,
+  MERGE_FAILED_MESSAGE,
+  MergeCandidateBanner,
+} from '../MergeCandidateBanner';
 import { useJournalStore } from '../../../store/journalStore';
 
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
@@ -18,13 +24,17 @@ jest.mock('../../../theme/ThemeContext', () => {
     textPrimary: '#222',
     textSecondary: '#555',
     textMuted: '#999',
+    textOnPrimary: '#fff',
+    errorText: '#a33',
     white: '#fff',
   };
   return { useTheme: () => ({ colors, type: makeTypography(colors) }) };
 });
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 
-const mockStore = useJournalStore as unknown as jest.Mock;
+const mockStore = useJournalStore as unknown as jest.Mock & { getState: () => unknown };
+let identity = { uid: 'u1', epoch: 1 };
+mockStore.getState = () => ({ sessionIdentity: () => identity });
 
 const primary = { id: 'a', name: 'The Critic' };
 const secondary = { id: 'b', name: 'Inner Critic' };
@@ -43,6 +53,7 @@ const MERGE = 'Merge The Critic and Inner Critic';
 const DISMISS = 'Dismiss this suggestion';
 
 let state: Record<string, unknown>;
+let alertSpy: jest.SpyInstance;
 
 function setState(over: Record<string, unknown> = {}) {
   state = {
@@ -59,8 +70,12 @@ function setState(over: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  identity = { uid: 'u1', epoch: 1 };
+  alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   setState();
 });
+
+afterEach(() => alertSpy.mockRestore());
 
 /**
  * Presses inside an async `act` rather than leaving `fireEvent.press` bare, which is the
@@ -79,6 +94,14 @@ async function press(label: string) {
   });
 }
 
+/** Presses a button of the confirmation Alert (0 = Cancel, 1 = destructive confirm). */
+async function answerConfirm(index: 0 | 1) {
+  const buttons = alertSpy.mock.calls[0][2] as AlertButton[];
+  await act(async () => {
+    buttons[index].onPress?.();
+  });
+}
+
 describe('MergeCandidateBanner', () => {
   it('renders nothing when there are no merge candidates', async () => {
     setState({ serverPrompts: [] });
@@ -86,17 +109,82 @@ describe('MergeCandidateBanner', () => {
     expect(screen.toJSON()).toBeNull();
   });
 
-  it('shows the candidate and merges both parts with the suggested name', async () => {
+  it('asks destructively before merging, because a merge folds two parts', async () => {
     await render(<MergeCandidateBanner />);
     await press(MERGE);
+    expect(alertSpy).toHaveBeenCalledWith('Merge parts?', expect.any(String), expect.any(Array), {
+      cancelable: true,
+    });
+    expect((alertSpy.mock.calls[0][2] as AlertButton[])[1]).toMatchObject({ text: 'Merge', style: 'destructive' });
+    expect(state.mergeParts).not.toHaveBeenCalled();
+  });
+
+  it('merges both parts with the suggested name once confirmed', async () => {
+    await render(<MergeCandidateBanner />);
+    await press(MERGE);
+    await answerConfirm(1);
     expect(state.mergeParts).toHaveBeenCalledWith('a', 'b', 'The Critic');
     expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'answered');
   });
 
-  it('dismisses by retiring the prompt', async () => {
+  it('does not merge when the confirmation is cancelled', async () => {
+    await render(<MergeCandidateBanner />);
+    await press(MERGE);
+    await answerConfirm(0);
+    expect(state.mergeParts).not.toHaveBeenCalled();
+  });
+
+  it('does not merge when the account changed while the confirmation was open', async () => {
+    await render(<MergeCandidateBanner />);
+    await press(MERGE);
+    identity = { uid: 'u2', epoch: 2 };
+    await answerConfirm(1);
+    expect(state.mergeParts).not.toHaveBeenCalled();
+  });
+
+  it('neither retires the prompt nor reports when the account changes during the merge', async () => {
+    const mergeParts = jest.fn().mockImplementationOnce(async () => {
+      identity = { uid: 'u2', epoch: 2 };
+    });
+    setState({ mergeParts });
+    await render(<MergeCandidateBanner />);
+    await press(MERGE);
+    await answerConfirm(1);
+    expect(state.resolvePrompt).not.toHaveBeenCalled();
+
+    identity = { uid: 'u1', epoch: 1 };
+    alertSpy.mockClear();
+    mergeParts.mockImplementationOnce(async () => {
+      identity = { uid: 'u2', epoch: 2 };
+      throw new Error('boom');
+    });
+    await press(MERGE);
+    await answerConfirm(1);
+    expect(screen.queryByText(MERGE_FAILED_MESSAGE)).toBeNull();
+  });
+
+  it('shows a failed merge inline next to the actions, not as a second alert', async () => {
+    const failure = new Error('boom');
+    setState({ mergeParts: jest.fn().mockRejectedValue(failure) });
+    await render(<MergeCandidateBanner />);
+    expect(screen.queryByText(MERGE_FAILED_MESSAGE)).toBeNull();
+    await press(MERGE);
+    await answerConfirm(1);
+    expect(screen.getByText(MERGE_FAILED_MESSAGE)).toBeTruthy();
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(Sentry.captureException).toHaveBeenCalledWith(failure);
+    expect(state.resolvePrompt).not.toHaveBeenCalled();
+  });
+
+  it('shows a failed dismiss inline and clears it when the user tries again', async () => {
+    const resolvePrompt = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    setState({ resolvePrompt });
     await render(<MergeCandidateBanner />);
     await press(DISMISS);
-    expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'dismissed');
-    expect(state.mergeParts).not.toHaveBeenCalled();
+    expect(screen.getByText(DISMISS_FAILED_MESSAGE)).toBeTruthy();
+    expect(alertSpy).not.toHaveBeenCalled();
+    await press(DISMISS);
+    expect(screen.queryByText(DISMISS_FAILED_MESSAGE)).toBeNull();
+    expect(resolvePrompt).toHaveBeenCalledTimes(2);
   });
 });

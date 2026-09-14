@@ -30,6 +30,7 @@ import {
   enqueue,
   startNext,
   complete,
+  discardJobArtifacts,
   fail as failJob,
   defer as deferJob,
   hydrate,
@@ -45,6 +46,7 @@ import {
   adoptOwnerlessJobs,
   park as parkJob,
   patchJobInSnapshots,
+  type DiscardOutcome,
   type QueueState,
   type TranscriptionJob,
 } from './transcriptionQueue';
@@ -1077,13 +1079,19 @@ async function persistAddJob(job: TranscriptionJob): Promise<boolean> {
   return persisted;
 }
 
-/** Drop a jobId from the durable set and rewrite it (success / discard). */
-async function persistRemoveJob(jobId: string): Promise<void> {
-  return serializePersist(async () => {
+/**
+ * Drop a jobId from the durable set and rewrite it (success / discard). Resolves false when
+ * the write failed and the durable set was restored, so a discard can tell it didn't land.
+ */
+async function persistRemoveJob(jobId: string): Promise<boolean> {
+  let removed = true;
+  await serializePersist(async () => {
     const before = persistedJobs;
     persistedJobs = persistedJobs.filter((j) => j.jobId !== jobId);
-    if (!(await writePersistedJobs(persistedJobs))) persistedJobs = before;
+    removed = await writePersistedJobs(persistedJobs);
+    if (!removed) persistedJobs = before;
   });
+  return removed;
 }
 
 /** Stamp the server entry id onto a queued job immediately after submit succeeds. */
@@ -1130,11 +1138,14 @@ export async function markJobSubmitted(jobId: string, entryId: string): Promise<
   await persistMarkSubmitted(jobId, entryId);
 }
 
-async function deleteWav(wavUri: string): Promise<void> {
+/** Resolves false (after reporting) when the file could not be deleted; never rejects. */
+async function deleteWav(wavUri: string): Promise<boolean> {
   try {
     await FileSystem.deleteAsync(wavUri, { idempotent: true });
+    return true;
   } catch (e) {
     Sentry.captureException(e, { tags: { flow: 'deleteWav' } });
+    return false;
   }
 }
 
@@ -1663,12 +1674,20 @@ export async function retryTranscription(jobId: string): Promise<boolean> {
 /**
  * Discard a failed job: drop it from the runtime queue + durable set and delete
  * its WAV. (The store drops the pending card via resolvePendingTranscription.)
+ *
+ * Resolves 'discarded' only when BOTH the WAV and the durable record are gone. The pending card
+ * is the take's only Retry/Discard surface, so the caller keeps it otherwise. The WAV goes first
+ * and the order lives in discardJobArtifacts, where it is tested: a failed delete leaves the take
+ * whole and Retry still finds its record, and a record write that fails after the WAV is gone
+ * is reported as 'record-kept'. A second Discard finishes that, and the next launch purges it.
  */
-export async function discardTranscription(jobId: string): Promise<void> {
+export async function discardTranscription(jobId: string): Promise<DiscardOutcome> {
   queueState = failJob(queueState, jobId);
-  const job = persistedJobs.find((j) => j.jobId === jobId);
-  await persistRemoveJob(jobId);
-  await deleteWav(job ? job.wavUri : wavPathForJob(jobId));
+  return discardJobArtifacts(jobId, persistedJobs, {
+    deleteWav,
+    removeRecord: persistRemoveJob,
+    wavPathForJob,
+  });
 }
 
 /**

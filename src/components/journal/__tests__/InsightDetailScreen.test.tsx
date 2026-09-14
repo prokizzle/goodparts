@@ -78,4 +78,92 @@ describe('InsightDetail', () => {
     expect(loadInsight).toHaveBeenCalledWith('insight-1');
     expect(markInsightRead).toHaveBeenCalledWith('insight-1');
   });
+
+  it('settles a not-found answer into the unavailable state with one action', async () => {
+    const markInsightRead = jest.fn();
+    const loadInsight = jest.fn().mockResolvedValue(null);
+    mockStore.mockImplementation((selector: (state: unknown) => unknown) => selector({
+      insights: [],
+      markInsightRead,
+      loadInsight,
+    }));
+
+    await render(<InsightDetail />);
+
+    await waitFor(() => expect(screen.getByText('Insight no longer available')).toBeTruthy());
+    expect(markInsightRead).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'See current insights' }));
+    expect(mockReplace).toHaveBeenCalledWith('/insights');
+  });
+
+  it('shows a failed fetch as an error with Retry, not as a missing insight', async () => {
+    const markInsightRead = jest.fn();
+    const loadInsight = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(insight);
+    mockStore.mockImplementation((selector: (state: unknown) => unknown) => selector({
+      insights: [],
+      markInsightRead,
+      loadInsight,
+    }));
+
+    await render(<InsightDetail />);
+
+    await waitFor(() => expect(screen.getByText(/Couldn’t load this insight/)).toBeTruthy());
+    expect(screen.queryByText('Insight no longer available')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByText('A fuller explanation.')).toBeTruthy());
+    expect(loadInsight).toHaveBeenCalledTimes(2);
+    expect(markInsightRead).toHaveBeenCalledWith('insight-1');
+  });
+
+  it('starts a fresh fetch for the new account when the account changes mid-load', async () => {
+    const markInsightRead = jest.fn();
+    const loadInsight = jest.fn()
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce(insight);
+    const state = { uid: 'u1', insights: [], markInsightRead, loadInsight };
+    mockStore.mockImplementation((selector: (s: unknown) => unknown) => selector(state));
+
+    await render(<InsightDetail />);
+    expect(loadInsight).toHaveBeenCalledTimes(1);
+
+    state.uid = 'u2';
+    await screen.rerender(<InsightDetail />);
+
+    await waitFor(() => expect(screen.getByText('A fuller explanation.')).toBeTruthy());
+    expect(loadInsight).toHaveBeenCalledTimes(2);
+  });
+
+  it('refetches a "no longer available" answer when rows move into the same account', async () => {
+    // A merge claim moves the anonymous account's rows in after the sign-in swap, so the uid
+    // does not change when they arrive (GOO-523).
+    const markInsightRead = jest.fn();
+    const loadInsight = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(insight);
+    const state = { uid: 'u1', accountDataGeneration: 0, insights: [], markInsightRead, loadInsight };
+    mockStore.mockImplementation((selector: (s: unknown) => unknown) => selector(state));
+
+    await render(<InsightDetail />);
+    await waitFor(() => expect(screen.getByText('Insight no longer available')).toBeTruthy());
+
+    state.accountDataGeneration = 1;
+    await screen.rerender(<InsightDetail />);
+
+    await waitFor(() => expect(screen.getByText('A fuller explanation.')).toBeTruthy());
+    expect(loadInsight).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a skeleton, not a spinner, while a cold link loads', async () => {
+    const loadInsight = jest.fn(() => new Promise(() => {}));
+    mockStore.mockImplementation((selector: (state: unknown) => unknown) => selector({
+      insights: [],
+      markInsightRead: jest.fn(),
+      loadInsight,
+    }));
+
+    await render(<InsightDetail />);
+
+    expect(screen.getByLabelText('Loading')).toBeTruthy();
+    expect(screen.queryByText('Insight no longer available')).toBeNull();
+  });
 });

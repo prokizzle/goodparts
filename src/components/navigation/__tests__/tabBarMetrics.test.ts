@@ -81,11 +81,14 @@ describe('tabBarOccupiedHeight', () => {
     expect(tabBarOccupiedHeight(0, 'android')).toBe(TAB_BAR_HEIGHT.android);
   });
 
-  it('is the bare bar on iOS and bar plus floating margin for base', () => {
+  // The base bar's margin now carries the bottom inset (it would otherwise float under
+  // the home indicator), so the space it occupies grows by that inset too.
+  it('is the bare bar on iOS and bar plus floating margin plus inset for base', () => {
     expect(tabBarOccupiedHeight(34, 'ios')).toBe(TAB_BAR_HEIGHT.ios);
     expect(tabBarOccupiedHeight(34, 'base')).toBe(
-      TAB_BAR_HEIGHT.base + TAB_BAR_BASE_MARGIN_BOTTOM,
+      TAB_BAR_HEIGHT.base + TAB_BAR_BASE_MARGIN_BOTTOM + 34,
     );
+    expect(tabBarOccupiedHeight(0, 'base')).toBe(TAB_BAR_HEIGHT.base + TAB_BAR_BASE_MARGIN_BOTTOM);
   });
 
   it('is never shorter than the shortest bar, so an overlay always clears it', () => {

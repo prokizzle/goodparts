@@ -10,6 +10,7 @@ import {
   Text,
 } from '@expo/ui/jetpack-compose';
 import { fillMaxWidth, padding, width } from '@expo/ui/jetpack-compose/modifiers';
+import { Spacing } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { TAB_CONFIG, makeTabColors } from './tabConfig';
 import { NativeTabBarProps, navigateToTab, selectedTabName, visibleTabRoutes } from './tabBarUtils';
@@ -35,7 +36,7 @@ export function NativeTabBar(props: NativeTabBarProps) {
       seedColor={tabColors.active}
       colorScheme={resolved}
     >
-      <SingleChoiceSegmentedButtonRow modifiers={[fillMaxWidth(), padding(16, 8, 16, 10)]}>
+      <SingleChoiceSegmentedButtonRow modifiers={[fillMaxWidth(), padding(Spacing.lg, Spacing.sm, Spacing.lg, Spacing.md)]}>
         {routes.map((route) => {
           const tab = TAB_CONFIG[route.name as keyof typeof TAB_CONFIG];
           const active = selected === route.name;
@@ -60,7 +61,7 @@ export function NativeTabBar(props: NativeTabBarProps) {
                     size={16}
                     tint={active ? tabColors.active : tabColors.inactive}
                   />
-                  <Spacer modifiers={[width(6)]} />
+                  <Spacer modifiers={[width(Spacing.sm)]} />
                   <Text
                     color={active ? tabColors.active : tabColors.inactive}
                     style={{ typography: 'labelMedium', fontWeight: '700' }}

@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { JournalEntry } from '../../data/model';
 import { useTheme } from '../../theme/ThemeContext';
-import { Radius } from '../../design-tokens/spacing';
+import { Radius, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { PressableSurface, SurfaceCard } from '../primitives';
@@ -20,12 +20,19 @@ export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
   // Activity view. Only a still-processing or failed entry gets a quiet inline
   // hint; a completed entry (the common case) shows nothing.
   const hint = entryStatusHint(entry.status);
-  const hintColor = hint?.tone === 'error' ? colors.error : colors.textMuted;
+  // errorText, not error: `error` is the fill colour and fails AA as copy.
+  const hintColor = hint?.tone === 'error' ? colors.errorText : colors.textMuted;
   const body = (
     <>
       <View style={styles.entryMetaRow}>
-        <Text style={styles.entryMeta}>{fmt.date} · {fmt.time}</Text>
-        {hint && <Text style={[styles.statusHint, { color: hintColor }]}>{hint.label}</Text>}
+        <Text style={styles.entryMeta} numberOfLines={1}>
+          {fmt.date} · {fmt.time}
+        </Text>
+        {hint && (
+          <Text style={[styles.statusHint, { color: hintColor }]} numberOfLines={1}>
+            {hint.label}
+          </Text>
+        )}
         {onPress && <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />}
       </View>
       {entry.title ? (
@@ -67,16 +74,16 @@ export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     entryCard: {
-      marginHorizontal: 18,
-      marginBottom: 10,
-      padding: 15,
+      marginHorizontal: Spacing.xl,
+      marginBottom: Spacing.md,
+      padding: Spacing.lg,
       borderRadius: Radius.lg,
     },
     entryMetaRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: 10,
+      gap: Spacing.md,
     },
     entryMeta: {
       flex: 1,
@@ -84,6 +91,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       fontSize: 11.5,
       fontWeight: '700',
       color: colors.textMuted,
+      fontVariant: ['tabular-nums'],
     },
     statusHint: {
       // GOO-502: italic dropped with the family fix — no DM Sans italic face is
@@ -94,7 +102,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       fontWeight: '600',
     },
     entryTitle: {
-      marginTop: 8,
+      marginTop: Spacing.sm,
       fontFamily: FontFamilies.sansBold,
       fontSize: 16,
       fontWeight: '700',
@@ -102,13 +110,13 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       color: colors.textPrimary,
     },
     entrySnippet: {
-      marginTop: 8,
+      marginTop: Spacing.sm,
       fontSize: 15,
       lineHeight: 22,
       color: colors.textPrimary,
     },
     entrySnippetSecondary: {
-      marginTop: 4,
+      marginTop: Spacing.xs,
       fontSize: 13.5,
       lineHeight: 19,
       color: colors.textSecondary,

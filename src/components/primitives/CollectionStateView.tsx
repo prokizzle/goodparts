@@ -1,32 +1,36 @@
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { HitTarget, Radius } from '../../design-tokens/spacing';
-import { Tracking } from '../../design-tokens/typography';
+import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { ActiveOpacity } from '../../design-tokens/interaction';
+import { SkeletonCards } from './Skeleton';
 
 interface CollectionStateViewProps {
   isLoading: boolean;
   error: string | null;
   emptyText: string;
   onRetry: () => void;
+  /** Empty state only: one primary button. Rendered only when both are given. */
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 /**
- * The body a list screen renders when it has no live items: a loading spinner,
- * a retryable error, or a genuine empty state. Never substitutes demo data.
+ * The body a list screen renders when it has no live items: skeleton cards
+ * while loading, a retryable error, or a genuine empty state (optionally with
+ * one primary action). Never substitutes demo data.
  */
-export function CollectionStateView({ isLoading, error, emptyText, onRetry }: CollectionStateViewProps) {
+export function CollectionStateView({
+  isLoading,
+  error,
+  emptyText,
+  onRetry,
+  actionLabel,
+  onAction,
+}: CollectionStateViewProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
   if (isLoading) {
-    return (
-      <View style={styles.container}>
-        {/* GOO-438: the spinner is a status graphic paired with "Loading…" —
-            accentText (WCAG 1.4.11 needs 3:1; accent was 2.37:1 on light bg). */}
-        <ActivityIndicator color={colors.accentText} />
-        <Text style={styles.body}>Loading…</Text>
-      </View>
-    );
+    return <SkeletonCards style={styles.skeletons} />;
   }
 
   if (error) {
@@ -34,8 +38,8 @@ export function CollectionStateView({ isLoading, error, emptyText, onRetry }: Co
       <View style={styles.container}>
         <Text style={styles.title}>Couldn’t load your data</Text>
         <Text style={styles.body}>Check your connection and try again.</Text>
-        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={onRetry} style={styles.retry} accessibilityRole="button">
-          <Text style={styles.retryText}>Retry</Text>
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={onRetry} style={styles.button} accessibilityRole="button">
+          <Text style={styles.buttonText}>Retry</Text>
         </TouchableOpacity>
       </View>
     );
@@ -44,6 +48,11 @@ export function CollectionStateView({ isLoading, error, emptyText, onRetry }: Co
   return (
     <View style={styles.container}>
       <Text style={styles.body}>{emptyText}</Text>
+      {actionLabel && onAction ? (
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={onAction} style={styles.button} accessibilityRole="button">
+          <Text style={styles.buttonText}>{actionLabel}</Text>
+        </TouchableOpacity>
+      ) : null}
     </View>
   );
 }
@@ -68,7 +77,7 @@ const makeStyles = (
 ) =>
   StyleSheet.create({
     banner: {
-      marginHorizontal: 18,
+      marginHorizontal: Spacing.screenHorizontal,
       marginBottom: 12,
       minHeight: HitTarget,
       justifyContent: 'center',
@@ -81,10 +90,15 @@ const makeStyles = (
     },
     bannerText: {
       ...type.caption,
-      color: colors.error,
+      // `error` is 3.4:1 on its own tint in light; errorText clears AA there.
+      color: colors.errorText,
+    },
+    skeletons: {
+      marginHorizontal: Spacing.screenHorizontal,
+      marginTop: 24,
     },
     container: {
-      marginHorizontal: 18,
+      marginHorizontal: Spacing.screenHorizontal,
       marginTop: 24,
       paddingVertical: 32,
       paddingHorizontal: 20,
@@ -105,7 +119,7 @@ const makeStyles = (
       color: colors.textSecondary,
       textAlign: 'center',
     },
-    retry: {
+    button: {
       marginTop: 6,
       minHeight: HitTarget,
       justifyContent: 'center',
@@ -115,10 +129,11 @@ const makeStyles = (
       borderRadius: Radius.md,
       backgroundColor: colors.primary,
     },
-    retryText: {
-      ...type.captionBold,
-      color: colors.background,
+    buttonText: {
       // GOO-446: 0.4 merged into the subtle (0.3) track — deliberate sub-pixel change.
-      letterSpacing: Tracking.subtle,
+      ...type.captionBoldTracked,
+      // The on-fill ink: `background` happened to work on light primary but is
+      // the wrong role (and the dark-mode pairing is only guaranteed for this).
+      color: colors.textOnPrimary,
     },
   });

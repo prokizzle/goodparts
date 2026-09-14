@@ -3,7 +3,6 @@ import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, T
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
-import { Tracking } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { RELATIONSHIP_OPTIONS, relationshipLabel } from './relationshipOptions';
@@ -55,7 +54,7 @@ export function RelationshipPicker({ visible, personName, current, onSelect, onC
             onPress={() => {}}
             accessible={false}
           >
-          <Text style={[type.sectionEyebrow, styles.heading, { color: colors.textSecondary }]}>
+          <Text style={[type.sectionEyebrow, styles.heading, { color: colors.textSecondary }]} numberOfLines={2}>
             {`How do you know ${personName}?`}
           </Text>
           <ScrollView bounces={false}>
@@ -71,7 +70,7 @@ export function RelationshipPicker({ visible, personName, current, onSelect, onC
                   accessibilityState={{ checked: selected }}
                 >
                   <Text style={[type.body, { color: colors.textPrimary }]}>{relationshipLabel(option)}</Text>
-                  {selected ? <GoodPartsIcon name="check" size={16} color={colors.primary} /> : null}
+                  {selected ? <GoodPartsIcon name="check" size={16} color={colors.accentText} /> : null}
                 </TouchableOpacity>
               );
             })}
@@ -94,7 +93,7 @@ export function RelationshipPicker({ visible, personName, current, onSelect, onC
                 accessibilityRole="button"
                 accessibilityState={{ disabled: !custom.trim() }}
               >
-                <Text style={[type.captionBold, { color: custom.trim() ? colors.accentText : colors.textMuted, letterSpacing: Tracking.label }]}>
+                <Text style={[type.captionBoldLabel, { color: custom.trim() ? colors.accentText : colors.textMuted }]}>
                   Save
                 </Text>
               </TouchableOpacity>

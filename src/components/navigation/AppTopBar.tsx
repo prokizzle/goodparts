@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
+import { Spacing } from '../../design-tokens/spacing';
+import { ZIndex } from '../../design-tokens/zIndex';
 import { useRevenueCat } from '../../revenuecat/provider';
 import { useRecording } from '../recording/RecordingProvider';
 import { useJournalStore } from '../../store/journalStore';
@@ -57,10 +59,10 @@ export function AppTopBar() {
 
   // Reset the underlying toggle when masked, not just the rendered `open` value,
   // so the drawer doesn't silently resurrect open once showPeek becomes true again
-  // with no tap from the user (e.g. after a recording take ends).
-  useEffect(() => {
-    if (!showPeek) setDrawerOpen(false);
-  }, [showPeek]);
+  // with no tap from the user (e.g. after a recording take ends). Adjusted during
+  // render (React's "state from props" pattern), not in an effect: an effect would
+  // commit one render with the stale toggle and then re-render to fix it.
+  if (!showPeek && drawerOpen) setDrawerOpen(false);
 
   // The two controls carried over from the retired feed card, and the only path
   // back from a failed take: Retry re-enqueues the SAME on-disk WAV (recording.ts
@@ -163,15 +165,15 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    zIndex: 10,
+    zIndex: ZIndex.header,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   row: {
     height: APP_TOP_BAR_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 20,
-    paddingBottom: 10,
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.xl,
+    paddingBottom: Spacing.md,
   },
 });

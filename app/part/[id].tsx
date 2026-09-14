@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
+import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../src/design-tokens/colors';
-import { FontFamilies, Tracking, Typography } from '../../src/design-tokens/typography';
-import { HitTarget, Radius } from '../../src/design-tokens/spacing';
+import { FontFamilies, Typography } from '../../src/design-tokens/typography';
+import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { PartChip, SectionHead, SurfaceCard, PressableSurface } from '../../src/components/primitives';
+import {
+  InlineError,
+  PartChip,
+  SectionHead,
+  SkeletonCards,
+  SkeletonRows,
+  SurfaceCard,
+  PressableSurface,
+} from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph } from '../../src/components/partRoleGlyph';
 import { partStanceLabel } from '../../src/components/partStanceLabel';
@@ -18,7 +26,8 @@ import { ReflectButton } from '../../src/components/ReflectButton';
 import { partSubject } from '../../src/data/reflectSubject';
 import { partFields } from '../../src/services/contentActions';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
-import { useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
+import { accountDataKey, useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
+import { useKeyedLoad } from '../../src/hooks/useKeyedLoad';
 
 type Appearance = {
   entryId: string;
@@ -46,21 +55,34 @@ export default function PartDetail() {
 
   // Direct-fetch result, keyed by the id it was fetched for, so a stale fetch
   // can never be shown for a different part.
-  const [resolved, setResolved] = useState<{ id: string; part: FSPart | null } | null>(null);
-  const [appearances, setAppearances] = useState<Appearance[]>([]);
+  // `failed` keeps a rejected fetch apart from "not found", so an outage offers Retry.
+  const [resolved, setResolved] = useState<{ id: string; part: FSPart | null; failed?: boolean } | null>(null);
+  // Bumped on an account switch: when a direct fetch is pending, `resolved` is already null,
+  // so clearing it alone would not restart the fetch for the new account.
+  const [directAttempt, setDirectAttempt] = useState(0);
+  // Appearances are keyed by id, so a previous part's quotes can never show for
+  // this one, and a failed load is an error rather than "No quotes".
+  const loadAppearances = useCallback(
+    (partId: string): Promise<Appearance[]> => loadPartAppearances(partId, APPEARANCE_CAP),
+    [loadPartAppearances],
+  );
+  const appearanceLoad = useKeyedLoad(id, loadAppearances);
+  const retryAppearances = appearanceLoad.retry;
 
   // Drop this screen's own copy when the account changes. It stays mounted while
   // Settings and sign-in are pushed over it, and it falls back to this local copy exactly
   // when the store is empty — which is the state a switch leaves the store in (GOO-556).
-  const accountUid = useJournalStore((s) => s.uid);
+  // Also when rows move into the account under the same uid, as a merge does (GOO-523).
+  const accountKey = useJournalStore((s) => accountDataKey(s.uid, s.accountDataGeneration));
   useResetOnAccountChange(
-    accountUid,
+    accountKey,
     useCallback(() => {
       setResolved(null);
-    setAppearances([]);
-    }, []),
+      setDirectAttempt((n) => n + 1);
+      // Reloads for the new account rather than leaving the previous one's quotes.
+      retryAppearances();
+    }, [retryAppearances]),
   );
-  const [loading, setLoading] = useState(false);
 
   const part = storePart ?? (resolved && resolved.id === id ? resolved.part : null);
   // We have a definitive answer when the part is cached, or a direct fetch for
@@ -78,37 +100,16 @@ export default function PartDetail() {
         if (alive) setResolved({ id, part: p });
       })
       .catch(() => {
-        if (alive) setResolved({ id, part: null });
+        if (alive) setResolved({ id, part: null, failed: true });
       });
     return () => {
       alive = false;
     };
-  }, [id, storePart, resolved, loadPart]);
-
-  // Appearances — cleared on id change so a previous part's quotes don't linger.
-  useEffect(() => {
-    setAppearances([]);
-    if (!id) {
-      setLoading(false);
-      return;
-    }
-    let alive = true;
-    setLoading(true);
-    loadPartAppearances(id, APPEARANCE_CAP)
-      .then((a) => {
-        if (alive) setAppearances(a);
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [id, loadPartAppearances]);
+  }, [id, storePart, resolved, loadPart, directAttempt]);
 
   if (!part) {
     return (
-      <View style={[styles.notFound, { paddingTop: insets.top + 60 }]}>
+      <View style={[styles.notFound, { paddingTop: insets.top + Spacing.xxxl }]}>
         <TouchableOpacity
           activeOpacity={ActiveOpacity}
           onPress={() => router.back()}
@@ -120,13 +121,21 @@ export default function PartDetail() {
           <Text style={styles.backText}>Back</Text>
         </TouchableOpacity>
         {!partResolved ? (
-          <View style={{ marginTop: 32, alignItems: 'flex-start' }}>
-            <ActivityIndicator color={colors.textMuted} />
+          <View style={styles.notFoundLoading}>
+            <SkeletonRows count={1} />
+            <SkeletonCards count={1} />
           </View>
+        ) : resolved?.failed ? (
+          // Clearing `resolved` re-runs the direct fetch above.
+          <InlineError
+            message="Couldn’t load this part."
+            onRetry={() => setResolved(null)}
+            style={styles.notFoundTitle}
+          />
         ) : (
           <>
-            <Text style={[type.title2, { marginTop: 24 }]}>Part not found</Text>
-            <Text style={[type.subheadline, { marginTop: 6 }]}>
+            <Text style={[type.title2, styles.notFoundTitle]}>Part not found</Text>
+            <Text style={[type.subheadline, styles.notFoundBody]}>
               It may still be loading, or it has been removed.
             </Text>
           </>
@@ -146,7 +155,7 @@ export default function PartDetail() {
 
   return (
     <ScrollView
-      contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 60 }}
+      contentContainerStyle={{ paddingTop: insets.top, paddingBottom: Spacing.xxxl }}
       style={{ backgroundColor: colors.background }}
     >
       <View style={styles.header}>
@@ -169,7 +178,7 @@ export default function PartDetail() {
           <View style={[styles.avatar, { backgroundColor: accent + '22' }]}>
             <GoodPartsIcon name={partRoleGlyph(role)} size={24} color={accent} />
           </View>
-          <View style={{ flex: 1, gap: 6 }}>
+          <View style={styles.heroText}>
             <Text style={type.title2}>{part.name}</Text>
             <View style={styles.chipRow}>
               <PartChip role={role} label={roleInfo.label} tone={accent} compact />
@@ -212,17 +221,25 @@ export default function PartDetail() {
         </View>
 
         <SectionHead title="Where it showed up" style={styles.section} />
-        {loading ? (
-          <View style={styles.loading}>
-            <ActivityIndicator color={colors.textMuted} />
+        {appearanceLoad.view.status === 'loading' ? (
+          <SkeletonCards count={3} lines={2} style={styles.loading} />
+        ) : appearanceLoad.view.status === 'error' ? (
+          <InlineError message="Couldn’t load where this part showed up." onRetry={appearanceLoad.retry} />
+        ) : appearanceLoad.view.value.length === 0 ? (
+          <View style={styles.empty}>
+            <Text style={type.subheadline}>No quotes recorded for this part yet.</Text>
+            <TouchableOpacity
+              activeOpacity={ActiveOpacity}
+              onPress={() => router.replace('/journal')}
+              style={styles.emptyAction}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.emptyActionText, { color: colors.accentText }]}>Back to journal</Text>
+            </TouchableOpacity>
           </View>
-        ) : appearances.length === 0 ? (
-          <Text style={[type.subheadline, styles.empty]}>
-            No quotes recorded for this part yet.
-          </Text>
         ) : (
           <View style={styles.appearanceList}>
-            {appearances.map((a, i) => {
+            {appearanceLoad.view.value.map((a, i) => {
               const dateLabel = a.createdAt ? formatEntryDate(new Date(a.createdAt)).date : null;
               // How the user was meeting this part in that entry, when we have it.
               // Null (historical row, unset, or a value outside the vocabulary) drops
@@ -247,7 +264,7 @@ export default function PartDetail() {
                     <Text style={styles.appearanceDate}>{dateLabel ?? 'Entry'}</Text>
                     <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />
                   </View>
-                  {a.quote ? <Text style={styles.quote}>{`“${a.quote}”`}</Text> : null}
+                  {a.quote ? <Text style={styles.quote} numberOfLines={3}>{`“${a.quote}”`}</Text> : null}
                   {stanceLabel ? (
                     <View style={styles.stance}>
                       <Text style={styles.stanceText}>{stanceLabel}</Text>
@@ -256,7 +273,7 @@ export default function PartDetail() {
                 </PressableSurface>
               );
             })}
-            {appearances.length >= APPEARANCE_CAP && (
+            {appearanceLoad.view.value.length >= APPEARANCE_CAP && (
               <Text style={[type.caption, styles.cap]}>
                 Showing the {APPEARANCE_CAP} most recent.
               </Text>
@@ -270,54 +287,67 @@ export default function PartDetail() {
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnType<typeof useTheme>['type']) =>
   StyleSheet.create({
-    notFound: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 18 },
+    notFound: { flex: 1, backgroundColor: colors.background, paddingHorizontal: Spacing.screenHorizontal },
+    notFoundLoading: { marginTop: Spacing.xxxl, gap: Spacing.lg },
+    notFoundTitle: { marginTop: Spacing.xxl },
+    notFoundBody: { marginTop: Spacing.sm },
     // Row, so the ContentMenu sits beside the back button rather than under it.
     // entry/[id].tsx was already a row; these two only ever held one child.
     header: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: 18,
-      paddingTop: 8,
-      paddingBottom: 4,
+      paddingHorizontal: Spacing.screenHorizontal,
+      paddingTop: Spacing.sm,
+      paddingBottom: Spacing.xs,
     },
     backBtn: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 4,
-      paddingVertical: 6,
-      paddingRight: 12,
+      gap: Spacing.xs,
+      paddingVertical: Spacing.xs,
+      paddingRight: Spacing.md,
       alignSelf: 'flex-start',
       minHeight: HitTarget,
       justifyContent: 'center',
     },
     backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
-    body: { paddingHorizontal: 18 },
-    hero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },
+    body: { paddingHorizontal: Spacing.screenHorizontal },
+    hero: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingTop: Spacing.xs },
+    heroText: { flex: 1, gap: Spacing.xs },
     avatar: { width: 52, height: 52, borderRadius: Radius.xl, alignItems: 'center', justifyContent: 'center' },
-    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-    card: { padding: 16, marginTop: 18 },
-    reflect: { marginTop: 18, alignSelf: 'flex-start' },
-    statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 22, marginTop: 18 },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+    card: { padding: Spacing.cardPadding, marginTop: Spacing.lg },
+    reflect: { marginTop: Spacing.lg, alignSelf: 'flex-start' },
+    statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xl, marginTop: Spacing.lg },
     stat: { gap: 2 },
-    statValue: { ...type.title3 },
-    statLabel: { ...type.caption, textTransform: 'uppercase', letterSpacing: Tracking.label },
-    section: { paddingHorizontal: 0, paddingTop: 24, paddingBottom: 8 },
-    loading: { paddingVertical: 12, alignItems: 'flex-start' },
-    empty: { marginTop: 2 },
-    appearanceList: { gap: 10 },
-    appearance: { padding: 14, borderRadius: Radius.lg, minHeight: HitTarget, justifyContent: 'center' },
+    // Counts and dates: tabular so the three stats sit on even digit widths.
+    statValue: { ...type.title3, fontVariant: ['tabular-nums'] },
+    statLabel: { ...type.captionLabel },
+    section: { paddingHorizontal: 0, paddingTop: Spacing.xxl, paddingBottom: Spacing.sm },
+    loading: { paddingVertical: Spacing.xs },
+    empty: { marginTop: Spacing.xs, alignItems: 'flex-start' },
+    emptyAction: { minHeight: HitTarget, justifyContent: 'center' },
+    emptyActionText: { fontFamily: Typography.headline.fontFamily, fontSize: 14 },
+    appearanceList: { gap: Spacing.sm },
+    appearance: { padding: Spacing.md, borderRadius: Radius.lg, minHeight: HitTarget, justifyContent: 'center' },
     appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    appearanceDate: { fontFamily: FontFamilies.sansBold, fontSize: 11.5, fontWeight: '700', color: colors.textMuted },
-    cap: { textAlign: 'center', paddingTop: 4 },
+    appearanceDate: {
+      fontFamily: FontFamilies.sansBold,
+      fontSize: 11.5,
+      fontWeight: '700',
+      color: colors.textMuted,
+      fontVariant: ['tabular-nums'],
+    },
+    cap: { textAlign: 'center', paddingTop: Spacing.xs },
     // One tone for all five stances. The vocabulary is roughly ordered, so a colour
     // ramp across it would read as a scale — and GOO-377 forbids anything that turns
     // the label back into a number. alignSelf keeps the pill the width of its word.
     stance: {
       alignSelf: 'flex-start',
-      marginTop: 10,
-      paddingHorizontal: 9,
-      paddingVertical: 3,
+      marginTop: Spacing.sm,
+      paddingHorizontal: Spacing.sm,
+      paddingVertical: Spacing.xs,
       borderRadius: Radius.pill,
       backgroundColor: colors.surface,
     },
@@ -328,7 +358,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
       color: colors.textPrimary,
     },
     quote: {
-      marginTop: 8,
+      marginTop: Spacing.sm,
       fontFamily: Typography.body.fontFamily,
       fontSize: 14,
       lineHeight: 20,

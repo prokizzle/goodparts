@@ -16,7 +16,7 @@ export function JobStatusCard({ job, stage }: JobStatusCardProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
   const isRunning = job.state === 'running';
-  const tone = statusTone(job.state, stage.tone);
+  const tone = statusTone(colors, job.state, stage.tone);
 
   const headStatus = headlineStatus(job.state, stage.gentle);
   const headSub = headlineSubtext({
@@ -45,12 +45,12 @@ export function JobStatusCard({ job, stage }: JobStatusCardProps) {
             )}
           </View>
         )}
-        <View style={{ flex: 1 }}>
+        <View style={styles.copy}>
           <View style={styles.headlineRow}>
-            <Text style={styles.statusHeadline}>{headStatus}</Text>
+            <Text style={styles.statusHeadline} numberOfLines={2}>{headStatus}</Text>
             {isRunning && <Text style={styles.statusPct}>{Math.round(jobProgress(job) * 100)}%</Text>}
           </View>
-          <Text style={styles.statusSub}>{headSub}</Text>
+          <Text style={styles.statusSub} numberOfLines={2}>{headSub}</Text>
         </View>
         {isRunning && job.startedAt && (
           <View style={styles.elapsedBlock}>

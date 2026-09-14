@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { Radius } from '../../design-tokens/spacing';
+import { Radius, Spacing } from '../../design-tokens/spacing';
 import { useRecording } from '../recording/RecordingProvider';
 import { SurfaceCard } from '../primitives';
 import { RecordHeroFooter } from './recordHero/RecordHeroFooter';
@@ -47,8 +47,6 @@ export function RecordHeroCard({
   const yielded = recordingYieldedContent(activePromptText);
   return (
     <SurfaceCard style={styles.recordHero}>
-      <View style={styles.recordWashOne} />
-      <View style={styles.recordWashTwo} />
       {recording ? (
         // The hero yields while a take is live: RecordingSheet owns the recording UI
         // app-wide now, so rendering it here too would put two live timers and two stop
@@ -60,10 +58,12 @@ export function RecordHeroCard({
         // does not jump, and reading as a broken card (GOO-370). It now carries the one
         // thing the sheet cannot show while collapsed: what the take is about.
         <View style={styles.recordYielded}>
-          <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>
+          <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]} numberOfLines={1}>
             {yielded.eyebrow}
           </Text>
-          <Text style={styles.yieldedBody}>{yielded.body}</Text>
+          <Text style={styles.yieldedBody} numberOfLines={3}>
+            {yielded.body}
+          </Text>
         </View>
       ) : (
         // The hero returns to idle the instant capture stops — transcription now
@@ -94,38 +94,20 @@ const makeStyles = (
       minHeight: RECORDING_SHEET_COLLAPSED_HEIGHT,
       alignItems: 'center',
       justifyContent: 'center',
-      paddingHorizontal: 8,
+      paddingHorizontal: Spacing.sm,
     },
     yieldedBody: {
       ...type.title3,
       textAlign: 'center',
-      marginTop: 6,
+      marginTop: Spacing.sm,
     },
+    // The two decorative accent / selfEnergy colour washes that sat behind the card
+    // are gone (baseline-ui: no gradient-like washes); the card is its plain surface.
     recordHero: {
-      position: 'relative',
-      overflow: 'hidden',
-      marginHorizontal: 18,
-      marginTop: 20,
-      padding: 20,
+      marginHorizontal: Spacing.xl,
+      marginTop: Spacing.xl,
+      padding: Spacing.xl,
       borderRadius: Radius.xxl,
       backgroundColor: colors.surfaceCard,
-    },
-    recordWashOne: {
-      position: 'absolute',
-      top: -54,
-      left: -42,
-      width: 180,
-      height: 180,
-      borderRadius: 90,
-      backgroundColor: `${colors.accent}24`,
-    },
-    recordWashTwo: {
-      position: 'absolute',
-      right: -56,
-      bottom: -70,
-      width: 190,
-      height: 190,
-      borderRadius: 95,
-      backgroundColor: `${colors.selfEnergy}20`,
     },
   });

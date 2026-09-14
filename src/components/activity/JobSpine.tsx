@@ -1,7 +1,7 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { PipelineJob, PipelineStage, stageStatusFor } from '../../data/pipeline';
 import { useTheme } from '../../theme/ThemeContext';
-import { Tracking } from '../../design-tokens/typography';
+import { Spacing } from '../../design-tokens/spacing';
 import { SpineRow } from './jobSpine/SpineRow';
 
 interface JobSpineProps {
@@ -11,10 +11,12 @@ interface JobSpineProps {
 }
 
 export function JobSpine({ job, jobStages, isRunning }: JobSpineProps) {
-  const { type } = useTheme();
+  const { colors, type } = useTheme();
   return (
     <View style={styles.spineSection}>
-      <Text style={[type.sectionEyebrow, styles.spineLabel]}>The journey of this entry</Text>
+      <Text style={[type.captionBoldTracked, styles.spineLabel, { color: colors.textSecondary }]}>
+        The journey of this entry
+      </Text>
       <View style={styles.spine}>
         {jobStages.map((st, i) => (
           <SpineRow
@@ -33,11 +35,7 @@ export function JobSpine({ job, jobStages, isRunning }: JobSpineProps) {
 }
 
 const styles = StyleSheet.create({
-  spineSection: { padding: 20, paddingTop: 22 },
-  spineLabel: {
-    textTransform: 'none',
-    letterSpacing: Tracking.subtle,
-    marginBottom: 14,
-  },
+  spineSection: { padding: Spacing.xl, paddingTop: Spacing.xxl },
+  spineLabel: { marginBottom: Spacing.md },
   spine: { position: 'relative' },
 });

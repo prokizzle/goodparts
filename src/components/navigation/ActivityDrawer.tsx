@@ -1,12 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
-import { Motion } from '../../design-tokens/motion';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { HitTarget, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
+import { useReduceMotionLive } from '../../hooks/useReduceMotionLive';
 import { useTheme } from '../../theme/ThemeContext';
 import { JobStatusCard } from '../activity/JobStatusCard';
 import {
   ACTIVITY_DRAWER_MAX_ROWS,
+  activityDrawerDuration,
   activityDrawerFooterLabel,
   stageForJob,
 } from './activityDrawerState';
@@ -26,36 +29,59 @@ interface ActivityDrawerProps {
  * downward drag near the top edge competes with the OS. Tap gives the whole
  * benefit (preview without a route push) with none of that.
  *
- * The open height is MEASURED, not computed from per-row constants. Rows are
+ * Motion is transform + opacity only: the panel slides down from under the bar
+ * (translateY by its own measured height) inside a clipping container. The
+ * container's height is NOT animated — it is the panel's natural height while open
+ * or closing, and 0 once the close has finished, so a collapsed drawer neither
+ * paints over nor intercepts touches on the screen below (the bar is absolute).
+ *
+ * The height is MEASURED, not computed from per-row constants. Rows are
  * JobStatusCards, whose height comes from that card's own padding, icon size and
- * progress track. A constant here would have to track those numbers from another
- * module, and would silently clip rows against `overflow: 'hidden'` the moment
- * any of them changed.
+ * progress track; a constant here would silently drift from them.
  */
 export function ActivityDrawer({ open, jobs, onOpenJob, onSeeAll }: ActivityDrawerProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
   const visible = jobs.slice(0, ACTIVITY_DRAWER_MAX_ROWS);
   const footerLabel = activityDrawerFooterLabel(jobs.length);
-  // Laid out at natural size even while the drawer is collapsed, because the
-  // clipped parent constrains what is painted, not what the child measures.
+  const duration = activityDrawerDuration(useReduceMotionLive());
+  // Laid out at natural size even while clipped, because the clipped parent
+  // constrains what is painted, not what the child measures.
   const [contentHeight, setContentHeight] = useState(0);
+  // True once a close has finished animating; `open` always overrides it.
+  const [closeSettled, setCloseSettled] = useState(!open);
+  const clipped = closeSettled && !open;
+  const progress = useSharedValue(open ? 1 : 0);
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    height: withTiming(open ? contentHeight : 0, { duration: Motion.gentle }),
-    opacity: withTiming(open ? 1 : 0, { duration: Motion.fast }),
-  }));
+  useEffect(() => {
+    if (open) setCloseSettled(false);
+    progress.value = withTiming(open ? 1 : 0, { duration }, (finished) => {
+      if (finished && !open) scheduleOnRN(setCloseSettled, true);
+    });
+  }, [open, duration, progress]);
+
+  const animatedStyle = useAnimatedStyle(
+    () => ({
+      opacity: progress.value,
+      transform: [{ translateY: (progress.value - 1) * contentHeight }],
+    }),
+    [contentHeight],
+  );
 
   return (
-    <Animated.View
-      style={[styles.drawer, animatedStyle]}
+    <View
+      testID="activity-drawer"
+      style={[styles.clip, clipped && styles.collapsed]}
       pointerEvents={open ? 'auto' : 'none'}
-      // Collapsing to height 0 hides the rows visually but not from the
-      // accessibility tree — without these, VoiceOver can still focus them.
+      // Clipping hides the rows visually but not from the accessibility tree —
+      // without these, VoiceOver can still focus them.
       accessibilityElementsHidden={!open}
       importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
     >
-      <View onLayout={(e) => setContentHeight(e.nativeEvent.layout.height)}>
+      <Animated.View
+        style={[styles.panel, animatedStyle]}
+        onLayout={(e) => setContentHeight(e.nativeEvent.layout.height)}
+      >
         {visible.map((job) => (
           // A plain touchable, not PressableSurface: JobStatusCard already draws its
           // own background, border and radius, so wrapping it in another surface
@@ -80,23 +106,24 @@ export function ActivityDrawer({ open, jobs, onOpenJob, onSeeAll }: ActivityDraw
         >
           <Text style={styles.footerText}>{footerLabel}</Text>
         </TouchableOpacity>
-      </View>
-    </Animated.View>
+      </Animated.View>
+    </View>
   );
 }
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    drawer: {
-      overflow: 'hidden',
+    clip: { overflow: 'hidden' },
+    collapsed: { height: 0 },
+    panel: {
       // GOO-442: the one modal-panel fill. At `background` the drawer was
       // painted the canvas colour — "above the screen" looked like the screen.
       backgroundColor: colors.surfaceOverlay,
       borderBottomWidth: 1,
       borderBottomColor: colors.hairline,
     },
-    row: { paddingHorizontal: 18, paddingTop: 10 },
-    footer: { height: 44, alignItems: 'center', justifyContent: 'center' },
+    row: { paddingHorizontal: Spacing.lg, paddingTop: Spacing.sm },
+    footer: { minHeight: HitTarget, alignItems: 'center', justifyContent: 'center' },
     // GOO-438: link-like footer action — informational text; accentDeep was
     // 2.82:1 on light surfaces, so it reads in accentText.
     footerText: {

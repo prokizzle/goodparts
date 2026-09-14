@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Linking, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Linking, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRevenueCat } from '../revenuecat/provider';
 import { ENTITLEMENT_ID } from '../revenuecat/config';
@@ -16,16 +16,26 @@ import {
   formatPlanPriceDetail,
 } from './paywall/paywallPlanDisplay';
 import { GoodPartsIcon } from './GoodPartsIcon';
+import { InlineError } from './primitives/InlineError';
+import { SkeletonCards } from './primitives/Skeleton';
 import { makeStyles } from './PaywallView.styles';
-import { HitTarget, hitSlopToReach } from '../design-tokens/spacing';
+import { HitTarget, Spacing, hitSlopToReach } from '../design-tokens/spacing';
 import { ActiveOpacity } from '../design-tokens/interaction';
 
 const CLOSE_SLOP = hitSlopToReach(32, 32);
-const RESTORE_SLOP = hitSlopToReach(74, 28);
+const RESTORE_SLOP = hitSlopToReach(74, 24);
 // Footer links: text width is comfortably past HitTarget, so pass HitTarget for
 // width — horizontal slop must stay 0 or the two links (20pt apart) would
 // overlap each other's hit rects.
 const FOOTER_LINK_SLOP = hitSlopToReach(HitTarget, 16);
+
+// Shown next to the control that failed, not in a system Alert.
+export const PURCHASE_FAILED = 'Purchase could not be completed. Please try again.';
+export const RESTORE_NONE = 'No active subscription was found to restore.';
+export const RESTORE_FAILED = 'Restore could not be completed. Please try again.';
+export const LINK_FAILED = "Couldn't open link. Please try again, or visit feelingmindful.com.";
+/** Placeholder cards while plans load: the usual monthly + annual pair. */
+const PLAN_SKELETON_COUNT = 2;
 
 interface PaywallViewProps { onDismiss: () => void }
 
@@ -34,34 +44,62 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
   const styles = makeStyles(colors, type);
   const { offerings, purchasePackage, purchaseProduct, activeProducts, restorePurchases, isReady, error, productsUnavailable, retryLoadProducts } = useRevenueCat();
   const [purchasing, setPurchasing] = useState(false);
+  const [purchaseError, setPurchaseError] = useState<string | null>(null);
+  const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
   const products = offerings || [];
 
   const handlePurchase = async (item: any) => {
     setPurchasing(true);
+    setPurchaseError(null);
     try {
       if (item.packageType) { await purchasePackage(item); } else { await purchaseProduct(item); }
       onDismiss();
     } catch (e: any) {
-      if (!isPurchaseUserCancelled(e)) Alert.alert('Purchase failed', 'Purchase could not be completed. Please try again.');
+      if (!isPurchaseUserCancelled(e)) setPurchaseError(PURCHASE_FAILED);
     } finally { setPurchasing(false); }
   };
 
   const openLink = (url: string) => {
+    setLinkError(null);
     // Handle the openURL promise — a failure (no handler for the scheme, etc.)
     // would otherwise be an unhandled rejection / redbox instead of a message.
-    Linking.openURL(url).catch(() =>
-      Alert.alert("Couldn't open link", 'Please try again, or visit feelingmindful.com.'),
-    );
+    Linking.openURL(url).catch(() => setLinkError(LINK_FAILED));
   };
 
   const handleRestore = async () => {
+    setRestoreNotice(null);
     try {
       const info = await restorePurchases();
       if (info.entitlements.active[ENTITLEMENT_ID]) onDismiss();
-      else Alert.alert('No purchases found', 'No active subscription was found to restore.');
-    } catch { Alert.alert('Restore failed', 'Restore could not be completed. Please try again.'); }
+      else setRestoreNotice(RESTORE_NONE);
+    } catch { setRestoreNotice(RESTORE_FAILED); }
   };
+
+  const renderPlans = (plans: any[], keyOf: (p: any) => string, productOf: (p: any) => any) => (
+    <View style={styles.productList}>
+      {sortPlansForDisplay(plans, keyOf).map((p: any) => {
+        const typeKey = keyOf(p);
+        const product = productOf(p);
+        return (
+          <PaywallCTAButton
+            key={p.identifier}
+            identifier={p.identifier}
+            packageType={p.packageType}
+            priceString={formatPlanPrice(product.priceString, typeKey, product.subscriptionPeriod ?? null)}
+            priceDetail={formatPlanPriceDetail(typeKey, product.pricePerMonthString ?? null)}
+            recommended={isRecommendedPlan(typeKey)}
+            purchasing={purchasing}
+            onPress={() => handlePurchase(p)}
+          />
+        );
+      })}
+      {purchaseError ? <InlineError message={purchaseError} /> : null}
+    </View>
+  );
+
+  const planSkeletons = <SkeletonCards count={PLAN_SKELETON_COUNT} lines={2} style={styles.productList} />;
 
   return (
     <View style={styles.root}>
@@ -76,82 +114,57 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
         >
           <GoodPartsIcon name="close" size={16} color={colors.textSecondary} />
         </TouchableOpacity>
-        <View style={{ flex: 1 }} />
+        <View style={styles.headerSpacer} />
         <TouchableOpacity activeOpacity={ActiveOpacity} onPress={handleRestore} style={styles.restoreBtn} hitSlop={RESTORE_SLOP} accessibilityRole="button">
           <Text style={styles.restoreText}>Restore</Text>
         </TouchableOpacity>
       </View>
-      <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
+      {restoreNotice ? <InlineError message={restoreNotice} style={styles.restoreNotice} /> : null}
+      <ScrollView style={styles.body} contentContainerStyle={[styles.bodyContent, { paddingBottom: Spacing.xxxl + insets.bottom }]}>
         {/* GOO-438: ' Pro' stays on `accent` — this heading renders the product
             wordmark ("GoodParts Pro"), a logotype under WCAG 1.4.3's brand-name
-            exemption, same as the SplashScreen wordmark. Do not "re-fix". */}
+            exemption, same as the SplashScreen wordmark. Do not "re-fix". It is
+            also the one non-primary hue on this sheet: every interactive
+            emphasis (CTA fill, recommended border, Restore, Try Again) is primary. */}
         <Text style={[type.display, { color: colors.textPrimary }]}>GoodParts<Text style={{ color: colors.accent }}> Pro</Text></Text>
-        <Text style={[type.subheadline, { marginTop: 8, color: colors.textSecondary, fontStyle: 'normal' }]}>
+        <Text style={[type.subheadline, styles.subheadline]}>
           Unlimited entries. Keep meeting the parts of you that show up.
         </Text>
         <View style={styles.featureList}>
           {PRO_FEATURES.map((f) => <PaywallFeatureRow key={f} label={f} />)}
         </View>
         {!isReady ? (
-          <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
+          planSkeletons
         ) : products.length > 0 ? (
-          <View style={styles.productList}>
-            {sortPlansForDisplay(products, (pkg: any) => pkg.packageType ?? pkg.identifier).map((pkg: any) => {
-              const typeKey = pkg.packageType ?? pkg.identifier;
-              return (
-                <PaywallCTAButton
-                  key={pkg.identifier}
-                  identifier={pkg.identifier}
-                  packageType={pkg.packageType}
-                  priceString={formatPlanPrice(pkg.product.priceString, typeKey, pkg.product.subscriptionPeriod ?? null)}
-                  priceDetail={formatPlanPriceDetail(typeKey, pkg.product.pricePerMonthString ?? null)}
-                  recommended={isRecommendedPlan(typeKey)}
-                  purchasing={purchasing}
-                  onPress={() => handlePurchase(pkg)}
-                />
-              );
-            })}
-          </View>
+          renderPlans(products, (pkg: any) => pkg.packageType ?? pkg.identifier, (pkg: any) => pkg.product)
         ) : activeProducts && activeProducts.length > 0 ? (
-          <View style={styles.productList}>
-            {sortPlansForDisplay(activeProducts, (p: any) => p.identifier).map((p: any) => (
-              <PaywallCTAButton
-                key={p.identifier}
-                identifier={p.identifier}
-                priceString={formatPlanPrice(p.priceString, p.identifier, p.subscriptionPeriod ?? null)}
-                priceDetail={formatPlanPriceDetail(p.identifier, p.pricePerMonthString ?? null)}
-                recommended={isRecommendedPlan(p.identifier)}
-                purchasing={purchasing}
-                onPress={() => handlePurchase(p)}
-              />
-            ))}
-          </View>
+          renderPlans(activeProducts, (p: any) => p.identifier, (p: any) => p)
         ) : error ? (
-          <Text style={[type.caption, { marginTop: 40, textAlign: 'center', color: colors.textMuted }]}>
+          <Text style={[type.caption, styles.unavailable]}>
             Purchases aren't available right now. Please try again later.
           </Text>
         ) : productsUnavailable ? (
-          <View style={{ marginTop: 40, alignItems: 'center', gap: 12 }}>
-            <Text style={[type.caption, { textAlign: 'center', color: colors.textMuted }]}>
+          <View style={styles.retryBlock}>
+            <Text style={[type.caption, styles.centeredCaption]}>
               Plans couldn't be loaded right now. Check your connection and try again.
             </Text>
             <TouchableOpacity activeOpacity={ActiveOpacity} onPress={retryLoadProducts} accessibilityRole="button" style={styles.retryBtn}>
-              <Text style={[styles.restoreText, { color: colors.primary }]}>Try Again</Text>
+              <Text style={styles.restoreText}>Try Again</Text>
             </TouchableOpacity>
           </View>
         ) : (
-          <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
+          planSkeletons
         )}
-        <Text style={[type.caption, { marginTop: 24, textAlign: 'center', color: colors.textMuted }]}>
+        <Text style={[type.caption, styles.terms]}>
           {paywallBillingTerms(Platform.OS)}
         </Text>
-        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 20, marginTop: 12 }}>
+        <View style={styles.links}>
           <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => openLink('https://feelingmindful.com/apps/good-parts/privacy')}
             accessibilityRole="link"
             hitSlop={FOOTER_LINK_SLOP}
           >
-            <Text style={[type.caption, { color: colors.textSecondary, textDecorationLine: 'underline' }]}>
+            <Text style={[type.caption, styles.linkText]}>
               Privacy Policy
             </Text>
           </TouchableOpacity>
@@ -160,11 +173,12 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
             accessibilityRole="link"
             hitSlop={FOOTER_LINK_SLOP}
           >
-            <Text style={[type.caption, { color: colors.textSecondary, textDecorationLine: 'underline' }]}>
+            <Text style={[type.caption, styles.linkText]}>
               Terms of Use
             </Text>
           </TouchableOpacity>
         </View>
+        {linkError ? <InlineError message={linkError} style={styles.inlineError} /> : null}
       </ScrollView>
     </View>
   );

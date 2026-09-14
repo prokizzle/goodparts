@@ -1,5 +1,5 @@
 import { renderHook } from '@testing-library/react-native';
-import { useResetOnAccountChange } from '../useResetOnAccountChange';
+import { accountDataKey, useResetOnAccountChange } from '../useResetOnAccountChange';
 
 describe('useResetOnAccountChange', () => {
   it('does not reset on mount', async () => {
@@ -59,5 +59,31 @@ describe('useResetOnAccountChange', () => {
     await rerender({ uid: 'user-b' });
 
     expect(reset).toHaveBeenCalledTimes(1);
+  });
+
+  it('resets when rows move into the same account', async () => {
+    // A merge claim redeemed after the sign-in swap keeps the uid; the screen's answer from
+    // before the rows arrived must not stand (GOO-523).
+    const reset = jest.fn();
+    const { rerender } = await renderHook(
+      ({ accountKey }: { accountKey: string | null }) => useResetOnAccountChange(accountKey, reset),
+      { initialProps: { accountKey: accountDataKey('user-a', 0) } },
+    );
+
+    await rerender({ accountKey: accountDataKey('user-a', 1) });
+
+    expect(reset).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('accountDataKey', () => {
+  it('is null with no account, whatever the generation', () => {
+    expect(accountDataKey(null, 3)).toBeNull();
+  });
+
+  it('changes with the account and with the generation, and only then', () => {
+    expect(accountDataKey('user-a', 0)).not.toBe(accountDataKey('user-b', 0));
+    expect(accountDataKey('user-a', 0)).not.toBe(accountDataKey('user-a', 1));
+    expect(accountDataKey('user-a', 1)).toBe(accountDataKey('user-a', 1));
   });
 });

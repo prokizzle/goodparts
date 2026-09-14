@@ -5,7 +5,8 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import Constants from 'expo-constants';
 import Purchases from 'react-native-purchases';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { Tracking, Typography } from '../../src/design-tokens/typography';
+import { Typography } from '../../src/design-tokens/typography';
+import { confirmDestructive } from '../../src/components/primitives/confirmDestructive';
 import { SettingsRow, type SettingsRowProps } from '../../src/components/settings/SettingsRow';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { SETTINGS_SECTIONS, type SettingsRowConfig } from '../../src/components/settings/settingsConfig';
@@ -25,7 +26,7 @@ import { deleteAccountCopy } from '../../src/components/settings/deleteAccountCo
 import { cloudTranscriptionEnabled } from '../../src/services/transcription/registry';
 import { cachedTranscriptionPreference } from '../../src/services/transcriptionPreference';
 import type { TranscriptionChoice } from '../../src/services/transcriptionPreferenceState';
-import { hitSlopToReach, Radius } from '../../src/design-tokens/spacing';
+import { hitSlopToReach, Radius, Shadow, Spacing } from '../../src/design-tokens/spacing';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 
 // The back touchable hugs the '‹' glyph, whose advance width (~12pt at fontSize 34)
@@ -35,9 +36,13 @@ import { ActiveOpacity } from '../../src/design-tokens/interaction';
 // conservative cross-platform width floor.
 const BACK_SLOP = hitSlopToReach(10, 34);
 
-const FEEDBACK_EMAIL = 'mailto:support@goodparts.app?subject=GoodParts%20feedback';
-const HELP_URL = 'https://goodparts.app/help';
-const SCHEME_LABEL: Record<ThemeScheme, string> = { light: 'Light', dark: 'Dark', system: 'System' };
+// Feedback goes to the support centre, not an email address. The similarly named app domain
+// belongs to an unrelated third party (wiki: goodparts-name-collision), so a mailto there
+// would send users' feedback to a stranger.
+const HELP_URL = 'https://support.feelingmindful.com';
+// Scroll clearance under the floating tab bar, shared by the tab screens' lists.
+const TAB_BAR_CLEARANCE = 120;
+const SCHEME_LABEL:Record<ThemeScheme, string> = { light: 'Light', dark: 'Dark', system: 'System' };
 const SIZE_LABEL: Record<TextSize, string> = { small: 'Small', medium: 'Medium', large: 'Large' };
 
 export default function SettingsTab() {
@@ -90,6 +95,12 @@ export default function SettingsTab() {
     }, [refreshCustomerInfo]),
   );
 
+  // A link that cannot open (no mail app, no browser) says so and hands over the
+  // address, instead of the tap doing nothing.
+  const openLink = useCallback((url: string, failureTitle: string, failureMessage: string) => {
+    Linking.openURL(url).catch(() => Alert.alert(failureTitle, failureMessage));
+  }, []);
+
   const handleManageSubscription = useCallback(async () => {
     if (!isPro) {
       setPaywallVisible(true);
@@ -107,12 +118,16 @@ export default function SettingsTab() {
         fallback.url
           ? [
               { text: 'Not now', style: 'cancel' },
-              { text: 'Open Google Play', onPress: () => void Linking.openURL(fallback.url!) },
+              {
+                text: 'Open Google Play',
+                onPress: () =>
+                  openLink(fallback.url!, 'Couldn’t open Google Play', `Open ${fallback.url} in your browser.`),
+              },
             ]
           : undefined,
       );
     }
-  }, [isPro]);
+  }, [isPro, openLink]);
 
   const handleRestore = useCallback(async () => {
     setRestoring(true);
@@ -132,34 +147,45 @@ export default function SettingsTab() {
     }
   }, [restorePurchases]);
 
-  const handleAuth = useCallback(async () => {
-    if (account.signedIn) {
-      try {
-        const next = await accountSignOut();
-        setAccount(next);
-        // Clear in-memory journal state immediately (same as account deletion), then
-        // bootstrap a fresh anonymous session. initialize() alone left stale pending
-        // transcription cards from the signed-out user on screen.
-        useJournalStore.getState().reset();
-      } catch {
-        // Not reset() here: whether the user is still signed in depends on where signOut
-        // failed. auth-js removes the local session and emits SIGNED_OUT even when the server
-        // rejects the revoke, and the store's auth subscription has already cleared in that
-        // case; a failure earlier than that leaves the account in place. The bootstrap below
-        // loads whichever session actually survived (GOO-556).
-        //
-        // Refresh the screen's own account state for the same reason. When auth-js removed the
-        // session before rejecting, this screen would otherwise keep rendering the user as
-        // signed in and offering sign-out again. A failed read keeps what is shown, since then
-        // there is no better answer to show.
-        setAccount(await getAccount().catch(() => account));
-        Alert.alert('Sign-out failed', 'We couldn’t sign you out. Please try again.');
-      }
-      await useJournalStore.getState().initialize();
-    } else {
-      router.push('/settings/sign-in');
+  const signOutNow = useCallback(async () => {
+    try {
+      const next = await accountSignOut();
+      setAccount(next);
+      // Clear in-memory journal state immediately (same as account deletion), then
+      // bootstrap a fresh anonymous session. initialize() alone left stale pending
+      // transcription cards from the signed-out user on screen.
+      useJournalStore.getState().reset();
+    } catch {
+      // Not reset() here: whether the user is still signed in depends on where signOut
+      // failed. auth-js removes the local session and emits SIGNED_OUT even when the server
+      // rejects the revoke, and the store's auth subscription has already cleared in that
+      // case; a failure earlier than that leaves the account in place. The bootstrap below
+      // loads whichever session actually survived (GOO-556).
+      //
+      // Refresh the screen's own account state for the same reason. When auth-js removed the
+      // session before rejecting, this screen would otherwise keep rendering the user as
+      // signed in and offering sign-out again. A failed read keeps what is shown, since then
+      // there is no better answer to show.
+      setAccount(await getAccount().catch(() => account));
+      Alert.alert('Sign-out failed', 'We couldn’t sign you out. Please try again.');
     }
-  }, [account, router]);
+    await useJournalStore.getState().initialize();
+  }, [account]);
+
+  const handleAuth = useCallback(() => {
+    if (!account.signedIn) {
+      router.push('/settings/sign-in');
+      return;
+    }
+    // Signing out drops this device's session and clears the journal on screen;
+    // an anonymous user cannot get back to it, so it confirms first.
+    confirmDestructive({
+      title: 'Sign out?',
+      message: 'Your journal will be cleared from this device until you sign in again.',
+      confirmLabel: 'Sign out',
+      onConfirm: () => void signOutNow(),
+    });
+  }, [account.signedIn, router, signOutNow]);
 
   const handleDeleteAccount = useCallback(() => {
     // Signed out still means "has data" — the bootstrap keeps an anonymous user, so
@@ -223,9 +249,16 @@ export default function SettingsTab() {
       case 'restore':
         return { ...base, subtitle: restoring ? 'Restoring…' : undefined, onPress: handleRestore };
       case 'feedback':
-        return { ...base, onPress: () => Linking.openURL(FEEDBACK_EMAIL).catch(() => {}) };
+        return {
+          ...base,
+          onPress: () =>
+            openLink(HELP_URL, 'Couldn’t open support', `Visit ${HELP_URL} in your browser to contact support.`),
+        };
       case 'help':
-        return { ...base, onPress: () => Linking.openURL(HELP_URL).catch(() => {}) };
+        return {
+          ...base,
+          onPress: () => openLink(HELP_URL, 'Couldn’t open help', `Visit ${HELP_URL} in your browser.`),
+        };
       case 'auth':
         return {
           ...base,
@@ -261,7 +294,7 @@ export default function SettingsTab() {
       {/* Raw inset, not appTopBarContentOffset: shouldRenderAppTopBar stands the app
           bar down on this route because the screen owns the header below, so there is
           no bar above to clear. */}
-      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 120 }}>
+      <ScrollView contentContainerStyle={{ paddingTop: insets.top + Spacing.sm, paddingBottom: TAB_BAR_CLEARANCE }}>
         <View style={styles.header}>
           <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => router.back()}
@@ -284,8 +317,11 @@ export default function SettingsTab() {
             <Text style={[styles.avatarText, { color: colors.textOnPrimary }]}>{initial}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={[type.title2, { color: colors.textPrimary }]}>{profileName}</Text>
-            <Text style={[type.caption, { color: colors.textSecondary, marginTop: 3, fontStyle: 'italic' }]}>
+            <Text numberOfLines={1} style={[type.title2, { color: colors.textPrimary }]}>{profileName}</Text>
+            <Text
+              numberOfLines={1}
+              style={[type.caption, styles.profileCounts, { color: colors.textSecondary }]}
+            >
               {entries.length} {entries.length === 1 ? 'entry' : 'entries'} · {parts.length}{' '}
               {parts.length === 1 ? 'part' : 'parts'}
             </Text>
@@ -296,14 +332,14 @@ export default function SettingsTab() {
               accentText (5.36:1 on the composited accent+'2e' tint). */}
           <View style={[styles.planPill, { backgroundColor: colors.accent + '2e' }]}>
             {isPro ? <GoodPartsIcon name="sparkles" size={11} color={colors.accentText} /> : null}
-            <Text style={[styles.planText, { color: colors.accentText }]}>{isPro ? 'Pro' : 'Free'}</Text>
+            <Text style={[type.microLabel, { color: colors.accentText }]}>{isPro ? 'Pro' : 'Free'}</Text>
           </View>
         </View>
 
         {SETTINGS_SECTIONS.map((section, sIdx) => (
           <View style={styles.section} key={sIdx}>
             {section.title ? (
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>{section.title.toUpperCase()}</Text>
+              <Text style={[type.microEyebrow, styles.sectionTitle, { color: colors.textSecondary }]}>{section.title.toUpperCase()}</Text>
             ) : null}
             <View style={[styles.sectionCard, { backgroundColor: colors.surfaceCard, borderColor: colors.hairline }]}>
               {section.rows
@@ -344,33 +380,26 @@ export default function SettingsTab() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 24, paddingBottom: 16 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingHorizontal: Spacing.xxl, paddingBottom: Spacing.lg },
   backChevron: { fontSize: 34, lineHeight: 34, marginTop: -6 },
   profileCard: {
-    marginHorizontal: 18,
-    marginBottom: 22,
-    padding: 18,
+    marginHorizontal: Spacing.screenHorizontal,
+    marginBottom: Spacing.xl,
+    padding: Spacing.cardPadding,
     borderRadius: Radius.xl,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: Spacing.md,
     borderWidth: 0.5,
-    boxShadow: '0 2px 8px rgba(46,59,42,0.04)',
+    ...Shadow.cardWarm,
   },
-  avatar: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  avatar: { width: 48, height: 48, borderRadius: Radius.full, alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontFamily: Typography.title2.fontFamily, fontSize: 22 },
-  planPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 11, paddingVertical: 5, borderRadius: Radius.pill },
-  planText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 11, fontWeight: '700', letterSpacing: Tracking.label },
-  section: { marginBottom: 22, paddingHorizontal: 18 },
-  sectionTitle: {
-    fontFamily: Typography.captionBold.fontFamily,
-    fontSize: 11,
-    fontWeight: '600',
-    letterSpacing: Tracking.eyebrow,
-    paddingLeft: 4,
-    marginBottom: 8,
-  },
+  profileCounts: { marginTop: Spacing.xs, fontStyle: 'italic', fontVariant: ['tabular-nums'] },
+  planPill: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs, borderRadius: Radius.pill },
+  section: { marginBottom: Spacing.xl, paddingHorizontal: Spacing.lg },
+  sectionTitle: { paddingLeft: Spacing.xs, marginBottom: Spacing.sm },
   sectionCard: { borderRadius: Radius.lg, overflow: 'hidden', borderWidth: 0.5 },
-  sectionFooter: { fontFamily: Typography.caption.fontFamily, fontSize: 12, lineHeight: 17, paddingHorizontal: 6, paddingTop: 8 },
-  footer: { fontFamily: Typography.caption.fontFamily, fontSize: 11, textAlign: 'center', paddingVertical: 16 },
+  sectionFooter: { fontFamily: Typography.caption.fontFamily, fontSize: 12, lineHeight: 17, paddingHorizontal: Spacing.sm, paddingTop: Spacing.sm },
+  footer: { fontFamily: Typography.caption.fontFamily, fontSize: 11, textAlign: 'center', paddingVertical: Spacing.lg },
 });

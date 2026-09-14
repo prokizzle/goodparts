@@ -1,7 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Animated, Easing } from 'react-native';
-import { Radius } from '../design-tokens/spacing';
+import type { ThemeColors } from '../design-tokens/colors';
+import { Motion } from '../design-tokens/motion';
+import { Radius, Spacing } from '../design-tokens/spacing';
 import { Typography } from '../design-tokens/typography';
+import { useReduceMotionLive } from '../hooks/useReduceMotionLive';
 import { useTheme } from '../theme/ThemeContext';
 
 // The launch moment: GoodParts' signature "constellation of parts" (echoing the
@@ -10,35 +13,52 @@ import { useTheme } from '../theme/ThemeContext';
 // only the built-in Animated API (no reanimated/moti); hands off seamlessly from
 // the native cream splash since it opens on the same background color.
 
-// Fixed brand hues so the dots read as distinct "parts", not theme chrome.
-// Positions are absolute within the constellation box.
-const DOTS = [
-  { color: '#c4956a', size: 30, top: 30, left: 78, delay: 120 },
-  { color: '#5c6b5a', size: 22, top: 96, left: 168, delay: 260 },
-  { color: '#c45b4a', size: 18, top: 74, left: 34, delay: 200 },
-  { color: '#8b6b5a', size: 26, top: 150, left: 122, delay: 340 },
-  { color: '#7a8b6e', size: 20, top: 134, left: 200, delay: 300 },
-  { color: '#9a8f6e', size: 15, top: 36, left: 196, delay: 380 },
+// Palette roles, not fixed hexes, so the dots follow the theme; each is a distinct
+// hue family so they still read as separate "parts". Positions are absolute within
+// the constellation box; `delay` staggers the entrance.
+const DOTS: readonly { tone: keyof ThemeColors; size: number; top: number; left: number; delay: number }[] = [
+  { tone: 'accent', size: 30, top: 30, left: 78, delay: 120 },
+  { tone: 'secondary', size: 22, top: 96, left: 168, delay: 260 },
+  { tone: 'error', size: 18, top: 74, left: 34, delay: 200 },
+  { tone: 'exile', size: 26, top: 150, left: 122, delay: 340 },
+  { tone: 'primary', size: 20, top: 134, left: 200, delay: 300 },
+  { tone: 'accentDeep', size: 15, top: 36, left: 196, delay: 380 },
 ];
+
+const CORE_DELAY = 240;
+const WORD_DELAY = 720;
+const TAG_DELAY = 980;
 
 export function SplashScreen() {
   const { colors, type } = useTheme();
+  const reduceMotion = useReduceMotionLive();
   const dots = useRef(DOTS.map(() => new Animated.Value(0))).current;
   const core = useRef(new Animated.Value(0)).current;
   const word = useRef(new Animated.Value(0)).current;
   const tag = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    const anim = (v: Animated.Value, duration: number, delay: number, easing: (n: number) => number) =>
-      Animated.timing(v, { toValue: 1, duration, delay, easing, useNativeDriver: true });
+    const all = [...dots, core, word, tag];
+    // Reduce Motion: jump straight to the settled frame. While the check is
+    // pending (null) nothing moves, so a Reduce Motion user never sees a flash.
+    if (reduceMotion === true) {
+      all.forEach((v) => v.setValue(1));
+      return;
+    }
+    if (reduceMotion !== false) return;
 
-    Animated.parallel([
-      ...dots.map((v, i) => anim(v, 620, DOTS[i].delay, Easing.out(Easing.cubic))),
-      anim(core, 560, 240, Easing.out(Easing.back(1.4))),
-      anim(word, 620, 720, Easing.out(Easing.cubic)),
-      anim(tag, 600, 980, Easing.out(Easing.cubic)),
-    ]).start();
-  }, [dots, core, word, tag]);
+    const anim = (v: Animated.Value, delay: number) =>
+      Animated.timing(v, { toValue: 1, duration: Motion.gentle, delay, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+
+    const entrance = Animated.parallel([
+      ...dots.map((v, i) => anim(v, DOTS[i].delay)),
+      anim(core, CORE_DELAY),
+      anim(word, WORD_DELAY),
+      anim(tag, TAG_DELAY),
+    ]);
+    entrance.start();
+    return () => entrance.stop();
+  }, [reduceMotion, dots, core, word, tag]);
 
   const rise = (v: Animated.Value, from: number) => ({
     opacity: v,
@@ -50,7 +70,7 @@ export function SplashScreen() {
       <View style={styles.constellation}>
         {DOTS.map((d, i) => (
           <Animated.View
-            key={d.color + d.top}
+            key={d.tone}
             style={[
               styles.dot,
               {
@@ -58,7 +78,7 @@ export function SplashScreen() {
                 height: d.size,
                 top: d.top,
                 left: d.left,
-                backgroundColor: d.color,
+                backgroundColor: colors[d.tone],
                 opacity: dots[i].interpolate({ inputRange: [0, 1], outputRange: [0, 0.72] }),
                 transform: [
                   { scale: dots[i].interpolate({ inputRange: [0, 1], outputRange: [0.3, 1] }) },
@@ -97,8 +117,8 @@ export function SplashScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
-  constellation: { width: 244, height: 196, marginBottom: 30 },
+  root: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.xxxl },
+  constellation: { width: 244, height: 196, marginBottom: Spacing.xxxl },
   dot: { position: 'absolute', borderRadius: Radius.pill },
   core: {
     position: 'absolute',
@@ -109,11 +129,10 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    boxShadow: '0 0 28px rgba(196,149,106,0.45)',
   },
   coreText: { fontFamily: Typography.title2.fontFamily, fontSize: 26, lineHeight: 32 },
   // GOO-443: fontSize override owns its lineHeight too — inheriting the
   // SCALED display line box put a 40pt face in a 34.2pt box at the small step.
   wordmark: { textAlign: 'center', fontSize: 40, lineHeight: 50 },
-  tagline: { textAlign: 'center', marginTop: 12 },
+  tagline: { textAlign: 'center', marginTop: Spacing.md },
 });

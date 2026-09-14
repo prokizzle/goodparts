@@ -1,7 +1,7 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { Radius } from '../../design-tokens/spacing';
-import { Typography, Tracking } from '../../design-tokens/typography';
+import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
+import { Typography } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import type { GoodPartsIconName } from '../iconGlyphs';
 import type { SettingsIconTint } from './settingsConfig';
@@ -20,7 +20,7 @@ export interface SettingsRowProps {
 }
 
 export function SettingsRow({ icon, iconColor, title, subtitle, value, toggle, destructive, last, badge, onPress }: SettingsRowProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const tint = iconColor ? colors[iconColor] : colors.textSecondary;
   return (
     <TouchableOpacity
@@ -41,19 +41,28 @@ export function SettingsRow({ icon, iconColor, title, subtitle, value, toggle, d
           <GoodPartsIcon name={icon} size={15} color={tint} />
         </View>
       ) : null}
-      <View style={{ flex: 1 }}>
-        <Text style={[styles.rowTitle, { color: destructive ? colors.error : colors.textPrimary }]}>{title}</Text>
-        {subtitle ? <Text style={[styles.rowSubtitle, { color: colors.textSecondary }]}>{subtitle}</Text> : null}
+      <View style={styles.text}>
+        {/* errorText, not error: the light `error` fill fails AA as text. */}
+        <Text style={[styles.rowTitle, { color: destructive ? colors.errorText : colors.textPrimary }]}>{title}</Text>
+        {subtitle ? (
+          <Text style={[styles.rowSubtitle, { color: colors.textSecondary }]} numberOfLines={2}>
+            {subtitle}
+          </Text>
+        ) : null}
       </View>
       {badge ? (
         <View style={[styles.badge, { backgroundColor: colors.primary + '14' }]}>
-          <Text style={[styles.badgeText, { color: colors.primary }]}>{badge}</Text>
+          <Text style={[type.badgeLabel, { color: colors.primary }]}>{badge}</Text>
         </View>
       ) : null}
-      {value ? <Text style={[styles.rowValue, { color: colors.textSecondary }]}>{value}</Text> : null}
+      {value ? (
+        <Text style={[styles.rowValue, { color: colors.textSecondary }]} numberOfLines={1}>
+          {value}
+        </Text>
+      ) : null}
       {toggle !== undefined ? (
-        <View style={[styles.toggle, { backgroundColor: toggle ? colors.primary : 'rgba(120,120,128,0.18)' }]}>
-          <View style={[styles.toggleKnob, toggle && styles.toggleKnobOn]} />
+        <View style={[styles.toggle, { backgroundColor: toggle ? colors.primary : colors.switchTrackOff }]}>
+          <View style={[styles.toggleKnob, { backgroundColor: colors.switchThumb }, toggle && styles.toggleKnobOn]} />
         </View>
       ) : null}
       {onPress && toggle === undefined ? <GoodPartsIcon name="chevronRight" size={18} color={colors.textMuted} /> : null}
@@ -61,15 +70,36 @@ export function SettingsRow({ icon, iconColor, title, subtitle, value, toggle, d
   );
 }
 
+// Switch geometry: a 50x30 track holding a 26pt knob inset 2pt.
+const TRACK_WIDTH = 50;
+const TRACK_HEIGHT = 30;
+const KNOB_INSET = 2;
+const KNOB_SIZE = TRACK_HEIGHT - KNOB_INSET * 2;
+const ICON_TILE = 30;
+
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16 },
-  rowIcon: { width: 30, height: 30, borderRadius: Radius.sm, alignItems: 'center', justifyContent: 'center' },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    minHeight: HitTarget,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+  },
+  rowIcon: { width: ICON_TILE, height: ICON_TILE, borderRadius: Radius.sm, alignItems: 'center', justifyContent: 'center' },
+  text: { flex: 1 },
   rowTitle: { fontFamily: Typography.body.fontFamily, fontSize: 15 },
-  rowSubtitle: { fontFamily: Typography.caption.fontFamily, fontSize: 12, marginTop: 2 },
-  rowValue: { fontFamily: Typography.caption.fontFamily, fontSize: 14 },
-  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-  badgeText: { fontFamily: Typography.captionBold.fontFamily, fontSize: 10, fontWeight: '600', letterSpacing: Tracking.wide },
-  toggle: { width: 50, height: 30, borderRadius: 15 },
-  toggleKnob: { position: 'absolute', top: 2, left: 2, width: 26, height: 26, borderRadius: 13, backgroundColor: '#fff' },
-  toggleKnobOn: { left: 22 },
+  rowSubtitle: { fontFamily: Typography.caption.fontFamily, fontSize: 12, marginTop: Spacing.xs },
+  rowValue: { fontFamily: Typography.caption.fontFamily, fontSize: 14, flexShrink: 1 },
+  badge: { paddingHorizontal: Spacing.sm, paddingVertical: Spacing.xs, borderRadius: Radius.sm },
+  toggle: { width: TRACK_WIDTH, height: TRACK_HEIGHT, borderRadius: TRACK_HEIGHT / 2 },
+  toggleKnob: {
+    position: 'absolute',
+    top: KNOB_INSET,
+    left: KNOB_INSET,
+    width: KNOB_SIZE,
+    height: KNOB_SIZE,
+    borderRadius: KNOB_SIZE / 2,
+  },
+  toggleKnobOn: { left: TRACK_WIDTH - KNOB_SIZE - KNOB_INSET },
 });

@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { View, Text, Animated, StyleSheet } from 'react-native';
 import { PipelineJob, stagesFor, jobProgress } from '../data/pipeline';
-import { FontFamilies, Tracking } from '../design-tokens/typography';
+import { FontFamilies } from '../design-tokens/typography';
+import { Spacing } from '../design-tokens/spacing';
 import { useTheme } from '../theme/ThemeContext';
 import { useReduceMotionLive } from '../hooks/useReduceMotionLive';
 import { Motion } from '../design-tokens/motion';
@@ -13,7 +14,7 @@ interface Props {
 }
 
 export function WorkingIndicator({ job, tone }: Props) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const jobStages = stagesFor(job);
   const stage = jobStages[Math.min(Math.max(job.stageIndex, 0), jobStages.length - 1)] ?? jobStages[0];
   const label = (() => {
@@ -54,7 +55,13 @@ export function WorkingIndicator({ job, tone }: Props) {
         }]} />
       )}
       <View style={[styles.dot, { backgroundColor: tone }]} />
-      <Text style={[styles.label, { color: tone }]}>{label}</Text>
+      {/* A failed job's tone is the `error` fill, which fails AA as text; the label uses errorText. */}
+      <Text
+        style={[type.captionBoldLabel, styles.label, { color: job.state === 'failed' ? colors.errorText : tone }]}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
       {job.state === 'running' && (
         <Text style={[styles.pct, { color: colors.textMuted }]}>· {Math.round(jobProgress(job) * 100)}%</Text>
       )}
@@ -63,12 +70,12 @@ export function WorkingIndicator({ job, tone }: Props) {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   dot: { width: 8, height: 8, borderRadius: 4 },
   pulseRing: {
     position: 'absolute', left: -4, top: -4,
     width: 16, height: 16, borderRadius: 8, borderWidth: 1.5,
   },
-  label: { fontFamily: FontFamilies.sansBold, fontSize: 12.5, fontWeight: '600', letterSpacing: Tracking.label },
-  pct: { fontFamily: FontFamilies.sans, fontSize: 11.5, fontWeight: '500' },
+  label: { flexShrink: 1 },
+  pct: { fontFamily: FontFamilies.sans, fontSize: 11.5, fontWeight: '500', fontVariant: ['tabular-nums'] },
 });

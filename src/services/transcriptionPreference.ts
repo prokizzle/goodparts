@@ -20,15 +20,23 @@ export function cachedTranscriptionPreference(): TranscriptionPreference {
 }
 
 export async function loadTranscriptionPreference(): Promise<TranscriptionPreference> {
+  // A save made while the read is pending (a choice picked before startup hydration
+  // resolves) is newer than what the read returns; installing the read would undo it and
+  // could route the next take to the wrong engine. Only install when no write began.
+  const seqAtRead = writeSeq;
+  let loaded: TranscriptionPreference;
   try {
     const raw = await AsyncStorage.getItem(KEY);
-    cache = raw
+    loaded = raw
       ? parseTranscriptionPreference(JSON.parse(raw))
       : { ...DEFAULT_TRANSCRIPTION_PREFERENCE };
   } catch (e) {
     Sentry.captureException(e, { tags: { flow: 'loadTranscriptionPreference' } });
-    cache = { ...DEFAULT_TRANSCRIPTION_PREFERENCE };
+    loaded = { ...DEFAULT_TRANSCRIPTION_PREFERENCE };
   }
+  if (writeSeq !== seqAtRead) return cache;
+  cache = loaded;
+  persisted = loaded;
   return cache;
 }
 
@@ -40,29 +48,54 @@ export async function loadTranscriptionPreference(): Promise<TranscriptionPrefer
 // chain and the returned promise SWALLOW rejections: a stored rejection would wedge every
 // later write, and a rejected return would surface as an unhandled rejection under the
 // UI's fire-and-forget `void save…` — so an op that unexpectedly throws can do neither.
-let writeChain: Promise<void> = Promise.resolve();
-function serializeWrite(op: () => Promise<void>): Promise<void> {
-  writeChain = writeChain.then(op).catch(() => {});
+// Success is reported as a boolean instead: a caller that must roll back on a failed
+// write (the Settings screen) reads it, and fire-and-forget callers can still ignore it.
+let writeChain: Promise<boolean> = Promise.resolve(true);
+function serializeWrite(op: () => Promise<boolean>): Promise<boolean> {
+  writeChain = writeChain.then(op).catch(() => false);
   return writeChain;
 }
 
-async function persist(next: TranscriptionPreference): Promise<void> {
+// What storage is known to hold: the last value loaded or successfully written. A failed
+// write restores the cache to this, so the runtime (activeTranscriberId, a later Settings
+// open) never keeps acting on a value that never reached disk.
+let persisted: TranscriptionPreference = cache;
+// Numbers each write; only the newest may roll the cache back. An older failed write whose
+// successor is still queued leaves the cache alone — the successor was built on top of it
+// and will either land (carrying the change) or roll back itself.
+let writeSeq = 0;
+
+async function persist(next: TranscriptionPreference): Promise<boolean> {
   cache = next; // update the sync cache first so the hot path sees it immediately
+  const seq = ++writeSeq;
   return serializeWrite(async () => {
     try {
       await AsyncStorage.setItem(KEY, JSON.stringify(next));
+      persisted = next;
+      return true;
     } catch (e) {
-      // UI callers fire-and-forget (`void save…`), so a rejected write must not surface as
-      // an unhandled promise rejection. The in-memory cache already holds the new value.
+      if (seq === writeSeq) cache = persisted;
       Sentry.captureException(e, { tags: { flow: 'saveTranscriptionPreference' } });
+      return false;
     }
   });
 }
 
-export async function saveTranscriptionChoice(choice: TranscriptionChoice): Promise<void> {
-  await persist(setChoice(cache, choice));
+/** Resolves true when the write landed, false when it failed (never rejects). */
+export async function saveTranscriptionChoice(choice: TranscriptionChoice): Promise<boolean> {
+  return persist(setChoice(cache, choice));
 }
 
-export async function saveCloudConsent(at: number): Promise<void> {
-  await persist(grantConsent(cache, at));
+/** Resolves true when the write landed, false when it failed (never rejects). */
+export async function saveCloudConsent(at: number): Promise<boolean> {
+  return persist(grantConsent(cache, at));
+}
+
+/**
+ * Chooses Cloud and records consent in ONE write, so the pair lands or fails together —
+ * two separate writes could leave storage holding the choice without the consent.
+ * Resolves true when the write landed, false when it failed (never rejects).
+ */
+export async function saveCloudChoiceWithConsent(at: number): Promise<boolean> {
+  return persist(grantConsent(setChoice(cache, 'cloud'), at));
 }

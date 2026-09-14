@@ -1,6 +1,6 @@
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { Radius } from '../../design-tokens/spacing';
+import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { GoodPartsIcon, GoodPartsIconName } from '../GoodPartsIcon';
 
 interface EmptyPromptProps {
@@ -47,12 +47,14 @@ export function EmptyPrompt({ text, icon = 'mic', busy, busyLabel = 'Loading', o
   // (`entries.length === 0 && isLoading`) — a boolean expression cannot narrow a
   // union at the call site, so the type-level version would force casts there
   // while proving nothing. This line is the whole contract.
-  if (busy || !onPress) return <View style={styles.emptyPrompt}>{body}</View>;
+  // hairlineStrong resolves per theme; the old light-only rgba ring vanished in dark.
+  const frame = [styles.emptyPrompt, { borderColor: colors.hairlineStrong }];
+  if (busy || !onPress) return <View style={frame}>{body}</View>;
 
   return (
     <TouchableOpacity
       onPress={onPress}
-      style={styles.emptyPrompt}
+      style={frame}
       activeOpacity={0.74}
       accessibilityRole="button"
     >
@@ -63,17 +65,16 @@ export function EmptyPrompt({ text, icon = 'mic', busy, busyLabel = 'Loading', o
 
 const styles = StyleSheet.create({
   emptyPrompt: {
-    minHeight: 48,
-    marginHorizontal: 18,
-    paddingHorizontal: 16,
-    paddingVertical: 13,
+    minHeight: HitTarget,
+    marginHorizontal: Spacing.screenHorizontal,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
     borderRadius: Radius.lg,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: 'rgba(46,59,42,0.16)',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: Spacing.md,
   },
   emptyPromptText: {
     flex: 1,

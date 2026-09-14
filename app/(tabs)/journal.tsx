@@ -1,4 +1,4 @@
-import { FlatList, View } from 'react-native';
+import { FlatList, StyleSheet, View } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, useIsFocused } from 'expo-router';
@@ -15,7 +15,8 @@ import { PermissionsGate, usePermissions } from '../../src/components/Permission
 import { InsightBriefCard, JournalDayHeader, JournalFeedRow, JournalFilterRail, JournalGreeting, MergeCandidateBanner, RecordHeroCard, type JournalFilter } from '../../src/components/journal';
 import { buildJournalFeed, type JournalFeedItem } from '../../src/components/journal/journalFeedItems';
 import { FeedFooter, OfflineBanner } from '../../src/components/journal/FeedStatus';
-import { EmptyPrompt, SectionHead } from '../../src/components/primitives';
+import { EmptyPrompt, InlineError, SectionHead, SkeletonRows } from '../../src/components/primitives';
+import { Spacing } from '../../src/design-tokens/spacing';
 import { filterEntries, formatDayHeaderTitle, formatTodayLabel, journalEmptyPrompt } from '../../src/components/journal/journalSelectors';
 import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
 import { makeJournalScreenStyles } from '../../src/components/journal/journalScreenStyles';
@@ -37,9 +38,18 @@ import { getOnboardingProfile, type OnboardingProfile } from '../../src/services
 import type { JournalEntry } from '../../src/data/model';
 import { onboardingSeedFor } from '../../src/store/onboardingSeedGate';
 
+// Scroll clearance under the floating tab bar, shared by the tab screens' lists.
+const TAB_BAR_CLEARANCE = 120;
+
+const localStyles = StyleSheet.create({
+  // Spacing.xl matches the journal cards' horizontal margin (was 18, now 20).
+  inlineError: { marginHorizontal: Spacing.xl, marginTop: Spacing.sm },
+  skeletonRows: { marginHorizontal: Spacing.xl },
+});
+
 export default function JournalTab() {
   const { colors } = useTheme();
-  const styles = makeJournalScreenStyles(colors);
+  const styles = { ...makeJournalScreenStyles(colors), ...localStyles };
   // Tracks the peek region's height, so a transcribing strip cannot draw over the
   // first rows of this screen (GOO-368).
   const topOffset = useAppTopBarContentOffset();
@@ -193,11 +203,13 @@ export default function JournalTab() {
   // regrow of the pool doesn't spring the pager back to a stale index (e.g. a
   // prompt retires and the selection was past its new end, GOO-318).
   const [promptIndex, setPromptIndex] = useState(0);
-  const selectedIndex = Math.min(promptIndex, promptOptions.length - 1);
+  const selectedIndex = Math.max(0, Math.min(promptIndex, promptOptions.length - 1));
   const cardPrompt = promptOptions[selectedIndex];
-  useEffect(() => {
-    setPromptIndex((i) => Math.min(i, promptOptions.length - 1));
-  }, [promptOptions.length]);
+  // Write the clamp back during render (React's "adjust state while rendering"
+  // pattern), not in an effect: an effect committed one frame at the stale index
+  // first. Persisting it keeps a later regrow of the pool from springing the pager
+  // back to a stale index (a prompt retires past the new end, GOO-318).
+  if (promptIndex !== selectedIndex) setPromptIndex(selectedIndex);
 
   const listRef = useRef<FlatList<JournalFeedItem<JournalEntry>>>(null);
   // One list for entries in either state: still in the pipeline (job joined to its
@@ -286,12 +298,20 @@ export default function JournalTab() {
 
   // "Stop asking this". Retire locally first so the pager moves on the next render —
   // selectedIndex is already clamped against promptOptions.length, so dropping the shown
-  // prompt needs no index juggling. The server write is best-effort behind it, matching
-  // how a recorded prompt is retired (GOO-318): the user's intent is expressed by the tap,
-  // and a failed write costs them one repeated question, not a broken screen.
+  // prompt needs no index juggling. The server write follows; if it fails the prompt
+  // would come back on the next sync, so say so next to the card and offer a retry
+  // rather than only telling Sentry.
+  const [dismissFailedId, setDismissFailedId] = useState<string | null>(null);
+  const persistDismiss = (promptId: string) => {
+    setDismissFailedId(null);
+    void resolvePrompt(promptId, 'dismissed').catch((e: unknown) => {
+      Sentry.captureException(e);
+      setDismissFailedId(promptId);
+    });
+  };
   const onDismissPrompt = (promptId: string) => {
     retireServerPrompt(promptId);
-    void resolvePrompt(promptId, 'dismissed').catch((e: unknown) => Sentry.captureException(e));
+    persistDismiss(promptId);
   };
 
   if (!allGranted) return <PermissionsGate />;
@@ -312,7 +332,7 @@ export default function JournalTab() {
         // flex: 1 so the list fills the space below the app top bar, without it
         // a FlatList nested in a flex column can collapse to zero height.
         style={{ flex: 1, backgroundColor: colors.background }}
-        contentContainerStyle={{ paddingTop: topOffset + 10, paddingBottom: 120 }}
+        contentContainerStyle={{ paddingTop: topOffset + Spacing.sm, paddingBottom: TAB_BAR_CLEARANCE }}
         onEndReachedThreshold={0.5}
         onEndReached={() => {
           // Only auto-paginate the UNFILTERED feed. Filters are client-side over
@@ -327,7 +347,6 @@ export default function JournalTab() {
         }}
         ListHeaderComponent={
           <>
-            <View style={styles.backgroundWash} />
             <JournalGreeting
               todayLabel={formatTodayLabel()}
               lastEntryLabel={lastEntryLabel}
@@ -346,6 +365,13 @@ export default function JournalTab() {
               onRecordFree={onRecord}
               onDismissPrompt={onDismissPrompt}
             />
+            {dismissFailedId !== null && (
+              <InlineError
+                message="Couldn’t save that. The prompt may come back."
+                onRetry={() => persistDismiss(dismissFailedId)}
+                style={styles.inlineError}
+              />
+            )}
             {insight && (
               <>
                 <SectionHead title="Today's brief" action="See all" onAction={() => router.push('/insights')} />
@@ -364,14 +390,16 @@ export default function JournalTab() {
           </>
         }
         ListEmptyComponent={
+          // First load (entries empty + load in flight, the selector's loading case):
+          // skeleton rows in the shape the feed is about to take, not a bare spinner.
+          entries.length === 0 && isLoading ? (
+            <SkeletonRows count={4} style={styles.skeletonRows} />
+          ) : (
           <EmptyPrompt
             text={emptyPrompt.text}
             // 'refresh' only for the retry state; every other state keeps the
-            // default mic. `busy` mirrors the selector's loading case exactly
-            // (entries empty + load in flight) and swaps the icon for a spinner.
+            // default mic.
             icon={emptyPrompt.action === 'retry' ? 'refresh' : 'mic'}
-            busy={entries.length === 0 && isLoading}
-            busyLabel="Loading your journal"
             onPress={
               emptyPrompt.action === 'record'
                 ? onRecord
@@ -386,6 +414,7 @@ export default function JournalTab() {
                     : undefined
             }
           />
+          )
         }
         ListFooterComponent={
           <>

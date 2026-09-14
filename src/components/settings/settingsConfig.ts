@@ -69,7 +69,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     title: 'Support',
     rows: [
-      { key: 'feedback', icon: 'feather', title: 'Send feedback' },
+      { key: 'feedback', icon: 'feather', title: 'Contact support' },
       { key: 'help', icon: 'book', title: 'Help & guides' },
     ],
   },
