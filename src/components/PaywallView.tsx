@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Linking, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRevenueCat } from '../revenuecat/provider';
@@ -6,7 +6,7 @@ import { ENTITLEMENT_ID } from '../revenuecat/config';
 import { isPurchaseUserCancelled } from '../revenuecat/errors';
 import { paywallBillingTerms } from '../revenuecat/storeCopy';
 import { useTheme } from '../theme/ThemeContext';
-import { PRO_FEATURES } from './paywallCopy';
+import { PRO_FEATURES, productsUnavailableMessage } from './paywallCopy';
 import { PaywallFeatureRow } from './paywall/PaywallFeatureRow';
 import { PaywallCTAButton } from './paywall/PaywallCTAButton';
 import {
@@ -42,13 +42,21 @@ interface PaywallViewProps { onDismiss: () => void }
 export function PaywallView({ onDismiss }: PaywallViewProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
-  const { offerings, purchasePackage, purchaseProduct, activeProducts, restorePurchases, isReady, error, productsUnavailable, retryLoadProducts } = useRevenueCat();
+  const { offerings, purchasePackage, purchaseProduct, activeProducts, restorePurchases, isReady, error, productsUnavailable, productsUnavailableReason, retryLoadProducts, loadProductsIfUnavailable } = useRevenueCat();
   const [purchasing, setPurchasing] = useState(false);
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
   const products = offerings || [];
+
+  // The launch cycle gives up minutes after boot, often long before anyone opens
+  // this sheet. Opening it is a fresh reason to look again, so the provider starts
+  // a new cycle, but only if the last one ended with nothing to sell (GOO-513).
+  // The reason and Try Again stay on screen while it looks.
+  useEffect(() => {
+    loadProductsIfUnavailable();
+  }, [loadProductsIfUnavailable]);
 
   const handlePurchase = async (item: any) => {
     setPurchasing(true);
@@ -146,7 +154,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
         ) : productsUnavailable ? (
           <View style={styles.retryBlock}>
             <Text style={[type.caption, styles.centeredCaption]}>
-              Plans couldn't be loaded right now. Check your connection and try again.
+              {productsUnavailableMessage(productsUnavailableReason)}
             </Text>
             <TouchableOpacity activeOpacity={ActiveOpacity} onPress={retryLoadProducts} accessibilityRole="button" style={styles.retryBtn}>
               <Text style={styles.restoreText}>Try Again</Text>

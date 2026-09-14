@@ -2,9 +2,24 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import * as Sentry from '@sentry/react-native';
 import Purchases, { CustomerInfo, PurchasesPackage, PurchasesStoreProduct } from 'react-native-purchases';
 import { addAppBreadcrumb } from '../services/sentry';
+import { toError } from '../utils/errors';
 import { configureRevenueCat, identifyRevenueCatUser, ENTITLEMENT_ID } from './config';
 import { isPurchaseUserCancelled, isBillingNotAllowedError, isRevenueCatConfigurationError } from './errors';
-import { loadPaywallProducts, hasPurchasableContent, nextProductRetryDelay } from './loadPaywallProducts';
+import {
+  loadPaywallProducts,
+  hasPurchasableContent,
+  nextProductRetryDelay,
+  PaywallProductsResult,
+  PAYWALL_PRODUCT_IDS,
+} from './loadPaywallProducts';
+import {
+  buildProductLoadReport,
+  classifyProductLoadFailure,
+  failureSide,
+  productsUnavailableReason as reasonForFailure,
+  readStorefrontCountry,
+  ProductsUnavailableReason,
+} from './productLoadReport';
 import { useJournalStore } from '../store/journalStore';
 
 interface RCContextValue {
@@ -17,8 +32,16 @@ interface RCContextValue {
   activeProducts: PurchasesStoreProduct[] | null;
   /** True when product loading has given up (retries exhausted) with nothing to sell. */
   productsUnavailable: boolean;
+  /** Why products are unavailable, set alongside `productsUnavailable`; null otherwise. */
+  productsUnavailableReason: ProductsUnavailableReason | null;
   /** Restarts the product-load retry cycle (e.g. from the paywall's Try Again). */
   retryLoadProducts: () => void;
+  /**
+   * Restarts the cycle only if the last one ended unavailable (the paywall calls this on
+   * open). Unlike Try Again it leaves `productsUnavailable` and its reason set until a load
+   * returns something to sell, so the trial gate stays open meanwhile.
+   */
+  loadProductsIfUnavailable: () => void;
   refreshCustomerInfo: () => Promise<CustomerInfo>;
   purchasePackage: (pkg: PurchasesPackage) => Promise<CustomerInfo>;
   purchaseProduct: (product: PurchasesStoreProduct) => Promise<CustomerInfo>;
@@ -27,6 +50,25 @@ interface RCContextValue {
 
 const RCContext = createContext<RCContextValue | null>(null);
 
+/** Where the live product-load cycle stands. */
+type ProductCycleState = 'idle' | 'loading' | 'loaded' | 'unavailable';
+
+// One capture at exhaustion (not per attempt) so a store outage or misconfiguration
+// is visible in Sentry without per-retry noise. The payload, including the
+// fingerprint that separates configuration, network and store causes, is built in
+// productLoadReport.ts; the storefront read there is guarded and time-boxed, so
+// this never throws and never hangs.
+async function reportExhaustedProductLoad(result: PaywallProductsResult, attempts: number): Promise<void> {
+  const storefront = await readStorefrontCountry(Purchases);
+  const report = buildProductLoadReport({
+    failure: result.failure,
+    attempts,
+    productIds: PAYWALL_PRODUCT_IDS,
+    storefront,
+  });
+  Sentry.captureMessage(report.message, report.context);
+}
+
 export function RevenueCatProvider({ children }: { children: React.ReactNode }) {
   const [customerInfo, setCustomerInfo] = useState<CustomerInfo | null>(null);
   const [offerings, setOfferings] = useState<PurchasesPackage[] | null>(null);
@@ -34,6 +76,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
   const [isReady, setIsReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [productsUnavailable, setProductsUnavailable] = useState(false);
+  const [productsUnavailableReason, setProductsUnavailableReason] = useState<ProductsUnavailableReason | null>(null);
   const uid = useJournalStore((s) => s.uid);
   const identifiedUidRef = useRef<string | null>(null);
   const identifyRef = useRef<{ uid: string; promise: Promise<CustomerInfo> } | null>(null);
@@ -44,6 +87,28 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
   // already-scheduled retry from an older cycle into a no-op — so at most one
   // cycle is live and retryTimerRef only ever holds the live cycle's timer.
   const loadGenRef = useRef(0);
+  // A ref, not state: the paywall's open-time check has to see the answer
+  // synchronously, so two opens in one tick cannot start two cycles.
+  const productCycleRef = useRef<ProductCycleState>('idle');
+
+  // Ends the live cycle with nothing to sell: the paywall shows Try Again under
+  // the reason's copy, and the trial gate fails open (src/data/trial.ts).
+  const markProductsUnavailable = useCallback((reason: ProductsUnavailableReason) => {
+    productCycleRef.current = 'unavailable';
+    setProductsUnavailable(true);
+    setProductsUnavailableReason(reason);
+  }, []);
+
+  // loadPaywallProducts never throws, so a cycle that did is a bug in this file,
+  // not a store condition. Report it instead of swallowing it, and if it was the
+  // live cycle, settle on Try Again rather than leaving the paywall on skeletons.
+  const settleThrownCycle = useCallback((e: unknown, gen: number, flow: string) => {
+    Sentry.captureException(toError(e), {
+      tags: { module: 'revenuecat', operation: 'load_products', flow },
+    });
+    if (cancelledRef.current || gen !== loadGenRef.current) return;
+    markProductsUnavailable('unknown');
+  }, [markProductsUnavailable]);
 
   // Loads offerings/products with backoff retries. A failed or empty load never
   // sets the provider-level `error` — the store may just not be serving the
@@ -59,7 +124,9 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     if (result.offerings) setOfferings(result.offerings);
     if (result.products) setActiveProducts(result.products);
     if (hasPurchasableContent(result)) {
+      productCycleRef.current = 'loaded';
       setProductsUnavailable(false);
+      setProductsUnavailableReason(null);
       addAppBreadcrumb('purchases', 'RevenueCat products loaded', {
         packageCount: result.offerings?.length ?? 0,
         productCount: result.products?.length ?? 0,
@@ -71,32 +138,56 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     if (delay !== null) {
       addAppBreadcrumb('purchases', 'RevenueCat products empty, retrying', { attempt, delay }, 'warning');
       retryTimerRef.current = setTimeout(() => {
-        runProductLoad(attempt + 1, gen).catch(() => {});
+        runProductLoad(attempt + 1, gen).catch((e) => settleThrownCycle(e, gen, 'revenuecat.productRetry'));
       }, delay);
       return;
     }
-    setProductsUnavailable(true);
-    addAppBreadcrumb('purchases', 'RevenueCat products unavailable after retries', { error: result.error ?? 'empty' }, 'warning');
-    // One capture at exhaustion (not per attempt) so a store outage or
-    // misconfiguration is visible in Sentry without per-retry noise.
-    Sentry.captureMessage('RevenueCat offerings unavailable after retries', {
-      level: 'warning',
-      tags: { module: 'revenuecat', phase: 'bootstrap', operation: 'load_products', flow: 'revenuecat' },
-      extra: { error: result.error },
-    });
-  }, []);
+    markProductsUnavailable(reasonForFailure(result.failure));
+    addAppBreadcrumb(
+      'purchases',
+      'RevenueCat products unavailable after retries',
+      { category: classifyProductLoadFailure(result.failure), failureSide: failureSide(result.failure) },
+      'warning',
+    );
+    await reportExhaustedProductLoad(result, attempt + 1);
+  }, [markProductsUnavailable, settleThrownCycle]);
 
   // Starts a fresh load cycle: invalidates any in-flight cycle via the
   // generation bump, cancels the live timer, and begins at attempt 0.
-  const retryLoadProducts = useCallback(() => {
+  // `keepUnavailable` leaves the unavailable state and its reason in place until
+  // the cycle loads something or gives up again.
+  const startProductCycle = useCallback((keepUnavailable: boolean) => {
     loadGenRef.current += 1;
+    const gen = loadGenRef.current;
     if (retryTimerRef.current) {
       clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
     }
-    setProductsUnavailable(false);
-    runProductLoad(0, loadGenRef.current).catch(() => {});
-  }, [runProductLoad]);
+    productCycleRef.current = 'loading';
+    if (!keepUnavailable) {
+      setProductsUnavailable(false);
+      setProductsUnavailableReason(null);
+    }
+    runProductLoad(0, gen).catch((e) => settleThrownCycle(e, gen, 'revenuecat.productLoad'));
+  }, [runProductLoad, settleThrownCycle]);
+
+  // Launch and Try Again: the paywall shows its loading state while this runs.
+  const retryLoadProducts = useCallback(() => startProductCycle(false), [startProductCycle]);
+
+  // The launch cycle gives up after 5s/30s/120s, so a user who opens the paywall
+  // later would otherwise sit on "unavailable" until they thought to press Try
+  // Again. Only a cycle that ended unavailable is restarted: a running one is left
+  // alone, a loaded one has nothing to fix, and an idle one means bootstrap never
+  // got as far as loading products.
+  //
+  // This refresh keeps `productsUnavailable` set. The trial gate fails open only
+  // while it is (src/data/trial.ts), and RecordingProvider opens the paywall by
+  // itself after a trial_exhausted rejection; clearing it here would lock recording
+  // for the whole retry ladder and hide the reason and Try Again behind skeletons.
+  const loadProductsIfUnavailable = useCallback(() => {
+    if (productCycleRef.current !== 'unavailable') return;
+    startProductCycle(true);
+  }, [startProductCycle]);
 
   useEffect(() => {
     cancelledRef.current = false;
@@ -277,7 +368,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
   }, [error]);
 
   return (
-    <RCContext.Provider value={{ customerInfo, isPro, isReady, error, offerings, activeProducts, productsUnavailable, retryLoadProducts, refreshCustomerInfo, purchasePackage, purchaseProduct, restorePurchases }}>
+    <RCContext.Provider value={{ customerInfo, isPro, isReady, error, offerings, activeProducts, productsUnavailable, productsUnavailableReason, retryLoadProducts, loadProductsIfUnavailable, refreshCustomerInfo, purchasePackage, purchaseProduct, restorePurchases }}>
       {children}
     </RCContext.Provider>
   );

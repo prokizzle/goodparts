@@ -6,12 +6,42 @@
 // whole RevenueCat bootstrap.
 import Purchases, { PurchasesPackage, PurchasesStoreProduct } from 'react-native-purchases';
 import { PRODUCT_IDS } from './config';
+import { describeRevenueCatError, RevenueCatErrorDetails } from './errors';
+
+/** The product identifiers fetched directly, alongside the offering. */
+export const PAYWALL_PRODUCT_IDS: readonly string[] = [PRODUCT_IDS.annual, PRODUCT_IDS.monthly];
+
+/**
+ * How one fetch ended. `null`: it resolved with nothing (no current offering, or no
+ * list at all). `empty`: it resolved with a zero-length list. `threw`: it rejected,
+ * and `error` says why.
+ */
+export type ProductSideStatus = 'ok' | 'null' | 'empty' | 'threw';
+
+export interface ProductSideOutcome {
+  status: ProductSideStatus;
+  error: RevenueCatErrorDetails | null;
+}
+
+/**
+ * What each fetch did, kept apart. GOO-513: the old `error: String(e)` kept only
+ * the first rejection's text, so "offerings threw a ConfigurationError while
+ * products came back empty" and "the network was down" were indistinguishable.
+ */
+export interface ProductLoadFailure {
+  offerings: ProductSideOutcome;
+  products: ProductSideOutcome;
+  /** The current offering's identifier; null when there was none or getOfferings threw. */
+  currentOfferingId: string | null;
+  /** How many offerings the project returned; null when getOfferings threw. */
+  offeringCount: number | null;
+}
 
 export interface PaywallProductsResult {
   offerings: PurchasesPackage[] | null;
   products: PurchasesStoreProduct[] | null;
-  /** First error encountered; null when both fetches succeeded. */
-  error: string | null;
+  /** Null only when both fetches returned a non-empty list. */
+  failure: ProductLoadFailure | null;
 }
 
 /** Backoff schedule for automatic re-fetches after a failed/empty load. */
@@ -30,27 +60,65 @@ export function hasPurchasableContent(result: PaywallProductsResult): boolean {
   return Boolean(result.products && result.products.length > 0);
 }
 
+function listStatus(list: readonly unknown[] | null): ProductSideStatus {
+  if (!list) return 'null';
+  return list.length === 0 ? 'empty' : 'ok';
+}
+
+function threw(e: unknown): ProductSideOutcome {
+  return { status: 'threw', error: describeRevenueCatError(e) };
+}
+
+interface OfferingsFetch {
+  packages: PurchasesPackage[] | null;
+  outcome: ProductSideOutcome;
+  currentOfferingId: string | null;
+  offeringCount: number | null;
+}
+
+async function fetchOfferings(): Promise<OfferingsFetch> {
+  try {
+    const all = await Purchases.getOfferings();
+    const packages = all.current ? all.current.availablePackages : null;
+    return {
+      packages,
+      outcome: { status: listStatus(packages), error: null },
+      currentOfferingId: all.current?.identifier ?? null,
+      offeringCount: Object.keys(all.all ?? {}).length,
+    };
+  } catch (e) {
+    return { packages: null, outcome: threw(e), currentOfferingId: null, offeringCount: null };
+  }
+}
+
+async function fetchProducts(): Promise<{ products: PurchasesStoreProduct[] | null; outcome: ProductSideOutcome }> {
+  try {
+    const products = (await Purchases.getProducts([...PAYWALL_PRODUCT_IDS])) ?? null;
+    return { products, outcome: { status: listStatus(products), error: null } };
+  } catch (e) {
+    return { products: null, outcome: threw(e) };
+  }
+}
+
 /**
  * Fetch offerings and direct products independently — one failing must not
  * take the other down, since PaywallView can render from either.
  */
 export async function loadPaywallProducts(): Promise<PaywallProductsResult> {
-  let offerings: PurchasesPackage[] | null = null;
-  let products: PurchasesStoreProduct[] | null = null;
-  let error: string | null = null;
+  const offerings = await fetchOfferings();
+  const products = await fetchProducts();
+  const bothLoaded = offerings.outcome.status === 'ok' && products.outcome.status === 'ok';
 
-  try {
-    const all = await Purchases.getOfferings();
-    offerings = all.current ? all.current.availablePackages : null;
-  } catch (e) {
-    error = String(e);
-  }
-
-  try {
-    products = await Purchases.getProducts([PRODUCT_IDS.annual, PRODUCT_IDS.monthly]);
-  } catch (e) {
-    error = error ?? String(e);
-  }
-
-  return { offerings, products, error };
+  return {
+    offerings: offerings.packages,
+    products: products.products,
+    failure: bothLoaded
+      ? null
+      : {
+          offerings: offerings.outcome,
+          products: products.outcome,
+          currentOfferingId: offerings.currentOfferingId,
+          offeringCount: offerings.offeringCount,
+        },
+  };
 }

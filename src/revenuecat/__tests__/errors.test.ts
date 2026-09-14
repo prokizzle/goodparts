@@ -1,8 +1,159 @@
 import {
+  describeRevenueCatError,
   isPurchaseUserCancelled,
   isBillingNotAllowedError,
   isRevenueCatConfigurationError,
 } from '../errors';
+
+describe('describeRevenueCatError', () => {
+  const CONFIG_MESSAGE =
+    'There is an issue with your configuration. Check the underlying error for more details. ' +
+    'None of the products registered in the RevenueCat dashboard could be fetched from App Store Connect.';
+  const NETWORK_TEXT = 'Error performing request. The Internet connection appears to be offline.';
+
+  /**
+   * What reaches JS on iOS when purchases-ios wraps a StoreKit network failure in a
+   * ConfigurationError: RNPurchases.m rejects with the NSError, and RCTUtils.mm copies its
+   * userInfo, turning NSUnderlyingError into a nested map whose `message` is the literal
+   * "underlying error". The NSError's userInfo only ever carries the snake-case readable code
+   * for the nested error; ErrorContainer adds the camelCase copy at the top level only.
+   */
+  function iosWrappedNetworkError(): Error {
+    return Object.assign(new Error(CONFIG_MESSAGE), {
+      code: '23',
+      domain: 'RevenueCat.ErrorCode',
+      userInfo: {
+        readableErrorCode: 'CONFIGURATION_ERROR',
+        readable_error_code: 'CONFIGURATION_ERROR',
+        NSLocalizedDescription: CONFIG_MESSAGE,
+        NSUnderlyingError: {
+          code: '10',
+          domain: 'RevenueCat.ErrorCode',
+          message: 'underlying error',
+          userInfo: { readable_error_code: 'NETWORK_ERROR', NSLocalizedDescription: NETWORK_TEXT },
+        },
+      },
+    });
+  }
+
+  it('reads the iOS shape, including the nested NSUnderlyingError map', () => {
+    expect(describeRevenueCatError(iosWrappedNetworkError())).toEqual({
+      code: '23',
+      readableErrorCode: 'CONFIGURATION_ERROR',
+      underlyingErrorMessage: NETWORK_TEXT,
+      message: CONFIG_MESSAGE,
+      underlying: {
+        code: '10',
+        readableErrorCode: 'NETWORK_ERROR',
+        domain: 'RevenueCat.ErrorCode',
+        message: NETWORK_TEXT,
+      },
+    });
+  });
+
+  it('reads an iOS error with no underlying error', () => {
+    const error = Object.assign(new Error(CONFIG_MESSAGE), {
+      code: '23',
+      userInfo: { readableErrorCode: 'CONFIGURATION_ERROR', readable_error_code: 'CONFIGURATION_ERROR' },
+    });
+    expect(describeRevenueCatError(error)).toEqual({
+      code: '23',
+      readableErrorCode: 'CONFIGURATION_ERROR',
+      underlyingErrorMessage: null,
+      message: CONFIG_MESSAGE,
+      underlying: null,
+    });
+  });
+
+  it('reads the Android shape: an Error whose userInfo is the hybrid-common info map', () => {
+    const error = Object.assign(new Error('Error performing request.'), {
+      code: '10',
+      userInfo: {
+        code: 10,
+        message: 'Error performing request.',
+        readableErrorCode: 'NETWORK_ERROR',
+        readable_error_code: 'NETWORK_ERROR',
+        underlyingErrorMessage: 'Unable to resolve host "api.revenuecat.com"',
+      },
+    });
+    expect(describeRevenueCatError(error)).toEqual({
+      code: '10',
+      readableErrorCode: 'NETWORK_ERROR',
+      underlyingErrorMessage: 'Unable to resolve host "api.revenuecat.com"',
+      message: 'Error performing request.',
+      underlying: null,
+    });
+  });
+
+  it('falls back to top-level fields and a numeric code on a plain object', () => {
+    expect(
+      describeRevenueCatError({
+        code: 10,
+        message: 'Error performing request.',
+        readableErrorCode: 'NETWORK_ERROR',
+        underlyingErrorMessage: 'Unable to resolve host "api.revenuecat.com"',
+      }),
+    ).toEqual({
+      code: '10',
+      readableErrorCode: 'NETWORK_ERROR',
+      underlyingErrorMessage: 'Unable to resolve host "api.revenuecat.com"',
+      message: 'Error performing request.',
+      underlying: null,
+    });
+  });
+
+  it('prefers userInfo.readableErrorCode over the snake-case and top-level copies', () => {
+    const details = describeRevenueCatError({
+      code: '2',
+      readableErrorCode: 'STALE',
+      userInfo: { readableErrorCode: 'STORE_PROBLEM', readable_error_code: 'OLDER' },
+    });
+    expect(details.readableErrorCode).toBe('STORE_PROBLEM');
+    expect(details.underlyingErrorMessage).toBeNull();
+    expect(details.message).toBeNull();
+  });
+
+  it('reads the snake-case readable code when the camelCase one is missing', () => {
+    expect(describeRevenueCatError({ userInfo: { readable_error_code: 'STORE_PROBLEM' } }).readableErrorCode).toBe(
+      'STORE_PROBLEM',
+    );
+  });
+
+  it('reads a nested underlying error with a numeric code and no userInfo', () => {
+    expect(
+      describeRevenueCatError({ userInfo: { NSUnderlyingError: { code: -1009, domain: 'NSURLErrorDomain' } } }).underlying,
+    ).toEqual({ code: '-1009', readableErrorCode: null, domain: 'NSURLErrorDomain', message: null });
+  });
+
+  it('keeps only the message of a thrown string', () => {
+    expect(describeRevenueCatError('store unreachable')).toEqual({
+      code: null,
+      readableErrorCode: null,
+      underlyingErrorMessage: null,
+      message: 'store unreachable',
+      underlying: null,
+    });
+  });
+
+  it.each([
+    null,
+    undefined,
+    42,
+    {},
+    { code: {}, userInfo: 'x', underlyingErrorMessage: 5, readableErrorCode: 7 },
+    { code: '', userInfo: null },
+    { userInfo: { NSUnderlyingError: 'not a map' } },
+    { userInfo: { NSUnderlyingError: { message: 'underlying error', userInfo: 3 } } },
+  ])('returns all-null details for %p', (value) => {
+    expect(describeRevenueCatError(value)).toEqual({
+      code: null,
+      readableErrorCode: null,
+      underlyingErrorMessage: null,
+      message: null,
+      underlying: null,
+    });
+  });
+});
 
 describe('isPurchaseUserCancelled', () => {
   it('returns true when userCancelled is true', () => {
@@ -46,8 +197,8 @@ describe('isPurchaseUserCancelled', () => {
 
 describe('isBillingNotAllowedError', () => {
   it('matches a plain RevenueCat error object (the real crash shape)', () => {
-    // RevenueCat rejects with a plain object, not an Error — the original
-    // instanceof-only guard always returned false here (GOODPARTS-IOS-V).
+    // A plain-object rejection reached this guard in GOODPARTS-IOS-V; the
+    // original instanceof-only check always returned false for it.
     expect(
       isBillingNotAllowedError({
         code: 'PURCHASE_NOT_ALLOWED_ERROR',

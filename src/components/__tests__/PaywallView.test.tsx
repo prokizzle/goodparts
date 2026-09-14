@@ -3,6 +3,7 @@ import { Alert, Linking } from 'react-native';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 
 import { LINK_FAILED, PURCHASE_FAILED, PaywallView, RESTORE_FAILED, RESTORE_NONE } from '../PaywallView';
+import { PLANS_UNAVAILABLE_NETWORK, PLANS_UNAVAILABLE_STORE, PLANS_UNAVAILABLE_UNKNOWN } from '../paywallCopy';
 import { useRevenueCat } from '../../revenuecat/provider';
 
 jest.mock('../../revenuecat/provider', () => ({ useRevenueCat: jest.fn() }));
@@ -51,7 +52,9 @@ function setRevenueCat(over: Record<string, unknown> = {}) {
     isReady: true,
     error: null,
     productsUnavailable: false,
+    productsUnavailableReason: null,
     retryLoadProducts: jest.fn(),
+    loadProductsIfUnavailable: jest.fn(),
     ...over,
   };
   mockRevenueCat.mockReturnValue(value);
@@ -143,5 +146,30 @@ describe('PaywallView', () => {
     await render(<PaywallView onDismiss={jest.fn()} />);
     await pressAsync(screen.getByText('Try Again'));
     expect(rc.retryLoadProducts).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['network', PLANS_UNAVAILABLE_NETWORK],
+    ['store', PLANS_UNAVAILABLE_STORE],
+    ['unknown', PLANS_UNAVAILABLE_UNKNOWN],
+  ])('explains a %s failure and still offers Try Again', async (reason, copy) => {
+    const rc = setRevenueCat({ offerings: [], productsUnavailable: true, productsUnavailableReason: reason });
+    await render(<PaywallView onDismiss={jest.fn()} />);
+    expect(screen.getByText(copy)).toBeTruthy();
+    await pressAsync(screen.getByText('Try Again'));
+    expect(rc.retryLoadProducts).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not tell the user to check their connection when the store has nothing to sell', async () => {
+    setRevenueCat({ offerings: [], productsUnavailable: true, productsUnavailableReason: 'store' });
+    await render(<PaywallView onDismiss={jest.fn()} />);
+    expect(screen.queryByText(/connection/i)).toBeNull();
+  });
+
+  it('asks the provider to reload unavailable plans once, when it opens', async () => {
+    const rc = setRevenueCat({ offerings: [], productsUnavailable: true, productsUnavailableReason: 'store' });
+    await render(<PaywallView onDismiss={jest.fn()} />);
+    expect(rc.loadProductsIfUnavailable).toHaveBeenCalledTimes(1);
+    expect(rc.retryLoadProducts).not.toHaveBeenCalled();
   });
 });

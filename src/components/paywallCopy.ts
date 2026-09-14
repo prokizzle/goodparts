@@ -1,3 +1,21 @@
+import type { ProductsUnavailableReason } from '../revenuecat/productLoadReport';
+
+/**
+ * What the paywall says when the catalog is still empty after every retry
+ * (GOO-513). Connection advice only when the SDK reported a network failure:
+ * GOODPARTS-IOS-19 was a store with nothing to sell (the subscriptions had never
+ * been submitted in App Store Connect), and "check your connection" sent people
+ * after a problem they did not have. Try Again sits under every one of these.
+ */
+export const PLANS_UNAVAILABLE_NETWORK = "Plans couldn't be loaded right now. Check your connection and try again.";
+export const PLANS_UNAVAILABLE_STORE = "Subscriptions aren't available on this device right now.";
+export const PLANS_UNAVAILABLE_UNKNOWN = "Plans couldn't be loaded right now. Please try again.";
+
+export function productsUnavailableMessage(reason: ProductsUnavailableReason | null): string {
+  if (reason === 'network') return PLANS_UNAVAILABLE_NETWORK;
+  return reason === 'store' ? PLANS_UNAVAILABLE_STORE : PLANS_UNAVAILABLE_UNKNOWN;
+}
+
 /**
  * Two bullets, both consequences of the one thing the entitlement actually
  * gates: recording past TRIAL_LIMIT entries (src/data/trial.ts, enforced at

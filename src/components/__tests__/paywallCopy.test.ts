@@ -1,4 +1,40 @@
-import { PRO_FEATURES, packageTypeLabel, ctaLabel } from '../paywallCopy';
+import {
+  PLANS_UNAVAILABLE_NETWORK,
+  PLANS_UNAVAILABLE_STORE,
+  PLANS_UNAVAILABLE_UNKNOWN,
+  PRO_FEATURES,
+  packageTypeLabel,
+  ctaLabel,
+  productsUnavailableMessage,
+} from '../paywallCopy';
+
+describe('productsUnavailableMessage', () => {
+  it('gives connection advice for a network failure', () => {
+    expect(productsUnavailableMessage('network')).toBe(PLANS_UNAVAILABLE_NETWORK);
+    expect(PLANS_UNAVAILABLE_NETWORK).toMatch(/connection/);
+  });
+
+  /**
+   * GOO-513: every capture in GOODPARTS-IOS-19 was a store-side condition (the
+   * subscriptions had never been submitted in App Store Connect). Telling that
+   * user to check their connection sends them after a problem they do not have.
+   */
+  it('never gives connection advice for anything but a network failure', () => {
+    for (const reason of ['store', 'unknown', null] as const) {
+      expect(productsUnavailableMessage(reason)).not.toMatch(/connection/i);
+    }
+  });
+
+  it('says subscriptions are not available on this device for store and configuration failures', () => {
+    expect(productsUnavailableMessage('store')).toBe(PLANS_UNAVAILABLE_STORE);
+    expect(PLANS_UNAVAILABLE_STORE).toMatch(/Subscriptions aren't available on this device right now/);
+  });
+
+  it('falls back to a plain retry prompt for an unknown or missing reason', () => {
+    expect(productsUnavailableMessage('unknown')).toBe(PLANS_UNAVAILABLE_UNKNOWN);
+    expect(productsUnavailableMessage(null)).toBe(PLANS_UNAVAILABLE_UNKNOWN);
+  });
+});
 
 describe('PRO_FEATURES', () => {
   /**

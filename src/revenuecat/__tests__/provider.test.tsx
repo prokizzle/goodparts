@@ -1,0 +1,384 @@
+import React from 'react';
+import { act, render, screen } from '@testing-library/react-native';
+import * as Sentry from '@sentry/react-native';
+import Purchases from 'react-native-purchases';
+
+import { RevenueCatProvider, useRevenueCat } from '../provider';
+import { PRODUCT_RETRY_DELAYS_MS, loadPaywallProducts } from '../loadPaywallProducts';
+import type { PaywallProductsResult } from '../loadPaywallProducts';
+import type { RevenueCatErrorDetails } from '../errors';
+
+jest.mock('@sentry/react-native', () => ({ captureMessage: jest.fn(), captureException: jest.fn() }));
+jest.mock('react-native-purchases', () => ({
+  __esModule: true,
+  default: { getCustomerInfo: jest.fn(), getStorefront: jest.fn() },
+}));
+jest.mock('../config', () => ({
+  ENTITLEMENT_ID: 'GoodParts Pro',
+  PRODUCT_IDS: {
+    annual: 'com.feelingmindful.goodparts.annual',
+    monthly: 'com.feelingmindful.goodparts.monthly',
+  },
+  configureRevenueCat: jest.fn(),
+  identifyRevenueCatUser: jest.fn(),
+}));
+jest.mock('../loadPaywallProducts', () => ({
+  ...jest.requireActual('../loadPaywallProducts'),
+  loadPaywallProducts: jest.fn(),
+}));
+jest.mock('../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
+jest.mock('../../store/journalStore', () => ({
+  useJournalStore: (select: (s: { uid: string | null }) => unknown) => select({ uid: null }),
+}));
+
+const mockLoad = loadPaywallProducts as jest.Mock;
+const mockPurchases = Purchases as unknown as { getCustomerInfo: jest.Mock; getStorefront: jest.Mock };
+const EXHAUST_MS = PRODUCT_RETRY_DELAYS_MS.reduce((sum, ms) => sum + ms, 0);
+
+const configError: RevenueCatErrorDetails = {
+  code: '23',
+  readableErrorCode: 'CONFIGURATION_ERROR',
+  underlyingErrorMessage: 'None of the products registered in the RevenueCat dashboard could be fetched.',
+  message: 'There is an issue with your configuration. Check the underlying error for more details.',
+  underlying: null,
+};
+const networkError: RevenueCatErrorDetails = {
+  code: '10',
+  readableErrorCode: 'NETWORK_ERROR',
+  underlyingErrorMessage: null,
+  message: 'Error performing request.',
+  underlying: null,
+};
+
+function unsellable(error: RevenueCatErrorDetails): PaywallProductsResult {
+  return {
+    offerings: null,
+    products: [],
+    failure: {
+      offerings: { status: 'threw', error },
+      products: { status: 'empty', error: null },
+      currentOfferingId: null,
+      offeringCount: null,
+    },
+  };
+}
+
+const sellable: PaywallProductsResult = {
+  offerings: [{ identifier: '$rc_annual' } as never],
+  products: [],
+  failure: {
+    offerings: { status: 'ok', error: null },
+    products: { status: 'empty', error: null },
+    currentOfferingId: 'default',
+    offeringCount: 1,
+  },
+};
+
+let ctx: ReturnType<typeof useRevenueCat> | null = null;
+function Probe() {
+  ctx = useRevenueCat();
+  return null;
+}
+function current() {
+  if (!ctx) throw new Error('provider not rendered');
+  return ctx;
+}
+
+async function advance(ms: number) {
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(ms);
+  });
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Mounts, then lets every retry run out so the launch cycle ends unavailable. */
+async function mountExhausted(error: RevenueCatErrorDetails) {
+  mockLoad.mockResolvedValue(unsellable(error));
+  await mount();
+  await advance(EXHAUST_MS);
+  await advance(0);
+  expect(current().productsUnavailable).toBe(true);
+  mockLoad.mockClear();
+}
+
+async function mount() {
+  await render(
+    <RevenueCatProvider>
+      <Probe />
+    </RevenueCatProvider>,
+  );
+  await advance(0);
+}
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.clearAllMocks();
+  ctx = null;
+  mockPurchases.getCustomerInfo.mockResolvedValue({ entitlements: { active: {} } });
+  mockPurchases.getStorefront.mockResolvedValue({ countryCode: 'USA' });
+});
+
+afterEach(() => jest.useRealTimers());
+
+describe('RevenueCatProvider product loading', () => {
+  it('reports once at exhaustion with the store reason, storefront and fingerprint', async () => {
+    mockLoad.mockResolvedValue(unsellable(configError));
+    await mount();
+    expect(current().productsUnavailable).toBe(false);
+
+    await advance(EXHAUST_MS);
+    await advance(0);
+
+    expect(mockLoad).toHaveBeenCalledTimes(PRODUCT_RETRY_DELAYS_MS.length + 1);
+    expect(current().productsUnavailable).toBe(true);
+    expect(current().productsUnavailableReason).toBe('store');
+    expect(Sentry.captureMessage).toHaveBeenCalledTimes(1);
+    expect(Sentry.captureMessage).toHaveBeenCalledWith(
+      'RevenueCat offerings unavailable after retries',
+      expect.objectContaining({
+        fingerprint: ['revenuecat-products-unavailable', 'configuration'],
+        tags: expect.objectContaining({
+          rc_error_code: '23',
+          readable_error_code: 'CONFIGURATION_ERROR',
+          failure_side: 'offerings',
+          storefront: 'USA',
+        }),
+        extra: expect.objectContaining({
+          attempts: PRODUCT_RETRY_DELAYS_MS.length + 1,
+          product_ids: ['com.feelingmindful.goodparts.annual', 'com.feelingmindful.goodparts.monthly'],
+        }),
+      }),
+    );
+  });
+
+  it('keeps the network reason for a network failure', async () => {
+    mockLoad.mockResolvedValue(unsellable(networkError));
+    await mount();
+    await advance(EXHAUST_MS);
+    await advance(0);
+    expect(current().productsUnavailableReason).toBe('network');
+  });
+
+  it('still reports when the storefront cannot be read', async () => {
+    mockLoad.mockResolvedValue(unsellable(configError));
+    mockPurchases.getStorefront.mockRejectedValue(new Error('no storefront'));
+    await mount();
+    await advance(EXHAUST_MS);
+    await advance(0);
+    expect(Sentry.captureMessage).toHaveBeenCalledWith(
+      'RevenueCat offerings unavailable after retries',
+      expect.objectContaining({
+        tags: expect.objectContaining({ storefront: 'unavailable' }),
+        extra: expect.objectContaining({ storefront_error: 'no storefront' }),
+      }),
+    );
+  });
+
+  /**
+   * The open-time refresh must not clear `productsUnavailable`: the trial gate fails open
+   * only while it is set (src/data/trial.ts), and the recording provider opens this paywall
+   * on its own after a trial_exhausted rejection. Clearing it would lock recording for the
+   * whole retry ladder and hide the reason and Try Again behind skeletons.
+   */
+  it('keeps the unavailable state and reason while the open-time refresh runs, then clears them on success', async () => {
+    await mountExhausted(networkError);
+    const refresh = deferred<PaywallProductsResult>();
+    mockLoad.mockReturnValueOnce(refresh.promise);
+
+    await act(async () => {
+      current().loadProductsIfUnavailable();
+    });
+    await advance(0);
+
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+    expect(current().productsUnavailable).toBe(true);
+    expect(current().productsUnavailableReason).toBe('network');
+
+    await act(async () => {
+      refresh.resolve(sellable);
+    });
+    await advance(0);
+
+    expect(current().productsUnavailable).toBe(false);
+    expect(current().productsUnavailableReason).toBeNull();
+    expect(current().offerings).toEqual(sellable.offerings);
+  });
+
+  it('keeps the unavailable state across the refresh retries, and updates the reason when it gives up again', async () => {
+    await mountExhausted(networkError);
+    mockLoad.mockResolvedValue(unsellable(configError));
+
+    await act(async () => {
+      current().loadProductsIfUnavailable();
+    });
+    await advance(PRODUCT_RETRY_DELAYS_MS[0]);
+    expect(current().productsUnavailable).toBe(true);
+    expect(current().productsUnavailableReason).toBe('network');
+
+    await advance(EXHAUST_MS);
+    await advance(0);
+
+    expect(mockLoad).toHaveBeenCalledTimes(PRODUCT_RETRY_DELAYS_MS.length + 1);
+    expect(current().productsUnavailable).toBe(true);
+    expect(current().productsUnavailableReason).toBe('store');
+    expect(Sentry.captureMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not start a second refresh when the paywall reopens while one is running', async () => {
+    await mountExhausted(networkError);
+    mockLoad.mockReturnValue(new Promise(() => {}));
+
+    await act(async () => {
+      current().loadProductsIfUnavailable();
+    });
+    await act(async () => {
+      current().loadProductsIfUnavailable();
+    });
+
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts one refresh for two opens in the same tick', async () => {
+    await mountExhausted(networkError);
+    mockLoad.mockReturnValue(new Promise(() => {}));
+
+    await act(async () => {
+      const rc = current();
+      rc.loadProductsIfUnavailable();
+      rc.loadProductsIfUnavailable();
+    });
+
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the unavailable state when the user presses Try Again', async () => {
+    await mountExhausted(networkError);
+    mockLoad.mockReturnValue(new Promise(() => {}));
+
+    await act(async () => {
+      current().retryLoadProducts();
+    });
+
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+    expect(current().productsUnavailable).toBe(false);
+    expect(current().productsUnavailableReason).toBeNull();
+  });
+
+  it('does not restart a cycle that is still retrying, or one that already loaded', async () => {
+    mockLoad.mockResolvedValue(unsellable(networkError));
+    await mount();
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      current().loadProductsIfUnavailable();
+    });
+    await advance(0);
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+
+    mockLoad.mockResolvedValue(sellable);
+    await advance(PRODUCT_RETRY_DELAYS_MS[0]);
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+    expect(current().offerings).toEqual(sellable.offerings);
+
+    await act(async () => {
+      current().loadProductsIfUnavailable();
+    });
+    await advance(0);
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not load products on paywall open when bootstrap failed', async () => {
+    mockPurchases.getCustomerInfo.mockRejectedValue(new Error('bootstrap down'));
+    await mount();
+    expect(current().error).toContain('bootstrap down');
+    await act(async () => {
+      current().loadProductsIfUnavailable();
+    });
+    await advance(0);
+    expect(mockLoad).not.toHaveBeenCalled();
+  });
+
+  it('reports a load that throws instead of swallowing it, and settles on Try Again', async () => {
+    mockLoad.mockRejectedValueOnce(new Error('boom'));
+    await mount();
+    expect(Sentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ flow: 'revenuecat.productLoad' }) }),
+    );
+    expect(current().productsUnavailable).toBe(true);
+    expect(current().productsUnavailableReason).toBe('unknown');
+  });
+
+  it('reports a throwing scheduled retry under its own flow tag', async () => {
+    mockLoad.mockResolvedValueOnce(unsellable(networkError)).mockRejectedValueOnce({ message: 'plain rejection' });
+    await mount();
+    await advance(PRODUCT_RETRY_DELAYS_MS[0]);
+    expect(Sentry.captureException).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'plain rejection' }),
+      expect.objectContaining({ tags: expect.objectContaining({ flow: 'revenuecat.productRetry' }) }),
+    );
+    expect((Sentry.captureException as jest.Mock).mock.calls[0][0]).toBeInstanceOf(Error);
+    expect(current().productsUnavailable).toBe(true);
+  });
+
+  it('reports a superseded cycle that throws without overwriting the newer cycle', async () => {
+    const launch = deferred<PaywallProductsResult>();
+    mockLoad.mockReturnValueOnce(launch.promise).mockResolvedValue(sellable);
+    await mount();
+
+    await act(async () => {
+      current().retryLoadProducts();
+    });
+    await advance(0);
+    expect(current().offerings).toEqual(sellable.offerings);
+
+    await act(async () => {
+      launch.reject(new Error('late boom'));
+    });
+    await advance(0);
+
+    expect(Sentry.captureException).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'late boom' }),
+      expect.objectContaining({ tags: expect.objectContaining({ flow: 'revenuecat.productLoad' }) }),
+    );
+    expect(current().productsUnavailable).toBe(false);
+    expect(current().productsUnavailableReason).toBeNull();
+  });
+
+  it('reports a cycle that throws after unmount without touching state', async () => {
+    const launch = deferred<PaywallProductsResult>();
+    mockLoad.mockReturnValueOnce(launch.promise);
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    await render(
+      <RevenueCatProvider>
+        <Probe />
+      </RevenueCatProvider>,
+    );
+    await advance(0);
+    const lastSeen = current();
+
+    await screen.unmount();
+    await act(async () => {
+      launch.reject(new Error('after unmount'));
+    });
+    await advance(0);
+
+    expect(Sentry.captureException).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'after unmount' }),
+      expect.objectContaining({ tags: expect.objectContaining({ flow: 'revenuecat.productLoad' }) }),
+    );
+    expect(current()).toBe(lastSeen);
+    expect(lastSeen.productsUnavailable).toBe(false);
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+});

@@ -33,8 +33,12 @@ export interface TrialGateInputs {
  * let the server's `trial_exhausted` backstop enforce the limit; an exhausted catalog
  * load (`productsUnavailable`, set after the 5s/30s/120s retries) now follows the same
  * rule. The alternative — the previous behaviour — was a paywall with nothing to sell:
- * a hard lock with no path forward, which every Android build-12 session hit
- * (GOODPARTS-IOS-19). Failing open costs at worst a server-rejected take whose WAV is
+ * a hard lock with no path forward, which every Android build-12 session hit. Those
+ * Android events filed under GOODPARTS-IOS-19 only because both binaries report through
+ * one shared Sentry DSN: GOO-498 added the per-platform switch, but Android keeps
+ * reporting into goodparts-ios until EXPO_PUBLIC_SENTRY_DSN_ANDROID is set in EAS
+ * production. The iOS events in that issue have a separate, store-side cause (GOO-574,
+ * via GOO-513). Failing open costs at worst a server-rejected take whose WAV is
  * retained on a failed card, retryable after the store recovers and the user subscribes.
  */
 export function shouldBlockRecordingForTrial(inputs: TrialGateInputs): boolean {
