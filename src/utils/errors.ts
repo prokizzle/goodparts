@@ -32,6 +32,32 @@ export function toError(value: unknown): Error {
 }
 
 /**
+ * Coerce a Supabase `PostgrestError` (a plain object, not an `Error` instance)
+ * into a real `Error` so that React Native's promise polyfill does not discard
+ * the message by replacing it with the generic "No error message" string.
+ *
+ * The PostgrestError shape is `{ message, code, details, hint }`. All four
+ * fields are embedded in the Error so Sentry receives actionable context even
+ * after the plain object has been converted.
+ */
+export function fromPostgrestError(error: {
+  message: string;
+  code?: string | null;
+  details?: string | null;
+  hint?: string | null;
+}): Error {
+  const detail = [
+    error.code && `code=${error.code}`,
+    error.details && `details=${error.details}`,
+    error.hint && `hint=${error.hint}`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const message = detail ? `${error.message} [${detail}]` : error.message;
+  return new Error(message);
+}
+
+/**
  * True when a thrown value is the known "push notifications aren't configured
  * in this environment" condition — Android builds without an FCM
  * `googleServicesFile`, where `getExpoPushTokenAsync()` always throws

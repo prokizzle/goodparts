@@ -1,5 +1,6 @@
 import {
   toError,
+  fromPostgrestError,
   isUnsupportedPushEnvironmentError,
   isTransientPushTokenServiceError,
 } from '../errors';
@@ -42,6 +43,38 @@ describe('toError', () => {
   it('handles null and undefined', () => {
     expect(toError(null).message).toBe('null');
     expect(toError(undefined).message).toBe('undefined');
+  });
+});
+
+describe('fromPostgrestError', () => {
+  it('returns an Error instance', () => {
+    expect(fromPostgrestError({ message: 'JWT expired', code: '401', details: null, hint: null })).toBeInstanceOf(Error);
+  });
+
+  it('includes message, code, details, and hint when all are present', () => {
+    const err = fromPostgrestError({
+      message: 'permission denied',
+      code: '42501',
+      details: 'Row security policy violation',
+      hint: 'Check RLS policies',
+    });
+    expect(err.message).toBe('permission denied [code=42501 details=Row security policy violation hint=Check RLS policies]');
+  });
+
+  it('includes only the fields that are truthy', () => {
+    const err = fromPostgrestError({ message: 'JWT expired', code: '401', details: null, hint: null });
+    expect(err.message).toBe('JWT expired [code=401]');
+  });
+
+  it('omits the bracketed detail section when no optional fields are present', () => {
+    // Reproduces the StorageError shape which only carries message.
+    const err = fromPostgrestError({ message: 'Object not found' });
+    expect(err.message).toBe('Object not found');
+  });
+
+  it('omits falsy code even when details or hint are present', () => {
+    const err = fromPostgrestError({ message: 'oops', code: '', details: 'some detail', hint: null });
+    expect(err.message).toBe('oops [details=some detail]');
   });
 });
 

@@ -1,6 +1,7 @@
 import { supabase, requireSupabaseSession } from './config';
 import { SESSION_MISMATCH, withExpectedCaller } from './expectedCaller';
 import { isMissingEmbedError, isMissingInsightDetailColumnError } from './schemaErrors';
+import { fromPostgrestError } from '../utils/errors';
 import {
   rowToEntry,
   rowToPart,
@@ -66,7 +67,7 @@ export async function submitEntry(
     }),
     expectedUid,
   );
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   if (typeof data !== 'string' || data.length === 0) {
     throw new Error('submit_entry returned an unexpected response');
   }
@@ -132,7 +133,7 @@ export async function createEntryAudioUploadUrl(
   const { data, error } = await supabase.storage
     .from('entry-audio')
     .createSignedUploadUrl(path, { upsert: true });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   // Validate the payload rather than trusting it, like the other wrappers here.
   // supabase-js types `data` as non-null once `error` is null, but a `{ data:
   // null, error: null }` or reshaped response would otherwise surface as a bare
@@ -173,7 +174,7 @@ export async function deleteEntryAudio(path: string): Promise<void> {
   if (objectPath.length === 0) throw new Error('Cannot delete without a storage path');
   await requireSupabaseSession();
   const { error } = await supabase.storage.from('entry-audio').remove([objectPath]);
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
 }
 
 /** Admit an audio-first entry: the server transcribes the uploaded WAV async
@@ -205,7 +206,7 @@ export async function submitAudioEntry(
     }),
     expectedUid,
   );
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   if (typeof data !== 'string' || data.length === 0) {
     throw new Error('submit_audio_entry returned an unexpected response');
   }
@@ -234,7 +235,7 @@ export async function registerPushToken(token: string, platform: 'ios' | 'androi
     p_token: token,
     p_platform: platform,
   });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
 }
 
 /**
@@ -250,7 +251,7 @@ export async function registerPushToken(token: string, platform: 'ios' | 'androi
 export async function registerLiveActivityToken(token: string): Promise<void> {
   await requireSupabaseSession();
   const { error } = await supabase.rpc('register_live_activity_token', { p_token: token });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
 }
 
 export async function seedPrompts(
@@ -267,7 +268,7 @@ export async function seedPrompts(
     }),
     expectedUid,
   );
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
 }
 
 /** Payload carried by a `disambiguate` prompt (the duplicate-part suggestion). */
@@ -313,7 +314,7 @@ export async function loadPrompts(limit = 20): Promise<ServerPrompt[]> {
     .order('priority', { ascending: false })
     .order('created_at', { ascending: false })
     .limit(limit);
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   return (
     data as {
       id: string;
@@ -347,7 +348,7 @@ export async function resolvePrompt(
     p_prompt_id: promptId,
     p_status: status,
   });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
 }
 
 /** The current user's trial usage + subscription state (own row via RLS). */
@@ -357,7 +358,7 @@ export async function loadProfile(): Promise<{ trialEntriesUsed: number; subscri
     .from('profiles')
     .select('trial_entries_used,subscription_status')
     .maybeSingle();
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   const row = data as { trial_entries_used: number | null; subscription_status: string | null } | null;
   return {
     trialEntriesUsed: typeof row?.trial_entries_used === 'number' ? row.trial_entries_used : 0,
@@ -379,7 +380,7 @@ export async function loadEntries(limit = 50): Promise<JournalEntry[]> {
     .select(ENTRIES_SELECT)
     .order('created_at', { ascending: false })
     .limit(limit);
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   return (data as unknown as EntryRow[]).map(rowToEntry);
 }
 
@@ -395,7 +396,7 @@ export async function loadMoreEntries(beforeCreatedAt: string, limit = 20): Prom
     .lt('created_at', beforeCreatedAt)
     .order('created_at', { ascending: false })
     .limit(limit);
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   return (data as unknown as EntryRow[]).map(rowToEntry);
 }
 
@@ -406,7 +407,7 @@ export async function loadParts(limit = 200): Promise<Part[]> {
     .select('id,name,canonical_name,role_category,description,summary,frequency,color,first_seen,last_seen')
     .order('frequency', { ascending: false })
     .limit(limit);
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   return (data as PartRow[]).map(rowToPart);
 }
 
@@ -417,7 +418,7 @@ export async function loadMentions(limit = 200): Promise<Mention[]> {
     .select('id,name,canonical_name,relationship,kind,valence,frequency,summary,first_mentioned,last_mentioned')
     .order('frequency', { ascending: false })
     .limit(limit);
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   return (data as PersonRow[]).map(rowToMention);
 }
 
@@ -465,7 +466,7 @@ export async function loadInsights(limit = 20): Promise<Insight[]> {
   if (error && isMissingEmbedError(error)) {
     ({ data, error } = await select(legacyColumns ? LEGACY_INSIGHT_COLUMNS : INSIGHT_COLUMNS));
   }
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   // isInsightActive guards the edge where expiry passes between query and render.
   // `as unknown as` for the same reason as the entry loaders above: supabase-js cannot
   // type an embedded relation from a runtime select string.
@@ -487,7 +488,7 @@ export async function loadInsight(insightId: string): Promise<Insight | null> {
   if (error && isMissingEmbedError(error)) {
     ({ data, error } = await select(legacyColumns ? LEGACY_INSIGHT_COLUMNS : INSIGHT_COLUMNS));
   }
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   if (!data) return null;
   const row = data as unknown as InsightRow;
   return isInsightActive(row) ? rowToInsight(row) : null;
@@ -497,7 +498,7 @@ export async function loadInsight(insightId: string): Promise<Insight | null> {
 export async function markInsightRead(insightId: string): Promise<void> {
   await requireSupabaseSession();
   const { error } = await supabase.from('insights').update({ is_read: true }).eq('id', insightId);
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
 }
 
 /** The per-entry parts (entry_parts join rows) for a single entry. */
@@ -511,7 +512,7 @@ export async function loadEntryParts(
     .from('entry_parts')
     .select('part_id,name,role_category,quote,sentiment')
     .eq('entry_id', entryId);
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   return (
     data as {
       part_id: string | null;
@@ -566,7 +567,7 @@ export async function loadEntryPersons(
     .from('entry_persons')
     .select('person_id,name,context,persons(name)')
     .eq('entry_id', entryId);
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   return (
     data as {
       person_id: string | null;
@@ -622,7 +623,7 @@ export async function loadPartAppearances(
     // Bound the result — a frequent part could otherwise pull thousands of rows
     // into a non-virtualized ScrollView.
     .limit(limit);
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   return (
     data as {
       entry_id: string | null;
@@ -662,7 +663,7 @@ export async function loadPart(partId: string): Promise<Part | null> {
     .select('id,name,canonical_name,role_category,description,summary,frequency,color,first_seen,last_seen')
     .eq('id', partId)
     .maybeSingle();
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   return data ? rowToPart(data as PartRow) : null;
 }
 
@@ -678,7 +679,7 @@ export async function loadMentionAppearances(
     .eq('person_id', personId)
     .order('created_at', { ascending: false, nullsFirst: false })
     .limit(limit);
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   return (data as { entry_id: string | null; context: string | null; created_at: string | null }[])
     .filter((r): r is { entry_id: string; context: string | null; created_at: string | null } => r.entry_id != null)
     .map((r) => ({ entryId: r.entry_id, context: r.context ?? null, createdAt: r.created_at ?? null }));
@@ -692,7 +693,7 @@ export async function loadMention(personId: string): Promise<Mention | null> {
     .select('id,name,canonical_name,relationship,kind,valence,frequency,summary,first_mentioned,last_mentioned')
     .eq('id', personId)
     .maybeSingle();
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   return data ? rowToMention(data as PersonRow) : null;
 }
 
@@ -713,7 +714,7 @@ export async function loadRelatedParts(personId: string, limit?: number): Promis
     p_person_id: personId,
     ...(limit != null ? { p_limit: limit } : {}),
   });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   return (Array.isArray(data) ? data : [])
     .filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null)
     .map((r) => ({
@@ -731,7 +732,7 @@ export async function loadRelatedParts(personId: string, limit?: number): Promis
 export async function reanalyzeEntry(entryId: string): Promise<void> {
   await requireSupabaseSession();
   const { error } = await supabase.rpc('reanalyze_entry', { p_entry_id: entryId });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
 }
 
 /** Result of rename_part. `collision` = the new name maps to a DIFFERENT existing
@@ -770,7 +771,7 @@ export async function suggestPartNames(
   const { data, error } = await supabase.functions.invoke('suggest-part-names', {
     body: { partId, ...(limit != null ? { limit } : {}) },
   });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   // A malformed payload (not an object, or missing the suggestions array when the
   // source isn't the deliberate "insufficient" signal) is a real failure — throw so
   // the caller shows an error/retry, not a misleading empty state.
@@ -804,7 +805,7 @@ export async function suggestPartNames(
 export async function renamePart(partId: string, name: string): Promise<RenamePartResult> {
   await requireSupabaseSession();
   const { data, error } = await supabase.rpc('rename_part', { p_part_id: partId, p_name: name });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   const row = (Array.isArray(data) ? data[0] : data) as
     | { id: string; canonical_name: string; collision: boolean; collision_part_id: string | null }
     | undefined;
@@ -823,7 +824,7 @@ export async function renamePart(partId: string, name: string): Promise<RenamePa
 export async function deletePart(partId: string): Promise<void> {
   await requireSupabaseSession();
   const { error } = await supabase.rpc('delete_part', { p_part_id: partId });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
 }
 
 /** Fold `secondaryId` into `primaryId` (the survivor). Optional merged name/desc.
@@ -841,7 +842,7 @@ export async function mergeParts(
     p_name: name ?? null,
     p_description: description ?? null,
   });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   if (typeof data !== 'string' || data.length === 0) {
     throw new Error('merge_parts returned an unexpected response');
   }
@@ -868,7 +869,7 @@ export interface RenamePersonResult {
 export async function renamePerson(personId: string, name: string): Promise<RenamePersonResult> {
   await requireSupabaseSession();
   const { data, error } = await supabase.rpc('rename_person', { p_person_id: personId, p_name: name });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   const row = (Array.isArray(data) ? data[0] : data) as
     | { id: string; canonical_name: string; collision: boolean; collision_person_id: string | null }
     | undefined;
@@ -898,7 +899,7 @@ export async function updatePersonRelationship(
     p_person_id: personId,
     p_relationship: relationship,
   });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   const row = (Array.isArray(data) ? data[0] : data) as
     | { id?: unknown; relationship?: unknown; relationship_set_by?: unknown }
     | undefined;
@@ -917,7 +918,7 @@ export async function mergePersons(primaryId: string, secondaryId: string): Prom
     p_primary_person_id: primaryId,
     p_secondary_person_id: secondaryId,
   });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   if (typeof data !== 'string' || data.length === 0) {
     throw new Error('merge_persons returned an unexpected response');
   }
@@ -934,7 +935,7 @@ export interface UndoableMerge {
 export async function getUndoableMerge(primaryId: string): Promise<UndoableMerge | null> {
   await requireSupabaseSession();
   const { data, error } = await supabase.rpc('get_undoable_merge', { p_primary_part_id: primaryId });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   const row = (Array.isArray(data) ? data[0] : data) as
     | { merge_id?: unknown; secondary_name?: unknown }
     | undefined;
@@ -950,7 +951,7 @@ export async function getUndoableMerge(primaryId: string): Promise<UndoableMerge
 export async function undoMerge(mergeId: string): Promise<string> {
   await requireSupabaseSession();
   const { data, error } = await supabase.rpc('undo_merge', { p_merge_id: mergeId });
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   if (typeof data !== 'string' || data.length === 0) {
     throw new Error('undo_merge returned an unexpected response');
   }
@@ -1037,7 +1038,7 @@ export async function getEntryStatus(entryId: string): Promise<EntryRow | null> 
     .select('id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,created_at,updated_at')
     .eq('id', entryId)
     .maybeSingle();
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   return (data as EntryRow | null) ?? null;
 }
 
@@ -1065,7 +1066,7 @@ export async function createMergeClaim(
   if (signal?.aborted) throw new Error('create_merge_claim abandoned before it was sent');
   const request = supabase.rpc('create_merge_claim');
   const { data, error } = await (signal ? request.abortSignal(signal) : request);
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
   if (typeof data !== 'string' || data.length === 0) {
     throw new Error('create_merge_claim returned no token');
   }
@@ -1101,5 +1102,5 @@ export async function claimAnonymousData(
     signal ? request.abortSignal(signal) : request,
     expectedUid,
   );
-  if (error) throw error;
+  if (error) throw fromPostgrestError(error);
 }
