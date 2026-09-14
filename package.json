@@ -42,6 +42,7 @@
     "expo-system-ui": "~57.0.2",
     "expo-task-manager": "~57.0.10",
     "expo-updates": "~57.0.14",
+    "expo-web-browser": "~57.0.3",
     "expo-widgets": "~57.0.10",
     "firebase": "^12.19.0",
     "react": "19.2.3",

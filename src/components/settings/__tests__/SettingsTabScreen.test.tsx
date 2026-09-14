@@ -1,11 +1,14 @@
 import React from 'react';
 import { Alert, Linking, Text, type AlertButton } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import * as WebBrowser from 'expo-web-browser';
+import Purchases from 'react-native-purchases';
 import SettingsTab from '../../../../app/(tabs)/settings';
 import { useJournalStore } from '../../../store/journalStore';
 import { getAccount, signOut } from '../../../services/accountAuth';
 
 const mockPush = jest.fn();
+let mockIsPro = false;
 
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
@@ -14,6 +17,8 @@ jest.mock('expo-router', () => {
     useFocusEffect: (cb: () => void | (() => void)) => useEffect(cb, [cb]),
   };
 });
+jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
+jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('expo-constants', () => ({ expoConfig: { version: '9.9.9' } }));
 jest.mock('react-native-purchases', () => ({ showManageSubscriptions: jest.fn() }));
@@ -38,13 +43,22 @@ jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../PaywallView', () => ({ PaywallView: () => null }));
 jest.mock('../../../revenuecat/provider', () => ({
   useRevenueCat: () => ({
-    isPro: false,
+    isPro: mockIsPro,
     customerInfo: null,
     restorePurchases: jest.fn(),
     refreshCustomerInfo: jest.fn().mockResolvedValue(undefined),
   }),
 }));
 jest.mock('../../../revenuecat/config', () => ({ ENTITLEMENT_ID: 'pro' }));
+// The Android wording, whatever platform the test runs on: the Play fallback is the
+// only store URL the screen opens.
+jest.mock('../../../revenuecat/storeCopy', () => ({
+  manageSubscriptionFallback: () => ({
+    title: 'Unavailable',
+    message: 'Manage your subscription from Google Play.',
+    url: 'https://play.google.com/store/account/subscriptions',
+  }),
+}));
 jest.mock('../../../services/reminderPreferences', () => ({
   getReminders: jest.fn().mockResolvedValue({}),
   formatReminderSummary: () => 'Off',
@@ -69,17 +83,30 @@ jest.mock('../../../services/transcription/registry', () => ({ cloudTranscriptio
 jest.mock('../../../services/transcriptionPreference', () => ({ cachedTranscriptionPreference: () => ({ choice: null }) }));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
 
+const HELP_URL = 'https://support.feelingmindful.com';
+const PLAY_SUBSCRIPTIONS_URL = 'https://play.google.com/store/account/subscriptions';
+
 const mockStore = useJournalStore as unknown as jest.Mock & { getState: jest.Mock };
+const mockOpenBrowser = WebBrowser.openBrowserAsync as jest.Mock;
 const reset = jest.fn();
 const initialize = jest.fn().mockResolvedValue(undefined);
 
+let openURLSpy: jest.SpyInstance;
+
 beforeEach(() => {
   jest.clearAllMocks();
+  mockIsPro = false;
   const state = { entries: [{ id: 'e1' }, { id: 'e2' }], parts: [{ id: 'p1' }], uid: 'u1' };
   mockStore.mockImplementation((selector: (s: unknown) => unknown) => selector(state));
   mockStore.getState = jest.fn(() => ({ reset, initialize }));
   (getAccount as jest.Mock).mockResolvedValue({ signedIn: true, name: 'Nick', provider: 'apple' });
   (signOut as jest.Mock).mockResolvedValue({ signedIn: false });
+  mockOpenBrowser.mockResolvedValue({ type: 'cancel' });
+  openURLSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  openURLSpy.mockRestore();
 });
 
 function alertButtons(spy: jest.SpyInstance, call = 0): AlertButton[] {
@@ -118,19 +145,43 @@ describe('SettingsTab', () => {
     expect(alert).not.toHaveBeenCalled();
   });
 
-  it('opens the support centre, not an email address, from Contact support', async () => {
-    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  it('opens the support centre in the in-app browser, not an email address, from Contact support', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await render(<SettingsTab />);
 
     await fireEvent.press(screen.getByText('Contact support'));
 
-    await waitFor(() => expect(openURL).toHaveBeenCalledWith('https://support.feelingmindful.com'));
-    expect(openURL).not.toHaveBeenCalledWith(expect.stringMatching(/^mailto:/));
+    await waitFor(() => expect(mockOpenBrowser).toHaveBeenCalledWith(HELP_URL));
+    expect(openURLSpy).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
   });
 
-  it('gives the support URL when Contact support cannot open it', async () => {
+  it('opens Help & guides in the in-app browser', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no browser'));
+    await render(<SettingsTab />);
+
+    await fireEvent.press(screen.getByText('Help & guides'));
+
+    await waitFor(() => expect(mockOpenBrowser).toHaveBeenCalledWith(HELP_URL));
+    expect(openURLSpy).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the system browser when the in-app browser cannot open support', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockOpenBrowser.mockRejectedValue(new Error('No matching browser activity found'));
+    await render(<SettingsTab />);
+
+    await fireEvent.press(screen.getByText('Contact support'));
+
+    await waitFor(() => expect(openURLSpy).toHaveBeenCalledWith(HELP_URL));
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('gives the support URL when neither browser can open Contact support', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockOpenBrowser.mockRejectedValue(new Error('unavailable'));
+    openURLSpy.mockRejectedValue(new Error('no browser'));
     await render(<SettingsTab />);
 
     await fireEvent.press(screen.getByText('Contact support'));
@@ -143,9 +194,10 @@ describe('SettingsTab', () => {
     );
   });
 
-  it('gives the help URL when it cannot be opened', async () => {
+  it('gives the help URL when neither browser can open it', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no browser'));
+    mockOpenBrowser.mockRejectedValue(new Error('unavailable'));
+    openURLSpy.mockRejectedValue(new Error('no browser'));
     await render(<SettingsTab />);
 
     await fireEvent.press(screen.getByText('Help & guides'));
@@ -153,6 +205,44 @@ describe('SettingsTab', () => {
     await waitFor(() =>
       expect(alert).toHaveBeenCalledWith('Couldn’t open help', 'Visit https://support.feelingmindful.com in your browser.'),
     );
+  });
+
+  // A store URL, not a web page: Linking lets Google Play's app claim it, where an
+  // in-app browser would show Play's website instead.
+  it('sends the Google Play subscriptions fallback through Linking, not the in-app browser', async () => {
+    mockIsPro = true;
+    (Purchases.showManageSubscriptions as jest.Mock).mockRejectedValue(new Error('no sheet'));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<SettingsTab />);
+
+    await fireEvent.press(screen.getByText('GoodParts Pro'));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Unavailable', expect.any(String), expect.any(Array)));
+    const openPlay = alertButtons(alert).find((button) => button.text === 'Open Google Play');
+    openPlay?.onPress?.();
+
+    await waitFor(() => expect(openURLSpy).toHaveBeenCalledWith(PLAY_SUBSCRIPTIONS_URL));
+    expect(mockOpenBrowser).not.toHaveBeenCalled();
+  });
+
+  it('gives the Google Play URL when the subscriptions fallback cannot open it', async () => {
+    mockIsPro = true;
+    (Purchases.showManageSubscriptions as jest.Mock).mockRejectedValue(new Error('no sheet'));
+    openURLSpy.mockRejectedValue(new Error('no handler'));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<SettingsTab />);
+
+    await fireEvent.press(screen.getByText('GoodParts Pro'));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Unavailable', expect.any(String), expect.any(Array)));
+    const openPlay = alertButtons(alert).find((button) => button.text === 'Open Google Play');
+    openPlay?.onPress?.();
+
+    await waitFor(() =>
+      expect(alert).toHaveBeenCalledWith(
+        'Couldn’t open Google Play',
+        `Open ${PLAY_SUBSCRIPTIONS_URL} in your browser.`,
+      ),
+    );
+    expect(mockOpenBrowser).not.toHaveBeenCalled();
   });
 
   it('renders the entry and part counts in tabular figures', async () => {

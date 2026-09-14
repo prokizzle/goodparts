@@ -16,6 +16,7 @@ import { useRevenueCat } from '../../src/revenuecat/provider';
 import { ENTITLEMENT_ID } from '../../src/revenuecat/config';
 import { isPurchaseUserCancelled } from '../../src/revenuecat/errors';
 import { manageSubscriptionFallback } from '../../src/revenuecat/storeCopy';
+import { openExternalLink } from '../../src/services/openExternalLink';
 import { PaywallView } from '../../src/components/PaywallView';
 import { getReminders, formatReminderSummary, DEFAULT_REMINDERS } from '../../src/services/reminderPreferences';
 import { getAppLock, DEFAULT_APP_LOCK } from '../../src/services/appLockPreferences';
@@ -95,9 +96,17 @@ export default function SettingsTab() {
     }, [refreshCustomerInfo]),
   );
 
-  // A link that cannot open (no mail app, no browser) says so and hands over the
-  // address, instead of the tap doing nothing.
-  const openLink = useCallback((url: string, failureTitle: string, failureMessage: string) => {
+  // A link that cannot open says so and hands over the address, instead of the tap
+  // doing nothing. Web pages try the in-app browser, then the system browser (GOO-587).
+  const openWebLink = useCallback((url: string, failureTitle: string, failureMessage: string) => {
+    void openExternalLink(url).then((outcome) => {
+      if (outcome === 'failed') Alert.alert(failureTitle, failureMessage);
+    });
+  }, []);
+
+  // Store URLs stay on Linking, so the store app can claim them. An in-app browser
+  // would show the store's website instead.
+  const openStoreLink = useCallback((url: string, failureTitle: string, failureMessage: string) => {
     Linking.openURL(url).catch(() => Alert.alert(failureTitle, failureMessage));
   }, []);
 
@@ -121,13 +130,13 @@ export default function SettingsTab() {
               {
                 text: 'Open Google Play',
                 onPress: () =>
-                  openLink(fallback.url!, 'Couldn’t open Google Play', `Open ${fallback.url} in your browser.`),
+                  openStoreLink(fallback.url!, 'Couldn’t open Google Play', `Open ${fallback.url} in your browser.`),
               },
             ]
           : undefined,
       );
     }
-  }, [isPro, openLink]);
+  }, [isPro, openStoreLink]);
 
   const handleRestore = useCallback(async () => {
     setRestoring(true);
@@ -252,12 +261,12 @@ export default function SettingsTab() {
         return {
           ...base,
           onPress: () =>
-            openLink(HELP_URL, 'Couldn’t open support', `Visit ${HELP_URL} in your browser to contact support.`),
+            openWebLink(HELP_URL, 'Couldn’t open support', `Visit ${HELP_URL} in your browser to contact support.`),
         };
       case 'help':
         return {
           ...base,
-          onPress: () => openLink(HELP_URL, 'Couldn’t open help', `Visit ${HELP_URL} in your browser.`),
+          onPress: () => openWebLink(HELP_URL, 'Couldn’t open help', `Visit ${HELP_URL} in your browser.`),
         };
       case 'auth':
         return {

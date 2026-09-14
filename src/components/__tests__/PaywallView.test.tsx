@@ -1,11 +1,14 @@
 import React from 'react';
 import { Alert, Linking } from 'react-native';
-import { render, screen, fireEvent, act } from '@testing-library/react-native';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react-native';
+import * as WebBrowser from 'expo-web-browser';
 
 import { LINK_FAILED, PURCHASE_FAILED, PaywallView, RESTORE_FAILED, RESTORE_NONE } from '../PaywallView';
 import { PLANS_UNAVAILABLE_NETWORK, PLANS_UNAVAILABLE_STORE, PLANS_UNAVAILABLE_UNKNOWN } from '../paywallCopy';
 import { useRevenueCat } from '../../revenuecat/provider';
 
+jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
+jest.mock('../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 jest.mock('../../revenuecat/provider', () => ({ useRevenueCat: jest.fn() }));
 jest.mock('../../revenuecat/config', () => ({ ENTITLEMENT_ID: 'pro' }));
 jest.mock('../../revenuecat/errors', () => ({
@@ -35,6 +38,10 @@ jest.mock('../../theme/ThemeContext', () => {
 });
 
 const mockRevenueCat = useRevenueCat as unknown as jest.Mock;
+const mockOpenBrowser = WebBrowser.openBrowserAsync as jest.Mock;
+
+const PRIVACY_URL = 'https://feelingmindful.com/apps/good-parts/privacy';
+const TERMS_URL = 'https://feelingmindful.com/apps/good-parts/terms';
 
 const monthly = {
   identifier: 'monthly',
@@ -62,13 +69,19 @@ function setRevenueCat(over: Record<string, unknown> = {}) {
 }
 
 let alertSpy: jest.SpyInstance;
+let openURLSpy: jest.SpyInstance;
 
 beforeEach(() => {
   jest.clearAllMocks();
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  openURLSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  mockOpenBrowser.mockResolvedValue({ type: 'cancel' });
 });
 
-afterEach(() => alertSpy.mockRestore());
+afterEach(() => {
+  alertSpy.mockRestore();
+  openURLSpy.mockRestore();
+});
 
 async function pressAsync(node: Parameters<typeof fireEvent.press>[0]) {
   await act(async () => {
@@ -131,14 +144,52 @@ describe('PaywallView', () => {
     expect(onDismiss).toHaveBeenCalled();
   });
 
-  it('shows a link that fails to open inline, under the links', async () => {
+  // GOO-587: Apple's review devices refused Linking.openURL for these pages, and
+  // Guideline 3.1.2 needs them to open. The in-app browser does not depend on another app.
+  it.each([
+    ['Privacy Policy', PRIVACY_URL],
+    ['Terms of Use', TERMS_URL],
+  ])('opens %s in the in-app browser', async (label, url) => {
     setRevenueCat();
-    const openSpy = jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no handler'));
+    await render(<PaywallView onDismiss={jest.fn()} />);
+    await pressAsync(screen.getByText(label));
+    await waitFor(() => expect(mockOpenBrowser).toHaveBeenCalledWith(url));
+    expect(openURLSpy).not.toHaveBeenCalled();
+    expect(screen.queryByText(LINK_FAILED)).toBeNull();
+  });
+
+  it('falls back to the system browser when the in-app browser cannot open', async () => {
+    setRevenueCat();
+    mockOpenBrowser.mockRejectedValue(new Error('No matching browser activity found'));
     await render(<PaywallView onDismiss={jest.fn()} />);
     await pressAsync(screen.getByText('Privacy Policy'));
-    expect(screen.getByText(LINK_FAILED)).toBeTruthy();
+    await waitFor(() => expect(openURLSpy).toHaveBeenCalledWith(PRIVACY_URL));
+    expect(screen.queryByText(LINK_FAILED)).toBeNull();
+  });
+
+  it('shows a link that neither browser can open inline, under the links', async () => {
+    setRevenueCat();
+    mockOpenBrowser.mockRejectedValue(new Error('unavailable'));
+    openURLSpy.mockRejectedValue(new Error('no handler'));
+    await render(<PaywallView onDismiss={jest.fn()} />);
+    await pressAsync(screen.getByText('Terms of Use'));
+    expect(await screen.findByText(LINK_FAILED)).toBeTruthy();
     expect(alertSpy).not.toHaveBeenCalled();
-    openSpy.mockRestore();
+  });
+
+  it('clears the link message when a later tap opens the page', async () => {
+    setRevenueCat();
+    mockOpenBrowser.mockRejectedValue(new Error('unavailable'));
+    openURLSpy.mockRejectedValue(new Error('no handler'));
+    await render(<PaywallView onDismiss={jest.fn()} />);
+    await pressAsync(screen.getByText('Terms of Use'));
+    expect(await screen.findByText(LINK_FAILED)).toBeTruthy();
+
+    mockOpenBrowser.mockResolvedValue({ type: 'cancel' });
+    await pressAsync(screen.getByText('Terms of Use'));
+
+    await waitFor(() => expect(mockOpenBrowser).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(LINK_FAILED)).toBeNull());
   });
 
   it('offers Try Again when plans could not be loaded', async () => {

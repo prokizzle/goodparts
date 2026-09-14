@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Linking, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRevenueCat } from '../revenuecat/provider';
 import { ENTITLEMENT_ID } from '../revenuecat/config';
 import { isPurchaseUserCancelled } from '../revenuecat/errors';
 import { paywallBillingTerms } from '../revenuecat/storeCopy';
+import { openExternalLink } from '../services/openExternalLink';
 import { useTheme } from '../theme/ThemeContext';
 import { PRO_FEATURES, productsUnavailableMessage } from './paywallCopy';
 import { PaywallFeatureRow } from './paywall/PaywallFeatureRow';
@@ -69,11 +70,13 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
     } finally { setPurchasing(false); }
   };
 
+  // In-app browser first, then the system browser (GOO-587). openExternalLink never
+  // rejects; 'failed' means both refused, and the message goes under the links.
   const openLink = (url: string) => {
     setLinkError(null);
-    // Handle the openURL promise — a failure (no handler for the scheme, etc.)
-    // would otherwise be an unhandled rejection / redbox instead of a message.
-    Linking.openURL(url).catch(() => setLinkError(LINK_FAILED));
+    void openExternalLink(url).then((outcome) => {
+      if (outcome === 'failed') setLinkError(LINK_FAILED);
+    });
   };
 
   const handleRestore = async () => {
