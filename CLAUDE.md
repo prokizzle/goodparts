@@ -123,7 +123,7 @@ Custom `NativeTabBar` (`src/components/navigation/`) with platform-specific impl
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`): runs on self-hosted Linux runner. Steps: checkout, Node 22, `npm ci`, typecheck, `npm run test:ci`. 25-minute timeout.
+GitHub Actions (`.github/workflows/ci.yml`) on the self-hosted Linux pool. The `ci` job's first step skips the rest when nothing the app reads changed (GOO-583); otherwise: Node 22.23.2, `npm ci`, typecheck, `npm run test:ci`, `expo export` for both platforms, and the PostgREST embed check. 25-minute timeout. The `deps` job runs the dependency gate when the app's package files, root npm files, the gate script, `ci.yml` or `.github/actions`/`.github/scripts` changed, or when the PR's base is not `main`; its detect step in `ci.yml` is the source of truth.
 
 ## EAS Build
 
