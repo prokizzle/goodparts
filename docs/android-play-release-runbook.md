@@ -4,10 +4,25 @@ Written for GOO-495 from the 2026-08-19 Android readiness audit (tracker GOO-504
 here existed before; the iOS path is documented across `AGENTS.md`, `CLAUDE.md` and
 Decision 008, and Android had inherited its commands without its checks.
 
-**Status (2026-08-19):** iOS is in production. Android has only ever been submitted to the
-**internal** track (vC5 on 2026-06-28, vC12 on 2026-08-16) and is in **closed testing**;
-no production-track submission has been made. The closed-testing AAB (vC12) is not the
-production candidate — see GOO-488.
+**Status (verified 2026-09-13 against the Play Developer API — `node scripts/play-status.mjs`):** iOS
+is in production. On Android the only uploaded AAB on the account is **vC14**, and it sits on
+two tracks at once: **internal** as a `completed` release, and **closed testing** (`alpha`) as
+a **`draft` that was never rolled out**. The production track holds a release shell with no
+versionCode — no production-track submission has ever been made.
+
+That draft is the whole story of this runbook's current state. The promotion path in §1 was
+started and not finished: a draft release reaches no testers, and because the closed test is
+not running, the 14-day clock in §6 has not started either. If the account is subject to that
+requirement, Android's distance from production is 14 calendar days plus a rollout, not
+anything engineering can shorten. Until the draft is rolled out or discarded, no doc in this
+repo should claim the app "is in closed testing".
+
+The vC12 history below is retained because it explains the stranded OTA channel, but vC14 is
+the candidate that retires it — see GOO-488 and [008-ota-runtime-version](../context/decisions/008-ota-runtime-version.md).
+
+Tester membership could not be verified from here: the Play API exposes tester *Google Groups*
+and no track has any configured, while the email tester list is Console-only. Check Play
+Console → Closed testing → Testers before reading anything into the 12-tester requirement.
 
 ## 1. Tracks, EAS profiles, channels
 
@@ -38,6 +53,21 @@ draft and starts the rollout. Start **staged** (10–20%) and increase once Sent
 vitals for the new versionCode are clean; halt there if they are not. Play does not offer a
 staged rollout for an app's **first** release on a track — that one is a full rollout by
 construction, which is the other reason the profile does not hard-code a percentage.
+
+**Read the state before you promote, not after.** `node scripts/play-status.mjs` prints every
+track's releases, their statuses and versionCodes,
+straight from the Play Developer API, using the same gitignored service account `eas submit`
+uses. It is the cheapest way to answer "did that promotion actually land?" — Play reports a
+promotion that was started and abandoned as a `draft`, which is a state `eas build:list`
+cannot show you and this runbook's prose will not tell you once it goes stale. It is read-only
+(each run creates a Play *edit* and abandons it) and prints no secret material.
+
+It is deliberately **not** an npm script. `package.json`'s `scripts` field is one of the five
+contents the runtime fingerprint hashes (`scripts/check-dependency-bump.mjs:18-27` records the
+measurement, including that adding a single script moved the hash while a dependency bump left it
+byte-identical). A script entry would therefore move the runtime version and make every shipped
+binary ineligible for the production OTA — severing OTA to the very beta candidate this runbook
+exists to promote, in exchange for a shorter command.
 
 ## 2. Cutting a candidate
 
@@ -155,8 +185,15 @@ period is the gating item, not engineering.
 
 ## 7. Ownership of status claims
 
-- `context/intent/project-intent.md` states the platform status; keep it at "iOS in
-  production; Android in closed testing" until the first production-track rollout reaches 100%.
+- `context/intent/project-intent.md` states the platform status, and it must match what Play
+  actually serves. Since 2026-09-13 that is "live on internal testing; a closed-testing release
+  exists but has not been rolled out". Do not upgrade that to "in closed testing" until a
+  closed-testing release is genuinely rolled out — a `draft` release reaches nobody. The same
+  caution applies in the other direction: keep it clear of "in production" until the first
+  production-track rollout reaches 100%.
+- Re-read the status block at the top of this file against `node scripts/play-status.mjs`
+  whenever you touch Play. Prose about release state decays faster than anything else in the
+  repo; the API does not.
 - The fingerprint rule in `AGENTS.md` follows the measured behaviour recorded in
   `scripts/check-dependency-bump.mjs`: of `package.json`, only the `scripts` field is hashed
   directly; dependency changes move the fingerprint only when they change the set of

@@ -21,7 +21,9 @@
 // Each entry names a variable and the source file that reads it, so a failure points at
 // the code that will break rather than just at a missing name.
 const REQUIRED = [
-  { name: 'EXPO_PUBLIC_SENTRY_DSN', readBy: 'app/_layout.tsx:30' },
+  // Resolved per platform by resolveSentryDsn(), so the two names are read from the same
+  // place; the reported line is the shared one.
+  { name: 'EXPO_PUBLIC_SENTRY_DSN', readBy: 'app/_layout.tsx:53' },
   { name: 'EXPO_PUBLIC_SUPABASE_URL', readBy: 'src/supabase/config.ts:5' },
   // Presence is not the contract here — see EXACT below.
   {
@@ -76,6 +78,12 @@ for (const v of REQUIRED) {
   console.log(`${status} ${v.name}${expectation}  (${v.readBy})`);
 }
 
+// Read by the app, but not REQUIRED: absence is a valid configuration and must not fail a
+// publish, while a value that is present and malformed must. EXPO_PUBLIC_SENTRY_DSN_ANDROID
+// is only read on Android and falls back to the shared DSN when unset
+// (src/services/sentry.ts), so it belongs here rather than in REQUIRED above.
+const OPTIONAL = ['EXPO_PUBLIC_SENTRY_DSN_ANDROID'];
+
 // Stray whitespace survives a copy-paste into the EAS dashboard and breaks the consumer,
 // not this check — a URL with a trailing newline fails in a way that names neither.
 //
@@ -83,12 +91,14 @@ for (const v of REQUIRED) {
 // reasoning: if the value breaks the app, a job whose whole purpose is blocking a broken
 // config should not exit 0. There is also no case where surrounding whitespace on a URL,
 // key or flag is intended, so there is nothing legitimate to let through.
-const whitespaced = [...REQUIRED.map((v) => v.name), ...SUPABASE_KEY_ALTERNATIVES].filter(
-  (name) => {
-    const value = process.env[name];
-    return typeof value === 'string' && value.trim() !== '' && value !== value.trim();
-  },
-);
+const whitespaced = [
+  ...REQUIRED.map((v) => v.name),
+  ...SUPABASE_KEY_ALTERNATIVES,
+  ...OPTIONAL,
+].filter((name) => {
+  const value = process.env[name];
+  return typeof value === 'string' && value.trim() !== '' && value !== value.trim();
+});
 
 for (const name of whitespaced) {
   console.error(`\n${name} has leading or trailing whitespace.`);
@@ -108,6 +118,21 @@ if (haveSupabaseKey && !present('EXPO_PUBLIC_SUPABASE_ANON_KEY')) {
     '\nnote: connecting via EXPO_PUBLIC_SUPABASE_KEY. Both names are accepted ' +
       '(src/supabase/config.ts reads ANON_KEY || KEY); ANON_KEY is simply the more ' +
       'conventional spelling and is not set here.',
+  );
+}
+
+// Informational, and deliberately not in REQUIRED yet (GOO-498). `resolveSentryDsn`
+// (src/services/sentry.ts) splits Android onto its own Sentry project when
+// EXPO_PUBLIC_SENTRY_DSN_ANDROID is present, and falls back to the shared DSN until then —
+// so an unset value is the old behaviour, not a broken build. Adding it to REQUIRED would
+// fail this job the moment it landed, before the EAS variable could exist, and this script
+// runs from .eas/workflows/publish-production-update.yml. Promote it to REQUIRED in the
+// same change that creates the variable, not before.
+if (present('EXPO_PUBLIC_SENTRY_DSN') && !present('EXPO_PUBLIC_SENTRY_DSN_ANDROID')) {
+  console.warn(
+    '\nnote: Android is reporting under the shared Sentry project. Until ' +
+      'EXPO_PUBLIC_SENTRY_DSN_ANDROID is set, Android crashes arrive as GOODPARTS-IOS-* ' +
+      'in the goodparts-ios project and are triaged as iOS regressions (GOO-498).',
   );
 }
 

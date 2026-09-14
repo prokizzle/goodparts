@@ -42,8 +42,9 @@ Three bets sit under the product:
 
 ## Current State
 
-The app is in production on iOS; on Android it is in closed testing on Google Play (no
-production-track release yet — see `docs/android-play-release-runbook.md`). All ten features
+The app is in production on iOS; on Android it is live on Google Play's **internal testing**
+track, with a closed-testing release created but never rolled out (no production-track release
+yet — see `docs/android-play-release-runbook.md`). All ten features
 listed below are implemented and shipping; none of this document describes planned work.
 
 - Recording, transcription, and submission work end to end. Transcription can run entirely on

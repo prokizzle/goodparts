@@ -41,6 +41,15 @@ The two are enforced in different places on purpose — screenshots at init,
 replay masking in `buildSentryIntegrations` — so neither can be re-enabled by
 editing one line.
 
+**Android reports under its own project.** `resolveSentryDsn(Platform.OS, …)` in
+`src/services/sentry.ts` prefers `EXPO_PUBLIC_SENTRY_DSN_ANDROID` on Android and falls back
+to `EXPO_PUBLIC_SENTRY_DSN` for every platform (GOO-498). The split has to live in code: EAS
+environment variables are scoped to `development` / `preview` / `production` and never to a
+platform, so a single build profile cannot carry two DSNs. The fallback is what makes it
+non-breaking rather than a convenience — an Android build without the new variable reports
+to `goodparts-ios` exactly as before, instead of resolving to nothing and tripping the gate
+described directly above.
+
 **Breadcrumbs are replaced, not configured.** `buildSentryIntegrations` filters
 the default `Breadcrumbs` integration out of the defaults array and installs its
 own with `console: __DEV__`. `beforeBreadcrumb` then runs `filterAppBreadcrumb`,
@@ -134,6 +143,10 @@ form that can be asserted in a test — the option form cannot.
 - The dev-only `beforeSend` filters keep stale-dev-build noise out of the issue
   stream (GOODPARTS-IOS-P / -T) without hiding the production version of the same
   crash class.
+- Android crash reports file under `goodparts-android` once
+  `EXPO_PUBLIC_SENTRY_DSN_ANDROID` is set in the EAS production environment; until then
+  both platforms share `goodparts-ios` and Android events keep arriving as
+  `GOODPARTS-IOS-*` (GOO-498, 2026-09-13).
 - Sentry breadcrumbs are also used deliberately as flow markers via
   `addAppBreadcrumb` — auth bootstrap, journal load, save — so an error event
   arrives with the sequence that produced it.

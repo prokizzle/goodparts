@@ -34,6 +34,7 @@ import {
   buildSentryIntegrations,
   navigationIntegration,
   isDevOnlyNativeModuleError,
+  resolveSentryDsn,
 } from "../src/services/sentry";
 import {
   ForegroundHandoffPresenter,
@@ -44,7 +45,14 @@ import {
 // load the EAS-only EXPO_PUBLIC_SENTRY_DSN) the native SDK can't connect and
 // captureException throws "cannot connect to sentry native sdk". Disable Sentry
 // entirely in that case so it stays a no-op instead of crashing app flows.
-const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
+//
+// Resolved per platform (GOO-498): one shared DSN filed Android crashes under
+// goodparts-ios. Android prefers EXPO_PUBLIC_SENTRY_DSN_ANDROID and falls back to the
+// shared value, so an Android build without the new variable behaves exactly as before.
+const sentryDsn = resolveSentryDsn(Platform.OS, {
+  shared: process.env.EXPO_PUBLIC_SENTRY_DSN,
+  android: process.env.EXPO_PUBLIC_SENTRY_DSN_ANDROID,
+});
 
 Sentry.init({
   dsn: sentryDsn,

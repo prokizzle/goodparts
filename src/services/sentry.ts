@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 import type { Breadcrumb, BreadcrumbHint, Integration, Event } from '@sentry/core';
+import type { PlatformOSType } from 'react-native';
 import { isRunningInExpoGo } from 'expo';
 
 const SENSITIVE_QUERY_KEYS = new Set([
@@ -21,6 +22,47 @@ export const navigationIntegration = Sentry.reactNavigationIntegration({
   enableTimeToInitialDisplay: !isRunningInExpoGo(),
   useFullPathsForNavigationRoutes: true,
 });
+
+/**
+ * The DSN to report under, per platform (GOO-498).
+ *
+ * `@sentry/react-native` attributes an event to whichever project the DSN names, so a single
+ * shared DSN filed Android crashes under `goodparts-ios` with GOODPARTS-IOS-* ids, where they
+ * read as iOS regressions. The split has to happen in code: EAS environment variables are
+ * scoped to development/preview/production and never to a platform, so one build profile
+ * cannot carry two DSNs.
+ *
+ * Android prefers its own DSN and falls back to the shared one. That makes the change
+ * non-breaking in both directions — until EXPO_PUBLIC_SENTRY_DSN_ANDROID is set, every
+ * platform reports exactly where it does today. The fallback is the point rather than a
+ * convenience: Sentry is disabled without a DSN (decision 010), so a platform that resolved
+ * to nothing would go silent instead of failing loudly, and silently losing crash reporting
+ * is worse than reporting to the wrong project.
+ *
+ * A whitespace-only value counts as absent, and a value with stray whitespace is trimmed —
+ * deciding that a paste is broken is not this function's job. `assert-production-env.mjs`
+ * rejects whitespace on both names (its OPTIONAL list), but only the shared DSN is REQUIRED
+ * there: an unset Android DSN is a working fallback, not a broken build.
+ *
+ * `platform` is typed as `PlatformOSType` rather than `string`, matching
+ * resolveRevenueCatApiKey's narrow union: the only branch here is Android against everything
+ * else, so a mistyped literal (`'Android'`) would quietly resolve the wrong project instead
+ * of failing to compile.
+ */
+export function resolveSentryDsn(
+  platform: PlatformOSType,
+  env: { shared?: string; android?: string },
+): string | undefined {
+  const candidates = platform === 'android' ? [env.android, env.shared] : [env.shared];
+
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim() !== '') {
+      return candidate.trim();
+    }
+  }
+
+  return undefined;
+}
 
 export function sanitizeBreadcrumbUrl(url: string): string {
   try {

@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 import type { Breadcrumb, Event } from '@sentry/core';
-import { filterAppBreadcrumb, sanitizeBreadcrumbUrl, beforeBreadcrumb, addAppBreadcrumb, buildSentryIntegrations, isDevOnlyNativeModuleError } from '../sentry';
+import { filterAppBreadcrumb, sanitizeBreadcrumbUrl, beforeBreadcrumb, addAppBreadcrumb, buildSentryIntegrations, isDevOnlyNativeModuleError, resolveSentryDsn } from '../sentry';
 
 jest.mock('@sentry/react-native', () => ({
   addBreadcrumb: jest.fn(),
@@ -207,5 +207,46 @@ describe('isDevOnlyNativeModuleError', () => {
   it('returns false for a non-string exception value', () => {
     expect(isDevOnlyNativeModuleError(eventWith(undefined))).toBe(false);
     expect(isDevOnlyNativeModuleError(eventWith(42))).toBe(false);
+  });
+});
+
+describe('resolveSentryDsn', () => {
+  const IOS_DSN = 'https://aaa@o1.ingest.sentry.io/1';
+  const ANDROID_DSN = 'https://bbb@o1.ingest.sentry.io/2';
+
+  it('prefers the Android DSN on Android (GOO-498)', () => {
+    expect(resolveSentryDsn('android', { shared: IOS_DSN, android: ANDROID_DSN })).toBe(
+      ANDROID_DSN,
+    );
+  });
+
+  // The fallback is what makes this shippable before the EAS variable exists: an Android
+  // build with nothing configured reports to goodparts-ios exactly as it does today,
+  // rather than resolving to nothing and silently disabling Sentry (decision 010).
+  it('falls back to the shared DSN on Android when the Android one is unset', () => {
+    expect(resolveSentryDsn('android', { shared: IOS_DSN })).toBe(IOS_DSN);
+    expect(resolveSentryDsn('android', { shared: IOS_DSN, android: undefined })).toBe(IOS_DSN);
+  });
+
+  it('ignores the Android DSN on every other platform', () => {
+    expect(resolveSentryDsn('ios', { shared: IOS_DSN, android: ANDROID_DSN })).toBe(IOS_DSN);
+  });
+
+  it('returns undefined when nothing is configured, so init stays a no-op', () => {
+    expect(resolveSentryDsn('ios', {})).toBeUndefined();
+    expect(resolveSentryDsn('android', {})).toBeUndefined();
+    expect(resolveSentryDsn('android', { shared: '   ', android: '\n' })).toBeUndefined();
+  });
+
+  it('treats a whitespace-only Android DSN as absent and uses the shared one', () => {
+    expect(resolveSentryDsn('android', { shared: IOS_DSN, android: '  ' })).toBe(IOS_DSN);
+  });
+
+  // A trailing newline off a dashboard paste produces a DSN the SDK rejects at connect
+  // time; assert-production-env.mjs fails the publish over it, so trimming only removes a
+  // way for it to reach the SDK in a local run.
+  it('trims surrounding whitespace rather than passing it to the SDK', () => {
+    expect(resolveSentryDsn('ios', { shared: ` ${IOS_DSN}\n` })).toBe(IOS_DSN);
+    expect(resolveSentryDsn('android', { android: `\t${ANDROID_DSN} ` })).toBe(ANDROID_DSN);
   });
 });

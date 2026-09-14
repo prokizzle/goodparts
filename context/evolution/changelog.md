@@ -242,6 +242,58 @@ and `queueAfterPersistAdd` so the GOO-350/353 fail-closed wiring in `recording.t
 unit-testable without mocking AsyncStorage or the file system. `recording.ts` now delegates
 to these planners; behavior unchanged.
 
+## 2026-09-13 — Play release state is readable from the repo, and three status claims corrected
+
+`scripts/play-status.mjs` prints every Play track's releases,
+statuses and versionCodes from the Play Developer API, using the gitignored service account
+`eas submit` already authenticates with. Auth is a hand-signed RS256 assertion over
+node:crypto — google-auth-library would have been the first dependency added solely for a
+read-only tool, and this repo treats the fingerprint as a budget. Each run creates a Play
+*edit* and abandons it, so it stays read-only in effect despite the API's transactional shape.
+
+It exists because the answer to "is the Android beta running?" was only in Play Console, and
+the distinction that matters — a rolled-out release versus a `draft` nobody started — does not
+appear in `eas build:list` or in any repo doc. Reading it for the first time found the closed
+testing release parked as a draft: vC14 is `completed` on internal and a `draft` on `alpha`,
+which reaches no testers and starts no 14-day clock.
+
+Three claims corrected as a result, all of which had asserted more progress than the store
+had:
+
+- `docs/android-play-release-runbook.md` status block now states the measured track state and
+  names the script as how to re-measure it; §1 gained the same pointer, because a
+  promotion that silently stops at a draft is the failure this runbook most needs to catch.
+- §7 previously *mandated* the claim "Android in closed testing" in `project-intent.md`, which
+  would have kept the false statement authoritative. It now requires the status to match what
+  Play serves, and to avoid "closed testing" until a closed release is actually rolled out.
+- `context/intent/project-intent.md` accordingly reads "live on internal testing; a
+  closed-testing release created but never rolled out".
+
+No decision record accompanies this: the change is a read-only diagnostic plus corrections to
+prose that was already wrong, not a new technical approach. GOO-498 (Android events filing
+under the `goodparts-ios` Sentry project) is the one engineering item that blocks reading
+closed-test signal; its code half landed the same day, below.
+
+The same day's work also landed the code half of GOO-498. Android crash reports had been
+filing as `GOODPARTS-IOS-*` in the `goodparts-ios` project, and the fix could not be an EAS
+variable: EAS environments are `development`/`preview`/`production`, never per platform, so one
+`EXPO_PUBLIC_SENTRY_DSN` serves both binaries. `resolveSentryDsn(Platform.OS, …)`
+(`src/services/sentry.ts`) now prefers `EXPO_PUBLIC_SENTRY_DSN_ANDROID` on Android and falls
+back to the shared value, which makes the change non-regressive by construction: without the
+new variable every platform reports exactly where it does today, where a platform resolving to
+nothing would instead trip decision 010's `enabled: !!dsn` gate and go silent.
+`assert-production-env.mjs` notes the fallback rather than requiring the variable, because that
+script gates the production OTA publish and a `REQUIRED` entry would fail it before the EAS
+variable could exist. Promoting that check is the last step, after the Sentry project and the
+variable — see decision 010.
+
+Remaining on GOO-498: `goodparts-android` was created in the `feeling-mindful` Sentry org as part
+of this work, so the DSN exists. What is still missing is `EXPO_PUBLIC_SENTRY_DSN_ANDROID` in the
+EAS production environment, which is a production-affecting write left to the human. Android
+source maps also still target `goodparts-ios` — the config plugin in `app.json` is not
+platform-conditional, and making it so collides with the contract test that reads `app.json` off
+disk.
+
 ## Status
 
 - **Created**: 2026-07-29 (Phase: Intent)
