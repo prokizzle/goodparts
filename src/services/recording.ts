@@ -34,6 +34,7 @@ import {
   discardRestoredCardMessage,
   isQueued,
   planRetry,
+  revertJobPatch,
   fail as failJob,
   defer as deferJob,
   hydrate,
@@ -1018,8 +1019,12 @@ async function discardUploadedAudio(storagePath: string): Promise<void> {
  * this feature exists to support) that held a ~76 MB base64 JS string AND a
  * ~57 MB byte array alive simultaneously — real OOM risk on mid-range Android,
  * on exactly the long recordings the async-upload path exists to serve.
+ *
+ * Resolves false, having sent nothing, when `isDiscarded` is true after the size probe. That is
+ * the last await before the audio leaves the device, so a discard confirmed while the target was
+ * being minted or the file probed stops the upload before it starts.
  */
-async function uploadWavFile(signedUrl: string, wavUri: string): Promise<void> {
+async function uploadWavFile(signedUrl: string, wavUri: string, isDiscarded: () => boolean): Promise<boolean> {
   // Cheap metadata-only equivalent of the old `bytes.length === 0` guard — a
   // size probe, not a read, so it doesn't reintroduce a heap load. Guards a
   // missing/empty WAV (e.g. concurrent cleanup) rather than uploading garbage.
@@ -1027,6 +1032,7 @@ async function uploadWavFile(signedUrl: string, wavUri: string): Promise<void> {
   if (!info.exists || info.size === 0) {
     throw new Error('Cannot upload empty audio');
   }
+  if (isDiscarded()) return false;
   const result = await FileSystem.uploadAsync(signedUrl, wavUri, {
     httpMethod: 'PUT',
     uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
@@ -1039,6 +1045,7 @@ async function uploadWavFile(signedUrl: string, wavUri: string): Promise<void> {
   if (result.status < 200 || result.status >= 300) {
     throw new Error(`Audio upload failed (HTTP ${result.status}).`);
   }
+  return true;
 }
 
 // The ONE place the durable set enters the process, which is why the WAV paths
@@ -1141,7 +1148,10 @@ async function persistMarkSubmitted(jobId: string, entryId: string): Promise<voi
     queueState = patched.queue;
     if (!(await writePersistedJobs(persistedJobs))) {
       persistedJobs = beforeJobs;
-      queueState = beforeQueue;
+      // Only this job's patch is undone. The queue can change during the write (a discard takes
+      // its job out), and restoring the snapshot from before it would put a discarded take back.
+      // persistedJobs is safe to restore whole: its drain-time writers all run in this chain.
+      queueState = revertJobPatch(queueState, beforeQueue, jobId);
     }
   });
 }
@@ -1163,7 +1173,8 @@ async function persistNetworkAttempt(jobId: string, attempts: number): Promise<v
     queueState = patched.queue;
     if (!(await writePersistedJobs(persistedJobs))) {
       persistedJobs = beforeJobs;
-      queueState = beforeQueue;
+      // See persistMarkSubmitted: undo this job's patch, not the queue's changes since.
+      queueState = revertJobPatch(queueState, beforeQueue, jobId);
     }
   });
 }
@@ -1287,16 +1298,34 @@ function scheduleTranscriptionRetry(delayMs: number): void {
 
 /**
  * The job the worker holds, from capturing it until it moves past it, with a promise that settles
- * when it does. A discard waits on this before deleting anything (see discardJobArtifacts).
+ * when it does. A discard waits on this before deleting anything (see discardJobArtifacts), and
+ * aborts `controller` first (see abortWorkerJob).
  */
-let workerJob: { jobId: string; released: Promise<void>; release: () => void } | null = null;
+let workerJob: {
+  jobId: string;
+  released: Promise<void>;
+  release: () => void;
+  controller: AbortController;
+} | null = null;
 
-function holdWorkerJob(jobId: string): void {
+/** Hold a job for the worker. The signal is aborted when a discard is confirmed on it. */
+function holdWorkerJob(jobId: string): AbortSignal {
   let release: () => void = () => {};
   const released = new Promise<void>((resolve) => {
     release = resolve;
   });
-  workerJob = { jobId, released, release };
+  const controller = new AbortController();
+  workerJob = { jobId, released, release, controller };
+  return controller.signal;
+}
+
+/**
+ * Abort the held job's signal when it is this take. The cloud engine passes the signal to its
+ * request, so a take discarded before the send is not sent, and a request already in flight is
+ * dropped instead of the discard waiting on it (a stalled request has no timeout of its own).
+ */
+function abortWorkerJob(jobId: string): void {
+  if (workerJob?.jobId === jobId) workerJob.controller.abort();
 }
 
 function releaseWorkerJob(): void {
@@ -1329,7 +1358,7 @@ async function drainTranscriptions(): Promise<void> {
       queueState = next.state;
       const job = next.job;
       if (!job) break;
-      holdWorkerJob(job.jobId);
+      const discardSignal = holdWorkerJob(job.jobId);
 
       // "No session yet" and "not this session's job" are different conditions and must
       // not share a branch. Parking is TERMINAL for this process — a parked job leaves the
@@ -1418,10 +1447,13 @@ async function drainTranscriptions(): Promise<void> {
       }
 
       // A discard confirmed on this take (a Retry handed it here first) is waiting for the worker
-      // to let go before it deletes anything. Let go before the upload or transcribe starts, and
-      // again below before each submit, rather than save a take the user has discarded. No card
-      // update: the discard settles the card. Once a submit is issued it cannot be recalled, so a
-      // discard confirmed after that point waits for it and then removes what is left.
+      // to let go before it deletes anything. Let go before the upload or transcribe starts, again
+      // below before any audio is sent and before the take is handed to the save callback, and
+      // after every failure-path await, rather than send or save a take the user has discarded.
+      // No card update: the discard settles the card. That handoff is the point of no return: the
+      // save's own awaits (the store's session read, then the RPC) run after it and are not
+      // recalled, so a discard confirmed after the handoff waits for the save and then removes
+      // what is left.
       if (discardsInFlight.has(job.jobId)) {
         queueState = failJob(queueState, job.jobId);
         continue;
@@ -1458,22 +1490,25 @@ async function drainTranscriptions(): Promise<void> {
           let ownership = guardOwnershipBeforeSubmit(job);
           if (ownership === 'deferred') break;
           if (ownership === 'parked') continue;
+          // The discard gate is read again inside that budget, after minting and before any audio
+          // is sent (uploadWavFile checks it after its last await): a discard confirmed while the
+          // target was minted sends nothing, and the leg resolves null.
           const path = await withTimeout(
             (async () => {
               const target = await createEntryAudioUploadUrl(storageObjectKey(job), job.uid ?? null);
-              await uploadWavFile(target.signedUrl, job.wavUri);
-              return target.path;
+              const sent = await uploadWavFile(target.signedUrl, job.wavUri, () => discardsInFlight.has(job.jobId));
+              return sent ? target.path : null;
             })(),
             UPLOAD_TIMEOUT_MS,
             'Upload timed out. Please try again.',
           );
-          if (discardsInFlight.has(job.jobId)) {
-            // Let go without deleting the uploaded object. This attempt issued no admit, but the
-            // key is the same on every attempt of this job (storageObjectKey, upserted), so an
-            // earlier attempt's admit that timed out may still have committed an entry that points
-            // at it. shouldDiscardUploadedAudio keeps the object whenever that cannot be ruled out,
-            // and so does this: a kept object is one orphan in a private bucket, a wrong delete
-            // strands a saved entry on missing audio.
+          if (path === null || discardsInFlight.has(job.jobId)) {
+            // Let go without deleting the object, whether or not this attempt uploaded it. This
+            // attempt issued no admit, but the key is the same on every attempt of this job
+            // (storageObjectKey, upserted), so an earlier attempt's admit that timed out may still
+            // have committed an entry that points at it. shouldDiscardUploadedAudio keeps the
+            // object whenever that cannot be ruled out, and so does this: a kept object is one
+            // orphan in a private bucket, a wrong delete strands a saved entry on missing audio.
             queueState = failJob(queueState, job.jobId);
             continue;
           }
@@ -1511,7 +1546,13 @@ async function drainTranscriptions(): Promise<void> {
         // getActiveTranscriber().transcribe() aborts the native op
         // (handle.stop()) if the timeout fires, so a timed-out transcribe is
         // cancelled before the NEXT job re-enters whisper's single context.
-        const text = await transcriber.transcribe(job.wavUri, { language: 'en' });
+        const text = await transcriber.transcribe(job.wavUri, {
+          language: 'en',
+          // Aborted by a discard confirmed on this take (abortWorkerJob). The cloud engine checks
+          // it before the request and hands it to the request, so a take discarded before the send
+          // is not sent and a request in flight is dropped rather than holding up the discard.
+          signal: discardSignal,
+        });
         if (discardsInFlight.has(job.jobId)) {
           queueState = failJob(queueState, job.jobId);
           continue;
@@ -1558,6 +1599,13 @@ async function drainTranscriptions(): Promise<void> {
         await persistRemoveJob(job.jobId);
         await deleteWav(job.wavUri);
       } catch (e) {
+        // A discard confirmed while this attempt ran is waiting for the worker to let go, and it
+        // settles the card. No failure card over it, no report, and no retry of a take being
+        // deleted. An engine that stopped for the discard (its signal, above) lands here too.
+        if (discardsInFlight.has(job.jobId)) {
+          queueState = failJob(queueState, job.jobId);
+          continue;
+        }
         // A save gated by the server trial/quota is EXPECTED, not a defect: the
         // take transcribed fine but submit_entry rejected (the user hit the
         // paywall). Skip the Sentry report and show a save-specific card message
@@ -1589,6 +1637,13 @@ async function drainTranscriptions(): Promise<void> {
             data: { jobId: job.jobId, attempts },
           });
           await persistNetworkAttempt(job.jobId, attempts);
+          // Read again after the write: a discard confirmed during it holds the take now. Let go
+          // of the job instead of deferring it, which would keep it queued and schedule a retry
+          // that drains a take whose WAV and record the discard is about to delete.
+          if (discardsInFlight.has(job.jobId)) {
+            queueState = failJob(queueState, job.jobId);
+            continue;
+          }
           queueState = deferJob(queueState, job.jobId);
           // Both recoveries, because they cover different failures: the reconnect hook
           // catches a real offline→online transition, the timer catches a blip that
@@ -1820,6 +1875,8 @@ export function discardTranscription(jobId: string): Promise<DiscardOutcome> {
       discardsInFlight = next;
     });
   discardsInFlight = new Map(discardsInFlight).set(jobId, run);
+  // After the gate is set, so a worker whose request this drops finds the discard when it lands.
+  abortWorkerJob(jobId);
   return run;
 }
 

@@ -31,6 +31,7 @@ import {
   adoptOwnerlessJobs,
   park,
   patchJobInSnapshots,
+  revertJobPatch,
   subjectForJob,
 } from '../transcriptionQueue';
 
@@ -610,6 +611,59 @@ describe('patchJobInSnapshots', () => {
 
     expect(queue.queue[0]).toBe(queueBefore);
     expect(persisted[0]).toBe(persistedBefore);
+  });
+});
+
+describe('revertJobPatch', () => {
+  const job = (jobId: string, overrides: Partial<TranscriptionJob> = {}): TranscriptionJob => ({
+    jobId, wavUri: `f-${jobId}.wav`, durationSec: 1, promptId: null, createdAt: 1, uid: 'alice', ...overrides,
+  });
+
+  it('puts the patched job back as it was before the patch', () => {
+    const before: QueueState = { queue: [job('1'), job('2')], activeId: '1' };
+    const patched = patchJobInSnapshots(before, [], '1', { networkAttempts: 1 }).queue;
+
+    const out = revertJobPatch(patched, before, '1');
+
+    expect(out).toEqual(before);
+    expect(out.queue[0]).toBe(before.queue[0]);
+  });
+
+  // A discard confirmed during the failed write takes its job out of the queue. Restoring the
+  // whole snapshot put it back, and the worker then deferred and drained a deleted take.
+  it('does not restore a job taken out of the queue during the write', () => {
+    const before: QueueState = { queue: [job('1'), job('2')], activeId: '1' };
+    const patched = patchJobInSnapshots(before, [], '1', { networkAttempts: 1 }).queue;
+    const discardedDuringWrite = fail(fail(patched, '1'), '2');
+
+    expect(revertJobPatch(discardedDuringWrite, before, '1')).toEqual({ queue: [], activeId: null });
+  });
+
+  it('keeps a job added and the active id set during the write', () => {
+    const before: QueueState = { queue: [job('1')], activeId: '1' };
+    const patched = patchJobInSnapshots(before, [], '1', { networkAttempts: 1 }).queue;
+    const changedDuringWrite = defer(enqueue(patched, job('3')), '1');
+
+    expect(revertJobPatch(changedDuringWrite, before, '1')).toEqual({ queue: [job('1'), job('3')], activeId: null });
+  });
+
+  // Retry's budget reset patches a failed take, which is not in the runtime queue.
+  it('changes nothing when the job was not in the queue before the patch', () => {
+    const before: QueueState = { queue: [job('2')], activeId: null };
+    const current: QueueState = { queue: [job('2'), job('1', { networkAttempts: 0 })], activeId: null };
+
+    expect(revertJobPatch(current, before, '1')).toBe(current);
+  });
+
+  it('does not mutate its inputs', () => {
+    const before: QueueState = { queue: [job('1')], activeId: '1' };
+    const current: QueueState = { queue: [job('1', { networkAttempts: 1 })], activeId: '1' };
+    const currentJob = current.queue[0];
+
+    revertJobPatch(current, before, '1');
+
+    expect(current.queue[0]).toBe(currentJob);
+    expect(current.queue[0].networkAttempts).toBe(1);
   });
 });
 

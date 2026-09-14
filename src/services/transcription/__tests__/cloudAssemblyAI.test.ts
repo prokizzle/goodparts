@@ -21,7 +21,7 @@ jest.mock('../../sentry', () => ({
   addAppBreadcrumb: (...args: unknown[]) => mockBreadcrumb(...args),
 }));
 
-import { cloudAssemblyAITranscriber } from '../cloudAssemblyAI';
+import { cloudAssemblyAITranscriber, TranscribeCancelledError } from '../cloudAssemblyAI';
 import { transcriptionSentryContext } from '../transcribeDiagnostics';
 
 // "RIFF" — the first four bytes of any WAV header, so a correctly-transmitted body
@@ -130,6 +130,47 @@ describe('cloudAssemblyAITranscriber.transcribe', () => {
     const crumb = mockBreadcrumb.mock.calls.find((c) => c[1] === 'transcribe no response');
     expect(crumb?.[2]).toMatchObject({ status: 'none', cfRay: 'none' });
     expect(mockBreadcrumb.mock.calls.some((c) => c[1] === 'transcribe non-2xx')).toBe(false);
+  });
+
+  // The drain passes a signal it aborts when the take is discarded. Checked after the session
+  // lookup, so a discard confirmed during it sends nothing.
+  it('sends nothing when the signal is aborted before the request', async () => {
+    const controller = new AbortController();
+    mockEnsureAuth.mockImplementation(async () => {
+      controller.abort();
+      return 'uid-1';
+    });
+
+    await expect(
+      cloudAssemblyAITranscriber.transcribe('file:///take.wav', { language: 'en', signal: controller.signal }),
+    ).rejects.toThrow(TranscribeCancelledError);
+    expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  // invoke reads the session token again before fetch, so the check above is not the last await
+  // before the send. The signal goes to the request, and a request it dropped is reported as
+  // cancelled rather than as an outage.
+  it('hands the signal to the request, and reports a request the signal dropped as cancelled', async () => {
+    const controller = new AbortController();
+    mockInvoke.mockImplementation(async () => {
+      controller.abort();
+      return { data: null, error: Object.assign(new Error('Aborted'), { name: 'FunctionsFetchError' }) };
+    });
+
+    await expect(
+      cloudAssemblyAITranscriber.transcribe('file:///take.wav', { language: 'en', signal: controller.signal }),
+    ).rejects.toThrow(TranscribeCancelledError);
+    const [, opts] = mockInvoke.mock.calls[0] as [string, { signal?: AbortSignal }];
+    expect(opts.signal).toBe(controller.signal);
+    expect(mockBreadcrumb.mock.calls.some((c) => c[1] === 'transcribe no response')).toBe(false);
+  });
+
+  it('sends the audio when the signal is not aborted', async () => {
+    const controller = new AbortController();
+    await expect(
+      cloudAssemblyAITranscriber.transcribe('file:///take.wav', { language: 'en', signal: controller.signal }),
+    ).resolves.toBe('hello world');
+    expect(mockInvoke).toHaveBeenCalledTimes(1);
   });
 
   it('surfaces the stable message when reading the file throws', async () => {

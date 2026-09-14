@@ -9,6 +9,13 @@ export type TranscriberId =
 export interface TranscribeOptions {
   /** BCP-47-ish language hint, e.g. 'en'. */
   language: string;
+  /**
+   * Aborted once the caller no longer wants this take transcribed (the user discarded it). An
+   * engine that sends the audio off the device checks it before the request and passes it to the
+   * request, so an aborted take is not sent and a request in flight is dropped; it then rejects.
+   * An on-device engine may ignore it.
+   */
+  signal?: AbortSignal;
 }
 
 /**

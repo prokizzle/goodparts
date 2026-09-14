@@ -620,3 +620,18 @@ export function patchJobInSnapshots(
     },
   };
 }
+
+/**
+ * The runtime queue after a {@link patchJobInSnapshots} whose durable write failed: the patched job
+ * goes back to its copy from `before` the patch, and nothing else in `current` changes.
+ *
+ * recording.ts used to restore the whole queue from before the write, which also undid whatever
+ * happened to the queue during it. A discard confirmed then takes its job out, and the restore put
+ * the job back, so a later drain processed a take whose WAV and record the discard had deleted. A
+ * job no longer in `current` stays out, and one not in `before` was never patched.
+ */
+export function revertJobPatch(current: QueueState, before: QueueState, jobId: string): QueueState {
+  const original = before.queue.find((job) => job.jobId === jobId);
+  if (!original) return current;
+  return { ...current, queue: current.queue.map((job) => (job.jobId === jobId ? original : job)) };
+}

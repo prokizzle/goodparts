@@ -6,6 +6,14 @@ import { addAppBreadcrumb } from '../sentry';
 import { base64ToBytes } from '../wav';
 import type { Transcriber, TranscribeOptions } from './types';
 
+/** The caller aborted the take (see TranscribeOptions.signal): not sent, or its request dropped. */
+export class TranscribeCancelledError extends Error {
+  constructor() {
+    super('Transcription was cancelled.');
+    this.name = 'TranscribeCancelledError';
+  }
+}
+
 /**
  * Cloud transcription via the Supabase `transcribe` Edge Function (AssemblyAI proxy,
  * upload→transcribe→discard). No local model; prepare/isReady/release are trivially ready.
@@ -15,7 +23,7 @@ export const cloudAssemblyAITranscriber: Transcriber = {
   isReady: () => Promise.resolve(true),
   prepare: () => Promise.resolve(),
   release: () => {},
-  transcribe: async (wavUri: string, _opts: TranscribeOptions): Promise<string> => {
+  transcribe: async (wavUri: string, opts: TranscribeOptions): Promise<string> => {
     // Every failure mode here (file read, decode, network, parse) must collapse
     // to the SAME stable, user-facing message — nothing whisper-specific or
     // network-specific should leak into the card copy. parseTranscribeResponse
@@ -49,6 +57,11 @@ export const cloudAssemblyAITranscriber: Transcriber = {
       const audio = new ArrayBuffer(bytes.byteLength);
       new Uint8Array(audio).set(bytes);
       await requireSupabaseSession();
+      // A take discarded while the file was read or the session checked is not sent. This is not
+      // the last await before the send (invoke reads the session token again before fetch), so
+      // the signal also goes to the request: fetch refuses to send on an aborted signal and drops
+      // a request already in flight.
+      if (opts.signal?.aborted) throw new TranscribeCancelledError();
       // Breadcrumbs on both sides of the invoke: Android has no native HTTP breadcrumbs
       // (iOS gets CFNetwork's), so without these a failed transcribe on Android shows
       // up in Sentry with no request at all (GOO-480).
@@ -57,7 +70,11 @@ export const cloudAssemblyAITranscriber: Transcriber = {
       const { data, error } = await supabase.functions.invoke('transcribe', {
         body: audio,
         headers: { 'content-type': 'application/octet-stream' },
+        signal: opts.signal,
       });
+      // A request the signal dropped comes back as a fetch error. Report it as the cancel it was,
+      // not as an outage with a "no response" breadcrumb.
+      if (opts.signal?.aborted) throw new TranscribeCancelledError();
       const elapsedMs = Date.now() - startedAt;
       if (!error) {
         addAppBreadcrumb('transcribe', 'transcribe response', { status: 200, elapsedMs });
@@ -87,6 +104,8 @@ export const cloudAssemblyAITranscriber: Transcriber = {
         outcome = { data: null, error, diagnostics };
       }
     } catch (e) {
+      // Not collapsed into the stable message: nothing failed, the caller stopped the take.
+      if (e instanceof TranscribeCancelledError) throw e;
       return parseTranscribeResponse(null, e);
     }
     // Parsed OUTSIDE the try: parseTranscribeResponse throws the stable error, and a
