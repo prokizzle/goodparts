@@ -23,6 +23,11 @@ export default function AppLockScreen() {
   const { colors, type } = useTheme();
   const [enabled, setEnabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // False until the stored-setting read settles. Until then `enabled` is the default rather than
+  // what storage holds, so the row would toggle from a value the user never had, and nothing
+  // stopped the read from landing after a change and putting its older value back on the switch.
+  // Both controls wait for it, which also leaves the screen independent of storage ordering.
+  const [hydrated, setHydrated] = useState(false);
   // Two touch paths reach handleToggle (the Switch AND the row, for the
   // Android hitSlop gap) — the guard keeps a second tap from starting a
   // concurrent biometric prompt while the first is still awaiting.
@@ -36,6 +41,11 @@ export default function AppLockScreen() {
       })
       .catch(() => {
         if (active) setError('Couldn’t read your app lock setting.');
+      })
+      .finally(() => {
+        // A failed read has settled too. The toggle writes an explicit value either way, so the
+        // screen stays usable with the error showing rather than locking the user out.
+        if (active) setHydrated(true);
       });
     return () => {
       active = false;
@@ -43,7 +53,7 @@ export default function AppLockScreen() {
   }, []);
 
   const handleToggle = async (next: boolean) => {
-    if (toggling.current) return;
+    if (!hydrated || toggling.current) return;
     toggling.current = true;
     setError(null);
     try {
@@ -80,6 +90,7 @@ export default function AppLockScreen() {
         <Pressable
           style={styles.row}
           onPress={() => void handleToggle(!enabled)}
+          disabled={!hydrated}
           // The Switch stays the single accessible control; the row is reach, not semantics.
           accessible={false}
         >
@@ -87,6 +98,7 @@ export default function AppLockScreen() {
           <Switch
             value={enabled}
             onValueChange={handleToggle}
+            disabled={!hydrated}
             // The row is accessible={false}, so the Switch must carry its own name.
             accessibilityLabel="Require unlock"
             hitSlop={SWITCH_SLOP}

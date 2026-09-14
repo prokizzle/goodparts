@@ -117,6 +117,29 @@ describe('InsightDetail', () => {
     expect(markInsightRead).toHaveBeenCalledWith('insight-1');
   });
 
+  // The store rejects only a failed load and resolves null for a row that is not there
+  // (journalStoreDetailLoaders.test.ts). A Retry that reaches the server and finds nothing is
+  // the second case, so it settles as gone rather than offering Retry again.
+  it('settles a Retry that finds the insight gone as unavailable, not as another failure', async () => {
+    const markInsightRead = jest.fn();
+    const loadInsight = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(null);
+    mockStore.mockImplementation((selector: (state: unknown) => unknown) => selector({
+      insights: [],
+      markInsightRead,
+      loadInsight,
+    }));
+
+    await render(<InsightDetail />);
+    await waitFor(() => expect(screen.getByText(/Couldn’t load this insight/)).toBeTruthy());
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByText('Insight no longer available')).toBeTruthy());
+    expect(screen.queryByText(/Couldn’t load this insight/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(loadInsight).toHaveBeenCalledTimes(2);
+    expect(markInsightRead).not.toHaveBeenCalled();
+  });
+
   it('starts a fresh fetch for the new account when the account changes mid-load', async () => {
     const markInsightRead = jest.fn();
     const loadInsight = jest.fn()

@@ -30,6 +30,7 @@ jest.mock('../../supabase/config', () => ({
 }));
 jest.mock('../../supabase/auth', () => ({ redeemPendingMergeClaim: jest.fn() }));
 jest.mock('../../supabase/journal', () => ({
+  loadInsight: jest.fn(),
   loadEntryParts: jest.fn(),
   loadEntryPersons: jest.fn(),
   loadPartAppearances: jest.fn(),
@@ -55,6 +56,9 @@ const moveSession = () => useJournalStore.setState((s) => ({ sessionEpoch: s.ses
 
 type Loader = { name: string; call: () => Promise<unknown>; empty: unknown };
 const loaders: Loader[] = [
+  // Copilot on PR #382: loadInsight still swallowed a failure into null, so the insight screen's
+  // new Retry never showed and an outage read as "Insight no longer available".
+  { name: 'loadInsight', call: () => store().loadInsight('i1'), empty: null },
   { name: 'loadEntryParts', call: () => store().loadEntryParts('e1'), empty: [] },
   { name: 'loadEntryPersons', call: () => store().loadEntryPersons('e1'), empty: [] },
   { name: 'loadPartAppearances', call: () => store().loadPartAppearances('p1', 10), empty: [] },
@@ -63,7 +67,11 @@ const loaders: Loader[] = [
   { name: 'loadPart', call: () => store().loadPart('p1'), empty: null },
   { name: 'loadMention', call: () => store().loadMention('m1'), empty: null },
 ];
-const firestoreLoaders = loaders.filter((l) => ['loadEntryParts', 'loadEntryPersons', 'loadPart', 'loadMention'].includes(l.name));
+const firestoreLoaders = loaders.filter((l) =>
+  ['loadInsight', 'loadEntryParts', 'loadEntryPersons', 'loadPart', 'loadMention'].includes(l.name),
+);
+/** The single-document reads; the rest read a subcollection. */
+const docReads = ['loadInsight', 'loadPart', 'loadMention'];
 const supabaseOnly = loaders.filter((l) => !firestoreLoaders.includes(l));
 
 const sbMock = (name: string) => (sb as unknown as Record<string, jest.Mock>)[name];
@@ -97,7 +105,7 @@ describe.each(loaders)('$name (Supabase)', ({ name, call, empty }) => {
 });
 
 describe.each(firestoreLoaders)('$name (Firestore)', ({ name, call, empty }) => {
-  const read = () => (name === 'loadPart' || name === 'loadMention' ? (getDoc as jest.Mock) : (getDocs as jest.Mock));
+  const read = () => (docReads.includes(name) ? (getDoc as jest.Mock) : (getDocs as jest.Mock));
 
   beforeEach(() => {
     mockUseSupabase = false;
@@ -122,5 +130,56 @@ describe.each(supabaseOnly)('$name (Firestore, unsupported)', ({ call }) => {
   it('still resolves empty', async () => {
     mockUseSupabase = false;
     await expect(call()).resolves.toEqual([]);
+  });
+});
+
+// The other half of the insight screen's distinction: a rejection is "couldn't load" (Retry),
+// and null is kept for an insight that is really not there ("no longer available").
+describe('loadInsight', () => {
+  const row = {
+    id: 'i1',
+    type: 'pattern',
+    title: 'Rest follows honesty',
+    body: 'A short observation.',
+    detailBody: 'A fuller explanation.',
+    icon: '',
+    accentColor: undefined,
+    priority: 1,
+    isRead: false,
+    createdAt: new Date('2026-08-09'),
+    evidence: [],
+    parts: [],
+  };
+
+  beforeEach(() => {
+    useJournalStore.setState({ insights: [] });
+  });
+
+  it('resolves null, without reporting, for an insight the server does not have', async () => {
+    sbMock('loadInsight').mockResolvedValueOnce(null);
+    await expect(store().loadInsight('i1')).resolves.toBeNull();
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('resolves null for a Firestore insight document that does not exist', async () => {
+    mockUseSupabase = false;
+    (getDoc as jest.Mock).mockResolvedValueOnce({ exists: () => false });
+    await expect(store().loadInsight('i1')).resolves.toBeNull();
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('returns the insight it found and caches it for the session that asked', async () => {
+    sbMock('loadInsight').mockResolvedValueOnce(row);
+    await expect(store().loadInsight('i1')).resolves.toMatchObject({ id: 'i1', title: row.title });
+    expect(store().insights.map((item) => item.id)).toEqual(['i1']);
+  });
+
+  it('resolves null and caches nothing when the session moved before the insight arrived', async () => {
+    sbMock('loadInsight').mockImplementationOnce(async () => {
+      moveSession();
+      return row;
+    });
+    await expect(store().loadInsight('i1')).resolves.toBeNull();
+    expect(store().insights).toEqual([]);
   });
 });

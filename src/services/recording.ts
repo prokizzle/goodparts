@@ -31,6 +31,9 @@ import {
   startNext,
   complete,
   discardJobArtifacts,
+  discardRestoredCardMessage,
+  isQueued,
+  planRetry,
   fail as failJob,
   defer as deferJob,
   hydrate,
@@ -47,6 +50,7 @@ import {
   park as parkJob,
   patchJobInSnapshots,
   type DiscardOutcome,
+  type RetryOutcome,
   type QueueState,
   type TranscriptionJob,
 } from './transcriptionQueue';
@@ -788,6 +792,10 @@ let transcribeInFlight = false;
 let transcriptionCallbacks: TranscriptionCallbacks | null = null;
 // Memoizes the one-time startup sweep (queue rehydrate + orphan-WAV cleanup).
 let startupPromise: Promise<void> | null = null;
+// Discards in flight, by jobId, each with the outcome it settles to. The per-job gate between
+// Retry, Discard and the worker: Retry and the session resume do not re-enqueue a take held here,
+// and the worker lets go of one before its next irreversible step. Replaced rather than mutated.
+let discardsInFlight: ReadonlyMap<string, Promise<DiscardOutcome>> = new Map();
 
 /** Stringified monotonic counter: "1", "2", "3", … (deterministic id source). */
 function nextJobId(): string {
@@ -1251,6 +1259,30 @@ function scheduleTranscriptionRetry(delayMs: number): void {
 }
 
 /**
+ * The job the worker holds, from capturing it until it moves past it, with a promise that settles
+ * when it does. A discard waits on this before deleting anything (see discardJobArtifacts).
+ */
+let workerJob: { jobId: string; released: Promise<void>; release: () => void } | null = null;
+
+function holdWorkerJob(jobId: string): void {
+  let release: () => void = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  workerJob = { jobId, released, release };
+}
+
+function releaseWorkerJob(): void {
+  const held = workerJob;
+  workerJob = null;
+  held?.release();
+}
+
+function workerReleased(jobId: string): Promise<void> {
+  return workerJob?.jobId === jobId ? workerJob.released : Promise.resolve();
+}
+
+/**
  * Single-flight background worker. Drains the FIFO, transcribing one job at a
  * time on whisper's one context. On success: save the entry, drop the job +
  * WAV. On failure (transcribe error / timeout / no-speech / save): retain the
@@ -1263,10 +1295,14 @@ async function drainTranscriptions(): Promise<void> {
   transcribeInFlight = true;
   try {
     for (;;) {
+      // Every way out of an iteration comes back here or reaches the finally below, so these two
+      // releases cover each `continue` and `break` without one per exit.
+      releaseWorkerJob();
       const next = startNext(queueState);
       queueState = next.state;
       const job = next.job;
       if (!job) break;
+      holdWorkerJob(job.jobId);
 
       // "No session yet" and "not this session's job" are different conditions and must
       // not share a branch. Parking is TERMINAL for this process — a parked job leaves the
@@ -1351,6 +1387,16 @@ async function drainTranscriptions(): Promise<void> {
         continue;
       }
 
+      // A discard confirmed on this take (a Retry handed it here first) is waiting for the worker
+      // to let go before it deletes anything. Let go before the upload or transcribe starts, and
+      // again below before each submit, rather than save a take the user has discarded. No card
+      // update: the discard settles the card. Once a submit is issued it cannot be recalled, so a
+      // discard confirmed after that point waits for it and then removes what is left.
+      if (discardsInFlight.has(job.jobId)) {
+        queueState = failJob(queueState, job.jobId);
+        continue;
+      }
+
       try {
         if (
           shouldUseAsyncTranscription({
@@ -1388,6 +1434,16 @@ async function drainTranscriptions(): Promise<void> {
             UPLOAD_TIMEOUT_MS,
             'Upload timed out. Please try again.',
           );
+          if (discardsInFlight.has(job.jobId)) {
+            // Let go without deleting the uploaded object. This attempt issued no admit, but the
+            // key is the same on every attempt of this job (storageObjectKey, upserted), so an
+            // earlier attempt's admit that timed out may still have committed an entry that points
+            // at it. shouldDiscardUploadedAudio keeps the object whenever that cannot be ruled out,
+            // and so does this: a kept object is one orphan in a private bucket, a wrong delete
+            // strands a saved entry on missing audio.
+            queueState = failJob(queueState, job.jobId);
+            continue;
+          }
           try {
             await notifyAudioUploaded(path, job.durationSec, job.promptId, job.jobId, subjectForJob(job), job.uid ?? null);
           } catch (e) {
@@ -1420,6 +1476,10 @@ async function drainTranscriptions(): Promise<void> {
         // (handle.stop()) if the timeout fires, so a timed-out transcribe is
         // cancelled before the NEXT job re-enters whisper's single context.
         const text = await transcriber.transcribe(job.wavUri, { language: 'en' });
+        if (discardsInFlight.has(job.jobId)) {
+          queueState = failJob(queueState, job.jobId);
+          continue;
+        }
         if (!text) {
           // No speech is TERMINAL, not retriable: re-transcribing runs whisper
           // over the same silence for the same empty result, and retaining the
@@ -1527,6 +1587,7 @@ async function drainTranscriptions(): Promise<void> {
       }
     }
   } finally {
+    releaseWorkerJob();
     transcribeInFlight = false;
   }
 }
@@ -1615,7 +1676,7 @@ async function enqueueTranscription(
  * pending card (upserts it back to 'transcribing'), and kick the worker. The WAV
  * + persisted meta were retained on failure.
  *
- * Returns FALSE when there is no durable record left to retry — the caller must
+ * Resolves 'missing' when there is no durable record left to retry — the caller must
  * handle that rather than assume the retry took. A pending card only ever exists
  * because a job record existed when it was replayed, so a miss here means the
  * record was removed since (a discard race, or a corrupt queue): the audio is
@@ -1653,22 +1714,32 @@ export async function pendingTakeCount(): Promise<number | null> {
   );
 }
 
-export async function retryTranscription(jobId: string): Promise<boolean> {
-  const job = persistedJobs.find((j) => j.jobId === jobId);
-  if (!job) {
-    Sentry.captureException(new Error(`retryTranscription: no persisted job for ${jobId}`), {
-      tags: { flow: 'retryTranscription' },
-    });
-    return false;
-  }
+export async function retryTranscription(jobId: string): Promise<RetryOutcome> {
+  const before = planRetry(jobId, persistedJobs, discardsInFlight);
+  if (before.outcome !== 'retrying') return reportUnretried(jobId, before.outcome);
   // A manual Retry is the user deciding to try again, so it gets a fresh network
   // budget. Without the reset, a take whose automatic retries were already spent
   // would fail terminally on the very next blip, every time it was retried.
   await persistNetworkAttempt(jobId, 0);
+  // Decided again after the await. A discard confirmed on this card while the reset was being
+  // written holds the take now, and re-enqueueing it would hand the worker a take being deleted.
+  const plan = planRetry(jobId, persistedJobs, discardsInFlight);
+  if (plan.outcome !== 'retrying') return reportUnretried(jobId, plan.outcome);
+  const { job } = plan;
   queueState = enqueue(queueState, { ...job, networkAttempts: 0 });
   notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid);
   void drainTranscriptions();
-  return true;
+  return 'retrying';
+}
+
+/** A retry that found no record is reported: a card should not outlive its record. */
+function reportUnretried<T extends Exclude<RetryOutcome, 'retrying'>>(jobId: string, outcome: T): T {
+  if (outcome === 'missing') {
+    Sentry.captureException(new Error(`retryTranscription: no persisted job for ${jobId}`), {
+      tags: { flow: 'retryTranscription' },
+    });
+  }
+  return outcome;
 }
 
 /**
@@ -1680,14 +1751,37 @@ export async function retryTranscription(jobId: string): Promise<boolean> {
  * and the order lives in discardJobArtifacts, where it is tested: a failed delete leaves the take
  * whole and Retry still finds its record, and a record write that fails after the WAV is gone
  * is reported as 'record-kept'. A second Discard finishes that, and the next launch purges it.
+ *
+ * The take is gated from the first synchronous line until the discard settles: Retry and the
+ * session resume leave it alone, and a worker already holding it (because a Retry got there first)
+ * lets go before its next irreversible step, which the discard waits for before deleting. A
+ * second call for the same take joins the first, so the gate cannot end while one still runs.
  */
-export async function discardTranscription(jobId: string): Promise<DiscardOutcome> {
+export function discardTranscription(jobId: string): Promise<DiscardOutcome> {
+  const running = discardsInFlight.get(jobId);
+  if (running) return running;
+  // Both read before failJob takes the job out of the queue; see discardRestoredCardMessage.
+  const wasQueued = isQueued(queueState, jobId);
+  const ownerUid = persistedJobs.find((j) => j.jobId === jobId)?.uid;
   queueState = failJob(queueState, jobId);
-  return discardJobArtifacts(jobId, persistedJobs, {
+  const run = discardJobArtifacts(jobId, persistedJobs, {
+    workerReleased,
     deleteWav,
     removeRecord: persistRemoveJob,
     wavPathForJob,
-  });
+  })
+    .then((outcome) => {
+      const restored = discardRestoredCardMessage(outcome, wasQueued);
+      if (restored) notifyFailed(jobId, restored, ownerUid);
+      return outcome;
+    })
+    .finally(() => {
+      const next = new Map(discardsInFlight);
+      next.delete(jobId);
+      discardsInFlight = next;
+    });
+  discardsInFlight = new Map(discardsInFlight).set(jobId, run);
+  return run;
 }
 
 /**
@@ -1737,6 +1831,9 @@ export async function resumeTranscriptionForSession(): Promise<void> {
     // and inert here.
     for (const job of persistedJobs) {
       if (!isDrainableBy(job, uid)) continue;
+      // A take being discarded stays out: queueing it would flip its card back to transcribing
+      // and hand the worker a WAV that is being deleted.
+      if (discardsInFlight.has(job.jobId)) continue;
       queueState = enqueue(queueState, job);
       notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid);
     }

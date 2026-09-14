@@ -32,7 +32,14 @@ export default function RemindersScreen() {
   const { colors, type } = useTheme();
   const [prefs, setPrefs] = useState<ReminderPrefs>(DEFAULT_REMINDERS);
   const [error, setError] = useState<string | null>(null);
-  // The last value the store confirmed — what a failed save rolls back to.
+  // False until the stored-reminders read settles. Before that `prefs` is DEFAULT_REMINDERS, so a
+  // change would be built from the defaults and replace the stored time and days, and the read
+  // would then land over it and put the older value back on screen while storage held the change.
+  // The toggle is disabled until then; it is the only control rendered before the read, because
+  // the time and day controls appear only once reminders are enabled.
+  const [hydrated, setHydrated] = useState(false);
+  // The last value the store confirmed — what a failed save rolls back to. The read sets it before
+  // any commit can start.
   const saved = useRef<ReminderPrefs>(DEFAULT_REMINDERS);
   // Only the newest commit may roll back or report: an older save settling late
   // must not overwrite a newer choice.
@@ -52,6 +59,11 @@ export default function RemindersScreen() {
       })
       .catch(() => {
         if (active) setError('Couldn’t load your reminder settings.');
+      })
+      .finally(() => {
+        // A failed read has settled too: the controls come back on the defaults, with the error
+        // showing, rather than leaving the screen with nothing the user can change.
+        if (active) setHydrated(true);
       });
     return () => {
       active = false;
@@ -60,6 +72,9 @@ export default function RemindersScreen() {
 
   // Single funnel for every change: persist, (re)schedule, and update local state.
   const commit = async (next: ReminderPrefs) => {
+    // Backstop only, which no test reaches: the disabled toggle is what holds changes back before
+    // the read. It keeps a control added later, and rendered before the read, from writing defaults.
+    if (!hydrated) return;
     const seq = ++latestCommit.current;
     setPrefs(next);
     setError(null);
@@ -119,6 +134,8 @@ export default function RemindersScreen() {
           </View>
           <Pressable
             onPress={toggleEnabled}
+            // Pressable adds `disabled` to accessibilityState, so the pending state is announced.
+            disabled={!hydrated}
             accessibilityRole="switch"
             accessibilityLabel="Enable reminders"
             accessibilityState={{ checked: prefs.enabled }}

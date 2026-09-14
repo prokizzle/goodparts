@@ -22,6 +22,7 @@ import {
   saveCloudConsent,
   saveTranscriptionChoice,
 } from '../../services/transcriptionPreference';
+import { declineCloudConsent } from './consentDecline';
 
 interface BeginRecordOptions {
   /** Run when a fresh start is dispatched — gate + single-start guard passed (e.g.
@@ -129,6 +130,11 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const [paywallVisible, setPaywallVisible] = useState(false);
   const [reflectSubject, setReflectSubject] = useState<ReflectSubject | null>(null);
   const [consentVisible, setConsentVisible] = useState(false);
+  // Why the last consent decline did not stick, shown on the record surface once the modal has
+  // closed. Cleared by the next record attempt, which asks again.
+  const [consentSaveError, setConsentSaveError] = useState<string | null>(null);
+  // Held while a decline's write is in flight; see declineCloudConsent.
+  const decliningRef = useRef(false);
   const startPendingRef = useRef(false);
   // Render-visible mirror of startPendingRef. The ref exists because the single-start
   // guard has to be readable SYNCHRONOUSLY inside beginRecord — a state read there would
@@ -264,6 +270,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         return false;
       }
       if (startPendingRef.current) return false; // a start is already in flight
+      // A new attempt replaces the line a failed consent decline left; it gets its own outcome.
+      setConsentSaveError(null);
 
       // The cloud engine records without a local model; only the on-device engine
       // needs whisper ready before starting a take.
@@ -340,7 +348,12 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // records via cloud; decline switches to on-device and records with whisper (the
   // background worker downloads the model on demand if it isn't present yet).
   const handleConsentAccept = useCallback(() => {
+    // A decline still being written owns the modal: its choice is already in the cache, so a
+    // take started here would be drained on-device under a consent the user just gave.
+    if (decliningRef.current) return;
     setConsentVisible(false);
+    // Not awaited: the user consented to this take here, and the take goes ahead either way. A
+    // write that fails only rolls the stamp back, so the next cloud take asks again.
     void saveCloudConsent(Date.now());
     const promptId = pendingPromptIdRef.current;
     const opts = pendingOptsRef.current;
@@ -361,21 +374,32 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     // start guard, surface the existing "getting ready" hint, and force a re-render so the
     // model-prep hook re-enables for the now-effective whisper engine. The user records
     // once it's ready.
-    setConsentVisible(false);
-    pendingPromptIdRef.current = null;
-    pendingOptsRef.current = null;
-    setStartPending(false);
-    void saveTranscriptionChoice('onDevice');
-    setRecordBlockedByModel(true);
-    bumpChoice();
-  }, []);
+    //
+    // The modal stays up, and Accept is ignored, until the choice is written; once it settles
+    // the modal closes and the held take is dropped either way (see declineCloudConsent). A
+    // failure is said on the record surface, and the next record tap asks again.
+    void declineCloudConsent(decliningRef, {
+      save: () => saveTranscriptionChoice('onDevice'),
+      settle: (saveError) => {
+        setConsentVisible(false);
+        pendingPromptIdRef.current = null;
+        pendingOptsRef.current = null;
+        setStartPending(false);
+        setConsentSaveError(saveError);
+        // Nothing was stored, so the engine is still cloud: no model to prepare, no re-render.
+        if (saveError) return;
+        setRecordBlockedByModel(true);
+        bumpChoice();
+      },
+    });
+  }, [setStartPending]);
 
   // Surface the model's preparing/retry line through the same hint/error channel the
   // record surfaces already render — but ONLY once the user has tapped record while it
   // wasn't ready, so the idle footer stays quiet on launch. Live recording-flow
   // messages always take precedence.
   const showModelStatus = recordBlockedByModel && !model.ready;
-  const mergedError = error ?? (showModelStatus ? model.error : null);
+  const mergedError = error ?? consentSaveError ?? (showModelStatus ? model.error : null);
   const mergedHint = hint ?? (showModelStatus ? model.hint : null);
 
   const value = useMemo(

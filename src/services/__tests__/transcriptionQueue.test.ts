@@ -8,6 +8,11 @@ import {
   fail,
   defer,
   discardJobArtifacts,
+  discardRestoredCardMessage,
+  DISCARD_STOPPED_MESSAGE,
+  DISCARD_UNFINISHED_MESSAGE,
+  isQueued,
+  planRetry,
   hydrate,
   withCurrentWavPaths,
   orphanWavJobIds,
@@ -652,12 +657,74 @@ describe('enqueue carries the subject (GOO-375)', () => {
   });
 });
 
+describe('planRetry', () => {
+  const persisted = [makeJob('7', { networkAttempts: 3 })];
+
+  it('retries the durable job when nothing is discarding it', () => {
+    expect(planRetry('7', persisted, new Set())).toEqual({ outcome: 'retrying', job: persisted[0] });
+  });
+
+  it('reports a take with no durable record as missing', () => {
+    expect(planRetry('9', persisted, new Set(['7']))).toEqual({ outcome: 'missing' });
+  });
+
+  // The Copilot finding on PR #382: a Retry that passed the card's preflight awaits its budget
+  // reset, a discard is confirmed meanwhile, and the Retry then re-enqueued the take the discard
+  // was deleting. The record is still there at that point, so its presence cannot decide.
+  it('yields to a discard that holds the take, even while its record still exists', () => {
+    expect(planRetry('7', persisted, new Set(['7']))).toEqual({ outcome: 'discarding' });
+  });
+
+  // Not 'missing': the caller clears the card on a miss, and the discard may still fail and need it.
+  it('still yields once the discard has dropped the record but not settled', () => {
+    expect(planRetry('7', [], new Set(['7']))).toEqual({ outcome: 'discarding' });
+  });
+});
+
+describe('isQueued', () => {
+  it('is true for a waiting job and for the active one, which stays at the head', () => {
+    const waiting = enqueue(enqueue(initialQueueState(), makeJob('1')), makeJob('2'));
+    const running = startNext(waiting).state;
+    expect(isQueued(waiting, '2')).toBe(true);
+    expect(isQueued(running, '1')).toBe(true);
+  });
+
+  it('is false for a job the runtime queue does not hold', () => {
+    expect(isQueued(fail(enqueue(initialQueueState(), makeJob('1')), '1'), '1')).toBe(false);
+  });
+});
+
+describe('discardRestoredCardMessage', () => {
+  // A queued take's card says it is transcribing or waiting for a connection, with no controls.
+  // The discard takes it out of the queue, so if the discard then fails nothing would ever move
+  // that card again: it must go back to failed, where Retry and Discard are. What the card says
+  // depends on how far the discard got: after 'record-kept' the WAV is gone, so a Retry would
+  // only fail on the missing file, and the card says to discard again instead.
+  it.each([
+    ['audio-kept', true, DISCARD_STOPPED_MESSAGE],
+    ['record-kept', true, DISCARD_UNFINISHED_MESSAGE],
+    ['discarded', true, null],
+    ['audio-kept', false, null],
+    ['record-kept', false, null],
+  ] as const)('outcome %s, queued %s -> %s', (outcome, queued, message) => {
+    expect(discardRestoredCardMessage(outcome, queued)).toBe(message);
+  });
+
+  it('never offers Retry on a take whose audio is already gone', () => {
+    expect(DISCARD_UNFINISHED_MESSAGE).not.toMatch(/Retry/);
+    expect(DISCARD_STOPPED_MESSAGE).toMatch(/Retry/);
+  });
+});
+
 describe('discardJobArtifacts', () => {
   /** Records the I/O in the order it ran, each step resolving its given outcome. */
   function deps(audioDeleted: boolean, recordRemoved: boolean) {
     const calls: string[] = [];
     return {
       calls,
+      workerReleased: jest.fn(async (jobId: string) => {
+        calls.push(`workerReleased:${jobId}`);
+      }),
       deleteWav: jest.fn(async (wavUri: string) => {
         calls.push(`deleteWav:${wavUri}`);
         return audioDeleted;
@@ -674,14 +741,45 @@ describe('discardJobArtifacts', () => {
   it("deletes the job's own WAV before dropping its durable record", async () => {
     const d = deps(true, true);
     await expect(discardJobArtifacts('7', persisted, d)).resolves.toBe('discarded');
-    expect(d.calls).toEqual(['deleteWav:file:///whisper/recording-7.wav', 'removeRecord:7']);
+    expect(d.calls).toEqual([
+      'workerReleased:7',
+      'deleteWav:file:///whisper/recording-7.wav',
+      'removeRecord:7',
+    ]);
     expect(d.wavPathForJob).not.toHaveBeenCalled();
   });
 
   it('derives the WAV path for a job with no durable record', async () => {
     const d = deps(true, true);
     await expect(discardJobArtifacts('9', persisted, d)).resolves.toBe('discarded');
-    expect(d.calls).toEqual(['deleteWav:file:///derived/recording-9.wav', 'removeRecord:9']);
+    expect(d.calls).toEqual([
+      'workerReleased:9',
+      'deleteWav:file:///derived/recording-9.wav',
+      'removeRecord:9',
+    ]);
+  });
+
+  // The other Copilot finding on PR #382: a Retry had already handed the take to the worker, and
+  // the discard deleted the WAV and record under it while it transcribed and submitted.
+  it('touches nothing until the worker has let go of the job', async () => {
+    const d = deps(true, true);
+    let release: () => void = () => {};
+    d.workerReleased.mockImplementationOnce((jobId: string) => {
+      d.calls.push(`workerReleased:${jobId}`);
+      return new Promise<void>((r) => { release = r; });
+    });
+
+    const discarded = discardJobArtifacts('7', persisted, d);
+    await new Promise((r) => setImmediate(r));
+    expect(d.calls).toEqual(['workerReleased:7']);
+
+    release();
+    await expect(discarded).resolves.toBe('discarded');
+    expect(d.calls).toEqual([
+      'workerReleased:7',
+      'deleteWav:file:///whisper/recording-7.wav',
+      'removeRecord:7',
+    ]);
   });
 
   // The failure Copilot found on PR #382: with the record dropped first, a failed WAV delete
@@ -695,6 +793,10 @@ describe('discardJobArtifacts', () => {
   it('reports a record write that fails after the WAV is gone apart from a kept recording', async () => {
     const d = deps(true, false);
     await expect(discardJobArtifacts('7', persisted, d)).resolves.toBe('record-kept');
-    expect(d.calls).toEqual(['deleteWav:file:///whisper/recording-7.wav', 'removeRecord:7']);
+    expect(d.calls).toEqual([
+      'workerReleased:7',
+      'deleteWav:file:///whisper/recording-7.wav',
+      'removeRecord:7',
+    ]);
   });
 });

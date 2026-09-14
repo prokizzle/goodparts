@@ -291,7 +291,11 @@ interface JournalState {
    * noise about something the user did not ask for.
    */
   markInsightRead: (insightId: string) => void;
-  /** Direct fetch for a detail route whose id is not in the cached top 20. */
+  /**
+   * Direct fetch for a detail route whose id is not in the cached top 20. Resolves null for an
+   * insight that is not there (or a session that moved), and rejects on a failed load for the
+   * current session, like the other detail loaders (see rethrowUnlessStale).
+   */
   loadInsight: (insightId: string) => Promise<FSInsight | null>;
   partById: (id: string) => FSPart | undefined;
   loadEntryParts: (
@@ -382,7 +386,7 @@ function toFSInsight(x: Insight): FSInsight {
 }
 
 /**
- * The catch arm of the detail-screen loaders (entry parts/persons, part and mention
+ * The catch arm of the detail-screen loaders (insight, entry parts/persons, part and mention
  * appearances, related parts, part, mention). They rethrow instead of resolving `[]`/`null`
  * because the screens tell a failed load (inline error + Retry) from an empty one ("not
  * found", "none yet"): swallowing the error rendered every outage as missing data. A session
@@ -1605,7 +1609,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         return mapped;
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadInsight', insightId } });
-        return null;
+        // Rejected, not null: null is how the insight screen knows the row is gone, so a
+        // swallowed outage read as "no longer available" and its Retry never showed.
+        return rethrowUnlessStale(e, session, null);
       }
     }
     try {
@@ -1634,7 +1640,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       return insight;
     } catch (e) {
       Sentry.captureException(toError(e), { tags: { flow: 'loadInsight', insightId } });
-      return null;
+      return rethrowUnlessStale(e, session, null);
     }
   },
 

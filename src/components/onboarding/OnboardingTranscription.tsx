@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { Spacing } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
+import { InlineError } from '../primitives/InlineError';
 import { STEP_COPY } from './onboardingCopy';
 import { makeOnboardingStyles } from './onboardingStyles';
 import {
@@ -28,6 +29,9 @@ const OPTIONS: readonly EngineOption[] = [
   { label: 'Private · on-device', desc: 'Never leaves your device and works offline. Downloads a ~148 MB model first.' },
 ];
 
+const PRIVATE_INDEX = 1;
+const SAVE_FAILED_MESSAGE = 'Couldn’t save your transcription choice. Please try again.';
+
 const copy = STEP_COPY[3];
 
 /**
@@ -35,26 +39,51 @@ const copy = STEP_COPY[3];
  * cloud transcription (see the Phase-3 plan amendment): choosing Cloud both records
  * the choice AND stamps `cloudConsentGrantedAt`, so the first off-device upload
  * carries informed consent without a separate recording-time modal. Choosing Private
- * pre-warms the on-device Whisper model. Persistence is best-effort and never blocks
- * advancing (the non-blocking-onboarding principle).
+ * pre-warms the on-device Whisper model.
+ *
+ * Continue waits for the choice to be written. A failed write leaves the service's cache
+ * on what storage held before, which can be Cloud with consent from an earlier pass
+ * through this step, so advancing past it would record with an engine the user did not
+ * pick. The step stays with an inline Retry instead. Skip in the step shell still leaves
+ * onboarding, so this is never a dead end.
  */
 export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps) {
   const { colors, type } = useTheme();
   const base = makeOnboardingStyles(colors, type);
   const [selected, setSelected] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  // Read synchronously, so a second tap before the re-render cannot start a second write.
+  const savingRef = useRef(false);
+  // Back or Skip unmounts this step while its write is in flight; the result must not then
+  // advance the flow from wherever the user went.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
-  const handleContinue = () => {
-    if (selected === 0) {
-      // Cloud: record the choice and capture consent in one write, so storage can never
-      // hold the choice without the consent.
-      void saveCloudChoiceWithConsent(Date.now());
-    } else {
-      // Private: record the choice and start the on-device model download now so it
-      // is ready by the time the user records.
-      void saveTranscriptionChoice('onDevice');
-      prefetchWhisperModel().catch(() => {});
-    }
-    onNext();
+  const handleContinue = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveFailed(false);
+    const onDevice = selected === PRIVATE_INDEX;
+    // Cloud: the choice and its consent in one write, so storage can never hold the choice
+    // without the consent. Private: the choice. Both resolve false on a failed write.
+    const saved = onDevice
+      ? await saveTranscriptionChoice('onDevice')
+      : await saveCloudChoiceWithConsent(Date.now());
+    savingRef.current = false;
+    // The on-device model download starts once Private is stored, as in Settings, so it is
+    // ready by the time the user records. The choice is stored even if the step has gone.
+    if (saved && onDevice) prefetchWhisperModel().catch(() => {});
+    if (!mounted.current) return;
+    setSaving(false);
+    if (saved) onNext();
+    else setSaveFailed(true);
   };
 
   return (
@@ -69,9 +98,10 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
             key={i}
             style={[base.card, selected === i && base.cardSelected]}
             onPress={() => setSelected(i)}
+            disabled={saving}
             activeOpacity={0.7}
             accessibilityRole="radio"
-            accessibilityState={{ checked: selected === i }}
+            accessibilityState={{ checked: selected === i, disabled: saving }}
           >
             <View style={[base.radio, selected === i && base.radioSelected]}>
               {selected === i && <GoodPartsIcon name="check" size={12} color={colors.textOnPrimary} />}
@@ -89,7 +119,18 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
         It's never used to train AI. Switch to Private any time in Settings.
       </Text>
 
-      <TouchableOpacity style={base.cta} onPress={handleContinue} activeOpacity={0.85} accessibilityRole="button">
+      {saveFailed ? (
+        <InlineError message={SAVE_FAILED_MESSAGE} onRetry={() => void handleContinue()} style={styles.error} />
+      ) : null}
+
+      <TouchableOpacity
+        style={base.cta}
+        onPress={() => void handleContinue()}
+        disabled={saving}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: saving, busy: saving }}
+      >
         <Text style={base.ctaText}>{copy.ctaLabel}</Text>
       </TouchableOpacity>
     </ScrollView>
@@ -101,4 +142,5 @@ const styles = StyleSheet.create({
   desc: { marginTop: Spacing.xs },
   // GOO-443: type.footnote owns the scaled line box.
   disclosure: { marginTop: Spacing.xl },
+  error: { marginTop: Spacing.lg },
 });

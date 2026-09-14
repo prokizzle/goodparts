@@ -1,15 +1,19 @@
 import { Alert } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { confirmDestructive } from '../primitives/confirmDestructive';
-import type { DiscardOutcome } from '../../services/transcriptionQueue';
+import {
+  DISCARD_UNFINISHED_MESSAGE,
+  type DiscardOutcome,
+  type RetryOutcome,
+} from '../../services/transcriptionQueue';
 
 export const DISCARD_FAILED_TITLE = 'Couldn’t discard this recording';
 export const DISCARD_FAILED_MESSAGE = 'The recording is still here. Please try again.';
-/** The WAV is gone but the take's queue record is not, so "still here" would be false. */
-export const DISCARD_UNFINISHED_MESSAGE =
-  'The audio was deleted, but this take couldn’t be cleared. Tap Discard again.';
+// Shared with the card a failed discard restores (discardRestoredCardMessage), so the Alert and
+// the card say the same thing about a take whose audio is already gone.
+export { DISCARD_UNFINISHED_MESSAGE };
 
-type RetryTranscription = (jobId: string) => Promise<boolean>;
+type RetryTranscription = (jobId: string) => Promise<RetryOutcome>;
 type ResolvePending = (jobId: string) => void;
 /** Resolves 'discarded' only when the WAV and its queue record are both gone. */
 type DiscardTranscription = (jobId: string) => Promise<DiscardOutcome>;
@@ -19,6 +23,9 @@ type DiscardTranscription = (jobId: string) => Promise<DiscardOutcome>;
  * does, and the discard deletes the WAV before it drops the queue record, so a Retry in that
  * window would find the record and start transcribing a take the user has just discarded.
  * Replaced rather than mutated.
+ *
+ * This is only the UI half. A Retry already past this check when the discard is confirmed is
+ * stopped by recording.ts, which holds the same gate across the Retry's await and the worker.
  */
 let discarding: ReadonlySet<string> = new Set();
 
@@ -42,7 +49,9 @@ export async function retryPendingTake(
   // The running discard settles the card either way: removed once it lands, kept with an Alert
   // when it does not.
   if (discarding.has(jobId)) return;
-  if (!(await retry(jobId))) resolve(jobId);
+  // Only a take with no record left is cleared here. 'discarding' is the same case as the check
+  // above, reached after this Retry had already started, so the discard settles the card.
+  if ((await retry(jobId)) === 'missing') resolve(jobId);
 }
 
 // Discard deletes the WAV and its durable queue record, so it asks first: one

@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import AppLockScreen from '../../../../app/settings/app-lock';
 import { Colors } from '../../../design-tokens/colors';
@@ -31,6 +31,15 @@ const mockSet = setAppLockEnabled as jest.Mock;
 const mockEnable = enableAppLockWithBiometrics as jest.Mock;
 
 const lockSwitch = () => screen.getByLabelText('Require unlock');
+// The row is accessible={false}; its label text is the way into the row's own press handler.
+const row = () => screen.getByText('Require unlock');
+
+/** Holds the stored-setting read open, so a test can act before it lands. */
+function heldRead(): (enabled: boolean) => void {
+  let land: (prefs: { enabled: boolean }) => void = () => {};
+  mockGet.mockImplementationOnce(() => new Promise((r) => { land = r; }));
+  return (enabled) => land({ enabled });
+}
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -99,5 +108,56 @@ describe('AppLockScreen', () => {
     mockGet.mockRejectedValue(new Error('read failed'));
     await render(<AppLockScreen />);
     await waitFor(() => expect(screen.getByText(/Couldn’t read your app lock setting/)).toBeTruthy());
+  });
+
+  // Copilot on PR #382: the stored-setting read had no guard against a change, so a read that
+  // landed after a successful enable put the switch back to the value it had read.
+  it('starts no enable before the stored setting has loaded, so a late read cannot contradict one', async () => {
+    const land = heldRead();
+    mockEnable.mockResolvedValue({ ok: true });
+    await render(<AppLockScreen />);
+    expect(lockSwitch().props.disabled).toBe(true);
+
+    await fireEvent(lockSwitch(), 'valueChange', true);
+    expect(mockEnable).not.toHaveBeenCalled();
+
+    await act(async () => land(false));
+    expect(lockSwitch().props.value).toBe(false);
+    expect(lockSwitch().props.disabled).toBe(false);
+
+    await fireEvent(lockSwitch(), 'valueChange', true);
+    await waitFor(() => expect(lockSwitch().props.value).toBe(true));
+    expect(mockEnable).toHaveBeenCalledTimes(1);
+  });
+
+  // The row toggles from the switch's current value. Before the read that is the default (off),
+  // so a tap there would prompt to enable a lock that is already on.
+  it('ignores the row before the stored setting has loaded, then turns off a lock that is on', async () => {
+    const land = heldRead();
+    mockSet.mockResolvedValue(undefined);
+    await render(<AppLockScreen />);
+
+    await fireEvent.press(row());
+    expect(mockEnable).not.toHaveBeenCalled();
+
+    await act(async () => land(true));
+    expect(lockSwitch().props.value).toBe(true);
+
+    await fireEvent.press(row());
+    await waitFor(() => expect(lockSwitch().props.value).toBe(false));
+    expect(mockSet).toHaveBeenCalledWith(false);
+    expect(mockEnable).not.toHaveBeenCalled();
+  });
+
+  // A read that failed has settled too: the screen must not stay locked out of its only control.
+  it('still lets the user change app lock when the stored setting could not be read', async () => {
+    mockGet.mockRejectedValue(new Error('read failed'));
+    mockEnable.mockResolvedValue({ ok: true });
+    await render(<AppLockScreen />);
+    await waitFor(() => expect(screen.getByText(/Couldn’t read your app lock setting/)).toBeTruthy());
+
+    await fireEvent(lockSwitch(), 'valueChange', true);
+    await waitFor(() => expect(lockSwitch().props.value).toBe(true));
+    expect(mockEnable).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,7 +2,7 @@ import { Alert, type AlertButton } from 'react-native';
 
 import * as Sentry from '@sentry/react-native';
 
-import type { DiscardOutcome } from '../../../services/transcriptionQueue';
+import type { DiscardOutcome, RetryOutcome } from '../../../services/transcriptionQueue';
 import {
   DISCARD_FAILED_MESSAGE,
   DISCARD_FAILED_TITLE,
@@ -23,14 +23,19 @@ function heldDiscard() {
 }
 
 describe('pending take actions', () => {
-  it.each([true, false])('resolves only when retry cannot requeue: %s', async (requeued) => {
-    const retry = jest.fn().mockResolvedValue(requeued);
+  it.each([
+    ['retrying', 0],
+    ['missing', 1],
+    // A discard confirmed while this Retry was underway owns the card; see the race test below.
+    ['discarding', 0],
+  ] as const)('clears the card only when the take has no record left: %s', async (outcome, resolves) => {
+    const retry = jest.fn().mockResolvedValue(outcome);
     const resolve = jest.fn();
 
     await retryPendingTake('take-1', retry, resolve);
 
     expect(retry).toHaveBeenCalledWith('take-1');
-    expect(resolve).toHaveBeenCalledTimes(requeued ? 0 : 1);
+    expect(resolve).toHaveBeenCalledTimes(resolves);
   });
 
   describe('discardPendingTake', () => {
@@ -125,12 +130,37 @@ describe('pending take actions', () => {
       expect(alertSpy).toHaveBeenLastCalledWith(DISCARD_FAILED_TITLE, DISCARD_UNFINISHED_MESSAGE);
     });
 
+    // The preflight in retryPendingTake only sees a discard that was confirmed first. This is the
+    // other order (Copilot, PR #382): the Retry is already awaiting when the discard is confirmed,
+    // and the service answers that the discard now holds the take. Clearing the card then would
+    // strand a take whose discard went on to fail.
+    it('leaves the card to a discard confirmed while a Retry was already underway', async () => {
+      const { discard, finish } = heldDiscard();
+      const resolve = jest.fn();
+      let answer: (outcome: RetryOutcome) => void = () => {};
+      const retry = jest.fn(() => new Promise<RetryOutcome>((r) => { answer = r; }));
+
+      const retrying = retryPendingTake('take-1', retry, resolve);
+      discardPendingTake('take-1', resolve, discard);
+      buttons()[1].onPress?.();
+      expect(discard).toHaveBeenCalledWith('take-1');
+
+      answer('discarding');
+      await retrying;
+      expect(resolve).not.toHaveBeenCalled();
+
+      finish('audio-kept');
+      await flushPromises();
+      expect(resolve).not.toHaveBeenCalled();
+      expect(alertSpy).toHaveBeenLastCalledWith(DISCARD_FAILED_TITLE, DISCARD_FAILED_MESSAGE);
+    });
+
     // The discard deletes the WAV before the queue record, so a Retry tapped on the still-visible
     // card in between would find the record and transcribe a take the user just discarded.
     it('ignores Retry while a confirmed discard runs, and allows it once the discard settles', async () => {
       const { discard, finish } = heldDiscard();
       const resolve = jest.fn();
-      const retry = jest.fn().mockResolvedValue(true);
+      const retry = jest.fn().mockResolvedValue('retrying');
 
       discardPendingTake('take-1', resolve, discard);
       buttons()[1].onPress?.();
