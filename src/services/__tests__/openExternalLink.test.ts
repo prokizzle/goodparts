@@ -1,12 +1,28 @@
 import * as WebBrowser from 'expo-web-browser';
 import { Linking } from 'react-native';
 import { addAppBreadcrumb } from '../sentry';
-import { defaultLinkOpeners, isWebUrl, openExternalLink, type LinkOpeners } from '../openExternalLink';
+import {
+  createLinkTaps,
+  defaultLinkOpeners,
+  isWebUrl,
+  openExternalLink,
+  type LinkOpenOutcome,
+  type LinkOpeners,
+} from '../openExternalLink';
 
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
 jest.mock('../sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 
 const TERMS_URL = 'https://feelingmindful.com/apps/good-parts/terms';
+const PRIVACY_URL = 'https://feelingmindful.com/apps/good-parts/privacy';
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 
 function makeOpeners(over: Partial<LinkOpeners> = {}): LinkOpeners {
   return {
@@ -112,6 +128,67 @@ describe('openExternalLink', () => {
     expect(openers.openInApp).not.toHaveBeenCalled();
     expect(openers.report).toHaveBeenCalledTimes(1);
     expect(openers.report).toHaveBeenCalledWith('system', 'mailto:someone@example.com', systemError);
+  });
+});
+
+describe('createLinkTaps', () => {
+  it('resolves the latest tap with its outcome', async () => {
+    const open = jest.fn().mockResolvedValue('failed');
+    const taps = createLinkTaps(open);
+
+    await expect(taps.open(TERMS_URL)).resolves.toBe('failed');
+
+    expect(open).toHaveBeenCalledWith(TERMS_URL);
+  });
+
+  // A tap's fallback can fail after a later tap has started, and on iOS that later tap's
+  // in-app browser stays pending until it is dismissed. Its never settling must not matter.
+  it('supersedes an earlier tap once a later one has started, even one that never settles', async () => {
+    const privacy = deferred<LinkOpenOutcome>();
+    const open = jest
+      .fn()
+      .mockReturnValueOnce(privacy.promise)
+      .mockReturnValueOnce(new Promise<never>(() => {}));
+    const taps = createLinkTaps(open);
+
+    const privacyTap = taps.open(PRIVACY_URL);
+    void taps.open(TERMS_URL);
+    privacy.resolve('failed');
+
+    await expect(privacyTap).resolves.toBe('superseded');
+    expect(open).toHaveBeenNthCalledWith(1, PRIVACY_URL);
+    expect(open).toHaveBeenNthCalledWith(2, TERMS_URL);
+  });
+
+  it('still reports a later tap that settles before an earlier one', async () => {
+    const privacy = deferred<LinkOpenOutcome>();
+    const open = jest.fn().mockReturnValueOnce(privacy.promise).mockResolvedValueOnce('failed');
+    const taps = createLinkTaps(open);
+
+    const privacyTap = taps.open(PRIVACY_URL);
+    await expect(taps.open(TERMS_URL)).resolves.toBe('failed');
+    privacy.resolve('inApp');
+
+    await expect(privacyTap).resolves.toBe('superseded');
+  });
+
+  // For unmount: nothing started before cancel reports, and a remount (StrictMode) still works.
+  it('supersedes a pending tap on cancel, and reports taps started after it', async () => {
+    const taps = createLinkTaps(jest.fn().mockResolvedValue('failed'));
+
+    const pending = taps.open(TERMS_URL);
+    taps.cancel();
+
+    await expect(pending).resolves.toBe('superseded');
+    await expect(taps.open(TERMS_URL)).resolves.toBe('failed');
+  });
+
+  it('opens through openExternalLink by default', async () => {
+    (WebBrowser.openBrowserAsync as jest.Mock).mockResolvedValue({ type: 'opened' });
+
+    await expect(createLinkTaps().open(TERMS_URL)).resolves.toBe('inApp');
+
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(TERMS_URL);
   });
 });
 

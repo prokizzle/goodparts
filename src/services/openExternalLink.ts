@@ -80,3 +80,37 @@ export async function openExternalLink(
     return 'failed';
   }
 }
+
+/** A tap's outcome, or `'superseded'` once a later tap, or `cancel`, came after it. */
+export type LinkTapOutcome = LinkOpenOutcome | 'superseded';
+
+export interface LinkTaps {
+  open: (url: string) => Promise<LinkTapOutcome>;
+  /** Supersedes every tap so far. For unmount; taps started afterwards still report. */
+  cancel: () => void;
+}
+
+/**
+ * Tracks one screen's link taps so only the latest tap reports its outcome.
+ *
+ * A tap can settle after a later tap has started: its system fallback can reject after the
+ * next tap's in-app browser has opened, and on iOS that browser's promise stays pending until
+ * it is dismissed. Acting on whichever finishes shows a stale 'failed' over an open page, so
+ * each tap takes a number and only the newest number counts, whichever link it opens.
+ */
+export function createLinkTaps(
+  open: (url: string) => Promise<LinkOpenOutcome> = openExternalLink,
+): LinkTaps {
+  let latest = 0;
+  return {
+    open: async (url) => {
+      latest += 1;
+      const tap = latest;
+      const outcome = await open(url);
+      return tap === latest ? outcome : 'superseded';
+    },
+    cancel: () => {
+      latest += 1;
+    },
+  };
+}

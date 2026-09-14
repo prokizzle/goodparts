@@ -5,7 +5,7 @@ import { useRevenueCat } from '../revenuecat/provider';
 import { ENTITLEMENT_ID } from '../revenuecat/config';
 import { isPurchaseUserCancelled } from '../revenuecat/errors';
 import { paywallBillingTerms } from '../revenuecat/storeCopy';
-import { openExternalLink } from '../services/openExternalLink';
+import { createLinkTaps } from '../services/openExternalLink';
 import { useTheme } from '../theme/ThemeContext';
 import { PRO_FEATURES, productsUnavailableMessage } from './paywallCopy';
 import { PaywallFeatureRow } from './paywall/PaywallFeatureRow';
@@ -48,6 +48,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [linkTaps] = useState(() => createLinkTaps());
   const insets = useSafeAreaInsets();
   const products = offerings || [];
 
@@ -58,6 +59,9 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
   useEffect(() => {
     loadProductsIfUnavailable();
   }, [loadProductsIfUnavailable]);
+
+  // No link outcome is written after the sheet closes.
+  useEffect(() => linkTaps.cancel, [linkTaps]);
 
   const handlePurchase = async (item: any) => {
     setPurchasing(true);
@@ -71,10 +75,11 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
   };
 
   // In-app browser first, then the system browser (GOO-587). openExternalLink never
-  // rejects; 'failed' means both refused, and the message goes under the links.
+  // rejects; 'failed' means both refused, and the message goes under the links. A tap that a
+  // later tap superseded stays quiet: its failure can land after the later tap opened a page.
   const openLink = (url: string) => {
     setLinkError(null);
-    void openExternalLink(url).then((outcome) => {
+    void linkTaps.open(url).then((outcome) => {
       if (outcome === 'failed') setLinkError(LINK_FAILED);
     });
   };

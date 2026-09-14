@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert, Linking, Text, type AlertButton } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
 import Purchases from 'react-native-purchases';
 import SettingsTab from '../../../../app/(tabs)/settings';
@@ -113,6 +113,19 @@ function alertButtons(spy: jest.SpyInstance, call = 0): AlertButton[] {
   return spy.mock.calls[call][2] as AlertButton[];
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+// A macrotask, so every promise continuation queued before it has run.
+const flushAsync = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 describe('SettingsTab', () => {
   it('confirms before signing out, and signs out only on the destructive choice', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -205,6 +218,55 @@ describe('SettingsTab', () => {
     await waitFor(() =>
       expect(alert).toHaveBeenCalledWith('Couldn’t open help', 'Visit https://support.feelingmindful.com in your browser.'),
     );
+  });
+
+  // The first tap's system fallback settles only after a later tap has started, whose in-app
+  // browser on iOS stays pending until dismissed. Any later link tap on the screen supersedes it.
+  it.each([
+    ['Contact support', 'still open', () => new Promise<never>(() => {})],
+    ['Help & guides', 'already closed', () => Promise.resolve({ type: 'cancel' })],
+  ])(
+    'does not alert for a support failure that lands after a later tap on %s whose browser is %s',
+    async (secondRow, _state, secondBrowser) => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const firstSystem = deferred<void>();
+      mockOpenBrowser.mockRejectedValueOnce(new Error('unavailable')).mockImplementationOnce(secondBrowser);
+      openURLSpy.mockReturnValueOnce(firstSystem.promise);
+      await render(<SettingsTab />);
+
+      await fireEvent.press(screen.getByText('Contact support'));
+      await waitFor(() => expect(openURLSpy).toHaveBeenCalledWith(HELP_URL));
+      await fireEvent.press(screen.getByText(secondRow));
+      await waitFor(() => expect(mockOpenBrowser).toHaveBeenCalledTimes(2));
+
+      await act(async () => {
+        firstSystem.reject(new Error('no browser'));
+        await flushAsync();
+      });
+
+      expect(alert).not.toHaveBeenCalled();
+    },
+  );
+
+  // Leaving Settings cancels its link taps: a failure that settles afterwards has no screen to
+  // report to, so it must not raise an Alert over whatever the user went to next.
+  it('does not alert for a support failure that lands after the screen unmounts', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const system = deferred<void>();
+    mockOpenBrowser.mockRejectedValueOnce(new Error('unavailable'));
+    openURLSpy.mockReturnValueOnce(system.promise);
+    const { unmount } = await render(<SettingsTab />);
+
+    await fireEvent.press(screen.getByText('Contact support'));
+    await waitFor(() => expect(openURLSpy).toHaveBeenCalledWith(HELP_URL));
+    await unmount();
+
+    await act(async () => {
+      system.reject(new Error('no browser'));
+      await flushAsync();
+    });
+
+    expect(alert).not.toHaveBeenCalled();
   });
 
   // A store URL, not a web page: Linking lets Google Play's app claim it, where an

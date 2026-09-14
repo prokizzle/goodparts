@@ -89,6 +89,19 @@ async function pressAsync(node: Parameters<typeof fireEvent.press>[0]) {
   });
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+// A macrotask, so every promise continuation queued before it has run.
+const flushAsync = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 describe('PaywallView', () => {
   it('shows skeleton plan cards, not a spinner, while offerings load', async () => {
     setRevenueCat({ isReady: false, offerings: null });
@@ -190,6 +203,32 @@ describe('PaywallView', () => {
 
     await waitFor(() => expect(mockOpenBrowser).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByText(LINK_FAILED)).toBeNull());
+  });
+
+  // The Privacy tap's system fallback settles only after a Terms tap has started. On iOS the
+  // Terms browser's promise stays pending until it is dismissed, so the guard has to be about
+  // which tap came last, not which one finished first.
+  it.each([
+    ['still open', () => new Promise<never>(() => {})],
+    ['already closed', () => Promise.resolve({ type: 'cancel' })],
+  ])('ignores a Privacy failure that lands after a later Terms tap whose browser is %s', async (_state, termsBrowser) => {
+    setRevenueCat();
+    const privacySystem = deferred<void>();
+    mockOpenBrowser.mockRejectedValueOnce(new Error('unavailable')).mockImplementationOnce(termsBrowser);
+    openURLSpy.mockReturnValueOnce(privacySystem.promise);
+    await render(<PaywallView onDismiss={jest.fn()} />);
+
+    await pressAsync(screen.getByText('Privacy Policy'));
+    await waitFor(() => expect(openURLSpy).toHaveBeenCalledWith(PRIVACY_URL));
+    await pressAsync(screen.getByText('Terms of Use'));
+    await waitFor(() => expect(mockOpenBrowser).toHaveBeenCalledWith(TERMS_URL));
+
+    await act(async () => {
+      privacySystem.reject(new Error('no handler'));
+      await flushAsync();
+    });
+
+    expect(screen.queryByText(LINK_FAILED)).toBeNull();
   });
 
   it('offers Try Again when plans could not be loaded', async () => {

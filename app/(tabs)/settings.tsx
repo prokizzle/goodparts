@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, Modal, Linking, Alert, TouchableOpacity, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -16,7 +16,7 @@ import { useRevenueCat } from '../../src/revenuecat/provider';
 import { ENTITLEMENT_ID } from '../../src/revenuecat/config';
 import { isPurchaseUserCancelled } from '../../src/revenuecat/errors';
 import { manageSubscriptionFallback } from '../../src/revenuecat/storeCopy';
-import { openExternalLink } from '../../src/services/openExternalLink';
+import { createLinkTaps } from '../../src/services/openExternalLink';
 import { PaywallView } from '../../src/components/PaywallView';
 import { getReminders, formatReminderSummary, DEFAULT_REMINDERS } from '../../src/services/reminderPreferences';
 import { getAppLock, DEFAULT_APP_LOCK } from '../../src/services/appLockPreferences';
@@ -98,11 +98,18 @@ export default function SettingsTab() {
 
   // A link that cannot open says so and hands over the address, instead of the tap
   // doing nothing. Web pages try the in-app browser, then the system browser (GOO-587).
-  const openWebLink = useCallback((url: string, failureTitle: string, failureMessage: string) => {
-    void openExternalLink(url).then((outcome) => {
-      if (outcome === 'failed') Alert.alert(failureTitle, failureMessage);
-    });
-  }, []);
+  // Only the latest tap on the screen can alert: an earlier tap's failure can land after a
+  // later tap has opened the page.
+  const [linkTaps] = useState(() => createLinkTaps());
+  useEffect(() => linkTaps.cancel, [linkTaps]);
+  const openWebLink = useCallback(
+    (url: string, failureTitle: string, failureMessage: string) => {
+      void linkTaps.open(url).then((outcome) => {
+        if (outcome === 'failed') Alert.alert(failureTitle, failureMessage);
+      });
+    },
+    [linkTaps],
+  );
 
   // Store URLs stay on Linking, so the store app can claim them. An in-app browser
   // would show the store's website instead.
