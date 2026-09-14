@@ -20,9 +20,23 @@ import {
 import {
   AnonymousDataMergeDeferredError,
   AnonymousDataWouldBeLostError,
-  pendingClaimDecision,
+  SignInBusyError,
+  SignInSupersededError,
+  UNBOUND_CLAIM_DESTINATION,
+  isPermanentSessionUserFor,
+  pendingClaimVerdict,
   shouldBlockExistingAccountSignIn,
+  signInAdmission,
 } from '../services/anonymousDataGuard';
+import { createClaimGate } from '../services/mergeClaimGate';
+import {
+  classifyClaimFailure,
+  isGateWedged,
+  outcomeForFailure,
+  shouldReportClaimFailure,
+  type MergeClaimCaller,
+  type PendingClaimOutcome,
+} from '../services/mergeClaimOutcome';
 import { pendingTakeCount } from '../services/recording';
 import { claimAnonymousData, createMergeClaim } from './journal';
 import { isSessionMismatch } from './expectedCaller';
@@ -149,42 +163,62 @@ async function googleToken(): Promise<NativeToken> {
  * happened, so the window where the user is signed in but their journal has not
  * moved is recoverable rather than silent. The claim is single-use and short-lived
  * server-side, so a stale token is inert rather than dangerous.
+ *
+ * Every read, write and redemption of this key and the destination key below happens while
+ * holding `mergeClaimGate` (GOO-523).
  */
 const MERGE_CLAIM_KEY = 'goodparts.pendingMergeClaim';
 /**
- * The account a pending claim was minted to move the journal INTO, written once the sign-in's
- * session switch has succeeded. The token alone names only the source, so without this any later
- * session could redeem it into itself; see pendingClaimDecision (GOO-557).
+ * The account a pending claim was minted to move the journal INTO. Set to UNBOUND_CLAIM_DESTINATION
+ * when the claim is minted, then to the destination uid once the sign-in's session switch has
+ * succeeded, or by failedSwitchError when a switch reported failure but the live session shows it
+ * happened anyway, so a uid here always names a permanent account. A missing or unreadable value
+ * holds the claim. The token alone
+ * names only the source, so without this any later session could redeem it into itself; see
+ * pendingClaimVerdict (GOO-557).
  */
 const MERGE_CLAIM_DESTINATION_KEY = 'goodparts.pendingMergeClaimDestination';
 
+/** How long a sign-in waits for another claim actor to finish before refusing. */
+const MERGE_CLAIM_GATE_WAIT_MS = 15_000;
 /**
- * Redeem a claim and clear it. Returns whether the journal actually moved.
- *
- * Never throws: by the time this runs the session has already switched, so a
- * failure here is not a failed sign-in — it is a signed-in user whose entries have
- * not arrived. The token is deliberately LEFT in storage on failure so
- * {@link redeemPendingMergeClaim} can finish the job later.
+ * The client's bound on one claim_anonymous_data request. Generous on purpose: a merge moves a
+ * whole journal in one transaction, and abandoning one the server would have finished only turns
+ * a slow success into a retry.
  */
-async function redeemMergeClaim(claimToken: string, destinationUid: string | null): Promise<boolean> {
-  try {
-    // Named explicitly: the destination is the account signInWithIdToken just returned, and the
-    // server refuses the redemption if the request arrives under any other (GOO-557).
-    await claimAnonymousData(claimToken, destinationUid);
-  } catch (e) {
-    // Not reported when the server refused because the session already moved on: the claim
-    // is untouched and stays pending for the bootstrap of the account that is live (GOO-557).
-    if (!isSessionMismatch(e)) {
-      Sentry.captureException(toError(e), { tags: { flow: 'claimAnonymousData' } });
-    }
-    return false;
-  }
-  // The merge HAS happened by here. Clearing the key is housekeeping, so a storage
-  // failure must not turn a successful merge into a reported one — the retry path
-  // treats an already-consumed claim as spent anyway.
-  await clearMergeClaim();
-  return true;
-}
+const MERGE_CLAIM_RPC_TIMEOUT_MS = 75_000;
+/** How long the gate may be held before a caller that finds it busy reports a wedge. */
+const MERGE_CLAIM_WEDGE_REPORT_MS = 180_000;
+
+/** The one lane for every claim actor; see mergeClaimGate.ts for the races it closes. */
+const mergeClaimGate = createClaimGate();
+/**
+ * How long a native sign-in may go without progress before a new one may supersede it; see
+ * nativeSignIn. Above the longest bounded step (the 75s claim RPC), so a flow that is working is
+ * never superseded.
+ */
+const NATIVE_SIGN_IN_STALE_MS = 120_000;
+/**
+ * The stale window while the native Apple/Google sheet is still up, when the user is the one being
+ * waited on (a password, a 2FA prompt). Longer, but not unlimited: a sheet can fail to resolve at
+ * all, for instance when Android recreates the activity under it.
+ */
+const NATIVE_SIGN_IN_SHEET_STALE_MS = 600_000;
+/**
+ * The bound on each sign-in step that can carry an abort: the stranded-entry count and the mint.
+ * Both run under the claim gate, so an unanswered request would hold it.
+ */
+const SIGN_IN_STEP_TIMEOUT_MS = 20_000;
+/** The bound on an auth session read made while holding the claim gate. */
+const SESSION_READ_TIMEOUT_MS = 15_000;
+/** The native sign-in running now, and when it last made progress; see nativeSignIn. */
+let activeSignIn: { lastProgressAt: number; staleAfterMs: number } | null = null;
+/** Whether the claim gate is held by a sign-in rather than a retry, for the busy copy. */
+let gateHeldBySignIn = false;
+/** The gate holder a wedge was last reported for, so a wedge is one event rather than one per resume. */
+let wedgeReportedForHolder: number | null = null;
+/** Tokens whose foreground redemption failure has already been reported. */
+const foregroundFailureReportedFor = new Set<string>();
 
 /**
  * Best-effort removal of the stored claim. The caller has already decided; a claim left
@@ -200,78 +234,229 @@ async function clearMergeClaim(): Promise<void> {
   await secureSessionStorage.removeItem(MERGE_CLAIM_DESTINATION_KEY);
 }
 
+/** Rejects a call whose deadline passed; see withAbortDeadline. */
+class DeadlineExceededError extends Error {
+  constructor() {
+    super('deadline exceeded');
+    this.name = 'DeadlineExceededError';
+  }
+}
+
 /**
- * Finish a merge that did not complete at sign-in time.
+ * Runs `request` with an abort signal that fires after `ms`, and settles by then either way.
  *
- * Called on launch once a session exists. A claim survives a crash, a killed app or
- * a dropped connection between switching sessions and redeeming, and this is what
- * closes that window. A token whose claim has expired or was already consumed
- * simply fails and is dropped — retrying it forever would be noise, and the
- * anonymous account it named is either already merged or now unreachable either way.
+ * An abort alone is not a deadline. The signal reaches only fetch, and every Supabase call first
+ * awaits a session read the signal cannot interrupt, so a hang there would leave the caller, and
+ * the claim gate it holds, waiting forever. So the wait is also raced. A request not yet sent when
+ * the deadline passes is kept from being sent later: the request functions check the signal after
+ * their session read (journal.ts). A request already on the wire cannot be recalled; its outcome
+ * is unknown, which is how every caller already reads an abort.
+ */
+async function withAbortDeadline<T>(
+  ms: number,
+  request: (signal: AbortSignal) => PromiseLike<T>,
+  controller: AbortController = new AbortController(),
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new DeadlineExceededError());
+    }, ms);
+  });
+  try {
+    return await Promise.race([Promise.resolve(request(controller.signal)), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Whether a merge claim is still waiting. For the sign-in screen, deciding whether a deferred
+ * merge is still deferred: its own re-bootstrap runs first and often finishes the merge (a lost
+ * response, or an abort after the server committed), and telling the user their entries have not
+ * moved while they are on screen is false (GOO-523). Read under the gate like every claim read;
+ * while another actor holds it the claim is still in play, so that answers true.
+ */
+export async function hasPendingMergeClaim(): Promise<boolean> {
+  const release = mergeClaimGate.tryAcquire();
+  if (!release) return true;
+  try {
+    // Deliberately not raced against a deadline. secureSessionStorage.getItem is not read-only: it
+    // can write the value it read back to SecureStore or migrate it. A read abandoned by a deadline
+    // would release the gate while that write is still pending, and could land after a newer
+    // sign-in replaced the claim, restoring the old token. A storage call that never settles is
+    // tracked in GOO-582.
+    return Boolean(await secureSessionStorage.getItem(MERGE_CLAIM_KEY));
+  } catch {
+    return true;
+  } finally {
+    release();
+  }
+}
+
+type RedeemAttempt = { ok: true } | { ok: false; error: unknown; aborted: boolean };
+
+/**
+ * One claim_anonymous_data request, bounded by withAbortDeadline (GOO-523), so the gate its caller
+ * holds is released by the deadline even if the session read before the request hangs. A request
+ * abandoned this way may still have committed server-side, which is why the result carries
+ * `aborted`: the claim is kept, and the next attempt finds out, as `claim_not_found`.
+ */
+async function redeemWithDeadline(claimToken: string, expectedUid: string): Promise<RedeemAttempt> {
+  const controller = new AbortController();
+  try {
+    // Named explicitly: the server refuses the redemption if the request arrives under any other
+    // account (GOO-557).
+    await withAbortDeadline(
+      MERGE_CLAIM_RPC_TIMEOUT_MS,
+      (signal) => claimAnonymousData(claimToken, expectedUid, signal),
+      controller,
+    );
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error, aborted: controller.signal.aborted };
+  }
+}
+
+/**
+ * The live auth session's user, read only for a claim with no recorded destination; see
+ * pendingClaimVerdict. An error reads as no user, which proves nothing, and a throw is handled
+ * there the same way.
+ */
+async function readLiveSessionUser(): Promise<User | null> {
+  // Under a deadline: this runs while holding the claim gate, and a read that never answers must
+  // not hold it. A timeout throws, which the verdict reads as unproven.
+  const { data, error } = await withAbortDeadline(SESSION_READ_TIMEOUT_MS, () =>
+    supabase.auth.getSession(),
+  );
+  return error ? null : (data.session?.user ?? null);
+}
+
+/**
+ * Reports a gate that has been held far longer than any claim attempt should take. The RPC's
+ * abort cannot reach a hang before the request is sent (a stuck token refresh or SecureStore
+ * call), and that would otherwise disable every retry in silence.
+ */
+function reportWedgedGate(caller: MergeClaimCaller): void {
+  const snapshot = mergeClaimGate.snapshot();
+  if (!isGateWedged(snapshot, Date.now(), MERGE_CLAIM_WEDGE_REPORT_MS)) return;
+  if (snapshot.holderId === wedgeReportedForHolder) return;
+  wedgeReportedForHolder = snapshot.holderId;
+  Sentry.captureMessage('merge claim gate wedged', {
+    level: 'warning',
+    tags: { flow: 'mergeClaimGate', caller },
+  });
+}
+
+/**
+ * Finish a merge that did not complete at sign-in time, and say what happened.
+ *
+ * Called by bootstrap once a session exists, and on every return to the foreground and network
+ * reconnect (GOO-523). A claim survives a crash, a killed app or a dropped connection between
+ * switching sessions and redeeming, and this is what closes that window before the claim's
+ * one-hour server TTL runs out.
+ *
+ * Skips with `busy`, without waiting, while another claim actor holds the gate: that actor owns
+ * the outcome. Holds, untouched, a claim this session may not redeem: one bound to another
+ * account, or an unbound one while the live session is not proven permanent. Clears a claim the
+ * server says is spent. Keeps one whose attempt failed for any other reason, for the next attempt.
+ *
+ * Never throws.
  */
 export async function redeemPendingMergeClaim(
   /**
    * Whether the caller's session is still the one that asked. A predicate rather than a value
    * because this module cannot import the store (the store imports it).
    */
-  isStillCurrent: () => boolean = () => true,
-  /** The account this bootstrap adopted, and so the destination the journal should move into. */
-  expectedUid: string | null = null,
-): Promise<boolean> {
-  let claimToken: string | null = null;
-  try {
-    claimToken = await secureSessionStorage.getItem(MERGE_CLAIM_KEY);
-  } catch {
-    return false;
+  isStillCurrent: () => boolean,
+  /** The account the caller is on, and so the destination the journal should move into. */
+  expectedUid: string,
+  caller: MergeClaimCaller,
+): Promise<PendingClaimOutcome> {
+  const release = mergeClaimGate.tryAcquire();
+  if (!release) {
+    reportWedgedGate(caller);
+    return { kind: 'busy' };
   }
-  if (!claimToken) return false;
-  // Only the account this claim was minted to move into may redeem it. Any other session holds
-  // it untouched: the token is left in place for its own account, whose next bootstrap redeems
-  // it (GOO-557).
-  let destinationUid: string | null = null;
   try {
-    destinationUid = await secureSessionStorage.getItem(MERGE_CLAIM_DESTINATION_KEY);
-  } catch {
-    return false;
-  }
-  if (pendingClaimDecision(destinationUid, expectedUid) === 'hold') return false;
-  // Checked after the storage read and before the RPC. If the account changed while the token
-  // was being read, redeeming now would move the anonymous journal into whichever account
-  // signed in meanwhile (GOO-556). The token is kept, not cleared: the bootstrap for the account
-  // that is live now gets its own chance at it.
-  //
-  // The server closes the rest: claimAnonymousData() names expectedUid, and
-  // claim_anonymous_data refuses with session_mismatch if the request arrives under a different
-  // account, even if the switch lands inside the call itself (GOO-557).
-  if (!isStillCurrent()) return false;
-
-  try {
-    await claimAnonymousData(claimToken, expectedUid);
+    return await redeemStoredClaim(isStillCurrent, expectedUid, caller);
   } catch (e) {
-    // Three ways a claim is spent rather than merely failing, and all of them mean
-    // stop carrying it: it expired or was already consumed (claim_not_found), its
-    // account is no longer anonymous (not_anonymous), or the session never switched
-    // so we are still the account that minted it (cannot_claim_self — the sign-in
-    // that stored this token failed). Retrying any of those forever would report the
-    // same error on every launch until the TTL ran out.
-    // A session_mismatch spends nothing: the server refused before looking the claim up,
-    // because the session moved during the call. Keep the token for the next bootstrap, and
-    // do not report the guard doing its job (GOO-557).
-    if (isSessionMismatch(e)) return false;
-    const message = toError(e).message;
-    if (
-      message.includes('claim_not_found') ||
-      message.includes('not_anonymous') ||
-      message.includes('cannot_claim_self')
-    ) {
-      await clearMergeClaim();
-      return false;
-    }
-    Sentry.captureException(toError(e), { tags: { flow: 'redeemPendingMergeClaim' } });
-    return false;
+    // A backstop: every step below reports failure by value. A throw here would otherwise escape
+    // into a bootstrap or an event listener.
+    Sentry.captureException(toError(e), { tags: { flow: 'redeemPendingMergeClaim', caller } });
+    return { kind: 'kept', reason: 'error' };
+  } finally {
+    release();
   }
-  await clearMergeClaim();
-  return true;
+}
+
+async function redeemStoredClaim(
+  isStillCurrent: () => boolean,
+  expectedUid: string,
+  caller: MergeClaimCaller,
+): Promise<PendingClaimOutcome> {
+  const claimToken = await secureSessionStorage.getItem(MERGE_CLAIM_KEY);
+  if (!claimToken) return { kind: 'none' };
+  // Only the account this claim was minted to move into may redeem it. Any other session holds
+  // it untouched: the token is left in place for its own account, whose next attempt redeems it
+  // (GOO-557). A claim with no recorded destination goes only to a session proven to be that
+  // permanent account (GOO-523).
+  // A destination that cannot be read holds too: storage answers a failed read with null, the same
+  // as a missing key, and guessing "unbound" would let a claim bound to another account be taken.
+  const destinationUid = await secureSessionStorage.getItem(MERGE_CLAIM_DESTINATION_KEY);
+  const verdict = await pendingClaimVerdict(destinationUid, expectedUid, readLiveSessionUser);
+  if (verdict === 'hold-destination') return { kind: 'held', reason: 'destination' };
+  if (verdict === 'hold-unknown') return { kind: 'held', reason: 'destination-unknown' };
+  if (verdict === 'hold-not-permanent') return { kind: 'held', reason: 'not-permanent' };
+  // Checked after the storage reads and before the RPC. If the account changed while they were
+  // awaited, redeeming now would move the anonymous journal into whichever account signed in
+  // meanwhile (GOO-556). The token is kept, not cleared: an attempt for the account that is live
+  // now gets its own chance at it.
+  //
+  // The server closes the rest: the request names expectedUid, and claim_anonymous_data refuses
+  // with session_mismatch if it arrives under a different account, even if the switch lands
+  // inside the call itself (GOO-557).
+  if (!isStillCurrent()) return { kind: 'held', reason: 'session-moved' };
+  if (verdict === 'redeem-and-bind') {
+    // Bound to the account just proven to hold it, before the attempt, so a failed attempt leaves
+    // it bound; see pendingClaimVerdict. Read back, as the mint does, because the storage adapter
+    // can swallow a failed write: an attempt on a binding that did not persist would leave the
+    // claim unbound after a failure, for a later permanent account to take. If it did not persist,
+    // nothing is attempted, and the claim holds for a retry.
+    await secureSessionStorage.setItem(MERGE_CLAIM_DESTINATION_KEY, expectedUid);
+    if ((await secureSessionStorage.getItem(MERGE_CLAIM_DESTINATION_KEY)) !== expectedUid) {
+      return { kind: 'held', reason: 'destination-unknown' };
+    }
+  }
+
+  const redeemed = await redeemWithDeadline(claimToken, expectedUid);
+  if (redeemed.ok) {
+    await clearMergeClaim();
+    return { kind: 'merged' };
+  }
+  // Three ways a claim is spent rather than merely failing, and all of them mean stop carrying
+  // it: it expired or was already consumed (claim_not_found), its account is no longer anonymous
+  // (not_anonymous), or the session never switched so we are still the account that minted it
+  // (cannot_claim_self — the sign-in that stored this token failed). Retrying any of those would
+  // report the same error on every attempt until the TTL ran out.
+  //
+  // A session_mismatch spends nothing: the server refused before looking the claim up, because
+  // the session moved during the call. Neither does an abort, whose server outcome is unknown.
+  // Both keep the token, and the guard doing its job is not reported (GOO-557).
+  const failure = classifyClaimFailure(redeemed.error, {
+    aborted: redeemed.aborted,
+    sessionMoved: !isStillCurrent(),
+  });
+  const outcome = outcomeForFailure(failure);
+  if (outcome.kind === 'spent') await clearMergeClaim();
+  if (shouldReportClaimFailure(failure, caller, foregroundFailureReportedFor.has(claimToken))) {
+    foregroundFailureReportedFor.add(claimToken);
+    Sentry.captureException(toError(redeemed.error), {
+      tags: { flow: 'redeemPendingMergeClaim', caller, failure },
+    });
+  }
+  return outcome;
 }
 
 function isIdentityAlreadyLinked(error: unknown): boolean {
@@ -289,12 +474,15 @@ function isIdentityAlreadyLinked(error: unknown): boolean {
  *
  * `head: true` fetches no rows — this asks how much is at stake, and has no
  * business reading the user's journal to find out.
+ *
+ * Bounded, because it runs under the claim gate (GOO-523). A count that times out reads as
+ * unknown, and unknown blocks, which is the safe answer.
  */
 async function currentSessionEntryCount(): Promise<number | null> {
   try {
-    const { count, error } = await supabase
-      .from('entries')
-      .select('id', { count: 'exact', head: true });
+    const { count, error } = await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, (signal) =>
+      supabase.from('entries').select('id', { count: 'exact', head: true }).abortSignal(signal),
+    );
     if (error) return null;
     return typeof count === 'number' ? count : null;
   } catch {
@@ -316,10 +504,62 @@ async function currentSessionEntryCount(): Promise<number | null> {
  * So that branch now refuses when there is anything to strand. Merging the two
  * accounts is the real fix and is a feature of its own; until it lands, stopping
  * is the only behaviour that cannot lose a journal.
+ *
+ * One sign-in runs at a time in this process (GOO-523). The sign-in screen's Close button stays
+ * live during a flow, so a user can close it, open it again and start a second flow while the
+ * first is still minting or switching. A second flow is refused with SignInBusyError before it
+ * does anything, unless the first has made no progress for NATIVE_SIGN_IN_STALE_MS. Only the
+ * claim steps inside a sign-in can be aborted (auth-js takes no signal, and the native sheets
+ * none), so a request that never answers would otherwise refuse every later sign-in until the app
+ * is killed.
+ *
+ * A superseded flow can still wake up later, when its stalled request finally answers. So every
+ * step that changes something first calls `step()`, which throws SignInSupersededError once a
+ * newer flow has replaced this one: a superseded flow never switches the device to its account,
+ * mints, or renames whatever account is live.
  */
 export async function nativeSignIn(provider: NativeProvider): Promise<User | null> {
+  // Decided and recorded before the first await, so a second call in the same tick is refused too.
+  const now = Date.now();
+  const admission = signInAdmission(
+    activeSignIn?.lastProgressAt ?? null,
+    now,
+    activeSignIn?.staleAfterMs ?? NATIVE_SIGN_IN_STALE_MS,
+  );
+  if (admission === 'busy') throw new SignInBusyError('sign-in');
+  if (admission === 'supersede') {
+    Sentry.captureMessage('native sign-in superseded after a stall', {
+      level: 'warning',
+      tags: { flow: 'nativeSignIn' },
+    });
+  }
+  // Starts in the native sheet, which gets the longer window; the first step after it moves the
+  // flow onto the ordinary one.
+  const mine = { lastProgressAt: now, staleAfterMs: NATIVE_SIGN_IN_SHEET_STALE_MS };
+  activeSignIn = mine;
+  const step = (): void => {
+    if (activeSignIn !== mine) throw new SignInSupersededError();
+    mine.lastProgressAt = Date.now();
+    mine.staleAfterMs = NATIVE_SIGN_IN_STALE_MS;
+  };
+  try {
+    return await signInWithNativeToken(provider, step);
+  } finally {
+    // Only its own record: a superseded flow that finishes late must not clear the one that
+    // replaced it.
+    if (activeSignIn === mine) activeSignIn = null;
+  }
+}
+
+async function signInWithNativeToken(
+  provider: NativeProvider,
+  /** Marks progress, and throws if a newer sign-in has superseded this one; see nativeSignIn. */
+  step: () => void,
+): Promise<User | null> {
   const { token, accessToken, fullName } =
     provider === 'apple' ? await appleToken() : await googleToken();
+  // The sheet can take as long as the user needs; that is progress, not a stall.
+  step();
 
   // The published TS types only describe linkIdentity's OAuth-web shape, but the
   // runtime also accepts a native id token (`token`/`access_token`) to link in
@@ -332,82 +572,10 @@ export async function nativeSignIn(provider: NativeProvider): Promise<User | nul
 
   let user: User | null = null;
   const { data: linkData, error: linkError } = await supabase.auth.linkIdentity(linkCredentials);
+  step();
   if (linkError) {
     if (!isIdentityAlreadyLinked(linkError)) throw linkError;
-    // Already a real account. Authenticating as it abandons this uid, so check
-    // what that would cost BEFORE switching sessions — afterwards the anonymous
-    // rows are already unreachable and the count would read as the other
-    // account's.
-    const strandedCount = await currentSessionEntryCount();
-    // Queued takes are counted too: they have no entry row yet, so the query above
-    // cannot see them, and they are the MORE fragile half — a WAV on disk whose job
-    // stops being drainable the moment the uid changes.
-    const strandedTakes = await pendingTakeCount();
-
-    // A claim must be minted NOW, while the session is still anonymous: it is the
-    // only moment we can prove we hold this account, and `create_merge_claim`
-    // refuses any non-anonymous caller. It is also persisted before the switch, so
-    // a crash between switching and redeeming leaves a token to finish with rather
-    // than an orphaned account.
-    let claimToken: string | null = null;
-    if (shouldBlockExistingAccountSignIn(strandedCount, strandedTakes)) {
-      try {
-        claimToken = await createMergeClaim();
-        await secureSessionStorage.setItem(MERGE_CLAIM_KEY, claimToken);
-        // Read back rather than trust the write. secureSessionStorage never throws —
-        // it degrades to AsyncStorage and reports, because it sits under sign-in and
-        // an adapter that throws is an app that cannot authenticate. That guarantee
-        // is right for the session and wrong here: this is the one caller whose
-        // SAFETY decision depends on the write having happened, and a swallowed
-        // failure would let sign-in proceed with no claim and strand the journal —
-        // the exact loss GOO-354 exists to prevent. So confirm it directly.
-        if ((await secureSessionStorage.getItem(MERGE_CLAIM_KEY)) !== claimToken) {
-          throw new Error('merge claim was not persisted');
-        }
-      } catch (e) {
-        // Without a stored claim there is no way to carry the journal across, so fall
-        // back to the old behaviour: refuse, rather than sign in and strand it.
-        Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
-        throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes);
-      }
-    }
-
-    const { data, error } = await supabase.auth.signInWithIdToken({
-      provider,
-      token,
-      access_token: accessToken,
-    });
-    if (error) {
-      // The session never switched, so the claim we just stored names the account we
-      // are STILL signed in as. Left behind, every launch would retry it, get
-      // cannot_claim_self, and report that until the TTL expired — noise about a
-      // merge that is not pending, for a sign-in that simply failed.
-      if (claimToken) await clearMergeClaim();
-      throw error;
-    }
-    user = data.user;
-
-    // Record where this claim is meant to go BEFORE trying to redeem it. If the redemption below
-    // is refused or interrupted, the token stays pending, and without a recorded destination the
-    // next bootstrap of ANY account would redeem it into itself (GOO-557). Written only now,
-    // because until the switch succeeded there was no destination to name. Not read back: if this
-    // write is lost, the claim simply keeps the previous behaviour; see pendingClaimDecision.
-    if (claimToken && user?.id) {
-      await secureSessionStorage.setItem(MERGE_CLAIM_DESTINATION_KEY, user.id);
-    }
-
-    // Redeem AFTER the switch, because the RPC moves rows into `auth.uid()` and that
-    // has to be the destination account by now.
-    if (claimToken) {
-      const merged = await redeemMergeClaim(claimToken, user?.id ?? null);
-      if (!merged) {
-        // Signed in, but the journal has not moved. Nothing is lost — the claim is
-        // unconsumed and the anonymous account is intact — but the user's entries are
-        // invisible until a retry succeeds, so say so rather than let them find an
-        // empty journal.
-        throw new AnonymousDataMergeDeferredError();
-      }
-    }
+    user = await signInToExistingAccount(provider, token, accessToken, step);
   } else {
     // Runtime returns { user, session } for the id-token path (the declared
     // OAuth-web return type doesn't cover it), so read defensively.
@@ -418,6 +586,10 @@ export async function nativeSignIn(provider: NativeProvider): Promise<User | nul
   // now-permanent user — either no user at all, or a stale one still flagged
   // is_anonymous. Re-read authoritatively so callers don't render signed-out
   // after a successful upgrade.
+  //
+  // Checked first: a superseded flow must not re-read, and then rename, whatever account the newer
+  // flow left live.
+  step();
   if (!user || user.is_anonymous) {
     const { data } = await supabase.auth.getUser();
     user = data.user;
@@ -425,10 +597,235 @@ export async function nativeSignIn(provider: NativeProvider): Promise<User | nul
 
   // Persist the display name Apple/Google only surface on first authorization.
   if (fullName && user && !hasName(user)) {
+    // Again after the user read above, which can outlast the stale window.
+    step();
     const { data } = await supabase.auth.updateUser({ data: { full_name: fullName } });
     user = data.user ?? user;
   }
   return user;
+}
+
+/**
+ * Authenticate as the account an id token already belongs to, carrying the anonymous journal
+ * across when there is one.
+ *
+ * Holds the claim gate from before it counts what would be stranded until its own redemption
+ * has settled, whether or not it mints a claim (GOO-523). A foreground retry that got in between
+ * would otherwise find the fresh token mid-sign-in and clear it, or redeem the same single-use
+ * token as this sign-in and turn its success into a false "deferred" warning. The other claim
+ * actors only try the gate and skip while this holds it; this is the one caller that waits,
+ * briefly, and it refuses before touching anything if it cannot get in.
+ */
+async function signInToExistingAccount(
+  provider: NativeProvider,
+  token: string,
+  accessToken: string | undefined,
+  step: () => void,
+): Promise<User | null> {
+  const release = await mergeClaimGate.acquire(MERGE_CLAIM_GATE_WAIT_MS);
+  if (!release) {
+    // Held by a superseded sign-in that is still stalled, or by a merge retry. The copy says which.
+    const heldBy = gateHeldBySignIn ? 'sign-in' : 'claim';
+    Sentry.captureException(new Error('merge claim gate busy at sign-in'), {
+      tags: { flow: 'mergeClaimGate', heldBy },
+    });
+    throw new SignInBusyError(heldBy);
+  }
+  gateHeldBySignIn = true;
+  try {
+    // The wait for the gate is progress, and a flow superseded while waiting stops here.
+    step();
+    // Already a real account. Authenticating as it abandons this uid, so check
+    // what that would cost BEFORE switching sessions — afterwards the anonymous
+    // rows are already unreachable and the count would read as the other
+    // account's.
+    const strandedCount = await currentSessionEntryCount();
+    // Queued takes are counted too: they have no entry row yet, so the query above
+    // cannot see them, and they are the MORE fragile half — a WAV on disk whose job
+    // stops being drainable the moment the uid changes.
+    // Bounded like the count: it can wait on the transcription queue's startup sweep and local
+    // storage, under the claim gate. A timeout reads as unknown, and unknown blocks.
+    const strandedTakes = await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, () =>
+      pendingTakeCount(),
+    ).catch(() => null);
+    const credentials = { provider, token, access_token: accessToken };
+    // Before either switch below: a superseded flow must not move the device to its account after
+    // the newer flow has signed in.
+    step();
+
+    if (!shouldBlockExistingAccountSignIn(strandedCount, strandedTakes)) {
+      // Nothing to carry across, so nothing to mint.
+      const { data, error } = await supabase.auth.signInWithIdToken(credentials);
+      if (error) throw error;
+      return data.user;
+    }
+
+    // A claim must be minted NOW, while the session is still anonymous: it is the
+    // only moment we can prove we hold this account, and `create_merge_claim`
+    // refuses any non-anonymous caller. It is also persisted before the switch, so
+    // a crash between switching and redeeming leaves a token to finish with rather
+    // than an orphaned account.
+    let sourceUid: string;
+    let claimToken: string;
+    try {
+      // Bounded like the count, session read included: a mint that never answers would hold the
+      // gate. A timeout refuses the sign-in below, before anything was switched. A mint abandoned
+      // this way may still commit server-side, but its token never reaches storage, so nothing can
+      // redeem it, and the row expires with the TTL.
+      // The source uid comes from the mint's own session read, not a separate one before it.
+      ({ sourceUid, token: claimToken } = await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, (signal) =>
+        createMergeClaim(signal),
+      ));
+    } catch (e) {
+      // Without a claim there is no way to carry the journal across, so fall back to the old
+      // behaviour: refuse, rather than sign in and strand it.
+      Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
+      throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes);
+    }
+    // Before touching the stored claim: a flow superseded while it minted must not overwrite the
+    // pending token or unbind the previous one. Outside the try above, which would turn it into a
+    // refusal; the token just minted is inert, as above.
+    step();
+    // Set only once the new token is confirmed in place. Until then a failed write may have left a
+    // previous deferred claim untouched, and that claim must survive this refused sign-in.
+    let tokenReplaced = false;
+    try {
+      await secureSessionStorage.setItem(MERGE_CLAIM_KEY, claimToken);
+      // Read back rather than trust the write. secureSessionStorage never throws —
+      // it degrades to AsyncStorage and reports, because it sits under sign-in and
+      // an adapter that throws is an app that cannot authenticate. That guarantee
+      // is right for the session and wrong here: this is the one caller whose
+      // SAFETY decision depends on the write having happened, and a swallowed
+      // failure would let sign-in proceed with no claim and strand the journal —
+      // the exact loss GOO-354 exists to prevent. So confirm it directly.
+      if ((await secureSessionStorage.getItem(MERGE_CLAIM_KEY)) !== claimToken) {
+        throw new Error('merge claim was not persisted');
+      }
+      tokenReplaced = true;
+      // The new token has no destination until the switch below, and says so with an explicit
+      // marker rather than a missing key, which a failed read would look like. Written only now,
+      // once the new token is confirmed: had the token write failed, the OLD token would still be
+      // in place, and it must stay bound to the account it was minted for. Read back like the
+      // token, because a lost marker would leave the new token beside the previous claim's
+      // destination (GOO-523).
+      await secureSessionStorage.setItem(MERGE_CLAIM_DESTINATION_KEY, UNBOUND_CLAIM_DESTINATION);
+      if (
+        (await secureSessionStorage.getItem(MERGE_CLAIM_DESTINATION_KEY)) !==
+        UNBOUND_CLAIM_DESTINATION
+      ) {
+        throw new Error('merge claim destination was not persisted');
+      }
+    } catch (e) {
+      // Without a stored claim there is no way to carry the journal across, so fall
+      // back to the old behaviour: refuse, rather than sign in and strand it.
+      Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
+      // Once the new token has replaced the previous one, a failure to write its marker would leave
+      // it beside the previous claim's destination, where it could be redeemed into the wrong
+      // account. Clear both rather than leave that pairing. Before that point, nothing is cleared.
+      if (tokenReplaced) await clearMergeClaim();
+      throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes);
+    }
+    // And before the switch: a flow superseded while it wrote the claim must not move the device.
+    // Nor leave the claim it just wrote behind. That claim is unbound and this flow is not going to
+    // switch, so a later permanent session could bind it and redeem; retire it instead.
+    try {
+      step();
+    } catch (e) {
+      await clearMergeClaim();
+      throw e;
+    }
+
+    let switched: Awaited<ReturnType<typeof supabase.auth.signInWithIdToken>>;
+    try {
+      switched = await supabase.auth.signInWithIdToken(credentials);
+    } catch (e) {
+      throw await failedSwitchError(sourceUid, e);
+    }
+    if (switched.error) throw await failedSwitchError(sourceUid, switched.error);
+    const user = switched.data.user;
+    if (!user?.id) {
+      throw await failedSwitchError(sourceUid, new Error('signInWithIdToken returned no user'));
+    }
+
+    // Record where this claim is meant to go BEFORE trying to redeem it. If the redemption below
+    // is refused or interrupted, the token stays pending, and without a recorded destination it
+    // could be redeemed into the wrong account (GOO-557). Written only now, because until the
+    // switch succeeded there was no destination to name. Not read back: if this write is lost,
+    // the claim is left unbound, and only a session proven to be this permanent account may then
+    // redeem it; see pendingClaimVerdict (GOO-523).
+    await secureSessionStorage.setItem(MERGE_CLAIM_DESTINATION_KEY, user.id);
+
+    // Redeem AFTER the switch, because the RPC moves rows into `auth.uid()` and that
+    // has to be the destination account by now.
+    const redeemed = await redeemWithDeadline(claimToken, user.id);
+    if (redeemed.ok) {
+      // The merge HAS happened by here. Clearing the key is housekeeping, so a storage
+      // failure must not turn a successful merge into a reported one — the retry path
+      // treats an already-consumed claim as spent anyway.
+      await clearMergeClaim();
+      return user;
+    }
+    // Not reported when the server refused because the session already moved on: the claim
+    // is untouched and stays pending for the account that is live (GOO-557).
+    if (!isSessionMismatch(redeemed.error)) {
+      Sentry.captureException(toError(redeemed.error), {
+        tags: { flow: 'claimAnonymousData', aborted: String(redeemed.aborted) },
+      });
+    }
+    // Signed in, but the journal has not moved. Nothing is lost — the claim is
+    // unconsumed and the anonymous account is intact — but the user's entries are
+    // invisible until a retry succeeds, so say so rather than let them find an
+    // empty journal. The token and its destination are kept whatever the failure; the
+    // re-bootstrap that follows, and the foreground retries after it, settle it.
+    throw new AnonymousDataMergeDeferredError();
+  } finally {
+    // Released before the display-name update, which does not touch the claim.
+    gateHeldBySignIn = false;
+    release();
+  }
+}
+
+/**
+ * Settles what a failed switch leaves behind, and returns the error the sign-in should throw.
+ * Called under the claim gate.
+ *
+ * A failure does not prove the session never switched. auth-js saves the new session before it
+ * notifies subscribers and rethrows a subscriber's error, and it returns AuthErrors as `{ error }`
+ * rather than throwing, so the live session is the only authority on where the device is now.
+ *
+ *   - Still the minting account: the switch did not happen, and the claim names the account this
+ *     device is still signed in as. Left behind, every attempt would get cannot_claim_self, so it
+ *     is cleared, and the original error stands.
+ *   - A permanent account: the switch did happen. The claim is bound to that account like any
+ *     other, and the user is signed in with a merge pending, which is the deferred outcome rather
+ *     than a failure. "Sign-in failed" would invite a second attempt that can only be refused,
+ *     because a permanent session cannot mint a claim.
+ *   - Anything else, or unreadable: the claim is left unbound, which keeps any anonymous session
+ *     from redeeming it, and the original error stands.
+ */
+async function failedSwitchError(sourceUid: string, original: unknown): Promise<unknown> {
+  let live: User | null = null;
+  try {
+    // Under a deadline, like every read made under the claim gate. A timeout leaves the claim unbound.
+    const { data } = await withAbortDeadline(SESSION_READ_TIMEOUT_MS, () =>
+      supabase.auth.getSession(),
+    );
+    live = data.session?.user ?? null;
+  } catch {
+    live = null;
+  }
+  if (live?.id === sourceUid) {
+    await clearMergeClaim();
+    return original;
+  }
+  if (live && isPermanentSessionUserFor(live, live.id)) {
+    await secureSessionStorage.setItem(MERGE_CLAIM_DESTINATION_KEY, live.id);
+    Sentry.captureException(toError(original), {
+      tags: { flow: 'signInWithIdToken', settled: 'switched' },
+    });
+    return new AnonymousDataMergeDeferredError();
+  }
+  return original;
 }
 
 function extractUser(data: unknown): User | null {

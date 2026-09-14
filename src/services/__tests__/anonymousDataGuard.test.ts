@@ -5,6 +5,13 @@ import {
   mergeDeferredWarning,
   shouldBlockExistingAccountSignIn,
   pendingClaimDecision,
+  isPermanentSessionUserFor,
+  pendingClaimVerdict,
+  UNBOUND_CLAIM_DESTINATION,
+  SignInBusyError,
+  SignInSupersededError,
+  signInAdmission,
+  signInBusyWarning,
 } from '../anonymousDataGuard';
 
 describe('shouldBlockExistingAccountSignIn', () => {
@@ -175,14 +182,162 @@ describe('pendingClaimDecision', () => {
     expect(pendingClaimDecision('user-b', 'user-c')).toBe('hold');
   });
 
-  it('holds when there is no session to compare against', () => {
-    expect(pendingClaimDecision('user-b', null)).toBe('hold');
+  it('asks for permanence proof before an unbound claim is redeemed', () => {
+    // Minted before destinations were recorded, a destination write that did not land, or a crash
+    // between minting and the switch. Holding it outright would strand the journal for the whole
+    // TTL; redeeming it into whatever session is live could move it into an anonymous account the
+    // next sign-in abandons, or into the minter itself while its sign-in is still running
+    // (GOO-523).
+    expect(pendingClaimDecision(UNBOUND_CLAIM_DESTINATION, 'user-c')).toBe('redeem-if-permanent');
   });
 
-  it('keeps the previous behaviour for a claim with no recorded destination', () => {
-    // Minted before destinations were recorded, or the destination write did not land. Holding
-    // it would strand the journal for the claim's whole TTL.
-    expect(pendingClaimDecision(null, 'user-c')).toBe('redeem');
-    expect(pendingClaimDecision(null, null)).toBe('redeem');
+  it('holds a claim whose destination cannot be read', () => {
+    // Storage returns null for a failed read as well as a missing key. A claim bound to B must not
+    // become one any permanent session may take because of a keychain hiccup.
+    expect(pendingClaimDecision(null, 'user-c')).toBe('hold-unknown');
+  });
+
+  it('never mistakes the unbound marker for an account', () => {
+    expect(pendingClaimDecision(UNBOUND_CLAIM_DESTINATION, UNBOUND_CLAIM_DESTINATION)).toBe(
+      'redeem-if-permanent',
+    );
+  });
+});
+
+describe('isPermanentSessionUserFor', () => {
+  it('is false with no user', () => {
+    expect(isPermanentSessionUserFor(null, 'user-b')).toBe(false);
+  });
+
+  it('is false for a different account', () => {
+    expect(isPermanentSessionUserFor({ id: 'user-c', is_anonymous: false }, 'user-b')).toBe(false);
+  });
+
+  it('is false for an anonymous session', () => {
+    expect(isPermanentSessionUserFor({ id: 'user-b', is_anonymous: true }, 'user-b')).toBe(false);
+  });
+
+  it('is false when the user object does not say', () => {
+    expect(isPermanentSessionUserFor({ id: 'user-b' }, 'user-b')).toBe(false);
+  });
+
+  it('is true for the expected permanent account', () => {
+    expect(isPermanentSessionUserFor({ id: 'user-b', is_anonymous: false }, 'user-b')).toBe(true);
+  });
+});
+
+describe('pendingClaimVerdict', () => {
+  const permanentB = { id: 'user-b', is_anonymous: false };
+
+  it('redeems a bound claim for its destination without reading the session', async () => {
+    const readLiveUser = jest.fn(async () => permanentB);
+    await expect(pendingClaimVerdict('user-b', 'user-b', readLiveUser)).resolves.toBe('redeem');
+    expect(readLiveUser).not.toHaveBeenCalled();
+  });
+
+  it('holds a bound claim for any other account without reading the session', async () => {
+    const readLiveUser = jest.fn(async () => permanentB);
+    await expect(pendingClaimVerdict('user-b', 'user-c', readLiveUser)).resolves.toBe(
+      'hold-destination',
+    );
+    expect(readLiveUser).not.toHaveBeenCalled();
+  });
+
+  it('holds a claim whose destination cannot be read, without reading the session', async () => {
+    const readLiveUser = jest.fn(async () => permanentB);
+    await expect(pendingClaimVerdict(null, 'user-b', readLiveUser)).resolves.toBe('hold-unknown');
+    expect(readLiveUser).not.toHaveBeenCalled();
+  });
+
+  it('binds an unbound claim to the live session before redeeming, when it is that permanent account', async () => {
+    // Bound first, so that if this redemption fails and the user then signs into another permanent
+    // account, that account holds the claim rather than taking it on permanence alone.
+    await expect(
+      pendingClaimVerdict(UNBOUND_CLAIM_DESTINATION, 'user-b', async () => permanentB),
+    ).resolves.toBe('redeem-and-bind');
+  });
+
+  it('holds an unbound claim while the live session is anonymous', async () => {
+    // Mid-sign-in the anonymous session is the account that minted the claim; redeeming there
+    // gets cannot_claim_self and clears the token the sign-in is about to use.
+    await expect(
+      pendingClaimVerdict(UNBOUND_CLAIM_DESTINATION, 'user-a', async () => ({
+        id: 'user-a',
+        is_anonymous: true,
+      })),
+    ).resolves.toBe('hold-not-permanent');
+  });
+
+  it('holds an unbound claim when the live session is another account, or none', async () => {
+    await expect(
+      pendingClaimVerdict(UNBOUND_CLAIM_DESTINATION, 'user-c', async () => permanentB),
+    ).resolves.toBe('hold-not-permanent');
+    await expect(
+      pendingClaimVerdict(UNBOUND_CLAIM_DESTINATION, 'user-b', async () => null),
+    ).resolves.toBe('hold-not-permanent');
+  });
+
+  it('holds an unbound claim when the live session cannot be read', async () => {
+    await expect(
+      pendingClaimVerdict(UNBOUND_CLAIM_DESTINATION, 'user-b', async () =>
+        Promise.reject(new Error('refresh failed')),
+      ),
+    ).resolves.toBe('hold-not-permanent');
+  });
+});
+
+describe('SignInBusyError', () => {
+  it('is a named Error that carries why it was refused', () => {
+    const e = new SignInBusyError('claim');
+    expect(e).toBeInstanceOf(Error);
+    expect(e.name).toBe('SignInBusyError');
+    expect(e.reason).toBe('claim');
+    expect(new SignInBusyError('sign-in').message).toContain('sign-in');
+    expect(e.message).toContain('merge');
+  });
+});
+
+describe('signInBusyWarning', () => {
+  it('blames an earlier sign-in only when that is what is running', () => {
+    const warning = signInBusyWarning('sign-in');
+    expect(warning.title).toBe('Still finishing up');
+    expect(warning.message).toContain('earlier sign-in');
+    expect(warning.message).toContain('Nothing has changed');
+  });
+
+  it('says the entries are still moving when a merge retry is what is running', () => {
+    const warning = signInBusyWarning('claim');
+    expect(warning.title).toBe('Still finishing up');
+    expect(warning.message).not.toContain('earlier sign-in');
+    expect(warning.message).toContain('still being moved');
+    expect(warning.message).toContain('Nothing has changed');
+  });
+});
+
+describe('signInAdmission', () => {
+  it('starts when nothing is running', () => {
+    expect(signInAdmission(null, 1000, 120_000)).toBe('start');
+  });
+
+  it('refuses while another sign-in made progress recently', () => {
+    expect(signInAdmission(0, 119_999, 120_000)).toBe('busy');
+  });
+
+  it('lets a new sign-in supersede one that has made no progress for the stale window', () => {
+    // A request that never answers must not refuse every later sign-in until the app is killed.
+    expect(signInAdmission(0, 120_000, 120_000)).toBe('supersede');
+  });
+
+  it('measures from the last progress, so a long but working flow is not superseded', () => {
+    // Started ten minutes ago (a slow 2FA sheet, then a long redeem), last step a minute ago.
+    expect(signInAdmission(540_000, 600_000, 120_000)).toBe('busy');
+  });
+});
+
+describe('SignInSupersededError', () => {
+  it('is a named Error the sign-in screen can ignore', () => {
+    const e = new SignInSupersededError();
+    expect(e).toBeInstanceOf(Error);
+    expect(e.name).toBe('SignInSupersededError');
   });
 });

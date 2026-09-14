@@ -1,0 +1,225 @@
+/**
+ * Finishing a deferred merge outside of bootstrap (GOO-523).
+ *
+ * A merge defers when sign-in switched to the existing account but `claim_anonymous_data` failed,
+ * usually on the same bad network that interrupted it. The claim then waits in SecureStore, and
+ * the server lets it live for one hour (`merge_claim_ttl()`). Its only retry used to be
+ * `initialize()`, which the root layout mounts once, so an app that was backgrounded rather than
+ * killed retried nothing inside that hour. The claim expired and the anonymous account's journal
+ * became unreachable by any future session.
+ *
+ * This runs the same redemption on every return to the foreground and when the network comes
+ * back. What makes it safe to run that often lives elsewhere, on purpose:
+ *
+ *   - Serialising it against the sign-in and the bootstrap is `auth.ts`'s claim gate. A
+ *     single-flight here would only serialise this module's own calls, which is how the first
+ *     attempt at this (#360) went wrong.
+ *   - Refusing to redeem into the wrong account is the destination rule in
+ *     `anonymousDataGuard.pendingClaimVerdict`, backed by the server's expected-caller check.
+ *
+ * What this module decides is the reload, and the follow-up.
+ *
+ * The reload. Bootstrap reloads whatever happens; a retry must reload itself when rows moved, or
+ * the reclaimed journal stays invisible until something unrelated refreshes the store.
+ *
+ *   - The target account is read when the retry runs, not when the listener was registered.
+ *   - The reload is gated on the store still being on that account by UID, not by epoch. The
+ *     server moved the rows into that uid, so a store on that uid should show them, even if it
+ *     left and came back in between (B -> C -> B), when an epoch comparison would skip it.
+ *   - `loadAll` records a failure rather than rejecting, so the reload reports whether it landed.
+ *     One that did not is owed to that account: the claim is already spent, so a later redeem finds
+ *     nothing, and without this the follow-ups would stop while the reclaimed rows stay hidden. An
+ *     owed reload is dropped once the store is on another account, whose own bootstrap loads it.
+ *     The load sequencer stops an older load from overwriting a newer one.
+ *
+ * The follow-up. The triggers alone are not enough. A user who stays in the app produces no
+ * 'active' event, a connected but failing network produces no reconnect, and a trigger that
+ * lands while an earlier attempt still holds the gate is skipped as busy. Each of those would
+ * leave the claim to expire in the foreground while the deferred-merge alert says "we will keep
+ * trying". So an attempt that was skipped as busy, failed without spending the claim, or left a
+ * reload owed schedules another, backing off, for as long as the app stays in the foreground and
+ * up to a cap that outlasts the claim's one-hour lifetime. A new trigger restarts the backoff.
+ *
+ * The bootstrap's own redeem starts a chain too, through `scheduleAfter`. It runs outside this
+ * module, at cold launch and straight after a deferred sign-in, and that second case is the
+ * commonest deferral of all: without it the claim would wait for an 'active' event or a reconnect
+ * that a user who stays in the app never produces.
+ */
+
+import type { SessionScope } from '../store/sessionScope';
+import { reloadOwedAfter, type PendingClaimOutcome } from './mergeClaimOutcome';
+
+export interface MergeClaimRetryDeps {
+  /** Captures the store's current session. */
+  captureScope: () => Pick<SessionScope, 'uid' | 'isCurrent'>;
+  /** The store's uid now. */
+  currentUid: () => string | null;
+  redeem: (isStillCurrent: () => boolean, expectedUid: string) => Promise<PendingClaimOutcome>;
+  /**
+   * Reloads the journal and resolves whether it landed. `loadAll` records a failure as
+   * `store.error` rather than rejecting, so this cannot be read from the promise settling.
+   */
+  reload: () => Promise<boolean>;
+  /**
+   * Whether the app is in the foreground now. A follow-up that comes due in the background does
+   * nothing and ends the chain; the next return to the foreground is a trigger of its own.
+   */
+  isForeground: () => boolean;
+  /** Schedules `run` after `ms` and returns a cancel. Injectable; defaults to setTimeout. */
+  schedule?: (run: () => void, ms: number) => () => void;
+}
+
+export type MergeRetryResult =
+  | 'no-session'
+  | 'failed'
+  | 'nothing-owed'
+  | 'destination-not-current'
+  | 'reloaded'
+  | 'reload-failed';
+
+export interface MergeClaimRetry {
+  /** Runs a retry now, for a trigger such as a return to the foreground. Never rejects. */
+  run: () => Promise<MergeRetryResult>;
+  /**
+   * Starts a follow-up chain from a redeem made outside this module (the bootstrap's), without
+   * attempting now. `uid` is the account it redeemed for, and `loadLanded` whether the load that
+   * followed put the journal on screen: rows that moved but did not load are owed a reload, as
+   * after this module's own attempts. Counts as a trigger: the backoff restarts.
+   */
+  scheduleAfter: (outcome: PendingClaimOutcome, uid: string, loadLanded: boolean) => void;
+  /** Cancels a scheduled follow-up, if there is one. */
+  cancel: () => void;
+}
+
+/** The wait before each follow-up in turn; the last repeats. */
+export const MERGE_RETRY_FOLLOW_UP_DELAYS_MS = [15_000, 30_000, 60_000, 120_000, 300_000] as const;
+
+/**
+ * Follow-ups per trigger. With the delays above this spans about 64 minutes, past the claim's
+ * one-hour server TTL, so a claim is never left without an attempt in its last minutes.
+ */
+export const MERGE_RETRY_MAX_FOLLOW_UPS = 16;
+
+/**
+ * Whether a redeem outcome leaves work that nothing else will pick up in the foreground: it was
+ * skipped because another attempt held the gate, it failed without spending the claim, or the
+ * claim's destination could not be read or bound durably. That last one is a storage failure, not
+ * an answer, so it is retried; a destination known to belong to another account is not. A session
+ * change is not included either; the sign-in or sign-out that caused it bootstraps the new session
+ * itself.
+ */
+export function needsFollowUp(outcome: PendingClaimOutcome): boolean {
+  if (outcome.kind === 'busy') return true;
+  if (outcome.kind === 'held') return outcome.reason === 'destination-unknown';
+  return outcome.kind === 'kept' && (outcome.reason === 'error' || outcome.reason === 'aborted');
+}
+
+export function followUpDelayMs(followUpsSoFar: number): number {
+  const delays = MERGE_RETRY_FOLLOW_UP_DELAYS_MS;
+  return delays[Math.min(followUpsSoFar, delays.length - 1)];
+}
+
+const scheduleWithTimer = (run: () => void, ms: number): (() => void) => {
+  const timer = setTimeout(run, ms);
+  return () => clearTimeout(timer);
+};
+
+interface Attempt {
+  result: MergeRetryResult;
+  followUp: boolean;
+}
+
+/**
+ * One trigger's run of follow-ups. Each trigger gets its own, so two triggers whose attempts
+ * overlap (a resume and a reconnect a moment apart) cannot share, and double-advance, one counter.
+ */
+interface Chain {
+  followUps: number;
+}
+
+export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetry {
+  const schedule = deps.schedule ?? scheduleWithTimer;
+  let cancelFollowUp: (() => void) | null = null;
+  /** The account a reload is owed to: rows moved into it, and the reload after did not land. */
+  let reloadOwedFor: string | null = null;
+
+  const clearFollowUp = () => {
+    if (!cancelFollowUp) return;
+    cancelFollowUp();
+    cancelFollowUp = null;
+  };
+
+  const attempt = async (): Promise<Attempt> => {
+    const scope = deps.captureScope();
+    const uid = scope.uid;
+    if (uid === null) return { result: 'no-session', followUp: false };
+    if (reloadOwedFor !== uid) reloadOwedFor = null;
+    const owed = reloadOwedFor !== null;
+
+    let outcome: PendingClaimOutcome;
+    try {
+      outcome = await deps.redeem(scope.isCurrent, uid);
+    } catch {
+      // Not expected: the redeem reports failure by value. A backstop, because a rejection here
+      // would be unhandled. An owed reload is still owed.
+      return { result: 'failed', followUp: owed };
+    }
+    if (!owed && !reloadOwedAfter(outcome)) {
+      return { result: 'nothing-owed', followUp: needsFollowUp(outcome) };
+    }
+
+    // The rows are in `uid`. If the store has moved to another account, that account's journal is
+    // not this one to refresh, and any later return to `uid` bootstraps it after the commit.
+    if (deps.currentUid() !== uid) {
+      reloadOwedFor = null;
+      return { result: 'destination-not-current', followUp: false };
+    }
+
+    let landed: boolean;
+    try {
+      landed = await deps.reload();
+    } catch {
+      // loadAll records its own failures and resolves; this only keeps an unexpected rejection
+      // from escaping the listener.
+      landed = false;
+    }
+    reloadOwedFor = landed ? null : uid;
+    return {
+      result: landed ? 'reloaded' : 'reload-failed',
+      followUp: !landed || needsFollowUp(outcome),
+    };
+  };
+
+  const scheduleNext = (chain: Chain) => {
+    if (chain.followUps >= MERGE_RETRY_MAX_FOLLOW_UPS) return;
+    const delay = followUpDelayMs(chain.followUps);
+    chain.followUps += 1;
+    cancelFollowUp = schedule(() => {
+      cancelFollowUp = null;
+      if (!deps.isForeground()) return;
+      void execute(chain);
+    }, delay);
+  };
+
+  const execute = async (chain: Chain): Promise<MergeRetryResult> => {
+    clearFollowUp();
+    const { result, followUp } = await attempt();
+    // Cleared again: an overlapping attempt may have scheduled a follow-up while this one ran, and
+    // this attempt's answer is the newer one.
+    clearFollowUp();
+    if (followUp) scheduleNext(chain);
+    return result;
+  };
+
+  return {
+    run: () => execute({ followUps: 0 }),
+    scheduleAfter: (outcome, uid, loadLanded) => {
+      // The newest answer replaces any chain in progress, as in execute.
+      clearFollowUp();
+      if (reloadOwedAfter(outcome) && !loadLanded) reloadOwedFor = uid;
+      else if (loadLanded && reloadOwedFor === uid) reloadOwedFor = null;
+      if (reloadOwedFor === uid || needsFollowUp(outcome)) scheduleNext({ followUps: 0 });
+    },
+    cancel: clearFollowUp,
+  };
+}

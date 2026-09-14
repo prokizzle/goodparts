@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -20,10 +20,14 @@ import { GoogleSignInError, googleSignInFailureCopy } from '../../src/services/g
 import {
   AnonymousDataMergeDeferredError,
   AnonymousDataWouldBeLostError,
+  SignInBusyError,
+  SignInSupersededError,
   anonymousDataWarning,
   mergeDeferredWarning,
+  signInBusyWarning,
 } from '../../src/services/anonymousDataGuard';
 import { useJournalStore } from '../../src/store/journalStore';
+import { hasPendingMergeClaim } from '../../src/supabase/auth';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { Radius, hitSlopToReach } from '../../src/design-tokens/spacing';
 
@@ -32,9 +36,22 @@ export default function SignInScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [pending, setPending] = useState<AuthProvider | null>(null);
+  // Set synchronously on tap. `pending` is read from the render that handled the tap, and two
+  // taps before the next render share it, so it cannot stop a second native flow on its own.
+  const inFlight = useRef(false);
+  // The Close button stays live while a sign-in runs, so the flow can outlive this screen. Once
+  // the screen has unmounted, navigating back would pop whatever the user has moved to since.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const handleSignIn = async (provider: AuthProvider) => {
-    if (pending) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setPending(provider);
     // Whether the store has been re-bootstrapped by the time we leave. If the session swapped
     // and something after the swap then failed (the merge-claim redemption, say), the store has
@@ -57,25 +74,46 @@ export default function SignInScreen() {
       // never rethrows), so no catch is needed here.
       await useJournalStore.getState().initialize();
       reBootstrapped = true;
-      router.back();
+      if (mounted.current) router.back();
     } catch (e) {
+      // A newer sign-in replaced this one after it stalled. Anything this flow would say now is
+      // stale, so say nothing. The re-bootstrap below still runs: this flow may have switched the
+      // session before it noticed, the newer flow may have given up without switching, and a
+      // bootstrap that found the claim gate busy leaves the reload to whoever held it, which was
+      // this flow. A second bootstrap for the same session is harmless (GOO-523).
+      if (e instanceof SignInSupersededError) return;
       // Refused rather than failed: this device holds entries that signing in to
       // an existing account would strand, so nothing happened on purpose. Say so
       // in those terms — "sign-in failed, try again" would invite the user to
       // retry until it worked, which is exactly what must not happen (GOO-354).
       // Signed in, but the journal has not moved across yet. The session HAS
       // switched, so this is not a failed sign-in — reload and leave, then explain
-      // why the journal looks emptier than they expect. A retry runs on next launch.
+      // why the journal looks emptier than they expect. It is retried by the initialize()
+      // below, on every return to the foreground, when the network comes back, and at the next
+      // launch (GOO-523).
       if (e instanceof AnonymousDataMergeDeferredError) {
         await useJournalStore.getState().initialize();
         reBootstrapped = true;
-        const warning = mergeDeferredWarning();
-        Alert.alert(warning.title, warning.message);
-        router.back();
+        // That re-bootstrap often finishes the merge itself: an earlier response that was lost, or
+        // an abort after the server had committed. Say the entries have not moved only while a
+        // claim is still waiting; otherwise they are already on screen (GOO-523).
+        if (await hasPendingMergeClaim()) {
+          const warning = mergeDeferredWarning();
+          Alert.alert(warning.title, warning.message);
+        }
+        if (mounted.current) router.back();
         return;
       }
       if (e instanceof AnonymousDataWouldBeLostError) {
         const warning = anonymousDataWarning(e.entryCount, e.pendingTakeCount);
+        Alert.alert(warning.title, warning.message);
+        return;
+      }
+      // An earlier sign-in is still finishing (usually one started from this screen before it was
+      // closed and opened again), or a merge retry held the claim longer than a sign-in waits.
+      // Nothing was changed, so this is neither a failure nor worth retrying until it works.
+      if (e instanceof SignInBusyError) {
+        const warning = signInBusyWarning(e.reason);
         Alert.alert(warning.title, warning.message);
         return;
       }
@@ -87,6 +125,7 @@ export default function SignInScreen() {
       const copy = googleSignInFailureCopy(e instanceof GoogleSignInError ? e.kind : 'other');
       Alert.alert(copy.title, copy.message);
     } finally {
+      inFlight.current = false;
       setPending(null);
       // Cheap on the paths that never switched (a cancelled sheet, a refused sign-in): it
       // re-reads the session already in place. On the paths that DID switch and then failed,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { AppState, Platform } from "react-native";
 import {
   Stack,
@@ -28,6 +28,7 @@ import { AppLockGate } from "../src/components/AppLockGate";
 import { isRunningInExpoGo } from "expo";
 import { loadTranscriptionPreference } from "../src/services/transcriptionPreference";
 import { createForegroundReload } from "../src/services/foregroundReload";
+import { useNetworkStatus } from "../src/hooks/useNetworkStatus";
 import {
   beforeBreadcrumb,
   buildSentryIntegrations,
@@ -147,6 +148,12 @@ function RootLayout() {
     [loadAll],
   );
 
+  // A deferred merge claim lives one hour on the server, and a cold launch used to be its only
+  // retry, so an app that was merely backgrounded let it expire and stranded the journal it was
+  // carrying (GOO-523). The retry and its follow-ups live in the store, so these triggers and the
+  // bootstrap feed one chain; serialising it against the sign-in is auth.ts's claim gate.
+  const retryPendingMerge = useJournalStore((s) => s.retryPendingMerge);
+
   // The launch-time sync never prompts (GOO-489), so a user who grants notifications
   // later — in system Settings, or on iOS after a denial — would otherwise stay
   // unregistered until the next cold start. Re-run on every return to the foreground;
@@ -156,13 +163,29 @@ function RootLayout() {
     const sub = AppState.addEventListener('change', (next) => {
       if (next !== 'active') return;
       Promise.resolve(syncPushTokenToServer()).catch(() => {});
-      // Same listener rather than its own: both are "re-check what a cold start checked".
-      // The healthy case is one synchronous store read, which is what makes it cheap enough
-      // to run on every resume.
+      // Same listener rather than its own: all three are "re-check what a cold start checked".
+      // Independent calls, not chained: a slow claim redeem must not hold up the load retry, and
+      // the store's load sequencer settles any overlap between the two. The healthy case is a gate
+      // check plus one SecureStore read for the claim (nothing at all on the Firebase fallback,
+      // which mints no claims) and one synchronous store read for the load, which is what makes it
+      // cheap enough to run on every resume.
+      void retryPendingMerge();
       void retryFailedLoad();
     });
     return () => sub.remove();
-  }, [retryFailedLoad]);
+  }, [retryFailedLoad, retryPendingMerge]);
+
+  // A merge usually defers because the network dropped, and a user who stays in the app never
+  // produces an 'active' event, so the network coming back is a trigger too. Only the
+  // offline-to-online edge retries. A network that stays connected but fails produces no edge;
+  // that case is covered by the follow-ups an attempt schedules for itself (mergeClaimRetry.ts).
+  const online = useNetworkStatus();
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    const reconnected = !wasOnline.current && online;
+    wasOnline.current = online;
+    if (reconnected) void retryPendingMerge();
+  }, [online, retryPendingMerge]);
 
   useEffect(() => {
     if (!rootNavigationState?.key) return;

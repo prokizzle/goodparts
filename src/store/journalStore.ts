@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { AppState } from 'react-native';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from '../services/sentry';
@@ -27,6 +28,9 @@ import { pendingTranscriptionsAfterSessionChange } from './pendingTranscriptionS
 import { captureSession, type SessionIdentity } from './sessionScope';
 import { authSessionTransition } from './authSessionSync';
 import { isStaleBootstrapAfterAuthRead } from './bootstrapSessionCheck';
+import { createLoadSequencer } from './loadSequence';
+import { createMergeClaimRetry } from '../services/mergeClaimRetry';
+import { reloadOwedAfter, type PendingClaimOutcome } from '../services/mergeClaimOutcome';
 /** Shared so both submit paths reject with the identical, user-facing wording. */
 const SUBMIT_TIMEOUT_MESSAGE = 'Saving timed out. Please try again.';
 
@@ -54,6 +58,20 @@ const SUBMIT_HOOK_TIMEOUT_MS = 5_000;
  * different account never inherits it.
  */
 const locallyReadInsightIds = new Set<string>();
+
+/**
+ * Orders overlapping `loadAll` calls: a load writes only if no load that started after it already
+ * has, so a refresh that started before a merge committed cannot take the reclaimed journal back
+ * off the screen (GOO-523). Module-level for the same reason as the set above: it must not
+ * trigger renders, and only loadAll reads it.
+ */
+const loads = createLoadSequencer();
+
+/**
+ * Counts loadMoreEntries requests, so a page that is dropped clears the footer spinner only while
+ * no newer page request owns it (GOO-523).
+ */
+let loadMoreGeneration = 0;
 
 export interface EntrySubmitOptions {
   /**
@@ -209,6 +227,12 @@ interface JournalState {
   /** Drop the card matching `jobId` — the success handoff AND the Discard drop. */
   resolvePendingTranscription: (jobId: string) => void;
   loadAll: () => Promise<void>;
+  /**
+   * Retries a deferred merge claim now, reloading if rows moved, with follow-ups while it stays
+   * unsettled; see services/mergeClaimRetry.ts. For the root layout's triggers: a return to the
+   * foreground and a reconnect. Never rejects.
+   */
+  retryPendingMerge: () => Promise<void>;
   /** Clear every slice that belongs to one account, keeping session identity itself. */
   clearAccountScopedState: () => void;
   /** The current session identity, for session-scoped writes (see sessionScope.ts). */
@@ -508,9 +532,20 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // Scoped like everything else this bootstrap does after adopting the uid. The redemption
       // awaits a secure-storage read before its RPC, and a switch landing there would redeem
       // this device's pending claim into whichever account signed in meanwhile (GOO-556).
+      //
+      // A 'busy' result means another claim actor holds auth.ts's claim gate, and this bootstrap
+      // does not wait for it, because the holder owns the reload: the sign-in screen re-bootstraps
+      // once nativeSignIn returns, and the foreground retry reloads while the store is on the
+      // account the rows moved into (GOO-523).
       const bootstrapSession = captureSession(() => get().sessionIdentity());
-      if (USE_SUPABASE && (await redeemPendingMergeClaim(bootstrapSession.isCurrent, uid))) {
-        addAppBreadcrumb('auth', 'Pending account merge completed');
+      let claim: PendingClaimOutcome | null = null;
+      if (USE_SUPABASE) {
+        claim = await redeemPendingMergeClaim(bootstrapSession.isCurrent, uid, 'bootstrap');
+        if (claim.kind === 'merged') {
+          addAppBreadcrumb('auth', 'Pending account merge completed');
+        } else if (claim.kind === 'busy') {
+          addAppBreadcrumb('auth', 'Pending account merge left to the claim gate holder');
+        }
       }
       // Re-checked after redemption, and restarted rather than abandoned. If the session moved
       // during the claim read, falling through would reach loadAll() with whatever uid is live —
@@ -521,6 +556,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         void get().initialize();
         return;
       }
+      // Registered before the load as well as after it. loadAll has no deadline, so if it never
+      // settles the hand-over below never runs, and a claim this bootstrap already consumed would
+      // leave its rows hidden with nothing left to retry. The follow-up this schedules reloads under
+      // a deadline, and the load sequencer keeps the two loads from overwriting each other; the
+      // hand-over after the load settles or keeps the debt (GOO-523).
+      if (claim && reloadOwedAfter(claim)) mergeClaimRetry.scheduleAfter(claim, uid, false);
       await get().loadAll();
       // And after the load. If the session moved while it was in flight, loadAll dropped its
       // writes without setting `error`, so the seed gate below would read an empty store as a
@@ -531,6 +572,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         return;
       }
       addAppBreadcrumb('journal', 'Journal data loaded');
+      // A claim this bootstrap could not settle gets follow-ups, and so do rows it moved that the
+      // load above did not put on screen. This bootstrap is often the one straight after a deferred
+      // sign-in, and a user who then stays in the app produces no return to the foreground or
+      // reconnect to retry either before the claim expires. Handed over after the load, so the
+      // retry knows whether the journal landed (GOO-523).
+      if (claim) mergeClaimRetry.scheduleAfter(claim, uid, !get().error);
       // Fire-and-forget after data loads (entry count is known): a brand-new user
       // gets backend-personalized prompts. Best-effort — must not block or fail
       // bootstrap; client-templated prompts already cover the gap. Gate on a
@@ -840,6 +887,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // below and the store is written when they resolve, so a sign-out or an account switch
     // in between would otherwise land the old session's rows under the new one (GOO-556).
     const session = captureSession(() => get().sessionIdentity());
+    // Taken before any await, so the order is the order the loads started in (GOO-523).
+    const ticket = loads.begin();
     try {
       set({ isLoading: true });
 
@@ -900,16 +949,28 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         // OR in toFSInsight, never assignment: a read this session outranks a server row
         // fetched before the write landed. Monotonic, so it can only agree with server.
         const sbInsights: FSInsight[] = i.map(toFSInsight);
-        session.write(() => set({
-          entries: sbEntries.sort(sortByCreatedAtDesc),
-          parts: sbParts, mentions: sbMentions, insights: sbInsights,
-          trialEntriesUsed: prof.trialEntriesUsed,
-          subscriptionStatus: prof.subscriptionStatus,
-          serverPrompts: prompts,
-          hasMoreEntries: hasMore,
-          isLoadingMore: false, entriesPageError: null,
-          isLoading: false, error: null,
-        }));
+        // A load that a newer one has already overtaken still clears the spinner, as before, but
+        // writes no data: what it fetched is older than what is on screen. One that started before
+        // a newer load FAILED writes its data but leaves that error standing (GOO-523; see
+        // loadSequence.ts).
+        session.write(() => {
+          const write = loads.claimSuccess(ticket);
+          if (write === 'skip') {
+            set({ isLoading: false });
+            return;
+          }
+          set({
+            entries: sbEntries.sort(sortByCreatedAtDesc),
+            parts: sbParts, mentions: sbMentions, insights: sbInsights,
+            trialEntriesUsed: prof.trialEntriesUsed,
+            subscriptionStatus: prof.subscriptionStatus,
+            serverPrompts: prompts,
+            hasMoreEntries: hasMore,
+            isLoadingMore: false, entriesPageError: null,
+            isLoading: false,
+            ...(write === 'apply' ? { error: null } : {}),
+          });
+        });
         return;
       }
 
@@ -988,12 +1049,20 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         });
       });
 
-      session.write(() => set({
-        entries: entries.sort(sortByCreatedAtDesc), parts, mentions, insights,
-        // The legacy Firestore path loads a single page and does not paginate.
-        hasMoreEntries: false, isLoadingMore: false, entriesPageError: null,
-        isLoading: false, error: null,
-      }));
+      session.write(() => {
+        const write = loads.claimSuccess(ticket);
+        if (write === 'skip') {
+          set({ isLoading: false });
+          return;
+        }
+        set({
+          entries: entries.sort(sortByCreatedAtDesc), parts, mentions, insights,
+          // The legacy Firestore path loads a single page and does not paginate.
+          hasMoreEntries: false, isLoadingMore: false, entriesPageError: null,
+          isLoading: false,
+          ...(write === 'apply' ? { error: null } : {}),
+        });
+      });
     } catch (e) {
       // GOO-507: capture the normalized Error, never the raw thrown value —
       // Supabase/Firestore reject with plain objects, and a raw capture produced
@@ -1007,8 +1076,20 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // Scoped like the success paths, and for the same reason: a failure belonging to the
       // previous session must not paint an error banner over the new one's journal, nor
       // clear an isLoading that the new session's own load has just set.
-      session.write(() => set({ error: String(e), isLoading: false, isLoadingMore: false, entriesPageError: null }));
+      // And ordered like them: an overtaken load's failure must not paint an error over a newer
+      // load's journal. A failure does not advance the order, so an older load that succeeds after
+      // it still shows its journal, but it leaves this error standing, because the error is what
+      // tells the foreground load retry to fetch what this load was meant to (GOO-523).
+      session.write(() => set(loads.mayWriteFailure(ticket)
+        ? { error: String(e), isLoading: false, isLoadingMore: false, entriesPageError: null }
+        : { isLoading: false }));
     }
+  },
+
+  retryPendingMerge: async () => {
+    // The Firebase fallback mints no claims.
+    if (!USE_SUPABASE) return;
+    await mergeClaimRetry.run();
   },
 
   loadMoreEntries: async () => {
@@ -1023,6 +1104,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // clearing), so an old page could match the cursor and append onto the new account's feed
     // (GOO-556).
     const session = captureSession(() => get().sessionIdentity());
+    // The full load this page is being fetched against. See the check after the fetch.
+    const loadMark = loads.appliedMark();
+    const generation = ++loadMoreGeneration;
     set({ isLoadingMore: true, entriesPageError: null });
     try {
       const page = (await sb.loadMoreEntries(cursor, PAGE_SIZE)).map(toFSEntry);
@@ -1032,8 +1116,16 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // while this page was in flight. If the tail cursor moved, our page was
       // fetched against a stale position — drop it rather than append onto a
       // different list (loadAll already reset isLoadingMore).
-      if (nextCursor(current) !== cursor) {
-        set({ isLoadingMore: false });
+      //
+      // The cursor alone misses a reload that kept the same tail: after a merge, every reclaimed
+      // row can be older than the tail, so the reload shows the same last entry while rows now
+      // exist between it and this page. Appending would page straight past them. So a page is also
+      // dropped if any full load has written since it was requested (GOO-523).
+      if (nextCursor(current) !== cursor || loads.appliedMark() !== loadMark) {
+        // The full load that replaced the feed already cleared the footer spinner, and a page
+        // request started since then owns it now. Clearing it here would let the list request that
+        // page a second time.
+        if (generation === loadMoreGeneration) set({ isLoadingMore: false });
         return;
       }
       const merged = appendPage(current, page);
@@ -1051,7 +1143,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       });
       // Keep the loaded entries visible; the feed footer surfaces a retry. Scoped like the
       // success path: a page error from the previous account must not put a retry footer on
-      // the new account's feed.
+      // the new account's feed. And, like the dropped-page branch, only while no newer page
+      // request owns the footer: a request a full load overtook must not clear the newer one's
+      // spinner or put a stale retry footer over it (GOO-523).
+      if (generation !== loadMoreGeneration) return;
       session.write(() => set({ isLoadingMore: false, entriesPageError: 'Could not load more entries.' }));
     }
   },
@@ -1740,3 +1835,37 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     }
   },
 }));
+
+/**
+ * The one retry for deferred merge claims (GOO-523). Created once for the process, so the root
+ * layout's triggers and the bootstrap's own redeem feed a single follow-up chain rather than one
+ * per caller. Its dependencies read the store when a retry runs, not when this is created.
+ */
+const mergeClaimRetry = createMergeClaimRetry({
+  captureScope: () => captureSession(() => useJournalStore.getState().sessionIdentity()),
+  currentUid: () => useJournalStore.getState().uid,
+  redeem: (isStillCurrent, expectedUid) =>
+    redeemPendingMergeClaim(isStillCurrent, expectedUid, 'foreground'),
+  // Landed means the load's write applied: the store is still on the session it was loaded for, and
+  // there is no error. loadAll records a failure rather than rejecting, and drops its write without
+  // an error when the session moves mid-load (B -> C -> B included), so both are checked. An older
+  // load that succeeds after a newer one failed keeps that error standing (loadSequence.ts), which
+  // correctly reads as not landed.
+  //
+  // Bounded like the store's other reloads: loadAll has no deadline, and a load that never settles
+  // would otherwise hold the retry attempt forever, so no follow-up would ever be scheduled. A
+  // timeout reads as not landed and leaves the reload owed. The abandoned load keeps running, and
+  // the load sequencer stops it overwriting a newer one if it ever settles.
+  reload: async () => {
+    const scope = captureSession(() => useJournalStore.getState().sessionIdentity());
+    try {
+      await withStoreTimeout(useJournalStore.getState().loadAll(), RELOAD_TIMEOUT_MS, 'Reload timed out');
+    } catch {
+      return false;
+    }
+    return scope.isCurrent() && useJournalStore.getState().error === null;
+  },
+  // 'inactive' counts as foreground: iOS reports it for system sheets and Notification Centre over
+  // a running app, and 'unknown' at launch. Only a backgrounded app skips a follow-up.
+  isForeground: () => AppState.currentState !== 'background',
+});

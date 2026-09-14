@@ -10,18 +10,12 @@
  * The same root layout already re-runs `syncPushTokenToServer` on every `active`. This is the
  * same idea applied to the thing the user actually looks at.
  *
- * REDUCED FROM WHAT GOO-523 ASKED FOR, DELIBERATELY.
- *
- * This started as a foreground retry of a pending anonymous-to-account MERGE claim. Review
- * found three ways that raced the sign-in path, all tracing to one root cause: the claim is a
- * bare token minted before the session switch, so it names the source account and never the
- * destination, and `nativeSignIn` redeems it directly as well — two independent redeemers of
- * a single-use token, only one of which any guard here could serialise.
- *
- * Fixing that means changing the claim protocol on the path that strands people's journals,
- * which is its own PR against its own spec. So this touches no claims at all. It keeps the
- * half that is safe and still useful, and GOO-523's actual complaint — a deferred merge whose
- * one-hour TTL expires before the next cold launch — remains open.
+ * This module started as a foreground retry of a pending MERGE claim too (#360). Review found
+ * that a retry here could only serialise its own calls while `nativeSignIn` redeemed the same
+ * single-use token directly, so the claim half was taken out. It now lives in
+ * `mergeClaimRetry.ts`, behind the claim gate in `supabase/auth.ts` that every redeemer shares
+ * (GOO-523). This one still matters after a merge: a reload that fails there leaves `error` set,
+ * and this is what retries it.
  */
 
 export interface ForegroundReloadDeps {
@@ -84,16 +78,16 @@ export function createForegroundReload(
     // The guard tracks the REAL reload; the timeout only bounds what the caller is told.
     //
     // Racing the guard itself was wrong. `loadAll` has no cancellation, so it keeps running
-    // past the timeout with `isLoading` still set — and releasing the guard at 30s let the
-    // next foreground start a SECOND load against the same store while the first was still
-    // in flight. A late first response then overwrites the newer data and clears `isLoading`
-    // out from under it.
+    // past the timeout with `isLoading` still set, and releasing the guard at 30s let the next
+    // foreground start a SECOND six-query load while the first was still in flight. The store
+    // now drops the data from a load a newer one has overtaken (`store/loadSequence.ts`,
+    // GOO-523), so the overlap no longer puts older rows on screen, but it still doubles the
+    // traffic on the flaky connection that made the first load slow.
     //
     // So `inFlight` is released only when the reload genuinely settles. The cost is that a
-    // request which never settles at all disables later attempts; accepted, because two
-    // concurrent loads writing one store is the worse outcome, and a promise that never
-    // settles means something beneath supabase-js has failed in a way this cannot repair.
-    // The real fix is for the store to ignore a write from a superseded load — GOO-556.
+    // request which never settles at all disables later attempts; accepted, because a promise
+    // that never settles means something beneath supabase-js has failed in a way this cannot
+    // repair.
     // Invoked synchronously, not deferred through a microtask, so a second call in the same
     // tick finds the guard already set rather than racing to start its own reload.
     let started: Promise<boolean>;

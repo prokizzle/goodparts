@@ -1047,14 +1047,29 @@ export async function getEntryStatus(entryId: string): Promise<EntryRow | null> 
  * Must be called while still anonymous — `create_merge_claim` refuses any other
  * kind of session, because redeeming a claim deletes the account it names.
  */
-export async function createMergeClaim(): Promise<string> {
-  await requireSupabaseSession();
-  const { data, error } = await supabase.rpc('create_merge_claim');
+export async function createMergeClaim(
+  /** Bounds the request; the sign-in mints under the claim gate and must not hold it forever. */
+  signal?: AbortSignal,
+): Promise<{
+  token: string;
+  /**
+   * The anonymous account this claim was minted from, from the same session read that authorised
+   * the mint. The caller must not take it from a separate read: the session could move in between,
+   * and the claim would then be settled against the wrong source (GOO-523).
+   */
+  sourceUid: string;
+}> {
+  const sourceUid = await requireSupabaseSession();
+  // Checked after the session read, which the signal cannot interrupt: a caller that gave up while
+  // it was pending must not have the mint sent afterwards (GOO-523).
+  if (signal?.aborted) throw new Error('create_merge_claim abandoned before it was sent');
+  const request = supabase.rpc('create_merge_claim');
+  const { data, error } = await (signal ? request.abortSignal(signal) : request);
   if (error) throw error;
   if (typeof data !== 'string' || data.length === 0) {
     throw new Error('create_merge_claim returned no token');
   }
-  return data;
+  return { token: data, sourceUid };
 }
 
 /**
@@ -1062,15 +1077,28 @@ export async function createMergeClaim(): Promise<string> {
  *
  * Called after the session has switched, so `auth.uid()` is the destination. The
  * RPC is single-use and dies with the anonymous account it consumes.
+ *
+ * `signal` bounds the wait (GOO-523). It reaches only the request itself, not the session read
+ * before it. What an aborted call fails with depends on the fetch underneath and on timing: under
+ * Expo's fetch, an abort before the response headers arrive surfaces as a generic "fetch failed"
+ * error, and one while the body is being read as an AbortError. So a caller must detect an abort
+ * from its own `signal.aborted`, never from the error, and read it as "outcome unknown", never as
+ * spent: the server may still have committed.
  */
 export async function claimAnonymousData(
   token: string,
   /** The DESTINATION account the journal should move into; see submitEntry (GOO-557). */
   expectedUid?: string | null,
+  signal?: AbortSignal,
 ): Promise<void> {
   await requireSupabaseSession();
+  // Checked after the session read, which the signal cannot interrupt: a caller that gave up while
+  // it was pending, and may have released the claim gate, must not have the redemption sent
+  // afterwards (GOO-523).
+  if (signal?.aborted) throw new Error('claim_anonymous_data abandoned before it was sent');
+  const request = supabase.rpc('claim_anonymous_data', { p_token: token });
   const { error } = await withExpectedCaller(
-    supabase.rpc('claim_anonymous_data', { p_token: token }),
+    signal ? request.abortSignal(signal) : request,
     expectedUid,
   );
   if (error) throw error;
