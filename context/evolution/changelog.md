@@ -303,3 +303,15 @@ disk.
 ## 2026-09-13 — Account-switch PR review corrections
 
 Removed synchronous submit scope checks; the expected-caller RPC contract and upload owner assertion from GOO-557 enforce account ownership after authentication. Old pagination completions no longer clear a newer session’s loading flag. Added a real store race regression and retained audio on account mismatch because an earlier timed-out admit may already reference the retry path.
+
+## 2026-09-14 — Expired deferred merge claims surface once instead of disappearing silently
+
+Deferred anonymous-to-account merge claims no longer drop `claim_not_found` and `not_anonymous`
+in silence. `redeemPendingMergeClaim()` now reports those spent outcomes to Sentry with the
+stored anonymous source uid, while still dropping `cannot_claim_self` quietly because that path
+means the session never left the minting account. The journal store records a one-shot notice for
+the observable spent outcomes, but only publishes them while the same account still owns the
+attempt; `claim_not_found` waits for its owed reload result so a previously committed merge does
+not raise a false data-loss alert. A root presenter alerts the notice once so a user who was
+previously told "we’ll keep trying" is not left with silent, stranded rows after the claim is
+gone.

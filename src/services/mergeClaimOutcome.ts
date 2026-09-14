@@ -26,6 +26,8 @@ export type ClaimRpcFailure =
   | 'session_moved'
   | 'error';
 
+export type ObservableClaimFailure = 'claim_not_found' | 'not_anonymous';
+
 export type PendingClaimOutcome =
   /** Another claim actor holds the gate; it owns the outcome. */
   | { kind: 'busy' }
@@ -40,6 +42,10 @@ export type PendingClaimOutcome =
   | { kind: 'kept'; reason: 'aborted' | 'session_mismatch' | 'session_moved' | 'error' };
 
 const SPENT_CODES = ['claim_not_found', 'not_anonymous', 'cannot_claim_self'] as const;
+
+export function isObservableClaimFailure(failure: ClaimRpcFailure): failure is ObservableClaimFailure {
+  return failure === 'claim_not_found' || failure === 'not_anonymous';
+}
 
 function messageOf(error: unknown): string {
   if (typeof error !== 'object' || error === null) return '';
@@ -98,8 +104,9 @@ export function reloadOwedAfter(outcome: PendingClaimOutcome): boolean {
  * Whether a failure is worth a Sentry event.
  *
  * Silent: the guard refusing a call made under a session that has already gone
- * (`session_mismatch`, `session_moved`), and the spent codes, which stay unreported as before —
- * surfacing an expired claim is GOO-524's.
+ * (`session_mismatch`, `session_moved`) and `cannot_claim_self`, whose sign-in never switched.
+ * Observable spent outcomes (`claim_not_found`, `not_anonymous`) are reported so a claim that is
+ * gone, and no longer retrying, does not disappear in silence (GOO-524).
  *
  * A foreground retry reports a real failure once per token. It runs on every resume, and an
  * offline device would otherwise send the same event on each one for as long as the claim lives.
@@ -109,6 +116,10 @@ export function shouldReportClaimFailure(
   caller: MergeClaimCaller,
   alreadyReportedForToken: boolean,
 ): boolean {
+  if (isObservableClaimFailure(failure)) {
+    if (caller === 'bootstrap') return true;
+    return !alreadyReportedForToken;
+  }
   if (failure !== 'error' && failure !== 'aborted') return false;
   if (caller === 'bootstrap') return true;
   return !alreadyReportedForToken;

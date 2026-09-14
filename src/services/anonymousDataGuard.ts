@@ -1,3 +1,5 @@
+import type { ObservableClaimFailure } from './mergeClaimOutcome';
+
 /**
  * Refuses a sign-in that would strand the journal written before signing in.
  *
@@ -132,6 +134,17 @@ export function mergeDeferredWarning(): AnonymousDataWarning {
       'Your earlier entries from this device have not moved across yet, so they are ' +
       'not in your journal right now. Nothing has been lost. We will keep trying, and ' +
       'they will appear once it succeeds.',
+  };
+}
+
+/** What the app shows when a deferred merge claim is gone and automatic retries have stopped. */
+export function mergeClaimFailureWarning(reason: ObservableClaimFailure): AnonymousDataWarning {
+  return {
+    title: 'Earlier entries still need help',
+    message:
+      reason === 'claim_not_found'
+        ? 'Your earlier entries from this device could not be moved into this account before the transfer expired, so they are not in your journal here. We are no longer retrying automatically. Please contact us so we can help.'
+        : 'Your earlier entries from this device could not be moved into this account automatically, so they are not in your journal here. We are no longer retrying automatically. Please contact us so we can help.',
   };
 }
 

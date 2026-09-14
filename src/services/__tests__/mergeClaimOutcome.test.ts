@@ -99,18 +99,22 @@ describe('reloadOwedAfter', () => {
 });
 
 describe('shouldReportClaimFailure', () => {
-  const silent: ClaimRpcFailure[] = [
-    'session_mismatch',
-    'session_moved',
-    'claim_not_found',
-    'not_anonymous',
-    'cannot_claim_self',
-  ];
+  const silent: ClaimRpcFailure[] = ['session_mismatch', 'session_moved', 'cannot_claim_self'];
 
   it.each(silent)('never reports %s, from either caller', (failure) => {
     expect(shouldReportClaimFailure(failure, 'bootstrap', false)).toBe(false);
     expect(shouldReportClaimFailure(failure, 'foreground', false)).toBe(false);
   });
+
+  it.each(['claim_not_found', 'not_anonymous'] as const)(
+    'reports %s from bootstrap, and once per token from the foreground',
+    (failure) => {
+      expect(shouldReportClaimFailure(failure, 'bootstrap', false)).toBe(true);
+      expect(shouldReportClaimFailure(failure, 'bootstrap', true)).toBe(true);
+      expect(shouldReportClaimFailure(failure, 'foreground', false)).toBe(true);
+      expect(shouldReportClaimFailure(failure, 'foreground', true)).toBe(false);
+    },
+  );
 
   it.each(['error', 'aborted'] as const)('always reports %s from bootstrap', (failure) => {
     expect(shouldReportClaimFailure(failure, 'bootstrap', false)).toBe(true);

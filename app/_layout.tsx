@@ -40,6 +40,7 @@ import {
   ForegroundHandoffPresenter,
   ForegroundHandoffProvider,
 } from "../src/components/foregroundHandoff/ForegroundHandoff";
+import { PendingMergeFailurePresenter } from "../src/components/mergeClaim/PendingMergeFailurePresenter";
 
 // Without a DSN (e.g. running the dev client against local Metro, which doesn't
 // load the EAS-only EXPO_PUBLIC_SENTRY_DSN) the native SDK can't connect and
@@ -317,6 +318,7 @@ function RootLayout() {
                     />
                     </Stack>
                     <ForegroundHandoffPresenter />
+                    <PendingMergeFailurePresenter />
                   </RecordingProvider>
                 </AppLockGate>
               </ForegroundHandoffProvider>

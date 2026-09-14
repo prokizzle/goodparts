@@ -31,6 +31,7 @@ import {
 import { createClaimGate } from '../services/mergeClaimGate';
 import {
   classifyClaimFailure,
+  isObservableClaimFailure,
   isGateWedged,
   outcomeForFailure,
   shouldReportClaimFailure,
@@ -178,6 +179,12 @@ const MERGE_CLAIM_KEY = 'goodparts.pendingMergeClaim';
  * pendingClaimVerdict (GOO-557).
  */
 const MERGE_CLAIM_DESTINATION_KEY = 'goodparts.pendingMergeClaimDestination';
+/**
+ * The anonymous account a pending claim was minted from. Advisory only: unlike the destination it
+ * is not part of the safety proof, but carrying it lets a spent claim be reported with the uid
+ * that is now stranded.
+ */
+const MERGE_CLAIM_SOURCE_KEY = 'goodparts.pendingMergeClaimSource';
 
 /** How long a sign-in waits for another claim actor to finish before refusing. */
 const MERGE_CLAIM_GATE_WAIT_MS = 15_000;
@@ -232,6 +239,7 @@ async function clearMergeClaim(): Promise<void> {
   await secureSessionStorage.removeItem(MERGE_CLAIM_KEY);
   // The destination only means anything alongside its token, so it goes with it.
   await secureSessionStorage.removeItem(MERGE_CLAIM_DESTINATION_KEY);
+  await secureSessionStorage.removeItem(MERGE_CLAIM_SOURCE_KEY);
 }
 
 /** Rejects a call whose deadline passed; see withAbortDeadline. */
@@ -398,6 +406,7 @@ async function redeemStoredClaim(
 ): Promise<PendingClaimOutcome> {
   const claimToken = await secureSessionStorage.getItem(MERGE_CLAIM_KEY);
   if (!claimToken) return { kind: 'none' };
+  const claimSourceUid = await secureSessionStorage.getItem(MERGE_CLAIM_SOURCE_KEY);
   // Only the account this claim was minted to move into may redeem it. Any other session holds
   // it untouched: the token is left in place for its own account, whose next attempt redeems it
   // (GOO-557). A claim with no recorded destination goes only to a session proven to be that
@@ -452,8 +461,11 @@ async function redeemStoredClaim(
   if (outcome.kind === 'spent') await clearMergeClaim();
   if (shouldReportClaimFailure(failure, caller, foregroundFailureReportedFor.has(claimToken))) {
     foregroundFailureReportedFor.add(claimToken);
+    const tags: Record<string, string> = { flow: 'redeemPendingMergeClaim', caller, failure };
+    if (isObservableClaimFailure(failure) && claimSourceUid) tags.anonymousUid = claimSourceUid;
     Sentry.captureException(toError(redeemed.error), {
-      tags: { flow: 'redeemPendingMergeClaim', caller, failure },
+      tags,
+      extra: isObservableClaimFailure(failure) ? { anonymousUid: claimSourceUid ?? null } : undefined,
     });
   }
   return outcome;
@@ -702,6 +714,12 @@ async function signInToExistingAccount(
         throw new Error('merge claim was not persisted');
       }
       tokenReplaced = true;
+      // Best-effort observability metadata for a later spent-claim report. The sign-in's safety
+      // depends on the token and destination writes, not on remembering which anonymous uid the
+      // token names. Cleared first so a swallowed write failure cannot leave the previous claim's
+      // source paired with this token.
+      await secureSessionStorage.removeItem(MERGE_CLAIM_SOURCE_KEY);
+      await secureSessionStorage.setItem(MERGE_CLAIM_SOURCE_KEY, sourceUid);
       // The new token has no destination until the switch below, and says so with an explicit
       // marker rather than a missing key, which a failed read would look like. Written only now,
       // once the new token is confirmed: had the token write failed, the OLD token would still be

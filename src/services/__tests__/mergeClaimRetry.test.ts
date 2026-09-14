@@ -60,6 +60,26 @@ describe('createMergeClaimRetry: the attempt', () => {
     expect(deps.redeem).toHaveBeenCalledWith(isCurrent, 'user-c');
   });
 
+  it('forwards non-reload outcomes to the optional observer without a reload result', async () => {
+    const onOutcome = jest.fn();
+    const outcome: PendingClaimOutcome = { kind: 'spent', reason: 'not_anonymous' };
+    const { retry } = setup({ redeem: jest.fn(async () => outcome), onOutcome });
+
+    await retry.run();
+
+    expect(onOutcome).toHaveBeenCalledWith(outcome, null);
+  });
+
+  it('forwards claim_not_found only after the owed reload lands', async () => {
+    const onOutcome = jest.fn();
+    const outcome: PendingClaimOutcome = { kind: 'spent', reason: 'claim_not_found' };
+    const { retry } = setup({ redeem: jest.fn(async () => outcome), onOutcome });
+
+    await retry.run();
+
+    expect(onOutcome).toHaveBeenCalledWith(outcome, true);
+  });
+
   it.each<PendingClaimOutcome>([
     { kind: 'busy' },
     { kind: 'none' },
@@ -107,6 +127,42 @@ describe('createMergeClaimRetry: the attempt', () => {
     await expect(retry.run()).resolves.toBe('destination-not-current');
     // C's journal is not the one the rows moved into.
     expect(deps.reload).not.toHaveBeenCalled();
+  });
+
+  it('does not publish an outcome after the store moved to another account during the redeem', async () => {
+    const holder: { setStoreUid?: (uid: string | null) => void } = {};
+    const onOutcome = jest.fn();
+    const { retry, setStoreUid } = setup({
+      onOutcome,
+      redeem: jest.fn(async (): Promise<PendingClaimOutcome> => {
+        holder.setStoreUid!('user-c');
+        return { kind: 'spent', reason: 'not_anonymous' };
+      }),
+    });
+    holder.setStoreUid = setStoreUid;
+
+    await retry.run();
+
+    expect(onOutcome).not.toHaveBeenCalled();
+  });
+
+  it('does not publish an outcome when the store moves to another account during the reload', async () => {
+    const holder: { setStoreUid?: (uid: string | null) => void } = {};
+    const onOutcome = jest.fn();
+    const { deps, retry, setStoreUid } = setup({
+      onOutcome,
+      redeem: jest.fn(async (): Promise<PendingClaimOutcome> => ({ kind: 'spent', reason: 'claim_not_found' })),
+      reload: jest.fn(async () => {
+        // The reload was for B, but C's journal is the one on screen when it lands.
+        holder.setStoreUid!('user-c');
+        return true;
+      }),
+    });
+    holder.setStoreUid = setStoreUid;
+
+    await expect(retry.run()).resolves.toBe('reloaded');
+    expect(deps.reload).toHaveBeenCalledTimes(1);
+    expect(onOutcome).not.toHaveBeenCalled();
   });
 
   it('still reloads when the store left the account and came back during the redeem', async () => {

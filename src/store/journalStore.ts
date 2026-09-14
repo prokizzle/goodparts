@@ -35,6 +35,7 @@ import { isStaleBootstrapAfterAuthRead } from './bootstrapSessionCheck';
 import { createLoadSequencer } from './loadSequence';
 import { createMergeClaimRetry } from '../services/mergeClaimRetry';
 import { reloadOwedAfter, type PendingClaimOutcome } from '../services/mergeClaimOutcome';
+import { mergeClaimFailureWarning, type AnonymousDataWarning } from '../services/anonymousDataGuard';
 /** Shared so both submit paths reject with the identical, user-facing wording. */
 const SUBMIT_TIMEOUT_MESSAGE = 'Saving timed out. Please try again.';
 
@@ -200,6 +201,8 @@ interface JournalState {
    * queue via the `onPending` replay on launch (see recording.ts startup sweep).
    */
   pendingTranscriptions: PendingTranscription[];
+  /** One-shot notice for a deferred merge claim that is gone and no longer retrying. */
+  pendingMergeFailureNotice: (AnonymousDataWarning & { reason: 'claim_not_found' | 'not_anonymous' }) | null;
 
   initialize: () => Promise<void>;
   /** Clear all in-memory user data + auth back to the empty initial state (used on
@@ -243,6 +246,7 @@ interface JournalState {
    * foreground and a reconnect. Never rejects.
    */
   retryPendingMerge: () => Promise<void>;
+  dismissPendingMergeFailureNotice: () => void;
   /** Clear every slice that belongs to one account, keeping session identity itself. */
   clearAccountScopedState: () => void;
   /** The current session identity, for session-scoped writes (see sessionScope.ts). */
@@ -402,6 +406,23 @@ function rethrowUnlessStale<T>(error: unknown, session: SessionScope, empty: T):
   throw error;
 }
 
+function queuePendingMergeFailureNotice(outcome: PendingClaimOutcome, loadLanded: boolean | null): void {
+  if (outcome.kind !== 'spent') return;
+  if (outcome.reason === 'cannot_claim_self') return;
+  // `claim_not_found` is ambiguous until the owed reload settles: it may mean the claim expired,
+  // or that an earlier attempt committed and this is the first later read of that spent token.
+  // Only a claim_not_found whose reload did NOT land is surfaced as stranded.
+  if (outcome.reason === 'claim_not_found' && loadLanded !== false) return;
+  const warning = mergeClaimFailureWarning(outcome.reason);
+  useJournalStore.setState({
+    pendingMergeFailureNotice: {
+      reason: outcome.reason,
+      title: warning.title,
+      message: warning.message,
+    },
+  });
+}
+
 export const useJournalStore = create<JournalState>((set, get) => ({
   uid: null, isAuthenticated: false, isLoading: true,
   sessionEpoch: 0,
@@ -413,6 +434,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   subscriptionStatus: null,
   serverPrompts: [],
   pendingTranscriptions: [],
+  pendingMergeFailureNotice: null,
   error: null,
 
   // Everything in the store that belongs to ONE account. `reset()` clears it at sign-out and
@@ -436,6 +458,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       subscriptionStatus: null,
       serverPrompts: [],
       pendingTranscriptions: pendingTranscriptionsAfterSessionChange(get().pendingTranscriptions),
+      pendingMergeFailureNotice: null,
       error: null,
     });
   },
@@ -608,6 +631,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // one. Detail screens that refetched at the swap hold answers from before the rows moved.
       get().markAccountDataChanged();
       addAppBreadcrumb('journal', 'Journal data loaded');
+      if (claim && bootstrapSession.isCurrent()) queuePendingMergeFailureNotice(claim, !get().error);
       // A claim this bootstrap could not settle gets follow-ups, and so do rows it moved that the
       // load above did not put on screen. This bootstrap is often the one straight after a deferred
       // sign-in, and a user who then stays in the app produces no return to the foreground or
@@ -1127,6 +1151,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!USE_SUPABASE) return;
     await mergeClaimRetry.run();
   },
+
+  dismissPendingMergeFailureNotice: () => set({ pendingMergeFailureNotice: null }),
 
   loadMoreEntries: async () => {
     // Supabase-only (the legacy Firestore path doesn't paginate). The UI gates
@@ -1886,6 +1912,7 @@ const mergeClaimRetry = createMergeClaimRetry({
   currentUid: () => useJournalStore.getState().uid,
   redeem: (isStillCurrent, expectedUid) =>
     redeemPendingMergeClaim(isStillCurrent, expectedUid, 'foreground'),
+  onOutcome: queuePendingMergeFailureNotice,
   // Landed means the load's write applied: the store is still on the session it was loaded for, and
   // there is no error. loadAll records a failure rather than rejecting, and drops its write without
   // an error when the session moves mid-load (B -> C -> B included), so both are checked. An older

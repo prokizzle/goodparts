@@ -65,6 +65,11 @@ export interface MergeClaimRetryDeps {
    * nothing and ends the chain; the next return to the foreground is a trigger of its own.
    */
   isForeground: () => boolean;
+  /**
+   * Receives each redeem outcome once this attempt knows whether its reload (if any) landed, and
+   * only while the store still belongs to the same account.
+   */
+  onOutcome?: (outcome: PendingClaimOutcome, loadLanded: boolean | null) => void;
   /** Schedules `run` after `ms` and returns a cancel. Injectable; defaults to setTimeout. */
   schedule?: (run: () => void, ms: number) => () => void;
 }
@@ -164,15 +169,13 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
       // would be unhandled. An owed reload is still owed.
       return { result: 'failed', followUp: owed };
     }
-    if (!owed && !reloadOwedAfter(outcome)) {
-      return { result: 'nothing-owed', followUp: needsFollowUp(outcome) };
-    }
-
-    // The rows are in `uid`. If the store has moved to another account, that account's journal is
-    // not this one to refresh, and any later return to `uid` bootstraps it after the commit.
     if (deps.currentUid() !== uid) {
       reloadOwedFor = null;
       return { result: 'destination-not-current', followUp: false };
+    }
+    if (!owed && !reloadOwedAfter(outcome)) {
+      deps.onOutcome?.(outcome, null);
+      return { result: 'nothing-owed', followUp: needsFollowUp(outcome) };
     }
 
     let landed: boolean;
@@ -184,6 +187,7 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
       landed = false;
     }
     reloadOwedFor = landed ? null : uid;
+    if (deps.currentUid() === uid) deps.onOutcome?.(outcome, landed);
     return {
       result: landed ? 'reloaded' : 'reload-failed',
       followUp: !landed || needsFollowUp(outcome),

@@ -2,6 +2,7 @@ import {
   AnonymousDataMergeDeferredError,
   AnonymousDataWouldBeLostError,
   anonymousDataWarning,
+  mergeClaimFailureWarning,
   mergeDeferredWarning,
   shouldBlockExistingAccountSignIn,
   pendingClaimDecision,
@@ -168,6 +169,27 @@ describe('mergeDeferredWarning', () => {
 
   it('promises the retry rather than leaving the user to act', () => {
     expect(mergeDeferredWarning().message).toContain('keep trying');
+  });
+});
+
+describe('mergeClaimFailureWarning', () => {
+  it('keeps the user-facing title stable across spent outcomes', () => {
+    expect(mergeClaimFailureWarning('claim_not_found').title).toBe('Earlier entries still need help');
+    expect(mergeClaimFailureWarning('not_anonymous').title).toBe('Earlier entries still need help');
+  });
+
+  it('says an expired claim will not keep retrying', () => {
+    const message = mergeClaimFailureWarning('claim_not_found').message;
+    expect(message).toContain('transfer expired');
+    expect(message).toContain('no longer retrying automatically');
+    expect(message).not.toContain('keep trying');
+  });
+
+  it('says a non-anonymous source will not keep retrying', () => {
+    const message = mergeClaimFailureWarning('not_anonymous').message;
+    expect(message).toContain('could not be moved into this account automatically');
+    expect(message).toContain('no longer retrying automatically');
+    expect(message).not.toContain('keep trying');
   });
 });
 
