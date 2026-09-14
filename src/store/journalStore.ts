@@ -26,6 +26,7 @@ import {
 import { pendingTranscriptionsAfterSessionChange } from './pendingTranscriptionSession';
 import { captureSession, type SessionIdentity } from './sessionScope';
 import { authSessionTransition } from './authSessionSync';
+import { isStaleBootstrapAfterAuthRead } from './bootstrapSessionCheck';
 /** Shared so both submit paths reject with the identical, user-facing wording. */
 const SUBMIT_TIMEOUT_MESSAGE = 'Saving timed out. Please try again.';
 
@@ -474,9 +475,15 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         // call returns in a single step. Anything else is stale — including A -> B -> A, where
         // the final uid matches the one this read returned but an intermediate switch happened,
         // so the bootstrap must not go on to redeem a merge claim or load for it.
-        const epochMoves = get().sessionEpoch - epochBeforeAuth;
-        const ownFirstSignIn = epochMoves === 1 && uidBeforeAuth === null && get().uid === uid;
-        if (epochMoves !== 0 && !ownFirstSignIn) {
+        if (
+          isStaleBootstrapAfterAuthRead({
+            epochBeforeAuth,
+            uidBeforeAuth,
+            epochAfterAuth: get().sessionEpoch,
+            storeUidAfterAuth: get().uid,
+            authReadUid: uid,
+          })
+        ) {
           // Abandon this bootstrap, but do not leave the store unbootstrapped. Most transitions
           // come from a flow that re-bootstraps for itself (sign-in, sign-out), but not all: a
           // sign-out auth-js performs on its own at launch, after a failed token refresh, has
