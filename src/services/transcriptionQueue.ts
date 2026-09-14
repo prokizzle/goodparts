@@ -535,6 +535,24 @@ export function isDrainableBy(
   return job.uid === currentUid;
 }
 
+/** What the drain should do when a long-running step finishes under a different session. */
+export type JobOwnershipAction = 'proceed' | 'park' | 'defer';
+
+/**
+ * Re-check job ownership after an await. The drain validates at the head of each iteration,
+ * but transcription and upload can take tens of seconds — long enough for sign-out or account
+ * switch. Submitting under the wrong account is irreversible; parking keeps the WAV for the
+ * owner without surfacing a false error card.
+ */
+export function jobOwnershipAction(
+  jobUid: TranscriptionJob['uid'],
+  currentUid: string | null,
+): JobOwnershipAction {
+  if (!currentUid) return 'defer';
+  if (!isDrainableBy({ uid: jobUid }, currentUid)) return 'park';
+  return 'proceed';
+}
+
 /**
  * One-time ownership migration, applied at hydrate.
  *

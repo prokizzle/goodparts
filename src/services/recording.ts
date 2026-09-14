@@ -46,11 +46,13 @@ import {
   subjectForJob,
   isAlreadySubmitted,
   isDrainableBy,
+  jobOwnershipAction,
   adoptOwnerlessJobs,
   park as parkJob,
   patchJobInSnapshots,
   type DiscardOutcome,
   type RetryOutcome,
+  type JobOwnershipAction,
   type QueueState,
   type TranscriptionJob,
 } from './transcriptionQueue';
@@ -835,6 +837,28 @@ function cardBelongsToActiveSession(ownerUid: TranscriptionJob['uid']): boolean 
   return isDrainableBy({ uid: ownerUid }, activeUid());
 }
 
+/** Re-check ownership after a long await; see jobOwnershipAction. */
+function ownershipBeforeSubmit(job: TranscriptionJob): JobOwnershipAction {
+  return jobOwnershipAction(job.uid, activeUid());
+}
+
+/**
+ * Apply a post-await ownership decision. Mutates queueState when the job must be parked or
+ * deferred instead of submitted under the wrong account.
+ */
+function guardOwnershipBeforeSubmit(job: TranscriptionJob): 'proceed' | 'parked' | 'deferred' {
+  const action = ownershipBeforeSubmit(job);
+  if (action === 'defer') {
+    queueState = deferJob(queueState, job.jobId);
+    return 'deferred';
+  }
+  if (action === 'park') {
+    queueState = parkJob(queueState, job.jobId);
+    return 'parked';
+  }
+  return 'proceed';
+}
+
 function notifyPending(
   jobId: string,
   durationSec: number,
@@ -911,9 +935,12 @@ function activeUid(): string | null {
   return transcriptionCallbacks?.currentUid() ?? null;
 }
 
-async function notifyAlreadySubmitted(jobId: string): Promise<void> {
+async function notifyAlreadySubmitted(
+  jobId: string,
+  ownerUid: TranscriptionJob['uid'],
+): Promise<void> {
   const cb = transcriptionCallbacks;
-  if (!cb) return;
+  if (!cb || !cardBelongsToActiveSession(ownerUid)) return;
   try {
     await cb.onAlreadySubmitted(jobId);
   } catch (e) {
@@ -931,7 +958,7 @@ async function completeSubmittedJob(job: TranscriptionJob): Promise<void> {
   // follow. The dominant path here is a relaunch after a kill, where the store starts
   // empty (no persist middleware): resolving the card first would take the pending row
   // away with nothing yet in its place, so the take would blink out of the feed.
-  await notifyAlreadySubmitted(job.jobId);
+  await notifyAlreadySubmitted(job.jobId, job.uid);
   queueState = complete(queueState, job.jobId);
   await persistRemoveJob(job.jobId);
   await deleteWav(job.wavUri);
@@ -1328,6 +1355,9 @@ async function drainTranscriptions(): Promise<void> {
       }
 
       if (isAlreadySubmitted(job)) {
+        const ownership = guardOwnershipBeforeSubmit(job);
+        if (ownership === 'deferred') break;
+        if (ownership === 'parked') continue;
         try {
           await completeSubmittedJob(job);
         } catch (e) {
@@ -1425,6 +1455,9 @@ async function drainTranscriptions(): Promise<void> {
           // Mint + transfer share ONE timeout budget (not one each) so the
           // whole async-upload leg stays bounded by UPLOAD_TIMEOUT_MS, same as
           // the single-call byte-upload this replaced.
+          let ownership = guardOwnershipBeforeSubmit(job);
+          if (ownership === 'deferred') break;
+          if (ownership === 'parked') continue;
           const path = await withTimeout(
             (async () => {
               const target = await createEntryAudioUploadUrl(storageObjectKey(job), job.uid ?? null);
@@ -1444,6 +1477,9 @@ async function drainTranscriptions(): Promise<void> {
             queueState = failJob(queueState, job.jobId);
             continue;
           }
+          ownership = guardOwnershipBeforeSubmit(job);
+          if (ownership === 'deferred') break;
+          if (ownership === 'parked') continue;
           try {
             await notifyAudioUploaded(path, job.durationSec, job.promptId, job.jobId, subjectForJob(job), job.uid ?? null);
           } catch (e) {
@@ -1502,6 +1538,9 @@ async function drainTranscriptions(): Promise<void> {
         // persisted on the job, so a Retry of THIS job re-derives the identical value
         // and the server resolves it to the entry already admitted. The audio path
         // already relies on that property for its own upload key.
+        const ownership = guardOwnershipBeforeSubmit(job);
+        if (ownership === 'deferred') break;
+        if (ownership === 'parked') continue;
         await notifyTranscribed(
           text,
           job.durationSec,

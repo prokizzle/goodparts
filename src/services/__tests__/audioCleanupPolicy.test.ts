@@ -49,6 +49,10 @@ describe('shouldDiscardUploadedAudio', () => {
       expect(shouldDiscardUploadedAudio(new Error('Network request failed'))).toBe(false);
     });
 
+    it('keeps a retry object on account mismatch because an earlier admit may reference it', () => {
+      expect(shouldDiscardUploadedAudio(new Error('session_mismatch'))).toBe(false);
+    });
+
     it('keeps it on an unrecognized server error', () => {
       expect(shouldDiscardUploadedAudio({ message: 'some_new_error', code: 'P0001' })).toBe(false);
     });

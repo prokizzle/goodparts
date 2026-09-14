@@ -25,7 +25,11 @@ import {
   type PendingTranscription,
 } from './pendingTranscriptions';
 import { pendingTranscriptionsAfterSessionChange } from './pendingTranscriptionSession';
-import { captureSession, type SessionIdentity, type SessionScope } from './sessionScope';
+import {
+  captureSession,
+  type SessionIdentity,
+  type SessionScope,
+} from './sessionScope';
 import { authSessionTransition } from './authSessionSync';
 import { isStaleBootstrapAfterAuthRead } from './bootstrapSessionCheck';
 import { createLoadSequencer } from './loadSequence';
@@ -1161,14 +1165,16 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         return;
       }
       const merged = appendPage(current, page);
-      set({
-        entries: merged,
-        // More remain only if a FULL page came back that actually added rows. The
-        // precise created_at cursor means no re-fetched duplicates; appendPage
-        // still dedups defensively, and requiring net-new rows guards termination.
-        hasMoreEntries: merged.length > current.length && computeHasMore(page.length, PAGE_SIZE),
-        isLoadingMore: false,
-      });
+      session.write(() =>
+        set({
+          entries: merged,
+          // More remain only if a FULL page came back that actually added rows. The
+          // precise created_at cursor means no re-fetched duplicates; appendPage
+          // still dedups defensively, and requiring net-new rows guards termination.
+          hasMoreEntries: merged.length > current.length && computeHasMore(page.length, PAGE_SIZE),
+          isLoadingMore: false,
+        }),
+      );
     } catch (e) {
       Sentry.captureException(toError(e), {
         tags: { module: 'journal', operation: 'load_more', flow: 'feed' },

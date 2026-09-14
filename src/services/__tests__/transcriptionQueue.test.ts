@@ -27,6 +27,7 @@ import {
   storageObjectKey,
   isAlreadySubmitted,
   isDrainableBy,
+  jobOwnershipAction,
   adoptOwnerlessJobs,
   park,
   patchJobInSnapshots,
@@ -506,6 +507,20 @@ describe('isDrainableBy', () => {
     expect(isDrainableBy({ uid: undefined }, 'alice')).toBe(false);
     expect(isDrainableBy({ uid: null }, 'alice')).toBe(false);
     expect(isDrainableBy({ uid: '' }, 'alice')).toBe(false);
+  });
+});
+
+describe('jobOwnershipAction', () => {
+  it('defers when there is no active session', () => {
+    expect(jobOwnershipAction('alice', null)).toBe('defer');
+  });
+
+  it('parks when the job belongs to another account', () => {
+    expect(jobOwnershipAction('alice', 'bob')).toBe('park');
+  });
+
+  it('proceeds when the job belongs to the active account', () => {
+    expect(jobOwnershipAction('alice', 'alice')).toBe('proceed');
   });
 });
 

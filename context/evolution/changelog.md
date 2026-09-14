@@ -299,3 +299,7 @@ disk.
 - **Created**: 2026-07-29 (Phase: Intent)
 - **Status**: Active
 - **Note**: Documented from existing implementation
+
+## 2026-09-13 — Account-switch PR review corrections
+
+Removed synchronous submit scope checks; the expected-caller RPC contract and upload owner assertion from GOO-557 enforce account ownership after authentication. Old pagination completions no longer clear a newer session’s loading flag. Added a real store race regression and retained audio on account mismatch because an earlier timed-out admit may already reference the retry path.
