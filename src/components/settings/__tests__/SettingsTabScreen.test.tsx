@@ -10,11 +10,26 @@ import { getAccount, signOut } from '../../../services/accountAuth';
 const mockPush = jest.fn();
 let mockIsPro = false;
 
+type FocusEffect = () => void | (() => void);
+type FocusEntry = { effect: FocusEffect; cleanup: void | (() => void) };
+// Every mounted focus effect, so a test can blur and refocus the screen the way react-navigation
+// does: blur runs each effect's cleanup, focus runs the effect again, unmount cleans up whatever
+// is still focused.
+const mockFocusEntries = new Set<FocusEntry>();
+
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
   return {
     useRouter: () => ({ push: mockPush, back: jest.fn(), replace: jest.fn() }),
-    useFocusEffect: (cb: () => void | (() => void)) => useEffect(cb, [cb]),
+    useFocusEffect: (effect: FocusEffect) =>
+      useEffect(() => {
+        const entry: FocusEntry = { effect, cleanup: effect() };
+        mockFocusEntries.add(entry);
+        return () => {
+          mockFocusEntries.delete(entry);
+          entry.cleanup?.();
+        };
+      }, [effect]),
   };
 });
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
@@ -125,6 +140,23 @@ function deferred<T>() {
 
 // A macrotask, so every promise continuation queued before it has run.
 const flushAsync = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+// The screen stays mounted while it is out of focus: another tab, or a settings sub-screen
+// pushed above it.
+async function blurScreen() {
+  await act(async () => {
+    for (const entry of mockFocusEntries) {
+      entry.cleanup?.();
+      entry.cleanup = undefined;
+    }
+  });
+}
+
+async function focusScreen() {
+  await act(async () => {
+    for (const entry of mockFocusEntries) entry.cleanup = entry.effect();
+  });
+}
 
 describe('SettingsTab', () => {
   it('confirms before signing out, and signs out only on the destructive choice', async () => {
@@ -267,6 +299,46 @@ describe('SettingsTab', () => {
     });
 
     expect(alert).not.toHaveBeenCalled();
+  });
+
+  // Losing focus does not unmount Settings: the tab navigator keeps inactive tabs mounted and
+  // the settings sub-screens push above it. A failure that settles afterwards would alert over
+  // whatever the user went to next.
+  it('does not alert for a support failure that lands after Settings loses focus', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const system = deferred<void>();
+    mockOpenBrowser.mockRejectedValueOnce(new Error('unavailable'));
+    openURLSpy.mockReturnValueOnce(system.promise);
+    await render(<SettingsTab />);
+
+    await fireEvent.press(screen.getByText('Contact support'));
+    await waitFor(() => expect(openURLSpy).toHaveBeenCalledWith(HELP_URL));
+    await blurScreen();
+
+    await act(async () => {
+      system.reject(new Error('no browser'));
+      await flushAsync();
+    });
+
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('still alerts for a support failure from a tap made after Settings regains focus', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockOpenBrowser.mockRejectedValue(new Error('unavailable'));
+    openURLSpy.mockRejectedValue(new Error('no browser'));
+    await render(<SettingsTab />);
+    await blurScreen();
+    await focusScreen();
+
+    await fireEvent.press(screen.getByText('Contact support'));
+
+    await waitFor(() =>
+      expect(alert).toHaveBeenCalledWith(
+        'Couldn’t open support',
+        'Visit https://support.feelingmindful.com in your browser to contact support.',
+      ),
+    );
   });
 
   // A store URL, not a web page: Linking lets Google Play's app claim it, where an

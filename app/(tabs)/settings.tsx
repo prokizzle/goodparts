@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, Modal, Linking, Alert, TouchableOpacity, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -101,7 +101,11 @@ export default function SettingsTab() {
   // Only the latest tap on the screen can alert: an earlier tap's failure can land after a
   // later tap has opened the page.
   const [linkTaps] = useState(() => createLinkTaps());
-  useEffect(() => linkTaps.cancel, [linkTaps]);
+  // Cancelled when Settings loses focus, not only on unmount: the tab navigator keeps this
+  // screen mounted behind other tabs and the settings sub-screens, where a late failure would
+  // alert over the next screen. The focus cleanup also runs on unmount. The in-app browser is
+  // presented natively and does not blur the screen, so the tap that opened it still reports.
+  useFocusEffect(useCallback(() => linkTaps.cancel, [linkTaps]));
   const openWebLink = useCallback(
     (url: string, failureTitle: string, failureMessage: string) => {
       void linkTaps.open(url).then((outcome) => {

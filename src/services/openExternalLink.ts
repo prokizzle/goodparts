@@ -86,7 +86,10 @@ export type LinkTapOutcome = LinkOpenOutcome | 'superseded';
 
 export interface LinkTaps {
   open: (url: string) => Promise<LinkTapOutcome>;
-  /** Supersedes every tap so far. For unmount; taps started afterwards still report. */
+  /**
+   * Supersedes every tap so far. For when the screen unmounts or loses focus; taps started
+   * afterwards still report.
+   */
   cancel: () => void;
 }
 
