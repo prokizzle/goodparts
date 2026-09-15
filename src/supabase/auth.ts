@@ -38,6 +38,7 @@ import {
   type MergeClaimCaller,
   type PendingClaimOutcome,
 } from '../services/mergeClaimOutcome';
+import { createMergeClaimTokenLedger } from '../services/mergeClaimTokenLedger';
 import { pendingTakeCount } from '../services/recording';
 import { claimAnonymousData, createMergeClaim } from './journal';
 import { isSessionMismatch } from './expectedCaller';
@@ -226,6 +227,13 @@ let gateHeldBySignIn = false;
 let wedgeReportedForHolder: number | null = null;
 /** Tokens whose foreground redemption failure has already been reported. */
 const foregroundFailureReportedFor = new Set<string>();
+/**
+ * When this process started minting each token, and which tokens have already settled here: redeemed,
+ * or refused as spent. A failed SecureStore delete leaves a settled token in place, so the same claim
+ * can be refused again, and that refusal must not reach the user as news (GOO-524). A settled claim
+ * is cleared only by settleAndClear, which records the settlement first. See mergeClaimTokenLedger.
+ */
+const claimTokens = createMergeClaimTokenLedger();
 
 /**
  * Best-effort removal of the stored claim. The caller has already decided; a claim left
@@ -441,7 +449,9 @@ async function redeemStoredClaim(
 
   const redeemed = await redeemWithDeadline(claimToken, expectedUid);
   if (redeemed.ok) {
-    await clearMergeClaim();
+    // Settled before the clear, which may not persist: a later attempt that finds this token and
+    // gets claim_not_found is then a repeat over rows that moved, not a claim that expired.
+    await claimTokens.settleAndClear(claimToken, clearMergeClaim);
     return { kind: 'merged' };
   }
   // Three ways a claim is spent rather than merely failing, and all of them mean stop carrying
@@ -457,12 +467,14 @@ async function redeemStoredClaim(
     aborted: redeemed.aborted,
     sessionMoved: !isStillCurrent(),
   });
-  const outcome = outcomeForFailure(failure);
-  if (outcome.kind === 'spent') await clearMergeClaim();
+  const outcome = outcomeForFailure(failure, claimTokens.evidenceFor(claimToken, Date.now()));
+  if (outcome.kind === 'spent') await claimTokens.settleAndClear(claimToken, clearMergeClaim);
   if (shouldReportClaimFailure(failure, caller, foregroundFailureReportedFor.has(claimToken))) {
     foregroundFailureReportedFor.add(claimToken);
     const tags: Record<string, string> = { flow: 'redeemPendingMergeClaim', caller, failure };
     if (isObservableClaimFailure(failure) && claimSourceUid) tags.anonymousUid = claimSourceUid;
+    // Still reported, so how often a committed merge loses its response stays countable.
+    if (outcome.kind === 'spent' && outcome.consumed) tags.consumed = 'proven';
     Sentry.captureException(toError(redeemed.error), {
       tags,
       extra: isObservableClaimFailure(failure) ? { anonymousUid: claimSourceUid ?? null } : undefined,
@@ -679,6 +691,8 @@ async function signInToExistingAccount(
     // than an orphaned account.
     let sourceUid: string;
     let claimToken: string;
+    // Taken before the request, so the time since it can only overcount the claim's server-side age.
+    const mintStartedAt = Date.now();
     try {
       // Bounded like the count, session read included: a mint that never answers would hold the
       // gate. A timeout refuses the sign-in below, before anything was switched. A mint abandoned
@@ -694,6 +708,7 @@ async function signInToExistingAccount(
       Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
       throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes);
     }
+    claimTokens.recordMint(claimToken, mintStartedAt);
     // Before touching the stored claim: a flow superseded while it minted must not overwrite the
     // pending token or unbind the previous one. Outside the try above, which would turn it into a
     // refusal; the token just minted is inert, as above.
@@ -779,8 +794,9 @@ async function signInToExistingAccount(
     if (redeemed.ok) {
       // The merge HAS happened by here. Clearing the key is housekeeping, so a storage
       // failure must not turn a successful merge into a reported one — the retry path
-      // treats an already-consumed claim as spent anyway.
-      await clearMergeClaim();
+      // treats an already-consumed claim as spent anyway. Settled before the clear, so that
+      // retry reads its claim_not_found as a repeat and shows no notice over the moved rows.
+      await claimTokens.settleAndClear(claimToken, clearMergeClaim);
       return user;
     }
     // Not reported when the server refused because the session already moved on: the claim

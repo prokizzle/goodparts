@@ -11,8 +11,8 @@ const mockUseJournalStore = useJournalStore as unknown as jest.Mock;
 const dismiss = jest.fn();
 const notice = {
   reason: 'claim_not_found',
-  title: 'Earlier entries still need help',
-  message: 'Your earlier entries could not be moved into this account before the transfer expired.',
+  title: 'Check your earlier entries',
+  message: 'We could not confirm that your earlier entries from this device moved into this account.',
 };
 
 describe('PendingMergeFailurePresenter', () => {

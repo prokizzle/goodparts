@@ -1,9 +1,14 @@
 import {
+  MERGE_CLAIM_CONSUMED_PROOF_MS,
+  claimNotFoundProvesConsumed,
   classifyClaimFailure,
+  decideClaimNotice,
+  handsOverBeforeLoad,
   isGateWedged,
   outcomeForFailure,
   reloadOwedAfter,
   shouldReportClaimFailure,
+  type ClaimNoticeStep,
   type ClaimRpcFailure,
   type PendingClaimOutcome,
 } from '../mergeClaimOutcome';
@@ -74,6 +79,84 @@ describe('outcomeForFailure', () => {
       expect(outcomeForFailure(failure)).toEqual({ kind: 'kept', reason: failure });
     },
   );
+
+  it.each(['claim_not_found', 'not_anonymous', 'cannot_claim_self'] as const)(
+    'marks %s as a repeat when this process already saw the token settle',
+    (failure) => {
+      // The clear did not persist, so the same token came back and was refused again.
+      expect(outcomeForFailure(failure, { settledBefore: true })).toStrictEqual({
+        kind: 'spent',
+        reason: failure,
+        repeat: true,
+      });
+      expect(outcomeForFailure(failure, { settledBefore: false })).toStrictEqual({
+        kind: 'spent',
+        reason: failure,
+      });
+    },
+  );
+
+  it('marks claim_not_found as consumed when the client proved it could not have expired', () => {
+    expect(outcomeForFailure('claim_not_found', { consumed: true })).toStrictEqual({
+      kind: 'spent',
+      reason: 'claim_not_found',
+      consumed: true,
+    });
+    expect(outcomeForFailure('claim_not_found', { settledBefore: true, consumed: true })).toStrictEqual({
+      kind: 'spent',
+      reason: 'claim_not_found',
+      repeat: true,
+      consumed: true,
+    });
+    expect(outcomeForFailure('claim_not_found', { consumed: false })).toStrictEqual({
+      kind: 'spent',
+      reason: 'claim_not_found',
+    });
+  });
+
+  it.each(['not_anonymous', 'cannot_claim_self'] as const)(
+    'never marks %s as consumed, which proves nothing about a use',
+    (failure) => {
+      expect(outcomeForFailure(failure, { consumed: true })).toStrictEqual({
+        kind: 'spent',
+        reason: failure,
+      });
+    },
+  );
+
+  it.each(['aborted', 'session_mismatch', 'session_moved', 'error'] as const)(
+    'never marks a kept %s as a repeat or consumed',
+    (failure) => {
+      expect(outcomeForFailure(failure, { settledBefore: true, consumed: true })).toStrictEqual({
+        kind: 'kept',
+        reason: failure,
+      });
+    },
+  );
+});
+
+describe('claimNotFoundProvesConsumed', () => {
+  const minted = 1_000_000;
+
+  it('proves nothing for a token this process did not mint', () => {
+    expect(claimNotFoundProvesConsumed(undefined, minted)).toBe(false);
+  });
+
+  it('proves a use while the claim is too young to have expired', () => {
+    expect(claimNotFoundProvesConsumed(minted, minted)).toBe(true);
+    expect(claimNotFoundProvesConsumed(minted, minted + 60_000)).toBe(true);
+    expect(claimNotFoundProvesConsumed(minted, minted + MERGE_CLAIM_CONSUMED_PROOF_MS - 1)).toBe(true);
+  });
+
+  it('proves nothing from the proof window on, which stays inside the server lifetime', () => {
+    expect(MERGE_CLAIM_CONSUMED_PROOF_MS).toBeLessThan(60 * 60_000);
+    expect(claimNotFoundProvesConsumed(minted, minted + MERGE_CLAIM_CONSUMED_PROOF_MS)).toBe(false);
+    expect(claimNotFoundProvesConsumed(minted, minted + 2 * 60 * 60_000)).toBe(false);
+  });
+
+  it('proves nothing when the clock went backwards', () => {
+    expect(claimNotFoundProvesConsumed(minted, minted - 1)).toBe(false);
+  });
 });
 
 describe('reloadOwedAfter', () => {
@@ -83,6 +166,14 @@ describe('reloadOwedAfter', () => {
 
   it('owes a reload after claim_not_found, which may be an earlier attempt that committed', () => {
     expect(reloadOwedAfter({ kind: 'spent', reason: 'claim_not_found' })).toBe(true);
+  });
+
+  it('still owes a reload after a repeated claim_not_found', () => {
+    expect(reloadOwedAfter({ kind: 'spent', reason: 'claim_not_found', repeat: true })).toBe(true);
+  });
+
+  it('owes a reload after a claim_not_found proven consumed, whose rows did move', () => {
+    expect(reloadOwedAfter({ kind: 'spent', reason: 'claim_not_found', consumed: true })).toBe(true);
   });
 
   it.each<PendingClaimOutcome>([
@@ -96,6 +187,53 @@ describe('reloadOwedAfter', () => {
   ])('owes nothing after %o', (outcome) => {
     expect(reloadOwedAfter(outcome)).toBe(false);
   });
+});
+
+describe('handsOverBeforeLoad', () => {
+  const outcomes: PendingClaimOutcome[] = [
+    { kind: 'busy' },
+    { kind: 'none' },
+    { kind: 'merged' },
+    { kind: 'held', reason: 'destination' },
+    { kind: 'held', reason: 'destination-unknown' },
+    { kind: 'kept', reason: 'error' },
+    { kind: 'kept', reason: 'aborted' },
+    { kind: 'spent', reason: 'claim_not_found' },
+    { kind: 'spent', reason: 'claim_not_found', repeat: true },
+    { kind: 'spent', reason: 'claim_not_found', consumed: true },
+    { kind: 'spent', reason: 'not_anonymous' },
+    { kind: 'spent', reason: 'not_anonymous', repeat: true },
+    { kind: 'spent', reason: 'cannot_claim_self' },
+  ];
+
+  it('hands over an outcome that owes a reload', () => {
+    expect(handsOverBeforeLoad({ kind: 'merged' })).toBe(true);
+    expect(handsOverBeforeLoad({ kind: 'spent', reason: 'claim_not_found' })).toBe(true);
+  });
+
+  it('hands over a not_anonymous, whose notice is due at once', () => {
+    expect(handsOverBeforeLoad({ kind: 'spent', reason: 'not_anonymous' })).toBe(true);
+  });
+
+  it.each<PendingClaimOutcome>([
+    { kind: 'busy' },
+    { kind: 'none' },
+    { kind: 'kept', reason: 'error' },
+    { kind: 'spent', reason: 'not_anonymous', repeat: true },
+    { kind: 'spent', reason: 'cannot_claim_self' },
+  ])('leaves %o to the hand-over after the load', (outcome) => {
+    expect(handsOverBeforeLoad(outcome)).toBe(false);
+  });
+
+  it.each(outcomes)(
+    'agrees with the reload and notice rules on %o, so nothing either would act on waits for the load',
+    (outcome) => {
+      const publishesAtOnce =
+        decideClaimNotice(null, { uid: 'user-b', outcome, fresh: true, loadLanded: false }).publish !==
+        null;
+      expect(handsOverBeforeLoad(outcome)).toBe(reloadOwedAfter(outcome) || publishesAtOnce);
+    },
+  );
 });
 
 describe('shouldReportClaimFailure', () => {
@@ -129,6 +267,146 @@ describe('shouldReportClaimFailure', () => {
       expect(shouldReportClaimFailure(failure, 'foreground', true)).toBe(false);
     },
   );
+});
+
+describe('decideClaimNotice', () => {
+  const notFound: PendingClaimOutcome = { kind: 'spent', reason: 'claim_not_found' };
+  const notAnonymous: PendingClaimOutcome = { kind: 'spent', reason: 'not_anonymous' };
+  const owedForB = { uid: 'user-b' };
+
+  function step(
+    outcome: PendingClaimOutcome,
+    loadLanded: boolean | null,
+    extra: Partial<ClaimNoticeStep> = {},
+  ): ClaimNoticeStep {
+    return { uid: 'user-b', outcome, fresh: true, loadLanded, ...extra };
+  }
+
+  it.each([null, false, true])(
+    'shows not_anonymous at once, whatever the load did (%s)',
+    (loadLanded) => {
+      // Nothing moved and no reload is owed, so there is nothing left to wait for.
+      expect(decideClaimNotice(null, step(notAnonymous, loadLanded))).toEqual({
+        owed: null,
+        publish: 'not_anonymous',
+      });
+    },
+  );
+
+  it('shows claim_not_found once its reload lands, and owes nothing after', () => {
+    expect(decideClaimNotice(null, step(notFound, true))).toEqual({
+      owed: null,
+      publish: 'claim_not_found',
+    });
+  });
+
+  it.each([false, null])(
+    'owes claim_not_found, without showing it, while its reload has not landed (%s)',
+    (loadLanded) => {
+      expect(decideClaimNotice(null, step(notFound, loadLanded))).toEqual({
+        owed: owedForB,
+        publish: null,
+      });
+    },
+  );
+
+  it('shows an owed notice when a later step for the same account lands, whatever it redeemed', () => {
+    // The follow-up's redeem finds no token, because the spent one was cleared.
+    expect(decideClaimNotice(owedForB, step({ kind: 'none' }, true))).toEqual({
+      owed: null,
+      publish: 'claim_not_found',
+    });
+  });
+
+  it.each([false, null])('keeps an owed notice through a step that did not land (%s)', (loadLanded) => {
+    expect(decideClaimNotice(owedForB, step({ kind: 'none' }, loadLanded))).toEqual({
+      owed: owedForB,
+      publish: null,
+    });
+  });
+
+  it('drops an owed notice for another account, even when this step landed', () => {
+    expect(decideClaimNotice({ uid: 'user-c' }, step({ kind: 'none' }, true))).toEqual({
+      owed: null,
+      publish: null,
+    });
+  });
+
+  it('never records an outcome it has already been given', () => {
+    // The bootstrap hands the same outcome over before and after its load.
+    expect(decideClaimNotice(null, step(notFound, true, { fresh: false }))).toEqual({
+      owed: null,
+      publish: null,
+    });
+    expect(decideClaimNotice(null, step(notAnonymous, null, { fresh: false }))).toEqual({
+      owed: null,
+      publish: null,
+    });
+  });
+
+  it('never records a repeat of a token already seen spent', () => {
+    expect(decideClaimNotice(null, step({ ...notFound, repeat: true }, true))).toEqual({
+      owed: null,
+      publish: null,
+    });
+    expect(decideClaimNotice(null, step({ ...notAnonymous, repeat: true }, null))).toEqual({
+      owed: null,
+      publish: null,
+    });
+  });
+
+  it('never records a claim_not_found proven consumed, whose rows moved', () => {
+    // The response to an earlier, committed redemption was lost: the entries are on screen.
+    expect(decideClaimNotice(null, step({ ...notFound, consumed: true }, true))).toEqual({
+      owed: null,
+      publish: null,
+    });
+    expect(decideClaimNotice(null, step({ ...notFound, consumed: true }, false))).toEqual({
+      owed: null,
+      publish: null,
+    });
+  });
+
+  it('still settles a notice already owed on a step proven consumed', () => {
+    expect(decideClaimNotice(owedForB, step({ ...notFound, consumed: true }, true))).toEqual({
+      owed: null,
+      publish: 'claim_not_found',
+    });
+  });
+
+  it('still settles a notice already owed on a step that is not fresh or is a repeat', () => {
+    expect(decideClaimNotice(owedForB, step(notFound, true, { fresh: false }))).toEqual({
+      owed: null,
+      publish: 'claim_not_found',
+    });
+    expect(decideClaimNotice(owedForB, step({ ...notFound, repeat: true }, true))).toEqual({
+      owed: null,
+      publish: 'claim_not_found',
+    });
+  });
+
+  it.each<PendingClaimOutcome>([
+    { kind: 'busy' },
+    { kind: 'none' },
+    { kind: 'merged' },
+    { kind: 'held', reason: 'destination' },
+    { kind: 'kept', reason: 'error' },
+    { kind: 'spent', reason: 'cannot_claim_self' },
+  ])('never records %o', (outcome) => {
+    expect(decideClaimNotice(null, step(outcome, true))).toEqual({ owed: null, publish: null });
+    expect(decideClaimNotice(null, step(outcome, false))).toEqual({ owed: null, publish: null });
+  });
+
+  it('shows not_anonymous over an owed claim_not_found, keeping that one until its reload lands', () => {
+    expect(decideClaimNotice(owedForB, step(notAnonymous, false))).toEqual({
+      owed: owedForB,
+      publish: 'not_anonymous',
+    });
+    expect(decideClaimNotice(owedForB, step(notAnonymous, true))).toEqual({
+      owed: null,
+      publish: 'not_anonymous',
+    });
+  });
 });
 
 describe('isGateWedged', () => {

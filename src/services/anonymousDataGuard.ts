@@ -137,14 +137,26 @@ export function mergeDeferredWarning(): AnonymousDataWarning {
   };
 }
 
-/** What the app shows when a deferred merge claim is gone and automatic retries have stopped. */
+/**
+ * What the app shows once a spent deferred merge claim has nothing left to do for this account.
+ *
+ * Neutral on purpose. `claim_not_found` is the server's answer both for a claim that expired and for
+ * one an earlier attempt already consumed, and the app cannot tell which (GOO-545), so the copy says
+ * only that the move could not be confirmed. `not_anonymous` is certain: the source account linked a
+ * sign-in of its own before the claim was redeemed, and the server refused before moving or deleting
+ * anything. Neither mentions retries, which may still be reloading when it appears. Support is
+ * reached from Settings.
+ */
 export function mergeClaimFailureWarning(reason: ObservableClaimFailure): AnonymousDataWarning {
   return {
-    title: 'Earlier entries still need help',
+    title: 'Check your earlier entries',
     message:
       reason === 'claim_not_found'
-        ? 'Your earlier entries from this device could not be moved into this account before the transfer expired, so they are not in your journal here. We are no longer retrying automatically. Please contact us so we can help.'
-        : 'Your earlier entries from this device could not be moved into this account automatically, so they are not in your journal here. We are no longer retrying automatically. Please contact us so we can help.',
+        ? 'We could not confirm that your earlier entries from this device moved into this account. ' +
+          'If they are not in your journal, contact support from Settings and we will help find them.'
+        : 'Your earlier entries from this device were not moved into this account, because they now ' +
+          'belong to another account with its own sign-in. Nothing was deleted. If you are not sure ' +
+          'which account that is, contact support from Settings and we will help.',
   };
 }
 

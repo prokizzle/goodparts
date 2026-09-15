@@ -315,3 +315,43 @@ attempt; `claim_not_found` waits for its owed reload result so a previously comm
 not raise a false data-loss alert. A root presenter alerts the notice once so a user who was
 previously told "we’ll keep trying" is not left with silent, stranded rows after the claim is
 gone.
+
+## 2026-09-14 — The spent-claim notice waits for its reload and stops guessing why
+
+Review follow-up to the entry above. The server raises `claim_not_found` both for an expired
+claim and for one an earlier attempt already consumed, so the notice no longer says the transfer
+expired: it says the move could not be confirmed and points to support in Settings. The
+`not_anonymous` copy says the entries belong to another account with its own sign-in and that
+nothing was deleted. Neither mentions retries, which may still be reloading when it appears.
+
+The rule for when it shows moved out of `journalStore.ts`, which is outside the coverage gate,
+into `decideClaimNotice` (`src/services/mergeClaimOutcome.ts`), driven by
+`src/services/mergeClaimRetry.ts`. `not_anonymous` shows at once, from the bootstrap's hand-over
+before its load (`handsOverBeforeLoad`), so a load that never settles cannot hold it back.
+`claim_not_found` shows once the reload it owes lands for the same account: in the same attempt, a
+follow-up, a later trigger, or the bootstrap's hand-over after its load. A landed reload is no
+longer read as proof that rows moved. Before, it suppressed the notice, so the common case of an
+expired claim on a working
+network showed nothing; now it only decides when the notice shows. The follow-up cap and a
+follow-up due in the background leave the notice owed together with its reload, and a move to
+another account drops both. A step that finds the store on another account drops the notice at
+once, even when it happens during the reload and the reload debt itself waits for the next attempt.
+
+One `claim_not_found` the client can prove was consumed stays silent, as it was before. A deferred
+sign-in often finishes its merge in the re-bootstrap straight after: the earlier response was lost,
+or the request was aborted after the server committed, and the next redeem gets `claim_not_found`
+over a journal that already has the entries. `auth.ts` remembers in memory when this process
+started minting each token. A `claim_not_found` less than 45 minutes after that (the server's
+lifetime is one hour) cannot be an expired claim, so `claimNotFoundProvesConsumed` marks the
+outcome `consumed`. It still owes its reload and is still reported to Sentry, tagged
+`consumed: proven`, but no notice is shown. A token from an earlier launch has no mint time and
+keeps the neutral notice.
+
+One showing per claim: the retry recognises the bootstrap handing the same outcome over before
+and after its load. A token that already settled in this process, redeemed or refused as spent, can
+come back when the SecureStore delete after it failed; its refusal is marked `repeat` and not shown.
+`mergeClaimTokenLedger` records both kinds of settlement before the clear, so a merge whose clear
+did not persist cannot turn into a false notice once the 45-minute proof has lapsed. The owed
+notice lives in memory, so killing the app before the reload lands loses it; Sentry still has the
+event with the anonymous uid. A definitive consumed-versus-expired answer needs the server change
+tracked as GOO-545.

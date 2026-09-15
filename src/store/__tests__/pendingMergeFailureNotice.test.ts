@@ -30,33 +30,27 @@ jest.mock('../../services/onboardingProfile', () => ({
   saveOnboardingProfile: jest.fn(),
 }));
 
-import type { PendingClaimOutcome } from '../../services/mergeClaimOutcome';
+import type { ObservableClaimFailure, PendingClaimOutcome } from '../../services/mergeClaimOutcome';
+import { mergeClaimFailureWarning } from '../../services/anonymousDataGuard';
 
-let nextOutcome: PendingClaimOutcome | null = null;
-let nextLoadLanded: boolean | null = null;
-const mockRun = jest.fn(async () => {
-  if (nextOutcome) mockOnOutcome?.(nextOutcome, nextLoadLanded);
-  return 'nothing-owed';
-});
+const mockRun = jest.fn(async () => 'nothing-owed');
 const mockScheduleAfter = jest.fn();
 const mockCancel = jest.fn();
-let mockOnOutcome: ((outcome: PendingClaimOutcome, loadLanded: boolean | null) => void) | undefined;
+let mockOnClaimNotice: ((reason: ObservableClaimFailure) => void) | undefined;
 
 jest.mock('../../services/mergeClaimRetry', () => {
   const actual = jest.requireActual('../../services/mergeClaimRetry');
   return {
     ...actual,
-    createMergeClaimRetry: jest.fn(
-      (deps: { onOutcome?: (outcome: PendingClaimOutcome, loadLanded: boolean | null) => void }) => {
-      mockOnOutcome = deps.onOutcome;
+    createMergeClaimRetry: jest.fn((deps: { onClaimNotice?: (reason: ObservableClaimFailure) => void }) => {
+      mockOnClaimNotice = deps.onClaimNotice;
       return {
         run: async () => mockRun(),
         scheduleAfter: (outcome: PendingClaimOutcome, uid: string, loadLanded: boolean) =>
           mockScheduleAfter(outcome, uid, loadLanded),
         cancel: () => mockCancel(),
       };
-      },
-    ),
+    }),
   };
 });
 
@@ -65,104 +59,130 @@ import { useJournalStore } from '../journalStore';
 const mockConfig = jest.requireMock('../../supabase/config') as { ensureSupabaseAuth: jest.Mock };
 const mockAuth = jest.requireMock('../../supabase/auth') as { redeemPendingMergeClaim: jest.Mock };
 
+const noticeNow = () => (useJournalStore.getState() as any).pendingMergeFailureNotice;
+
 describe('pending merge failure notice', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseSupabase = true;
-    nextOutcome = null;
-    nextLoadLanded = null;
     mockConfig.ensureSupabaseAuth.mockResolvedValue('user-b');
     mockAuth.redeemPendingMergeClaim.mockResolvedValue({ kind: 'none' });
     useJournalStore.setState({ uid: 'user-b', isAuthenticated: true } as any);
     useJournalStore.setState({
       pendingMergeFailureNotice: null,
+      error: null,
       loadAll: jest.fn(async () => {}),
       maybeSeedOnboardingPrompts: jest.fn(async () => {}),
     } as any);
   });
 
-  it('stores a one-shot notice for not_anonymous', async () => {
-    nextOutcome = { kind: 'spent', reason: 'not_anonymous' };
+  it.each<ObservableClaimFailure>(['claim_not_found', 'not_anonymous'])(
+    'publishes the %s notice, with its copy, when the retry says it is due',
+    (reason) => {
+      mockOnClaimNotice!(reason);
 
+      expect(noticeNow()).toEqual({ reason, ...mergeClaimFailureWarning(reason) });
+    },
+  );
+
+  it('runs the one retry for a foreground trigger', async () => {
     await useJournalStore.getState().retryPendingMerge();
 
     expect(mockRun).toHaveBeenCalledTimes(1);
-    expect((useJournalStore.getState() as any).pendingMergeFailureNotice).toMatchObject({
-      reason: 'not_anonymous',
-      title: expect.any(String),
-    });
-    expect((useJournalStore.getState() as any).pendingMergeFailureNotice.message).not.toMatch(/keep trying/i);
   });
 
-  it('stores a claim_not_found notice only when the owed reload did not land', async () => {
-    nextOutcome = { kind: 'spent', reason: 'claim_not_found' };
-    nextLoadLanded = false;
-
-    await useJournalStore.getState().retryPendingMerge();
-
-    expect((useJournalStore.getState() as any).pendingMergeFailureNotice).toMatchObject({
-      reason: 'claim_not_found',
-    });
-  });
-
-  it('stays silent for claim_not_found when the owed reload landed', async () => {
-    nextOutcome = { kind: 'spent', reason: 'claim_not_found' };
-    nextLoadLanded = true;
-
-    await useJournalStore.getState().retryPendingMerge();
-
-    expect((useJournalStore.getState() as any).pendingMergeFailureNotice).toBeNull();
-  });
-
-  it('stays silent when the spent code is cannot_claim_self', async () => {
-    nextOutcome = { kind: 'spent', reason: 'cannot_claim_self' };
-
-    await useJournalStore.getState().retryPendingMerge();
-
-    expect((useJournalStore.getState() as any).pendingMergeFailureNotice).toBeNull();
-  });
-
-  it('stores the same notice when bootstrap spends a pending claim', async () => {
-    mockAuth.redeemPendingMergeClaim.mockResolvedValue({ kind: 'spent', reason: 'not_anonymous' });
+  it('hands a bootstrap claim_not_found to the retry before and after the load, and sets no notice itself', async () => {
+    const claim: PendingClaimOutcome = { kind: 'spent', reason: 'claim_not_found' };
+    mockAuth.redeemPendingMergeClaim.mockResolvedValue(claim);
 
     await useJournalStore.getState().initialize();
 
-    expect(mockAuth.redeemPendingMergeClaim).toHaveBeenCalled();
-    expect((useJournalStore.getState() as any).pendingMergeFailureNotice).toMatchObject({
-      reason: 'not_anonymous',
-    });
+    expect(mockScheduleAfter.mock.calls).toEqual([
+      [claim, 'user-b', false],
+      [claim, 'user-b', true],
+    ]);
+    // The same object both times, which is how the retry tells the second hand-over from a new claim.
+    expect(mockScheduleAfter.mock.calls[0][0]).toBe(claim);
+    expect(mockScheduleAfter.mock.calls[1][0]).toBe(claim);
+    expect(noticeNow()).toBeNull();
   });
 
-  it('stays silent when bootstrap gets claim_not_found and its reload lands', async () => {
-    mockAuth.redeemPendingMergeClaim.mockResolvedValue({ kind: 'spent', reason: 'claim_not_found' });
+  it('hands a failed bootstrap load over as not landed', async () => {
+    const claim: PendingClaimOutcome = { kind: 'spent', reason: 'claim_not_found' };
+    mockAuth.redeemPendingMergeClaim.mockResolvedValue(claim);
+    useJournalStore.setState({
+      loadAll: jest.fn(async () => useJournalStore.setState({ error: 'offline' } as any)),
+    } as any);
 
     await useJournalStore.getState().initialize();
 
-    expect((useJournalStore.getState() as any).pendingMergeFailureNotice).toBeNull();
+    expect(mockScheduleAfter.mock.calls).toEqual([
+      [claim, 'user-b', false],
+      [claim, 'user-b', false],
+    ]);
+    expect(noticeNow()).toBeNull();
   });
 
-  it('stays silent when bootstrap went stale during claim redemption', async () => {
+  it('hands a bootstrap not_anonymous to the retry before and after the load, and sets no notice itself', async () => {
+    // Before, so a load that never settles cannot hold back a notice due at once.
+    const claim: PendingClaimOutcome = { kind: 'spent', reason: 'not_anonymous' };
+    mockAuth.redeemPendingMergeClaim.mockResolvedValue(claim);
+
+    await useJournalStore.getState().initialize();
+
+    expect(mockScheduleAfter.mock.calls).toEqual([
+      [claim, 'user-b', false],
+      [claim, 'user-b', true],
+    ]);
+    expect(mockScheduleAfter.mock.calls[0][0]).toBe(claim);
+    expect(mockScheduleAfter.mock.calls[1][0]).toBe(claim);
+    expect(noticeNow()).toBeNull();
+  });
+
+  it.each<PendingClaimOutcome>([
+    { kind: 'none' },
+    { kind: 'busy' },
+    { kind: 'kept', reason: 'error' },
+    { kind: 'spent', reason: 'cannot_claim_self' },
+  ])('hands a bootstrap %o over only after the load', async (claim) => {
+    mockAuth.redeemPendingMergeClaim.mockResolvedValue(claim);
+
+    await useJournalStore.getState().initialize();
+
+    expect(mockScheduleAfter.mock.calls).toEqual([[claim, 'user-b', true]]);
+  });
+
+  it('hands nothing over when bootstrap went stale during claim redemption', async () => {
     mockAuth.redeemPendingMergeClaim.mockImplementationOnce(async () => {
       useJournalStore.setState((state) => ({ sessionEpoch: state.sessionEpoch + 1 }));
       return { kind: 'spent', reason: 'not_anonymous' };
     });
+    // The restarted bootstrap finds nothing pending.
+    mockAuth.redeemPendingMergeClaim.mockResolvedValue({ kind: 'none' });
 
     await useJournalStore.getState().initialize();
 
-    expect((useJournalStore.getState() as any).pendingMergeFailureNotice).toBeNull();
+    expect(mockScheduleAfter).not.toHaveBeenCalledWith(
+      { kind: 'spent', reason: 'not_anonymous' },
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(noticeNow()).toBeNull();
   });
 
   it('clears the notice when dismissed', () => {
-    useJournalStore.setState({
-      pendingMergeFailureNotice: {
-        reason: 'claim_not_found',
-        title: 'Earlier entries need help',
-        message: 'Your earlier entries could not be moved.',
-      },
-    } as any);
+    mockOnClaimNotice!('claim_not_found');
 
-    (useJournalStore.getState() as any).dismissPendingMergeFailureNotice();
+    useJournalStore.getState().dismissPendingMergeFailureNotice();
 
-    expect((useJournalStore.getState() as any).pendingMergeFailureNotice).toBeNull();
+    expect(noticeNow()).toBeNull();
+  });
+
+  it('clears the notice with the rest of the account-scoped state', () => {
+    mockOnClaimNotice!('not_anonymous');
+
+    useJournalStore.getState().clearAccountScopedState();
+
+    expect(noticeNow()).toBeNull();
   });
 });

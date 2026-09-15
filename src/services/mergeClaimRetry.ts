@@ -44,10 +44,28 @@
  * module, at cold launch and straight after a deferred sign-in, and that second case is the
  * commonest deferral of all: without it the claim would wait for an 'active' event or a reconnect
  * that a user who stays in the app never produces.
+ *
+ * The notice. A claim that comes back spent is shown to the user once, through `onClaimNotice`, when
+ * nothing this module is still going to do could contradict it (GOO-524). `not_anonymous` moved
+ * nothing and owes no reload, so it is shown at once. `claim_not_found` may be a claim that expired or
+ * one an earlier attempt already consumed, and its owed reload may yet put the moved rows on screen,
+ * so it waits for that reload to land for the same account: in the same attempt, a follow-up, a later
+ * trigger, or the bootstrap's hand-over after its load. A `claim_not_found` auth.ts can prove consumed
+ * (a token this process minted too recently to have expired) is not shown at all: its rows moved. The
+ * cap and a follow-up due in the background leave it owed with the reload; a step that finds the store
+ * on another account drops it, even where the reload debt itself waits for the next attempt. The rule is
+ * `decideClaimNotice`; what this module adds is which steps reach it, and once per outcome object,
+ * because the bootstrap hands the same outcome over before and after its load.
  */
 
 import type { SessionScope } from '../store/sessionScope';
-import { reloadOwedAfter, type PendingClaimOutcome } from './mergeClaimOutcome';
+import {
+  decideClaimNotice,
+  reloadOwedAfter,
+  type ObservableClaimFailure,
+  type OwedClaimNotice,
+  type PendingClaimOutcome,
+} from './mergeClaimOutcome';
 
 export interface MergeClaimRetryDeps {
   /** Captures the store's current session. */
@@ -66,10 +84,10 @@ export interface MergeClaimRetryDeps {
    */
   isForeground: () => boolean;
   /**
-   * Receives each redeem outcome once this attempt knows whether its reload (if any) landed, and
-   * only while the store still belongs to the same account.
+   * Called once per spent claim when its notice is due (see "The notice" above), and only while the
+   * store is on the account the claim was redeemed for.
    */
-  onOutcome?: (outcome: PendingClaimOutcome, loadLanded: boolean | null) => void;
+  onClaimNotice?: (reason: ObservableClaimFailure) => void;
   /** Schedules `run` after `ms` and returns a cancel. Injectable; defaults to setTimeout. */
   schedule?: (run: () => void, ms: number) => () => void;
 }
@@ -147,6 +165,10 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
   let cancelFollowUp: (() => void) | null = null;
   /** The account a reload is owed to: rows moved into it, and the reload after did not land. */
   let reloadOwedFor: string | null = null;
+  /** A claim_not_found notice waiting for that reload. Only ever owed alongside it. */
+  let owedNotice: OwedClaimNotice | null = null;
+  /** Outcomes the notice has already been given. */
+  const noticed = new WeakSet<PendingClaimOutcome>();
 
   const clearFollowUp = () => {
     if (!cancelFollowUp) return;
@@ -154,11 +176,31 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
     cancelFollowUp = null;
   };
 
+  /** Feeds one step to the notice rule. Call after `reloadOwedFor` reflects the step. */
+  const settleNotice = (uid: string, outcome: PendingClaimOutcome, loadLanded: boolean | null) => {
+    const fresh = !noticed.has(outcome);
+    noticed.add(outcome);
+    const current = deps.currentUid() === uid;
+    const decision = decideClaimNotice(owedNotice, {
+      uid,
+      outcome,
+      fresh,
+      loadLanded: current ? loadLanded : null,
+    });
+    // Dropped with the reload debt it waits for, so it can never outlive it, and as soon as the
+    // store is seen on another account, whichever step sees it.
+    owedNotice = current && reloadOwedFor === uid ? decision.owed : null;
+    if (decision.publish !== null && current) deps.onClaimNotice?.(decision.publish);
+  };
+
   const attempt = async (): Promise<Attempt> => {
     const scope = deps.captureScope();
     const uid = scope.uid;
     if (uid === null) return { result: 'no-session', followUp: false };
-    if (reloadOwedFor !== uid) reloadOwedFor = null;
+    if (reloadOwedFor !== uid) {
+      reloadOwedFor = null;
+      owedNotice = null;
+    }
     const owed = reloadOwedFor !== null;
 
     let outcome: PendingClaimOutcome;
@@ -171,10 +213,11 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
     }
     if (deps.currentUid() !== uid) {
       reloadOwedFor = null;
+      owedNotice = null;
       return { result: 'destination-not-current', followUp: false };
     }
     if (!owed && !reloadOwedAfter(outcome)) {
-      deps.onOutcome?.(outcome, null);
+      settleNotice(uid, outcome, null);
       return { result: 'nothing-owed', followUp: needsFollowUp(outcome) };
     }
 
@@ -187,7 +230,7 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
       landed = false;
     }
     reloadOwedFor = landed ? null : uid;
-    if (deps.currentUid() === uid) deps.onOutcome?.(outcome, landed);
+    settleNotice(uid, outcome, landed);
     return {
       result: landed ? 'reloaded' : 'reload-failed',
       followUp: !landed || needsFollowUp(outcome),
@@ -222,6 +265,7 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
       clearFollowUp();
       if (reloadOwedAfter(outcome) && !loadLanded) reloadOwedFor = uid;
       else if (loadLanded && reloadOwedFor === uid) reloadOwedFor = null;
+      settleNotice(uid, outcome, loadLanded);
       if (reloadOwedFor === uid || needsFollowUp(outcome)) scheduleNext({ followUps: 0 });
     },
     cancel: clearFollowUp,

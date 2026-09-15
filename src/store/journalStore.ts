@@ -34,7 +34,11 @@ import { authSessionTransition } from './authSessionSync';
 import { isStaleBootstrapAfterAuthRead } from './bootstrapSessionCheck';
 import { createLoadSequencer } from './loadSequence';
 import { createMergeClaimRetry } from '../services/mergeClaimRetry';
-import { reloadOwedAfter, type PendingClaimOutcome } from '../services/mergeClaimOutcome';
+import {
+  handsOverBeforeLoad,
+  type ObservableClaimFailure,
+  type PendingClaimOutcome,
+} from '../services/mergeClaimOutcome';
 import { mergeClaimFailureWarning, type AnonymousDataWarning } from '../services/anonymousDataGuard';
 /** Shared so both submit paths reject with the identical, user-facing wording. */
 const SUBMIT_TIMEOUT_MESSAGE = 'Saving timed out. Please try again.';
@@ -201,8 +205,11 @@ interface JournalState {
    * queue via the `onPending` replay on launch (see recording.ts startup sweep).
    */
   pendingTranscriptions: PendingTranscription[];
-  /** One-shot notice for a deferred merge claim that is gone and no longer retrying. */
-  pendingMergeFailureNotice: (AnonymousDataWarning & { reason: 'claim_not_found' | 'not_anonymous' }) | null;
+  /**
+   * One-shot notice for a deferred merge claim that came back spent, published by the merge retry
+   * once nothing it is still doing could contradict it (services/mergeClaimRetry.ts).
+   */
+  pendingMergeFailureNotice: (AnonymousDataWarning & { reason: ObservableClaimFailure }) | null;
 
   initialize: () => Promise<void>;
   /** Clear all in-memory user data + auth back to the empty initial state (used on
@@ -406,20 +413,14 @@ function rethrowUnlessStale<T>(error: unknown, session: SessionScope, empty: T):
   throw error;
 }
 
-function queuePendingMergeFailureNotice(outcome: PendingClaimOutcome, loadLanded: boolean | null): void {
-  if (outcome.kind !== 'spent') return;
-  if (outcome.reason === 'cannot_claim_self') return;
-  // `claim_not_found` is ambiguous until the owed reload settles: it may mean the claim expired,
-  // or that an earlier attempt committed and this is the first later read of that spent token.
-  // Only a claim_not_found whose reload did NOT land is surfaced as stranded.
-  if (outcome.reason === 'claim_not_found' && loadLanded !== false) return;
-  const warning = mergeClaimFailureWarning(outcome.reason);
+/**
+ * Publishes the spent-claim notice for the root presenter. Only the merge retry calls this, and it
+ * decides when (GOO-524): the store keeps no rule of its own about it.
+ */
+function publishPendingMergeFailureNotice(reason: ObservableClaimFailure): void {
+  const warning = mergeClaimFailureWarning(reason);
   useJournalStore.setState({
-    pendingMergeFailureNotice: {
-      reason: outcome.reason,
-      title: warning.title,
-      message: warning.message,
-    },
+    pendingMergeFailureNotice: { reason, title: warning.title, message: warning.message },
   });
 }
 
@@ -611,12 +612,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         void get().initialize();
         return;
       }
-      // Registered before the load as well as after it. loadAll has no deadline, so if it never
-      // settles the hand-over below never runs, and a claim this bootstrap already consumed would
-      // leave its rows hidden with nothing left to retry. The follow-up this schedules reloads under
-      // a deadline, and the load sequencer keeps the two loads from overwriting each other; the
-      // hand-over after the load settles or keeps the debt (GOO-523).
-      if (claim && reloadOwedAfter(claim)) mergeClaimRetry.scheduleAfter(claim, uid, false);
+      // Registered before the load as well as after it, for an outcome that cannot wait for the load
+      // (handsOverBeforeLoad). loadAll has no deadline, so if it never settles the hand-over below
+      // never runs. A claim this bootstrap already consumed would leave its rows hidden with nothing
+      // left to retry: the follow-up this schedules reloads under a deadline, and the load sequencer
+      // keeps the two loads from overwriting each other; the hand-over after the load settles or
+      // keeps the debt (GOO-523). A spent claim's notice is not lost with such a load either:
+      // not_anonymous shows from this hand-over, and claim_not_found is owed with the debt (GOO-524).
+      if (claim && handsOverBeforeLoad(claim)) mergeClaimRetry.scheduleAfter(claim, uid, false);
       await get().loadAll();
       // And after the load. If the session moved while it was in flight, loadAll dropped its
       // writes without setting `error`, so the seed gate below would read an empty store as a
@@ -631,12 +634,16 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // one. Detail screens that refetched at the swap hold answers from before the rows moved.
       get().markAccountDataChanged();
       addAppBreadcrumb('journal', 'Journal data loaded');
-      if (claim && bootstrapSession.isCurrent()) queuePendingMergeFailureNotice(claim, !get().error);
       // A claim this bootstrap could not settle gets follow-ups, and so do rows it moved that the
       // load above did not put on screen. This bootstrap is often the one straight after a deferred
       // sign-in, and a user who then stays in the app produces no return to the foreground or
       // reconnect to retry either before the claim expires. Handed over after the load, so the
       // retry knows whether the journal landed (GOO-523).
+      //
+      // The retry also decides a spent claim's notice from the hand-overs: not_anonymous from the
+      // first one, and claim_not_found once a load for this account lands, this one or a later
+      // follow-up's. It recognises the same outcome handed over before the load, so the notice shows
+      // once (GOO-524).
       if (claim) mergeClaimRetry.scheduleAfter(claim, uid, !get().error);
       // Fire-and-forget after data loads (entry count is known): a brand-new user
       // gets backend-personalized prompts. Best-effort — must not block or fail
@@ -1912,7 +1919,7 @@ const mergeClaimRetry = createMergeClaimRetry({
   currentUid: () => useJournalStore.getState().uid,
   redeem: (isStillCurrent, expectedUid) =>
     redeemPendingMergeClaim(isStillCurrent, expectedUid, 'foreground'),
-  onOutcome: queuePendingMergeFailureNotice,
+  onClaimNotice: publishPendingMergeFailureNotice,
   // Landed means the load's write applied: the store is still on the session it was loaded for, and
   // there is no error. loadAll records a failure rather than rejecting, and drops its write without
   // an error when the session moves mid-load (B -> C -> B included), so both are checked. An older

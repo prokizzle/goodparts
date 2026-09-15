@@ -60,26 +60,6 @@ describe('createMergeClaimRetry: the attempt', () => {
     expect(deps.redeem).toHaveBeenCalledWith(isCurrent, 'user-c');
   });
 
-  it('forwards non-reload outcomes to the optional observer without a reload result', async () => {
-    const onOutcome = jest.fn();
-    const outcome: PendingClaimOutcome = { kind: 'spent', reason: 'not_anonymous' };
-    const { retry } = setup({ redeem: jest.fn(async () => outcome), onOutcome });
-
-    await retry.run();
-
-    expect(onOutcome).toHaveBeenCalledWith(outcome, null);
-  });
-
-  it('forwards claim_not_found only after the owed reload lands', async () => {
-    const onOutcome = jest.fn();
-    const outcome: PendingClaimOutcome = { kind: 'spent', reason: 'claim_not_found' };
-    const { retry } = setup({ redeem: jest.fn(async () => outcome), onOutcome });
-
-    await retry.run();
-
-    expect(onOutcome).toHaveBeenCalledWith(outcome, true);
-  });
-
   it.each<PendingClaimOutcome>([
     { kind: 'busy' },
     { kind: 'none' },
@@ -127,42 +107,6 @@ describe('createMergeClaimRetry: the attempt', () => {
     await expect(retry.run()).resolves.toBe('destination-not-current');
     // C's journal is not the one the rows moved into.
     expect(deps.reload).not.toHaveBeenCalled();
-  });
-
-  it('does not publish an outcome after the store moved to another account during the redeem', async () => {
-    const holder: { setStoreUid?: (uid: string | null) => void } = {};
-    const onOutcome = jest.fn();
-    const { retry, setStoreUid } = setup({
-      onOutcome,
-      redeem: jest.fn(async (): Promise<PendingClaimOutcome> => {
-        holder.setStoreUid!('user-c');
-        return { kind: 'spent', reason: 'not_anonymous' };
-      }),
-    });
-    holder.setStoreUid = setStoreUid;
-
-    await retry.run();
-
-    expect(onOutcome).not.toHaveBeenCalled();
-  });
-
-  it('does not publish an outcome when the store moves to another account during the reload', async () => {
-    const holder: { setStoreUid?: (uid: string | null) => void } = {};
-    const onOutcome = jest.fn();
-    const { deps, retry, setStoreUid } = setup({
-      onOutcome,
-      redeem: jest.fn(async (): Promise<PendingClaimOutcome> => ({ kind: 'spent', reason: 'claim_not_found' })),
-      reload: jest.fn(async () => {
-        // The reload was for B, but C's journal is the one on screen when it lands.
-        holder.setStoreUid!('user-c');
-        return true;
-      }),
-    });
-    holder.setStoreUid = setStoreUid;
-
-    await expect(retry.run()).resolves.toBe('reloaded');
-    expect(deps.reload).toHaveBeenCalledTimes(1);
-    expect(onOutcome).not.toHaveBeenCalled();
   });
 
   it('still reloads when the store left the account and came back during the redeem', async () => {
@@ -539,6 +483,259 @@ describe('createMergeClaimRetry: follow-ups', () => {
 
     await jest.advanceTimersByTimeAsync(MERGE_RETRY_FOLLOW_UP_DELAYS_MS[0]);
     expect(redeem).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('createMergeClaimRetry: the failure notice', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const notFound = (): PendingClaimOutcome => ({ kind: 'spent', reason: 'claim_not_found' });
+  const notAnonymous = (): PendingClaimOutcome => ({ kind: 'spent', reason: 'not_anonymous' });
+
+  it('shows not_anonymous once, at once, without a reload', async () => {
+    const onClaimNotice = jest.fn();
+    const { deps, retry } = setup({ redeem: jest.fn(async () => notAnonymous()), onClaimNotice });
+
+    await retry.run();
+
+    expect(onClaimNotice).toHaveBeenCalledTimes(1);
+    expect(onClaimNotice).toHaveBeenCalledWith('not_anonymous');
+    expect(deps.reload).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('shows claim_not_found in the same attempt when its reload lands', async () => {
+    // A genuinely expired claim on a working network: the journal reloads fine, and that must not
+    // swallow the notice.
+    const onClaimNotice = jest.fn();
+    const { retry } = setup({ redeem: jest.fn(async () => notFound()), onClaimNotice });
+
+    await expect(retry.run()).resolves.toBe('reloaded');
+
+    expect(onClaimNotice).toHaveBeenCalledTimes(1);
+    expect(onClaimNotice).toHaveBeenCalledWith('claim_not_found');
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('says nothing while a follow-up still owes the reload, then shows it once that reload lands', async () => {
+    const onClaimNotice = jest.fn();
+    const redeem = redeemMock().mockResolvedValueOnce(notFound()).mockResolvedValue({ kind: 'none' });
+    const reload = jest.fn<Promise<boolean>, []>().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const { retry } = setup({ redeem, reload, onClaimNotice });
+
+    await expect(retry.run()).resolves.toBe('reload-failed');
+    expect(jest.getTimerCount()).toBe(1);
+    expect(onClaimNotice).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(MERGE_RETRY_FOLLOW_UP_DELAYS_MS[0]);
+    expect(reload).toHaveBeenCalledTimes(2);
+    expect(onClaimNotice).toHaveBeenCalledTimes(1);
+    expect(onClaimNotice).toHaveBeenCalledWith('claim_not_found');
+    expect(jest.getTimerCount()).toBe(0);
+
+    // Once per claim: a later trigger has nothing left to show.
+    await retry.run();
+    expect(onClaimNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the notice owed past the follow-up cap, for the next trigger whose reload lands', async () => {
+    const onClaimNotice = jest.fn();
+    let online = false;
+    const redeem = redeemMock().mockResolvedValueOnce(notFound()).mockResolvedValue({ kind: 'none' });
+    const reload = jest.fn(async () => online);
+    const { retry } = setup({ redeem, reload, onClaimNotice });
+
+    await retry.run();
+    for (let i = 0; i < MERGE_RETRY_MAX_FOLLOW_UPS; i++) {
+      await jest.advanceTimersByTimeAsync(followUpDelayMs(i));
+    }
+    expect(reload).toHaveBeenCalledTimes(MERGE_RETRY_MAX_FOLLOW_UPS + 1);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(onClaimNotice).not.toHaveBeenCalled();
+
+    online = true;
+    await retry.run();
+    expect(onClaimNotice).toHaveBeenCalledTimes(1);
+    expect(onClaimNotice).toHaveBeenCalledWith('claim_not_found');
+  });
+
+  it('keeps the notice owed through a follow-up that comes due in the background', async () => {
+    const onClaimNotice = jest.fn();
+    let foreground = true;
+    const redeem = redeemMock().mockResolvedValueOnce(notFound()).mockResolvedValue({ kind: 'none' });
+    const reload = jest.fn<Promise<boolean>, []>().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const { retry } = setup({ redeem, reload, onClaimNotice, isForeground: () => foreground });
+
+    await retry.run();
+    foreground = false;
+    await jest.advanceTimersByTimeAsync(MERGE_RETRY_FOLLOW_UP_DELAYS_MS[0]);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(onClaimNotice).not.toHaveBeenCalled();
+
+    foreground = true;
+    await retry.run();
+    expect(onClaimNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops an owed notice once the store is on another account', async () => {
+    const onClaimNotice = jest.fn();
+    let online = false;
+    const redeem = redeemMock().mockResolvedValueOnce(notFound()).mockResolvedValue({ kind: 'none' });
+    const reload = jest.fn(async () => online);
+    const { retry, setStoreUid } = setup({ redeem, reload, onClaimNotice });
+
+    await retry.run();
+    setStoreUid('user-c');
+    await jest.advanceTimersByTimeAsync(MERGE_RETRY_FOLLOW_UP_DELAYS_MS[0]);
+    expect(jest.getTimerCount()).toBe(0);
+
+    // Back on B with a working network, nothing is replayed, as for the reload itself.
+    setStoreUid('user-b');
+    online = true;
+    await expect(retry.run()).resolves.toBe('nothing-owed');
+    retry.scheduleAfter({ kind: 'none' }, 'user-b', true);
+    expect(onClaimNotice).not.toHaveBeenCalled();
+  });
+
+  it('does not show a notice after the store moved to another account during the redeem', async () => {
+    const holder: { setStoreUid?: (uid: string | null) => void } = {};
+    const onClaimNotice = jest.fn();
+    const { retry, setStoreUid } = setup({
+      onClaimNotice,
+      redeem: jest.fn(async (): Promise<PendingClaimOutcome> => {
+        holder.setStoreUid!('user-c');
+        return notAnonymous();
+      }),
+    });
+    holder.setStoreUid = setStoreUid;
+
+    await expect(retry.run()).resolves.toBe('destination-not-current');
+
+    expect(onClaimNotice).not.toHaveBeenCalled();
+  });
+
+  it('drops the notice when the store moves to another account during the reload', async () => {
+    const holder: { setStoreUid?: (uid: string | null) => void } = {};
+    const onClaimNotice = jest.fn();
+    const redeem = redeemMock().mockResolvedValueOnce(notFound()).mockResolvedValue({ kind: 'none' });
+    const reload = jest
+      .fn<Promise<boolean>, []>()
+      .mockImplementationOnce(async () => {
+        // As the store's real reload does: its scope moved to C, so it did not land for B.
+        holder.setStoreUid!('user-c');
+        return false;
+      })
+      .mockResolvedValue(true);
+    const { retry, setStoreUid } = setup({ onClaimNotice, redeem, reload });
+    holder.setStoreUid = setStoreUid;
+
+    await expect(retry.run()).resolves.toBe('reload-failed');
+    expect(onClaimNotice).not.toHaveBeenCalled();
+
+    // Straight back to B, with no step for C in between: the reload debt to B is still paid, as
+    // before this notice existed, but the notice went when the store was seen on C.
+    setStoreUid('user-b');
+    await expect(retry.run()).resolves.toBe('reloaded');
+    expect(reload).toHaveBeenCalledTimes(2);
+    retry.scheduleAfter({ kind: 'none' }, 'user-b', true);
+    expect(onClaimNotice).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('never shows a claim_not_found proven consumed, though it still reloads the moved rows', async () => {
+    const onClaimNotice = jest.fn();
+    const { deps, retry } = setup({
+      onClaimNotice,
+      redeem: jest.fn(async (): Promise<PendingClaimOutcome> => ({
+        kind: 'spent',
+        reason: 'claim_not_found',
+        consumed: true,
+      })),
+    });
+
+    await expect(retry.run()).resolves.toBe('reloaded');
+    retry.scheduleAfter({ kind: 'spent', reason: 'claim_not_found', consumed: true }, 'user-b', true);
+
+    expect(deps.reload).toHaveBeenCalledTimes(1);
+    expect(onClaimNotice).not.toHaveBeenCalled();
+  });
+
+  it('does not show a bootstrap outcome for an account the store has left', () => {
+    const onClaimNotice = jest.fn();
+    const { retry, setStoreUid } = setup({ onClaimNotice });
+    setStoreUid('user-c');
+
+    retry.scheduleAfter(notAnonymous(), 'user-b', true);
+    retry.scheduleAfter(notFound(), 'user-b', true);
+
+    expect(onClaimNotice).not.toHaveBeenCalled();
+    retry.cancel();
+  });
+
+  it('shows a bootstrap claim_not_found once when both of its hand-overs reach the retry', () => {
+    const onClaimNotice = jest.fn();
+    const { retry } = setup({ onClaimNotice });
+    const claim = notFound();
+
+    // Before the load: owed, with a follow-up in case the load never settles.
+    retry.scheduleAfter(claim, 'user-b', false);
+    expect(onClaimNotice).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(1);
+
+    // After the load landed: the same outcome object again.
+    retry.scheduleAfter(claim, 'user-b', true);
+    expect(onClaimNotice).toHaveBeenCalledTimes(1);
+    expect(onClaimNotice).toHaveBeenCalledWith('claim_not_found');
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it("shows it once when the first hand-over's follow-up lands before the second hand-over", async () => {
+    const onClaimNotice = jest.fn();
+    const redeem = jest.fn(async (): Promise<PendingClaimOutcome> => ({ kind: 'none' }));
+    const { deps, retry } = setup({ redeem, onClaimNotice });
+    const claim = notFound();
+
+    retry.scheduleAfter(claim, 'user-b', false);
+    await jest.advanceTimersByTimeAsync(MERGE_RETRY_FOLLOW_UP_DELAYS_MS[0]);
+    expect(deps.reload).toHaveBeenCalledTimes(1);
+    expect(onClaimNotice).toHaveBeenCalledTimes(1);
+
+    retry.scheduleAfter(claim, 'user-b', true);
+    expect(onClaimNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a bootstrap not_anonymous at once and schedules nothing', () => {
+    const onClaimNotice = jest.fn();
+    const { retry } = setup({ onClaimNotice });
+
+    retry.scheduleAfter(notAnonymous(), 'user-b', false);
+
+    expect(onClaimNotice).toHaveBeenCalledTimes(1);
+    expect(onClaimNotice).toHaveBeenCalledWith('not_anonymous');
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('never shows a repeat of a token this process already saw spent, though it still reloads', async () => {
+    const onClaimNotice = jest.fn();
+    const { deps, retry } = setup({
+      onClaimNotice,
+      redeem: jest.fn(async (): Promise<PendingClaimOutcome> => ({
+        kind: 'spent',
+        reason: 'claim_not_found',
+        repeat: true,
+      })),
+    });
+
+    await expect(retry.run()).resolves.toBe('reloaded');
+
+    expect(deps.reload).toHaveBeenCalledTimes(1);
+    expect(onClaimNotice).not.toHaveBeenCalled();
   });
 });
 
