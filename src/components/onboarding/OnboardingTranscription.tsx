@@ -11,6 +11,7 @@ import {
   saveCloudChoiceWithConsent,
 } from '../../services/transcriptionPreference';
 import { prefetchWhisperModel } from '../../services/recording';
+import { ON_DEVICE_TRANSCRIPTION_SELECTABLE } from '../../services/transcription/transcriberConfig';
 
 interface OnboardingTranscriptionProps {
   /** Advance to the next onboarding step once a choice is persisted. */
@@ -32,7 +33,23 @@ const OPTIONS: readonly EngineOption[] = [
 const PRIVATE_INDEX = 1;
 const SAVE_FAILED_MESSAGE = 'Couldn’t save your transcription choice. Please try again.';
 
+// v1 (GOO-574): on-device is not selectable, so this step has nothing to choose between. It
+// stays in the flow because it is the PRIMARY consent surface — dropping it would push every
+// user onto the just-in-time modal instead. It renders as disclosure: what happens to a
+// recording, and a Continue that stamps consent. See ON_DEVICE_TRANSCRIPTION_SELECTABLE.
+const CHOOSABLE = ON_DEVICE_TRANSCRIPTION_SELECTABLE;
+// "recommended" only means something next to an alternative; alone it reads as a hedge.
+const VISIBLE_OPTIONS: readonly EngineOption[] = CHOOSABLE
+  ? OPTIONS
+  : [{ label: 'Cloud', desc: 'Instant, with nothing to download.' }];
+
 const copy = STEP_COPY[3];
+const SUB_COPY = CHOOSABLE
+  ? copy.subCopy
+  : 'Here is what happens to a recording after you stop talking.';
+const DISCLOSURE = CHOOSABLE
+  ? "With Cloud, your recording is sent securely off-device, transcribed, then deleted. It's never used to train AI. Switch to Private any time in Settings."
+  : "Your recording is sent securely off-device, transcribed, then deleted. It's never used to train AI.";
 
 /**
  * The transcription engine-select step. This is the PRIMARY consent surface for
@@ -90,33 +107,43 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
     <ScrollView contentContainerStyle={base.screen}>
       <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>{copy.eyebrow}</Text>
       <Text style={[type.display, base.headline, { fontSize: 26 }]}>{copy.headline}</Text>
-      <Text style={[type.subheadline, base.subCopy]}>{copy.subCopy}</Text>
+      <Text style={[type.subheadline, base.subCopy]}>{SUB_COPY}</Text>
 
       <View style={base.list}>
-        {OPTIONS.map((opt, i) => (
-          <TouchableOpacity
-            key={i}
-            style={[base.card, selected === i && base.cardSelected]}
-            onPress={() => setSelected(i)}
-            disabled={saving}
-            activeOpacity={0.7}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: selected === i, disabled: saving }}
-          >
-            <View style={[base.radio, selected === i && base.radioSelected]}>
-              {selected === i && <GoodPartsIcon name="check" size={12} color={colors.textOnPrimary} />}
+        {VISIBLE_OPTIONS.map((opt, i) =>
+          // With one option there is nothing to choose, so it is not a radio: announcing an
+          // unchangeable control as a selected radio tells a VoiceOver user a choice exists.
+          CHOOSABLE ? (
+            <TouchableOpacity
+              key={i}
+              style={[base.card, selected === i && base.cardSelected]}
+              onPress={() => setSelected(i)}
+              disabled={saving}
+              activeOpacity={0.7}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected === i, disabled: saving }}
+            >
+              <View style={[base.radio, selected === i && base.radioSelected]}>
+                {selected === i && <GoodPartsIcon name="check" size={12} color={colors.textOnPrimary} />}
+              </View>
+              <View style={styles.text}>
+                <Text style={type.title3}>{opt.label}</Text>
+                <Text style={[type.footnote, styles.desc, { color: colors.textSecondary }]}>{opt.desc}</Text>
+              </View>
+            </TouchableOpacity>
+          ) : (
+            <View key={i} style={base.card}>
+              <View style={styles.text}>
+                <Text style={type.title3}>{opt.label}</Text>
+                <Text style={[type.footnote, styles.desc, { color: colors.textSecondary }]}>{opt.desc}</Text>
+              </View>
             </View>
-            <View style={styles.text}>
-              <Text style={type.title3}>{opt.label}</Text>
-              <Text style={[type.footnote, styles.desc, { color: colors.textSecondary }]}>{opt.desc}</Text>
-            </View>
-          </TouchableOpacity>
-        ))}
+          ),
+        )}
       </View>
 
       <Text style={[type.footnote, styles.disclosure, { color: colors.textSecondary }]}>
-        With Cloud, your recording is sent securely off-device, transcribed, then deleted.
-        It's never used to train AI. Switch to Private any time in Settings.
+        {DISCLOSURE}
       </Text>
 
       {saveFailed ? (

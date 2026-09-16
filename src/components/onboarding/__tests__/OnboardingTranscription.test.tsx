@@ -26,7 +26,10 @@ const mockSaveCloud = saveCloudChoiceWithConsent as jest.Mock;
 const mockPrefetch = prefetchWhisperModel as jest.Mock;
 
 const SAVE_FAILED = /Couldn’t save your transcription choice/;
-const option = (label: RegExp) => screen.getByRole('radio', { name: label });
+// Reversibility of the v1 gate is proven where it is pure and cheap — see the
+// `onDeviceSelectable` cases in transcriptionPreferenceState.test.ts and registry.test.ts.
+// Re-importing this component under a flipped constant would need a second module graph,
+// which gives React a second copy of itself and a null hooks dispatcher.
 const cta = () => screen.getByRole('button', { name: STEP_COPY[3].ctaLabel });
 const flushPromises = () => new Promise((r) => setImmediate(r));
 
@@ -57,42 +60,51 @@ describe('OnboardingTranscription', () => {
     expect(screen.queryByText(SAVE_FAILED)).toBeNull();
   });
 
-  it('does not advance or download until the Private choice is written', async () => {
-    const settle = heldSave(mockSaveChoice);
+  // v1 (GOO-574): on-device is not selectable, so the step has nothing to choose between. It
+  // stays in the flow as the PRIMARY consent surface — removing it would push every user onto
+  // the just-in-time modal — and renders as disclosure instead.
+  it('offers no engine choice, and never touches the on-device path', async () => {
+    await render(<OnboardingTranscription onNext={jest.fn()} />);
+
+    // Not a radio: announcing an unchangeable control as a selected radio tells a VoiceOver
+    // user there is a decision to make.
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(screen.queryByText(/Private/)).toBeNull();
+    expect(screen.queryByText(/148 MB/)).toBeNull();
+    expect(screen.getByText(/Cloud/)).toBeTruthy();
+  });
+
+  it('does not advance until the consent write lands', async () => {
+    const settle = heldSave(mockSaveCloud);
     const onNext = jest.fn();
     await render(<OnboardingTranscription onNext={onNext} />);
-    await fireEvent.press(option(/Private/));
     await fireEvent.press(cta());
 
-    expect(mockSaveChoice).toHaveBeenCalledWith('onDevice');
+    expect(mockSaveCloud).toHaveBeenCalledWith(expect.any(Number));
     expect(onNext).not.toHaveBeenCalled();
-    expect(mockPrefetch).not.toHaveBeenCalled();
 
     settle(true);
     await waitFor(() => expect(onNext).toHaveBeenCalledTimes(1));
-    expect(mockPrefetch).toHaveBeenCalledTimes(1);
+    // The ~148 MB download is the whole reason this gate exists: it must not start.
+    expect(mockPrefetch).not.toHaveBeenCalled();
+    expect(mockSaveChoice).not.toHaveBeenCalled();
   });
 
   // Copilot on PR #382: the save was fired without waiting and the step advanced. A failed
   // write rolls the service's cache back to what storage held, which can be Cloud with consent
   // from an earlier pass through this step, so the next take went to the cloud silently.
-  it('stays on the step with an inline error when Private fails to save, and Retry saves it', async () => {
-    mockSaveChoice.mockResolvedValueOnce(false);
+  it('stays on the step with an inline error when the write fails, and Retry saves it', async () => {
+    mockSaveCloud.mockResolvedValueOnce(false);
     const onNext = jest.fn();
     await render(<OnboardingTranscription onNext={onNext} />);
-    await fireEvent.press(option(/Private/));
     await fireEvent.press(cta());
 
     expect(await screen.findByText(SAVE_FAILED)).toBeTruthy();
     expect(onNext).not.toHaveBeenCalled();
-    expect(mockPrefetch).not.toHaveBeenCalled();
-    expect(option(/Private/).props.accessibilityState).toEqual({ checked: true, disabled: false });
 
     await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(onNext).toHaveBeenCalledTimes(1));
-    expect(mockSaveChoice).toHaveBeenCalledTimes(2);
-    expect(mockSaveChoice).toHaveBeenLastCalledWith('onDevice');
-    expect(mockPrefetch).toHaveBeenCalledTimes(1);
+    expect(mockSaveCloud).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(SAVE_FAILED)).toBeNull();
   });
 
@@ -122,17 +134,15 @@ describe('OnboardingTranscription', () => {
 
   // Back or Skip in the step shell unmounts the step while its write is in flight. Advancing
   // then would move the flow on from whichever step the user went to.
-  it('does not advance from a step the user already left, but still starts the download', async () => {
-    const settle = heldSave(mockSaveChoice);
+  it('does not advance from a step the user already left', async () => {
+    const settle = heldSave(mockSaveCloud);
     const onNext = jest.fn();
     await render(<OnboardingTranscription onNext={onNext} />);
-    await fireEvent.press(option(/Private/));
     await fireEvent.press(cta());
     await screen.unmount();
 
     settle(true);
     await flushPromises();
     expect(onNext).not.toHaveBeenCalled();
-    expect(mockPrefetch).toHaveBeenCalledTimes(1);
   });
 });

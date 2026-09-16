@@ -1,4 +1,8 @@
-import { activeTranscriberId, cloudTranscriptionEnabled } from '../registry';
+import {
+  activeTranscriberId,
+  cloudTranscriptionEnabled,
+  ON_DEVICE_TRANSCRIPTION_SELECTABLE,
+} from '../registry';
 import { cachedTranscriptionPreference } from '../../transcriptionPreference';
 import type { TranscriptionChoice } from '../../transcriptionPreferenceState';
 
@@ -82,9 +86,21 @@ describe('cloud flag gating', () => {
     expect(activeTranscriberId()).toBe('cloudAssemblyAI');
   });
 
-  it('honors an explicit on-device choice even when the flags are on', () => {
+  // v1 (GOO-574): a stored on-device choice is INERT while ON_DEVICE_TRANSCRIPTION_SELECTABLE
+  // is false. It is not erased — resolveEffectiveEngine still honours it when the caller says
+  // on-device is selectable (see transcriptionPreferenceState.test.ts), so flipping the
+  // constant back restores whatever the user had picked. This test pins the v1 routing.
+  it('ignores a stored on-device choice while on-device is not selectable', () => {
     process.env.EXPO_PUBLIC_USE_SUPABASE = 'true';
     process.env.EXPO_PUBLIC_CLOUD_TRANSCRIBE = 'true';
+    seedChoice('onDevice');
+    expect(ON_DEVICE_TRANSCRIPTION_SELECTABLE).toBe(false);
+    expect(activeTranscriberId()).toBe('cloudAssemblyAI');
+  });
+
+  // The gate narrows the choice, it never widens the flag. With cloud off there is no other
+  // engine to route to, so whisper stays the answer whatever the stored choice says.
+  it('still falls back to whisper with the cloud flag off, gate or no gate', () => {
     seedChoice('onDevice');
     expect(activeTranscriberId()).toBe('whisperOnDevice');
   });

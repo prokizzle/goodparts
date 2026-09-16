@@ -24,7 +24,10 @@ import { getAppearance, DEFAULT_APPEARANCE, type ThemeScheme, type TextSize } fr
 import { getAccount, signOut as accountSignOut, deleteAccount as accountDeleteAccount, type Account, SIGNED_OUT } from '../../src/services/accountAuth';
 import { USE_SUPABASE } from '../../src/supabase/config';
 import { deleteAccountCopy } from '../../src/components/settings/deleteAccountCopy';
-import { cloudTranscriptionEnabled } from '../../src/services/transcription/registry';
+import {
+  cloudTranscriptionEnabled,
+  ON_DEVICE_TRANSCRIPTION_SELECTABLE,
+} from '../../src/services/transcription/registry';
 import { cachedTranscriptionPreference } from '../../src/services/transcriptionPreference';
 import type { TranscriptionChoice } from '../../src/services/transcriptionPreferenceState';
 import { hitSlopToReach, Radius, Shadow, Spacing } from '../../src/design-tokens/spacing';
@@ -366,9 +369,15 @@ export default function SettingsTab() {
                 // Account deletion only works on the Supabase backend; hide the row
                 // in Firebase mode where accountAuth.deleteAccount() is a no-op.
                 .filter((row) => row.key !== 'delete-account' || USE_SUPABASE)
-                // The transcription engine choice only matters when cloud is enabled;
-                // hide the row entirely while the flag is off (zero behavior change).
-                .filter((row) => row.key !== 'transcription' || cloudTranscriptionEnabled())
+                // The transcription engine choice only matters when cloud is enabled AND
+                // on-device is selectable. Off in either direction there is nothing to
+                // switch between, and a row that opens a one-option screen is worse than
+                // no row (GOO-574).
+                .filter(
+                  (row) =>
+                    row.key !== 'transcription' ||
+                    (cloudTranscriptionEnabled() && ON_DEVICE_TRANSCRIPTION_SELECTABLE),
+                )
                 .map((row, rIdx, rows) => {
                   const p = resolveRow(row);
                   return <SettingsRow key={row.key} {...p} last={rIdx === rows.length - 1} />;

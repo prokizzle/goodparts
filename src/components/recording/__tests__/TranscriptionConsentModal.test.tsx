@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 
 import { TranscriptionConsentModal } from '../TranscriptionConsentModal';
+import { ON_DEVICE_TRANSCRIPTION_SELECTABLE } from '../../../services/transcription/transcriberConfig';
 
 jest.mock('../../../theme/ThemeContext', () => {
   // The honest mock for `type`: the real makeTypography over the mock palette,
@@ -30,7 +31,12 @@ jest.mock('../../../theme/ThemeContext', () => {
 // / "Keep it on my device") is presentation, free to be reworded without breaking anyone.
 // Querying by label rather than by visible text keeps this file testing the contract.
 const ACCEPT = 'Use cloud transcription';
-const DECLINE = 'Keep transcription on device';
+// v1 (GOO-574): with no second engine to fall back to, declining means "not this take", and
+// the label says so. Derived from the same constant the component reads, so flipping it back
+// moves this test with it rather than leaving a stale string to chase.
+const DECLINE = ON_DEVICE_TRANSCRIPTION_SELECTABLE
+  ? 'Keep transcription on device'
+  : 'Do not transcribe this recording';
 
 describe('TranscriptionConsentModal', () => {
   it('fires onAccept (not onDecline) when the accept button is pressed', async () => {

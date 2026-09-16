@@ -15,7 +15,10 @@ import { shouldShowRecordingSheet } from './recordingSheetState';
 import { formatRecordingDuration } from '../../services/recordingFlowMessages';
 import { markJobSubmitted } from '../../services/recording';
 import { TranscriptionConsentModal } from './TranscriptionConsentModal';
-import { activeTranscriberId } from '../../services/transcription/registry';
+import {
+  activeTranscriberId,
+  ON_DEVICE_TRANSCRIPTION_SELECTABLE,
+} from '../../services/transcription/registry';
 import { shouldPromptCloudConsent } from '../../services/transcriptionPreferenceState';
 import {
   cachedTranscriptionPreference,
@@ -369,6 +372,19 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   }, [handleMic]);
 
   const handleConsentDecline = useCallback(() => {
+    // v1 (GOO-574): with on-device not selectable there is no second engine to fall back to.
+    // Writing the on-device choice anyway would store a preference the resolver ignores, leave
+    // consent unstamped, and re-open this modal on the next record tap — a loop with no exit.
+    // So decline means "not this take": drop the held take and record nothing. The next tap
+    // asks again, which is what the failed-write path already does.
+    if (!ON_DEVICE_TRANSCRIPTION_SELECTABLE) {
+      setConsentVisible(false);
+      pendingPromptIdRef.current = null;
+      pendingOptsRef.current = null;
+      setStartPending(false);
+      setConsentSaveError(null);
+      return;
+    }
     // Decline → transcribe on-device from now on. The whisper model may still need to
     // download, so don't start a take with no feedback: clear the held take, free the
     // start guard, surface the existing "getting ready" hint, and force a re-render so the

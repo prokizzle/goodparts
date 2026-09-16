@@ -41,13 +41,23 @@ export function grantConsent(pref: TranscriptionPreference, at: number): Transcr
 export type EffectiveEngine = 'whisperOnDevice' | 'cloudAssemblyAI';
 
 /** Cloud only when the dual-flag gate is on AND the user hasn't explicitly chosen
- *  on-device. Flags off ⇒ always whisper (production default until compliance). */
+ *  on-device. Flags off ⇒ always whisper (production default until compliance).
+ *
+ *  `onDeviceSelectable` (v1, GOO-574) makes a stored on-device choice inert without erasing
+ *  it: while it is false the app never routes a take to whisper on the strength of a choice,
+ *  and flipping it back restores whatever the user had picked. Defaults to true so the only
+ *  caller that opts into the v1 behaviour is the registry — every other caller keeps the
+ *  historical meaning, where an explicit choice always won.
+ *
+ *  It deliberately does NOT override the flag gate above: with cloud off there is no other
+ *  engine to route to, so whisper remains the answer regardless. */
 export function resolveEffectiveEngine(input: {
   choice: TranscriptionChoice | null;
   cloudEnabled: boolean;
+  onDeviceSelectable?: boolean;
 }): EffectiveEngine {
   if (!input.cloudEnabled) return 'whisperOnDevice';
-  if (input.choice === 'onDevice') return 'whisperOnDevice';
+  if (input.choice === 'onDevice' && input.onDeviceSelectable !== false) return 'whisperOnDevice';
   return 'cloudAssemblyAI';
 }
 

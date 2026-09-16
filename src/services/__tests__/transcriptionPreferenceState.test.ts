@@ -58,6 +58,33 @@ describe('resolveEffectiveEngine', () => {
     expect(resolveEffectiveEngine({ choice: 'cloud', cloudEnabled: true })).toBe('cloudAssemblyAI');
     expect(resolveEffectiveEngine({ choice: null, cloudEnabled: true })).toBe('cloudAssemblyAI');
   });
+
+  // v1 (GOO-574). The gate makes a stored on-device choice INERT rather than erasing it, so
+  // these two cases are the whole contract: false ignores the choice, true honours it again.
+  // That is what makes ON_DEVICE_TRANSCRIPTION_SELECTABLE a one-line reversal rather than a
+  // migration.
+  it('ignores an on-device choice when on-device is not selectable', () => {
+    expect(
+      resolveEffectiveEngine({ choice: 'onDevice', cloudEnabled: true, onDeviceSelectable: false }),
+    ).toBe('cloudAssemblyAI');
+  });
+
+  it('honors the same stored choice again once on-device is selectable', () => {
+    expect(
+      resolveEffectiveEngine({ choice: 'onDevice', cloudEnabled: true, onDeviceSelectable: true }),
+    ).toBe('whisperOnDevice');
+  });
+
+  // The gate narrows the choice; it never widens the flag. With cloud off there is no second
+  // engine to route to, so whisper remains the answer either way.
+  it('still resolves to whisper with cloud disabled, whatever the gate says', () => {
+    expect(
+      resolveEffectiveEngine({ choice: 'onDevice', cloudEnabled: false, onDeviceSelectable: false }),
+    ).toBe('whisperOnDevice');
+    expect(
+      resolveEffectiveEngine({ choice: null, cloudEnabled: false, onDeviceSelectable: false }),
+    ).toBe('whisperOnDevice');
+  });
 });
 
 describe('shouldPromptCloudConsent', () => {
