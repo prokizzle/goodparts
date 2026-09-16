@@ -39,14 +39,35 @@
  */
 import { createSign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const PACKAGE_NAME = 'com.feelingmindful.goodparts';
 const SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
 const API_ROOT = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications';
 
-// The one path that is gitignored and therefore easy to be missing on a fresh clone.
-const KEY_PATH = process.env.PLAY_SERVICE_ACCOUNT_KEY_PATH ?? 'play-service-account.json';
+// The app directory, derived from this file rather than from cwd.
+//
+// The key sits at the app root next to eas.json, which references it as
+// `./play-service-account.json` — a path EAS resolves against the app directory. Before the
+// monorepo fold the app root WAS the repo root and a bare relative path agreed with eas.json
+// from anywhere; afterwards it only agreed when the script happened to be run from
+// apps/goodparts. Run from the repo root — the obvious place — it reported the key as missing
+// and the whole Play state as unreadable, which is indistinguishable from "no key was ever
+// downloaded". This script exists because Play state is otherwise invisible; a path bug that
+// makes it silently unreadable defeats the point of having it.
+const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+// The one path that is gitignored and therefore easy to be missing on a fresh clone. An
+// explicit PLAY_SERVICE_ACCOUNT_KEY_PATH is honoured as given (resolved against cwd, so a
+// relative override behaves the way a shell argument should); the default is anchored to the
+// app root so it agrees with eas.json from any working directory.
+// `??` alone would treat PLAY_SERVICE_ACCOUNT_KEY_PATH="" as an override and resolve it to the
+// CWD — an empty export in a shell profile would then report the working directory as the
+// missing key, with EISDIR as the underlying error. An empty or whitespace-only value means
+// the same thing as unset.
+const KEY_OVERRIDE = process.env.PLAY_SERVICE_ACCOUNT_KEY_PATH?.trim() || undefined;
+const KEY_PATH = KEY_OVERRIDE ?? resolve(APP_ROOT, 'play-service-account.json');
 
 // Play's track names, not EAS's profile names. `alpha` is what Play Console calls closed
 // testing, and `eas.json` maps the `internal` submit profile onto the `internal` track —
@@ -83,16 +104,27 @@ function jsonSyntaxLocation(cause) {
   return /Unexpected end/.test(cause.message) ? ': it ends early' : '';
 }
 
-function loadServiceAccount(path) {
+function loadServiceAccount(path, { overridden = false } = {}) {
   const absolute = resolve(path);
   let raw;
   try {
     raw = readFileSync(absolute, 'utf8');
   } catch (cause) {
+    // Two different mistakes, so two different hints. On the default path the useful advice
+    // is where the file belongs; on an explicit PLAY_SERVICE_ACCOUNT_KEY_PATH it is that the
+    // override is what pointed here — telling someone who set it deliberately that the key
+    // "belongs at the app root" reads as "move your file", which is the wrong instruction and
+    // hides the actual cause. Both name the absolute path, which is what a relative override
+    // resolved against the cwd makes non-obvious.
+    const hint = overridden
+      ? `PLAY_SERVICE_ACCOUNT_KEY_PATH is set to "${path}", which resolved to that path; ` +
+        `check the override, or unset it to use the app-root default.`
+      : `It belongs at the app root, next to eas.json, which references it as ` +
+        `./play-service-account.json. Set PLAY_SERVICE_ACCOUNT_KEY_PATH to use another.`;
     throw new Error(
       `No Play service account at ${absolute}. It is gitignored, so a fresh clone will not ` +
-        `have it; download it from Google Cloud (project 775330661162) or set ` +
-        `PLAY_SERVICE_ACCOUNT_KEY_PATH. Underlying error: ${cause.message}`,
+        `have it; download it from Google Cloud (project 775330661162). ${hint} ` +
+        `Underlying error: ${cause.message}`,
     );
   }
   let key;
@@ -294,7 +326,7 @@ function describeHuman(report) {
 }
 
 async function main() {
-  const key = loadServiceAccount(KEY_PATH);
+  const key = loadServiceAccount(KEY_PATH, { overridden: KEY_OVERRIDE !== undefined });
   const token = await fetchAccessToken(key);
 
   const editsPath = 'edits';
