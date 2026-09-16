@@ -21,7 +21,22 @@ eas build --profile production   # Production build
 eas submit --profile production   # Submit to App Store; Android: draft on the production track (docs/android-play-release-runbook.md)
 ```
 
-Tests live in `__tests__/**/*.test.ts` or `__tests__/**/*.test.tsx`. Coverage threshold: 100% on `.ts` source files (enforced in CI via `coverageThreshold` in package.json).
+Tests live in `__tests__/**/*.test.ts` or `__tests__/**/*.test.tsx`. Coverage threshold: 100% on
+`src/**/*.ts` — **minus the `collectCoverageFrom` exclusion list** in package.json: 25 entries,
+including `services/recording.ts`, `supabase/secureStorage.ts`, `store/journalStore.ts`, and 8 of
+the 12 files in `src/hooks/`.
+
+Treat that list as a hazard, not a footnote: a change inside an excluded file is invisible to the
+gate. Rewriting `STORE_OPTIONS` to `SecureStore.WHEN_UNLOCKED` — the exact GOODPARTS-IOS-17
+regression — passed typecheck and all 3037 tests (GOO-588), and GOO-586's unbounded retry loop
+lived in an excluded file too. Two ways to cover one anyway:
+
+- **Static-source assertion**, for a contract no unit test can reach:
+  `src/__tests__/secureStoreOptionsContract.test.ts`, `recordingProviderMount.test.ts`,
+  `expoConfigContract.test.ts`.
+- **Drive the module through a harness**, when the bug lives in the wiring rather than a pure
+  function: `services/__tests__/recordingDiscardRace.test.ts` mocks only the native and network
+  edges and lets the queue, persistence and drain run for real.
 
 ## Environment Variables
 
