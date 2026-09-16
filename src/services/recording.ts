@@ -1201,16 +1201,27 @@ async function persistMarkSubmitted(jobId: string, entryId: string): Promise<voi
 async function persistNetworkAttempt(jobId: string, attempts: number): Promise<void> {
   return serializePersist(async () => {
     const beforeJobs = persistedJobs;
-    const beforeQueue = queueState;
     const patched = patchJobInSnapshots(queueState, persistedJobs, jobId, {
       networkAttempts: attempts,
     });
     persistedJobs = patched.persisted;
     queueState = patched.queue;
     if (!(await writePersistedJobs(persistedJobs))) {
+      // Roll back the DURABLE copy only, and keep the runtime bump (GOO-586).
+      //
+      // This is the opposite of persistMarkSubmitted, deliberately. There, reverting is the
+      // safe direction: believing a take was submitted when the write did not land risks
+      // submitting it twice. Here the safe direction is forward. The budget is what ends a
+      // retry loop, and reverting it also reverted the in-memory count, so the drain's
+      // `(job.networkAttempts ?? 0) + 1` computed 1 on every pass, shouldRetryTranscription
+      // stayed true against MAX_NETWORK_ATTEMPTS, and the take re-armed a five-second timer
+      // forever — uploading on every tick, for the life of the process, on a device whose
+      // storage was already failing.
+      //
+      // A budget that survives only in memory is worth more than one that resets: the worst
+      // case is a count lost at relaunch, which spends the budget again rather than never
+      // spending it at all.
       persistedJobs = beforeJobs;
-      // See persistMarkSubmitted: undo this job's patch, not the queue's changes since.
-      queueState = revertJobPatch(queueState, beforeQueue, jobId);
     }
   });
 }
