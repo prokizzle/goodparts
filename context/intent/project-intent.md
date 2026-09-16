@@ -42,18 +42,27 @@ Three bets sit under the product:
 
 ## Current State
 
-The app is in production on iOS; on Android it is live on Google Play's **internal testing**
-track, with a closed-testing release created but never rolled out (no production-track release
-yet — see `docs/android-play-release-runbook.md`). All ten features
-listed below are implemented and shipping; none of this document describes planned work.
+Neither store carries the app yet. On iOS, version 1.0 (build 96) is **waiting for App Store
+review** — the first submission was rejected on 2026-07-16 and resubmitted on 2026-09-16
+(`itunes.apple.com/lookup` returns `resultCount: 0`, and App Store Connect holds exactly one
+version). On Android it is live on Google Play's **internal testing** track, with a
+closed-testing release created but never rolled out (no production-track release yet — see
+`docs/android-play-release-runbook.md`). All ten features listed below are implemented; none
+of this document describes planned work, but "implemented" is not "shipping" until a store
+says so.
 
-- Recording, transcription, and submission work end to end. Transcription can run entirely on
-  the phone or in the cloud — see [on-device transcription](../decisions/002-on-device-transcription.md)
-  and [cloud transcription](../decisions/003-cloud-transcription.md).
+- Recording, transcription, and submission work end to end. Two transcription engines exist —
+  see [on-device transcription](../decisions/002-on-device-transcription.md) and
+  [cloud transcription](../decisions/003-cloud-transcription.md) — but for v1 only the cloud
+  engine is selectable (GOO-574): the on-device choice is gated off, so no user reaches the
+  ~148 MB model download. The engine itself is untouched and is still the fallback whenever
+  cloud is disabled.
 - Analysis runs server-side and its progress is visible to the user while it happens.
 - Two backends exist behind one interface: the current one and a legacy fallback. See
   [backend choice](../decisions/004-backend-supabase-over-firebase.md).
-- Paid access is live with three purchase options. See [in-app purchase](../decisions/007-iap-revenuecat.md).
+- Paid access is implemented with two purchase options, monthly and annual. It is not live:
+  both subscriptions are in review alongside the binary, and there is no lifetime purchase —
+  the store catalog has never had one. See [in-app purchase](../decisions/007-iap-revenuecat.md).
 - Over-the-air updates ship on every merge to the main branch, under the constraints
   described in [OTA runtime version](../decisions/008-ota-runtime-version.md) — a policy
   written after a production incident, not in advance of one.
@@ -72,7 +81,7 @@ uploaded audio (see [fail-safe destructive gating](../knowledge/patterns/fail-sa
 | [Insights](feature-insights.md) | Observations drawn across entries, each openable as a prompt to record against. |
 | [Guided Prompts](feature-guided-prompts.md) | Personalized prompts woven from the user's own parts and mentions, plus server-suggested ones. |
 | [Pipeline Visibility](feature-pipeline-visibility.md) | Live, honest progress for every entry moving through analysis, including failures. |
-| [Subscription and Trial](feature-subscription-and-trial.md) | Paid access with monthly, annual, and lifetime options. |
+| [Subscription and Trial](feature-subscription-and-trial.md) | Paid access with monthly and annual options. |
 | [Onboarding](feature-onboarding.md) | First-run explanation, focus question, and readying the app so the first recording works. |
 | [Privacy Controls](feature-privacy-controls.md) | App lock, a plain-language account of what happens to the data, and full export. |
 | [Reminders](feature-reminders.md) | Optional local reminders on a chosen time and set of weekdays. |

@@ -15,11 +15,15 @@ count is stale and the entry is refused at submit time, the upgrade screen appea
 that point instead. The gate is checked ahead of any other recording prompt, so a
 blocked user always sees the upgrade screen rather than some other dialog.
 
-**Plans.** Three purchase options are offered: monthly, annual, and a one-time
-lifetime purchase. Prices are shown in the user's local currency as supplied by the
-store. The purchase button reads "Subscribe" for the recurring plans and "Get
-Lifetime" for the one-time purchase, so a non-renewing purchase is never described as
-a subscription.
+**Plans.** Two purchase options are offered: monthly and annual. Prices are shown in
+the user's local currency as supplied by the store, and the purchase button reads
+"Subscribe".
+
+There is no lifetime purchase. The store catalog has never contained one, and the
+marketing site no longer offers one (GOO-574). `paywallCopy` still maps a LIFETIME
+product to "Lifetime" / "Get Lifetime" so that a non-renewing purchase could never be
+described as a subscription — that mapping is a guard against a product appearing, not
+evidence that one does.
 
 **What a subscriber gets.** The upgrade screen states the offer as unlimited voice
 entries, advanced IFS analysis, the full parts map, historical insights, and priority
@@ -73,9 +77,9 @@ credible if the paid tier works.
 - A subscriber is never blocked by the entry count, whatever that count is.
 - If the entry count check passes locally but the submission is refused for having no
   trial left, the upgrade screen is shown.
-- The upgrade screen offers monthly, annual, and lifetime purchase options with local
-  prices.
-- The lifetime option's button never reads "Subscribe".
+- The upgrade screen offers monthly and annual purchase options with local prices.
+- If a non-renewing product ever appears in an offering, its button never reads
+  "Subscribe".
 - Restoring with no active purchase reports that none was found; restoring with an
   active purchase unlocks the app and closes the upgrade screen.
 - Settings shows the active plan and its renewal date, or "Lifetime" where there is no
