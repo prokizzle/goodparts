@@ -6,43 +6,35 @@ Decision 008, and Android had inherited its commands without its checks.
 
 **Status (verified 2026-09-16 against the Play Developer API — `node scripts/play-status.mjs`,
 run from the repo root):** On iOS, version 1.0 (build 96) is **waiting for App Store review** —
-the first submission was rejected on 2026-07-16 and resubmitted on 2026-09-16. Nothing is in
-production on either store. On Android the account holds **15 uploaded AABs**; **vC15** sits on
-**internal** as a `completed` release and on **closed testing** (`alpha`) as a **`draft` that was
-never rolled out**. The production track still holds a release shell with no versionCode — no
-production-track submission has ever been made.
+the first submission was rejected on 2026-07-16 and resubmitted on 2026-09-16. On Android,
+**vC16** — the first binary at the current fingerprint
+`7ac9243084d390ff9292d854452fc418d0c92128` — is `completed` on **internal**, **closed testing**
+and **production**. The production release is awaiting Google review; the store listing still
+404s.
 
-That draft is still the whole story. It is now the SECOND time this has happened: the
-2026-09-13 entry below recorded vC14 stopping at an un-rolled-out closed-testing draft, and
-vC15 did the same. It went unseen because `scripts/play-status.mjs` — the one tool that can see
-it — resolved its service-account path against the CWD rather than the app root, so from the
-repo root it reported the key as missing and the whole Play state as unreadable (fixed under
-GOO-488; the path is now anchored to the script's own location).
+The production release is a FULL rollout, not staged. Play does not offer a staged rollout for
+an app's first release on a track, which is why `submit.production.android` does not hard-code
+a percentage. §5's staged advice applies to every release after this one.
 
-A draft release reaches no testers, so nothing has been tested on that track — but the 14-day
-concern that used to sit here does **not** apply: this is an organisation account and is exempt
-(§6). Android's distance from production is a rollout, not a fortnight. Until the draft is
-rolled out or discarded, no doc in this repo should claim the app "is in closed testing".
+Two long-standing problems closed on 2026-09-16 and are worth keeping in view, because both
+were invisible rather than unknown:
 
-**vC15 should not be the one promoted.** It was cut from `68196770`, which predates #398 — the
-commit that added `expo-web-browser` and moved the Android fingerprint from `306d30b9…` to
-`7ac9243084d390ff9292d854452fc418d0c92128`. vC15 therefore cannot receive the current production
-OTA, exactly as vC12 could not. **vC16**, cut from `6af8c1e7`, is the first Android binary at the
-current fingerprint and is the candidate to promote.
+- **The closed-testing draft is gone.** vC14 and then vC15 each reached an un-rolled-out
+  `draft` on closed testing and stopped there, reaching no testers. `play-promote.mjs` replaced
+  it with vC16 as `completed`.
+- **Why nobody saw it**: `play-status.mjs` resolved its service-account path against the CWD, so
+  from the repo root it reported the key as missing and the whole Play state as unreadable —
+  indistinguishable from never having downloaded the key. Fixed under GOO-488.
 
-The vC12 history below is retained because it explains the stranded OTA channel, but vC14 is
-the candidate that retires it — see GOO-488 and [008-ota-runtime-version](../context/decisions/008-ota-runtime-version.md).
-
-Tester membership could not be verified from here: the Play API exposes tester *Google Groups*
-and no track has any configured, while the email tester list is Console-only. Check Play
-Console → Closed testing → Testers before reading anything into the 12-tester requirement.
+**The 14-day closed-testing requirement does not apply here** — this is an organisation account.
+See §6.
 
 ## 1. Tracks, EAS profiles, channels
 
 | Play track | Purpose | EAS build profile | Update channel | Submit |
 |---|---|---|---|---|
 | Internal testing | Smoke test the exact AAB, up to 100 testers, no review | `internal` (`eas.json`) | `production` | `eas submit --profile internal --platform android` (`submit.internal` targets the internal track) |
-| Closed testing | Pre-launch report, license testers, the 12-tester requirement | promote from internal in Play Console | same binary | Play Console → Releases → Closed testing → Promote |
+| Closed testing | Pre-launch report, license testers | promote from internal | same binary | `node scripts/play-promote.mjs --track alpha --version-code <n> --confirm`, or Play Console → Releases → Closed testing → Promote |
 | Production | Public | `production` | `production` | Play Console → Promote, or `eas submit --profile production --platform android` (creates a **draft** — see below) |
 
 Promotion path is **internal → closed → production**, always promoting the *same* AAB so the
