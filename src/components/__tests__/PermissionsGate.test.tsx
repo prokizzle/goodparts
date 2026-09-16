@@ -39,7 +39,7 @@ const audio = AudioModule as unknown as {
 
 async function pressEnable() {
   await act(async () => {
-    await fireEvent.press(screen.getByText('Enable microphone'));
+    await fireEvent.press(screen.getByText('Continue'));
   });
 }
 
@@ -96,6 +96,6 @@ describe('PermissionsGate', () => {
     await render(<PermissionsGate />);
     await pressEnable();
     expect(screen.getByText(MIC_PERMISSION_ERROR)).toBeTruthy();
-    expect(screen.getByText('Enable microphone')).toBeTruthy();
+    expect(screen.getByText('Continue')).toBeTruthy();
   });
 });

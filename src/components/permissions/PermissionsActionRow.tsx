@@ -11,6 +11,15 @@ interface Props {
   onPress: () => void;
 }
 
+/**
+ * The button that precedes the SYSTEM microphone alert on the recording gate.
+ *
+ * It says "Continue" rather than "Allow" or "Enable" for the same reason as the onboarding
+ * rows: Guideline 5.1.1(iv) reads a custom button mirroring the alert's affirmative as
+ * directing the user's answer, and build 1.0 (73) was rejected for that control. `onPress`
+ * reaches requestRecordingPermissionsAsync — it is a pre-permission button, not a link to
+ * Settings, which is the case Apple explicitly permits.
+ */
 export function PermissionsActionRow({ item, requesting, onPress }: Props) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
@@ -30,7 +39,7 @@ export function PermissionsActionRow({ item, requesting, onPress }: Props) {
         color={requesting ? colors.textMuted : colors.textOnPrimary}
       />
       <Text style={[styles.buttonText, requesting && styles.buttonTextDisabled]}>
-        {requesting ? 'Opening settings...' : 'Enable microphone'}
+        {requesting ? 'Opening settings...' : 'Continue'}
       </Text>
     </TouchableOpacity>
   );

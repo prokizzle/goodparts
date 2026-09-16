@@ -134,15 +134,21 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
                   {APP_LOCK_UNAVAILABLE_MESSAGE}
                 </Text>
               ) : (
-                // Three rows all say "Enable" — the label carries which one this is.
+                // "Continue", not "Allow" or "Enable". This button precedes the SYSTEM
+                // permission alert, and Guideline 5.1.1(iv) treats a custom button that
+                // mirrors the alert's affirmative as directing the user's answer — build
+                // 1.0 (73) was rejected for exactly this control when it read "Allow".
+                // Apple's own remediation names "Continue" and "Next"; "Enable" carries
+                // the same affirmative sense, so it is not worth a second citation.
+                // Three rows all say the same word — the label carries which one this is.
                 <TouchableOpacity
                   activeOpacity={ActiveOpacity}
                   style={[styles.enableBtn, { backgroundColor: `${colors.primary}14` }]}
                   onPress={() => handleAllow(i)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Enable ${p.title}`}
+                  accessibilityLabel={`Continue to ${p.title}`}
                 >
-                  <Text style={[type.captionBold, styles.enableText, { color: colors.primary }]}>Enable</Text>
+                  <Text style={[type.captionBold, styles.enableText, { color: colors.primary }]}>Continue</Text>
                 </TouchableOpacity>
               )}
             </View>

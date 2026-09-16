@@ -44,7 +44,7 @@ jest.mock('../../../services/notifications', () => ({
   syncPushTokenToServer: () => mockSyncToken(),
 }));
 
-const enable = (i: number) => screen.getByLabelText(`Enable ${PERMISSION_ITEMS[i].title}`);
+const enable = (i: number) => screen.getByLabelText(`Continue to ${PERMISSION_ITEMS[i].title}`);
 
 beforeEach(() => {
   jest.clearAllMocks();
