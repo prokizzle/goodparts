@@ -19,11 +19,10 @@ it — resolved its service-account path against the CWD rather than the app roo
 repo root it reported the key as missing and the whole Play state as unreadable (fixed under
 GOO-488; the path is now anchored to the script's own location).
 
-A draft release reaches no testers, so the 14-day clock in §6 has not started. If the account is
-subject to that requirement, Android's distance from production is 14 calendar days plus a
-rollout, and starting the closed test is the single highest-leverage Android action available.
-Until the draft is rolled out or discarded, no doc in this repo should claim the app "is in
-closed testing".
+A draft release reaches no testers, so nothing has been tested on that track — but the 14-day
+concern that used to sit here does **not** apply: this is an organisation account and is exempt
+(§6). Android's distance from production is a rollout, not a fortnight. Until the draft is
+rolled out or discarded, no doc in this repo should claim the app "is in closed testing".
 
 **vC15 should not be the one promoted.** It was cut from `68196770`, which predates #398 — the
 commit that added `expo-web-browser` and moved the Android fingerprint from `306d30b9…` to
@@ -190,12 +189,24 @@ sandbox purchases to work.
 
 ## 6. Production access for a new developer account
 
-Personal developer accounts created after 13 November 2023 must run a **closed test with at
-least 12 opted-in testers for 14 continuous days** before they can apply for production access
-(Google Play Console Help → "Requirements for new personal developer accounts"; still current
-as of 2026-08). Organisation accounts are exempt. Check Play Console → Dashboard: if the
-"Apply for production" card is present, the requirement applies and the closed-testing
-period is the gating item, not engineering.
+**This account is exempt.** The Play developer account behind `com.feelingmindful.goodparts`
+is an **organisation** account (confirmed 2026-09-16), and the requirement below applies only
+to personal accounts. There is no 12-tester, 14-day gate on the way to production here.
+
+Recorded because the ambiguity was expensive: this section previously said "if the account is
+subject to that requirement, the closed-testing period is the gating item, not engineering",
+and on that reading every Android plan had a fortnight baked into it that does not exist.
+
+For reference, the rule that does not apply: personal developer accounts created after
+13 November 2023 must run a **closed test with at least 12 opted-in testers for 14 continuous
+days** before they can apply for production access (Google Play Console Help → "Requirements
+for new personal developer accounts"; still current as of 2026-08). If the account type ever
+changes, the tell is a Play Console → Dashboard card reading "Apply for production".
+
+**Closed testing is therefore a quality step, not a gate.** It is still worth running for the
+pre-launch report and for license testing, and §1's promotion path stays internal → closed →
+production with the same AAB. But an Android release is not fourteen days away by
+construction, and nothing here should be planned as if it were.
 
 ## 7. Ownership of status claims
 
