@@ -355,3 +355,39 @@ did not persist cannot turn into a false notice once the 45-minute proof has lap
 notice lives in memory, so killing the app before the reload lands loses it; Sentry still has the
 event with the anonymous uid. A definitive consumed-versus-expired answer needs the server change
 tracked as GOO-545.
+
+## 2026-09-15 — Queued takes follow the account a proven merge moved them into (GOO-526)
+
+A successful `claim_anonymous_data` moved the anonymous journal into the permanent account, but the
+transcription queue lives on the device and stamps each job with the account that recorded it.
+Every take still queued under the anonymous uid stayed foreign to the live session: the drain
+parked it, no card was shown, and Retry and Discard could not reach it. The WAV was on disk and
+nothing in the app would ever admit it.
+
+A merge now re-owns those takes, and only a proven merge does. `mergedTakeOwnerFor`
+(`src/services/mergedTakeOwners.ts`) turns a redemption outcome into a `{from, to}` pair or refuses
+one: the outcome must prove a commit (`merged`, or a `claim_not_found` this process can prove was
+consumed); `from` must be the anonymous uid paired with this claim's token — held in the token
+ledger for a claim this process minted, and in a token-paired SecureStore origin record for one a
+later launch redeems; and `to` is the `expectedUid` that redeem named. A `claim_not_found` proven
+consumed says only that some request committed, not which, so it moves takes only when every
+request this process sent for that token named this same account. Without that check a merge whose
+answer was lost could hand one person's audio to another.
+
+The proven pair goes into a merged-owner list in AsyncStorage, loaded by the startup sweep, so a
+kill between the merge and the queue write heals on the next launch instead of stranding. The queue
+re-stamp, the cards and the drain all follow from that list. Submits do not: every one still names
+the job's own `uid`, so the server's expected-caller and storage-prefix checks see exactly what they
+saw before, and no re-owned take can be admitted under an account the client only inferred. Card
+ownership does resolve through the list, which is what lets the worker's stale copy, or a discard
+that captured the old owner, still update the card the user is looking at. A take the worker holds
+when the merge lands keeps its card but is not queued a second time behind the worker.
+
+JS only: no native module, no dependency, no `app.json` change, no migration, and no change to the
+job record's shape. Measured before and after rather than assumed, the clean fingerprints are
+unchanged — iOS `026428adf316bd30ca3b4816f4a0347640213f42`, Android
+`7ac9243084d390ff9292d854452fc418d0c92128` — so this ships over the air to existing binaries.
+
+Not fixed here: a merge whose response was lost and is retried in a later process still proves
+nothing (GOO-545), takes already stranded by shipped bundles are not recovered, and a take in
+flight during the merge can be transcribed or uploaded twice.

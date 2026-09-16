@@ -39,7 +39,17 @@ import {
   type PendingClaimOutcome,
 } from '../services/mergeClaimOutcome';
 import { createMergeClaimTokenLedger } from '../services/mergeClaimTokenLedger';
-import { pendingTakeCount } from '../services/recording';
+import {
+  MERGE_CLAIM_ORIGIN_KEY,
+  claimOriginSource,
+  encodeClaimOrigin,
+  mergedTakeOwnerFor,
+} from '../services/mergedTakeOwners';
+import {
+  adoptMergedTakes,
+  adoptOwnerlessTakesFor,
+  pendingTakeCount,
+} from '../services/recording';
 import { claimAnonymousData, createMergeClaim } from './journal';
 import { isSessionMismatch } from './expectedCaller';
 
@@ -181,9 +191,11 @@ const MERGE_CLAIM_KEY = 'goodparts.pendingMergeClaim';
  */
 const MERGE_CLAIM_DESTINATION_KEY = 'goodparts.pendingMergeClaimDestination';
 /**
- * The anonymous account a pending claim was minted from. Advisory only: unlike the destination it
- * is not part of the safety proof, but carrying it lets a spent claim be reported with the uid
- * that is now stranded.
+ * The anonymous account a pending claim was minted from. Advisory only, for Sentry: unlike the
+ * destination it is not part of the safety proof, but carrying it lets a spent claim be reported
+ * with the uid that is now stranded. It proves nothing about which queued takes a merge moved; that
+ * proof is MERGE_CLAIM_ORIGIN_KEY, which pairs the source with its token and is read back at mint
+ * (GOO-526).
  */
 const MERGE_CLAIM_SOURCE_KEY = 'goodparts.pendingMergeClaimSource';
 
@@ -202,8 +214,10 @@ const MERGE_CLAIM_WEDGE_REPORT_MS = 180_000;
 const mergeClaimGate = createClaimGate();
 /**
  * How long a native sign-in may go without progress before a new one may supersede it; see
- * nativeSignIn. Above the longest bounded step (the 75s claim RPC), so a flow that is working is
- * never superseded.
+ * nativeSignIn. Above the longest bounded RUN between two progress marks, not just the longest
+ * single step: after the last `step()` that is the 75s claim RPC plus the 20s re-own of the merged
+ * account's queued takes behind it (GOO-526), so a flow that is working is never superseded.
+ * Anything else added to that run has to stay inside this budget.
  */
 const NATIVE_SIGN_IN_STALE_MS = 120_000;
 /**
@@ -248,6 +262,7 @@ async function clearMergeClaim(): Promise<void> {
   // The destination only means anything alongside its token, so it goes with it.
   await secureSessionStorage.removeItem(MERGE_CLAIM_DESTINATION_KEY);
   await secureSessionStorage.removeItem(MERGE_CLAIM_SOURCE_KEY);
+  await secureSessionStorage.removeItem(MERGE_CLAIM_ORIGIN_KEY);
 }
 
 /** Rejects a call whose deadline passed; see withAbortDeadline. */
@@ -320,6 +335,10 @@ type RedeemAttempt = { ok: true } | { ok: false; error: unknown; aborted: boolea
  * `aborted`: the claim is kept, and the next attempt finds out, as `claim_not_found`.
  */
 async function redeemWithDeadline(claimToken: string, expectedUid: string): Promise<RedeemAttempt> {
+  // Before the request, which may commit even if its answer never arrives: a later claim_not_found
+  // proves this token consumed, and it re-owns queued takes only if every request sent for it named
+  // the same account (GOO-526).
+  claimTokens.recordSentDestination(claimToken, expectedUid);
   const controller = new AbortController();
   try {
     // Named explicitly: the server refuses the redemption if the request arrives under any other
@@ -332,6 +351,60 @@ async function redeemWithDeadline(claimToken: string, expectedUid: string): Prom
     return { ok: true };
   } catch (error) {
     return { ok: false, error, aborted: controller.signal.aborted };
+  }
+}
+
+/**
+ * Hands the pair a redemption proved to the transcription queue, so the takes still queued under the
+ * anonymous account drain as the account the journal moved into (GOO-526). Called under the claim
+ * gate with every outcome a redemption settles on, before the claim is cleared;
+ * `mergedTakeOwnerFor` decides whether the outcome proves anything, and only a proven pair moves a
+ * take. Never throws.
+ *
+ * The queue's re-stamp and resume run in the background. The durable write of the pair is awaited,
+ * under the step deadline, so a sign-in that returns has it on disk, and a kill before the re-stamp
+ * reaches the queue is healed from it on the next launch. A failure is reported and the claim is
+ * cleared anyway: the merge happened, and keeping the claim cannot prove it a second time.
+ */
+async function settleMergedTakes(
+  outcome: PendingClaimOutcome,
+  claimToken: string,
+  destinationUid: string,
+  originSourceUid: string | null,
+): Promise<void> {
+  const decision = mergedTakeOwnerFor({
+    outcome,
+    destinationUid,
+    mintedHere: claimTokens.mintFor(claimToken),
+    originSourceUid,
+  });
+  if (decision.kind === 'skip') {
+    // An outcome that proves no merge is the common case, not news.
+    if (decision.reason !== 'not-proven') {
+      Sentry.captureMessage('merged takes not re-owned', {
+        level: 'warning',
+        tags: { flow: 'mergedTakeOwner', reason: decision.reason },
+        extra: { destinationUid },
+      });
+    }
+    return;
+  }
+  const durable = await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, () =>
+    adoptMergedTakes(decision.owner),
+  ).catch((e) => (e instanceof DeadlineExceededError ? 'timed-out' : false));
+  if (durable !== true) {
+    // The deadline is reported apart from a refused write. It frees this caller, and the gate it
+    // holds, but it cannot reach the AsyncStorage write underneath, which carries on and usually
+    // lands a moment later. Reading a slow device as "these takes are stranded" would blunt the one
+    // signal that means exactly that.
+    Sentry.captureMessage('merged take owner not persisted', {
+      level: 'warning',
+      tags: {
+        flow: 'mergedTakeOwner',
+        outcome: durable === 'timed-out' ? 'timed-out' : 'write-failed',
+      },
+      extra: { sourceUid: decision.owner.from, destinationUid: decision.owner.to },
+    });
   }
 }
 
@@ -415,6 +488,12 @@ async function redeemStoredClaim(
   const claimToken = await secureSessionStorage.getItem(MERGE_CLAIM_KEY);
   if (!claimToken) return { kind: 'none' };
   const claimSourceUid = await secureSessionStorage.getItem(MERGE_CLAIM_SOURCE_KEY);
+  // The account whose queued takes a proven redemption re-owns, when this process did not mint the
+  // claim. Null unless the record names this token (GOO-526).
+  const originSourceUid = claimOriginSource(
+    await secureSessionStorage.getItem(MERGE_CLAIM_ORIGIN_KEY),
+    claimToken,
+  );
   // Only the account this claim was minted to move into may redeem it. Any other session holds
   // it untouched: the token is left in place for its own account, whose next attempt redeems it
   // (GOO-557). A claim with no recorded destination goes only to a session proven to be that
@@ -449,6 +528,7 @@ async function redeemStoredClaim(
 
   const redeemed = await redeemWithDeadline(claimToken, expectedUid);
   if (redeemed.ok) {
+    await settleMergedTakes({ kind: 'merged' }, claimToken, expectedUid, originSourceUid);
     // Settled before the clear, which may not persist: a later attempt that finds this token and
     // gets claim_not_found is then a repeat over rows that moved, not a claim that expired.
     await claimTokens.settleAndClear(claimToken, clearMergeClaim);
@@ -468,7 +548,12 @@ async function redeemStoredClaim(
     sessionMoved: !isStillCurrent(),
   });
   const outcome = outcomeForFailure(failure, claimTokens.evidenceFor(claimToken, Date.now()));
-  if (outcome.kind === 'spent') await claimTokens.settleAndClear(claimToken, clearMergeClaim);
+  if (outcome.kind === 'spent') {
+    // A claim_not_found proven consumed means an earlier request committed, so its takes move too;
+    // every other spent outcome proves no merge and moves nothing.
+    await settleMergedTakes(outcome, claimToken, expectedUid, originSourceUid);
+    await claimTokens.settleAndClear(claimToken, clearMergeClaim);
+  }
   if (shouldReportClaimFailure(failure, caller, foregroundFailureReportedFor.has(claimToken))) {
     foregroundFailureReportedFor.add(claimToken);
     const tags: Record<string, string> = { flow: 'redeemPendingMergeClaim', caller, failure };
@@ -708,7 +793,7 @@ async function signInToExistingAccount(
       Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
       throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes);
     }
-    claimTokens.recordMint(claimToken, mintStartedAt);
+    claimTokens.recordMint(claimToken, mintStartedAt, sourceUid);
     // Before touching the stored claim: a flow superseded while it minted must not overwrite the
     // pending token or unbind the previous one. Outside the try above, which would turn it into a
     // refusal; the token just minted is inert, as above.
@@ -735,6 +820,38 @@ async function signInToExistingAccount(
       // source paired with this token.
       await secureSessionStorage.removeItem(MERGE_CLAIM_SOURCE_KEY);
       await secureSessionStorage.setItem(MERGE_CLAIM_SOURCE_KEY, sourceUid);
+      // The origin record, which unlike the source above proves something: which anonymous
+      // account's queued takes a redemption made by a LATER launch may re-own (GOO-526). So it is
+      // read back like the token, and paired with the token, so a record a failed clear left from
+      // an earlier claim proves nothing. Cleared first for the same reason as the source.
+      //
+      // In its own try, because it is not part of the sign-in's safety proof. Every way this can
+      // fail — a swallowed write, an unreadable read-back, a record left from another claim —
+      // reads as "no source" at redemption, which re-owns nothing rather than the wrong thing, and
+      // this process does not consult it at all: the token ledger holds the source for the redeem
+      // that follows. Refusing the sign-in here would trade a merge that works for takes that would
+      // have been re-ownable after a relaunch. So report it and carry on.
+      try {
+        await secureSessionStorage.removeItem(MERGE_CLAIM_ORIGIN_KEY);
+        await secureSessionStorage.setItem(
+          MERGE_CLAIM_ORIGIN_KEY,
+          encodeClaimOrigin(claimToken, sourceUid),
+        );
+        if (
+          claimOriginSource(
+            await secureSessionStorage.getItem(MERGE_CLAIM_ORIGIN_KEY),
+            claimToken,
+          ) !== sourceUid
+        ) {
+          throw new Error('read back a record that does not name this claim');
+        }
+      } catch (e) {
+        Sentry.captureMessage('merge claim origin was not persisted', {
+          level: 'warning',
+          tags: { flow: 'mergedTakeOwner', reason: 'origin-not-persisted' },
+          extra: { sourceUid, error: toError(e).message },
+        });
+      }
       // The new token has no destination until the switch below, and says so with an explicit
       // marker rather than a missing key, which a failed read would look like. Written only now,
       // once the new token is confirmed: had the token write failed, the OLD token would still be
@@ -758,6 +875,14 @@ async function signInToExistingAccount(
       if (tokenReplaced) await clearMergeClaim();
       throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes);
     }
+    // Takes with no owner at all (recorded with no session) belong to the anonymous account being
+    // left. Stamped with it now, before the switch, so the resume for the account signed in next does
+    // not adopt them: they move to it only with this account's other takes, after a proven merge
+    // (GOO-526). Bounded, since it waits on the queue's persist chain under the claim gate, and
+    // best-effort: a failure leaves them to be adopted as before.
+    await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, () => adoptOwnerlessTakesFor(sourceUid)).catch(
+      (e) => Sentry.captureException(toError(e), { tags: { flow: 'adoptOwnerlessTakesFor' } }),
+    );
     // And before the switch: a flow superseded while it wrote the claim must not move the device.
     // Nor leave the claim it just wrote behind. That claim is unbound and this flow is not going to
     // switch, so a later permanent session could bind it and redeem; retire it instead.
@@ -796,6 +921,9 @@ async function signInToExistingAccount(
       // failure must not turn a successful merge into a reported one — the retry path
       // treats an already-consumed claim as spent anyway. Settled before the clear, so that
       // retry reads its claim_not_found as a repeat and shows no notice over the moved rows.
+      // The takes queued under the anonymous account move first; this process minted the claim, so
+      // the ledger holds its source.
+      await settleMergedTakes({ kind: 'merged' }, claimToken, user.id, null);
       await claimTokens.settleAndClear(claimToken, clearMergeClaim);
       return user;
     }

@@ -6,6 +6,7 @@ import {
   handsOverBeforeLoad,
   isGateWedged,
   outcomeForFailure,
+  provesMergeCommitted,
   reloadOwedAfter,
   shouldReportClaimFailure,
   type ClaimNoticeStep,
@@ -407,6 +408,69 @@ describe('decideClaimNotice', () => {
       publish: 'not_anonymous',
     });
   });
+});
+
+describe('provesMergeCommitted (GOO-526)', () => {
+  const table: Array<[PendingClaimOutcome, boolean]> = [
+    [{ kind: 'merged' }, true],
+    [{ kind: 'spent', reason: 'claim_not_found', consumed: true }, true],
+    [{ kind: 'spent', reason: 'claim_not_found', repeat: true, consumed: true }, true],
+    [{ kind: 'spent', reason: 'claim_not_found' }, false],
+    [{ kind: 'spent', reason: 'claim_not_found', repeat: true }, false],
+    [{ kind: 'spent', reason: 'not_anonymous' }, false],
+    [{ kind: 'spent', reason: 'not_anonymous', repeat: true }, false],
+    [{ kind: 'spent', reason: 'not_anonymous', consumed: true }, false],
+    [{ kind: 'spent', reason: 'cannot_claim_self' }, false],
+    [{ kind: 'spent', reason: 'cannot_claim_self', consumed: true }, false],
+    [{ kind: 'busy' }, false],
+    [{ kind: 'none' }, false],
+    [{ kind: 'held', reason: 'destination' }, false],
+    [{ kind: 'held', reason: 'destination-unknown' }, false],
+    [{ kind: 'held', reason: 'not-permanent' }, false],
+    [{ kind: 'held', reason: 'session-moved' }, false],
+    [{ kind: 'kept', reason: 'aborted' }, false],
+    [{ kind: 'kept', reason: 'session_mismatch' }, false],
+    [{ kind: 'kept', reason: 'session_moved' }, false],
+    [{ kind: 'kept', reason: 'error' }, false],
+  ];
+
+  it.each(table)('reads %o as proving a commit: %s', (outcome, proves) => {
+    expect(provesMergeCommitted(outcome)).toBe(proves);
+  });
+
+  const failures: ClaimRpcFailure[] = [
+    'aborted',
+    'session_mismatch',
+    'claim_not_found',
+    'not_anonymous',
+    'cannot_claim_self',
+    'session_moved',
+    'error',
+  ];
+
+  it.each(failures)('proves a commit from a %s refusal only when it is a claim_not_found proven consumed', (failure) => {
+    expect(provesMergeCommitted(outcomeForFailure(failure, { consumed: true }))).toBe(
+      failure === 'claim_not_found',
+    );
+    expect(provesMergeCommitted(outcomeForFailure(failure, { consumed: false }))).toBe(false);
+    expect(provesMergeCommitted(outcomeForFailure(failure, { settledBefore: true }))).toBe(false);
+  });
+
+  it('is stricter than reloadOwedAfter: an unproven claim_not_found reloads but moves no take', () => {
+    // A reload after an expired claim costs one refresh; moving takes after one could put them in an
+    // account the anonymous journal never reached.
+    const unproven: PendingClaimOutcome = { kind: 'spent', reason: 'claim_not_found' };
+
+    expect(reloadOwedAfter(unproven)).toBe(true);
+    expect(provesMergeCommitted(unproven)).toBe(false);
+  });
+
+  it.each(table.filter(([, proves]) => proves))(
+    'owes a reload after %o, which it proves committed',
+    (outcome) => {
+      expect(reloadOwedAfter(outcome)).toBe(true);
+    },
+  );
 });
 
 describe('isGateWedged', () => {

@@ -31,6 +31,10 @@ import {
   adoptOwnerlessJobs,
   park,
   patchJobInSnapshots,
+  restampMergedJobs,
+  restampMergedSnapshots,
+  resumeCandidates,
+  resumeCardCandidates,
   revertJobPatch,
   subjectForJob,
 } from '../transcriptionQueue';
@@ -723,6 +727,159 @@ describe('enqueue carries the subject (GOO-375)', () => {
   it('leaves a free take with no subject', () => {
     const state = enqueue(initialQueueState(), base);
     expect(subjectForJob(state.queue[0])).toBeNull();
+  });
+});
+
+describe('restampMergedJobs (GOO-526)', () => {
+  const aToB = { from: 'anon-a', to: 'perm-b' };
+
+  it('returns the same array when no job is owned by a merged source', () => {
+    const jobs = [makeJob('1', { uid: 'perm-b' }), makeJob('2', { uid: null }), makeJob('3')];
+
+    expect(restampMergedJobs(jobs, [aToB])).toBe(jobs);
+    expect(restampMergedJobs(jobs, [])).toBe(jobs);
+  });
+
+  it('re-owns only the source’s jobs, and changes nothing on them but the owner', () => {
+    const source = makeJob('1', {
+      uid: 'anon-a',
+      networkAttempts: 2,
+      submittedEntryId: 'entry-1',
+      subject: { kind: 'part', id: 'p1' },
+      promptId: 'prompt-1',
+    });
+    const other = makeJob('2', { uid: 'other-c' });
+    const ownerless = makeJob('3', { uid: null });
+    const unstamped = makeJob('4');
+
+    const next = restampMergedJobs([source, other, ownerless, unstamped], [aToB]);
+
+    expect(next).toStrictEqual([{ ...source, uid: 'perm-b' }, other, ownerless, unstamped]);
+    expect(next[1]).toBe(other);
+    expect(next[2]).toBe(ownerless);
+    expect(next[3]).toBe(unstamped);
+  });
+
+  it('is idempotent', () => {
+    const once = restampMergedJobs([makeJob('1', { uid: 'anon-a' })], [aToB]);
+
+    expect(restampMergedJobs(once, [aToB])).toBe(once);
+  });
+
+  it('does not mutate its input', () => {
+    const jobs = [makeJob('1', { uid: 'anon-a' })];
+    restampMergedJobs(jobs, [aToB]);
+
+    expect(jobs[0].uid).toBe('anon-a');
+  });
+});
+
+describe('restampMergedSnapshots (GOO-526)', () => {
+  const aToB = { from: 'anon-a', to: 'perm-b' };
+
+  it('re-owns the job in the runtime queue and the durable set together, leaving activeId', () => {
+    const job = makeJob('1', { uid: 'anon-a' });
+    const queue: QueueState = { queue: [job], activeId: '1' };
+
+    const next = restampMergedSnapshots(queue, [job], [aToB]);
+
+    expect(next.changed).toBe(true);
+    expect(next.persisted).toStrictEqual([{ ...job, uid: 'perm-b' }]);
+    expect(next.queue).toStrictEqual({ queue: [{ ...job, uid: 'perm-b' }], activeId: '1' });
+  });
+
+  it('re-owns a job that only the runtime queue holds', () => {
+    // A take deferred offline keeps its runtime copy; a later resume would otherwise skip it.
+    const job = makeJob('1', { uid: 'anon-a' });
+    const persisted: TranscriptionJob[] = [];
+
+    const next = restampMergedSnapshots({ queue: [job], activeId: null }, persisted, [aToB]);
+
+    expect(next.changed).toBe(true);
+    expect(next.persisted).toBe(persisted);
+    expect(next.queue.queue).toStrictEqual([{ ...job, uid: 'perm-b' }]);
+  });
+
+  it('keeps the runtime queue itself when only the durable set holds the job', () => {
+    const queue = initialQueueState();
+    const job = makeJob('1', { uid: 'anon-a' });
+
+    const next = restampMergedSnapshots(queue, [job], [aToB]);
+
+    expect(next.changed).toBe(true);
+    expect(next.queue).toBe(queue);
+  });
+
+  it('keeps both identities, unchanged, when nothing matches', () => {
+    const job = makeJob('1', { uid: 'perm-b' });
+    const queue: QueueState = { queue: [job], activeId: null };
+    const persisted = [job];
+
+    const next = restampMergedSnapshots(queue, persisted, [aToB]);
+
+    expect(next).toStrictEqual({ queue, persisted, changed: false });
+    expect(next.queue).toBe(queue);
+    expect(next.persisted).toBe(persisted);
+  });
+
+  it('keeps the re-owned copy when a stale copy of the same job is enqueued after it', () => {
+    // A resume that read the job before the re-stamp must not put the source's owner back.
+    const stale = makeJob('1', { uid: 'anon-a' });
+    const next = restampMergedSnapshots({ queue: [stale], activeId: null }, [stale], [aToB]);
+
+    const requeued = enqueue(next.queue, stale);
+
+    expect(requeued.queue).toHaveLength(1);
+    expect(requeued.queue[0].uid).toBe('perm-b');
+  });
+});
+
+describe('resumeCandidates and resumeCardCandidates (GOO-526)', () => {
+  const mine1 = makeJob('1', { uid: 'perm-b' });
+  const foreign = makeJob('2', { uid: 'other-c' });
+  const mine3 = makeJob('3', { uid: 'perm-b' });
+  const ownerless = makeJob('4', { uid: null });
+  const mine5 = makeJob('5', { uid: 'perm-b' });
+  const persisted = [mine1, foreign, mine3, ownerless, mine5];
+
+  it('offers this account’s takes in order, and nobody else’s', () => {
+    expect(resumeCandidates(persisted, 'perm-b', new Map(), null)).toStrictEqual([mine1, mine3, mine5]);
+  });
+
+  it('leaves out a take being discarded', () => {
+    expect(resumeCandidates(persisted, 'perm-b', new Map([['3', Promise.resolve()]]), null)).toStrictEqual(
+      [mine1, mine5],
+    );
+  });
+
+  it('leaves out the job the worker holds', () => {
+    // Between the worker's complete() and its persisted removal the job is still on disk; queueing it
+    // again would transcribe it twice.
+    expect(resumeCandidates(persisted, 'perm-b', new Map(), '3')).toStrictEqual([mine1, mine5]);
+  });
+
+  it('leaves out nothing more when the worker holds nothing, or holds another account’s job', () => {
+    expect(resumeCandidates(persisted, 'perm-b', new Map(), '2')).toStrictEqual([mine1, mine3, mine5]);
+  });
+
+  it('offers nothing when no account is named', () => {
+    expect(resumeCandidates(persisted, '', new Map(), null)).toStrictEqual([]);
+  });
+
+  it('still offers a card for the job the worker holds', () => {
+    // The take is being worked on right now, and the provider clears every card on the uid change
+    // a merge causes. Skipping its card there would leave it invisible until the worker let go.
+    expect(resumeCardCandidates(persisted, 'perm-b', new Map())).toStrictEqual([mine1, mine3, mine5]);
+  });
+
+  it('offers no card for a take being discarded', () => {
+    expect(resumeCardCandidates(persisted, 'perm-b', new Map([['3', Promise.resolve()]]))).toStrictEqual(
+      [mine1, mine5],
+    );
+  });
+
+  it('offers no cards when no account is named', () => {
+    expect(resumeCardCandidates(persisted, '', new Map())).toStrictEqual([]);
   });
 });
 

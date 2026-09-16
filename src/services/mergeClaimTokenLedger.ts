@@ -1,11 +1,13 @@
 /**
- * What this process remembers about the merge-claim tokens it handles (GOO-524).
+ * What this process remembers about the merge-claim tokens it handles (GOO-524, GOO-526).
  *
- * Two facts, both in memory on purpose, and both only evidence for the spent-claim notice, never for
- * whether a claim is redeemed:
+ * All of it in memory on purpose. None of it decides whether a claim is redeemed:
  *
- *   - When this process started minting a token. A token from an earlier launch has no entry and
- *     keeps the neutral notice; see `claimNotFoundProvesConsumed`.
+ *   - Each token this process minted: when minting started, the anonymous uid the mint named, and
+ *     every destination a `claim_anonymous_data` request for it has named since. A token from an
+ *     earlier launch has no entry. The mint time is evidence for the spent-claim notice, see
+ *     `claimNotFoundProvesConsumed`; the source and destinations are evidence for re-owning queued
+ *     takes after a `claim_not_found` proven consumed, see `mergedTakeOwnerFor`.
  *   - Whether a token has already settled here: redeemed, or refused as spent. Either way the stored
  *     claim is cleared next, and that clear is best-effort (the storage adapter swallows a failed
  *     delete), so the same token can be read and redeemed again and come back refused. That refusal
@@ -21,10 +23,22 @@
  */
 
 import { claimNotFoundProvesConsumed, type ClaimFailureEvidence } from './mergeClaimOutcome';
+import { withSentDestination, type ClaimMint } from './mergedTakeOwners';
 
 export interface MergeClaimTokenLedger {
-  /** Records when this process started minting `token`, taken before the mint request. */
-  recordMint: (token: string, startedAtMs: number) => void;
+  /**
+   * Records that this process minted `token` from the anonymous account `sourceUid`, starting at
+   * `startedAtMs`, taken before the mint request. No request has named a destination yet.
+   */
+  recordMint: (token: string, startedAtMs: number, sourceUid: string) => void;
+  /**
+   * Records the destination a `claim_anonymous_data` request for `token` is about to name. Call it
+   * before the request is sent: a request whose answer is lost may still have committed there.
+   * Ignored for a token this process did not mint, which no `consumed` proof can cover anyway.
+   */
+  recordSentDestination: (token: string, destinationUid: string) => void;
+  /** The mint this process recorded for `token`, or null for a token it did not mint. */
+  mintFor: (token: string) => ClaimMint | null;
   /**
    * Records that `token` settled, redeemed or refused as spent, and then runs `clear`, the removal
    * of the stored claim, resolving once it has.
@@ -35,19 +49,24 @@ export interface MergeClaimTokenLedger {
 }
 
 export function createMergeClaimTokenLedger(): MergeClaimTokenLedger {
-  const mintStartedAt = new Map<string, number>();
+  const mints = new Map<string, ClaimMint>();
   const settled = new Set<string>();
   return {
-    recordMint: (token, startedAtMs) => {
-      mintStartedAt.set(token, startedAtMs);
+    recordMint: (token, startedAtMs, sourceUid) => {
+      mints.set(token, { startedAt: startedAtMs, sourceUid, sentTo: [] });
     },
+    recordSentDestination: (token, destinationUid) => {
+      const mint = mints.get(token);
+      if (mint) mints.set(token, withSentDestination(mint, destinationUid));
+    },
+    mintFor: (token) => mints.get(token) ?? null,
     settleAndClear: async (token, clear) => {
       settled.add(token);
       await clear();
     },
     evidenceFor: (token, answeredAtMs) => ({
       settledBefore: settled.has(token),
-      consumed: claimNotFoundProvesConsumed(mintStartedAt.get(token), answeredAtMs),
+      consumed: claimNotFoundProvesConsumed(mints.get(token)?.startedAt, answeredAtMs),
     }),
   };
 }

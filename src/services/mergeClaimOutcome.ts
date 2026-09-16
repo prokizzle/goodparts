@@ -159,6 +159,21 @@ export function reloadOwedAfter(outcome: PendingClaimOutcome): boolean {
   return outcome.kind === 'spent' && outcome.reason === 'claim_not_found';
 }
 
+/**
+ * Whether an outcome proves the anonymous journal moved into the account that asked, so the takes
+ * still queued under the anonymous uid may be re-owned by it (GOO-526).
+ *
+ * Stricter than {@link reloadOwedAfter} on purpose. A reload after a `claim_not_found` that only
+ * expired costs one refresh; re-owning takes after it would put a recording in an account the
+ * anonymous journal never reached. So only two outcomes count: a redemption the server answered as
+ * done, and a `claim_not_found` for a token this process minted too recently to have expired
+ * (`consumed`). A `repeat` of either still counts: re-owning is idempotent.
+ */
+export function provesMergeCommitted(outcome: PendingClaimOutcome): boolean {
+  if (outcome.kind === 'merged') return true;
+  return outcome.kind === 'spent' && outcome.reason === 'claim_not_found' && outcome.consumed === true;
+}
+
 /** A `claim_not_found` notice waiting for the reload owed to `uid` to land. */
 export interface OwedClaimNotice {
   readonly uid: string;

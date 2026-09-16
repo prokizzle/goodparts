@@ -13,6 +13,7 @@
  */
 
 import type { ReflectSubjectRef } from '../data/reflectSubject';
+import { ownerAfterMerge, type MergedTakeOwner } from './mergedTakeOwners';
 
 export interface TranscriptionJob {
   /**
@@ -81,6 +82,11 @@ export interface TranscriptionJob {
    * Optional because jobs persisted by builds before this field exists have no owner.
    * {@link adoptOwnerlessJobs} assigns those on the next hydrate rather than stranding
    * them; see its doc for why that is the safe direction.
+   *
+   * The one other write after stamping: when a merge claim is proven to have moved this
+   * anonymous account's journal into a permanent account, {@link restampMergedJobs} re-owns
+   * the take to that account (GOO-526). Only that exact source moves, and a submit still
+   * names this persisted owner, never one resolved through the merged-owner list.
    */
   uid?: string | null;
   // (predicate for this field lives at the bottom of the file: isAlreadySubmitted)
@@ -567,6 +573,11 @@ export function jobOwnershipAction(
  * the new account — exactly what the old code did for every take, once, for jobs that
  * predate the field. Every job stamped from here on is scoped correctly.
  *
+ * Also used, with the anonymous uid a merge claim is minted from, to stamp ownerless jobs
+ * before a sign-in can switch accounts (GOO-526). A take stamped that way moves to the
+ * permanent account only through {@link restampMergedJobs}, after a proven merge, and
+ * never merely because that account is the one live when the queue is next read.
+ *
  * Returns the same array identity when nothing needs adopting, so a hydrate that changes
  * nothing does not trigger a persistence write.
  */
@@ -588,7 +599,8 @@ export function adoptOwnerlessJobs(
  * for the same reason they are distinct from each other: the caller's obligation differs.
  * A parked job is not failed — it belongs to a different account and must not surface as
  * an error, must not delete its WAV, and must become drainable again if that account
- * signs back in. Without this the drain would meet a foreign job at the queue head,
+ * signs back in, or if a proven merge re-owns it to the account that is live
+ * ({@link restampMergedJobs}). Without this the drain would meet a foreign job at the queue head,
  * decline it, and loop on it forever.
  */
 export function park(state: QueueState, jobId: string): QueueState {
@@ -634,4 +646,79 @@ export function revertJobPatch(current: QueueState, before: QueueState, jobId: s
   const original = before.queue.find((job) => job.jobId === jobId);
   if (!original) return current;
   return { ...current, queue: current.queue.map((job) => (job.jobId === jobId ? original : job)) };
+}
+
+/**
+ * Re-own the jobs of every merged source to its destination (GOO-526).
+ *
+ * Only an exact `job.uid === from` moves, never "the previous uid" or "whatever cannot drain", and
+ * only the owner changes: the budget, the submitted entry, the subject and the timestamps carry over,
+ * so a take that already admitted finishes its handoff instead of submitting again. Ownerless jobs
+ * are left to {@link adoptOwnerlessJobs}. Returns the same array when no job moves, so a pass with
+ * nothing to do writes nothing, and a second pass is a no-op.
+ */
+export function restampMergedJobs(
+  jobs: TranscriptionJob[],
+  owners: readonly MergedTakeOwner[],
+): TranscriptionJob[] {
+  if (!jobs.some((job) => ownerAfterMerge(job.uid, owners) !== job.uid)) return jobs;
+  return jobs.map((job) => {
+    const uid = ownerAfterMerge(job.uid, owners);
+    return uid === job.uid ? job : { ...job, uid };
+  });
+}
+
+/**
+ * {@link restampMergedJobs} applied to the runtime queue and the durable set together, like
+ * {@link patchJobInSnapshots}. The runtime queue is patched too because it can hold a job the durable
+ * set's resume would never re-enqueue over (enqueue keeps the copy already queued), such as a take
+ * deferred offline. `activeId` is untouched. Each snapshot keeps its identity when nothing in it
+ * moved, and `changed` says whether either did.
+ */
+export function restampMergedSnapshots(
+  queue: QueueState,
+  persisted: TranscriptionJob[],
+  owners: readonly MergedTakeOwner[],
+): { queue: QueueState; persisted: TranscriptionJob[]; changed: boolean } {
+  const nextPersisted = restampMergedJobs(persisted, owners);
+  const nextJobs = restampMergedJobs(queue.queue, owners);
+  return {
+    queue: nextJobs === queue.queue ? queue : { ...queue, queue: nextJobs },
+    persisted: nextPersisted,
+    changed: nextPersisted !== persisted || nextJobs !== queue.queue,
+  };
+}
+
+/**
+ * The durable jobs a resume for `uid` replays a card for, in their durable order.
+ *
+ * A job being discarded stays out: its card is about to go, and putting one back would flip it to
+ * transcribing over a WAV that is being deleted. Everything else this account owns gets its card,
+ * including the job the worker is holding — that one is being worked on right now, and after a
+ * proven merge it is this account's take even though the copy the worker holds still names the
+ * account it merged from.
+ */
+export function resumeCardCandidates(
+  persisted: readonly TranscriptionJob[],
+  uid: string,
+  discarding: Pick<ReadonlyMap<string, unknown>, 'has'>,
+): TranscriptionJob[] {
+  return persisted.filter((job) => isDrainableBy(job, uid) && !discarding.has(job.jobId));
+}
+
+/**
+ * The durable jobs a resume for `uid` puts back in the runtime queue: the ones it replays a card
+ * for, minus the job the worker holds, `heldJobId`. Between the worker's `complete` and its durable
+ * removal that job is still on disk, and queueing it again would transcribe it twice, or report a
+ * take that already saved as failed. It keeps its card; only the second place in the queue goes.
+ */
+export function resumeCandidates(
+  persisted: readonly TranscriptionJob[],
+  uid: string,
+  discarding: Pick<ReadonlyMap<string, unknown>, 'has'>,
+  heldJobId: string | null,
+): TranscriptionJob[] {
+  return resumeCardCandidates(persisted, uid, discarding).filter(
+    (job) => job.jobId !== heldJobId,
+  );
 }

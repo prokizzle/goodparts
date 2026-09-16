@@ -7,6 +7,7 @@ import {
 } from '../mergeClaimOutcome';
 import { createMergeClaimRetry } from '../mergeClaimRetry';
 import { createMergeClaimTokenLedger } from '../mergeClaimTokenLedger';
+import { mergedTakeOwnerFor } from '../mergedTakeOwners';
 
 const minted = 1_000_000;
 /** Past the proof window, so a mint time alone cannot mark the claim consumed. */
@@ -27,7 +28,7 @@ describe('createMergeClaimTokenLedger', () => {
 
   it('proves a claim_not_found consumed only inside the window after its own mint', () => {
     const ledger = createMergeClaimTokenLedger();
-    ledger.recordMint('token-a', minted);
+    ledger.recordMint('token-a', minted, 'anon-a');
 
     expect(ledger.evidenceFor('token-a', minted + 60_000).consumed).toBe(true);
     expect(ledger.evidenceFor('token-a', late).consumed).toBe(false);
@@ -72,12 +73,91 @@ describe('createMergeClaimTokenLedger', () => {
   });
 });
 
+describe('the mint a ledger keeps for re-owning takes (GOO-526)', () => {
+  it('has no mint for a token this process did not mint', () => {
+    const ledger = createMergeClaimTokenLedger();
+
+    expect(ledger.mintFor('token-a')).toBeNull();
+  });
+
+  it('keeps the mint time and the anonymous source, with no request sent yet', () => {
+    const ledger = createMergeClaimTokenLedger();
+    ledger.recordMint('token-a', minted, 'anon-a');
+
+    expect(ledger.mintFor('token-a')).toStrictEqual({
+      startedAt: minted,
+      sourceUid: 'anon-a',
+      sentTo: [],
+    });
+  });
+
+  it('records each destination a request for the token named, once each', () => {
+    const ledger = createMergeClaimTokenLedger();
+    ledger.recordMint('token-a', minted, 'anon-a');
+    ledger.recordSentDestination('token-a', 'perm-b');
+    ledger.recordSentDestination('token-a', 'perm-b');
+    ledger.recordSentDestination('token-a', 'perm-c');
+
+    expect(ledger.mintFor('token-a')?.sentTo).toStrictEqual(['perm-b', 'perm-c']);
+  });
+
+  it('records no destination for a token it did not mint', () => {
+    const ledger = createMergeClaimTokenLedger();
+    ledger.recordMint('token-a', minted, 'anon-a');
+    ledger.recordSentDestination('token-b', 'perm-b');
+
+    expect(ledger.mintFor('token-b')).toBeNull();
+    expect(ledger.mintFor('token-a')?.sentTo).toStrictEqual([]);
+  });
+
+  it('re-owns takes after a consumed claim only while every request named the one destination', () => {
+    // Driven the way auth.ts drives it: the redeem records its destination before the request, and a
+    // refusal reads the evidence and the mint back.
+    const ledger = createMergeClaimTokenLedger();
+    ledger.recordMint('token-a', minted, 'anon-a');
+    ledger.recordSentDestination('token-a', 'perm-b');
+    const proofFor = () => ({
+      outcome: outcomeForFailure('claim_not_found', ledger.evidenceFor('token-a', minted + 60_000)),
+      destinationUid: 'perm-b',
+      mintedHere: ledger.mintFor('token-a'),
+      originSourceUid: null,
+    });
+
+    expect(mergedTakeOwnerFor(proofFor())).toStrictEqual({
+      kind: 'restamp',
+      owner: { from: 'anon-a', to: 'perm-b' },
+    });
+
+    ledger.recordSentDestination('token-a', 'perm-c');
+
+    expect(mergedTakeOwnerFor(proofFor())).toStrictEqual({
+      kind: 'skip',
+      reason: 'destination-unproven',
+    });
+  });
+
+  it('re-owns nothing after a claim_not_found its mint time cannot prove consumed', () => {
+    const ledger = createMergeClaimTokenLedger();
+    ledger.recordMint('token-a', minted, 'anon-a');
+    ledger.recordSentDestination('token-a', 'perm-b');
+
+    expect(
+      mergedTakeOwnerFor({
+        outcome: outcomeForFailure('claim_not_found', ledger.evidenceFor('token-a', late)),
+        destinationUid: 'perm-b',
+        mintedHere: ledger.mintFor('token-a'),
+        originSourceUid: 'anon-a',
+      }),
+    ).toStrictEqual({ kind: 'skip', reason: 'not-proven' });
+  });
+});
+
 describe('a refusal after a redemption whose clear did not persist', () => {
   it('is a repeat, which still owes its reload and shows no notice', async () => {
     // The redemption succeeded and was settled, the best-effort clear failed, and the same token
     // was redeemed again after the proof window.
     const ledger = createMergeClaimTokenLedger();
-    ledger.recordMint('token-a', minted);
+    ledger.recordMint('token-a', minted, 'anon-a');
     await ledger.settleAndClear('token-a', lostClear);
 
     const outcome = outcomeForFailure('claim_not_found', ledger.evidenceFor('token-a', late));
@@ -92,7 +172,7 @@ describe('a refusal after a redemption whose clear did not persist', () => {
   it('would show a notice over rows that moved if the redemption went unrecorded', () => {
     // The defect the ledger closes: nothing tells this refusal from an expired claim.
     const ledger = createMergeClaimTokenLedger();
-    ledger.recordMint('token-a', minted);
+    ledger.recordMint('token-a', minted, 'anon-a');
 
     const outcome = outcomeForFailure('claim_not_found', ledger.evidenceFor('token-a', late));
 

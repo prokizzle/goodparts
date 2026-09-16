@@ -51,12 +51,25 @@ import {
   adoptOwnerlessJobs,
   park as parkJob,
   patchJobInSnapshots,
+  restampMergedJobs,
+  restampMergedSnapshots,
+  resumeCandidates,
+  resumeCardCandidates,
   type DiscardOutcome,
   type RetryOutcome,
   type JobOwnershipAction,
   type QueueState,
   type TranscriptionJob,
 } from './transcriptionQueue';
+import {
+  MERGED_TAKE_OWNERS_KEY,
+  ownerAfterMerge,
+  parseMergedTakeOwners,
+  serializeMergedTakeOwners,
+  unionMergedTakeOwners,
+  withMergedTakeOwner,
+  type MergedTakeOwner,
+} from './mergedTakeOwners';
 
 import {
   classifyTranscriptionFailure,
@@ -799,6 +812,16 @@ let startupPromise: Promise<void> | null = null;
 // Retry, Discard and the worker: Retry and the session resume do not re-enqueue a take held here,
 // and the worker lets go of one before its next irreversible step. Replaced rather than mutated.
 let discardsInFlight: ReadonlyMap<string, Promise<DiscardOutcome>> = new Map();
+/**
+ * Proven merges, newest first: which anonymous account's queued takes a redeemed merge claim moved
+ * into which permanent account (GOO-526). Loaded by the startup sweep, added by adoptMergedTakes, and
+ * kept in AsyncStorage under its own key. Used to re-stamp takes, to stamp a take stopped after its
+ * merge, and to decide whose card a take's is; never as the owner a submit names, which is always
+ * the job's own `uid`. Replaced rather than mutated.
+ */
+let mergedOwners: readonly MergedTakeOwner[] = [];
+/** Serializes the merged-owner list's read-merge-write; see persistMergedOwners. */
+let mergedOwnersChain: Promise<boolean> = Promise.resolve(true);
 
 /** Stringified monotonic counter: "1", "2", "3", … (deterministic id source). */
 function nextJobId(): string {
@@ -833,9 +856,14 @@ export function configureTranscription(cb: TranscriptionCallbacks): void {
  * up in `persistedJobs` and let a missing job through, which a retry defeated: it awaits a
  * persist, a concurrent discard removes the job, and the lookup then found nothing and re-added
  * the previous account's card. Every caller already holds the job it is reporting on.
+ *
+ * The owner resolves through the merged-owner list (GOO-526). A caller can hold a copy stamped
+ * before a proven merge re-owned the take: the worker's copy of the job it held during the merge,
+ * or the owner a discard captured before it. The take is the live account's now, and so is its card.
+ * Only the card: the drain's ownership checks and every submit keep the job's own `uid`.
  */
 function cardBelongsToActiveSession(ownerUid: TranscriptionJob['uid']): boolean {
-  return isDrainableBy({ uid: ownerUid }, activeUid());
+  return isDrainableBy({ uid: ownerAfterMerge(ownerUid, mergedOwners) }, activeUid());
 }
 
 /** Re-check ownership after a long await; see jobOwnershipAction. */
@@ -1061,6 +1089,11 @@ async function uploadWavFile(signedUrl: string, wavUri: string, isDiscarded: () 
  * that distinction, so it is recorded rather than inferred from a length.
  */
 let persistedJobsUnreadable = false;
+/**
+ * True once the startup sweep has read the durable set. Before then `persistedJobs` is an empty
+ * placeholder, which says nothing about which owners the queue references; see referencedTakeUids.
+ */
+let persistedJobsLoaded = false;
 /** Set when listing `recording-*.wav` fails — empty listing is not trustworthy. */
 let wavListingUnreadable = false;
 
@@ -1114,7 +1147,10 @@ async function persistAddJob(job: TranscriptionJob): Promise<boolean> {
   await serializePersist(async () => {
     if (persistedJobs.some((j) => j.jobId === job.jobId)) return;
     const before = persistedJobs;
-    persistedJobs = [...persistedJobs, job];
+    // Re-stamped when the write runs, not when the caller stamped it: a merge proven in between
+    // whose re-stamp ran earlier on this chain would otherwise leave this copy under the anonymous
+    // owner (GOO-526).
+    persistedJobs = [...persistedJobs, ...restampMergedJobs([job], mergedOwners)];
     persisted = await writePersistedJobs(persistedJobs);
     if (!persisted) persistedJobs = before;
   });
@@ -1376,7 +1412,8 @@ async function drainTranscriptions(): Promise<void> {
       if (!isDrainableBy(job, uid)) {
         // Known to belong to someone else: admitting it would file a prior user's audio
         // under the current account. Parked, not failed — WAV and persisted record kept,
-        // no error card — and drainable again if that account returns. Parking also takes
+        // no error card — and drainable again if that account returns, or once a proven
+        // merge re-owns it to the account that is live (adoptMergedTakes). Parking also takes
         // it out of the runtime queue, without which the drain would meet it at the head
         // and loop on it forever.
         queueState = parkJob(queueState, job.jobId);
@@ -1744,12 +1781,18 @@ async function enqueueTranscription(
   // The account the take started under, not whichever is live after the stop path's awaits.
   // Falls back to the live uid only when there was no session at all when recording began, the
   // same stamp this line always used.
+  // The one exception to "never re-derived" is a proven merge (GOO-526): a take started under an
+  // anonymous account whose journal has since moved into a permanent account is that account's,
+  // so the start-time owner is stamped through the merged-owner list.
   const job: TranscriptionJob = {
     jobId, wavUri, durationSec, promptId, subject, createdAt,
-    uid: ownerUid ?? activeUid(),
+    uid: ownerAfterMerge(ownerUid ?? activeUid(), mergedOwners),
   };
   const persisted = await persistAddJob(job);
-  queueState = queueAfterPersistAdd(queueState, job, persisted);
+  // A merge proven while the add waited on the persist chain re-stamped the durable copy there;
+  // the runtime copy gets the same stamp here.
+  const queued = restampMergedJobs([job], mergedOwners)[0];
+  queueState = queueAfterPersistAdd(queueState, queued, persisted);
   if (!persisted) {
     await deleteWav(wavUri);
     if (owns()) {
@@ -1761,7 +1804,7 @@ async function enqueueTranscription(
     }
     return;
   }
-  notifyPending(jobId, durationSec, promptId, createdAt, job.uid);
+  notifyPending(jobId, durationSec, promptId, createdAt, queued.uid);
   void drainTranscriptions();
 }
 
@@ -1881,6 +1924,164 @@ export function discardTranscription(jobId: string): Promise<DiscardOutcome> {
 }
 
 /**
+ * The owners the queue references, for evicting merged-owner pairs no take needs any more. Null
+ * until the startup sweep has read the durable set, and while it is unreadable: nothing is then known
+ * to be unreferenced, and a pair evicted on that guess would strand the takes it re-owns.
+ */
+function referencedTakeUids(): ReadonlySet<string> | null {
+  if (!persistedJobsLoaded || persistedJobsUnreadable) return null;
+  const uids = [...persistedJobs, ...queueState.queue].map((job) => job.uid);
+  return new Set(uids.filter((uid): uid is string => typeof uid === 'string' && uid.length > 0));
+}
+
+function reportUnreadableMergedOwners(): void {
+  Sentry.captureMessage('merged take owners unreadable', {
+    level: 'warning',
+    tags: { flow: 'readMergedOwners' },
+  });
+}
+
+/**
+ * Reads the stored merged-owner list into memory, keeping every pair memory already has. Run by the
+ * startup sweep before its resume, so a take whose re-stamp never reached the durable set before a
+ * kill is re-owned on this launch. A failed read leaves memory as it is.
+ */
+async function loadMergedOwners(): Promise<void> {
+  try {
+    const { owners, corrupt } = parseMergedTakeOwners(
+      await AsyncStorage.getItem(MERGED_TAKE_OWNERS_KEY),
+    );
+    if (corrupt) reportUnreadableMergedOwners();
+    mergedOwners = unionMergedTakeOwners(mergedOwners, owners, null);
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'readMergedOwners' } });
+  }
+}
+
+/**
+ * Makes the merged-owner list in memory durable: reads what is stored, merges memory over it, and
+ * writes the union. Serialized on its own chain rather than the queue's, so a sign-in waiting on it
+ * never waits behind the drain's queue writes. Resolves true once memory's list is on disk, false
+ * when it is not; never rejects.
+ *
+ * A failed read writes nothing: the stored list may hold pairs this process never loaded, and a write
+ * from memory alone would drop them. A stored value that is not a list at all is reported and
+ * replaced, since nothing in it can be recovered and keeping it would block every later merge.
+ */
+function persistMergedOwners(): Promise<boolean> {
+  const run = mergedOwnersChain.then(writeMergedOwners, writeMergedOwners);
+  mergedOwnersChain = run.catch(() => false);
+  return run;
+}
+
+async function writeMergedOwners(): Promise<boolean> {
+  let raw: string | null;
+  try {
+    raw = await AsyncStorage.getItem(MERGED_TAKE_OWNERS_KEY);
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'readMergedOwners' } });
+    return false;
+  }
+  const { owners, corrupt } = parseMergedTakeOwners(raw);
+  if (corrupt) reportUnreadableMergedOwners();
+  mergedOwners = unionMergedTakeOwners(mergedOwners, owners, referencedTakeUids());
+  const serialized = serializeMergedTakeOwners(mergedOwners);
+  if (serialized === raw) return true;
+  try {
+    await AsyncStorage.setItem(MERGED_TAKE_OWNERS_KEY, serialized);
+    return true;
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'writeMergedOwners' } });
+    return false;
+  }
+}
+
+/**
+ * Re-owns the takes still queued under a merged anonymous account to the account its journal moved
+ * into (GOO-526). Called by auth.ts, only with a pair `mergedTakeOwnerFor` proved.
+ *
+ * The pair goes into memory at once, so a take stopped from here on is stamped with the new owner,
+ * and a card the drain reports for a stale copy still reaches the user. The queue's re-stamp and the
+ * resumes that give the takes their cards run in the background. The promise is the durable write of
+ * the pair: false when it did not land, or when the pair conflicts with a recorded merge (one
+ * destination per source, one hop), which leaves the takes as they are. Never rejects.
+ */
+export function adoptMergedTakes(owner: MergedTakeOwner): Promise<boolean> {
+  const next = withMergedTakeOwner(mergedOwners, owner, referencedTakeUids());
+  if (!next.some((listed) => listed.from === owner.from && listed.to === owner.to)) {
+    Sentry.captureMessage('merged take owner conflicts with a recorded merge', {
+      level: 'warning',
+      tags: { flow: 'mergedTakeOwner' },
+    });
+    return Promise.resolve(false);
+  }
+  mergedOwners = next;
+  void restampAndResume();
+  return persistMergedOwners();
+}
+
+/**
+ * The background half of adoptMergedTakes: re-stamp both queue snapshots, then resume, a second time
+ * when the worker held a take. The first resume gives every re-owned take its card and leaves the
+ * held one alone. The worker's copy of that one still names the old owner, so it parks at its next
+ * ownership check (or reports through a card that resolves through the list), and the resume after
+ * the worker lets go queues the re-stamped copy. Reports and never throws.
+ */
+async function restampAndResume(): Promise<void> {
+  try {
+    await ensureTranscriptionStartup();
+    await serializePersist(() => restampAndAdopt(null));
+    const held = workerJob?.jobId ?? null;
+    await resumeTranscriptionForSession();
+    if (held === null) return;
+    await workerReleased(held);
+    await resumeTranscriptionForSession();
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'adoptMergedTakes' } });
+  }
+}
+
+/**
+ * One persist-chain op: re-stamp both queue snapshots through the merged-owner list, then, for a
+ * resume, adopt ownerless jobs for `uid` while it is still the live account. Run on the chain so a
+ * write that lands meanwhile (a stop's add, a submitted mark) is not overwritten by an older
+ * snapshot. Writes nothing when nothing changed.
+ *
+ * A failed write keeps the re-stamp in memory, where the drain needs it and every later write carries
+ * it to disk, and undoes only the adoption, as before. A relaunch re-stamps again from the stored list.
+ */
+async function restampAndAdopt(uid: string | null): Promise<void> {
+  const restamped = restampMergedSnapshots(queueState, persistedJobs, mergedOwners);
+  queueState = restamped.queue;
+  const next =
+    uid !== null && activeUid() === uid
+      ? adoptOwnerlessJobs(restamped.persisted, uid)
+      : restamped.persisted;
+  if (next === persistedJobs) return;
+  persistedJobs = next;
+  if (!(await writePersistedJobs(next))) persistedJobs = restamped.persisted;
+}
+
+/**
+ * Stamps every ownerless take with `uid`, the anonymous account a merge claim is being minted from,
+ * before the sign-in switches away from it (GOO-526). A take recorded with no session at all would
+ * otherwise be adopted by whichever account resumes next, even when the merge is never proven;
+ * stamped, it moves only with that account's other takes. A failed write keeps the stamp in memory,
+ * where the sign-in that follows needs it, and later writes carry it to disk.
+ */
+export async function adoptOwnerlessTakesFor(uid: string): Promise<void> {
+  await ensureTranscriptionStartup();
+  await serializePersist(async () => {
+    const queued = adoptOwnerlessJobs(queueState.queue, uid);
+    if (queued !== queueState.queue) queueState = { ...queueState, queue: queued };
+    const next = adoptOwnerlessJobs(persistedJobs, uid);
+    if (next === persistedJobs) return;
+    persistedJobs = next;
+    await writePersistedJobs(next);
+  });
+}
+
+/**
  * Do the session-dependent half of startup, and re-do it whenever the session changes.
  *
  * Split out of {@link runStartupSweep} because that runs on app mount, before auth has
@@ -1912,25 +2113,24 @@ export async function resumeTranscriptionForSession(): Promise<void> {
     // account's jobs instead.
     if (activeUid() !== uid) return;
 
-    // Adopt jobs written before `uid` existed. Returns the same array when there is
-    // nothing to adopt, so a normal launch performs no write.
-    const adopted = adoptOwnerlessJobs(persistedJobs, uid);
-    if (adopted !== persistedJobs) {
-      const before = persistedJobs;
-      persistedJobs = adopted;
-      if (!(await writePersistedJobs(persistedJobs))) persistedJobs = before;
-      if (activeUid() !== uid) return;
-    }
+    // Re-stamp the takes of merged accounts (GOO-526) and adopt jobs written before `uid`
+    // existed. On the persist chain, so a write landing meanwhile is not overwritten by this
+    // snapshot; it writes nothing when nothing changed, so a normal launch performs no write.
+    await serializePersist(() => restampAndAdopt(uid));
+    if (activeUid() !== uid) return;
 
     // Only this session's takes re-enter the runtime queue and get a card. A foreign job
-    // stays in `persistedJobs` — recoverable if that account returns — but is invisible
-    // and inert here.
-    for (const job of persistedJobs) {
-      if (!isDrainableBy(job, uid)) continue;
-      // A take being discarded stays out: queueing it would flip its card back to transcribing
-      // and hand the worker a WAV that is being deleted.
-      if (discardsInFlight.has(job.jobId)) continue;
+    // stays in `persistedJobs` — recoverable if that account returns, or once a proven merge
+    // re-owns it — but is invisible and inert here. A take being discarded stays out of both.
+    //
+    // The take the worker holds is the one difference between the two: it keeps its card, because
+    // the user is watching it transcribe and the provider clears every card on the uid change a
+    // merge causes, but it is not queued a second time behind the worker. See resumeCandidates.
+    const heldJobId = workerJob?.jobId ?? null;
+    for (const job of resumeCandidates(persistedJobs, uid, discardsInFlight, heldJobId)) {
       queueState = enqueue(queueState, job);
+    }
+    for (const job of resumeCardCandidates(persistedJobs, uid, discardsInFlight)) {
       notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid);
     }
 
@@ -1960,6 +2160,10 @@ function ensureTranscriptionStartup(): Promise<void> {
 async function runStartupSweep(): Promise<void> {
   try {
     persistedJobs = await readPersistedJobs();
+    persistedJobsLoaded = true;
+    // Before the resume below, so a take whose re-stamp never reached the durable set is re-owned
+    // from the stored list on this launch (GOO-526).
+    await loadMergedOwners();
     transcriptionSeq = persistedJobs.reduce(
       (max, j) => Math.max(max, Number(j.jobId) || 0),
       0,
