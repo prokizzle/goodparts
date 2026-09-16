@@ -40,7 +40,7 @@ const BACK_SLOP = hitSlopToReach(10, 34);
 // Feedback goes to the support centre, not an email address. The similarly named app domain
 // belongs to an unrelated third party (wiki: goodparts-name-collision), so a mailto there
 // would send users' feedback to a stranger.
-const HELP_URL = 'https://support.feelingmindful.com';
+const HELP_URL = 'https://feelingmindful.com/support';
 // Scroll clearance under the floating tab bar, shared by the tab screens' lists.
 const TAB_BAR_CLEARANCE = 120;
 const SCHEME_LABEL:Record<ThemeScheme, string> = { light: 'Light', dark: 'Dark', system: 'System' };

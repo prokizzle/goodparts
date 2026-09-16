@@ -98,7 +98,7 @@ jest.mock('../../../services/transcription/registry', () => ({ cloudTranscriptio
 jest.mock('../../../services/transcriptionPreference', () => ({ cachedTranscriptionPreference: () => ({ choice: null }) }));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
 
-const HELP_URL = 'https://support.feelingmindful.com';
+const HELP_URL = 'https://feelingmindful.com/support';
 const PLAY_SUBSCRIPTIONS_URL = 'https://play.google.com/store/account/subscriptions';
 
 const mockStore = useJournalStore as unknown as jest.Mock & { getState: jest.Mock };
@@ -234,7 +234,7 @@ describe('SettingsTab', () => {
     await waitFor(() =>
       expect(alert).toHaveBeenCalledWith(
         'Couldn’t open support',
-        'Visit https://support.feelingmindful.com in your browser to contact support.',
+        'Visit https://feelingmindful.com/support in your browser to contact support.',
       ),
     );
   });
@@ -248,7 +248,7 @@ describe('SettingsTab', () => {
     await fireEvent.press(screen.getByText('Help & guides'));
 
     await waitFor(() =>
-      expect(alert).toHaveBeenCalledWith('Couldn’t open help', 'Visit https://support.feelingmindful.com in your browser.'),
+      expect(alert).toHaveBeenCalledWith('Couldn’t open help', 'Visit https://feelingmindful.com/support in your browser.'),
     );
   });
 
@@ -336,7 +336,7 @@ describe('SettingsTab', () => {
     await waitFor(() =>
       expect(alert).toHaveBeenCalledWith(
         'Couldn’t open support',
-        'Visit https://support.feelingmindful.com in your browser to contact support.',
+        'Visit https://feelingmindful.com/support in your browser to contact support.',
       ),
     );
   });
