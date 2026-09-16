@@ -33,9 +33,41 @@ import { toError } from '../utils/errors';
 /**
  * WHEN_UNLOCKED (SecureStore's default) is unreadable from the background —
  * GOODPARTS-IOS-17, every event `in_foreground: false`. AFTER_FIRST_UNLOCK is
- * the class Expo documents for locked-device reads. Applied at write time; a
- * successful read of a pre-upgrade item is rewritten once so old installs
- * pick it up.
+ * the class Expo documents for locked-device reads. Applied at write time.
+ *
+ * IT DOES NOT UPGRADE AN EXISTING ITEM, and `remember()` below cannot make it.
+ * This comment used to claim "a successful read of a pre-upgrade item is
+ * rewritten once so old installs pick it up". That is false on iOS, and the
+ * reason is in the vendored module rather than in anything here:
+ * `expo-secure-store@57.0.1`'s `set()` puts `kSecAttrAccessible` only into the
+ * `SecItemAdd` query (ios/SecureStoreModule.swift:98, add at :112). An item
+ * that already exists returns `errSecDuplicateItem` and falls through to
+ * `update()`, whose dictionary is `[kSecValueData: valueData]` alone (:131,
+ * `SecItemUpdate` at :137). `keychainService` is unset, so pre-fix and post-fix
+ * writes address the same item, and it keeps `kSecAttrAccessibleWhenUnlocked`
+ * for the life of the install.
+ *
+ * WHO THIS AFFECTS: installs that wrote chunked session keys between `d2a4324`
+ * (2026-08-05) and `8c71ce2` (2026-08-16) and have never signed out. The
+ * consequence is a background token refresh skipped while the DEVICE is locked,
+ * plus a countable `keychain-locked` warning — not data loss, because
+ * `recoverSecureGet` serves the cached session and a cacheless cold read fails
+ * closed through the GOO-490 mint gate.
+ *
+ * THE REMEDY IS A SIGN-OUT. `removeSecure` deletes the count key and every
+ * chunk key, so the next write is a genuine `SecItemAdd` and lands on
+ * AFTER_FIRST_UNLOCK. Nothing here has to migrate anything.
+ *
+ * Versioning the key namespace (`v2.` on `chunkKey`/`chunkCountKey`) would make
+ * the upgrade write a real add and fix it without a sign-out. It is NOT done
+ * here deliberately — see GOO-588. It is a write-verify-delete migration of the
+ * session keys, in the module whose failure mode is minting a second anonymous
+ * user and orphaning a journal (GOO-490, and 579/580/582 after it), bought for a
+ * cohort that is currently a handful of test installs. If that cohort ever turns
+ * out to be real users, do it then, and delete the v1 keys only after reading
+ * the v2 keys back — never before, because `markSessionPresent` has already
+ * fired by that point and marker-present plus blob-absent is exactly the
+ * mint-a-second-user path.
  */
 const STORE_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore[SESSION_KEYCHAIN_ACCESSIBILITY],
@@ -43,9 +75,6 @@ const STORE_OPTIONS: SecureStore.SecureStoreOptions = {
 
 /** Last value we successfully read or wrote this process — used when the keychain is only locked. */
 const memoryCache = new Map<string, string>();
-
-/** Keys whose existing WHEN_UNLOCKED item has been rewritten with STORE_OPTIONS. */
-const rewrittenKeys = new Set<string>();
 
 /**
  * Supabase's `storage` adapter, backed by the platform keychain instead of AsyncStorage.
@@ -354,16 +383,19 @@ async function fallbackSet(key: string, value: string, reason: string): Promise<
   }
 }
 
-async function remember(key: string, value: string): Promise<void> {
+/**
+ * Record a value that was just read successfully: keep it for this process, and mark that a
+ * session is persisted on this install.
+ *
+ * It used to write the value straight back as well, to upgrade a pre-AFTER_FIRST_UNLOCK item's
+ * accessibility class. That write could never do it — see STORE_OPTIONS above — so what it
+ * actually cost was a full multi-chunk keychain rewrite of the session on the first successful
+ * read of every cold start, on the path directly under sign-in, changing nothing that is
+ * stored. Removed rather than left behind a comment explaining that it does nothing (GOO-588).
+ */
+function remember(key: string, value: string): void {
   memoryCache.set(key, value);
   void markSessionPresent(key, true);
-  if (rewrittenKeys.has(key)) return;
-  try {
-    await writeSecure(key, value);
-    rewrittenKeys.add(key);
-  } catch {
-    // Next successful unlocked write will upgrade the accessibility class.
-  }
 }
 
 export const secureSessionStorage = {
@@ -372,7 +404,7 @@ export const secureSessionStorage = {
     try {
       const secure = await readSecureWithRetry(key);
       if (secure !== null) {
-        await remember(key, secure);
+        remember(key, secure);
         return secure;
       }
       const migrated = await migrateFromAsyncStorage(key);
@@ -398,7 +430,6 @@ export const secureSessionStorage = {
     try {
       await writeSecureWithRetry(key, value);
       memoryCache.set(key, value);
-      rewrittenKeys.add(key);
       void markSessionPresent(key, true);
     } catch (e) {
       const kind = reportSecureFailure(e, 'secureStorage.set');
@@ -412,7 +443,6 @@ export const secureSessionStorage = {
 
   async removeItem(key: string): Promise<void> {
     memoryCache.delete(key);
-    rewrittenKeys.delete(key);
     // A deliberate sign-out means "no session" is now the truth — clear the marker so
     // the next launch is allowed to mint a fresh anonymous account (GOO-490). AWAITED,
     // unlike the set-side writes: sign-out/delete-account flows call ensureSupabaseAuth

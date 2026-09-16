@@ -124,8 +124,15 @@ export function recoverSecureSet(kind: SecureStoreFailureKind): SecureSetRecover
 }
 
 /**
- * Locked-device denials are expected until existing WHEN_UNLOCKED items are
- * rewritten; they are not an outage. Real SecureStore failures still page.
+ * Locked-device denials are not an outage, so they must not page. Real SecureStore
+ * failures still do.
+ *
+ * This used to say "expected until existing WHEN_UNLOCKED items are rewritten". They are
+ * never rewritten: expo-secure-store's set() carries kSecAttrAccessible only on the
+ * SecItemAdd path, so an item that already exists keeps the class it was created with for
+ * the life of the install. A sign-out clears the keys and the next write lands correctly
+ * (GOO-588). The denial is expected either way — the reason is just not the one the old
+ * comment gave.
  */
 export function shouldReportSecureStoreFailureAsError(kind: SecureStoreFailureKind): boolean {
   return kind === 'unavailable';

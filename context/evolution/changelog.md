@@ -153,6 +153,15 @@ session is the account and must survive a backup restore), existing items are re
 on the next successful read, and a locked-device miss returns the in-memory session
 instead of paging Sentry or minting a second anonymous user.
 
+**Correction (2026-09-16, GOO-588).** "Existing items are rewritten on the next successful
+read" never worked on iOS, and the rewrite was a no-op from the day it shipped.
+`expo-secure-store@57.0.1`'s `set()` puts `kSecAttrAccessible` only into the `SecItemAdd`
+query; an existing item returns `errSecDuplicateItem` and falls through to a `SecItemUpdate`
+carrying `[kSecValueData:]` alone, so the accessibility class is never changed. Everything
+else in this entry holds. Affected installs — those that wrote chunked keys between
+`d2a4324` and `8c71ce2` and never signed out — keep WHEN_UNLOCKED until a sign-out, which
+deletes the keys and lets the next write land as a genuine add.
+
 ## fix: include local transcription takes in Activity (2026-08-16)
 
 The Activity screen now merges pending on-device and cloud transcription takes
