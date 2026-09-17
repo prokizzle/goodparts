@@ -361,10 +361,20 @@ To settle it, on a checkout of this branch with its dependencies installed,
 measure BOTH platforms — the autolinked module sets differ, so one can move
 while the other stays put:
 
-  npx @expo/fingerprint fingerprint:generate --platform ios
-  npx @expo/fingerprint fingerprint:generate --platform android
+  node node_modules/@expo/fingerprint/bin/cli.js fingerprint:generate --platform ios
+  node node_modules/@expo/fingerprint/bin/cli.js fingerprint:generate --platform android
 
-and compare each hash against the runtimeVersion of the build currently on that
+The PROJECT-PINNED binary, not \`npx @expo/fingerprint\`, which resolves the latest
+published version instead — 0.20.13 against the 0.20.7 this app pins, as of writing.
+A hash produced by a different version than the build used is not a comparison.
+
+Check the source count before trusting a hash. The autolinking sourcers swallow
+their own failures, so a tree that is not installed yields a near-empty source list
+and a plausible-looking hash rather than an error. This app measures ~189 sources on
+iOS; Shanks measures 109, and 3 when node_modules is missing. A count in single
+digits means the measurement failed, not that the app has few inputs.
+
+Then compare each hash against the runtimeVersion of the build currently on that
 store — TestFlight for iOS, the Play track for Android (both visible in
 \`eas build:list\`). Equal means OTA still reaches it on that platform.
 ================================================================================`);
