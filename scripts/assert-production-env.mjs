@@ -45,6 +45,23 @@ const REQUIRED = [
   // up as a broken button rather than anything the publish itself would reveal.
   { name: 'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID', readBy: 'src/supabase/auth.ts:32' },
   { name: 'EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID', readBy: 'src/supabase/auth.ts:33' },
+  // Presence only, deliberately: this one does not have a correct value, it has a DELIBERATE
+  // one. Which value ships is a compliance decision (GOO-652) -- it selects whether a
+  // recording is uploaded to AssemblyAI or transcribed on-device, and the site tells users
+  // their audio is never used to train anything, which depends on an opt-out elected in
+  // AssemblyAI's dashboard rather than on anything in this repository.
+  //
+  // What was actually wrong was that the state was UNKNOWABLE. .env.local is an untracked
+  // snapshot, this script asserted nothing either way, and the answer turned out to be
+  // `true` since 2026-07-25 -- eight weeks during which no checkout could tell you. Pinning
+  // an expected value would be worse than useless, because turning it off is a legitimate
+  // response to the opt-out not being elected. Requiring it to be SET makes the choice
+  // explicit and visible in a failed build, which is the property that was missing.
+  {
+    name: 'EXPO_PUBLIC_CLOUD_TRANSCRIBE',
+    readBy: 'src/services/transcription/registry.ts:10',
+    why: 'selects the cloud transcription path; must be an explicit choice, not an accident of environment',
+  },
 ];
 
 // src/supabase/config.ts:8 reads `ANON_KEY || KEY`. Either satisfies the app, so requiring
