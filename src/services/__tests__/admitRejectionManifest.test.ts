@@ -25,8 +25,18 @@ import { PRE_INSERT_SERVER_REJECTIONS } from '../audioCleanupPolicy';
  * the whitelist, and re-copy the manifest only after the supabase check is green
  * on the migration that changed it.
  */
+type Meta = { provesNoEntryRow: boolean; recoverable?: boolean };
+
+/**
+ * Safe to discard the upload = proves no entry row AND not recoverable.
+ *
+ * `provesNoEntryRow` alone was the whole test until `account_claimed` (GOO-594),
+ * which proves no row yet leaves the take unstored: the caller can sign in again
+ * and resubmit, so deleting its audio loses a recording. The two questions look
+ * identical until a rejection is recoverable.
+ */
 const provesNoEntryRow = Object.entries(manifest.codes)
-  .filter(([, meta]) => (meta as { provesNoEntryRow: boolean }).provesNoEntryRow)
+  .filter(([, meta]) => (meta as Meta).provesNoEntryRow && !(meta as Meta).recoverable)
   .map(([code]) => code);
 
 describe('admit rejection manifest', () => {
@@ -49,6 +59,19 @@ describe('admit rejection manifest', () => {
       if (!(meta as { provesNoEntryRow: boolean }).provesNoEntryRow) {
         expect(PRE_INSERT_SERVER_REJECTIONS.has(code)).toBe(false);
       }
+    }
+  });
+
+  it('never whitelists a recoverable code, however certain the server is that no row exists', () => {
+    // The failure this guards is specific: a code marked provesNoEntryRow would previously have
+    // been added to the whitelist by the equality assertion above, and the client would then
+    // delete audio for a take the user could still have resubmitted.
+    const recoverable = Object.entries(manifest.codes)
+      .filter(([, meta]) => (meta as Meta).recoverable)
+      .map(([code]) => code);
+    expect(recoverable.length).toBeGreaterThan(0);
+    for (const code of recoverable) {
+      expect(PRE_INSERT_SERVER_REJECTIONS.has(code)).toBe(false);
     }
   });
 

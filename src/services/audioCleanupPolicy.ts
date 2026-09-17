@@ -46,6 +46,21 @@ export const TRANSCRIPTION_HANDLER_UNCONFIGURED = 'Transcription handler not con
  * feeling-mindful-supabase repo, which a CI check there regenerates from the
  * migrations — see the manifest test alongside this module.
  */
+/**
+ * A code qualifies only when it proves no entry row AND is not RECOVERABLE.
+ *
+ * Those are different questions and they came apart for the first time with
+ * `account_claimed` (GOO-594). `provesNoEntryRow` asks about the database —
+ * would deleting the object strand an entry? For `account_claimed` no row
+ * exists, so deleting is safe by that test. But the take has not been stored
+ * at all: the caller's anonymous account was claimed mid-flight, and signing
+ * in again and resubmitting would succeed. Deleting the audio there destroys a
+ * recording the user could still have kept, which is the same loss GOO-594
+ * closed on the server, arriving by the client instead.
+ *
+ * Every code below is terminal — bad input, wrong caller, unowned path. No
+ * retry helps, so the object is dead weight and discarding it is right.
+ */
 export const PRE_INSERT_SERVER_REJECTIONS = new Set([
   'not_authenticated',
   'empty_storage_path',
