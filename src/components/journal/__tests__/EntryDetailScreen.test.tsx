@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import * as Sentry from '@sentry/react-native';
 import EntryDetail from '../../../../app/entry/[id]';
 import { useJournalStore } from '../../../store/journalStore';
+import { CRISIS_RESOURCES } from '../../../data/crisisResources';
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -15,6 +16,7 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
+jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
 jest.mock('../../../theme/ThemeContext', () => {
   const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
@@ -121,5 +123,41 @@ describe('EntryDetail', () => {
     await view.rerender(<EntryDetail />);
     expect(screen.queryByRole('button', { expanded: true })).toBeNull();
     expect(screen.getByRole('button', { expanded: false })).toBeTruthy();
+  });
+
+  describe('crisis resources', () => {
+    function withEntry(overrides: Record<string, unknown>) {
+      mountStore({ entries: [{ ...entry('entry-1', 'enriched'), ...overrides }] });
+    }
+
+    it('is absent for an ordinary entry', async () => {
+      mountStore();
+      await render(<EntryDetail />);
+      expect(screen.queryByText(CRISIS_RESOURCES.heading)).toBeNull();
+    });
+
+    it('shows when the transcript matches', async () => {
+      withEntry({ transcript: 'i dont want to be here anymore' });
+      await render(<EntryDetail />);
+      expect(screen.getByText(CRISIS_RESOURCES.heading)).toBeTruthy();
+    });
+
+    it('shows when only the reflection matches', async () => {
+      withEntry({ analysis: { summary: 'Thoughts of suicide surfaced.', themes: [], mood: { primary: 'low' } } });
+      await render(<EntryDetail />);
+      expect(screen.getByText(CRISIS_RESOURCES.heading)).toBeTruthy();
+    });
+
+    it('shows when analysis failed', async () => {
+      withEntry({ status: 'failed', analysis: undefined, transcript: 'i want to hurt myself' });
+      await render(<EntryDetail />);
+      expect(screen.getByText(CRISIS_RESOURCES.heading)).toBeTruthy();
+    });
+
+    it('shows while analysis is still running', async () => {
+      withEntry({ status: 'analyzing', analysis: undefined, transcript: 'i want to hurt myself' });
+      await render(<EntryDetail />);
+      expect(screen.getByText(CRISIS_RESOURCES.heading)).toBeTruthy();
+    });
   });
 });

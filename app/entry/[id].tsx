@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../src/design-tokens/colors';
 import { HitTarget, hitSlopToReach, Radius, Spacing } from '../../src/design-tokens/spacing';
 import { transcriptDisclosure } from '../../src/components/journal/transcriptDisclosure';
+import { CrisisResourcesCard } from '../../src/components/journal/CrisisResourcesCard';
 import { FontFamilies, Typography } from '../../src/design-tokens/typography';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { InlineError, PartChip, SectionHead, SkeletonRows, SurfaceCard } from '../../src/components/primitives';
@@ -202,6 +203,11 @@ export default function EntryDetail() {
             ) : null}
           </SurfaceCard>
         )}
+
+        {/* GOO-649, decision 019: above the feel and the reflection, so the user reads it
+            before any model-written text about this entry. Not gated on isEnriched, because
+            the transcript exists before analysis does. */}
+        <CrisisResourcesCard texts={[entry.transcript, analysis?.summary]} />
 
         {isEnriched && (mood || themes.length > 0) && (
           <>
