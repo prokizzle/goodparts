@@ -21,7 +21,16 @@ import { PaywallView } from '../../src/components/PaywallView';
 import { getReminders, formatReminderSummary, DEFAULT_REMINDERS } from '../../src/services/reminderPreferences';
 import { getAppLock, DEFAULT_APP_LOCK } from '../../src/services/appLockPreferences';
 import { getAppearance, DEFAULT_APPEARANCE, type ThemeScheme, type TextSize } from '../../src/services/appearancePreferences';
-import { getAccount, signOut as accountSignOut, deleteAccount as accountDeleteAccount, type Account, SIGNED_OUT } from '../../src/services/accountAuth';
+import {
+  getAccount,
+  signOut as accountSignOut,
+  deleteAccount as accountDeleteAccount,
+  accountDeleteBlockedReason,
+  AccountDeleteBlockedError,
+  type Account,
+  SIGNED_OUT,
+  ACCOUNT_IDENTITY_UNKNOWN,
+} from '../../src/services/accountAuth';
 import { USE_SUPABASE } from '../../src/supabase/config';
 import { deleteAccountCopy } from '../../src/components/settings/deleteAccountCopy';
 import {
@@ -81,7 +90,7 @@ export default function SettingsTab() {
       // Each read falls back to its default so one rejected AsyncStorage call
       // can't blank the whole screen.
       Promise.all([
-        getAccount().catch(() => SIGNED_OUT),
+        getAccount().catch(() => ACCOUNT_IDENTITY_UNKNOWN),
         getReminders().catch(() => DEFAULT_REMINDERS),
         getAppLock().catch(() => DEFAULT_APP_LOCK),
         getAppearance().catch(() => DEFAULT_APPEARANCE),
@@ -211,6 +220,11 @@ export default function SettingsTab() {
   }, [account.signedIn, router, signOutNow]);
 
   const handleDeleteAccount = useCallback(() => {
+    const blocked = accountDeleteBlockedReason(account);
+    if (blocked) {
+      Alert.alert('Cannot delete yet', blocked);
+      return;
+    }
     // Signed out still means "has data" — the bootstrap keeps an anonymous user, so
     // someone who never signed in still has entries on the server (GOO-376).
     const copy = deleteAccountCopy(account.signedIn);
@@ -233,17 +247,24 @@ export default function SettingsTab() {
                 useJournalStore.getState().reset();
                 await useJournalStore.getState().initialize();
                 router.replace('/');
-              } catch {
-                // Same copy object as the confirmation: telling someone who just confirmed
-                // "Delete My Data" that we could not delete their ACCOUNT names a thing they
-                // do not believe they have (GOO-376).
+              } catch (error) {
+                // The server-side re-check inside deleteAccount() can block after the
+                // dialog opened (network dropped). Surface that reason with the same
+                // "Cannot delete yet" copy as the pre-dialog check; anything else is a
+                // genuine delete failure. Same copy object as the confirmation: telling
+                // someone who just confirmed "Delete My Data" that we could not delete
+                // their ACCOUNT names a thing they do not believe they have (GOO-376).
+                if (error instanceof AccountDeleteBlockedError) {
+                  Alert.alert('Cannot delete yet', error.message);
+                  return;
+                }
                 Alert.alert(copy.failureTitle, copy.failureMessage);
               }
             })(),
         },
       ],
     );
-  }, [account.signedIn, router]);
+  }, [account, router]);
 
   const ent = customerInfo?.entitlements.active[ENTITLEMENT_ID];
   const sub = formatSubscription({
@@ -296,13 +317,16 @@ export default function SettingsTab() {
           subtitle: transcriptionChoice === 'onDevice' ? 'Private · on-device' : 'Cloud',
           onPress: nav,
         };
-      case 'delete-account':
+      case 'delete-account': {
+        const blocked = accountDeleteBlockedReason(account);
         return {
           ...base,
           title: deleteAccountCopy(account.signedIn).rowTitle,
+          subtitle: blocked ?? undefined,
           destructive: true,
-          onPress: handleDeleteAccount,
+          onPress: blocked ? undefined : handleDeleteAccount,
         };
+      }
       default:
         return { ...base, onPress: nav };
     }

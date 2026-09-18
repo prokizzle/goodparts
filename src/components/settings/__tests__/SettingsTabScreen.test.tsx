@@ -91,6 +91,7 @@ jest.mock('../../../services/accountAuth', () => ({
   getAccount: jest.fn(),
   signOut: jest.fn(),
   deleteAccount: jest.fn(),
+  accountDeleteBlockedReason: jest.fn().mockReturnValue(null),
   SIGNED_OUT: { signedIn: false },
 }));
 jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: true }));

@@ -1008,6 +1008,13 @@ export async function currentUser(): Promise<User | null> {
   return data.user;
 }
 
+/** Read the locally persisted session user without a network round-trip. */
+export async function sessionUser(): Promise<User | null> {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  return data.session?.user ?? null;
+}
+
 /** Sign out of the linked account. A fresh anonymous session is created by the next
  *  bootstrap — the caller re-runs `initialize()` — so the app keeps working offline. Data calls
  *  never create one on their own (GOO-559). */

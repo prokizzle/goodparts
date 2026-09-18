@@ -6,6 +6,7 @@ import type { User } from '@supabase/supabase-js';
 
 interface AuthMocks {
   currentUser: jest.Mock;
+  sessionUser: jest.Mock;
   nativeSignIn: jest.Mock;
   nativeSignOut: jest.Mock;
   deleteAccount: jest.Mock;
@@ -15,6 +16,7 @@ function load(useSupabase: boolean): { mod: typeof import('../accountAuth'); aut
   let mod!: typeof import('../accountAuth');
   const auth: AuthMocks = {
     currentUser: jest.fn(),
+    sessionUser: jest.fn(),
     nativeSignIn: jest.fn(),
     nativeSignOut: jest.fn(),
     deleteAccount: jest.fn(),
@@ -100,10 +102,39 @@ describe('getAccount', () => {
     expect(await mod.getAccount()).toEqual({ signedIn: true, provider: 'apple', name: 'Nick' });
   });
 
-  it('falls back to signed out when the read fails', async () => {
+  it('marks identity unknown and falls back to the local session when getUser fails', async () => {
     const { mod, auth } = load(true);
     auth.currentUser.mockRejectedValue(new Error('network'));
-    expect(await mod.getAccount()).toEqual(mod.SIGNED_OUT);
+    auth.sessionUser.mockResolvedValue(
+      mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
+    );
+    expect(await mod.getAccount()).toEqual({
+      signedIn: true,
+      provider: 'apple',
+      name: 'Nick',
+      identityUnknown: true,
+    });
+  });
+
+  it('marks identity unknown with signed-out display when both reads fail', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockRejectedValue(new Error('network'));
+    auth.sessionUser.mockRejectedValue(new Error('storage'));
+    expect(await mod.getAccount()).toEqual(mod.ACCOUNT_IDENTITY_UNKNOWN);
+  });
+});
+
+describe('accountDeleteBlockedReason', () => {
+  const { mod } = load(true);
+
+  it('blocks delete when identity is unknown', () => {
+    expect(mod.accountDeleteBlockedReason({ ...mod.SIGNED_OUT, identityUnknown: true })).toMatch(
+      /verify your account status/i,
+    );
+  });
+
+  it('allows delete when identity was verified', () => {
+    expect(mod.accountDeleteBlockedReason({ signedIn: true, provider: 'apple', name: 'Nick' })).toBeNull();
   });
 });
 
@@ -146,9 +177,34 @@ describe('signOut', () => {
 describe('deleteAccount', () => {
   it('deletes the account via Supabase and returns signed-out', async () => {
     const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(
+      mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
+    );
     auth.deleteAccount.mockResolvedValue(undefined);
     expect(await mod.deleteAccount()).toEqual(mod.SIGNED_OUT);
     expect(auth.deleteAccount).toHaveBeenCalled();
+  });
+
+  it('refuses delete when identity could not be verified', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockRejectedValue(new Error('network'));
+    auth.sessionUser.mockResolvedValue(
+      mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
+    );
+    await expect(mod.deleteAccount()).rejects.toThrow(/verify your account status/i);
+    expect(auth.deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it('refuses delete with an AccountDeleteBlockedError so callers can surface the reason', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockRejectedValue(new Error('network'));
+    auth.sessionUser.mockResolvedValue(
+      mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
+    );
+    const rejection = mod.deleteAccount().catch((error: unknown) => error);
+    await expect(rejection).resolves.toBeInstanceOf(mod.AccountDeleteBlockedError);
+    await expect(rejection).resolves.toMatchObject({ message: expect.stringMatching(/verify your account status/i) });
+    expect(auth.deleteAccount).not.toHaveBeenCalled();
   });
 
   it('returns signed-out without a Supabase call when disabled', async () => {

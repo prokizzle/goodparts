@@ -4,6 +4,7 @@ import { USE_SUPABASE } from '../supabase/config';
 import {
   AuthCancelledError,
   currentUser,
+  sessionUser,
   nativeSignIn,
   nativeSignOut,
   deleteAccount as authDeleteAccount,
@@ -23,9 +24,14 @@ export interface Account {
   signedIn: boolean;
   provider: AuthProvider | null;
   name: string | null;
+  /** True when getUser() failed — identity is from local session only and may be stale. */
+  identityUnknown?: boolean;
 }
 
 export const SIGNED_OUT: Account = { signedIn: false, provider: null, name: null };
+
+/** Settings should treat this like signed-out for display but block destructive actions. */
+export const ACCOUNT_IDENTITY_UNKNOWN: Account = { ...SIGNED_OUT, identityUnknown: true };
 
 const PROVIDERS: readonly AuthProvider[] = ['google', 'apple'];
 
@@ -58,9 +64,23 @@ export async function getAccount(): Promise<Account> {
   try {
     return deriveAccount(await currentUser());
   } catch {
-    // A read failure shouldn't blank the settings screen — assume signed-out.
-    return { ...SIGNED_OUT };
+    // getUser() can fail offline while a linked session still lives locally.
+    // Never map that to signed-out — delete_account uses getSession() and would
+    // destroy the permanent account under "no account to delete" copy (GOO-376).
+    try {
+      return { ...deriveAccount(await sessionUser()), identityUnknown: true };
+    } catch {
+      return { ...ACCOUNT_IDENTITY_UNKNOWN };
+    }
   }
+}
+
+/** Block delete when identity could not be verified against the server. */
+export function accountDeleteBlockedReason(account: Account): string | null {
+  if (account.identityUnknown) {
+    return 'We could not verify your account status. Connect to the internet and try again before deleting.';
+  }
+  return null;
 }
 
 export async function signIn(provider: AuthProvider): Promise<Account> {
@@ -75,10 +95,25 @@ export async function signOut(): Promise<Account> {
   return { ...SIGNED_OUT };
 }
 
+/** Thrown by deleteAccount() when the server-side re-check cannot verify
+ * identity (e.g. network dropped after the confirm dialog opened). Carries the
+ * user-facing reason so the caller can surface it instead of generic failure
+ * copy — the same "Cannot delete yet" copy as the pre-dialog check. */
+export class AccountDeleteBlockedError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = 'AccountDeleteBlockedError';
+  }
+}
+
 /** Permanently delete the account + all its data (server-side cascade), then
- *  drop to the signed-out (fresh anonymous) state. No-op backend call when
- *  Supabase is disabled. */
+ * drop to the signed-out (fresh anonymous) state. No-op backend call when
+ * Supabase is disabled. */
 export async function deleteAccount(): Promise<Account> {
-  if (USE_SUPABASE) await authDeleteAccount();
+  if (USE_SUPABASE) {
+    const blocked = accountDeleteBlockedReason(await getAccount());
+    if (blocked) throw new AccountDeleteBlockedError(blocked);
+    await authDeleteAccount();
+  }
   return { ...SIGNED_OUT };
 }
