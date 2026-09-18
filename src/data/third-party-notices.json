@@ -7,7 +7,7 @@
     "uniqueTexts": 325,
     "platformSpecific": 20,
     "notices": 1,
-    "vendored": 8
+    "vendored": 7
   },
   "platformSpecific": [
     {
@@ -2613,12 +2613,7 @@
       "notice": null,
       "text": "fb0f4ab4a5dab3ce",
       "textFrom": "https://github.com/react/react-native",
-      "vendored": [
-        {
-          "path": "dist/third-party/LICENSE",
-          "text": "fb0f4ab4a5dab3ce"
-        }
-      ]
+      "vendored": []
     },
     {
       "name": "@react-native/debugger-shell",
