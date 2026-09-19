@@ -281,3 +281,24 @@ export function isGateWedged(
 ): snapshot is ClaimGateSnapshot {
   return snapshot !== null && nowMs - snapshot.heldSinceMs >= thresholdMs;
 }
+
+/**
+ * One outcome for a redeem pass that settled several claims (GOO-579), for callers that take one.
+ * `kept` ranks first, so a claim still owed a retry keeps the follow-up chain running; then what
+ * the user must hear about (`spent`), then success, then nothing to do. Ties keep the first.
+ */
+const OUTCOME_RANK: Record<PendingClaimOutcome['kind'], number> = {
+  kept: 5,
+  spent: 4,
+  merged: 3,
+  held: 2,
+  none: 1,
+  busy: 0,
+};
+
+export function combineClaimOutcomes(outcomes: readonly PendingClaimOutcome[]): PendingClaimOutcome {
+  return outcomes.reduce<PendingClaimOutcome>(
+    (best, next) => (OUTCOME_RANK[next.kind] > OUTCOME_RANK[best.kind] ? next : best),
+    outcomes[0] ?? { kind: 'none' },
+  );
+}

@@ -2,6 +2,7 @@ import {
   MERGE_CLAIM_CONSUMED_PROOF_MS,
   claimNotFoundProvesConsumed,
   classifyClaimFailure,
+  combineClaimOutcomes,
   decideClaimNotice,
   handsOverBeforeLoad,
   isGateWedged,
@@ -485,5 +486,34 @@ describe('isGateWedged', () => {
   it('is wedged at and beyond the threshold', () => {
     expect(isGateWedged({ holderId: 1, heldSinceMs: 0 }, 1000, 1000)).toBe(true);
     expect(isGateWedged({ holderId: 1, heldSinceMs: 0 }, 5000, 1000)).toBe(true);
+  });
+});
+
+describe('combineClaimOutcomes', () => {
+  const kept = { kind: 'kept', reason: 'error' } as const;
+  const spent = { kind: 'spent', reason: 'claim_not_found' } as const;
+  const merged = { kind: 'merged' } as const;
+  const held = { kind: 'held', reason: 'destination' } as const;
+  const none = { kind: 'none' } as const;
+
+  it('is none for an empty pass', () => {
+    expect(combineClaimOutcomes([])).toEqual(none);
+  });
+
+  it('ranks kept over spent over merged over held over none', () => {
+    expect(combineClaimOutcomes([merged, kept, spent])).toBe(kept);
+    expect(combineClaimOutcomes([merged, held, spent])).toBe(spent);
+    expect(combineClaimOutcomes([held, merged])).toBe(merged);
+    expect(combineClaimOutcomes([none, held])).toBe(held);
+  });
+
+  it('keeps the first of two outcomes of the same kind', () => {
+    const later = { kind: 'held', reason: 'not-permanent' } as const;
+    expect(combineClaimOutcomes([held, later])).toBe(held);
+  });
+
+  it('passes a busy outcome through at the lowest rank', () => {
+    expect(combineClaimOutcomes([{ kind: 'busy' }])).toEqual({ kind: 'busy' });
+    expect(combineClaimOutcomes([{ kind: 'busy' }, none])).toEqual(none);
   });
 });

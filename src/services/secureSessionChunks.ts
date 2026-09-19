@@ -141,9 +141,10 @@ export function staleChunkKeys(baseKey: string, previousCount: number, nextCount
  *
  * "Keys may contain alphanumeric characters, `.`, `-`, and `_`." Every key this app
  * actually stores satisfies it — Supabase uses `sb-<project-ref>-auth-token` and the
- * merge claim is `goodparts.pendingMergeClaim` — but the adapter must not assume that
- * forever. An unsafe key is a reason to fall back, never to throw: throwing inside the
- * auth storage adapter breaks sign-in for a naming problem.
+ * merge claim list is `goodparts.pendingMergeClaims.v1`, written by claimSecureStore, not
+ * this adapter — but the adapter must not assume that forever. An unsafe key is a reason
+ * to fall back, never to throw: throwing inside the auth storage adapter breaks sign-in
+ * for a naming problem.
  */
 export function isSafeSecureStoreKey(key: string): boolean {
   return key.length > 0 && /^[A-Za-z0-9._-]+$/.test(key);

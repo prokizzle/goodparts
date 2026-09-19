@@ -31,6 +31,7 @@ import {
 import { createClaimGate } from '../services/mergeClaimGate';
 import {
   classifyClaimFailure,
+  combineClaimOutcomes,
   isObservableClaimFailure,
   isGateWedged,
   outcomeForFailure,
@@ -39,17 +40,21 @@ import {
   type PendingClaimOutcome,
 } from '../services/mergeClaimOutcome';
 import { createMergeClaimTokenLedger } from '../services/mergeClaimTokenLedger';
-import {
-  MERGE_CLAIM_ORIGIN_KEY,
-  claimOriginSource,
-  encodeClaimOrigin,
-  mergedTakeOwnerFor,
-} from '../services/mergedTakeOwners';
+import { mergedTakeOwnerFor } from '../services/mergedTakeOwners';
 import {
   adoptMergedTakes,
   adoptOwnerlessTakesFor,
   pendingTakeCount,
 } from '../services/recording';
+import { createClaimSecureStore, type DurableWrite } from '../services/claimSecureStore';
+import { createPendingClaimStore } from '../services/pendingClaimStore';
+import {
+  addPendingClaim,
+  bindPendingClaim,
+  oldestFirst,
+  removePendingClaim,
+  type PendingMergeClaim,
+} from '../services/pendingMergeClaims';
 import { claimAnonymousData, createMergeClaim } from './journal';
 import { isSessionMismatch } from './expectedCaller';
 
@@ -168,37 +173,6 @@ async function googleToken(): Promise<NativeToken> {
   return { token: idToken, accessToken, fullName: response.data.user.name ?? null };
 }
 
-/**
- * Where an unredeemed merge claim waits.
- *
- * Persisted BEFORE the session switch and cleared only once the merge has actually
- * happened, so the window where the user is signed in but their journal has not
- * moved is recoverable rather than silent. The claim is single-use and short-lived
- * server-side, so a stale token is inert rather than dangerous.
- *
- * Every read, write and redemption of this key and the destination key below happens while
- * holding `mergeClaimGate` (GOO-523).
- */
-const MERGE_CLAIM_KEY = 'goodparts.pendingMergeClaim';
-/**
- * The account a pending claim was minted to move the journal INTO. Set to UNBOUND_CLAIM_DESTINATION
- * when the claim is minted, then to the destination uid once the sign-in's session switch has
- * succeeded, or by failedSwitchError when a switch reported failure but the live session shows it
- * happened anyway, so a uid here always names a permanent account. A missing or unreadable value
- * holds the claim. The token alone
- * names only the source, so without this any later session could redeem it into itself; see
- * pendingClaimVerdict (GOO-557).
- */
-const MERGE_CLAIM_DESTINATION_KEY = 'goodparts.pendingMergeClaimDestination';
-/**
- * The anonymous account a pending claim was minted from. Advisory only, for Sentry: unlike the
- * destination it is not part of the safety proof, but carrying it lets a spent claim be reported
- * with the uid that is now stranded. It proves nothing about which queued takes a merge moved; that
- * proof is MERGE_CLAIM_ORIGIN_KEY, which pairs the source with its token and is read back at mint
- * (GOO-526).
- */
-const MERGE_CLAIM_SOURCE_KEY = 'goodparts.pendingMergeClaimSource';
-
 /** How long a sign-in waits for another claim actor to finish before refusing. */
 const MERGE_CLAIM_GATE_WAIT_MS = 15_000;
 /**
@@ -250,19 +224,39 @@ const foregroundFailureReportedFor = new Set<string>();
 const claimTokens = createMergeClaimTokenLedger();
 
 /**
- * Best-effort removal of the stored claim. The caller has already decided; a claim left
- * behind is spent anyway and the redeem path treats it as such.
- *
- * No try/catch: `secureSessionStorage.removeItem` cannot reject — it guards its own
- * SecureStore and AsyncStorage calls and reports failures to Sentry itself. Wrapping it
- * here would be dead code claiming to handle something that never arrives.
+ * The pending merge claims, one list in one SecureStore value (GOO-579, GOO-582). Every load and
+ * save happens under mergeClaimGate. The legacy single-claim keys are read and removed through the
+ * session adapter, which wrote them.
  */
-async function clearMergeClaim(): Promise<void> {
-  await secureSessionStorage.removeItem(MERGE_CLAIM_KEY);
-  // The destination only means anything alongside its token, so it goes with it.
-  await secureSessionStorage.removeItem(MERGE_CLAIM_DESTINATION_KEY);
-  await secureSessionStorage.removeItem(MERGE_CLAIM_SOURCE_KEY);
-  await secureSessionStorage.removeItem(MERGE_CLAIM_ORIGIN_KEY);
+const pendingClaims = createPendingClaimStore({
+  secure: createClaimSecureStore(undefined, undefined, (op, failure) =>
+    Sentry.captureMessage('merge claim storage failed', {
+      level: 'warning',
+      tags: { flow: 'mergeClaimStorage', op, failure },
+    }),
+  ),
+  legacy: {
+    get: (key) => secureSessionStorage.getItem(key),
+    remove: (key) => secureSessionStorage.removeItem(key),
+  },
+  now: Date.now,
+});
+
+/**
+ * Best-effort removal of one claim. The caller has already decided; a claim left behind is spent
+ * anyway, and the redeem path treats it as such. The store reports a failure itself.
+ */
+async function removeClaim(token: string): Promise<void> {
+  const loaded = await pendingClaims.load();
+  if (!loaded.ok) return;
+  await pendingClaims.save(removePendingClaim(loaded.claims, token));
+}
+
+/** Records the account a claim may be redeemed into. Only a durable result counts. */
+async function bindClaim(token: string, uid: string): Promise<DurableWrite> {
+  const loaded = await pendingClaims.load();
+  if (!loaded.ok) return 'not-durable';
+  return pendingClaims.save(bindPendingClaim(loaded.claims, token, uid));
 }
 
 /** Rejects a call whose deadline passed; see withAbortDeadline. */
@@ -313,12 +307,11 @@ export async function hasPendingMergeClaim(): Promise<boolean> {
   const release = mergeClaimGate.tryAcquire();
   if (!release) return true;
   try {
-    // Deliberately not raced against a deadline. secureSessionStorage.getItem is not read-only: it
-    // can write the value it read back to SecureStore or migrate it. A read abandoned by a deadline
-    // would release the gate while that write is still pending, and could land after a newer
-    // sign-in replaced the claim, restoring the old token. A storage call that never settles is
-    // tracked in GOO-582.
-    return Boolean(await secureSessionStorage.getItem(MERGE_CLAIM_KEY));
+    // The list's own store call is bounded by claimSecureStore's deadline; a first-load migration
+    // of the legacy keys also goes through secureSessionStorage, which is not. An unreadable store
+    // still has a claim in play as far as the caller can know.
+    const loaded = await pendingClaims.load();
+    return !loaded.ok || loaded.claims.length > 0;
   } catch {
     return true;
   } finally {
@@ -370,13 +363,13 @@ async function settleMergedTakes(
   outcome: PendingClaimOutcome,
   claimToken: string,
   destinationUid: string,
-  originSourceUid: string | null,
+  sourceUid: string | null,
 ): Promise<void> {
   const decision = mergedTakeOwnerFor({
     outcome,
     destinationUid,
     mintedHere: claimTokens.mintFor(claimToken),
-    originSourceUid,
+    originSourceUid: sourceUid,
   });
   if (decision.kind === 'skip') {
     // An outcome that proves no merge is the common case, not news.
@@ -485,23 +478,37 @@ async function redeemStoredClaim(
   expectedUid: string,
   caller: MergeClaimCaller,
 ): Promise<PendingClaimOutcome> {
-  const claimToken = await secureSessionStorage.getItem(MERGE_CLAIM_KEY);
-  if (!claimToken) return { kind: 'none' };
-  const claimSourceUid = await secureSessionStorage.getItem(MERGE_CLAIM_SOURCE_KEY);
-  // The account whose queued takes a proven redemption re-owns, when this process did not mint the
-  // claim. Null unless the record names this token (GOO-526).
-  const originSourceUid = claimOriginSource(
-    await secureSessionStorage.getItem(MERGE_CLAIM_ORIGIN_KEY),
-    claimToken,
-  );
+  const loaded = await pendingClaims.load();
+  // Unreadable is not empty: a claim may be there, and guessing would risk the wrong account.
+  if (!loaded.ok) return { kind: 'held', reason: 'destination-unknown' };
+  if (loaded.claims.length === 0) return { kind: 'none' };
+  const outcomes: PendingClaimOutcome[] = [];
+  // Oldest first, one at a time, all under the gate this caller holds (GOO-579).
+  for (const claim of oldestFirst(loaded.claims)) {
+    const outcome = await redeemOneClaim(claim, isStillCurrent, expectedUid, caller);
+    outcomes.push(outcome);
+    // The account changed under us: nothing more may be attempted for the old one.
+    if (outcome.kind === 'held' && outcome.reason === 'session-moved') break;
+  }
+  return combineClaimOutcomes(outcomes);
+}
+
+async function redeemOneClaim(
+  claim: PendingMergeClaim,
+  isStillCurrent: () => boolean,
+  expectedUid: string,
+  caller: MergeClaimCaller,
+): Promise<PendingClaimOutcome> {
+  const claimToken = claim.token;
+  // The source travels with its token in one record, so it proves which account's queued takes a
+  // redemption re-owns (GOO-526). Null only for a migrated claim whose origin record did not name
+  // this token, so no source is proven (mergedTakeOwnerFor then skips re-owning, `no-source`).
+  const sourceUid = claim.sourceUid;
   // Only the account this claim was minted to move into may redeem it. Any other session holds
-  // it untouched: the token is left in place for its own account, whose next attempt redeems it
+  // it untouched: the claim is left in the list for its own account, whose next attempt redeems it
   // (GOO-557). A claim with no recorded destination goes only to a session proven to be that
   // permanent account (GOO-523).
-  // A destination that cannot be read holds too: storage answers a failed read with null, the same
-  // as a missing key, and guessing "unbound" would let a claim bound to another account be taken.
-  const destinationUid = await secureSessionStorage.getItem(MERGE_CLAIM_DESTINATION_KEY);
-  const verdict = await pendingClaimVerdict(destinationUid, expectedUid, readLiveSessionUser);
+  const verdict = await pendingClaimVerdict(claim.destination, expectedUid, readLiveSessionUser);
   if (verdict === 'hold-destination') return { kind: 'held', reason: 'destination' };
   if (verdict === 'hold-unknown') return { kind: 'held', reason: 'destination-unknown' };
   if (verdict === 'hold-not-permanent') return { kind: 'held', reason: 'not-permanent' };
@@ -516,22 +523,19 @@ async function redeemStoredClaim(
   if (!isStillCurrent()) return { kind: 'held', reason: 'session-moved' };
   if (verdict === 'redeem-and-bind') {
     // Bound to the account just proven to hold it, before the attempt, so a failed attempt leaves
-    // it bound; see pendingClaimVerdict. Read back, as the mint does, because the storage adapter
-    // can swallow a failed write: an attempt on a binding that did not persist would leave the
-    // claim unbound after a failure, for a later permanent account to take. If it did not persist,
-    // nothing is attempted, and the claim holds for a retry.
-    await secureSessionStorage.setItem(MERGE_CLAIM_DESTINATION_KEY, expectedUid);
-    if ((await secureSessionStorage.getItem(MERGE_CLAIM_DESTINATION_KEY)) !== expectedUid) {
+    // it bound, before the attempt. A bind that is not durable attempts nothing, and the claim holds
+    // for a retry.
+    if ((await bindClaim(claimToken, expectedUid)) !== 'durable') {
       return { kind: 'held', reason: 'destination-unknown' };
     }
   }
 
   const redeemed = await redeemWithDeadline(claimToken, expectedUid);
   if (redeemed.ok) {
-    await settleMergedTakes({ kind: 'merged' }, claimToken, expectedUid, originSourceUid);
+    await settleMergedTakes({ kind: 'merged' }, claimToken, expectedUid, sourceUid);
     // Settled before the clear, which may not persist: a later attempt that finds this token and
     // gets claim_not_found is then a repeat over rows that moved, not a claim that expired.
-    await claimTokens.settleAndClear(claimToken, clearMergeClaim);
+    await claimTokens.settleAndClear(claimToken, () => removeClaim(claimToken));
     return { kind: 'merged' };
   }
   // Three ways a claim is spent rather than merely failing, and all of them mean stop carrying
@@ -551,18 +555,18 @@ async function redeemStoredClaim(
   if (outcome.kind === 'spent') {
     // A claim_not_found proven consumed means an earlier request committed, so its takes move too;
     // every other spent outcome proves no merge and moves nothing.
-    await settleMergedTakes(outcome, claimToken, expectedUid, originSourceUid);
-    await claimTokens.settleAndClear(claimToken, clearMergeClaim);
+    await settleMergedTakes(outcome, claimToken, expectedUid, sourceUid);
+    await claimTokens.settleAndClear(claimToken, () => removeClaim(claimToken));
   }
   if (shouldReportClaimFailure(failure, caller, foregroundFailureReportedFor.has(claimToken))) {
     foregroundFailureReportedFor.add(claimToken);
     const tags: Record<string, string> = { flow: 'redeemPendingMergeClaim', caller, failure };
-    if (isObservableClaimFailure(failure) && claimSourceUid) tags.anonymousUid = claimSourceUid;
+    if (isObservableClaimFailure(failure) && sourceUid) tags.anonymousUid = sourceUid;
     // Still reported, so how often a committed merge loses its response stays countable.
     if (outcome.kind === 'spent' && outcome.consumed) tags.consumed = 'proven';
     Sentry.captureException(toError(redeemed.error), {
       tags,
-      extra: isObservableClaimFailure(failure) ? { anonymousUid: claimSourceUid ?? null } : undefined,
+      extra: isObservableClaimFailure(failure) ? { anonymousUid: sourceUid ?? null } : undefined,
     });
   }
   return outcome;
@@ -798,81 +802,37 @@ async function signInToExistingAccount(
     // pending token or unbind the previous one. Outside the try above, which would turn it into a
     // refusal; the token just minted is inert, as above.
     step();
-    // Set only once the new token is confirmed in place. Until then a failed write may have left a
-    // previous deferred claim untouched, and that claim must survive this refused sign-in.
-    let tokenReplaced = false;
+    // The claim is stored before the switch, as one entry in the pending list (GOO-579), and the
+    // sign-in goes ahead only once that list is confirmed on disk (GOO-582). A list that cannot be
+    // read or written, or one already holding MAX_PENDING_CLAIMS live claims, refuses the sign-in:
+    // switching without a stored claim would strand the journal. Earlier claims, including ones
+    // deferred for other accounts, are kept as they are.
+    let saveAttempted = false;
     try {
-      await secureSessionStorage.setItem(MERGE_CLAIM_KEY, claimToken);
-      // Read back rather than trust the write. secureSessionStorage never throws —
-      // it degrades to AsyncStorage and reports, because it sits under sign-in and
-      // an adapter that throws is an app that cannot authenticate. That guarantee
-      // is right for the session and wrong here: this is the one caller whose
-      // SAFETY decision depends on the write having happened, and a swallowed
-      // failure would let sign-in proceed with no claim and strand the journal —
-      // the exact loss GOO-354 exists to prevent. So confirm it directly.
-      if ((await secureSessionStorage.getItem(MERGE_CLAIM_KEY)) !== claimToken) {
+      const loaded = await pendingClaims.load();
+      if (!loaded.ok) throw new Error('pending merge claims unreadable');
+      const added = addPendingClaim(
+        loaded.claims,
+        {
+          token: claimToken,
+          sourceUid,
+          // Explicitly unbound until the switch succeeds; see pendingClaimVerdict (GOO-523).
+          destination: UNBOUND_CLAIM_DESTINATION,
+          mintedAt: mintStartedAt,
+        },
+        Date.now(),
+      );
+      if (added.full) throw new Error('pending merge claims full');
+      saveAttempted = true;
+      if ((await pendingClaims.save(added.list)) !== 'durable') {
         throw new Error('merge claim was not persisted');
       }
-      tokenReplaced = true;
-      // Best-effort observability metadata for a later spent-claim report. The sign-in's safety
-      // depends on the token and destination writes, not on remembering which anonymous uid the
-      // token names. Cleared first so a swallowed write failure cannot leave the previous claim's
-      // source paired with this token.
-      await secureSessionStorage.removeItem(MERGE_CLAIM_SOURCE_KEY);
-      await secureSessionStorage.setItem(MERGE_CLAIM_SOURCE_KEY, sourceUid);
-      // The origin record, which unlike the source above proves something: which anonymous
-      // account's queued takes a redemption made by a LATER launch may re-own (GOO-526). So it is
-      // read back like the token, and paired with the token, so a record a failed clear left from
-      // an earlier claim proves nothing. Cleared first for the same reason as the source.
-      //
-      // In its own try, because it is not part of the sign-in's safety proof. Every way this can
-      // fail — a swallowed write, an unreadable read-back, a record left from another claim —
-      // reads as "no source" at redemption, which re-owns nothing rather than the wrong thing, and
-      // this process does not consult it at all: the token ledger holds the source for the redeem
-      // that follows. Refusing the sign-in here would trade a merge that works for takes that would
-      // have been re-ownable after a relaunch. So report it and carry on.
-      try {
-        await secureSessionStorage.removeItem(MERGE_CLAIM_ORIGIN_KEY);
-        await secureSessionStorage.setItem(
-          MERGE_CLAIM_ORIGIN_KEY,
-          encodeClaimOrigin(claimToken, sourceUid),
-        );
-        if (
-          claimOriginSource(
-            await secureSessionStorage.getItem(MERGE_CLAIM_ORIGIN_KEY),
-            claimToken,
-          ) !== sourceUid
-        ) {
-          throw new Error('read back a record that does not name this claim');
-        }
-      } catch (e) {
-        Sentry.captureMessage('merge claim origin was not persisted', {
-          level: 'warning',
-          tags: { flow: 'mergedTakeOwner', reason: 'origin-not-persisted' },
-          extra: { sourceUid, error: toError(e).message },
-        });
-      }
-      // The new token has no destination until the switch below, and says so with an explicit
-      // marker rather than a missing key, which a failed read would look like. Written only now,
-      // once the new token is confirmed: had the token write failed, the OLD token would still be
-      // in place, and it must stay bound to the account it was minted for. Read back like the
-      // token, because a lost marker would leave the new token beside the previous claim's
-      // destination (GOO-523).
-      await secureSessionStorage.setItem(MERGE_CLAIM_DESTINATION_KEY, UNBOUND_CLAIM_DESTINATION);
-      if (
-        (await secureSessionStorage.getItem(MERGE_CLAIM_DESTINATION_KEY)) !==
-        UNBOUND_CLAIM_DESTINATION
-      ) {
-        throw new Error('merge claim destination was not persisted');
-      }
     } catch (e) {
-      // Without a stored claim there is no way to carry the journal across, so fall
-      // back to the old behaviour: refuse, rather than sign in and strand it.
       Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
-      // Once the new token has replaced the previous one, a failure to write its marker would leave
-      // it beside the previous claim's destination, where it could be redeemed into the wrong
-      // account. Clear both rather than leave that pairing. Before that point, nothing is cleared.
-      if (tokenReplaced) await clearMergeClaim();
+      // A save that may have landed without confirming leaves this token unbound in the list. It
+      // is retired, best-effort, so no later permanent session binds and redeems it; the claims
+      // that were there before are untouched.
+      if (saveAttempted) await removeClaim(claimToken);
       throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes);
     }
     // Takes with no owner at all (recorded with no session) belong to the anonymous account being
@@ -889,7 +849,7 @@ async function signInToExistingAccount(
     try {
       step();
     } catch (e) {
-      await clearMergeClaim();
+      await removeClaim(claimToken);
       throw e;
     }
 
@@ -897,34 +857,36 @@ async function signInToExistingAccount(
     try {
       switched = await supabase.auth.signInWithIdToken(credentials);
     } catch (e) {
-      throw await failedSwitchError(sourceUid, e);
+      throw await failedSwitchError(sourceUid, claimToken, e);
     }
-    if (switched.error) throw await failedSwitchError(sourceUid, switched.error);
+    if (switched.error) throw await failedSwitchError(sourceUid, claimToken, switched.error);
     const user = switched.data.user;
     if (!user?.id) {
-      throw await failedSwitchError(sourceUid, new Error('signInWithIdToken returned no user'));
+      throw await failedSwitchError(sourceUid, claimToken, new Error('signInWithIdToken returned no user'));
     }
 
-    // Record where this claim is meant to go BEFORE trying to redeem it. If the redemption below
-    // is refused or interrupted, the token stays pending, and without a recorded destination it
-    // could be redeemed into the wrong account (GOO-557). Written only now, because until the
-    // switch succeeded there was no destination to name. Not read back: if this write is lost,
-    // the claim is left unbound, and only a session proven to be this permanent account may then
-    // redeem it; see pendingClaimVerdict (GOO-523).
-    await secureSessionStorage.setItem(MERGE_CLAIM_DESTINATION_KEY, user.id);
+    // Record where this claim is meant to go BEFORE trying to redeem it, so a refused or
+    // interrupted redemption leaves it bound to this account (GOO-557). Confirmed now (GOO-582).
+    // If it did not persist, the claim stays unbound, and only a session proven to be this
+    // permanent account may redeem it; see pendingClaimVerdict (GOO-523).
+    // The result itself is deliberately ignored here: a bind that isn't durable is exactly the
+    // "stays unbound" case above, which pendingClaimVerdict already handles by requiring proof
+    // before an unbound claim redeems, and the store has already reported the failed write to
+    // whatever this call's caller does with a non-durable DurableWrite.
+    await bindClaim(claimToken, user.id);
 
     // Redeem AFTER the switch, because the RPC moves rows into `auth.uid()` and that
     // has to be the destination account by now.
     const redeemed = await redeemWithDeadline(claimToken, user.id);
     if (redeemed.ok) {
-      // The merge HAS happened by here. Clearing the key is housekeeping, so a storage
+      // The merge HAS happened by here. Clearing the entry is housekeeping, so a storage
       // failure must not turn a successful merge into a reported one — the retry path
       // treats an already-consumed claim as spent anyway. Settled before the clear, so that
       // retry reads its claim_not_found as a repeat and shows no notice over the moved rows.
       // The takes queued under the anonymous account move first; this process minted the claim, so
       // the ledger holds its source.
       await settleMergedTakes({ kind: 'merged' }, claimToken, user.id, null);
-      await claimTokens.settleAndClear(claimToken, clearMergeClaim);
+      await claimTokens.settleAndClear(claimToken, () => removeClaim(claimToken));
       return user;
     }
     // Not reported when the server refused because the session already moved on: the claim
@@ -955,17 +917,17 @@ async function signInToExistingAccount(
  * notifies subscribers and rethrows a subscriber's error, and it returns AuthErrors as `{ error }`
  * rather than throwing, so the live session is the only authority on where the device is now.
  *
- *   - Still the minting account: the switch did not happen, and the claim names the account this
- *     device is still signed in as. Left behind, every attempt would get cannot_claim_self, so it
- *     is cleared, and the original error stands.
- *   - A permanent account: the switch did happen. The claim is bound to that account like any
- *     other, and the user is signed in with a merge pending, which is the deferred outcome rather
- *     than a failure. "Sign-in failed" would invite a second attempt that can only be refused,
- *     because a permanent session cannot mint a claim.
- *   - Anything else, or unreadable: the claim is left unbound, which keeps any anonymous session
- *     from redeeming it, and the original error stands.
+ *   - Still the minting account: the switch did not happen, and this sign-in's claim names the
+ *     account this device is still signed in as. Left behind, every attempt would get
+ *     cannot_claim_self, so it is removed, and the original error stands.
+ *   - A permanent account: the switch did happen. This sign-in's claim is bound to that account
+ *     like any other, and the user is signed in with a merge pending, which is the deferred
+ *     outcome rather than a failure. "Sign-in failed" would invite a second attempt that can only
+ *     be refused, because a permanent session cannot mint a claim.
+ *   - Anything else, or unreadable: this sign-in's claim is left unbound, which keeps any
+ *     anonymous session from redeeming it, and the original error stands.
  */
-async function failedSwitchError(sourceUid: string, original: unknown): Promise<unknown> {
+async function failedSwitchError(sourceUid: string, claimToken: string, original: unknown): Promise<unknown> {
   let live: User | null = null;
   try {
     // Under a deadline, like every read made under the claim gate. A timeout leaves the claim unbound.
@@ -977,11 +939,11 @@ async function failedSwitchError(sourceUid: string, original: unknown): Promise<
     live = null;
   }
   if (live?.id === sourceUid) {
-    await clearMergeClaim();
+    await removeClaim(claimToken);
     return original;
   }
   if (live && isPermanentSessionUserFor(live, live.id)) {
-    await secureSessionStorage.setItem(MERGE_CLAIM_DESTINATION_KEY, live.id);
+    await bindClaim(claimToken, live.id);
     Sentry.captureException(toError(original), {
       tags: { flow: 'signInWithIdToken', settled: 'switched' },
     });

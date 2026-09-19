@@ -9,15 +9,30 @@
  * the token ledger and every decision run for real.
  */
 import { encodeClaimOrigin } from '../../services/mergedTakeOwners';
+import {
+  LEGACY_UNKNOWN_DESTINATION,
+  parsePendingClaims,
+  serializePendingClaims,
+  type PendingMergeClaim,
+} from '../../services/pendingMergeClaims';
 
 const CLAIM_KEY = 'goodparts.pendingMergeClaim';
 const DESTINATION_KEY = 'goodparts.pendingMergeClaimDestination';
 const SOURCE_KEY = 'goodparts.pendingMergeClaimSource';
 const ORIGIN_KEY = 'goodparts.pendingMergeClaimOrigin.v1';
+const CLAIMS_KEY = 'goodparts.pendingMergeClaims.v1';
 const PAIR = { from: 'anon-a', to: 'perm-b' };
 const PERM_B = { id: 'perm-b', is_anonymous: false, user_metadata: { full_name: 'B' } };
 
 const mockSecure = new Map<string, string>();
+/** Native SecureStore's own store, holding the list key (goes through claimSecureStore). */
+const mockNative = new Map<string, string>();
+/** Native SecureStore writes the fake drops, as a keychain that accepts a set and keeps nothing. */
+const mockNativeDropsWrites = { value: false };
+/** Native SecureStore calls that throw. */
+const mockNativeThrows = { value: false };
+/** Native SecureStore's `setItemAsync` alone throws; reads still succeed. */
+const mockNativeWriteThrows = { value: false };
 /** Every storage call and queue hand-off, in order. */
 const mockOrder: string[] = [];
 /** Keys whose writes the storage adapter swallows, as it does a failed SecureStore write. */
@@ -52,6 +67,21 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
 jest.mock('@sentry/react-native', () => ({
   captureException: () => {},
   captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
+}));
+jest.mock('expo-secure-store', () => ({
+  AFTER_FIRST_UNLOCK: 'AFTER_FIRST_UNLOCK',
+  setItemAsync: async (key: string, value: string) => {
+    if (mockNativeThrows.value || mockNativeWriteThrows.value) throw new Error('keystore');
+    mockOrder.push(`native set ${key}`);
+    if (!mockNativeDropsWrites.value) mockNative.set(key, value);
+  },
+  getItemAsync: async (key: string) => {
+    if (mockNativeThrows.value) throw new Error('keystore');
+    return mockNative.get(key) ?? null;
+  },
+  deleteItemAsync: async (key: string) => {
+    mockNative.delete(key);
+  },
 }));
 jest.mock('../secureStorage', () => ({
   secureSessionStorage: {
@@ -96,6 +126,25 @@ function storeClaim(origin: string = encodeClaimOrigin('tok', 'anon-a')): void {
   mockSecure.set(ORIGIN_KEY, origin);
 }
 
+/** A legacy claim with a token and origin but no destination key at all: a failed destination read. */
+function storeClaimWithNoDestination(): void {
+  mockSecure.set(CLAIM_KEY, 'tok');
+  mockSecure.set(SOURCE_KEY, 'anon-a');
+  mockSecure.set(ORIGIN_KEY, encodeClaimOrigin('tok', 'anon-a'));
+}
+
+function storedClaims(): readonly PendingMergeClaim[] {
+  return parsePendingClaims(mockNative.get(CLAIMS_KEY) ?? null);
+}
+
+function storeClaims(claims: readonly PendingMergeClaim[]): void {
+  mockNative.set(CLAIMS_KEY, serializePendingClaims(claims));
+}
+
+function listClaim(token: string, over: Partial<PendingMergeClaim> = {}): PendingMergeClaim {
+  return { token, sourceUid: 'anon-a', destination: 'perm-b', mintedAt: Date.now(), ...over };
+}
+
 /** The Apple sheet, an identity that already belongs to perm-b, and an anonymous journal to carry. */
 function existingAccountSignIn(): void {
   mockAppleSignIn.mockResolvedValue({ identityToken: 'id-token', fullName: null });
@@ -122,6 +171,10 @@ function mergedTakeWarnings(): unknown[][] {
 beforeEach(() => {
   jest.resetAllMocks();
   mockSecure.clear();
+  mockNative.clear();
+  mockNativeDropsWrites.value = false;
+  mockNativeThrows.value = false;
+  mockNativeWriteThrows.value = false;
   mockOrder.length = 0;
   mockDroppedWrites.clear();
   mockAdoptMergedTakes.mockImplementation(async () => {
@@ -146,8 +199,10 @@ describe('a stored merge claim redeemed by a later attempt', () => {
     });
 
     expect(mockAdoptMergedTakes.mock.calls).toEqual([[PAIR]]);
-    expect(mockOrder.indexOf('adopt merged')).toBeLessThan(mockOrder.indexOf(`remove ${CLAIM_KEY}`));
-    expect(mockOrder).toContain(`remove ${ORIGIN_KEY}`);
+    expect(mockOrder.indexOf('adopt merged')).toBeLessThan(
+      mockOrder.lastIndexOf(`native set ${CLAIMS_KEY}`),
+    );
+    expect(storedClaims()).toEqual([]);
     expect([...mockSecure.keys()]).toEqual([]);
     expect(mergedTakeWarnings()).toEqual([]);
   });
@@ -165,7 +220,7 @@ describe('a stored merge claim redeemed by a later attempt', () => {
     expect(mergedTakeWarnings()).toEqual([
       ['merged takes not re-owned', expect.objectContaining({ tags: { flow: 'mergedTakeOwner', reason: 'no-source' } })],
     ]);
-    expect(mockSecure.has(CLAIM_KEY)).toBe(false);
+    expect(storedClaims()).toEqual([]);
   });
 
   it('reports a re-own whose merge list did not persist, and still clears the claim', async () => {
@@ -185,7 +240,7 @@ describe('a stored merge claim redeemed by a later attempt', () => {
         expect.objectContaining({ tags: { flow: 'mergedTakeOwner', outcome: 'write-failed' } }),
       ],
     ]);
-    expect(mockSecure.has(CLAIM_KEY)).toBe(false);
+    expect(storedClaims()).toEqual([]);
   });
 
   it.each([
@@ -216,12 +271,164 @@ describe('a stored merge claim redeemed by a later attempt', () => {
 
     expect(mockClaimAnonymousData).not.toHaveBeenCalled();
     expect(mockAdoptMergedTakes).not.toHaveBeenCalled();
-    expect(mockSecure.get(ORIGIN_KEY)).toBe(encodeClaimOrigin('tok', 'anon-a'));
+    expect(storedClaims()).toEqual([
+      expect.objectContaining({ token: 'tok', sourceUid: 'anon-a', destination: 'perm-b' }),
+    ]);
+  });
+});
+
+describe('several stored claims (GOO-579)', () => {
+  it('redeems the claim bound to this account and keeps the one bound to another', async () => {
+    storeClaims([listClaim('tok-b'), listClaim('tok-c', { sourceUid: 'anon-c', destination: 'perm-c' })]);
+    mockClaimAnonymousData.mockResolvedValue(undefined);
+    const auth = loadAuth();
+
+    await expect(auth.redeemPendingMergeClaim(() => true, 'perm-b', 'foreground')).resolves.toEqual({
+      kind: 'merged',
+    });
+
+    expect(mockClaimAnonymousData.mock.calls.map(([token]) => token)).toEqual(['tok-b']);
+    expect(storedClaims().map((c) => c.token)).toEqual(['tok-c']);
+  });
+
+  it('attempts every claim for this account, and keeps the one whose attempt failed', async () => {
+    const older = listClaim('tok-1', { mintedAt: Date.now() - 1000 });
+    storeClaims([listClaim('tok-2'), older]);
+    mockClaimAnonymousData
+      .mockRejectedValueOnce(new Error('something else went wrong'))
+      .mockResolvedValueOnce(undefined);
+    const auth = loadAuth();
+
+    await expect(auth.redeemPendingMergeClaim(() => true, 'perm-b', 'foreground')).resolves.toEqual({
+      kind: 'kept',
+      reason: 'error',
+    });
+
+    expect(mockClaimAnonymousData.mock.calls.map(([token]) => token)).toEqual(['tok-1', 'tok-2']);
+    expect(storedClaims().map((c) => c.token)).toEqual(['tok-1']);
+  });
+
+  it('binds an unbound claim before redeeming it, and holds it when the bind is not durable', async () => {
+    storeClaims([listClaim('tok', { destination: 'unbound' })]);
+    mockNativeDropsWrites.value = true;
+    const auth = loadAuth();
+
+    await expect(auth.redeemPendingMergeClaim(() => true, 'perm-b', 'foreground')).resolves.toEqual({
+      kind: 'held',
+      reason: 'destination-unknown',
+    });
+    expect(mockClaimAnonymousData).not.toHaveBeenCalled();
+  });
+
+  it('holds, attempting nothing, when the store cannot be read', async () => {
+    storeClaims([listClaim('tok')]);
+    mockNativeThrows.value = true;
+    const auth = loadAuth();
+
+    await expect(auth.redeemPendingMergeClaim(() => true, 'perm-b', 'foreground')).resolves.toEqual({
+      kind: 'held',
+      reason: 'destination-unknown',
+    });
+    expect(mockClaimAnonymousData).not.toHaveBeenCalled();
+  });
+
+  it('keeps the legacy keys when their migration is not durable', async () => {
+    storeClaim();
+    mockNativeDropsWrites.value = true;
+    const auth = loadAuth();
+
+    await expect(auth.redeemPendingMergeClaim(() => true, 'perm-b', 'foreground')).resolves.toEqual({
+      kind: 'held',
+      reason: 'destination-unknown',
+    });
+    expect(mockSecure.get(CLAIM_KEY)).toBe('tok');
+    expect(mockClaimAnonymousData).not.toHaveBeenCalled();
+  });
+
+  it('answers hasPendingMergeClaim from the list', async () => {
+    const auth = loadAuth();
+    await expect(auth.hasPendingMergeClaim()).resolves.toBe(false);
+    storeClaims([listClaim('tok')]);
+    await expect(auth.hasPendingMergeClaim()).resolves.toBe(true);
+  });
+
+  it('leaves an unbound claim bound to the proven account after a failed attempt', async () => {
+    storeClaims([listClaim('tok', { destination: 'unbound' })]);
+    mockClaimAnonymousData.mockRejectedValue(new Error('something else went wrong'));
+    const auth = loadAuth();
+
+    await expect(auth.redeemPendingMergeClaim(() => true, 'perm-b', 'foreground')).resolves.toEqual({
+      kind: 'kept',
+      reason: 'error',
+    });
+
+    expect(storedClaims()).toEqual([expect.objectContaining({ token: 'tok', destination: 'perm-b' })]);
+  });
+
+  it('stops once the live session moves on, without sending a later claim', async () => {
+    let current = true;
+    const isStillCurrent = (): boolean => {
+      const value = current;
+      current = false;
+      return value;
+    };
+    storeClaims([
+      listClaim('tok-1', { mintedAt: Date.now() - 1000 }),
+      listClaim('tok-2', { mintedAt: Date.now() }),
+    ]);
+    mockClaimAnonymousData.mockResolvedValue(undefined);
+    const auth = loadAuth();
+
+    await expect(auth.redeemPendingMergeClaim(isStillCurrent, 'perm-b', 'foreground')).resolves.toEqual({
+      kind: 'merged',
+    });
+
+    expect(mockClaimAnonymousData.mock.calls.map(([token]) => token)).toEqual(['tok-1']);
+  });
+
+  it('answers hasPendingMergeClaim true when the native store throws', async () => {
+    mockNativeThrows.value = true;
+    const auth = loadAuth();
+
+    await expect(auth.hasPendingMergeClaim()).resolves.toBe(true);
+  });
+
+  it('reports a storage failure to Sentry', async () => {
+    mockNativeThrows.value = true;
+    const auth = loadAuth();
+
+    await auth.hasPendingMergeClaim();
+
+    expect(mockCaptureMessage).toHaveBeenCalledWith(
+      'merge claim storage failed',
+      expect.objectContaining({ tags: expect.objectContaining({ flow: 'mergeClaimStorage' }) }),
+    );
+  });
+});
+
+describe('a migrated legacy claim with no readable destination (GOO-557)', () => {
+  it('holds rather than redeems, and keeps LEGACY_UNKNOWN_DESTINATION as its destination', async () => {
+    storeClaimWithNoDestination();
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'perm-c', is_anonymous: false } } },
+      error: null,
+    });
+    const auth = loadAuth();
+
+    await expect(auth.redeemPendingMergeClaim(() => true, 'perm-c', 'foreground')).resolves.toEqual({
+      kind: 'held',
+      reason: 'destination',
+    });
+
+    expect(mockClaimAnonymousData).not.toHaveBeenCalled();
+    expect(storedClaims()).toEqual([
+      expect.objectContaining({ token: 'tok', destination: LEGACY_UNKNOWN_DESTINATION }),
+    ]);
   });
 });
 
 describe('a sign-in into an existing account that carries the anonymous journal', () => {
-  it('mints with an origin record, stamps ownerless takes before the switch, and re-owns takes after the redeem', async () => {
+  it('mints into the claim list, stamps ownerless takes before the switch, and re-owns takes after the redeem', async () => {
     existingAccountSignIn();
     mockClaimAnonymousData.mockResolvedValue(undefined);
     const auth = loadAuth();
@@ -231,35 +438,12 @@ describe('a sign-in into an existing account that carries the anonymous journal'
     expect(mockAdoptOwnerlessTakesFor.mock.calls).toEqual([['anon-a']]);
     expect(mockAdoptMergedTakes.mock.calls).toEqual([[PAIR]]);
     const at = (step: string) => mockOrder.indexOf(step);
-    expect(at(`set ${ORIGIN_KEY}`)).toBeLessThan(at('adopt ownerless'));
+    expect(at(`native set ${CLAIMS_KEY}`)).toBeLessThan(at('adopt ownerless'));
     expect(at('adopt ownerless')).toBeLessThan(at('switch'));
     expect(at('switch')).toBeLessThan(at('adopt merged'));
-    expect(at('adopt merged')).toBeLessThan(mockOrder.lastIndexOf(`remove ${CLAIM_KEY}`));
+    expect(at('adopt merged')).toBeLessThan(mockOrder.lastIndexOf(`native set ${CLAIMS_KEY}`));
     expect([...mockSecure.keys()]).toEqual([]);
-  });
-
-  // The record only matters to a LATER launch, and every way it can fail reads as "no source"
-  // there, which re-owns nothing. Refusing the sign-in over it would trade a merge that works for
-  // takes that would have been re-ownable after a relaunch.
-  it('signs in anyway when the origin record does not persist, and re-owns from the ledger', async () => {
-    existingAccountSignIn();
-    mockDroppedWrites.add(ORIGIN_KEY);
-    mockClaimAnonymousData.mockResolvedValue(undefined);
-    const auth = loadAuth();
-
-    await expect(auth.nativeSignIn('apple')).resolves.toEqual(PERM_B);
-
-    expect(mockSecure.has(ORIGIN_KEY)).toBe(false);
-    expect(mergedTakeWarnings()).toEqual([
-      [
-        'merge claim origin was not persisted',
-        expect.objectContaining({
-          tags: { flow: 'mergedTakeOwner', reason: 'origin-not-persisted' },
-        }),
-      ],
-    ]);
-    // This process minted the claim, so the ledger still proves the source for its own redeem.
-    expect(mockAdoptMergedTakes.mock.calls).toEqual([[PAIR]]);
+    expect(storedClaims()).toEqual([]);
   });
 
   it('re-owns the takes when a later attempt in this process finds the deferred claim consumed', async () => {
@@ -279,6 +463,205 @@ describe('a sign-in into an existing account that carries the anonymous journal'
       consumed: true,
     });
     expect(mockAdoptMergedTakes.mock.calls).toEqual([[PAIR]]);
-    expect(mockSecure.has(CLAIM_KEY)).toBe(false);
+    expect(storedClaims()).toEqual([]);
+  });
+});
+
+describe('minting into the claim list (GOO-579, GOO-582)', () => {
+  it('keeps a claim deferred for another account when a new one is minted', async () => {
+    // Deferred earlier: minted from anon-old, held for perm-c.
+    storeClaims([listClaim('tok-c', { sourceUid: 'anon-old', destination: 'perm-c' })]);
+    existingAccountSignIn();
+    mockClaimAnonymousData.mockResolvedValue(undefined);
+    const auth = loadAuth();
+
+    await expect(auth.nativeSignIn('apple')).resolves.toEqual(PERM_B);
+
+    // The new claim for perm-b redeemed and left; the old one is untouched for perm-c.
+    expect(storedClaims()).toEqual([
+      expect.objectContaining({ token: 'tok-c', sourceUid: 'anon-old', destination: 'perm-c' }),
+    ]);
+
+    // perm-c's own later attempt redeems it.
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'perm-c', is_anonymous: false } } },
+      error: null,
+    });
+    await expect(auth.redeemPendingMergeClaim(() => true, 'perm-c', 'foreground')).resolves.toEqual({
+      kind: 'merged',
+    });
+    expect(storedClaims()).toEqual([]);
+  });
+
+  it('records the destination durably after the switch, before the redeem', async () => {
+    existingAccountSignIn();
+    mockClaimAnonymousData.mockImplementation(async () => {
+      expect(storedClaims()).toEqual([expect.objectContaining({ token: 'tok', destination: 'perm-b' })]);
+    });
+    const auth = loadAuth();
+
+    await expect(auth.nativeSignIn('apple')).resolves.toEqual(PERM_B);
+    expect(mockClaimAnonymousData).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses the sign-in when the claim write is dropped, before any switch', async () => {
+    storeClaims([listClaim('tok-c', { sourceUid: 'anon-c', destination: 'perm-c' })]);
+    const before = mockNative.get(CLAIMS_KEY);
+    existingAccountSignIn();
+    mockNativeDropsWrites.value = true;
+    const auth = loadAuth();
+
+    await expect(auth.nativeSignIn('apple')).rejects.toMatchObject({ name: 'AnonymousDataWouldBeLostError' });
+    expect(mockOrder).not.toContain('switch');
+    expect(mockNative.get(CLAIMS_KEY)).toBe(before);
+  });
+
+  it('refuses the sign-in when the claim store cannot be read, before any switch', async () => {
+    storeClaims([listClaim('tok-c', { sourceUid: 'anon-c', destination: 'perm-c' })]);
+    const before = mockNative.get(CLAIMS_KEY);
+    existingAccountSignIn();
+    mockNativeThrows.value = true;
+    const auth = loadAuth();
+
+    await expect(auth.nativeSignIn('apple')).rejects.toMatchObject({ name: 'AnonymousDataWouldBeLostError' });
+    expect(mockOrder).not.toContain('switch');
+    expect(mockNative.get(CLAIMS_KEY)).toBe(before);
+  });
+
+  it('refuses the sign-in when the claim write throws (the load having already succeeded), keeping a claim held for another account', async () => {
+    storeClaims([listClaim('tok-c', { sourceUid: 'anon-c', destination: 'perm-c' })]);
+    existingAccountSignIn();
+    mockNativeWriteThrows.value = true;
+    const auth = loadAuth();
+
+    await expect(auth.nativeSignIn('apple')).rejects.toMatchObject({ name: 'AnonymousDataWouldBeLostError' });
+    expect(mockOrder).not.toContain('switch');
+    expect(storedClaims()).toEqual([
+      expect.objectContaining({ token: 'tok-c', destination: 'perm-c' }),
+    ]);
+  });
+
+  it('refuses the sign-in when four live claims are already held', async () => {
+    // A source distinct from this sign-in's own anon-a, so the cap check itself is what refuses
+    // the mint, not the same-source drop rule (GOO-579) clearing the way for it.
+    storeClaims(
+      ['t1', 't2', 't3', 't4'].map((t) => listClaim(t, { sourceUid: `anon-${t}`, destination: `perm-${t}` })),
+    );
+    existingAccountSignIn();
+    const auth = loadAuth();
+
+    await expect(auth.nativeSignIn('apple')).rejects.toMatchObject({ name: 'AnonymousDataWouldBeLostError' });
+    expect(mockOrder).not.toContain('switch');
+    expect(storedClaims()).toHaveLength(4);
+  });
+
+  it('drops every other claim from the same proven source, keeping claims from other sources (GOO-579)', async () => {
+    storeClaims([
+      listClaim('tok-old', { sourceUid: 'anon-a', destination: 'unbound' }),
+      listClaim('tok-c', { sourceUid: 'anon-c', destination: 'perm-c' }),
+    ]);
+    existingAccountSignIn();
+    mockClaimAnonymousData.mockResolvedValue(undefined);
+    const auth = loadAuth();
+
+    await expect(auth.nativeSignIn('apple')).resolves.toEqual(PERM_B);
+
+    const tokens = storedClaims().map((c) => c.token);
+    expect(tokens).not.toContain('tok-old');
+    expect(storedClaims()).toEqual([
+      expect.objectContaining({ token: 'tok-c', sourceUid: 'anon-c', destination: 'perm-c' }),
+    ]);
+  });
+
+  it('never writes the legacy single-claim keys', async () => {
+    existingAccountSignIn();
+    mockClaimAnonymousData.mockRejectedValue(new Error('Failed to fetch'));
+    const auth = loadAuth();
+
+    await expect(auth.nativeSignIn('apple')).rejects.toMatchObject({ name: 'AnonymousDataMergeDeferredError' });
+    expect(mockOrder.filter((step) => step.startsWith('set '))).toEqual([]);
+    expect(storedClaims()).toEqual([expect.objectContaining({ token: 'tok', destination: 'perm-b' })]);
+  });
+});
+
+describe('removing or binding only this sign-in\'s own claim, keeping others (GOO-579, GOO-582)', () => {
+  it('removes only this flow\'s claim when a newer sign-in supersedes it right after ownerless takes are stamped', async () => {
+    // Held for another account since before this sign-in started.
+    storeClaims([listClaim('tok-c', { sourceUid: 'anon-c', destination: 'perm-c' })]);
+    existingAccountSignIn();
+    // Flow 1 (this test's own call) mints normally; the superseding flow 2 is made to fail at
+    // its own mint, cleanly, so it never touches storage after taking over `activeSignIn`.
+    mockCreateMergeClaim
+      .mockResolvedValueOnce({ token: 'tok', sourceUid: 'anon-a' })
+      .mockRejectedValueOnce(new Error('flow 2 must not mint'));
+    const realDateNow = Date.now.bind(Date);
+    const dateSpy = jest.spyOn(Date, 'now').mockImplementation(() => realDateNow());
+    const auth = loadAuth();
+    // Right after flow 1 stamps ownerless takes (the step before the `step()` this test targets),
+    // start a second sign-in. Its own admission check reads a forced-future `Date.now()`, so it
+    // reads flow 1's last progress mark as stale and supersedes it — the same mechanism a real
+    // stalled sign-in would hit, compressed into one synchronous tick instead of two minutes. Flow
+    // 1's next `step()` call (right after this resolves) then finds `activeSignIn` is no longer its
+    // own record and throws SignInSupersededError, which is what this test is pinning.
+    mockAdoptOwnerlessTakesFor.mockImplementation(async () => {
+      mockOrder.push('adopt ownerless');
+      dateSpy.mockImplementation(() => realDateNow() + 10_000_000);
+      void auth.nativeSignIn('apple').catch(() => {});
+      dateSpy.mockImplementation(() => realDateNow());
+    });
+
+    try {
+      await expect(auth.nativeSignIn('apple')).rejects.toMatchObject({ name: 'SignInSupersededError' });
+    } finally {
+      dateSpy.mockRestore();
+    }
+
+    expect(mockOrder).not.toContain('switch');
+    expect(mockAdoptOwnerlessTakesFor).toHaveBeenCalledTimes(1);
+    expect(storedClaims()).toEqual([
+      expect.objectContaining({ token: 'tok-c', destination: 'perm-c' }),
+    ]);
+  });
+
+  it('removes only this sign-in\'s claim from failedSwitchError when the live session is still the minting account', async () => {
+    storeClaims([listClaim('tok-c', { sourceUid: 'anon-c', destination: 'perm-c' })]);
+    existingAccountSignIn();
+    // The switch never landed: the live session is still the anonymous account the claim was
+    // minted from.
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'anon-a', is_anonymous: true } } },
+      error: null,
+    });
+    mockSupabase.auth.signInWithIdToken.mockRejectedValue(new Error('network dropped'));
+    const auth = loadAuth();
+
+    await expect(auth.nativeSignIn('apple')).rejects.toThrow('network dropped');
+
+    expect(storedClaims()).toEqual([
+      expect.objectContaining({ token: 'tok-c', destination: 'perm-c' }),
+    ]);
+  });
+
+  it('binds only this sign-in\'s claim from failedSwitchError when the live session is a permanent account', async () => {
+    storeClaims([listClaim('tok-c', { sourceUid: 'anon-c', destination: 'perm-c' })]);
+    existingAccountSignIn();
+    // The switch reported failure, but the live session shows it happened anyway, onto a
+    // permanent account that is not the one this sign-in tried to reach.
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'perm-other', is_anonymous: false } } },
+      error: null,
+    });
+    mockSupabase.auth.signInWithIdToken.mockResolvedValue({
+      data: { user: null },
+      error: new Error('switch refused'),
+    });
+    const auth = loadAuth();
+
+    await expect(auth.nativeSignIn('apple')).rejects.toMatchObject({ name: 'AnonymousDataMergeDeferredError' });
+
+    expect(storedClaims()).toEqual([
+      expect.objectContaining({ token: 'tok-c', destination: 'perm-c' }),
+      expect.objectContaining({ token: 'tok', destination: 'perm-other' }),
+    ]);
   });
 });

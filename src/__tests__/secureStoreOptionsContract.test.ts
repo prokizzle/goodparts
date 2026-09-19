@@ -48,3 +48,13 @@ describe('secure session store options', () => {
     expect(SESSION_KEYCHAIN_ACCESSIBILITY).toBe('AFTER_FIRST_UNLOCK');
   });
 });
+
+describe('the merge-claim store', () => {
+  const CLAIM_STORE = join(__dirname, '../services/claimSecureStore.ts');
+  const claimSource = readFileSync(CLAIM_STORE, 'utf8');
+
+  it('builds keychainAccessible from the shared constant, not a literal', () => {
+    const assignments = claimSource.match(/keychainAccessible:[^,}\n]+/g) ?? [];
+    expect(assignments).toEqual(['keychainAccessible: SecureStore[SESSION_KEYCHAIN_ACCESSIBILITY]']);
+  });
+});
