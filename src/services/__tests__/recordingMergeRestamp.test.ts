@@ -88,16 +88,27 @@ jest.mock('../../supabase/journal', () => ({
   deleteEntryAudio: () => Promise.resolve(),
 }));
 // The cloud engine, so the drain never touches whisper's model download.
-jest.mock('../transcription/registry', () => ({ activeTranscriberId: () => 'cloudAssemblyAI' }));
-jest.mock('../transcription/cloudAssemblyAI', () => ({
-  cloudAssemblyAITranscriber: {
-    id: 'cloudAssemblyAI',
-    isReady: () => Promise.resolve(true),
-    prepare: (...args: unknown[]) => mockPrepare(...args),
-    transcribe: (...args: unknown[]) => mockTranscribe(...args),
-    release: () => {},
-  },
+jest.mock('../transcriptionPreference', () => ({
+  hasCloudConsentForTake: async () => true,
+  onCloudConsentGranted: () => () => {},
 }));
+jest.mock('../transcription/registry', () => ({ activeTranscriberId: () => 'cloudAssemblyAI' }));
+jest.mock('../transcription/cloudAssemblyAI', () => {
+  // recording.ts checks `instanceof TranscribeOwnershipMismatchError` against the class it
+  // imports from this module; the mock exports its own so that check has something real to run
+  // against instead of `instanceof undefined`.
+  class TranscribeOwnershipMismatchError extends Error {}
+  return {
+    TranscribeOwnershipMismatchError,
+    cloudAssemblyAITranscriber: {
+      id: 'cloudAssemblyAI',
+      isReady: () => Promise.resolve(true),
+      prepare: (...args: unknown[]) => mockPrepare(...args),
+      transcribe: (...args: unknown[]) => mockTranscribe(...args),
+      release: () => {},
+    },
+  };
+});
 
 type Recording = typeof import('../recording');
 
@@ -375,7 +386,7 @@ describe('a queued take after a proven merge', () => {
     await expect(rec.adoptMergedTakes(MERGE)).resolves.toBe(false);
     await until(() => order.includes('transcribe'));
     // The queue itself carries the new owner, so a relaunch now would drain it without the list.
-    expect(stored()).toEqual([take('1', 'perm-b')]);
+    expect(stored()).toEqual([{ ...take('1', 'perm-b'), mergedFrom: MERGE.from }]);
     expect(stored(MERGED_OWNERS_KEY)).toBeNull();
 
     // A repeat of the same proof (a spent claim_not_found after the clear did not persist).
@@ -537,7 +548,7 @@ describe('a merge landing while the worker is busy', () => {
     await expect(discarding).resolves.toBe('audio-kept');
     expect(cb.onFailed).toHaveBeenCalledWith('1', DISCARD_STOPPED_MESSAGE);
     expect(mockTranscribe).not.toHaveBeenCalled();
-    expect(stored()).toEqual([take('1', 'perm-b')]);
+    expect(stored()).toEqual([{ ...take('1', 'perm-b'), mergedFrom: MERGE.from }]);
   });
 });
 
@@ -606,6 +617,8 @@ describe('queue writes around a merge', () => {
     const [jobId, ownerUid] = savedAs(cb)[0];
     expect(ownerUid).toBe('perm-b');
     expect(cb.onPending.mock.calls.map(([pendingId]) => pendingId)).toEqual([jobId]);
+    // Its first write also names the account it was recorded under, whose consent covers it (GOO-654).
+    expect(queueWrites()[0]).toEqual([expect.objectContaining({ jobId, uid: 'perm-b', mergedFrom: 'anon-a' })]);
   });
 
   // The stop stamped the take under the anonymous account, and the merge was proven while the

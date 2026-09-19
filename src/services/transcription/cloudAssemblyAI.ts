@@ -15,6 +15,18 @@ export class TranscribeCancelledError extends Error {
 }
 
 /**
+ * The live session at the point of send is not the account that recorded this take (see
+ * TranscribeOptions.expectedUid): not sent. The caller's own ownership check ran before this
+ * call's awaits and is now stale — this is the re-check that actually guards the request.
+ */
+export class TranscribeOwnershipMismatchError extends Error {
+  constructor() {
+    super('Transcription owner no longer matches the live session.');
+    this.name = 'TranscribeOwnershipMismatchError';
+  }
+}
+
+/**
  * Cloud transcription via the Supabase `transcribe` Edge Function (AssemblyAI proxy,
  * upload→transcribe→discard). No local model; prepare/isReady/release are trivially ready.
  */
@@ -56,7 +68,15 @@ export const cloudAssemblyAITranscriber: Transcriber = {
       // sync path's own size cap and is dwarfed by the base64 string already in memory.
       const audio = new ArrayBuffer(bytes.byteLength);
       new Uint8Array(audio).set(bytes);
-      await requireSupabaseSession();
+      const liveUid = await requireSupabaseSession();
+      // Last check before the request (GOO-654): the WAV read above and this session resolution
+      // are both awaits the caller's own ownership check ran before, so either can complete after
+      // an account switch. If the live session is no longer the account this take was recorded
+      // for, refuse instead of sending — the caller (recording.ts) treats this exactly like its
+      // own ownership guard: parked or deferred for the take's own owner, never failed.
+      if (opts.expectedUid != null && liveUid !== opts.expectedUid) {
+        throw new TranscribeOwnershipMismatchError();
+      }
       // A take discarded while the file was read or the session checked is not sent. This is not
       // the last await before the send (invoke reads the session token again before fetch), so
       // the signal also goes to the request: fetch refuses to send on an aborted signal and drops
@@ -104,8 +124,12 @@ export const cloudAssemblyAITranscriber: Transcriber = {
         outcome = { data: null, error, diagnostics };
       }
     } catch (e) {
-      // Not collapsed into the stable message: nothing failed, the caller stopped the take.
-      if (e instanceof TranscribeCancelledError) throw e;
+      // Not collapsed into the stable message: nothing failed, the caller stopped the take (or
+      // the ownership re-check refused to send it) — both are distinguishable outcomes the
+      // caller branches on, not a transcription failure.
+      if (e instanceof TranscribeCancelledError || e instanceof TranscribeOwnershipMismatchError) {
+        throw e;
+      }
       return parseTranscribeResponse(null, e);
     }
     // Parsed OUTSIDE the try: parseTranscribeResponse throws the stable error, and a

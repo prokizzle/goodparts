@@ -19,8 +19,9 @@ import {
   activeTranscriberId,
   ON_DEVICE_TRANSCRIPTION_SELECTABLE,
 } from '../../services/transcription/registry';
-import { shouldPromptCloudConsent } from '../../services/transcriptionPreferenceState';
+import { cloudConsentGrantedAtFor, shouldPromptCloudConsent } from '../../services/transcriptionPreferenceState';
 import {
+  bindUnboundCloudConsent,
   cachedTranscriptionPreference,
   saveCloudConsent,
   saveTranscriptionChoice,
@@ -127,6 +128,11 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     // failed/transcribing cards on screen even though the worker correctly refuses to
     // drain foreign jobs — and Retry would strand the card in 'transcribing' forever.
     useJournalStore.getState().clearPendingTranscriptions();
+    // A cloud-consent grant no account holds yet goes to this one (GOO-654): the device-wide grant
+    // of the build before per-account consent, claimed by the account signed in at the first
+    // launch after the update, or one given before any session existed. Once, and a no-op after.
+    // Not awaited: a take the resume below parks for want of it drains when the bind lands.
+    void bindUnboundCloudConsent(uid);
     void resumeTranscriptionForSession();
   }, [uid]);
 
@@ -315,7 +321,12 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         cloud &&
         shouldPromptCloudConsent({
           engine: 'cloudAssemblyAI',
-          consentGrantedAt: cachedTranscriptionPreference().cloudConsentGrantedAt,
+          // The signed-in account's own grant (GOO-654): another account's consent on this
+          // device does not cover this one, which sees the disclosure and answers for itself.
+          consentGrantedAt: cloudConsentGrantedAtFor(
+            cachedTranscriptionPreference(),
+            useJournalStore.getState().uid,
+          ),
         })
       ) {
         pendingPromptIdRef.current = promptId;
@@ -357,7 +368,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     setConsentVisible(false);
     // Not awaited: the user consented to this take here, and the take goes ahead either way. A
     // write that fails only rolls the stamp back, so the next cloud take asks again.
-    void saveCloudConsent(Date.now());
+    // For the account signed in now, which is the one that saw the disclosure (GOO-654).
+    void saveCloudConsent(useJournalStore.getState().uid, Date.now());
     const promptId = pendingPromptIdRef.current;
     const opts = pendingOptsRef.current;
     pendingPromptIdRef.current = null;

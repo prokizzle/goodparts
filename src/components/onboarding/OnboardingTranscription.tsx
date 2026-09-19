@@ -1,3 +1,4 @@
+import { CLOUD_DISCLOSURE } from '../../services/cloudDisclosure';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
@@ -11,6 +12,7 @@ import {
   saveCloudChoiceWithConsent,
 } from '../../services/transcriptionPreference';
 import { prefetchWhisperModel } from '../../services/recording';
+import { useJournalStore } from '../../store/journalStore';
 import { ON_DEVICE_TRANSCRIPTION_SELECTABLE } from '../../services/transcription/transcriberConfig';
 
 interface OnboardingTranscriptionProps {
@@ -47,9 +49,7 @@ const copy = STEP_COPY[3];
 const SUB_COPY = CHOOSABLE
   ? copy.subCopy
   : 'Here is what happens to a recording after you stop talking.';
-const DISCLOSURE = CHOOSABLE
-  ? "With Cloud, your recording is sent securely off-device, transcribed, then deleted. It's never used to train AI. Switch to Private any time in Settings."
-  : "Your recording is sent securely off-device, transcribed, then deleted. It's never used to train AI.";
+const DISCLOSURE = CLOUD_DISCLOSURE;
 
 /**
  * The transcription engine-select step. This is the PRIMARY consent surface for
@@ -92,7 +92,7 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
     // without the consent. Private: the choice. Both resolve false on a failed write.
     const saved = onDevice
       ? await saveTranscriptionChoice('onDevice')
-      : await saveCloudChoiceWithConsent(Date.now());
+      : await saveCloudChoiceWithConsent(useJournalStore.getState().uid, Date.now());
     savingRef.current = false;
     // The on-device model download starts once Private is stored, as in Settings, so it is
     // ready by the time the user records. The choice is stored even if the step has gone.

@@ -128,3 +128,13 @@ really been given a private place to think.
 - **Created**: 2026-07-29 (Phase: Intent)
 - **Status**: Active
 - **Note**: Documented from existing implementation
+
+### September 2026 launch clarification (GOO-654)
+
+For v1, on-device selection is disabled: the earlier engine-choice description is not the
+shipped choice. Cloud authorization explains transcription, storage, analysis and recipient
+categories; older disclosure grants must be renewed before the next recording. Settings
+provides the consumer-health policy and a request channel for withdrawal, access, deletion
+and appeals. Account-wide withdrawal is an operator-handled request, not a local engine
+switch. Its enforcement must pass the [launch checklist](../../../goodparts-web/GOO-654-LAUNCH.md)
+before release. Optional ChatGPT sharing has its own authorization.

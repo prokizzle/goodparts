@@ -1,3 +1,4 @@
+import { CLOUD_DISCLOSURE } from '../../src/services/cloudDisclosure';
 import React, { useRef, useState } from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { SettingsScreen, SettingsCard, SettingsGroupLabel } from '../../src/components/settings/SettingsScreen';
@@ -12,26 +13,25 @@ import {
   saveCloudChoiceWithConsent,
 } from '../../src/services/transcriptionPreference';
 import type { TranscriptionChoice } from '../../src/services/transcriptionPreferenceState';
+import { ON_DEVICE_TRANSCRIPTION_SELECTABLE } from '../../src/services/transcription/transcriberConfig';
+import {
+  visibleTranscriptionOptions,
+  transcriptionSettingsNote,
+  effectiveDisplayedChoice,
+} from '../../src/services/transcriptionSettingsOptions';
 import { prefetchWhisperModel } from '../../src/services/recording';
+import { useJournalStore } from '../../src/store/journalStore';
 
-type EngineOption = {
-  value: TranscriptionChoice;
-  label: string;
-  desc: string;
-};
-
-const OPTIONS: readonly EngineOption[] = [
-  { value: 'cloud', label: 'Cloud · recommended', desc: 'Instant, with nothing to download.' },
-  { value: 'onDevice', label: 'Private · on-device', desc: 'Never leaves your device and works offline. Downloads a ~148 MB model.' },
-];
+const OPTIONS = visibleTranscriptionOptions(ON_DEVICE_TRANSCRIPTION_SELECTABLE);
 
 type InlineFailure = { message: string; retry?: () => void };
 
 export default function TranscriptionSettingsScreen() {
   const { colors, type } = useTheme();
-  // null (unchosen) resolves to the cloud default, so mirror that here.
+  // null (unchosen) resolves to the cloud default, so mirror that here — and while on-device is
+  // unselectable (v1), the only visible option is cloud regardless of any stored choice.
   const [choice, setChoice] = useState<TranscriptionChoice>(
-    cachedTranscriptionPreference().choice === 'onDevice' ? 'onDevice' : 'cloud',
+    effectiveDisplayedChoice(cachedTranscriptionPreference().choice, ON_DEVICE_TRANSCRIPTION_SELECTABLE),
   );
   const [failure, setFailure] = useState<InlineFailure | null>(null);
   // The last choice that actually persisted — what a failed save rolls back to.
@@ -69,7 +69,7 @@ export default function TranscriptionSettingsScreen() {
       // its cache to what storage holds, so this rollback matches the runtime.
       const ok =
         next === 'cloud'
-          ? await saveCloudChoiceWithConsent(Date.now())
+          ? await saveCloudChoiceWithConsent(useJournalStore.getState().uid, Date.now())
           : await saveTranscriptionChoice(next);
       if (!ok) throw new Error('transcription choice not saved');
       saved.current = next;
@@ -119,8 +119,7 @@ export default function TranscriptionSettingsScreen() {
       ) : null}
 
       <Text style={[type.caption, { color: colors.textMuted }, styles.note]}>
-        With Cloud, your recording is sent securely off-device, transcribed, then deleted. It's
-        never used to train AI. Private keeps everything on your device and works offline.
+        {transcriptionSettingsNote(CLOUD_DISCLOSURE, ON_DEVICE_TRANSCRIPTION_SELECTABLE)}
       </Text>
     </SettingsScreen>
   );

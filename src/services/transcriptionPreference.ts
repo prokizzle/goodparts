@@ -3,8 +3,12 @@ import * as Sentry from '@sentry/react-native';
 import {
   DEFAULT_TRANSCRIPTION_PREFERENCE,
   parseTranscriptionPreference,
+  serializeTranscriptionPreference,
   setChoice,
   grantConsent,
+  bindUnboundConsent,
+  takeHasCloudConsent,
+  type TakeConsentOwner,
   type TranscriptionChoice,
   type TranscriptionPreference,
 } from './transcriptionPreferenceState';
@@ -24,6 +28,8 @@ export async function loadTranscriptionPreference(): Promise<TranscriptionPrefer
   // resolves) is newer than what the read returns; installing the read would undo it and
   // could route the next take to the wrong engine. Only install when no write began.
   const seqAtRead = writeSeq;
+  // Queue hydration can follow an un-awaited consent save; read after that write lands.
+  await writeChain;
   let loaded: TranscriptionPreference;
   try {
     const raw = await AsyncStorage.getItem(KEY);
@@ -70,7 +76,7 @@ async function persist(next: TranscriptionPreference): Promise<boolean> {
   const seq = ++writeSeq;
   return serializeWrite(async () => {
     try {
-      await AsyncStorage.setItem(KEY, JSON.stringify(next));
+      await AsyncStorage.setItem(KEY, serializeTranscriptionPreference(next));
       persisted = next;
       return true;
     } catch (e) {
@@ -86,9 +92,13 @@ export async function saveTranscriptionChoice(choice: TranscriptionChoice): Prom
   return persist(setChoice(cache, choice));
 }
 
-/** Resolves true when the write landed, false when it failed (never rejects). */
-export async function saveCloudConsent(at: number): Promise<boolean> {
-  return persist(grantConsent(cache, at));
+/**
+ * Records `uid`'s consent to the current cloud disclosure (GOO-654): the account that saw it, not
+ * the device. Null `uid` (no session yet) holds it unbound for the first account signed in.
+ * Resolves true when the write landed, false when it failed (never rejects).
+ */
+export async function saveCloudConsent(uid: string | null, at: number): Promise<boolean> {
+  return announceGrant(await persist(grantConsent(cache, uid, at)));
 }
 
 /**
@@ -96,6 +106,54 @@ export async function saveCloudConsent(at: number): Promise<boolean> {
  * two separate writes could leave storage holding the choice without the consent.
  * Resolves true when the write landed, false when it failed (never rejects).
  */
-export async function saveCloudChoiceWithConsent(at: number): Promise<boolean> {
-  return persist(grantConsent(setChoice(cache, 'cloud'), at));
+export async function saveCloudChoiceWithConsent(uid: string | null, at: number): Promise<boolean> {
+  return announceGrant(await persist(grantConsent(setChoice(cache, 'cloud'), uid, at)));
+}
+
+/**
+ * Gives an unbound grant to `uid` (see `bindUnboundConsent`). Called for the account signed in, so
+ * a device-wide grant written by the build before per-account consent goes to the account signed
+ * in at the first launch after the update. Hydrates first, because it can run before the startup
+ * read lands, and binds on the cache as it stands after that read, so a save meanwhile is kept.
+ * Resolves true when nothing needed writing or the write landed (never rejects).
+ */
+export async function bindUnboundCloudConsent(uid: string): Promise<boolean> {
+  await loadTranscriptionPreference();
+  const next = bindUnboundConsent(cache, uid);
+  if (next === cache) return true;
+  return announceGrant(await persist(next));
+}
+
+/**
+ * Whether a queued take may go to the cloud engine now: its owner, or the anonymous account a proven
+ * merge moved it from, holds consent for the CURRENT disclosure (GOO-654). Reads storage rather than
+ * the cache, because the drain can reach a take on relaunch before the startup hydration has landed,
+ * and an unhydrated cache reads as "no consent".
+ */
+export async function hasCloudConsentForTake(take: TakeConsentOwner): Promise<boolean> {
+  return takeHasCloudConsent(await loadTranscriptionPreference(), take);
+}
+
+// Told after a consent write lands, so a take waiting on consent drains without a relaunch.
+// Replaced rather than mutated, so a listener that unsubscribes during the loop cannot skip another.
+let grantListeners: ReadonlyArray<() => void> = [];
+
+/** Calls `listener` after every consent write that lands. Returns the unsubscribe. */
+export function onCloudConsentGranted(listener: () => void): () => void {
+  grantListeners = [...grantListeners, listener];
+  return () => {
+    grantListeners = grantListeners.filter((registered) => registered !== listener);
+  };
+}
+
+function announceGrant(landed: boolean): boolean {
+  if (!landed) return false;
+  for (const listener of grantListeners) {
+    try {
+      listener();
+    } catch (e) {
+      Sentry.captureException(e, { tags: { flow: 'cloudConsentGranted' } });
+    }
+  }
+  return true;
 }

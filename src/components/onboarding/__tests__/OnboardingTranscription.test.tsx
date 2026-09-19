@@ -20,6 +20,10 @@ jest.mock('../../../services/transcriptionPreference', () => ({
   saveCloudChoiceWithConsent: jest.fn(),
 }));
 jest.mock('../../../services/recording', () => ({ prefetchWhisperModel: jest.fn() }));
+// Consent is recorded for the account signed in (GOO-654).
+jest.mock('../../../store/journalStore', () => ({
+  useJournalStore: { getState: () => ({ uid: 'u1' }) },
+}));
 
 const mockSaveChoice = saveTranscriptionChoice as jest.Mock;
 const mockSaveCloud = saveCloudChoiceWithConsent as jest.Mock;
@@ -54,7 +58,7 @@ describe('OnboardingTranscription', () => {
     await fireEvent.press(cta());
 
     await waitFor(() => expect(onNext).toHaveBeenCalledTimes(1));
-    expect(mockSaveCloud).toHaveBeenCalledWith(expect.any(Number));
+    expect(mockSaveCloud).toHaveBeenCalledWith('u1', expect.any(Number));
     expect(mockSaveChoice).not.toHaveBeenCalled();
     expect(mockPrefetch).not.toHaveBeenCalled();
     expect(screen.queryByText(SAVE_FAILED)).toBeNull();
@@ -71,7 +75,7 @@ describe('OnboardingTranscription', () => {
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
     expect(screen.queryByText(/Private/)).toBeNull();
     expect(screen.queryByText(/148 MB/)).toBeNull();
-    expect(screen.getByText(/Cloud/)).toBeTruthy();
+    expect(screen.getByText('Cloud')).toBeTruthy();
   });
 
   it('does not advance until the consent write lands', async () => {
@@ -80,7 +84,7 @@ describe('OnboardingTranscription', () => {
     await render(<OnboardingTranscription onNext={onNext} />);
     await fireEvent.press(cta());
 
-    expect(mockSaveCloud).toHaveBeenCalledWith(expect.any(Number));
+    expect(mockSaveCloud).toHaveBeenCalledWith('u1', expect.any(Number));
     expect(onNext).not.toHaveBeenCalled();
 
     settle(true);

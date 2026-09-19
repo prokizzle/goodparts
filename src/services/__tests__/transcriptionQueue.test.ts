@@ -740,7 +740,7 @@ describe('restampMergedJobs (GOO-526)', () => {
     expect(restampMergedJobs(jobs, [])).toBe(jobs);
   });
 
-  it('re-owns only the source’s jobs, and changes nothing on them but the owner', () => {
+  it('re-owns only the source’s jobs, and changes nothing on them but the owner and where it came from (GOO-654)', () => {
     const source = makeJob('1', {
       uid: 'anon-a',
       networkAttempts: 2,
@@ -754,7 +754,7 @@ describe('restampMergedJobs (GOO-526)', () => {
 
     const next = restampMergedJobs([source, other, ownerless, unstamped], [aToB]);
 
-    expect(next).toStrictEqual([{ ...source, uid: 'perm-b' }, other, ownerless, unstamped]);
+    expect(next).toStrictEqual([{ ...source, uid: 'perm-b', mergedFrom: 'anon-a' }, other, ownerless, unstamped]);
     expect(next[1]).toBe(other);
     expect(next[2]).toBe(ownerless);
     expect(next[3]).toBe(unstamped);
@@ -784,8 +784,8 @@ describe('restampMergedSnapshots (GOO-526)', () => {
     const next = restampMergedSnapshots(queue, [job], [aToB]);
 
     expect(next.changed).toBe(true);
-    expect(next.persisted).toStrictEqual([{ ...job, uid: 'perm-b' }]);
-    expect(next.queue).toStrictEqual({ queue: [{ ...job, uid: 'perm-b' }], activeId: '1' });
+    expect(next.persisted).toStrictEqual([{ ...job, uid: 'perm-b', mergedFrom: 'anon-a' }]);
+    expect(next.queue).toStrictEqual({ queue: [{ ...job, uid: 'perm-b', mergedFrom: 'anon-a' }], activeId: '1' });
   });
 
   it('re-owns a job that only the runtime queue holds', () => {
@@ -797,7 +797,7 @@ describe('restampMergedSnapshots (GOO-526)', () => {
 
     expect(next.changed).toBe(true);
     expect(next.persisted).toBe(persisted);
-    expect(next.queue.queue).toStrictEqual([{ ...job, uid: 'perm-b' }]);
+    expect(next.queue.queue).toStrictEqual([{ ...job, uid: 'perm-b', mergedFrom: 'anon-a' }]);
   });
 
   it('keeps the runtime queue itself when only the durable set holds the job', () => {

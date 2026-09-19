@@ -1,9 +1,12 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { Alert, Linking, TouchableOpacity, View, Text, StyleSheet } from 'react-native';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { Spacing } from '../../src/design-tokens/spacing';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
 import { GoodPartsIcon, type GoodPartsIconName } from '../../src/components/GoodPartsIcon';
+
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
+import { HEALTH_PRIVACY_URL, PRIVACY_REQUEST_URL } from '../../src/services/cloudDisclosure';
 
 type PrivacyBlock = {
   icon: GoodPartsIconName;
@@ -15,12 +18,12 @@ const BLOCKS: PrivacyBlock[] = [
   {
     icon: 'mic',
     heading: 'Your recordings',
-    body: 'Your voice is transcribed into text and is never used to train AI. On-device transcription keeps your audio on your phone and works offline.',
+    body: 'Cloud recordings go through Supabase to AssemblyAI (EU). Journal text is stored and analysed using Google Cloud, Vercel AI Gateway and its listed inference providers. We do not permit training on your journal content.',
   },
   {
     icon: 'lock',
     heading: 'Encrypted in transit',
-    body: 'Entries sync to your private cloud space over an encrypted connection, readable only by your account.',
+    body: 'Entries sync over an encrypted connection. Your account controls access; service providers process the data needed to run your journal.',
   },
   {
     icon: 'sparkles',
@@ -39,6 +42,19 @@ export default function PrivacyScreen() {
 
   return (
     <SettingsScreen title="Privacy & data" subtitle="Your words stay yours">
+      <SettingsCard>
+        <View style={styles.cardBody}>
+          <Text style={[type.headline, { color: colors.textPrimary }]}>Your privacy rights</Text>
+          <Text style={[type.body, { color: colors.textSecondary }]}>Request access, a recipient list, withdrawal of future collection or sharing, deletion, or an appeal. Account-wide requests are handled by our privacy team. Until withdrawal is confirmed, stop submitting entries and disconnect GoodParts in ChatGPT settings. Do not include journal content or passwords in email.</Text>
+          <TouchableOpacity activeOpacity={ActiveOpacity} accessibilityRole="link" onPress={() => { void Linking.openURL(PRIVACY_REQUEST_URL).catch(() => Alert.alert('Privacy request', 'Email privacy@feelingmindful.com. Do not include journal content or passwords.')); }} style={{ paddingVertical: Spacing.lg }}>
+            <Text style={[type.body, { color: colors.primary }]}>Request withdrawal or exercise privacy rights</Text>
+          </TouchableOpacity>
+          <TouchableOpacity activeOpacity={ActiveOpacity} accessibilityRole="link" onPress={() => { void Linking.openURL(HEALTH_PRIVACY_URL).catch(() => Alert.alert('Consumer health privacy', HEALTH_PRIVACY_URL)); }} style={{ paddingVertical: Spacing.lg }}>
+            <Text style={[type.body, { color: colors.primary }]}>Consumer health data privacy policy</Text>
+          </TouchableOpacity>
+          <Text selectable style={[type.caption, { color: colors.textSecondary }]}>privacy@feelingmindful.com</Text>
+        </View>
+      </SettingsCard>
       {BLOCKS.map((block) => (
         <SettingsCard key={block.heading}>
           <View style={styles.cardBody}>

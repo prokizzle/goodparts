@@ -15,14 +15,24 @@ export const makeStyles = (colors: Colors) =>
       justifyContent: 'center',
       padding: Spacing.xxl,
     },
+    // The ScrollView's own `style`: sizing and fill only. Padding belongs on the content
+    // container below — on a ScrollView, `style` padding applies to the outer scroll
+    // viewport, not the scrollable content, and would render the card with no internal
+    // spacing.
     card: {
       width: '100%',
+      maxHeight: '90%',
       maxWidth: 420,
       borderRadius: Radius.xxl,
-      padding: Spacing.xxl,
       // GOO-442: the one modal-panel fill — in dark this is a visible lift
       // above the card, which the scrim alone cannot provide.
       backgroundColor: colors.surfaceOverlay,
+    },
+    // The ScrollView's `contentContainerStyle`: padding lives here so it applies to the
+    // scrollable content itself.
+    cardContent: {
+      flexGrow: 1,
+      padding: Spacing.xxl,
     },
     title: { marginBottom: Spacing.sm },
     // GOO-443: no lineHeight override — type.body carries the SCALED line box;

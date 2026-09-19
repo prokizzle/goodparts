@@ -21,7 +21,11 @@ jest.mock('../../sentry', () => ({
   addAppBreadcrumb: (...args: unknown[]) => mockBreadcrumb(...args),
 }));
 
-import { cloudAssemblyAITranscriber, TranscribeCancelledError } from '../cloudAssemblyAI';
+import {
+  cloudAssemblyAITranscriber,
+  TranscribeCancelledError,
+  TranscribeOwnershipMismatchError,
+} from '../cloudAssemblyAI';
 import { transcriptionSentryContext } from '../transcribeDiagnostics';
 
 // "RIFF" — the first four bytes of any WAV header, so a correctly-transmitted body
@@ -145,6 +149,50 @@ describe('cloudAssemblyAITranscriber.transcribe', () => {
       cloudAssemblyAITranscriber.transcribe('file:///take.wav', { language: 'en', signal: controller.signal }),
     ).rejects.toThrow(TranscribeCancelledError);
     expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  // GOO-654: the LAST check before the request. requireSupabaseSession() resolves the live
+  // session AFTER the WAV read (the await this whole thing is guarding), so this is where an
+  // account switch that lands during that read is caught, immediately before invoke() would send
+  // account A's audio under account B's session.
+  describe('ownership re-check before the request', () => {
+    it('sends nothing when the live session no longer matches the expected owner', async () => {
+      // Simulates account B having signed in while the WAV read (before this resolves) was
+      // still pending: the session requireSupabaseSession() resolves is NOT the account this
+      // take was recorded for.
+      mockEnsureAuth.mockResolvedValue('uid-B');
+
+      await expect(
+        cloudAssemblyAITranscriber.transcribe('file:///take.wav', {
+          language: 'en',
+          expectedUid: 'uid-A',
+        }),
+      ).rejects.toThrow(TranscribeOwnershipMismatchError);
+      expect(mockInvoke).not.toHaveBeenCalled();
+    });
+
+    // Fail-before/pass-after: without the guard this added, the mismatch above would reach
+    // invoke() under uid-B. With it, a matching live session still sends normally.
+    it('sends when the live session matches the expected owner', async () => {
+      mockEnsureAuth.mockResolvedValue('uid-A');
+
+      await expect(
+        cloudAssemblyAITranscriber.transcribe('file:///take.wav', {
+          language: 'en',
+          expectedUid: 'uid-A',
+        }),
+      ).resolves.toBe('hello world');
+      expect(mockInvoke).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends when no owner is stated, matching the previous no-check behavior', async () => {
+      mockEnsureAuth.mockResolvedValue('uid-whatever');
+
+      await expect(
+        cloudAssemblyAITranscriber.transcribe('file:///take.wav', { language: 'en' }),
+      ).resolves.toBe('hello world');
+      expect(mockInvoke).toHaveBeenCalledTimes(1);
+    });
   });
 
   // invoke reads the session token again before fetch, so the check above is not the last await

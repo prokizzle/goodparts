@@ -1,9 +1,7 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { render, screen } from '@testing-library/react-native';
 
 import TranscriptionSettingsScreen from '../../../../app/settings/transcription';
-import { saveCloudChoiceWithConsent, saveTranscriptionChoice } from '../../../services/transcriptionPreference';
-import { prefetchWhisperModel } from '../../../services/recording';
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn() }) }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -16,81 +14,31 @@ jest.mock('../../../theme/ThemeContext', () => {
   return { useTheme: () => ({ colors: palette, type: makeTypography(palette) }) };
 });
 jest.mock('../../../services/transcriptionPreference', () => ({
-  cachedTranscriptionPreference: () => ({ choice: 'cloud' }),
+  cachedTranscriptionPreference: () => ({ choice: 'onDevice' }),
   saveTranscriptionChoice: jest.fn(),
   saveCloudChoiceWithConsent: jest.fn(),
 }));
 jest.mock('../../../services/recording', () => ({ prefetchWhisperModel: jest.fn() }));
-
-const mockSaveChoice = saveTranscriptionChoice as jest.Mock;
-const mockSaveCloud = saveCloudChoiceWithConsent as jest.Mock;
-const mockPrefetch = prefetchWhisperModel as jest.Mock;
+jest.mock('../../../store/journalStore', () => ({
+  useJournalStore: { getState: () => ({ uid: 'u1' }) },
+}));
 
 const option = (label: RegExp) => screen.getByRole('radio', { name: label });
 
-beforeEach(() => {
-  jest.clearAllMocks();
-  mockSaveChoice.mockResolvedValue(true);
-  mockSaveCloud.mockResolvedValue(true);
-  mockPrefetch.mockResolvedValue(undefined);
-});
-
-describe('TranscriptionSettingsScreen', () => {
-  it('saves Private and starts the model download', async () => {
+/**
+ * v1's shipped config: `ON_DEVICE_TRANSCRIPTION_SELECTABLE` is `false`
+ * (src/services/transcription/transcriberConfig.ts), so this file exercises the real flag
+ * rather than mocking it. GOO-654 review: the screen used to still render the Private option and
+ * describe it in the footnote here, contradicting the resolver that ignores a stored on-device
+ * choice while the flag is off. See TranscriptionScreenOnDeviceSelectable.test.tsx for the
+ * behavior once the flag is on.
+ */
+describe('TranscriptionSettingsScreen, on-device NOT selectable (v1, the shipped default)', () => {
+  it('offers only Cloud, checked regardless of a stored on-device choice, and never mentions on-device transcription', async () => {
     await render(<TranscriptionSettingsScreen />);
-    await fireEvent.press(option(/Private/));
 
-    await waitFor(() => expect(mockPrefetch).toHaveBeenCalled());
-    expect(mockSaveChoice).toHaveBeenCalledWith('onDevice');
-    expect(option(/Private/).props.accessibilityState).toEqual({ checked: true });
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('rolls the choice back when Cloud with consent fails to save', async () => {
-    await render(<TranscriptionSettingsScreen />);
-    await fireEvent.press(option(/Private/));
-    await waitFor(() => expect(mockPrefetch).toHaveBeenCalled());
-    mockSaveCloud.mockResolvedValueOnce(false);
-
-    await fireEvent.press(option(/Cloud/));
-
-    await waitFor(() => expect(screen.getByText(/Couldn’t save your transcription choice/)).toBeTruthy());
-    expect(option(/Private/).props.accessibilityState).toEqual({ checked: true });
-    // One transactional write, never a separate choice write that could land without consent.
-    expect(mockSaveChoice).not.toHaveBeenCalledWith('cloud');
-  });
-
-  it('rolls the choice back with an inline error when saving fails', async () => {
-    // The real saver resolves false on a failed AsyncStorage write; it never rejects.
-    mockSaveChoice.mockResolvedValue(false);
-    await render(<TranscriptionSettingsScreen />);
-    await fireEvent.press(option(/Private/));
-
-    await waitFor(() => expect(screen.getByText(/Couldn’t save your transcription choice/)).toBeTruthy());
     expect(option(/Cloud/).props.accessibilityState).toEqual({ checked: true });
-    expect(mockPrefetch).not.toHaveBeenCalled();
-  });
-
-  it('keeps Private when only the download fails, and retries it', async () => {
-    mockPrefetch.mockRejectedValueOnce(new Error('offline'));
-    await render(<TranscriptionSettingsScreen />);
-    await fireEvent.press(option(/Private/));
-
-    await waitFor(() => expect(screen.getByText(/didn’t download/)).toBeTruthy());
-    expect(option(/Private/).props.accessibilityState).toEqual({ checked: true });
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(mockPrefetch).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByText(/didn’t download/)).toBeNull());
-  });
-
-  it('records cloud consent with the choice when switching back to Cloud', async () => {
-    await render(<TranscriptionSettingsScreen />);
-    await fireEvent.press(option(/Private/));
-    await waitFor(() => expect(mockPrefetch).toHaveBeenCalled());
-    await fireEvent.press(option(/Cloud/));
-
-    await waitFor(() => expect(mockSaveCloud).toHaveBeenCalledWith(expect.any(Number)));
-    expect(option(/Cloud/).props.accessibilityState).toEqual({ checked: true });
+    expect(screen.queryByRole('radio', { name: /Private/ })).toBeNull();
+    expect(screen.queryByText(/on-device/i)).toBeNull();
   });
 });

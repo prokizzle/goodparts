@@ -6,8 +6,16 @@ import {
   saveTranscriptionChoice,
   saveCloudConsent,
   saveCloudChoiceWithConsent,
+  bindUnboundCloudConsent,
+  hasCloudConsentForTake,
+  onCloudConsentGranted,
 } from '../transcriptionPreference';
-import { DEFAULT_TRANSCRIPTION_PREFERENCE } from '../transcriptionPreferenceState';
+import {
+  CLOUD_CONSENT_VERSION,
+  DEFAULT_TRANSCRIPTION_PREFERENCE,
+  serializeTranscriptionPreference,
+  type TranscriptionPreference,
+} from '../transcriptionPreferenceState';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn(),
@@ -21,6 +29,14 @@ const captureException = Sentry.captureException as jest.Mock;
 
 const KEY = 'goodparts:transcriptionPreference';
 
+const current = (at: number) => ({ at, version: CLOUD_CONSENT_VERSION });
+
+function pref(overrides: Partial<TranscriptionPreference> = {}): TranscriptionPreference {
+  return { ...DEFAULT_TRANSCRIPTION_PREFERENCE, ...overrides };
+}
+
+const stored = (value: TranscriptionPreference) => serializeTranscriptionPreference(value);
+
 // The module keeps a synchronous in-memory cache. Reset it to the default before
 // each test by loading from an empty store, then clear the mocks so assertions
 // only see the calls the test itself makes.
@@ -30,6 +46,7 @@ beforeEach(async () => {
   setItem.mockResolvedValue(undefined);
   await loadTranscriptionPreference();
   jest.clearAllMocks();
+  getItem.mockResolvedValue(null);
   setItem.mockResolvedValue(undefined);
 });
 
@@ -41,10 +58,10 @@ describe('cachedTranscriptionPreference', () => {
 
 describe('loadTranscriptionPreference', () => {
   it('hydrates the cache from a valid stored object', async () => {
-    getItem.mockResolvedValueOnce(JSON.stringify({ choice: 'cloud', cloudConsentGrantedAt: 42 }));
-    const pref = await loadTranscriptionPreference();
-    expect(pref).toEqual({ choice: 'cloud', cloudConsentGrantedAt: 42 });
-    expect(cachedTranscriptionPreference()).toEqual({ choice: 'cloud', cloudConsentGrantedAt: 42 });
+    const value = pref({ choice: 'cloud', cloudConsents: { u1: current(42) } });
+    getItem.mockResolvedValueOnce(stored(value));
+    await expect(loadTranscriptionPreference()).resolves.toEqual(value);
+    expect(cachedTranscriptionPreference()).toEqual(value);
     expect(getItem).toHaveBeenCalledWith(KEY);
   });
 
@@ -54,10 +71,27 @@ describe('loadTranscriptionPreference', () => {
     const loading = loadTranscriptionPreference();
 
     await saveTranscriptionChoice('onDevice');
-    finishRead(JSON.stringify({ choice: 'cloud', cloudConsentGrantedAt: 42 }));
+    finishRead(stored(pref({ choice: 'cloud', cloudConsents: { u1: current(42) } })));
 
-    await expect(loading).resolves.toEqual({ choice: 'onDevice', cloudConsentGrantedAt: null });
-    expect(cachedTranscriptionPreference()).toEqual({ choice: 'onDevice', cloudConsentGrantedAt: null });
+    await expect(loading).resolves.toEqual(pref({ choice: 'onDevice' }));
+    expect(cachedTranscriptionPreference()).toEqual(pref({ choice: 'onDevice' }));
+  });
+
+  it('waits for a consent write already pending before hydrating', async () => {
+    let releaseWrite: () => void = () => {};
+    let written: string | null = null;
+    getItem.mockImplementation(async () => written);
+    setItem.mockImplementationOnce((_key: string, value: string) => new Promise<void>((resolve) => {
+      releaseWrite = () => { written = value; resolve(); };
+    }));
+    const saving = saveCloudConsent('u1', 42);
+    await Promise.resolve();
+    const loading = loadTranscriptionPreference();
+    await Promise.resolve();
+    releaseWrite();
+    await saving;
+    expect((await loading).cloudConsents).toEqual({ u1: current(42) });
+    expect(cachedTranscriptionPreference().cloudConsents).toEqual({ u1: current(42) });
   });
 
   it('falls back to the default when storage is empty', async () => {
@@ -68,8 +102,8 @@ describe('loadTranscriptionPreference', () => {
   it('logs to Sentry and falls back to the default when the read throws', async () => {
     const err = new Error('storage boom');
     getItem.mockRejectedValueOnce(err);
-    const pref = await loadTranscriptionPreference();
-    expect(pref).toEqual(DEFAULT_TRANSCRIPTION_PREFERENCE);
+    const loaded = await loadTranscriptionPreference();
+    expect(loaded).toEqual(DEFAULT_TRANSCRIPTION_PREFERENCE);
     expect(captureException).toHaveBeenCalledWith(err, {
       tags: { flow: 'loadTranscriptionPreference' },
     });
@@ -77,8 +111,8 @@ describe('loadTranscriptionPreference', () => {
 
   it('logs to Sentry and falls back to the default on corrupt JSON', async () => {
     getItem.mockResolvedValueOnce('not json');
-    const pref = await loadTranscriptionPreference();
-    expect(pref).toEqual(DEFAULT_TRANSCRIPTION_PREFERENCE);
+    const loaded = await loadTranscriptionPreference();
+    expect(loaded).toEqual(DEFAULT_TRANSCRIPTION_PREFERENCE);
     expect(captureException).toHaveBeenCalledTimes(1);
   });
 });
@@ -86,14 +120,8 @@ describe('loadTranscriptionPreference', () => {
 describe('saveTranscriptionChoice', () => {
   it('updates the cache and persists the serialized preference', async () => {
     await expect(saveTranscriptionChoice('onDevice')).resolves.toBe(true);
-    expect(cachedTranscriptionPreference()).toEqual({
-      choice: 'onDevice',
-      cloudConsentGrantedAt: null,
-    });
-    expect(setItem).toHaveBeenCalledWith(
-      KEY,
-      JSON.stringify({ choice: 'onDevice', cloudConsentGrantedAt: null }),
-    );
+    expect(cachedTranscriptionPreference()).toEqual(pref({ choice: 'onDevice' }));
+    expect(setItem).toHaveBeenCalledWith(KEY, stored(pref({ choice: 'onDevice' })));
   });
 
   it('logs to Sentry and resolves false (never rejects) when the write fails', async () => {
@@ -111,31 +139,38 @@ describe('saveTranscriptionChoice', () => {
     await saveTranscriptionChoice('onDevice');
     setItem.mockRejectedValueOnce(new Error('write boom'));
     await expect(saveTranscriptionChoice('cloud')).resolves.toBe(false);
-    expect(cachedTranscriptionPreference()).toEqual({ choice: 'onDevice', cloudConsentGrantedAt: null });
+    expect(cachedTranscriptionPreference()).toEqual(pref({ choice: 'onDevice' }));
   });
 
   it('keeps a newer queued write when an older one fails', async () => {
     setItem.mockRejectedValueOnce(new Error('write boom'));
-    const [first, second] = await Promise.all([saveTranscriptionChoice('cloud'), saveCloudConsent(5)]);
+    const [first, second] = await Promise.all([saveTranscriptionChoice('cloud'), saveCloudConsent('u1', 5)]);
     expect([first, second]).toEqual([false, true]);
-    expect(cachedTranscriptionPreference()).toEqual({ choice: 'cloud', cloudConsentGrantedAt: 5 });
+    expect(cachedTranscriptionPreference()).toEqual(pref({ choice: 'cloud', cloudConsents: { u1: current(5) } }));
+  });
+
+  // The engine choice stays device-wide (GOO-654 binds only consent to an account).
+  it('does not touch any account\'s consent', async () => {
+    await saveCloudConsent('u1', 5);
+    await saveTranscriptionChoice('onDevice');
+    expect(cachedTranscriptionPreference()).toEqual(pref({ choice: 'onDevice', cloudConsents: { u1: current(5) } }));
   });
 });
 
 describe('saveCloudChoiceWithConsent', () => {
-  it('writes the choice and consent together in one write', async () => {
+  it('writes the choice and that account\'s consent together in one write', async () => {
     await saveTranscriptionChoice('onDevice');
     setItem.mockClear();
-    await expect(saveCloudChoiceWithConsent(11)).resolves.toBe(true);
+    await expect(saveCloudChoiceWithConsent('u1', 11)).resolves.toBe(true);
     expect(setItem).toHaveBeenCalledTimes(1);
-    expect(setItem).toHaveBeenCalledWith(KEY, JSON.stringify({ choice: 'cloud', cloudConsentGrantedAt: 11 }));
+    expect(setItem).toHaveBeenCalledWith(KEY, stored(pref({ choice: 'cloud', cloudConsents: { u1: current(11) } })));
   });
 
   it('leaves neither the choice nor the consent behind when the write fails', async () => {
     await saveTranscriptionChoice('onDevice');
     setItem.mockRejectedValueOnce(new Error('write boom'));
-    await expect(saveCloudChoiceWithConsent(11)).resolves.toBe(false);
-    expect(cachedTranscriptionPreference()).toEqual({ choice: 'onDevice', cloudConsentGrantedAt: null });
+    await expect(saveCloudChoiceWithConsent('u1', 11)).resolves.toBe(false);
+    expect(cachedTranscriptionPreference()).toEqual(pref({ choice: 'onDevice' }));
   });
 });
 
@@ -150,42 +185,140 @@ describe('write serialization', () => {
     // under `void save…`)...
     await expect(saveTranscriptionChoice('cloud')).resolves.toBe(false);
     // ...and the chain is not wedged, so a later write still runs and lands.
-    await expect(saveCloudConsent(7)).resolves.toBe(true);
+    await expect(saveCloudConsent('u1', 7)).resolves.toBe(true);
     // The failed choice was rolled back, so the consent write lands on the persisted default.
-    expect(cachedTranscriptionPreference()).toEqual({ choice: null, cloudConsentGrantedAt: 7 });
-    expect(setItem).toHaveBeenLastCalledWith(
-      KEY,
-      JSON.stringify({ choice: null, cloudConsentGrantedAt: 7 }),
-    );
+    expect(cachedTranscriptionPreference()).toEqual(pref({ cloudConsents: { u1: current(7) } }));
+    expect(setItem).toHaveBeenLastCalledWith(KEY, stored(pref({ cloudConsents: { u1: current(7) } })));
   });
 
   it('persists concurrent choice+consent writes in order, ending with consent set', async () => {
     // The onboarding cloud path fires both writes un-awaited (`void save…`). They target
     // the same key; serialization must land them in submission order so the consent write
     // is last and storage doesn't end on a null-consent snapshot.
-    await Promise.all([saveTranscriptionChoice('cloud'), saveCloudConsent(999)]);
+    await Promise.all([saveTranscriptionChoice('cloud'), saveCloudConsent('u1', 999)]);
 
-    expect(setItem).toHaveBeenNthCalledWith(
-      1,
-      KEY,
-      JSON.stringify({ choice: 'cloud', cloudConsentGrantedAt: null }),
-    );
-    expect(setItem).toHaveBeenLastCalledWith(
-      KEY,
-      JSON.stringify({ choice: 'cloud', cloudConsentGrantedAt: 999 }),
-    );
-    expect(cachedTranscriptionPreference()).toEqual({ choice: 'cloud', cloudConsentGrantedAt: 999 });
+    expect(setItem).toHaveBeenNthCalledWith(1, KEY, stored(pref({ choice: 'cloud' })));
+    expect(setItem).toHaveBeenLastCalledWith(KEY, stored(pref({ choice: 'cloud', cloudConsents: { u1: current(999) } })));
   });
 });
 
 describe('saveCloudConsent', () => {
-  it('stamps consent while preserving the existing choice, and persists', async () => {
+  it('stamps consent for that account while preserving the choice and other accounts, and persists', async () => {
     await saveTranscriptionChoice('cloud');
-    await saveCloudConsent(999);
-    expect(cachedTranscriptionPreference()).toEqual({ choice: 'cloud', cloudConsentGrantedAt: 999 });
-    expect(setItem).toHaveBeenLastCalledWith(
-      KEY,
-      JSON.stringify({ choice: 'cloud', cloudConsentGrantedAt: 999 }),
-    );
+    await saveCloudConsent('u1', 5);
+    await saveCloudConsent('u2', 999);
+    const expected = pref({ choice: 'cloud', cloudConsents: { u1: current(5), u2: current(999) } });
+    expect(cachedTranscriptionPreference()).toEqual(expected);
+    expect(setItem).toHaveBeenLastCalledWith(KEY, stored(expected));
+  });
+
+  it('keeps a grant given with no session unbound', async () => {
+    await saveCloudConsent(null, 5);
+    expect(cachedTranscriptionPreference()).toEqual(pref({ unboundCloudConsent: current(5) }));
+  });
+});
+
+describe('bindUnboundCloudConsent', () => {
+  // Migration: a device-wide grant written by the build before per-account consent belongs to
+  // whichever account is signed in at the first launch after the update.
+  it('gives a stored device-wide grant to the account, before the startup hydration lands', async () => {
+    getItem.mockResolvedValueOnce(JSON.stringify({ choice: 'cloud', cloudConsentGrantedAt: 42, cloudConsentVersion: CLOUD_CONSENT_VERSION }));
+    await expect(bindUnboundCloudConsent('u1')).resolves.toBe(true);
+    const expected = pref({ choice: 'cloud', cloudConsents: { u1: current(42) } });
+    expect(cachedTranscriptionPreference()).toEqual(expected);
+    expect(setItem).toHaveBeenCalledWith(KEY, stored(expected));
+  });
+
+  it('binds only once: the next account to sign in gets nothing', async () => {
+    getItem.mockResolvedValueOnce(JSON.stringify({ cloudConsentGrantedAt: 42, cloudConsentVersion: CLOUD_CONSENT_VERSION }));
+    await bindUnboundCloudConsent('u1');
+    getItem.mockImplementation(async () => setItem.mock.calls.at(-1)?.[1] ?? null);
+    await bindUnboundCloudConsent('u2');
+    expect(cachedTranscriptionPreference().cloudConsents).toEqual({ u1: current(42) });
+  });
+
+  it('writes nothing when there is nothing to bind', async () => {
+    await expect(bindUnboundCloudConsent('u1')).resolves.toBe(true);
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing for an outdated device-wide grant', async () => {
+    getItem.mockResolvedValueOnce(JSON.stringify({ cloudConsentGrantedAt: 42 }));
+    await bindUnboundCloudConsent('u1');
+    expect(setItem).not.toHaveBeenCalled();
+    expect(cachedTranscriptionPreference().cloudConsents).toEqual({});
+  });
+
+  it('tells grant listeners, so a take waiting on the migrated grant drains', async () => {
+    const listener = jest.fn();
+    const stop = onCloudConsentGranted(listener);
+    getItem.mockResolvedValueOnce(JSON.stringify({ cloudConsentGrantedAt: 42, cloudConsentVersion: CLOUD_CONSENT_VERSION }));
+    await bindUnboundCloudConsent('u1');
+    expect(listener).toHaveBeenCalledTimes(1);
+    stop();
+  });
+});
+
+describe('hasCloudConsentForTake', () => {
+  it('reads storage, so a take drained before the startup hydration sees its owner\'s grant', async () => {
+    getItem.mockResolvedValueOnce(stored(pref({ cloudConsents: { u1: current(42) } })));
+    await expect(hasCloudConsentForTake({ uid: 'u1' })).resolves.toBe(true);
+  });
+
+  it('is false for a take owned by an account that has not consented, whoever else has', async () => {
+    getItem.mockResolvedValueOnce(stored(pref({ cloudConsents: { u1: current(42) } })));
+    await expect(hasCloudConsentForTake({ uid: 'u2' })).resolves.toBe(false);
+  });
+
+  it('is false for a grant given against an older disclosure', async () => {
+    getItem.mockResolvedValueOnce(JSON.stringify({ cloudConsents: { u1: { at: 42, version: 'old' } } }));
+    await expect(hasCloudConsentForTake({ uid: 'u1' })).resolves.toBe(false);
+  });
+
+  it('is false for a device-wide grant nobody has claimed yet', async () => {
+    getItem.mockResolvedValueOnce(JSON.stringify({ cloudConsentGrantedAt: 42, cloudConsentVersion: CLOUD_CONSENT_VERSION }));
+    await expect(hasCloudConsentForTake({ uid: 'u1' })).resolves.toBe(false);
+  });
+
+  it('accepts the grant of the account a re-owned take was merged from', async () => {
+    getItem.mockResolvedValueOnce(stored(pref({ cloudConsents: { anon: current(42) } })));
+    await expect(hasCloudConsentForTake({ uid: 'perm', mergedFrom: 'anon' })).resolves.toBe(true);
+  });
+});
+
+describe('onCloudConsentGranted', () => {
+  it('tells listeners once a consent write lands, by either save', async () => {
+    const listener = jest.fn();
+    const stop = onCloudConsentGranted(listener);
+    await saveCloudConsent('u1', 5);
+    await saveCloudChoiceWithConsent('u1', 6);
+    expect(listener).toHaveBeenCalledTimes(2);
+    stop();
+    await saveCloudConsent('u1', 7);
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it('says nothing for a failed consent write or a choice-only write', async () => {
+    const listener = jest.fn();
+    const stop = onCloudConsentGranted(listener);
+    setItem.mockRejectedValueOnce(new Error('write boom'));
+    await expect(saveCloudConsent('u1', 5)).resolves.toBe(false);
+    await saveTranscriptionChoice('cloud');
+    expect(listener).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('reports a listener that throws and still tells the others', async () => {
+    const boom = new Error('listener boom');
+    const other = jest.fn();
+    const stopA = onCloudConsentGranted(() => {
+      throw boom;
+    });
+    const stopB = onCloudConsentGranted(other);
+    await expect(saveCloudConsent('u1', 5)).resolves.toBe(true);
+    expect(other).toHaveBeenCalledTimes(1);
+    expect(captureException).toHaveBeenCalledWith(boom, { tags: { flow: 'cloudConsentGranted' } });
+    stopA();
+    stopB();
   });
 });

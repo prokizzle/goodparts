@@ -89,6 +89,16 @@ export interface TranscriptionJob {
    * names this persisted owner, never one resolved through the merged-owner list.
    */
   uid?: string | null;
+  /**
+   * The anonymous account this take was recorded under, set only when {@link restampMergedJobs}
+   * re-owned it after a proven merge (GOO-526). Absent on every other take.
+   *
+   * Read for one thing: cloud consent (GOO-654). Consent belongs to the account that gave it, and
+   * the anonymous account's grant covers the takes it recorded, so a re-owned take may go to the
+   * cloud on it without granting the destination account anything for its own takes. Never an
+   * owner: ownership checks and every submit use `uid`.
+   */
+  mergedFrom?: string;
   // (predicate for this field lives at the bottom of the file: isAlreadySubmitted)
 }
 
@@ -652,7 +662,8 @@ export function revertJobPatch(current: QueueState, before: QueueState, jobId: s
  * Re-own the jobs of every merged source to its destination (GOO-526).
  *
  * Only an exact `job.uid === from` moves, never "the previous uid" or "whatever cannot drain", and
- * only the owner changes: the budget, the submitted entry, the subject and the timestamps carry over,
+ * only the owner changes, with `mergedFrom` recording the account it moved from (for its consent,
+ * GOO-654): the budget, the submitted entry, the subject and the timestamps carry over,
  * so a take that already admitted finishes its handoff instead of submitting again. Ownerless jobs
  * are left to {@link adoptOwnerlessJobs}. Returns the same array when no job moves, so a pass with
  * nothing to do writes nothing, and a second pass is a no-op.
@@ -663,8 +674,9 @@ export function restampMergedJobs(
 ): TranscriptionJob[] {
   if (!jobs.some((job) => ownerAfterMerge(job.uid, owners) !== job.uid)) return jobs;
   return jobs.map((job) => {
+    if (typeof job.uid !== 'string') return job;
     const uid = ownerAfterMerge(job.uid, owners);
-    return uid === job.uid ? job : { ...job, uid };
+    return uid === job.uid ? job : { ...job, uid, mergedFrom: job.uid };
   });
 }
 

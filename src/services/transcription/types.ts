@@ -16,6 +16,15 @@ export interface TranscribeOptions {
    * An on-device engine may ignore it.
    */
   signal?: AbortSignal;
+  /**
+   * The account that recorded this take (GOO-654). A cloud engine that sends audio off-device
+   * MUST re-check this against the live session immediately before the request: the caller's own
+   * ownership check runs before this call's awaits (WAV read, session resolution), and a sign-out
+   * or sign-in during one of those would otherwise send the audio under a DIFFERENT account's
+   * session than the one that recorded it. Absent (or the live session agreeing) means proceed;
+   * an on-device engine never sends anything and may ignore it.
+   */
+  expectedUid?: string | null;
 }
 
 /**

@@ -400,3 +400,25 @@ unchanged — iOS `026428adf316bd30ca3b4816f4a0347640213f42`, Android
 Not fixed here: a merge whose response was lost and is retried in a later process still proves
 nothing (GOO-545), takes already stranded by shipped bundles are not recovered, and a take in
 flight during the merge can be transcribed or uploaded twice.
+
+## 2026-09-19 — GOO-654 mobile disclosure and rights access
+
+Cloud grant surfaces now describe transcription and downstream journal analysis using shared
+copy. Consent records carry a disclosure version; an old or invalid stamp requires a fresh
+recording-time grant. Privacy settings expose the health policy and rights-request channel;
+the paywall links the canonical privacy policy. Corrected the privacy explainer's claim that
+only the user can read data and its unavailable on-device promise. This does not implement
+account-wide withdrawal or retroactively authorize pending jobs; release evidence remains in
+the web surface's GOO-654-LAUNCH.md checklist.
+
+Queued cloud recordings recheck stored consent before either upload path. A take without consent
+for the current disclosure waits instead of failing: parked with its WAV, record and retry budget
+untouched, checked once per drain pass, and re-queued when the next consent write lands (the
+record-time prompt still asks). Pinned through the real queue harness in
+`recordingConsentWait.test.ts`, both duration paths.
+
+Consent is per account (GOO-654 review, Copilot): grants are keyed by uid, the record-time prompt
+and the drain each ask about the account concerned, and a merged anonymous account's grant carries
+to the takes it recorded (`mergedFrom`) but not to the destination's own. A current device-wide
+grant goes to the account signed in at the first launch after the update. The transcription
+engine choice stays device-wide. Fingerprint unchanged.

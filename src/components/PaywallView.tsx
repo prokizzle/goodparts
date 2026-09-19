@@ -176,7 +176,7 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
         </Text>
         <View style={styles.links}>
           <TouchableOpacity activeOpacity={ActiveOpacity}
-            onPress={() => openLink('https://feelingmindful.com/apps/good-parts/privacy')}
+            onPress={() => openLink('https://goodparts.ai/privacy')}
             accessibilityRole="link"
             hitSlop={FOOTER_LINK_SLOP}
           >

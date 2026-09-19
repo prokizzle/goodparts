@@ -76,16 +76,27 @@ jest.mock('../../supabase/journal', () => ({
   createEntryAudioUploadUrl: (...args: unknown[]) => mockCreateUploadUrl(...args),
   deleteEntryAudio: (...args: unknown[]) => mockDeleteEntryAudio(...args),
 }));
-jest.mock('../transcription/registry', () => ({ activeTranscriberId: () => 'cloudAssemblyAI' }));
-jest.mock('../transcription/cloudAssemblyAI', () => ({
-  cloudAssemblyAITranscriber: {
-    id: 'cloudAssemblyAI',
-    isReady: () => Promise.resolve(true),
-    prepare: (...args: unknown[]) => mockPrepare(...args),
-    transcribe: (...args: unknown[]) => mockTranscribe(...args),
-    release: () => {},
-  },
+jest.mock('../transcriptionPreference', () => ({
+  hasCloudConsentForTake: async () => true,
+  onCloudConsentGranted: () => () => {},
 }));
+jest.mock('../transcription/registry', () => ({ activeTranscriberId: () => 'cloudAssemblyAI' }));
+jest.mock('../transcription/cloudAssemblyAI', () => {
+  // recording.ts checks `instanceof TranscribeOwnershipMismatchError` against the class it
+  // imports from this module; the mock exports its own so that check has something real to run
+  // against instead of `instanceof undefined`.
+  class TranscribeOwnershipMismatchError extends Error {}
+  return {
+    TranscribeOwnershipMismatchError,
+    cloudAssemblyAITranscriber: {
+      id: 'cloudAssemblyAI',
+      isReady: () => Promise.resolve(true),
+      prepare: (...args: unknown[]) => mockPrepare(...args),
+      transcribe: (...args: unknown[]) => mockTranscribe(...args),
+      release: () => {},
+    },
+  };
+});
 
 type Recording = typeof import('../recording');
 

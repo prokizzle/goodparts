@@ -1,0 +1,4 @@
+// Keep all grant surfaces on the same wording; bump CLOUD_CONSENT_VERSION when it changes.
+export const HEALTH_PRIVACY_URL = 'https://goodparts.ai/consumer-health-privacy';
+export const PRIVACY_REQUEST_URL = 'mailto:privacy@feelingmindful.com?subject=GoodParts%20privacy%20request';
+export const CLOUD_DISCLOSURE = 'Allow GoodParts to collect your recording and journal text to transcribe, store and analyse your journal? Audio goes through Supabase to AssemblyAI (EU). Text and derived emotional, relationship and mental-health information are processed using Google Cloud, Vercel AI Gateway and its listed inference providers. We do not permit training on your journal content. ChatGPT sharing requires a separate connection. You can request withdrawal, access or deletion from Settings, then Privacy & data. Withdrawal stops the affected features; it does not itself delete existing entries. Recipient details: goodparts.ai/consumer-health-privacy.';

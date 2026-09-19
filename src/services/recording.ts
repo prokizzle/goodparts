@@ -1,3 +1,4 @@
+import { hasCloudConsentForTake, onCloudConsentGranted } from './transcriptionPreference';
 import { AudioModule, setAudioModeAsync } from 'expo-audio';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
 import { AppState, Platform, type AppStateStatus } from 'react-native';
@@ -106,7 +107,10 @@ import {
 import type { Transcriber, TranscribeOptions } from './transcription/types';
 import { transcriptionSentryContext } from './transcription/transcribeDiagnostics';
 import { activeTranscriberId } from './transcription/registry';
-import { cloudAssemblyAITranscriber } from './transcription/cloudAssemblyAI';
+import {
+  cloudAssemblyAITranscriber,
+  TranscribeOwnershipMismatchError,
+} from './transcription/cloudAssemblyAI';
 import { shouldQueueForLater } from './transcriptionOfflineState';
 import { isOnline } from './network';
 import { shouldUseAsyncTranscription } from './transcription/asyncTranscriptionState';
@@ -822,6 +826,14 @@ let discardsInFlight: ReadonlyMap<string, Promise<DiscardOutcome>> = new Map();
 let mergedOwners: readonly MergedTakeOwner[] = [];
 /** Serializes the merged-owner list's read-merge-write; see persistMergedOwners. */
 let mergedOwnersChain: Promise<boolean> = Promise.resolve(true);
+/**
+ * Takes the drain parked because their owner held no consent for the current cloud disclosure
+ * (GOO-654), by jobId. Re-queued by the next consent write; a relaunch or session resume re-checks
+ * them anyway. Replaced rather than mutated.
+ */
+let consentWaiting: ReadonlySet<string> = new Set();
+/** Unsubscribes the consent-grant listener; set once, by the first configureTranscription. */
+let stopConsentListener: (() => void) | null = null;
 
 /** Stringified monotonic counter: "1", "2", "3", … (deterministic id source). */
 function nextJobId(): string {
@@ -840,7 +852,28 @@ function wavPathForJob(jobId: string): string {
  */
 export function configureTranscription(cb: TranscriptionCallbacks): void {
   transcriptionCallbacks = cb;
+  stopConsentListener ??= onCloudConsentGranted(() => void resumeConsentWaitingTakes());
   void ensureTranscriptionStartup();
+}
+
+/**
+ * Re-queue the takes the drain parked for want of consent (GOO-654), after a consent write. Only the
+ * live account's, and never one being discarded or held by the worker (see resumeCandidates); the
+ * rest stay remembered for a later grant, and a session resume re-checks them regardless. The drain
+ * asks again, so a grant that does not cover a take parks it again rather than sending it.
+ */
+async function resumeConsentWaitingTakes(): Promise<void> {
+  const uid = activeUid();
+  if (!uid || consentWaiting.size === 0) return;
+  const heldJobId = workerJob?.jobId ?? null;
+  const resumed = resumeCandidates(persistedJobs, uid, discardsInFlight, heldJobId).filter((job) =>
+    consentWaiting.has(job.jobId),
+  );
+  if (resumed.length === 0) return;
+  const resumedIds = new Set(resumed.map((job) => job.jobId));
+  consentWaiting = new Set([...consentWaiting].filter((jobId) => !resumedIds.has(jobId)));
+  for (const job of resumed) queueState = enqueue(queueState, job);
+  void drainTranscriptions();
 }
 
 /**
@@ -1460,9 +1493,51 @@ async function drainTranscriptions(): Promise<void> {
       // whisper, prepare() IS ensureContext() and already short-circuits
       // instantly once the context is cached in memory, so this is
       // behavior-identical to the previous ad-hoc context-variable fast path.
-      // Resolve the active engine ONCE per job so prepare() and transcribe() below
-      // are guaranteed the same transcriber (and to avoid repeated selector calls).
-      const transcriber = getActiveTranscriber();
+      // Resolved once for the gates below, and again below the gates: `let`, not `const`, because
+      // the consent-gate await can complete a preference hydration that was still in flight when
+      // this iteration started, and the object used to prepare()/transcribe() must reflect it
+      // rather than whatever the selector returned before hydration landed. Unreachable today
+      // (activeTranscriberId() ignores the stored choice entirely while
+      // ON_DEVICE_TRANSCRIPTION_SELECTABLE is false — see registry.ts), but the two resolutions
+      // keep this correct once that flag flips on.
+      let transcriber = getActiveTranscriber();
+      // The id the gates below evaluate. Compared against the re-resolution after the gates: if a
+      // hydration lands mid-await and flips the active engine, `transcriber` at that point would be
+      // an engine the gates never ran against — an on-device grant (or no grant needed at all)
+      // would silently authorize a cloud upload. Comparing ids, not object identity, is the whole
+      // point: it is exactly the engine identity the consent/offline checks reasoned about.
+      const gatedTranscriberId = transcriber.id;
+
+      // Consent gate (GOO-654): nothing goes to the cloud engine unless the take's owner holds
+      // consent for the CURRENT disclosure. A bumped CLOUD_CONSENT_VERSION leaves every take queued
+      // before the update without it. Such a take waits, like an offline one, rather than failing:
+      // parked (WAV, record and retry budget untouched, card left as it is) and remembered, so the
+      // next consent write re-queues it (resumeConsentWaitingTakes). Parking also takes it out of
+      // the runtime queue, so the drain checks it once per pass rather than looping on it.
+      // Relaunch and Retry reach this without the recording UI, where the prompt lives; the prompt
+      // still appears on the next record tap, and accepting it drains the take.
+      if (transcriber.id === 'cloudAssemblyAI') {
+        const consented = await hasCloudConsentForTake(job);
+        // The session can rotate while that AsyncStorage read is pending (the ownership check at
+        // the head of this iteration is now stale): re-check ownership against the CURRENT session
+        // before acting on the result, and park or defer exactly as that earlier check would.
+        // Otherwise a job owned by A could pass this gate on A's grant and then transcribe/upload
+        // under B once the await resolves.
+        const ownership = guardOwnershipBeforeSubmit(job);
+        if (ownership === 'deferred') break;
+        if (ownership === 'parked') continue;
+        if (!consented) {
+          Sentry.addBreadcrumb({
+            category: 'transcription',
+            level: 'info',
+            message: 'take waiting for cloud consent',
+            data: { jobId: job.jobId },
+          });
+          consentWaiting = new Set([...consentWaiting, job.jobId]);
+          queueState = parkJob(queueState, job.jobId);
+          continue;
+        }
+      }
 
       // Offline gate (§9.5): a cloud upload needs connectivity. When offline, don't
       // attempt a doomed upload — mark the card 'offline' (not failed), leave the job at
@@ -1476,6 +1551,26 @@ async function drainTranscriptions(): Promise<void> {
         queueState = deferJob(queueState, job.jobId);
         registerReconnectDrain();
         break;
+      }
+
+      // Re-resolve at the point of use, below every gate's await: see the comment on the first
+      // resolution above.
+      transcriber = getActiveTranscriber();
+
+      // If a preference hydration landed during one of the gate awaits above, `transcriber` here
+      // can now disagree with `gatedTranscriberId` — the engine the consent/offline checks actually
+      // evaluated. Using it anyway would mean an on-device (or already-cloud-consented) gate result
+      // authorizing a DIFFERENT engine's upload, which is exactly the privacy hole this guards:
+      // a take could reach the cloud without the consent gate ever having evaluated the cloud
+      // engine. Fix, not workaround: defer this job (it stays at the head of the runtime queue,
+      // `activeId` cleared) and `continue` so the very next loop iteration re-evaluates it from the
+      // top — ownership check, consent gate and offline gate all re-run against whatever engine is
+      // now active. This provably cannot spin: `getActiveTranscriber()` only changes when a
+      // preference hydration resolves, which happens at most once per app session, so this branch
+      // can defer-and-retry the same job at most once before the two resolutions agree.
+      if (transcriber.id !== gatedTranscriberId) {
+        queueState = deferJob(queueState, job.jobId);
+        continue;
       }
 
       let ready = true;
@@ -1600,6 +1695,11 @@ async function drainTranscriptions(): Promise<void> {
           // it before the request and hands it to the request, so a take discarded before the send
           // is not sent and a request in flight is dropped rather than holding up the discard.
           signal: discardSignal,
+          // The recording account, re-checked by the cloud engine immediately before the request
+          // (GOO-654): the ownership gate above this block ran before the awaits inside
+          // transcribe() (WAV read, session resolution), so it is stale by the time the request
+          // would go out. See TranscribeOwnershipMismatchError below.
+          expectedUid: job.uid ?? null,
         });
         if (discardsInFlight.has(job.jobId)) {
           queueState = failJob(queueState, job.jobId);
@@ -1652,6 +1752,20 @@ async function drainTranscriptions(): Promise<void> {
         // deleted. An engine that stopped for the discard (its signal, above) lands here too.
         if (discardsInFlight.has(job.jobId)) {
           queueState = failJob(queueState, job.jobId);
+          continue;
+        }
+        // The cloud engine's own last-instant re-check refused to send (GOO-654): the live
+        // session was no longer this take's owner by the time transcribe() reached the request.
+        // Same treatment as every other ownership check in this function — parked or deferred for
+        // the take's own owner, never failed, and never reported (the guard working as intended).
+        if (e instanceof TranscribeOwnershipMismatchError) {
+          const ownership = guardOwnershipBeforeSubmit(job);
+          if (ownership === 'deferred') break;
+          // 'parked' or (rarely) 'proceed' — activeUid() can already agree with job.uid again by
+          // the time we re-check, even though the engine caught a live session that briefly
+          // disagreed. Either way nothing was sent, so park conservatively rather than treat a
+          // caught cross-account attempt as safe to retry immediately.
+          queueState = parkJob(queueState, job.jobId);
           continue;
         }
         // A save gated by the server trial/quota is EXPECTED, not a defect: the
@@ -1795,10 +1909,12 @@ async function enqueueTranscription(
   // The one exception to "never re-derived" is a proven merge (GOO-526): a take started under an
   // anonymous account whose journal has since moved into a permanent account is that account's,
   // so the start-time owner is stamped through the merged-owner list.
-  const job: TranscriptionJob = {
-    jobId, wavUri, durationSec, promptId, subject, createdAt,
-    uid: ownerAfterMerge(ownerUid ?? activeUid(), mergedOwners),
-  };
+  // Stamped through restampMergedJobs rather than ownerAfterMerge alone, so a re-owned take also
+  // records the account it was recorded under, whose consent covers it (GOO-654).
+  const [job] = restampMergedJobs(
+    [{ jobId, wavUri, durationSec, promptId, subject, createdAt, uid: ownerUid ?? activeUid() }],
+    mergedOwners,
+  );
   const persisted = await persistAddJob(job);
   // A merge proven while the add waited on the persist chain re-stamped the durable copy there;
   // the runtime copy gets the same stamp here.

@@ -145,3 +145,42 @@ separate `feeling-mindful-supabase` repo; this repo holds only the client half.
 - **Created**: 2026-07-29 (Phase: Intent)
 - **Status**: Accepted
 - **Note**: Documented from existing implementation
+
+### GOO-654 disclosure amendment, 2026-09-19
+
+Cloud disclosure includes downstream text analysis and a rights-request path. All grant
+surfaces share that wording. Grants persist disclosure version `2026-09-19`; hydration rejects
+old/unversioned or invalid timestamps so the recording-time prompt obtains a fresh grant.
+This device-local record does not claim account-wide withdrawal or authorize old queued work.
+See the [launch evidence checklist](../../../goodparts-web/GOO-654-LAUNCH.md).
+
+Grants are per account (GOO-654 review). The record holds `cloudConsents` keyed by uid; the engine
+choice stays device-wide. The record-time prompt reads the signed-in account's own grant, so a
+second account on the device sees the disclosure and consents itself, and a queued take goes to
+the cloud only on the grant of the owner stamped on it, never the session's. A take re-owned by a
+proven merge (GOO-526) records `mergedFrom`, and the anonymous account's grant covers that take
+only; the destination's own takes need its own grant. A current, session-less grant — one given on
+this build while no session existed yet — is held unbound and claimed by the first account signed
+in (RecordingProvider, on each uid change). This is **not** a migration path from the build before
+this one: `main` never wrote `cloudConsentVersion`, and `parseTranscriptionPreference`/
+`currentGrant` require an exact version match, so a genuinely pre-GOO-654 `cloudConsentGrantedAt`
+is unversioned and is dropped as outdated, not read into the unbound slot. Every existing install
+is re-prompted for the current disclosure; nothing carries a grant forward across that upgrade. A
+take without its owner's current grant is parked, not failed, and drains when that grant is
+written.
+
+### Rollback safety amendment, 2026-09-19
+
+An unbound grant is serialized under its own `unboundCloudConsent` key, never as the legacy
+top-level `cloudConsentGrantedAt` + `cloudConsentVersion` pair the build before per-account
+consent reads. That build has no notion of per-account consent: it treats
+`cloudConsentGrantedAt` as one device-wide grant covering whoever is signed in when it runs.
+Writing an unbound grant back under that key — reachable whenever onboarding runs before any
+session exists — would mean an OTA rollback to that build treats it as consent for **whatever
+account happens to be live after the rollback**, not necessarily the account this build meant to
+eventually bind it to, and without that account ever having seen the disclosure. **A rollback
+past this change re-prompts every account for consent; it never silently carries one forward
+to an account that has not seen the disclosure.** Reading a legacy `cloudConsentGrantedAt` stamp
+is unaffected and stays read-only compatibility for genuinely older storage this build did not
+itself write (a real pre-per-account install, or one written by an even older bundle after a
+rollback past this one) — this build simply never writes that key again.

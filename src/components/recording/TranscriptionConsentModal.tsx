@@ -1,5 +1,6 @@
+import { CLOUD_DISCLOSURE } from '../../services/cloudDisclosure';
 import React from 'react';
-import { Modal, View, Text, TouchableOpacity } from 'react-native';
+import { Modal, ScrollView, View, Text, TouchableOpacity } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { makeStyles } from './TranscriptionConsentModal.styles';
 import { ON_DEVICE_TRANSCRIPTION_SELECTABLE } from '../../services/transcription/transcriberConfig';
@@ -7,9 +8,7 @@ import { ON_DEVICE_TRANSCRIPTION_SELECTABLE } from '../../services/transcription
 // Declining has to offer something true. While on-device is selectable it is a second engine
 // ("keep it on my device"); while it is not (v1, GOO-574) it is only "not this take", and
 // promising a Settings switch that no longer exists would be worse than the friction it saves.
-const BODY = ON_DEVICE_TRANSCRIPTION_SELECTABLE
-  ? "Your recording is sent securely off-device, transcribed, then deleted. It's never used to train AI. You can switch to Private (on-device) mode anytime in Settings."
-  : "Your recording is sent securely off-device, transcribed, then deleted. It's never used to train AI.";
+const BODY = CLOUD_DISCLOSURE;
 const DECLINE_LABEL = ON_DEVICE_TRANSCRIPTION_SELECTABLE ? 'Keep it on my device' : 'Not now';
 const DECLINE_A11Y_LABEL = ON_DEVICE_TRANSCRIPTION_SELECTABLE
   ? 'Keep transcription on device'
@@ -44,7 +43,7 @@ export function TranscriptionConsentModal({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onDecline}>
       <View style={styles.backdrop}>
-        <View style={styles.card}>
+        <ScrollView style={styles.card} contentContainerStyle={styles.cardContent}>
           <Text style={[type.title2, styles.title, { color: colors.textPrimary }]}>
             Transcribe in the cloud?
           </Text>
@@ -71,7 +70,7 @@ export function TranscriptionConsentModal({
               {DECLINE_LABEL}
             </Text>
           </TouchableOpacity>
-        </View>
+        </ScrollView>
       </View>
     </Modal>
   );
