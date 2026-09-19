@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { Linking, StyleSheet } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as Sentry from '@sentry/react-native';
 import EntryDetail from '../../../../app/entry/[id]';
@@ -158,6 +158,25 @@ describe('EntryDetail', () => {
       withEntry({ status: 'analyzing', analysis: undefined, transcript: 'i want to hurt myself' });
       await render(<EntryDetail />);
       expect(screen.getByText(CRISIS_RESOURCES.heading)).toBeTruthy();
+    });
+
+    // [id] is a dynamic route: moving to the next entry re-renders this screen rather than
+    // mounting a new one, so a failure message from one entry must not carry to the next.
+    it('does not carry a failed-open message over to the next entry', async () => {
+      const crisis = { transcript: 'i want to hurt myself' };
+      mountStore({
+        entries: [{ ...entry('entry-1', 'enriched'), ...crisis }, { ...entry('entry-2', 'enriched'), ...crisis }],
+      });
+      jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no dialer'));
+
+      const view = await render(<EntryDetail />);
+      await fireEvent.press(screen.getByRole('button', { name: CRISIS_RESOURCES.actions[0].accessibilityLabel }));
+      await waitFor(() => expect(screen.getByText(CRISIS_RESOURCES.fallback)).toBeTruthy());
+
+      mockId = 'entry-2';
+      await view.rerender(<EntryDetail />);
+      expect(screen.getByText(CRISIS_RESOURCES.heading)).toBeTruthy();
+      expect(screen.queryByText(CRISIS_RESOURCES.fallback)).toBeNull();
     });
   });
 });

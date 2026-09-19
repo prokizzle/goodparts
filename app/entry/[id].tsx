@@ -207,7 +207,10 @@ export default function EntryDetail() {
         {/* GOO-649, decision 019: above the feel and the reflection, so the user reads it
             before any model-written text about this entry. Not gated on isEnriched, because
             the transcript exists before analysis does. */}
-        <CrisisResourcesCard texts={[entry.transcript, analysis?.summary]} />
+        {/* Keyed by entry: this dynamic route re-renders for the next entry rather than
+            remounting, and a failed-open message from one entry must not show on another.
+            The remount also cancels the old card's pending taps. */}
+        <CrisisResourcesCard key={entry.id} texts={[entry.transcript, analysis?.summary]} />
 
         {isEnriched && (mood || themes.length > 0) && (
           <>
