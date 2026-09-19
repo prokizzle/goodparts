@@ -1,0 +1,419 @@
+/**
+ * The unreadable-session escape through the real bootstrap (GOO-535).
+ *
+ * `config.ts` and `secureStorage.ts` are outside the coverage gate, so these drive the real
+ * `ensureSupabaseAuth` / `startFreshSession` over the real session storage adapter. Only the edges
+ * are faked: expo-secure-store and AsyncStorage as in-memory maps, and a Supabase client whose
+ * auth reads and writes the session through the storage adapter it was given, as supabase-js does.
+ * A new process launch is a fresh `jest.isolateModules` require; the maps outlive it, as the
+ * device's storage does.
+ */
+
+const URL_REF = 'abcref';
+const SESSION_KEY = `sb-${URL_REF}-auth-token`;
+const COUNT_KEY = 'goodparts.sessionUnreadableLaunches';
+const MARKER_KEY = `goodparts.sessionPresent.${SESSION_KEY}`;
+
+/** Native SecureStore contents. */
+const mockSecure = new Map<string, string>();
+/** SecureStore keys whose value cannot be decrypted: a get throws until the key is deleted. */
+const mockPoisoned = new Set<string>();
+/** SecureStore keys whose delete throws, as a Keystore that will not let the item go. */
+const mockUndeletable = new Set<string>();
+/** AsyncStorage contents. */
+const mockAsync = new Map<string, string>();
+/** What a poisoned get throws. The default is not a Keystore signature, so no retry sleeps. */
+const mockPoisonMessage = { value: 'DecryptException: cipher rejected the stored value' };
+/** Every storage mutation and sign-in, in order. */
+const mockOrder: string[] = [];
+const mockSignInAnonymously = jest.fn();
+const mockCaptureMessage = jest.fn();
+
+jest.mock('react-native-url-polyfill/auto', () => ({}));
+jest.mock('@sentry/react-native', () => ({
+  captureException: jest.fn(),
+  captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
+}));
+jest.mock('../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
+jest.mock('expo-secure-store', () => ({
+  AFTER_FIRST_UNLOCK: 'AFTER_FIRST_UNLOCK',
+  getItemAsync: async (key: string) => {
+    if (mockPoisoned.has(key)) throw new Error(mockPoisonMessage.value);
+    return mockSecure.get(key) ?? null;
+  },
+  setItemAsync: async (key: string, value: string) => {
+    mockOrder.push(`secure set ${key}`);
+    mockPoisoned.delete(key);
+    mockSecure.set(key, value);
+  },
+  deleteItemAsync: async (key: string) => {
+    if (mockUndeletable.has(key)) throw new Error('DecryptException: delete refused');
+    mockOrder.push(`secure delete ${key}`);
+    mockPoisoned.delete(key);
+    mockSecure.delete(key);
+  },
+}));
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: {
+    getItem: async (key: string) => mockAsync.get(key) ?? null,
+    setItem: async (key: string, value: string) => {
+      mockOrder.push(`async set ${key}=${value}`);
+      mockAsync.set(key, value);
+    },
+    removeItem: async (key: string) => {
+      mockOrder.push(`async remove ${key}`);
+      mockAsync.delete(key);
+    },
+  },
+}));
+jest.mock('@supabase/supabase-js', () => ({
+  createClient: (
+    _url: string,
+    _key: string,
+    options: { auth: { storage: { getItem(k: string): Promise<string | null>; setItem(k: string, v: string): Promise<void> } } },
+  ) => {
+    const storage = options.auth.storage;
+    return {
+      auth: {
+        getSession: async () => {
+          const raw = await storage.getItem(`sb-abcref-auth-token`);
+          // Like auth-js, a stored value that is not a valid session reads as no session.
+          let session: { user?: { id: string } } | null = null;
+          try {
+            session = raw ? JSON.parse(raw) : null;
+          } catch {
+            session = null;
+          }
+          return { data: { session: session?.user ? session : null }, error: null };
+        },
+        signInAnonymously: async () => {
+          const id = mockSignInAnonymously();
+          mockOrder.push(`signInAnonymously ${id}`);
+          // A real network round trip: lets a second caller arrive while this one is in flight.
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          await storage.setItem(`sb-abcref-auth-token`, JSON.stringify({ user: { id } }));
+          return { data: { user: { id } }, error: null };
+        },
+      },
+    };
+  },
+}));
+
+type Config = typeof import('../config');
+
+/** One process launch: a fresh config.ts and secureStorage.ts over the same device storage. */
+function launch(): Config {
+  let config!: Config;
+  jest.isolateModules(() => {
+    config = require('../config');
+  });
+  return config;
+}
+
+/** A persisted session whose count key the Keystore can no longer decrypt, in two chunks. */
+function storeUnreadableBlob(): void {
+  mockSecure.set(`${SESSION_KEY}.chunks`, JSON.stringify({ n: 2, len: 10 }));
+  mockSecure.set(`${SESSION_KEY}.chunk.0`, 'abcde');
+  mockSecure.set(`${SESSION_KEY}.chunk.1`, 'fghij');
+  mockPoisoned.add(`${SESSION_KEY}.chunks`);
+  mockAsync.set(MARKER_KEY, '1');
+}
+
+/** A readable persisted session for `uid`, as the adapter writes it. */
+function storeReadableSession(uid: string): void {
+  const value = JSON.stringify({ user: { id: uid } });
+  mockSecure.set(`${SESSION_KEY}.chunks`, JSON.stringify({ n: 1, len: value.length }));
+  mockSecure.set(`${SESSION_KEY}.chunk.0`, value);
+  mockAsync.set(MARKER_KEY, '1');
+}
+
+async function bootstrapError(config: Config): Promise<unknown> {
+  return config.ensureSupabaseAuth().then(
+    () => {
+      throw new Error('expected the bootstrap to refuse');
+    },
+    (e: unknown) => e,
+  );
+}
+
+const count = () => mockAsync.get(COUNT_KEY) ?? null;
+const sessionKeysLeft = () => [...mockSecure.keys()].filter((k) => k.startsWith(SESSION_KEY));
+
+const ORIGINAL_ENV = { ...process.env };
+
+beforeEach(() => {
+  mockSecure.clear();
+  mockPoisoned.clear();
+  mockUndeletable.clear();
+  mockAsync.clear();
+  mockOrder.length = 0;
+  mockCaptureMessage.mockReset();
+  mockPoisonMessage.value = 'DecryptException: cipher rejected the stored value';
+  let n = 0;
+  mockSignInAnonymously.mockReset().mockImplementation(() => `anon-${++n}`);
+  process.env = {
+    ...ORIGINAL_ENV,
+    EXPO_PUBLIC_USE_SUPABASE: 'true',
+    EXPO_PUBLIC_SUPABASE_URL: `https://${URL_REF}.supabase.co`,
+    EXPO_PUBLIC_SUPABASE_ANON_KEY: 'anon-key',
+  };
+});
+
+afterAll(() => {
+  process.env = ORIGINAL_ENV;
+});
+
+describe('an unreadable session blob', () => {
+  it('refuses with SessionUnreadableError and mints nobody', async () => {
+    storeUnreadableBlob();
+    const config = launch();
+
+    const error = await bootstrapError(config);
+
+    expect(error).toBeInstanceOf(config.SessionUnreadableError);
+    expect((error as Error).name).toBe('SessionUnreadableError');
+    expect((error as Error).message).toBe(
+      'Your session could not be read from secure storage. Please try again.',
+    );
+    expect((error as { offerFreshStart: boolean }).offerFreshStart).toBe(false);
+    expect(mockSignInAnonymously).not.toHaveBeenCalled();
+  });
+
+  it('counts one per launch, never per retry within a launch', async () => {
+    storeUnreadableBlob();
+    const first = launch();
+    await bootstrapError(first);
+    await bootstrapError(first);
+    await bootstrapError(first);
+    expect(count()).toBe('1');
+
+    const second = launch();
+    await bootstrapError(second);
+    await bootstrapError(second);
+    expect(count()).toBe('2');
+    expect(mockSignInAnonymously).not.toHaveBeenCalled();
+  });
+
+  it('offers the fresh start from the third launch, and on its retries', async () => {
+    storeUnreadableBlob();
+    for (let i = 0; i < 2; i += 1) {
+      const error = await bootstrapError(launch());
+      expect((error as { offerFreshStart: boolean }).offerFreshStart).toBe(false);
+    }
+    const third = launch();
+    expect(((await bootstrapError(third)) as { offerFreshStart: boolean }).offerFreshStart).toBe(true);
+    expect(((await bootstrapError(third)) as { offerFreshStart: boolean }).offerFreshStart).toBe(true);
+    expect(count()).toBe('3');
+    expect(mockSignInAnonymously).not.toHaveBeenCalled();
+  });
+
+  it('still refuses after the Keystore retry policy is spent on a Keystore-signature failure', async () => {
+    storeUnreadableBlob();
+    mockPoisonMessage.value = 'Could not decrypt the value: keystore';
+    const config = launch();
+
+    const error = await bootstrapError(config);
+
+    expect(error).toBeInstanceOf(config.SessionUnreadableError);
+    expect(count()).toBe('1');
+    expect(mockSignInAnonymously).not.toHaveBeenCalled();
+  });
+
+  it('still refuses a locked iOS keychain, but never counts it as an unreadable launch', async () => {
+    storeUnreadableBlob();
+    mockPoisonMessage.value = 'User interaction is not allowed.';
+
+    for (let i = 0; i < 3; i += 1) {
+      const error = await bootstrapError(launch());
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).name).toBe('SessionUnreadableError');
+      expect((error as { offerFreshStart: boolean }).offerFreshStart).toBe(false);
+    }
+
+    expect(count() ?? '0').toBe('0');
+    expect(mockSignInAnonymously).not.toHaveBeenCalled();
+  });
+
+  it('does not let a locked launch reach the offer from a count raised by real failures', async () => {
+    storeUnreadableBlob();
+    mockAsync.set(COUNT_KEY, '3');
+    mockPoisonMessage.value = 'errSecInteractionNotAllowed';
+
+    const error = await bootstrapError(launch());
+
+    // A locked device is not the permanent failure the offer exists for, whatever the count says.
+    expect((error as { offerFreshStart: boolean }).offerFreshStart).toBe(false);
+    expect(count()).toBe('3');
+  });
+});
+
+describe('startFreshSession', () => {
+  it('removes every chunk, the legacy copy and the marker, resets the count, reports, and mints once', async () => {
+    storeUnreadableBlob();
+    mockAsync.set(SESSION_KEY, 'legacy plaintext copy');
+    mockAsync.set(COUNT_KEY, '3');
+    const config = launch();
+
+    const uid = await config.startFreshSession();
+
+    expect(uid).toBe('anon-1');
+    expect(mockSignInAnonymously).toHaveBeenCalledTimes(1);
+    // Every piece of the old blob went BEFORE the new session was written.
+    const signIn = mockOrder.indexOf('signInAnonymously anon-1');
+    for (const key of [`${SESSION_KEY}.chunks`, `${SESSION_KEY}.chunk.0`, `${SESSION_KEY}.chunk.1`]) {
+      const deleted = mockOrder.indexOf(`secure delete ${key}`);
+      expect(deleted).toBeGreaterThanOrEqual(0);
+      expect(deleted).toBeLessThan(signIn);
+    }
+    expect(mockOrder.indexOf(`async remove ${SESSION_KEY}`)).toBeLessThan(signIn);
+    expect(mockOrder.indexOf(`async remove ${MARKER_KEY}`)).toBeLessThan(signIn);
+    // What is left is the new session alone.
+    const { data } = await config.supabase.auth.getSession();
+    expect(data.session?.user.id).toBe('anon-1');
+    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.chunk.0`, `${SESSION_KEY}.chunks`]);
+    expect(mockAsync.has(SESSION_KEY)).toBe(false);
+    expect(count() ?? '0').toBe('0');
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage).toHaveBeenCalledWith('session unreadable: user started fresh', {
+      level: 'warning',
+      tags: { flow: 'sessionUnreadable' },
+      extra: { launches: 3 },
+    });
+  });
+
+  it('never deletes a session that reads fine by the time the user taps', async () => {
+    // Three iOS locked-keychain launches can raise the offer on a process whose session reads.
+    storeReadableSession('perm-1');
+    mockAsync.set(COUNT_KEY, '3');
+    const config = launch();
+
+    await expect(config.startFreshSession()).resolves.toBe('perm-1');
+
+    expect(mockSignInAnonymously).not.toHaveBeenCalled();
+    expect(mockOrder.filter((op) => op.startsWith('secure delete'))).toEqual([]);
+    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.chunk.0`, `${SESSION_KEY}.chunks`]);
+    expect(mockAsync.get(MARKER_KEY)).toBe('1');
+    expect(count() ?? '0').toBe('0');
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps the offer, and the count, when the removal does not take', async () => {
+    storeUnreadableBlob();
+    mockUndeletable.add(`${SESSION_KEY}.chunks`);
+    mockAsync.set(COUNT_KEY, '2');
+    const config = launch();
+    const shown = await bootstrapError(config);
+    expect((shown as { offerFreshStart: boolean }).offerFreshStart).toBe(true);
+
+    const error = await config.startFreshSession().then(
+      () => {
+        throw new Error('expected the fresh start to refuse');
+      },
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(config.SessionUnreadableError);
+    expect((error as { offerFreshStart: boolean }).offerFreshStart).toBe(true);
+    expect(count()).toBe('3');
+    expect(mockSignInAnonymously).not.toHaveBeenCalled();
+  });
+
+  it('mints exactly one account for two concurrent taps', async () => {
+    storeUnreadableBlob();
+    const config = launch();
+
+    const [a, b] = await Promise.all([config.startFreshSession(), config.startFreshSession()]);
+
+    expect(a).toBe('anon-1');
+    expect(b).toBe('anon-1');
+    expect(mockSignInAnonymously).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits out a bootstrap already in flight, then starts fresh', async () => {
+    storeUnreadableBlob();
+    const config = launch();
+
+    const bootstrap = config.ensureSupabaseAuth();
+    const fresh = config.startFreshSession();
+
+    await expect(bootstrap).rejects.toBeInstanceOf(config.SessionUnreadableError);
+    await expect(fresh).resolves.toBe('anon-1');
+    expect(mockSignInAnonymously).toHaveBeenCalledTimes(1);
+  });
+
+  it('mints once for two taps landing during a bootstrap, and joins a later bootstrap to it', async () => {
+    storeUnreadableBlob();
+    const config = launch();
+
+    const bootstrap = config.ensureSupabaseAuth();
+    const taps = [config.startFreshSession(), config.startFreshSession()];
+    await bootstrap.catch(() => undefined);
+    const later = config.ensureSupabaseAuth();
+
+    await expect(Promise.all([...taps, later])).resolves.toEqual(['anon-1', 'anon-1', 'anon-1']);
+    expect(mockSignInAnonymously).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-reads after the bootstrap it waited for, so a session that bootstrap found is kept', async () => {
+    storeReadableSession('perm-1');
+    const config = launch();
+
+    const bootstrap = config.ensureSupabaseAuth();
+    const fresh = config.startFreshSession();
+
+    await expect(bootstrap).resolves.toBe('perm-1');
+    await expect(fresh).resolves.toBe('perm-1');
+    expect(mockOrder.filter((op) => op.startsWith('secure delete'))).toEqual([]);
+    expect(mockSignInAnonymously).not.toHaveBeenCalled();
+  });
+
+  it('leaves the next launch reading the new session, not minting again', async () => {
+    storeUnreadableBlob();
+    await launch().startFreshSession();
+
+    const uid = await launch().ensureSupabaseAuth();
+
+    expect(uid).toBe('anon-1');
+    expect(mockSignInAnonymously).toHaveBeenCalledTimes(1);
+    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.chunk.0`, `${SESSION_KEY}.chunks`]);
+  });
+});
+
+describe('the count resets whenever bootstrap returns a session', () => {
+  it('on a successful read of the existing session', async () => {
+    storeReadableSession('perm-1');
+    mockAsync.set(COUNT_KEY, '2');
+
+    await expect(launch().ensureSupabaseAuth()).resolves.toBe('perm-1');
+
+    expect(count() ?? '0').toBe('0');
+    expect(mockSignInAnonymously).not.toHaveBeenCalled();
+  });
+
+  it('on a first-launch anonymous mint', async () => {
+    mockAsync.set(COUNT_KEY, '2');
+
+    await expect(launch().ensureSupabaseAuth()).resolves.toBe('anon-1');
+
+    expect(count() ?? '0').toBe('0');
+  });
+});
+
+describe("the 'clear-marker-then-mint' path is unchanged", () => {
+  it('clears a stale marker before minting, exactly once', async () => {
+    mockAsync.set(MARKER_KEY, '1');
+
+    await expect(launch().ensureSupabaseAuth()).resolves.toBe('anon-1');
+
+    expect(mockSignInAnonymously).toHaveBeenCalledTimes(1);
+    expect(mockOrder.indexOf(`async remove ${MARKER_KEY}`)).toBeLessThan(
+      mockOrder.indexOf('signInAnonymously anon-1'),
+    );
+    // The fresh session re-marks itself present once written.
+    expect(mockAsync.get(MARKER_KEY)).toBe('1');
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
+  });
+});

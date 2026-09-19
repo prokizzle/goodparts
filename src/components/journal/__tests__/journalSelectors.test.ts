@@ -448,6 +448,51 @@ describe('journalEmptyPrompt', () => {
     expect(journalEmptyPrompt(0, 1, 1, true, null).text).toBe('Gathering your journal…');
   });
 
+  // GOO-535: a session this device cannot decrypt is not a network failure, and after
+  // enough launches the user is offered a way out as a second, separate control.
+  describe('an unreadable session', () => {
+    const unreadable = "Couldn't open your journal on this device. Tap to try again.";
+
+    it('says so, with retry, and withholds the fresh start below the threshold', () => {
+      expect(journalEmptyPrompt(0, 0, 0, false, 'SessionUnreadableError: x', { offerFreshStart: false })).toEqual({
+        text: unreadable,
+        action: 'retry',
+      });
+    });
+
+    it('offers the fresh start as a secondary action once the threshold is reached', () => {
+      expect(journalEmptyPrompt(0, 0, 0, false, 'SessionUnreadableError: x', { offerFreshStart: true })).toEqual({
+        text: unreadable,
+        action: 'retry',
+        secondary: 'start-fresh',
+      });
+    });
+
+    it('reads as progress while a retry or fresh start is in flight', () => {
+      expect(journalEmptyPrompt(0, 0, 0, true, null, { offerFreshStart: true })).toEqual({
+        text: 'Gathering your journal…',
+        action: 'none',
+      });
+    });
+
+    it('never offers it without a failed bootstrap behind it', () => {
+      expect(journalEmptyPrompt(0, 0, 0, false, null, { offerFreshStart: true })).toEqual({
+        text: "Nothing here yet. Speak when you're ready.",
+        action: 'record',
+      });
+      expect(journalEmptyPrompt(3, 0, 0, false, 'x', { offerFreshStart: true })).toEqual({
+        text: 'No entries match this filter.',
+        action: 'clear-filter',
+      });
+    });
+
+    it('keeps the network wording for any other failure', () => {
+      expect(journalEmptyPrompt(0, 0, 0, false, 'boom', null).text).toBe(
+        "Couldn't reach your journal. Tap to try again.",
+      );
+    });
+  });
+
   it('ranks the load error above the pending-take cases', () => {
     expect(journalEmptyPrompt(0, 1, 1, false, 'boom').action).toBe('retry');
   });

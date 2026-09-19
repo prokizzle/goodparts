@@ -5,7 +5,8 @@ import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from '../services/sentry';
 import { collection, query, orderBy, limit, getDocs, getDoc, addDoc, Timestamp, doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db, ensureAuthenticated } from '../firebase/config';
-import { USE_SUPABASE, ensureSupabaseAuth, supabase } from '../supabase/config';
+import { USE_SUPABASE, ensureSupabaseAuth, startFreshSession, supabase } from '../supabase/config';
+import { SessionUnreadableError } from '../services/sessionUnreadableEscape';
 import { redeemPendingMergeClaim } from '../supabase/auth';
 import * as sb from '../supabase/journal';
 import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboardingProfile';
@@ -186,6 +187,11 @@ interface JournalState {
   pipelineStatuses: Record<string, PipelineStatusRecord>;
   pipelineErrors: Record<string, string>;
   error: string | null;
+  /**
+   * Set when the last bootstrap failed because the persisted session could not be read (GOO-535),
+   * with whether enough launches have failed that way to offer starting fresh. Null otherwise.
+   */
+  sessionUnreadable: { offerFreshStart: boolean } | null;
   /** Feed pagination: whether another page likely exists, whether a page is in
    *  flight, and the last page-load error (entries stay visible on error). */
   hasMoreEntries: boolean;
@@ -212,6 +218,11 @@ interface JournalState {
   pendingMergeFailureNotice: (AnonymousDataWarning & { reason: ObservableClaimFailure }) | null;
 
   initialize: () => Promise<void>;
+  /**
+   * The user's confirmed "start fresh on this device" (GOO-535): discard the unreadable session,
+   * then bootstrap and load as usual. A failure leaves the empty state and its retry in place.
+   */
+  startFresh: () => Promise<void>;
   /** Clear all in-memory user data + auth back to the empty initial state (used on
    *  account deletion so a re-init failure can't leave the deleted user's data on
    *  screen). */
@@ -424,6 +435,11 @@ function publishPendingMergeFailureNotice(reason: ObservableClaimFailure): void 
   });
 }
 
+/** What the empty state needs to know about a bootstrap failure that was an unreadable session. */
+function sessionUnreadableFrom(error: unknown): JournalState['sessionUnreadable'] {
+  return error instanceof SessionUnreadableError ? { offerFreshStart: error.offerFreshStart } : null;
+}
+
 export const useJournalStore = create<JournalState>((set, get) => ({
   uid: null, isAuthenticated: false, isLoading: true,
   sessionEpoch: 0,
@@ -437,6 +453,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   pendingTranscriptions: [],
   pendingMergeFailureNotice: null,
   error: null,
+  sessionUnreadable: null,
 
   // Everything in the store that belongs to ONE account. `reset()` clears it at sign-out and
   // `initialize()` clears it when it finds a different uid than the store held — the two must
@@ -535,7 +552,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // at the swap, before the sign-in call that switched accounts returned — so by the time
       // this runs, a failed auth read below leaves the NEW account's empty store, never the
       // previous account's rows.
-      set({ isLoading: true, error: null });
+      set({ isLoading: true, error: null, sessionUnreadable: null });
       const epochBeforeAuth = get().sessionEpoch;
       const uidBeforeAuth = get().uid;
       const uid = USE_SUPABASE ? await ensureSupabaseAuth() : await ensureAuthenticated();
@@ -662,8 +679,23 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           flow: 'initialize',
         },
       });
-      set({ error: String(e), isLoading: false });
+      set({ error: String(e), isLoading: false, sessionUnreadable: sessionUnreadableFrom(e) });
     }
+  },
+
+  startFresh: async () => {
+    addAppBreadcrumb('auth', 'User chose to start fresh on this device');
+    set({ isLoading: true, error: null, sessionUnreadable: null });
+    try {
+      await startFreshSession();
+    } catch (e) {
+      Sentry.captureException(toError(e), {
+        tags: { module: 'journal', phase: 'bootstrap', operation: 'startFresh', flow: 'sessionUnreadable' },
+      });
+      set({ error: String(e), isLoading: false, sessionUnreadable: sessionUnreadableFrom(e) });
+      return;
+    }
+    await get().initialize();
   },
 
   maybeSeedOnboardingPrompts: async () => {

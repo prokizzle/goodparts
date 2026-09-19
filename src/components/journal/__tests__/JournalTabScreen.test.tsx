@@ -1,5 +1,8 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { HitTarget } from '../../../design-tokens/spacing';
+import { confirmDestructive } from '../../primitives/confirmDestructive';
 import JournalTab from '../../../../app/(tabs)/journal';
 import { useJournalStore } from '../../../store/journalStore';
 
@@ -18,6 +21,7 @@ jest.mock('../../../theme/ThemeContext', () => {
   };
   return { useTheme: () => ({ colors, type: makeTypography(colors) }) };
 });
+jest.mock('../../primitives/confirmDestructive', () => ({ confirmDestructive: jest.fn() }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
 jest.mock('../firstCompletionHandoff', () => ({ firstCompletionHandoff: () => null }));
@@ -53,8 +57,21 @@ jest.mock('../journalSelectors', () => ({
   filterEntries: (entries: unknown[]) => entries,
   formatDayHeaderTitle: () => 'Today',
   formatTodayLabel: () => 'Sunday',
-  journalEmptyPrompt: (count: number, _a: number, _f: number, loading: boolean) =>
-    loading ? { text: 'Gathering your journal…', action: 'none' } : { text: 'Nothing here yet.', action: 'record' },
+  journalEmptyPrompt: (
+    count: number,
+    a: number,
+    f: number,
+    loading: boolean,
+    error: string | null,
+    unreadable?: { offerFreshStart: boolean } | null,
+  ) => {
+    // The unreadable-session case (GOO-535) runs the real selector: the screen's job is to
+    // render what it says, including the secondary action.
+    if (unreadable) {
+      return jest.requireActual('../selectors/entries').journalEmptyPrompt(count, a, f, loading, error, unreadable);
+    }
+    return loading ? { text: 'Gathering your journal…', action: 'none' } : { text: 'Nothing here yet.', action: 'record' };
+  },
 }));
 jest.mock('../../../hooks/useNetworkStatus', () => ({ useNetworkStatus: () => true }));
 jest.mock('../../../store/journalStoreSelectors', () => ({
@@ -154,5 +171,83 @@ describe('JournalTab', () => {
     setState({ serverPrompts: [prompt('a'), prompt('b'), prompt('c')] });
     await screen.rerender(<JournalTab />);
     expect(mockHeroProps.current.promptIndex).toBe(1);
+  });
+});
+
+describe('JournalTab, unreadable session (GOO-535)', () => {
+  const unreadableText = "Couldn't open your journal on this device. Tap to try again.";
+  const mockConfirm = confirmDestructive as jest.Mock;
+
+  function unreadable(offerFreshStart: boolean) {
+    setState({
+      entries: [],
+      error: 'SessionUnreadableError: Your session could not be read from secure storage. Please try again.',
+      sessionUnreadable: { offerFreshStart },
+      startFresh: jest.fn().mockResolvedValue(undefined),
+    });
+  }
+
+  it('offers only the retry before the threshold', async () => {
+    unreadable(false);
+    await render(<JournalTab />);
+
+    expect(screen.getByText(unreadableText)).toBeTruthy();
+    expect(screen.queryByText('Start fresh on this device')).toBeNull();
+    expect(screen.queryByLabelText('Start fresh on this device')).toBeNull();
+  });
+
+  it('keeps retry on the prompt itself', async () => {
+    unreadable(true);
+    await render(<JournalTab />);
+
+    await fireEvent.press(screen.getByText(unreadableText));
+
+    expect(state.initialize).toHaveBeenCalledTimes(1);
+    expect(state.startFresh).not.toHaveBeenCalled();
+  });
+
+  it('shows the fresh-start control once offered, as a button with a full hit target', async () => {
+    unreadable(true);
+    await render(<JournalTab />);
+
+    const control = screen.getByRole('button', { name: 'Start fresh on this device' });
+    expect(screen.getByText('Start fresh on this device')).toBeTruthy();
+    expect(StyleSheet.flatten(control.props.style).minHeight).toBeGreaterThanOrEqual(HitTarget);
+  });
+
+  it('asks for confirmation with the approved copy, and starts fresh only on confirm', async () => {
+    unreadable(true);
+    await render(<JournalTab />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Start fresh on this device' }));
+
+    expect(mockConfirm).toHaveBeenCalledTimes(1);
+    const options = mockConfirm.mock.calls[0][0];
+    expect(options).toMatchObject({
+      title: 'Start a new journal here?',
+      message:
+        "This device can't unlock your previous journal. If you'd signed in before, sign in again afterwards to get it back. If you never signed in, the earlier entries can't be recovered.",
+      confirmLabel: 'Start fresh',
+    });
+    expect(state.startFresh).not.toHaveBeenCalled();
+
+    await act(async () => {
+      options.onConfirm();
+    });
+
+    expect(state.startFresh).toHaveBeenCalledTimes(1);
+    expect(state.initialize).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when the confirmation is cancelled', async () => {
+    unreadable(true);
+    await render(<JournalTab />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Start fresh on this device' }));
+
+    // Cancel is the alert's own button: onConfirm is simply never called.
+    expect(mockConfirm).toHaveBeenCalledTimes(1);
+    expect(state.startFresh).not.toHaveBeenCalled();
+    expect(state.initialize).not.toHaveBeenCalled();
   });
 });

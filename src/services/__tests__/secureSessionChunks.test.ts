@@ -9,6 +9,8 @@ import {
   MAX_CHUNK_BYTES,
   splitIntoChunks,
   staleChunkKeys,
+  UNREADABLE_BLOB_SWEEP_CHUNKS,
+  unreadableBlobChunkKeys,
   utf8ByteLength,
 } from '../secureSessionChunks';
 
@@ -150,6 +152,19 @@ describe('staleChunkKeys', () => {
 
   it('names every chunk when a value is removed entirely', () => {
     expect(staleChunkKeys('k', 2, 0)).toEqual([chunkKey('k', 0), chunkKey('k', 1)]);
+  });
+});
+
+describe('unreadableBlobChunkKeys', () => {
+  it('names every chunk index a session could plausibly use, from 0', () => {
+    const keys = unreadableBlobChunkKeys('k');
+    expect(keys).toHaveLength(UNREADABLE_BLOB_SWEEP_CHUNKS);
+    expect(keys[0]).toBe(chunkKey('k', 0));
+    expect(keys[keys.length - 1]).toBe(chunkKey('k', UNREADABLE_BLOB_SWEEP_CHUNKS - 1));
+  });
+
+  it('covers a session several times the measured size', () => {
+    expect(UNREADABLE_BLOB_SWEEP_CHUNKS * MAX_CHUNK_BYTES).toBeGreaterThanOrEqual(4 * MEASURED_SESSION_BYTES);
   });
 });
 

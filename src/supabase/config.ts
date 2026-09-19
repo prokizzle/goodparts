@@ -1,14 +1,26 @@
 import 'react-native-url-polyfill/auto';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Sentry from '@sentry/react-native';
 import { createClient } from '@supabase/supabase-js';
 
 import {
   clearSessionMarker,
   hasPersistedSessionMarker,
-  probePersistedSessionBlob,
+  probePersistedSessionBlobDetail,
   secureSessionStorage,
 } from './secureStorage';
 import { resolveAnonymousSignInGate } from '../services/secureStoreAccess';
+import {
+  SESSION_UNREADABLE_COUNT_KEY,
+  SessionUnreadableError,
+  nextUnreadableCount,
+  offerFreshStart,
+  parseUnreadableCount,
+  shouldCountUnreadableLaunch,
+} from '../services/sessionUnreadableEscape';
 import { NoSupabaseSessionError, sessionReadOutcome } from './sessionRead';
+
+export { SessionUnreadableError } from '../services/sessionUnreadableEscape';
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL;
 // Accept either name for the anon (publishable) key.
@@ -53,8 +65,15 @@ const SESSION_STORAGE_KEY = `sb-${(() => {
 })()}-auth-token`;
 
 let signInInFlight: Promise<string> | null = null;
-/** The whole of ensureSupabaseAuth(), from its first read to its result. */
+/** The whole of ensureSupabaseAuth() or startFreshSession(), from its first read to its result. */
 let bootstrapInFlight: Promise<string> | null = null;
+/**
+ * Whether this process has already counted an unreadable-session launch (GOO-535). Module state
+ * is per process, so this is "per launch": a Retry inside one launch must never move the count.
+ */
+let unreadableCountedThisLaunch = false;
+/** A confirmed fresh start from its tap to its result, so two taps share one (GOO-535). */
+let freshStartInFlight: Promise<string> | null = null;
 
 /**
  * The current session's uid, for DATA calls. Never signs anyone up.
@@ -106,7 +125,10 @@ async function runSupabaseBootstrap(): Promise<string> {
   } = await supabase.auth.getSession();
   // Surface a read failure instead of silently creating a second anonymous user.
   if (sessionError) throw sessionError;
-  if (session?.user) return session.user.id;
+  if (session?.user) {
+    await resetUnreadableCount();
+    return session.user.id;
+  }
 
   // "No session" from storage is not always the truth (GOO-490): an Android Keystore
   // hiccup answers "nothing" while the real session sits undecryptable for a moment,
@@ -115,10 +137,15 @@ async function runSupabaseBootstrap(): Promise<string> {
   // maintains a non-secret marker alongside the secure blob; while it says a session
   // exists, fail this call — the next one retries the read — rather than sign up.
   const sessionMarkerPresent = await hasPersistedSessionMarker(SESSION_STORAGE_KEY);
-  const blobProbe = await probePersistedSessionBlob(SESSION_STORAGE_KEY);
+  const { probe: blobProbe, failure } = await probePersistedSessionBlobDetail(SESSION_STORAGE_KEY);
   const gate = resolveAnonymousSignInGate(sessionMarkerPresent, blobProbe);
   if (gate === 'block') {
-    throw new Error('Your session could not be read from secure storage. Please try again.');
+    // Still a refusal, every time: nothing here mints. What changes is that the refusal is
+    // counted per launch, so one that keeps coming back can offer the user a choice (GOO-535).
+    // A locked iOS keychain is refused but neither counted nor offered the way out: it is
+    // transient by definition, and the session reads again once the device is unlocked.
+    if (!shouldCountUnreadableLaunch(failure)) throw new SessionUnreadableError(false);
+    throw new SessionUnreadableError(offerFreshStart(await countUnreadableLaunch()));
   }
   if (gate === 'clear-marker-then-mint') {
     await clearSessionMarker(SESSION_STORAGE_KEY);
@@ -130,10 +157,112 @@ async function runSupabaseBootstrap(): Promise<string> {
     try {
       const { data, error } = await supabase.auth.signInAnonymously();
       if (error || !data.user) throw error ?? new Error('Supabase anonymous sign-in failed');
+      await resetUnreadableCount();
       return data.user.id;
     } finally {
       signInInFlight = null;
     }
   })();
   return signInInFlight;
+}
+
+/**
+ * The user's way out of a session blob this device can no longer decrypt (GOO-535).
+ *
+ * Only ever called from an explicit, confirmed tap: it discards the blob, which is the one thing
+ * GOO-490 exists to never do on its own. Everything after the discard is the ordinary bootstrap,
+ * so the mint gate still decides — a removal that did not take leaves the blob unreadable, and the
+ * gate refuses again rather than minting over it.
+ *
+ * Two taps share one attempt (`freshStartInFlight`). A bootstrap already in flight is waited
+ * out first, its rejection ignored, and the fresh start is then published as `bootstrapInFlight`
+ * itself — so requireSupabaseSession() waits on it, and a bootstrap started meanwhile joins it
+ * instead of racing it to a second sign-up. runFreshStart re-reads before it removes anything,
+ * so a session the waited-for bootstrap found is kept.
+ */
+export function startFreshSession(): Promise<string> {
+  freshStartInFlight ??= publishFreshStart().finally(() => {
+    freshStartInFlight = null;
+  });
+  return freshStartInFlight;
+}
+
+async function publishFreshStart(): Promise<string> {
+  // A loop, not one await: another bootstrap can start while this one settles. The check and
+  // the assignment below run with no await between them, so nothing can slip in after it.
+  while (bootstrapInFlight) {
+    await bootstrapInFlight.catch(() => undefined);
+  }
+  const attempt = runFreshStart().finally(() => {
+    bootstrapInFlight = null;
+  });
+  bootstrapInFlight = attempt;
+  return attempt;
+}
+
+async function runFreshStart(): Promise<string> {
+  if (!USE_SUPABASE) {
+    throw new Error('startFreshSession called while EXPO_PUBLIC_USE_SUPABASE is not enabled');
+  }
+  // The ordinary read first, and a session that reads now is never deleted. The offer can be
+  // on screen for a process whose session is readable — the launches that raised the count may
+  // have failed for a reason that has since passed — and discarding a readable anonymous
+  // session orphans its journal, the exact harm GOO-490 guards against.
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  if (session?.user) {
+    await resetUnreadableCount();
+    return session.user.id;
+  }
+  const launches = parseUnreadableCount(await readUnreadableCount());
+  // The adapter's own remove path: every chunk key, the count key, and the legacy AsyncStorage
+  // copy. It never throws; a failed delete is reported there and caught by the gate below.
+  await secureSessionStorage.removeItem(SESSION_STORAGE_KEY);
+  await clearSessionMarker(SESSION_STORAGE_KEY);
+  // The count is NOT reset here: the bootstrap below resets it when it returns a session. A
+  // removal that did not take leaves the blob unreadable, the gate refuses again, and the user
+  // must still be offered the way out rather than wait three more launches for it.
+  // No identifiers: the count is the whole story.
+  Sentry.captureMessage('session unreadable: user started fresh', {
+    level: 'warning',
+    tags: { flow: 'sessionUnreadable' },
+    extra: { launches },
+  });
+  // The bootstrap body directly, not ensureSupabaseAuth(): this IS the in-flight bootstrap, and
+  // awaiting it from inside itself would never settle.
+  return runSupabaseBootstrap();
+}
+
+/** Bump the unreadable-launch count at most once per launch, and return it. */
+async function countUnreadableLaunch(): Promise<number> {
+  const previous = parseUnreadableCount(await readUnreadableCount());
+  const next = nextUnreadableCount(previous, unreadableCountedThisLaunch);
+  unreadableCountedThisLaunch = true;
+  if (next !== previous) {
+    try {
+      await AsyncStorage.setItem(SESSION_UNREADABLE_COUNT_KEY, String(next));
+    } catch {
+      /* advisory: a lost write only delays the offer by a launch */
+    }
+  }
+  return next;
+}
+
+async function readUnreadableCount(): Promise<string | null> {
+  try {
+    return await AsyncStorage.getItem(SESSION_UNREADABLE_COUNT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+async function resetUnreadableCount(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(SESSION_UNREADABLE_COUNT_KEY);
+  } catch {
+    /* advisory: a stale count can only offer a choice the user still has to confirm */
+  }
 }

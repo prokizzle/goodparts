@@ -2,6 +2,7 @@ import { ROLE_LABELS, RoleKey } from '../../../design-tokens/colors';
 import { JournalEntry, Insight } from '../../../data/model';
 import { PipelineJob } from '../../../data/pipeline';
 import { JournalFilter } from '../types';
+import { SESSION_UNREADABLE_ERROR_TEXT } from '../../../services/sessionUnreadableEscape';
 
 /** Maps raw store entries to the display shape. Returns [] when the store is empty — the UI renders a real empty state, never demo data. */
 export function mapEntriesForDisplay(
@@ -75,6 +76,11 @@ export interface JournalEmptyPrompt {
   text: string;
   /** What tapping it does — or that it is not tappable at all. */
   action: 'record' | 'clear-filter' | 'retry' | 'none';
+  /**
+   * A second, separate control beside the prompt. Only 'start-fresh' exists: the confirmed
+   * escape from a session this device can no longer decrypt (GOO-535).
+   */
+  secondary?: 'start-fresh';
 }
 
 /**
@@ -104,6 +110,7 @@ export function journalEmptyPrompt(
   pendingFailedCount: number,
   isLoading: boolean,
   loadError: string | null,
+  sessionUnreadable: { offerFreshStart: boolean } | null = null,
 ): JournalEmptyPrompt {
   if (entryCount > 0) {
     // Entries exist but none match the active filter — don't imply the journal is
@@ -119,6 +126,15 @@ export function journalEmptyPrompt(
     // someone with a full journal). Above the error case so a retry in flight
     // reads as progress, not as the failure it is recovering from.
     return { text: 'Gathering your journal…', action: 'none' };
+  }
+  if (loadError !== null && sessionUnreadable !== null) {
+    // Not a network failure (GOO-535): the session on this device could not be decrypted, and
+    // saying "couldn't reach" would send the user checking their connection. Retry stays the
+    // tap, since a Keystore blip does recover; the fresh start is offered beside it only once
+    // enough launches have failed the same way, and never replaces it.
+    return sessionUnreadable.offerFreshStart
+      ? { text: SESSION_UNREADABLE_ERROR_TEXT, action: 'retry', secondary: 'start-fresh' }
+      : { text: SESSION_UNREADABLE_ERROR_TEXT, action: 'retry' };
   }
   if (loadError !== null) {
     // The fetch failed and nothing is retrying. Warm, non-clinical, and visibly

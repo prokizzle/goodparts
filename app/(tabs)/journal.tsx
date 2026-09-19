@@ -1,4 +1,4 @@
-import { FlatList, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, useIsFocused } from 'expo-router';
@@ -15,8 +15,8 @@ import { PermissionsGate, usePermissions } from '../../src/components/Permission
 import { InsightBriefCard, JournalDayHeader, JournalFeedRow, JournalFilterRail, JournalGreeting, MergeCandidateBanner, RecordHeroCard, type JournalFilter } from '../../src/components/journal';
 import { buildJournalFeed, type JournalFeedItem } from '../../src/components/journal/journalFeedItems';
 import { FeedFooter, OfflineBanner } from '../../src/components/journal/FeedStatus';
-import { EmptyPrompt, InlineError, SectionHead, SkeletonRows } from '../../src/components/primitives';
-import { Spacing } from '../../src/design-tokens/spacing';
+import { EmptyPrompt, InlineError, SectionHead, SkeletonRows, confirmDestructive } from '../../src/components/primitives';
+import { HitTarget, Spacing } from '../../src/design-tokens/spacing';
 import { filterEntries, formatDayHeaderTitle, formatTodayLabel, journalEmptyPrompt } from '../../src/components/journal/journalSelectors';
 import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
 import { makeJournalScreenStyles } from '../../src/components/journal/journalScreenStyles';
@@ -37,6 +37,12 @@ import { firstSessionPrompt } from '../../src/components/journal/firstSessionPro
 import { getOnboardingProfile, type OnboardingProfile } from '../../src/services/onboardingProfile';
 import type { JournalEntry } from '../../src/data/model';
 import { onboardingSeedFor } from '../../src/store/onboardingSeedGate';
+import {
+  FRESH_START_ACTION_LABEL,
+  FRESH_START_CONFIRM_BODY,
+  FRESH_START_CONFIRM_BUTTON,
+  FRESH_START_CONFIRM_TITLE,
+} from '../../src/services/sessionUnreadableEscape';
 
 // Scroll clearance under the floating tab bar, shared by the tab screens' lists.
 const TAB_BAR_CLEARANCE = 120;
@@ -45,6 +51,16 @@ const localStyles = StyleSheet.create({
   // Spacing.xl matches the journal cards' horizontal margin (was 18, now 20).
   inlineError: { marginHorizontal: Spacing.xl, marginTop: Spacing.sm },
   skeletonRows: { marginHorizontal: Spacing.xl },
+  // A quiet text control under the empty prompt: the destructive weight lives in the
+  // confirmation it opens, not in the resting state.
+  freshStart: {
+    minHeight: HitTarget,
+    alignSelf: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.lg,
+    marginTop: Spacing.sm,
+  },
+  freshStartText: { fontSize: 13.5, lineHeight: 19, textDecorationLine: 'underline' },
 });
 
 export default function JournalTab() {
@@ -66,6 +82,8 @@ export default function JournalTab() {
   // and the same after a failed fetch — loading, error, and empty were one state.
   const isLoading = useJournalStore((s) => s.isLoading);
   const loadError = useJournalStore((s) => s.error);
+  // Set only when the bootstrap could not read the persisted session (GOO-535).
+  const sessionUnreadable = useJournalStore((s) => s.sessionUnreadable);
   const { allGranted } = usePermissions();
   // The single app-wide recording flow (owned by RecordingProvider).
   const { recording, duration, partialTranscript, error, hint, beginRecord: beginRecordCtx } =
@@ -225,7 +243,17 @@ export default function JournalTab() {
     pendingByStatus.failedCount,
     isLoading,
     loadError,
+    sessionUnreadable,
   );
+  // Confirmed through the shared destructive primitive: this discards a session the device can
+  // no longer decrypt, and the copy says plainly what that costs (GOO-535).
+  const onStartFresh = () =>
+    confirmDestructive({
+      title: FRESH_START_CONFIRM_TITLE,
+      message: FRESH_START_CONFIRM_BODY,
+      confirmLabel: FRESH_START_CONFIRM_BUTTON,
+      onConfirm: () => void useJournalStore.getState().startFresh(),
+    });
   // Whether the in-flight take was started via "Just speak freely" (no prompt). A
   // ref, not state: it's set synchronously at record-start and read on the render
   // that `recording` flipping true already triggers — so there's no second,
@@ -395,25 +423,39 @@ export default function JournalTab() {
           entries.length === 0 && isLoading ? (
             <SkeletonRows count={4} style={styles.skeletonRows} />
           ) : (
-          <EmptyPrompt
-            text={emptyPrompt.text}
-            // 'refresh' only for the retry state; every other state keeps the
-            // default mic.
-            icon={emptyPrompt.action === 'retry' ? 'refresh' : 'mic'}
-            onPress={
-              emptyPrompt.action === 'record'
-                ? onRecord
-                : emptyPrompt.action === 'clear-filter'
-                  ? () => setFilter('all')
-                  : emptyPrompt.action === 'retry'
-                    // initialize(), not loadAll(): when auth itself failed the store
-                    // holds error with uid still null, and loadAll's `if (!uid) return`
-                    // guard makes the tap a silent no-op. initialize re-runs auth and
-                    // then loads — the same retry the other three tabs use.
-                    ? () => void useJournalStore.getState().initialize()
-                    : undefined
-            }
-          />
+            <>
+              <EmptyPrompt
+                text={emptyPrompt.text}
+                // 'refresh' only for the retry state; every other state keeps the
+                // default mic.
+                icon={emptyPrompt.action === 'retry' ? 'refresh' : 'mic'}
+                onPress={
+                  emptyPrompt.action === 'record'
+                    ? onRecord
+                    : emptyPrompt.action === 'clear-filter'
+                      ? () => setFilter('all')
+                      : emptyPrompt.action === 'retry'
+                        // initialize(), not loadAll(): when auth itself failed the store
+                        // holds error with uid still null, and loadAll's `if (!uid) return`
+                        // guard makes the tap a silent no-op. initialize re-runs auth and
+                        // then loads — the same retry the other three tabs use.
+                        ? () => void useJournalStore.getState().initialize()
+                        : undefined
+                }
+              />
+              {emptyPrompt.secondary === 'start-fresh' && (
+                <Pressable
+                  onPress={onStartFresh}
+                  accessibilityRole="button"
+                  accessibilityLabel={FRESH_START_ACTION_LABEL}
+                  style={({ pressed }) => [styles.freshStart, pressed && { opacity: 0.6 }]}
+                >
+                  <Text style={[styles.freshStartText, { color: colors.textSecondary }]}>
+                    {FRESH_START_ACTION_LABEL}
+                  </Text>
+                </Pressable>
+              )}
+            </>
           )
         }
         ListFooterComponent={

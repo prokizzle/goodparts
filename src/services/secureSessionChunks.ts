@@ -137,6 +137,24 @@ export function staleChunkKeys(baseKey: string, previousCount: number, nextCount
 }
 
 /**
+ * How many chunk indices a removal sweeps when the count key itself cannot be read.
+ *
+ * 8 × MAX_CHUNK_BYTES is 12.8 KB, several times the measured session (2112 bytes, two chunks).
+ */
+export const UNREADABLE_BLOB_SWEEP_CHUNKS = 8;
+
+/**
+ * Chunk keys to delete when a value is removed but its count key cannot be decrypted (GOO-535).
+ *
+ * Without the count there is no telling how many pieces exist, and deleting only the count
+ * leaves every chunk behind. The user chose to discard this blob, so sweeping a bounded range
+ * of indices is the removal they asked for; deleting a key that was never written is a no-op.
+ */
+export function unreadableBlobChunkKeys(baseKey: string): string[] {
+  return staleChunkKeys(baseKey, UNREADABLE_BLOB_SWEEP_CHUNKS, 0);
+}
+
+/**
  * Whether SecureStore will accept this key at all.
  *
  * "Keys may contain alphanumeric characters, `.`, `-`, and `_`." Every key this app

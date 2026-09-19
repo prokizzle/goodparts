@@ -12,6 +12,7 @@ import {
   joinChunks,
   splitIntoChunks,
   staleChunkKeys,
+  unreadableBlobChunkKeys,
   utf8ByteLength,
 } from '../services/secureSessionChunks';
 import {
@@ -25,6 +26,7 @@ import {
   sessionPresenceKey,
   shouldRetrySecureGet,
   shouldRetrySecureSet,
+  type SecureStoreFailureKind,
   type SessionBlobProbe,
 } from '../services/secureStoreAccess';
 import { addAppBreadcrumb } from '../services/sentry';
@@ -192,6 +194,26 @@ export async function clearSessionMarker(key: string): Promise<void> {
  * Used before blocking anonymous sign-in on a presence marker alone.
  */
 export async function probePersistedSessionBlob(key: string): Promise<SessionBlobProbe> {
+  return (await probePersistedSessionBlobDetail(key)).probe;
+}
+
+/**
+ * The probe, plus the kind of secure-store failure behind an 'unreadable' answer (null when
+ * there was none). The kind never changes the gate — an unreadable blob blocks minting whatever
+ * the reason — it only tells ensureSupabaseAuth whether the refusal is worth counting toward
+ * the fresh-start offer (GOO-535): a locked iOS keychain is not.
+ */
+export async function probePersistedSessionBlobDetail(key: string): Promise<SessionBlobProbeDetail> {
+  const probe = await probeBlob(key);
+  return typeof probe === 'string' ? { probe, failure: null } : probe;
+}
+
+export interface SessionBlobProbeDetail {
+  probe: SessionBlobProbe;
+  failure: SecureStoreFailureKind | null;
+}
+
+async function probeBlob(key: string): Promise<SessionBlobProbe | SessionBlobProbeDetail> {
   if (!isSafeSecureStoreKey(key)) {
     try {
       return (await AsyncStorage.getItem(key)) !== null ? 'present' : 'absent';
@@ -231,7 +253,9 @@ export async function probePersistedSessionBlob(key: string): Promise<SessionBlo
     // "Keychain is unavailable" or ERR_SECURESTORE (also classified 'unavailable')
     // would read empty AsyncStorage post-migration, answer 'absent', and clear the
     // marker guarding a session that still exists.
-    if (!isSecureStoreModuleMissing(e)) return 'unreadable';
+    if (!isSecureStoreModuleMissing(e)) {
+      return { probe: 'unreadable', failure: classifySecureStoreFailure(e) };
+    }
   }
   try {
     return (await AsyncStorage.getItem(key)) !== null ? 'present' : 'absent';
@@ -317,11 +341,33 @@ async function writeSecureWithRetry(key: string, value: string): Promise<void> {
 }
 
 async function removeSecure(key: string): Promise<void> {
-  const meta = decodeChunkMeta(await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS));
+  // A count key the Keystore can no longer decrypt must not stop the removal (GOO-535). This
+  // used to read it bare, so the throw skipped every delete below and left the blob in place —
+  // still unreadable, so the GOO-490 gate kept refusing to mint for good, and a user who chose
+  // to start fresh got the same failure back. Removal is the caller's decision already made
+  // (sign-out, delete account, start fresh), so an unknown count sweeps a bounded range of
+  // chunk indices instead of trusting a number it cannot read.
+  //
+  // The sweep is also reachable from auth-js itself, not only from our callers: its
+  // `_removeSession` calls `removeItem` after a refresh fails with a non-retryable error (a
+  // revoked or already-used refresh token). Deleting is right there too. The server has
+  // already refused that refresh token, so the blob grants no access to anything, and an
+  // anonymous account behind it cannot be recovered from it. And `removeItem` has already
+  // cleared the presence marker, so leaving undecryptable chunks behind would make the probe
+  // answer 'unreadable' on every later launch: the GOO-490 gate would refuse to mint forever
+  // over a session that no longer exists.
+  let knownChunks: string[];
+  try {
+    const meta = decodeChunkMeta(await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS));
+    knownChunks = staleChunkKeys(key, meta?.count ?? 0, 0);
+  } catch (e) {
+    reportSecureFailure(e, 'secureStorage.remove');
+    knownChunks = unreadableBlobChunkKeys(key);
+  }
   // The count goes first here, the opposite of writeSecure: an interrupted REMOVE should
   // leave the value unreadable rather than half-present. Losing it is the intent.
   await deleteQuietly(chunkCountKey(key));
-  for (const stale of staleChunkKeys(key, meta?.count ?? 0, 0)) {
+  for (const stale of knownChunks) {
     await deleteQuietly(stale);
   }
 }
