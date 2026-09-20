@@ -1,0 +1,62 @@
+/**
+ * Telling an expected reanalysis refusal apart from an actual failure.
+ *
+ * `reanalyze_entry` enforces a daily allowance (GOO-659) and refuses over it by
+ * raising `reanalyze_daily_quota_exceeded`. That refusal reaches the client as a
+ * thrown Error like any transport fault, and both retry surfaces used to treat
+ * every throw the same way: capture it in Sentry and tell the user the
+ * connection failed. A user who simply used their five re-runs would generate
+ * error telemetry and be advised to retry as though the network were broken.
+ *
+ * A product limit working correctly is not an error. This module answers "is
+ * this a refusal or a fault?" once, and says what to show and whether to report
+ * it, so the two views cannot drift apart. Both of them are `.tsx`, which
+ * `collectCoverageFrom` excludes — a rule written inline there is untested by
+ * construction.
+ *
+ * Pure: no I/O, no clock, no mutation.
+ */
+
+/**
+ * The server's marker for the daily allowance.
+ *
+ * Matched as a substring, not for equality: `fromPostgrestError` appends
+ * `[code=P0001]` and any details/hint the server attached, so the thrown message
+ * carries this token rather than equalling it.
+ */
+export const REANALYZE_QUOTA_MARKER = 'reanalyze_daily_quota_exceeded';
+
+/** What the user is told when they have spent the day's allowance. */
+export const REANALYZE_QUOTA_MESSAGE =
+  "You've re-run the analysis five times today. You can run more tomorrow.";
+
+/** How a surface should present one failed retry. */
+export interface RetryOutcome {
+  /** Copy to show under the button that failed. */
+  message: string;
+  /**
+   * Whether this deserves Sentry.
+   *
+   * False for an expected refusal. Reporting those buries real pipeline faults
+   * under noise from a limit doing its job.
+   */
+  report: boolean;
+}
+
+/** True when the thrown value is the daily-allowance refusal rather than a fault. */
+export function isReanalyzeQuotaRefusal(value: unknown): boolean {
+  return value instanceof Error && value.message.includes(REANALYZE_QUOTA_MARKER);
+}
+
+/**
+ * Resolve a thrown retry error into what to show and whether to report it.
+ *
+ * `fallback` is the surface's own generic copy, because the two differ: the
+ * entry screen owns a banner and the activity card writes under its button.
+ */
+export function retryOutcome(value: unknown, fallback: string): RetryOutcome {
+  if (isReanalyzeQuotaRefusal(value)) {
+    return { message: REANALYZE_QUOTA_MESSAGE, report: false };
+  }
+  return { message: fallback, report: true };
+}

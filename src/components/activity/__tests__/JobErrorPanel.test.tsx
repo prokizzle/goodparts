@@ -52,8 +52,30 @@ describe('JobErrorPanel', () => {
 
     await fireEvent.press(screen.getByRole('button'));
 
-    await waitFor(() => expect(screen.getByText('Retry failed. Network down')).toBeTruthy());
+    // The raw error text no longer reaches the card: it used to be interpolated, which put
+    // `reanalyze_daily_quota_exceeded [code=P0001]` in front of the user (GOO-659).
+    await waitFor(() => expect(screen.getByText('Retry failed. Please try again.')).toBeTruthy());
+    expect(screen.queryByText(/Network down/)).toBeNull();
     expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it('tells the user about the daily allowance and does not report it to Sentry', async () => {
+    const Sentry = require('@sentry/react-native');
+    Sentry.captureException.mockClear();
+    mockRetryEntry.mockRejectedValueOnce(
+      new Error('reanalyze_daily_quota_exceeded [code=P0001]'),
+    );
+    await render(<JobErrorPanel job={job} />);
+
+    await fireEvent.press(screen.getByRole('button'));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText("You've re-run the analysis five times today. You can run more tomorrow."),
+      ).toBeTruthy(),
+    );
+    // A product limit working correctly is not a fault report.
+    expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 
   it('uses a generic message for a non-Error rejection and clears it on a successful retry', async () => {

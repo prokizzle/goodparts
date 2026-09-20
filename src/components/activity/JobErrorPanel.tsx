@@ -8,6 +8,10 @@ import { useJournalStore } from '../../store/journalStore';
 import { PipelineJob } from '../../data/pipeline';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { InlineError } from '../primitives/InlineError';
+import { retryOutcome } from '../../services/reanalyzeGate';
+
+/** Shown when a retry failed for any reason other than the daily allowance. */
+const RETRY_GENERIC_MESSAGE = 'Retry failed. Please try again.';
 
 interface JobErrorPanelProps {
   job: PipelineJob;
@@ -27,16 +31,22 @@ export function JobErrorPanel({ job }: JobErrorPanelProps) {
     try {
       await retryEntry(job.id);
     } catch (err) {
-      Sentry.captureException(err, {
-        tags: {
-          module: 'entry',
-          phase: 'retry',
-          operation: 'entry_detail_retry',
-          flow: 'entryDetail',
-        },
-      });
+      // A spent daily allowance is the server refusing on purpose, not a fault: it gets its
+      // own copy and stays out of Sentry (GOO-659). The raw error text no longer reaches the
+      // card either — it carried the bare `reanalyze_daily_quota_exceeded [code=P0001]`.
+      const outcome = retryOutcome(err, RETRY_GENERIC_MESSAGE);
+      if (outcome.report) {
+        Sentry.captureException(err, {
+          tags: {
+            module: 'entry',
+            phase: 'retry',
+            operation: 'entry_detail_retry',
+            flow: 'entryDetail',
+          },
+        });
+      }
       // Shown in the card, under the button that failed — not a system Alert.
-      setRetryError(`Retry failed. ${err instanceof Error ? err.message : 'Please try again.'}`);
+      setRetryError(outcome.message);
     } finally {
       setRetrying(false);
     }

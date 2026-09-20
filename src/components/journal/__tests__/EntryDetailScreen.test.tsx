@@ -113,6 +113,42 @@ describe('EntryDetail', () => {
     expect(screen.queryByText(/Couldn’t restart the analysis/)).toBeNull();
   });
 
+  it('ignores a second tap while a retry is still in flight', async () => {
+    // The button stayed enabled until the RPC and its loadAll both settled, which is long
+    // enough to double-tap through. The server bills the first call as the free failed-entry
+    // retry and every concurrent one as a metered re-run, so a double tap spent the user's
+    // daily allowance and enqueued duplicate pipelines (GOO-659).
+    const retryEntry = jest.fn().mockReturnValue(new Promise(() => {}));
+    mountStore({ entries: [entry('entry-1', 'failed')], retryEntry });
+
+    await render(<EntryDetail />);
+    const button = screen.getByRole('button', { name: 'Retry analysis' });
+    await fireEvent.press(button);
+    await fireEvent.press(button);
+
+    expect(retryEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the daily-allowance copy for a quota refusal and keeps it out of Sentry', async () => {
+    // The cap is the server refusing on purpose. Reported as a fault it would both bury real
+    // pipeline failures in Sentry and tell a user who simply used their five re-runs that
+    // their connection is broken (GOO-659).
+    (Sentry.captureException as jest.Mock).mockClear();
+    const retryEntry = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('reanalyze_daily_quota_exceeded [code=P0001]'));
+    mountStore({ entries: [entry('entry-1', 'failed')], retryEntry });
+
+    await render(<EntryDetail />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry analysis' }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/re-run the analysis five times today/)).toBeTruthy(),
+    );
+    expect(screen.queryByText(/Couldn’t restart the analysis/)).toBeNull();
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
   it('does not carry an expanded transcript over to the next entry', async () => {
     mountStore();
     const view = await render(<EntryDetail />);

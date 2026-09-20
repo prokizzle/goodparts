@@ -20,6 +20,10 @@ import { entrySubject } from '../../src/data/reflectSubject';
 import { entryFields } from '../../src/services/contentActions';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { useKeyedLoad } from '../../src/hooks/useKeyedLoad';
+import { retryOutcome } from '../../src/services/reanalyzeGate';
+
+/** Shown when a retry failed for any reason other than the daily allowance. */
+const RETRY_GENERIC_MESSAGE = 'Couldn\u2019t restart the analysis. Check your connection and try again.';
 
 type EntryPart = {
   partId: string;
@@ -52,6 +56,12 @@ export default function EntryDetail() {
   const transcriptExpanded = !!id && expandedFor === id;
   // Keyed the same way: a failed retry on one entry must not show on the next.
   const [retryFailedFor, setRetryFailedFor] = useState<string | null>(null);
+  const [retryMessage, setRetryMessage] = useState(RETRY_GENERIC_MESSAGE);
+  // Keyed by entry id for the same reason as the two above, and it is the one that bites
+  // hardest: an unkeyed boolean left the NEXT entry's retry button disabled while the first
+  // entry's request was still in flight -- indefinitely, if that request never settled.
+  const [retryingFor, setRetryingFor] = useState<string | null>(null);
+  const retrying = !!id && retryingFor === id;
 
   // Prefer the live pipeline status (seeded by watchPipeline) over the possibly
   // stale entry.status, so the screen reacts the moment a stage completes.
@@ -116,12 +126,24 @@ export default function EntryDetail() {
   const disclosure = transcriptDisclosure(entry.transcript, transcriptExpanded);
 
   const onRetryAnalysis = () => {
-    if (!id) return;
+    // In-flight guard. The button stays enabled until retryEntry's RPC AND its loadAll
+    // settle, which is long enough to double-tap through. The server bills the first call
+    // as the free failed-entry retry and every concurrent one as a metered re-run, so an
+    // accidental double tap spends the user's daily allowance and enqueues duplicate
+    // pipelines. JobErrorPanel already guards this way.
+    if (!id || retrying) return;
+    setRetryingFor(id);
     setRetryFailedFor(null);
     void retryEntry(id).catch((e) => {
-      Sentry.captureException(e, { tags: { flow: 'entryRetry', entryId: id } });
+      // A spent daily allowance is the server refusing on purpose, not a fault: it gets
+      // its own copy and stays out of Sentry (GOO-659).
+      const outcome = retryOutcome(e, RETRY_GENERIC_MESSAGE);
+      if (outcome.report) Sentry.captureException(e, { tags: { flow: 'entryRetry', entryId: id } });
+      setRetryMessage(outcome.message);
       setRetryFailedFor(id);
-    });
+      // Clear only if this entry is still the one in flight: navigating away and back
+      // during a slow retry must not clear a NEWER entry's pending state.
+    }).finally(() => setRetryingFor((current) => (current === id ? null : current)));
   };
 
   return (
@@ -188,7 +210,9 @@ export default function EntryDetail() {
             <TouchableOpacity activeOpacity={ActiveOpacity}
               style={styles.retryBtn}
               onPress={onRetryAnalysis}
+              disabled={retrying}
               accessibilityRole="button"
+              accessibilityState={{ disabled: retrying, busy: retrying }}
               accessibilityLabel="Retry analysis"
             >
               {/* GOO-437: on-primary-fill ink — flips with the palette. */}
@@ -196,10 +220,7 @@ export default function EntryDetail() {
               <Text style={styles.retryText}>Try again</Text>
             </TouchableOpacity>
             {retryFailedFor === id ? (
-              <InlineError
-                message="Couldn’t restart the analysis. Check your connection and try again."
-                style={styles.retryError}
-              />
+              <InlineError message={retryMessage} style={styles.retryError} />
             ) : null}
           </SurfaceCard>
         )}
