@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-09-20 — Shared Supabase client version (GOO-568)
+
+- Worker and three edge functions now pin 2.116.0; the app already resolved 2.116.0
+  and now declares it exactly. The version guard checks the app manifest and lockfile,
+  with app package changes included in backend-script CI triggers.
+- App fingerprints are unchanged: iOS `026428adf316bd30ca3b4816f4a0347640213f42`
+  (188 sources), Android `7ac9243084d390ff9292d854452fc418d0c92128` (189 sources).
+- App, worker, edge and SQL integration suites pass. The real upgraded client's
+  expected-caller header reaches the fetch boundary. Run the production header verifier
+  after deployment; this change has not deployed the backend.
+
+
 How the GoodParts context mesh changes over time. The first entry is the baseline: it records
 the state of the project on the day the mesh was written, reconstructed from the code that
 already existed. Every change after that is appended **below** it, newest last.
