@@ -105,6 +105,15 @@ development runs against an `eas build --profile development` dev client.
 
 ## Outcomes
 
+- **GOO-538 (2026-09-20):** model preparation retries after a disconnected-to-online
+  transition or foreground return when the previous preparation failed. Manual retries wait
+  one event-loop tick so the recording affordance can first show the error. Events coalesce,
+  never overlap preparation, and subscriptions/timers are removed when on-device prep disables.
+  Native initialization gets at most two attempts per preparation against the same validated
+  bytes. An opaque native load error does not justify deleting the model; the download integrity
+  checks remain responsible for invalid-file cleanup.
+
+
 - Transcription accuracy over long, pause-heavy takes is no longer bounded by slice
   boundaries; the earlier "recording stopped mid-sentence" class of bug is gone.
 - The 148 MB download is now the riskiest part of first-run: a single-attempt download

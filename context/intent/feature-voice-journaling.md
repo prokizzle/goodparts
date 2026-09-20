@@ -45,6 +45,10 @@ change it later in settings. The choice is presented in plain language and is th
 not a silent default (see [on-device transcription](../decisions/002-on-device-transcription.md)
 and [cloud transcription](../decisions/003-cloud-transcription.md)).
 
+When on-device model preparation fails, returning to the app or restoring connectivity tries
+again automatically. A mic tap first shows the failure before retrying. A native initialization
+failure preserves validated model bytes rather than forcing another large download.
+
 **The feed.** Entries are listed newest first under a day header, with a greeting that shows
 the current streak and when the last entry was. The list can be filtered to everything, the
 ones still being analyzed, the finished ones, or the failed ones, and pages in more entries

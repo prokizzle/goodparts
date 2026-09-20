@@ -531,6 +531,18 @@ The old empty-capture finalization branch is obsolete: only a capture with a ret
 PCM buffer can become live; silent startup follows the existing bounded startup failure path.
 
 
+## GOO-538 — Recover on-device model preparation without redownloading
+
+**Date**: 2026-09-20
+
+Failed model preparation now retries on connectivity restoration or foreground return. Manual
+retry waits one event-loop tick, letting the mic tap reveal the error before it is cleared.
+Concurrent events are coalesced, and listener/timer cleanup prevents disabled or unmounted
+hooks from restarting work. Native initialization retries once using the validated cached
+model; opaque native failures preserve those bytes. HTTP/size validation still handles bad
+downloads. Regression tests cover event recovery, teardown, progress, retry bounds and cache
+preservation. No native dependencies or configuration changed.
+
 ## GOO-612 — Summary-only Session Prep generator
 
 **Date**: 2026-09-20

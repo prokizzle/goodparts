@@ -427,16 +427,16 @@ export async function ensureContext(
   contextInFlight = (async () => {
     try {
       const filePath = await ensureModelDownloaded(onDownloadProgress);
-      // whisper.rn 0.6's initWhisper takes { filePath } (there is no `model` key). A
-      // load failure here ("Failed to load the model") almost always means the on-disk
-      // file is unusable, so purge it — the next attempt re-downloads fresh instead of
-      // re-loading the same bad bytes and trapping the user on an endless Retry.
+      // Size validation above owns corrupt-file cleanup. Native init errors are
+      // opaque (including memory pressure), not evidence that validated bytes are bad.
       let ctx: unknown;
-      try {
-        ctx = await initWhisper({ filePath });
-      } catch (initError) {
-        await FileSystem.deleteAsync(modelCachePath(), { idempotent: true }).catch(() => {});
-        throw initError;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          ctx = await initWhisper({ filePath });
+          break;
+        } catch (initError) {
+          if (attempt >= 2) throw initError;
+        }
       }
       if (
         !ctx ||

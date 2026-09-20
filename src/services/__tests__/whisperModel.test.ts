@@ -177,11 +177,23 @@ it.each([null, 'bad', {}, { transcribe: 1 }])('refuses an unusable native contex
   await expect(model.ensureContext()).resolves.toHaveProperty('transcribe');
 });
 
-it('allows retry after native init fails even if cache cleanup fails', async () => {
-  mockInit.mockRejectedValueOnce(new Error('init'));
-  fs.deleteAsync.mockRejectedValue(new Error('io'));
-  await expect(model.ensureContext()).rejects.toThrow('init');
+it('retries native init once against validated bytes without downloading or deleting them', async () => {
+  files.set(PATH, { exists: true, size: SIZE });
+  mockInit.mockRejectedValueOnce(new Error('memory pressure'));
   await expect(model.ensureContext()).resolves.toHaveProperty('transcribe');
+  expect(mockInit).toHaveBeenCalledTimes(2);
+  expect(mockInit).toHaveBeenNthCalledWith(2, { filePath: PATH });
+  expect(download).not.toHaveBeenCalled();
+  expect(fs.deleteAsync).not.toHaveBeenCalledWith(PATH, expect.anything());
+});
+it('bounds repeated native failures and preserves the cache for a later retry', async () => {
+  files.set(PATH, { exists: true, size: SIZE });
+  mockInit.mockRejectedValueOnce(new Error('init')).mockRejectedValueOnce(new Error('init'));
+  await expect(model.ensureContext()).rejects.toThrow('init');
+  expect(mockInit).toHaveBeenCalledTimes(2);
+  expect(files.has(PATH)).toBe(true);
+  await expect(model.ensureContext()).resolves.toHaveProperty('transcribe');
+  expect(download).not.toHaveBeenCalled();
 });
 
 it.each(['absent', 'success', 'reject', 'hang'])('cancels failed native transcription with stop=%s', async kind => {
