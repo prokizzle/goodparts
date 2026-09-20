@@ -29,6 +29,14 @@ import {
   signInAdmission,
 } from '../services/anonymousDataGuard';
 import { createClaimGate } from '../services/mergeClaimGate';
+import { claimTokensToErase } from '../services/claimsToErase';
+import { erasedClaims } from '../services/erasedClaims';
+import {
+  AUDIO_PURGE_CONFIRMED,
+  audioPurgeUnconfirmed,
+  type AudioPurgeOutcome,
+  type DeletionOutcome,
+} from '../services/audioPurgeOutcome';
 import {
   classifyClaimFailure,
   combineClaimOutcomes,
@@ -57,7 +65,7 @@ import {
   type PendingMergeClaim,
 } from '../services/pendingMergeClaims';
 import { claimAnonymousData, createMergeClaim } from './journal';
-import { isSessionMismatch } from './expectedCaller';
+import { isSessionMismatch, withExpectedCaller } from './expectedCaller';
 
 // Native (id-token) auth integration. This is device-only, side-effecting glue —
 // it acquires an Apple/Google id token, then converts the CURRENT anonymous
@@ -1018,7 +1026,7 @@ export async function nativeSignOut(): Promise<void> {
  * user who asked to be deleted must not be blocked from it because a storage call failed.
  * Returns rather than throws; the caller proceeds to the account delete either way.
  */
-async function purgeOwnAudio(userId: string): Promise<void> {
+async function purgeOwnAudio(userId: string): Promise<AudioPurgeOutcome> {
   // `list` caps at 100 per call and silently returns only the first page, so a single call
   // would leave the 101st object behind while reporting success. That looks like a
   // theoretical limit — audio is transient, so a healthy account has zero — but this
@@ -1036,14 +1044,100 @@ async function purgeOwnAudio(userId: string): Promise<void> {
       const { data, error } = await supabase.storage
         .from('entry-audio')
         .list(userId, { limit: PAGE, offset: 0 });
-      if (error || !data || data.length === 0) return;
-      await supabase.storage.from('entry-audio').remove(data.map((o) => `${userId}/${o.name}`));
+      // A list failure is NOT an empty bucket. Treating the two alike is what let a deletion
+      // report success while every object survived; the caller needs to be able to tell them
+      // apart even though neither stops the deletion.
+      if (error) return audioPurgeUnconfirmed('list-failed');
+      if (!data || data.length === 0) return AUDIO_PURGE_CONFIRMED;
+      const { error: removeError } = await supabase.storage
+        .from('entry-audio')
+        .remove(data.map((o) => `${userId}/${o.name}`));
+      // Previously discarded. A rejected removal means those objects are still there, and
+      // saying otherwise is the whole defect.
+      if (removeError) return audioPurgeUnconfirmed('remove-failed');
       // A short page means that was the last of them.
-      if (data.length < PAGE) return;
+      if (data.length < PAGE) return AUDIO_PURGE_CONFIRMED;
     }
+    // Every page was full and the ceiling was reached: more objects remain than we walked.
+    return audioPurgeUnconfirmed('page-limit');
   } catch {
-    // Swallowed on purpose. See above: the account deletion is the thing the user asked
-    // for, and it must not be held hostage to a bucket listing.
+    // Still swallowed — the account deletion is the thing the user asked for, and it must
+    // not be held hostage to a bucket listing. But it is now reported rather than erased:
+    // delete_account registers the residue server-side, and the caller says "not confirmed"
+    // instead of "done".
+    return audioPurgeUnconfirmed('threw');
+  }
+}
+
+/**
+ * Present every pending claim that names data owed to this account, so the anonymous source
+ * accounts are erased alongside it. Returns quietly on any failure — see the call site.
+ *
+ * Resolves to the artifacts the server registered for those sources, which the caller adds to
+ * delete_account's own count: that one sees only its own uid's register rows, so on its own it
+ * under-reports the residue and would claim a cleaner deletion than happened.
+ *
+ * `known: false` means this flow could not find out — a busy gate, an unreadable store, or a
+ * request whose response never arrived. That is NOT the same as zero, and reporting it as zero
+ * is what let a deletion announce itself fully confirmed while anonymous artifacts sat
+ * registered and unerased. In particular, if the RPC commits and its response is lost, the
+ * claim row has already gone with the cascade, so no later call can recover the count — the
+ * only honest answer at that point is that it is unknown.
+ */
+async function eraseClaimedAnonymousAccounts(
+  uid: string | null,
+): Promise<{ artifacts: number; known: boolean }> {
+  // Under the gate, like every other reader-then-writer of the claim store. Without it a
+  // concurrent claim actor can write between this load and the removeClaim calls below, and
+  // the removals then clobber a claim this flow never saw.
+  const release = await mergeClaimGate.acquire(MERGE_CLAIM_GATE_WAIT_MS);
+  // Busy means another claim actor owns the store. Deletion still proceeds — see the call
+  // site — rather than blocking on a lane we cannot get, but we never looked, so we cannot
+  // claim there was nothing to find.
+  if (!release) return { artifacts: 0, known: false };
+  try {
+    const loaded = await pendingClaims.load();
+    // An unreadable store means we cannot say which claims exist. Guessing here would either
+    // present another account's token or silently skip our own; presenting nothing is the only
+    // honest option, and the deletion the user asked for still proceeds.
+    if (!loaded.ok) return { artifacts: 0, known: false };
+    const tokens = claimTokensToErase(loaded.claims, uid);
+    // A readable store with nothing to present IS an answer: there are no anonymous sources
+    // owed to this account, so there is no residue from them.
+    if (tokens.length === 0) return { artifacts: 0, known: true };
+    // Pinned to the uid the tokens were selected for. Without the header the server cannot
+    // tell that the session changed between that read and this request, and the new account
+    // would present the old account's tokens to erase journals that were never its own.
+    const { data, error } = await withExpectedCaller(
+      supabase.rpc('delete_claimed_anonymous_accounts', { p_tokens: tokens }),
+      uid,
+    );
+    if (error) return { artifacts: 0, known: false };
+    // Clear ONLY the tokens the server says it acted on, not every token we sent. The RPC
+    // treats unknown, consumed, expired and permanent-account tokens as no-ops, so a blanket
+    // removal would discard the device's only handle on an anonymous journal that is still on
+    // the server — unredeemable by then, because nothing else records its destination.
+    const erased = erasedClaims(data);
+    // A reply we could not parse is not "nothing happened". The server may well have erased
+    // the sources; we simply cannot say which tokens or how many artifacts, so nothing is
+    // cleared locally and the residue is reported as unknown.
+    if (!erased) return { artifacts: 0, known: false };
+    // Only tokens with nothing left to point at are dropped. A `retained` token still names a
+    // journal on the server, and it is the device's ONLY handle on it: dropping it during a
+    // deletion left pendingClaimDecision looking at a destination uid that no longer existed,
+    // holding forever with nothing to redeem.
+    for (const claim of erased) {
+      if (claim.status !== 'retained') await removeClaim(claim.token);
+    }
+    const retained = erased.filter((claim) => claim.status === 'retained').length;
+    return {
+      artifacts: erased.reduce((total, claim) => total + claim.artifacts, 0),
+      // A retained token means a journal the server still holds and this flow could not
+      // reach, so the residue is emphatically not known to be clean.
+      known: retained === 0,
+    };
+  } finally {
+    release();
   }
 }
 
@@ -1053,7 +1147,7 @@ async function purgeOwnAudio(userId: string): Promise<void> {
  *  ON DELETE CASCADE and the FK-less llm_calls is purged explicitly, so the rest goes with
  *  it. Then sign out locally — the caller's next bootstrap creates a fresh anonymous user, so
  *  the app keeps working as a new, empty account. */
-export async function deleteAccount(): Promise<void> {
+export async function deleteAccount(): Promise<DeletionOutcome> {
   // Before the RPC, not after: the JWT is invalid once the account is gone, so this is the
   // last moment the user has permission to touch their own bucket prefix.
   //
@@ -1064,13 +1158,53 @@ export async function deleteAccount(): Promise<void> {
   // to genuinely not have one.
   const { data: sessionData } = await supabase.auth.getSession();
   const uid = sessionData?.session?.user?.id;
-  if (uid) await purgeOwnAudio(uid);
+  // Refuse to go further without a captured uid, rather than deleting whatever account the
+  // session happens to hold by the time the RPC lands. withExpectedCaller sends no header for
+  // a null uid — by design, so installs on older bundles keep working — which means an
+  // unpinned delete_account would act on a session established between this read and the
+  // request. There is nothing to delete without a session anyway, so refusing costs nothing
+  // and removes the one path where this destructive RPC runs unpinned.
+  if (!uid) throw new Error('No account session to delete');
+  const purge = await purgeOwnAudio(uid);
 
-  const { error } = await supabase.rpc('delete_account');
+  // Erase the journals written before signing in that were owed to THIS account (GOO-580).
+  // Before the RPC below, for the same reason as the audio purge: the tokens authorise it,
+  // but the caller still needs a session to present them under. The server's claim row carries
+  // only anon_user_id, so the device is the only party that knows which anonymous accounts
+  // were destined here; leaving them behind strands that journal on the server forever, owned
+  // by a uid no session will ever hold again.
+  //
+  // Best-effort, deliberately: a user who asked to be deleted must not be blocked because a
+  // stale token or a dropped connection got in the way. The server treats unknown, consumed
+  // and expired tokens as no-ops for the same reason.
+  const claimed = await eraseClaimedAnonymousAccounts(uid).catch(() => ({
+    artifacts: 0,
+    known: false,
+  }));
+
+  // Pinned to the uid everything above was done under. The audio purge and the claim erasure
+  // are both awaited first, and a session change during that window would otherwise have this
+  // call delete the NEW session's account while leaving the captured one's data behind.
+  const { data: residue, error } = await withExpectedCaller(supabase.rpc('delete_account'), uid);
   if (error) throw error;
+  // The RPC returns the count of artifacts it registered for the drain and could not erase
+  // itself. Deploys are independent (see the root CLAUDE.md), so this bundle can be talking
+  // to a server whose delete_account still returns void — that arrives as null.
+  //
+  // A null is UNKNOWN, not zero. That server has no deletion_register and no drain, so its
+  // residue is not swept by anything; reporting a confirmed-complete deletion against it
+  // would be the same false success this whole field exists to prevent. Those installs now
+  // see the partial-deletion copy, which is what is actually true for them.
+  const residueCounted = typeof residue === 'number';
+  const outstandingArtifacts = residueCounted ? residue : 0;
   // The account is gone server-side now; local sign-out is best-effort cleanup — a
   // failure here must NOT surface as "delete failed" and make the user retry a
   // deletion that already succeeded. The stale/invalid session is replaced by a
   // fresh anonymous one on the next bootstrap regardless.
   await nativeSignOut().catch(() => {});
+  return {
+    audio: purge,
+    outstandingArtifacts: outstandingArtifacts + claimed.artifacts,
+    residueKnown: residueCounted && claimed.known,
+  };
 }

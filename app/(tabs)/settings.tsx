@@ -10,6 +10,7 @@ import { confirmDestructive } from '../../src/components/primitives/confirmDestr
 import { SettingsRow, type SettingsRowProps } from '../../src/components/settings/SettingsRow';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { accountBackupStatus, SETTINGS_SECTIONS, type SettingsRowConfig } from '../../src/components/settings/settingsConfig';
+import { deletionFullyConfirmed } from '../../src/services/audioPurgeOutcome';
 import { formatSubscription } from '../../src/components/settings/subscriptionDisplay';
 import { useJournalStore } from '../../src/store/journalStore';
 import { useRevenueCat } from '../../src/revenuecat/provider';
@@ -260,8 +261,14 @@ export default function SettingsTab() {
           onPress: () =>
             void (async () => {
               try {
-                await accountDeleteAccount();
+                const deletion = await accountDeleteAccount();
                 setAccount(SIGNED_OUT);
+                // The deletion succeeded either way — the account and every row are gone.
+                // But if the audio purge could not confirm itself, say so rather than
+                // letting the silent success stand for both (GOO-670).
+                if (!deletionFullyConfirmed(deletion)) {
+                  Alert.alert(copy.partialTitle, copy.partialMessage);
+                }
                 // Clear the deleted user's in-memory data immediately, THEN re-bootstrap
                 // as a fresh anon user — so even if initialize() fails (transient network)
                 // the just-deleted data can't linger on screen. Land on a clean slate.

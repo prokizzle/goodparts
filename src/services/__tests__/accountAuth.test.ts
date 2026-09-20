@@ -180,9 +180,58 @@ describe('deleteAccount', () => {
     auth.currentUser.mockResolvedValue(
       mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
     );
-    auth.deleteAccount.mockResolvedValue(undefined);
-    expect(await mod.deleteAccount()).toEqual(mod.SIGNED_OUT);
+    auth.deleteAccount.mockResolvedValue({
+      audio: { kind: 'confirmed' },
+      outstandingArtifacts: 0,
+      residueKnown: true,
+    });
+    expect(await mod.deleteAccount()).toEqual({
+      account: mod.SIGNED_OUT,
+      audio: { kind: 'confirmed' },
+      outstandingArtifacts: 0,
+      residueKnown: true,
+    });
     expect(auth.deleteAccount).toHaveBeenCalled();
+  });
+
+  it('carries an unconfirmed purge outcome back to the caller', async () => {
+    // The deletion still succeeded; what must not be lost is that the audio removal could
+    // not confirm itself, so the screen can say that instead of a flat success (GOO-670).
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(
+      mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
+    );
+    auth.deleteAccount.mockResolvedValue({
+      audio: { kind: 'unconfirmed', reason: 'remove-failed' },
+      outstandingArtifacts: 0,
+      residueKnown: true,
+    });
+    expect(await mod.deleteAccount()).toEqual({
+      account: mod.SIGNED_OUT,
+      audio: { kind: 'unconfirmed', reason: 'remove-failed' },
+      outstandingArtifacts: 0,
+      residueKnown: true,
+    });
+  });
+
+  it('carries the server-side residue count back to the caller', async () => {
+    // A spotless audio purge does not mean the deletion is complete: delete_account also
+    // registers AssemblyAI transcripts, and the screen has to be able to say so (GOO-670).
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(
+      mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
+    );
+    auth.deleteAccount.mockResolvedValue({
+      audio: { kind: 'confirmed' },
+      outstandingArtifacts: 2,
+      residueKnown: true,
+    });
+    expect(await mod.deleteAccount()).toEqual({
+      account: mod.SIGNED_OUT,
+      audio: { kind: 'confirmed' },
+      outstandingArtifacts: 2,
+      residueKnown: true,
+    });
   });
 
   it('refuses delete when identity could not be verified', async () => {
@@ -207,9 +256,16 @@ describe('deleteAccount', () => {
     expect(auth.deleteAccount).not.toHaveBeenCalled();
   });
 
-  it('returns signed-out without a Supabase call when disabled', async () => {
+  it('returns signed-out without a Supabase call when disabled, and claims nothing confirmed', async () => {
+    // Firebase mode deletes nothing at all, so reporting a confirmed purge there would be
+    // the same false success in a branch nobody looks at.
     const { mod, auth } = load(false);
-    expect(await mod.deleteAccount()).toEqual(mod.SIGNED_OUT);
+    expect(await mod.deleteAccount()).toEqual({
+      account: mod.SIGNED_OUT,
+      audio: { kind: 'unconfirmed', reason: 'list-failed' },
+      outstandingArtifacts: 0,
+      residueKnown: true,
+    });
     expect(auth.deleteAccount).not.toHaveBeenCalled();
   });
 });

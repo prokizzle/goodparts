@@ -2,6 +2,10 @@ import type { User } from '@supabase/supabase-js';
 
 import { USE_SUPABASE } from '../supabase/config';
 import {
+  audioPurgeUnconfirmed,
+  type AudioPurgeOutcome,
+} from './audioPurgeOutcome';
+import {
   AuthCancelledError,
   currentUser,
   sessionUser,
@@ -106,14 +110,35 @@ export class AccountDeleteBlockedError extends Error {
   }
 }
 
+/** The signed-out state plus what the deletion could actually confirm. The purge outcome
+ *  rides along so the screen can tell the user the truth rather than a fixed success line. */
+export interface AccountDeletion {
+  account: Account;
+  audio: AudioPurgeOutcome;
+  /** Server-side artifacts registered for the drain and not yet erased. */
+  outstandingArtifacts: number;
+  /** Whether that count was actually learned, rather than defaulted after a failed lookup. */
+  residueKnown: boolean;
+}
+
 /** Permanently delete the account + all its data (server-side cascade), then
  * drop to the signed-out (fresh anonymous) state. No-op backend call when
  * Supabase is disabled. */
-export async function deleteAccount(): Promise<Account> {
+export async function deleteAccount(): Promise<AccountDeletion> {
   if (USE_SUPABASE) {
     const blocked = accountDeleteBlockedReason(await getAccount());
     if (blocked) throw new AccountDeleteBlockedError(blocked);
-    await authDeleteAccount();
+    return { account: { ...SIGNED_OUT }, ...(await authDeleteAccount()) };
   }
-  return { ...SIGNED_OUT };
+  // Firebase mode deletes nothing at all — the Settings row is hidden there — so there is
+  // certainly nothing confirmed. Saying 'confirmed' here would be the same lie in a branch
+  // no one looks at.
+  return {
+    account: { ...SIGNED_OUT },
+    audio: audioPurgeUnconfirmed('list-failed'),
+    outstandingArtifacts: 0,
+    // Nothing was deleted server-side in this branch, so there is nothing registered either.
+    // That is a real answer, not a failed lookup.
+    residueKnown: true,
+  };
 }

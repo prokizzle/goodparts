@@ -30,6 +30,24 @@ export interface DeleteAccountCopy {
   confirmLabel: string;
   /** Heading shown when the delete fails. */
   failureTitle: string;
+  /** Heading shown when the records went but an artifact could not be confirmed removed. */
+  partialTitle: string;
+  /**
+   * Body shown in that case.
+   *
+   * The deletion DID happen — the account and every row are gone — so this must not read as
+   * a failure. What it must not do either is claim an artifact is gone when nothing confirmed
+   * it. It names the residue, says it is recorded server-side for erasure, and stops there:
+   * promising a completion time would be inventing one.
+   *
+   * Deliberately says "recordings or transcripts", not "voice recordings". The residue is not
+   * only the audio bucket: delete_account also registers the remote transcript ids that
+   * outlived their entries, and a message naming only recordings would report provider-held
+   * data as fully deleted when it is not. The copy does not distinguish WHICH kind is
+   * outstanding, because the user's question is "is anything of mine still out there", and the
+   * answer is the same either way.
+   */
+  partialMessage: string;
   /**
    * Body shown when the delete fails.
    *
@@ -59,6 +77,9 @@ export function deleteAccountCopy(signedIn: boolean): DeleteAccountCopy {
       dialogMessage:
         'This permanently deletes your account and everything in it: your entries, parts, the people you have mentioned, and your insights. It cannot be undone.',
       confirmLabel: 'Delete Everything',
+      partialTitle: 'Account deleted',
+      partialMessage:
+        'Your account and everything in it are deleted. Some recordings or transcripts could not be confirmed as removed yet. They are recorded for erasure and nothing you wrote remains.',
       failureTitle: 'Delete failed',
       failureMessage: 'We could not delete your account. Please try again.',
     };
@@ -69,6 +90,9 @@ export function deleteAccountCopy(signedIn: boolean): DeleteAccountCopy {
     dialogMessage:
       'You are not signed in, so there is no account to delete. This device still has a journal stored for it, and this permanently deletes those entries, parts, the people you have mentioned, and your insights. It cannot be undone.',
     confirmLabel: 'Delete Everything',
+    partialTitle: 'Data deleted',
+    partialMessage:
+      'Your journal is deleted. Some recordings or transcripts could not be confirmed as removed yet. They are recorded for erasure and nothing you wrote remains.',
     failureTitle: 'Delete failed',
     failureMessage: 'We could not delete your data. Please try again.',
   };
