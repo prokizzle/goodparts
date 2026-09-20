@@ -39,7 +39,9 @@ control, and a skip control available throughout.
 the record card asks so a brand-new account does not open on generic copy. The
 archetype picked in step 6 never becomes a real part in the catalogue, and the
 seed stops being used as soon as real parts, real mentions, or real generated
-prompts exist.
+prompts exist. Once the answers are saved, onboarding also starts the backend prompt seed
+on that launch. This network work never delays completion; the existing seed gate handles
+account ownership, returning users and already-seeded answers.
 
 **Whatever recording needs is prepared in the background.** If the chosen way of
 turning speech into text requires a one-time preparation, it starts as soon as
@@ -104,6 +106,8 @@ retried at the point of use.
   appear in the parts catalogue.
 - Both onboarding answers stop influencing prompts once real parts, mentions, or
   generated prompts exist.
+- Saving the answers triggers the backend prompt seed on the same launch without waiting
+  for the network before completing onboarding.
 - Corrupt or unrecognisable stored onboarding answers are treated as absent rather
   than causing an error on the journal.
 

@@ -183,6 +183,14 @@ interface JournalState {
    * reload lands. Detail screens key their own fetches on it; see hooks/useResetOnAccountChange.
    */
   accountDataGeneration: number;
+  /**
+   * Count of loads that have APPLIED data to the store — not a spinner and not a load count.
+   * `isLoading` cannot stand in for it: every in-scope settle clears the spinner, including a
+   * load a newer one has already overtaken (loadSequence.ts), so `!isLoading` can be true while
+   * the load that will actually populate the store is still in flight. Anything that must not
+   * read an empty store waits for this to advance instead (see store/onboardingSeedTrigger).
+   */
+  loadsApplied: number;
   entries: FSEntry[]; parts: FSPart[]; mentions: FSMention[]; insights: FSInsight[];
   pipelineStatuses: Record<string, PipelineStatusRecord>;
   pipelineErrors: Record<string, string>;
@@ -442,6 +450,7 @@ function sessionUnreadableFrom(error: unknown): JournalState['sessionUnreadable'
 
 export const useJournalStore = create<JournalState>((set, get) => ({
   uid: null, isAuthenticated: false, isLoading: true,
+  loadsApplied: 0,
   sessionEpoch: 0,
   accountDataGeneration: 0,
   entries: [], parts: [], mentions: [], insights: [],
@@ -478,6 +487,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       pendingTranscriptions: pendingTranscriptionsAfterSessionChange(get().pendingTranscriptions),
       pendingMergeFailureNotice: null,
       error: null,
+      // The mark is per account, not per store lifetime: a count carried over from the
+      // previous account would say "a load has landed" while the new account's entries are
+      // still empty, which is exactly the empty-store read it exists to prevent (GOO-556).
+      loadsApplied: 0,
     });
   },
 
@@ -1067,6 +1080,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
             hasMoreEntries: hasMore,
             isLoadingMore: false, entriesPageError: null,
             isLoading: false,
+            loadsApplied: get().loadsApplied + 1,
             ...(write === 'apply' ? { error: null } : {}),
           });
         });
@@ -1159,6 +1173,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           // The legacy Firestore path loads a single page and does not paginate.
           hasMoreEntries: false, isLoadingMore: false, entriesPageError: null,
           isLoading: false,
+          loadsApplied: get().loadsApplied + 1,
           ...(write === 'apply' ? { error: null } : {}),
         });
       });

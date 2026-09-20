@@ -553,3 +553,14 @@ be complete and match the requested UTC window. Invalid counts, dates and missin
 closed. Raw entry and audio fields are never copied into the packet. Markdown rendering escapes
 user text, and the structured result is available to a future PDF renderer. No UI, network,
 sharing or native changes. Tests cover empty/sparse/large windows, incomplete reads and privacy.
+
+
+## GOO-530 — Seed onboarding prompts on the launch that captures answers
+
+**Date**: 2026-09-20
+
+After successfully persisting onboarding answers, completion now invokes the existing
+`maybeSeedOnboardingPrompts` gate in the background. Bootstrap remains the retry path for a
+later launch. Failed profile writes do not seed stale answers, and failed or stalled network
+requests do not block marking onboarding complete or entering the journal. Hook regression
+tests cover save ordering, final-step/skip completion, persistence failure and network failure.

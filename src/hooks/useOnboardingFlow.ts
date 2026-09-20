@@ -11,6 +11,7 @@ import type { FocusKey } from '../components/journal/promptGenerator';
 import { shouldComplete, nextStep, prevStep } from '../components/onboarding/onboardingNavigation';
 import { TOTAL_ONBOARDING_STEPS } from '../components/onboarding/onboardingCopy';
 import { useJournalStore } from '../store/journalStore';
+import { seedWhenLoaded } from '../store/onboardingSeedTrigger';
 
 export interface OnboardingFlowState {
   step: number;
@@ -67,6 +68,18 @@ export function useOnboardingFlow(onComplete?: () => void): {
       seededAt: null,
       capturedForUid: useJournalStore.getState().uid,
     })
+      .then(() => {
+        // Bootstrap ran before these answers existed. Seed this launch too, but
+        // never make finishing onboarding wait for the network — and never seed off a
+        // load that is still in flight or has failed, which would read an empty entries
+        // array for a returning user. If the load has not settled yet, this waits for it
+        // rather than dropping the trigger: bootstrap will not run again (GOO-530).
+        seedWhenLoaded({
+          getState: () => useJournalStore.getState(),
+          subscribe: (listener) => useJournalStore.subscribe(listener),
+          seed: () => useJournalStore.getState().maybeSeedOnboardingPrompts(),
+        });
+      })
       .catch(() => {})
       .finally(() => {
         markOnboardingComplete()
