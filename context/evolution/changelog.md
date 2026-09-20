@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-09-20 — Generate backend contracts and align progress (GOO-553)
+
+- Admission metadata, including prose and provenance, is generated from the backend authority.
+- The worker's ordered stage keys generate the app copy; required CI rejects stale output.
+- Supabase progress ends at mapping, before post-enrichment; Firebase retains its legacy tail.
+  Fractions derive from the selected sequence instead of another hand-maintained table.
+- No dependency, package script, lockfile, or native configuration changes.
+
 ## 2026-09-20 — Reject thin transcripts before submission (GOO-527, GOO-528)
 
 - The shared transcription drain admits five or more whitespace-separated words. Empty

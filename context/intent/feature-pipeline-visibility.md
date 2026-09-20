@@ -43,10 +43,11 @@ journey. When a filter matches nothing, the screen says so and points at the
 other filters rather than implying the journal is empty.
 
 **A single entry's journey.** Opening any job shows its full path as a vertical
-spine of stages, each named twice: gently for the user ("Tidying the words",
-"Listening for parts", "Noticing who came up", "Mapping relationships", "Sensing
-the shape", "Weaving connections") and technically for anyone who wants the
-detail. Completed stages are marked done, the current one is marked active with
+spine of stages with plain-language names: "Tidying the words", "Listening for
+parts", "Noticing who came up", and "Mapping relationships". The current journey
+ends at mapping; background forecast and memory work do not prolong the wait.
+The legacy backend retains its additional forecast and synthesis steps.
+Completed stages are marked done, the current one is marked active with
 its sub-step, and later ones are marked upcoming. A failed job marks the stage
 that failed and shows the failure there. A finished job offers a way straight into
 the resulting entry.
@@ -122,7 +123,7 @@ wants it.
 - Each job row shows a one-line, plain-language description of its current state,
   including the reason when it is waiting or failed.
 - A job's detail view shows every stage of its path, marked done, active,
-  upcoming, or failed, with both a gentle and a technical name.
+  upcoming, or failed, with a plain-language name.
 - A failed job's detail identifies which stage failed and shows the failure text.
 - A completed job's detail offers direct navigation to the resulting entry.
 - Progress updates appear while a screen is open, without manual refresh.
@@ -140,6 +141,8 @@ wants it.
   it, and closing every view of it stops that work.
 
 ## Related
+
+- [Generated backend contracts](../decisions/022-generated-backend-contracts.md) — stage order and progress
 
 - [Project intent](./project-intent.md)
 - [Voice journaling](./feature-voice-journaling.md) — what produces the work being watched

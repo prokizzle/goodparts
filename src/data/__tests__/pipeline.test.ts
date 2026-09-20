@@ -1,6 +1,9 @@
 import {
   ENTRY_STAGES,
+  KNOWN_ENTRY_STATUSES,
   PipelineJob,
+  entryStagesFor,
+  entryStatusStageIndex,
   agoText,
   bannerCopy,
   elapsedText,
@@ -49,7 +52,11 @@ describe('pipelineStatusToStageIndex', () => {
     expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'transcribing')).toBe(0);
     expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'received')).toBe(1);
     expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'cleaning')).toBe(2);
-    expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'synthesizing')).toBe(ENTRY_STAGES.length - 1);
+    // The LAST drawn stage, whichever shape this build has: the Supabase journey ends at
+    // mapping, the Firebase fallback still draws forecast and synthesis (GOO-553). Naming
+    // 'synthesizing' here asserted the Firebase shape and failed under the other one.
+    const last = ENTRY_STAGES[ENTRY_STAGES.length - 1]!.key;
+    expect(pipelineStatusToStageIndex(ENTRY_STAGES, last)).toBe(ENTRY_STAGES.length - 1);
   });
 
   it('returns -1 for unknown statuses (callers must handle)', () => {
@@ -247,5 +254,91 @@ describe('elapsedText', () => {
   it('uses Math.floor so it does not roll the boundary early', () => {
     expect(elapsedText(Date.now() - 59 * 1000)).toBe('59s');
     expect(elapsedText(Date.now() - 59_900)).toBe('59s');
+  });
+});
+
+
+describe('Supabase entry contract', () => {
+  it('ends at mapping and reserves completion for the enriched entry', () => {
+    const previous = process.env.EXPO_PUBLIC_USE_SUPABASE;
+    process.env.EXPO_PUBLIC_USE_SUPABASE = 'true';
+    try {
+      jest.isolateModules(() => {
+        const pipeline = require('../pipeline') as typeof import('../pipeline');
+        expect(pipeline.ENTRY_STAGES.map((stage) => stage.key)).toEqual([
+          'transcribing', 'received', 'cleaning', 'analyzing', 'detecting_persons', 'mapping',
+        ]);
+        const utils = require('../pipelineUtils') as typeof import('../pipelineUtils');
+        const snapshot = require('../../store/pipelineStatusUpdate') as typeof import('../../store/pipelineStatusUpdate');
+        for (const [index, stage] of pipeline.ENTRY_STAGES.entries()) {
+          const fraction = utils.STATUS_BASELINE_FRACTION[stage.key];
+          expect(fraction).toBeGreaterThan(index / pipeline.ENTRY_STAGES.length);
+          expect(fraction).toBeLessThan((index + 1) / pipeline.ENTRY_STAGES.length);
+          expect(snapshot.PIPELINE_STAGE_FRACTIONS[stage.key].fraction).toBe(fraction);
+        }
+        expect(utils.STATUS_BASELINE_FRACTION.mapping).toBeGreaterThan(0.8);
+        expect(pipeline.jobProgress(makeJob({ state: 'done' }))).toBe(1);
+      });
+    } finally {
+      if (previous === undefined) delete process.env.EXPO_PUBLIC_USE_SUPABASE;
+      else process.env.EXPO_PUBLIC_USE_SUPABASE = previous;
+    }
+  });
+});
+
+describe('entryStatusStageIndex (GOO-553 review)', () => {
+  it('places a drawn status at its own index', () => {
+    ENTRY_STAGES.forEach((stage, index) => {
+      expect(entryStatusStageIndex(stage.key)).toBe(index);
+    });
+  });
+
+  it('places a known-but-undrawn status at the last drawn stage, not at the first', () => {
+    // An explicit stage list, not ENTRY_STAGES: under the Firebase shape every known
+    // status IS drawn, so the undrawn branch would be unreachable and the assertion
+    // vacuous — which is exactly what CI's branch threshold caught.
+    const drawn = ENTRY_STAGES.filter((s) => s.key !== 'forecasting' && s.key !== 'synthesizing');
+    expect(entryStatusStageIndex('forecasting', drawn)).toBe(drawn.length - 1);
+    expect(entryStatusStageIndex('synthesizing', drawn)).toBe(drawn.length - 1);
+    expect(entryStatusStageIndex('teleporting', drawn)).toBe(-1);
+
+    // -1 was the old answer, and usePipelineJobs floors that to 0 — an entry an older
+    // worker had nearly finished drew as "Transcribing" at 100%: barely started, when it
+    // is nearly done. Every undrawn status is late-pipeline, so the last drawn stage is
+    // the honest place for it.
+    for (const status of KNOWN_ENTRY_STATUSES) {
+      const index = entryStatusStageIndex(status);
+      expect(index).toBeGreaterThanOrEqual(0);
+      if (!ENTRY_STAGES.some((s) => s.key === status)) {
+        expect(index).toBe(ENTRY_STAGES.length - 1);
+      }
+    }
+  });
+
+  it('still refuses to place a status it does not know', () => {
+    expect(entryStatusStageIndex('teleporting')).toBe(-1);
+  });
+});
+
+describe('entryStagesFor (GOO-553)', () => {
+  // Both shapes asserted from one run. Reading process.env inside the expression made one
+  // side dead code in whichever build was running, which is how a branch-coverage failure
+  // reached CI while the suite passed locally.
+  it('ends the Supabase journey at mapping', () => {
+    const keys = entryStagesFor(true).map((stage) => stage.key);
+    expect(keys[keys.length - 1]).toBe('mapping');
+    expect(keys).not.toContain('forecasting');
+    expect(keys).not.toContain('synthesizing');
+  });
+
+  it('keeps forecast and synthesis on the Firebase fallback', () => {
+    const keys = entryStagesFor(false).map((stage) => stage.key);
+    expect(keys.slice(-2)).toEqual(['forecasting', 'synthesizing']);
+  });
+
+  it('starts both shapes with the client-side legs', () => {
+    for (const useSupabase of [true, false]) {
+      expect(entryStagesFor(useSupabase).slice(0, 2).map((s) => s.key)).toEqual(['transcribing', 'received']);
+    }
   });
 });

@@ -30,15 +30,12 @@ describe('STATUS_TO_STATE', () => {
 
 describe('STATUS_BASELINE_FRACTION', () => {
   it('provides fractions that increase monotonically through the pipeline', () => {
+    // Walk the DRAWN journey, then enriched. Listing the statuses by hand asserted the
+    // Firebase shape: under the Supabase one forecasting/synthesizing are not drawn, they
+    // share the last stage's band, and 'increases at every step' is then false for a
+    // reason that is correct (GOO-553).
     const values = [
-      STATUS_BASELINE_FRACTION.transcribing,
-      STATUS_BASELINE_FRACTION.received,
-      STATUS_BASELINE_FRACTION.cleaning,
-      STATUS_BASELINE_FRACTION.analyzing,
-      STATUS_BASELINE_FRACTION.detecting_persons,
-      STATUS_BASELINE_FRACTION.mapping,
-      STATUS_BASELINE_FRACTION.forecasting,
-      STATUS_BASELINE_FRACTION.synthesizing,
+      ...ENTRY_STAGES.map((stage) => STATUS_BASELINE_FRACTION[stage.key]!),
       STATUS_BASELINE_FRACTION.enriched,
     ];
     for (let i = 1; i < values.length; i++) {
@@ -75,20 +72,6 @@ describe('STATUS_BASELINE_FRACTION', () => {
       const stageProgress = STATUS_BASELINE_FRACTION[stage.key] * total - index;
       expect(stageProgress).toBeGreaterThanOrEqual(0);
       expect(stageProgress).toBeLessThan(1);
-    });
-  });
-
-  it('pins the exact canonical fractions', () => {
-    expect(STATUS_BASELINE_FRACTION).toEqual({
-      transcribing: 0.02,
-      received: 0.15,
-      cleaning: 0.3,
-      analyzing: 0.45,
-      detecting_persons: 0.55,
-      mapping: 0.7,
-      forecasting: 0.85,
-      synthesizing: 0.95,
-      enriched: 1,
     });
   });
 });
@@ -160,8 +143,21 @@ describe('failedStageIndexFromError', () => {
 
   it('returns the correct index for later pipeline stages', () => {
     expect(failedStageIndexFromError('analyze: model error')).toBe(3);
-    expect(failedStageIndexFromError('forecast: timeout')).toBe(6);
-    expect(failedStageIndexFromError('synthesize_memory: embedding failed')).toBe(7);
+    // forecast/synthesize_memory map to stage keys the Supabase journey does not draw, so
+    // their index is -1 there and a fixed number asserted one build's shape. Resolve it
+    // through the same table the renderer uses.
+    // A stage the build does not draw resolves to the LAST drawn stage rather than -1,
+    // which usePipelineJobs would floor to 0 -- drawing a failure at the end of the
+    // pipeline as a failure at 'Transcribing'.
+    const expected = (key: string) => {
+      const drawn = ENTRY_STAGES.findIndex((stage) => stage.key === key);
+      return drawn >= 0 ? drawn : ENTRY_STAGES.length - 1;
+    };
+    expect(failedStageIndexFromError('forecast: timeout')).toBe(expected('forecasting'));
+    expect(failedStageIndexFromError('synthesize_memory: embedding failed'))
+      .toBe(expected('synthesizing'));
+    // An unknown backend stage name is still -1: nothing to draw.
+    expect(failedStageIndexFromError('teleport: nope')).toBe(-1);
   });
 
   it('handles stage names with underscores', () => {
@@ -208,5 +204,34 @@ describe('stageLabelForStatus', () => {
     expect(stageLabelForStatus('enriched')).toBeUndefined();
     expect(stageLabelForStatus('failed')).toBeUndefined();
     expect(stageLabelForStatus('nonsense')).toBeUndefined();
+  });
+});
+
+describe('legacy in-flight statuses (GOO-553 review)', () => {
+  // App and worker deploy independently. A build whose Supabase journey no longer draws
+  // forecasting/synthesizing still meets entries an older in-flight worker parked there.
+  // Reporting those as failed is the worst available answer: the entry is fine, and the
+  // user is told to act on it.
+  it.each(['forecasting', 'synthesizing'])('treats %s as running, never failed', (status) => {
+    expect(STATUS_TO_STATE[status]).toBe('running');
+    expect(isRunningStatus(status)).toBe(true);
+  });
+
+  it('gives an undrawn status a late baseline rather than none', () => {
+    for (const status of ['forecasting', 'synthesizing']) {
+      const fraction = STATUS_BASELINE_FRACTION[status];
+      expect(fraction).toBeGreaterThan(0);
+      expect(fraction).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('still names an undrawn status instead of rendering it blank', () => {
+    expect(stageLabelForStatus('forecasting')).toBe('Sensing the shape');
+    expect(stageLabelForStatus('synthesizing')).toBe('Weaving connections');
+  });
+
+  it('leaves genuinely unknown statuses unrecognized', () => {
+    expect(STATUS_TO_STATE.teleporting).toBeUndefined();
+    expect(stageLabelForStatus('teleporting')).toBeUndefined();
   });
 });

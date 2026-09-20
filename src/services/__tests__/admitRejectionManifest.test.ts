@@ -2,7 +2,7 @@ import manifest from '../admit-rejection-codes.json';
 import { PRE_INSERT_SERVER_REJECTIONS } from '../audioCleanupPolicy';
 
 /**
- * The other half of a cross-repo contract (GOO-429).
+ * The app half of a generated monorepo contract (GOO-429).
  *
  * `PRE_INSERT_SERVER_REJECTIONS` is a client-side mirror of a server-side fact,
  * and that shape is exactly how GOO-429 happened: a migration added three new
@@ -10,8 +10,7 @@ import { PRE_INSERT_SERVER_REJECTIONS } from '../audioCleanupPolicy';
  * the same author wrote both halves in one session and still missed it.
  *
  * So the fact is written down once, in
- * `supabase/manifests/admit-rejection-codes.json` in the feeling-mindful-supabase
- * repo, next to the migrations it describes. A check there
+ * `backend/supabase/manifests/admit-rejection-codes.json`, next to its migrations. A check there
  * (`scripts/check-migration-hygiene.mjs`) parses every `raise exception` reachable
  * from the current effective admit RPCs and fails if the manifest has not
  * classified one — so the manifest cannot fall behind the SQL. The file below is a
@@ -22,8 +21,8 @@ import { PRE_INSERT_SERVER_REJECTIONS } from '../audioCleanupPolicy';
  * this test, the manifest is a document nobody reads.
  *
  * When these disagree, the manifest is right and the whitelist is stale: update
- * the whitelist, and re-copy the manifest only after the supabase check is green
- * on the migration that changed it.
+ * the whitelist, then run `node scripts/generate-app-contracts.mjs` at the repo
+ * root after the migration hygiene check is green. Required CI checks every byte.
  */
 type Meta = { provesNoEntryRow: boolean; recoverable?: boolean };
 

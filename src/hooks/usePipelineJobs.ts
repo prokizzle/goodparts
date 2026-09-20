@@ -6,7 +6,7 @@ import {
   JobState,
   PipelineJob,
   agoText,
-  pipelineStatusToStageIndex,
+  entryStatusStageIndex,
   subIndexFor,
 } from '../data/pipeline';
 import {
@@ -132,7 +132,10 @@ export function usePipelineJobs(): PipelineJob[] {
       const stageKeyForRender = state === 'done' || state === 'failed'
         ? ps?.lastStageKey ?? status
         : status;
-      const lookupRaw = pipelineStatusToStageIndex(ENTRY_STAGES, stageKeyForRender);
+      // entryStatusStageIndex, not the plain lookup: a status this build no longer draws
+      // (an older worker's forecasting/synthesizing) resolves to the last drawn stage
+      // rather than to -1, which the floor below would turn into "Transcribing".
+      const lookupRaw = entryStatusStageIndex(stageKeyForRender);
       const errorStageIdx = state === 'failed' ? failedStageIndexFromError(entry.analysisError) : -1;
       // For failed entries with no in-memory lastStageKey (typical after an
       // app restart), recover the failure stage from the analysisError prefix

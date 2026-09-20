@@ -5,7 +5,7 @@ import {
   stageForJob,
   ACTIVITY_DRAWER_MAX_ROWS,
 } from '../activityDrawerState';
-import { jobProgress, type PipelineJob } from '../../../data/pipeline';
+import { jobProgress, type PipelineJob, ENTRY_STAGES } from '../../../data/pipeline';
 
 const job = (over: Partial<PipelineJob> = {}): PipelineJob => ({
   id: 'e1',
@@ -72,7 +72,9 @@ describe('peekSummary', () => {
 
   it('clamps a stage index above the last stage', () => {
     const summary = peekSummary([job({ stageIndex: 999 })]);
-    expect(summary?.label).toBe('Weaving connections');
+    // The last drawn stage's own copy: which stage that is depends on the build's shape
+    // (GOO-553), so read it rather than naming the Firebase one.
+    expect(summary?.label).toBe(ENTRY_STAGES[ENTRY_STAGES.length - 1]!.gentle);
   });
 
   it('clamps a negative stage index to the first stage', () => {
@@ -109,7 +111,7 @@ describe('stageForJob', () => {
   });
 
   it('clamps an index above the last stage', () => {
-    expect(stageForJob(job({ stageIndex: 999 })).gentle).toBe('Weaving connections');
+    expect(stageForJob(job({ stageIndex: 999 })).gentle).toBe(ENTRY_STAGES[ENTRY_STAGES.length - 1]!.gentle);
   });
 
   it('clamps a negative index to the first stage', () => {

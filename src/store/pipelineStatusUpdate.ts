@@ -9,15 +9,8 @@ import type { PipelineStatusRecord } from './journalStoreTypes';
  * Labels are NOT here at all. Callers resolve copy through `stageLabelForStatus`.
  */
 export const PIPELINE_STAGE_FRACTIONS: Record<string, { fraction: number | null }> = {
-  transcribing: { fraction: STATUS_BASELINE_FRACTION.transcribing },
-  received: { fraction: STATUS_BASELINE_FRACTION.received },
-  cleaning: { fraction: STATUS_BASELINE_FRACTION.cleaning },
-  analyzing: { fraction: STATUS_BASELINE_FRACTION.analyzing },
-  detecting_persons: { fraction: STATUS_BASELINE_FRACTION.detecting_persons },
-  mapping: { fraction: STATUS_BASELINE_FRACTION.mapping },
-  forecasting: { fraction: STATUS_BASELINE_FRACTION.forecasting },
-  synthesizing: { fraction: STATUS_BASELINE_FRACTION.synthesizing },
-  enriched: { fraction: STATUS_BASELINE_FRACTION.enriched },
+  ...Object.fromEntries(Object.entries(STATUS_BASELINE_FRACTION).map(([status, fraction]) =>
+    [status, { fraction }])),
   failed: { fraction: null },
 };
 

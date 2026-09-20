@@ -6,14 +6,14 @@
     "raisedIn": "The function(s) whose body literally contains the raise. assert_subject_owned's codes surface through both admit RPCs, which call it.",
     "provesNoEntryRow": "True iff reaching this rejection proves no entries row anywhere references the just-uploaded audio object, so deleting it strands nothing. This set is the client's PRE_INSERT_SERVER_REJECTIONS whitelist. It is deliberately narrower than noEntryRowProof === 'ordering': a code that is provably safe but can never arise on the audio path, or that the client already handles through a separate predicate, stays false rather than widening the delete whitelist for nothing.",
     "noEntryRowProof": {
-      "ordering": "Nothing had written an entries row when the raise fired, and the replay lookup had either not run or found nothing. Survives being moved, because there is no row to survive.",
+      "ordering": "Nothing had written an entries row when the raise fired, and the replay lookup had either not run or found nothing. Survives being moved, because there is no row to survive. On the audio path the lookup's result is additionally held true for the rest of the transaction by a per-object advisory lock (see submit_audio_entry) — without that, 'found nothing' would describe only the instant it ran and a concurrent admit for the same object could commit before the client acted on the rejection.",
       "rollback": "A row HAD been inserted in this transaction; it does not persist only because the raise aborts the transaction. Real today, but a property of the whole call being one transaction rather than of where this raise sits.",
       "none": "A row committed by an earlier transaction may — or does — reference the object. The audio must be kept."
     },
     "why": "Why the classification holds.",
     "recoverable": "Whether the caller can succeed by retrying this take after changing something it controls — re-signing-in, for instance. provesNoEntryRow answers a question about the DATABASE ('would deleting the uploaded object strand an entry?'); this answers one about the USER ('is the recording still needed?'). They came apart for the first time with account_claimed, where no entry row exists (so deleting is safe for the database) but the take has not been stored yet (so deleting loses it). A code that is provesNoEntryRow AND recoverable must NOT be whitelisted for audio cleanup."
   },
-  "definitionsFrom": "supabase/migrations/20260812000001_subject_assert_distinguishes_fresh_admit.sql (all three functions) and supabase/migrations/20260808000002_entry_subject_reference.sql (the 3-arg submit_entry delegator, a `language sql` wrapper that raises nothing of its own).",
+  "definitionsFrom": "supabase/migrations/20260812000003_subject_assert_distinguishes_fresh_admit.sql (all three functions) and supabase/migrations/20260808000002_entry_subject_reference.sql (the 3-arg submit_entry delegator, a `language sql` wrapper that raises nothing of its own), superseded for submit_entry and submit_audio_entry by supabase/migrations/20260913000001_rpcs_reject_unexpected_caller.sql, which also defines assert_expected_caller.",
   "codes": {
     "not_authenticated": {
       "sqlstate": "28000",
@@ -74,7 +74,7 @@
       "provesNoEntryRow": true,
       "recoverable": false,
       "noEntryRowProof": "ordering",
-      "why": "The same rejection on a fresh admit: the _no_entry suffix is the server stating that the replay lookup found no row, and nothing has been written yet."
+      "why": "The same rejection on a fresh admit: the _no_entry suffix is the server stating that the replay lookup found no row, and nothing has been written yet. submit_audio_entry takes a per-object advisory lock before that lookup, so no concurrent admit can insert a row for this object between the lookup and this raise — which is what makes the statement a proof rather than a snapshot."
     },
     "subject_kind_unknown": {
       "sqlstate": "22023",
@@ -94,7 +94,7 @@
       "provesNoEntryRow": true,
       "recoverable": false,
       "noEntryRowProof": "ordering",
-      "why": "The same rejection with the server's assertion that no entry row exists yet, so the just-uploaded object is unreferenced."
+      "why": "The same rejection with the server's assertion that no entry row exists yet, so the just-uploaded object is unreferenced. Held across the transaction by the per-object advisory lock submit_audio_entry takes before the replay lookup."
     },
     "subject_not_owned": {
       "sqlstate": "42501",
@@ -114,7 +114,7 @@
       "provesNoEntryRow": true,
       "recoverable": false,
       "noEntryRowProof": "ordering",
-      "why": "The same rejection on a fresh admit, where the replay lookup found no row and the insert has not run."
+      "why": "The same rejection on a fresh admit, where the replay lookup found no row and the insert has not run. The per-object advisory lock taken before that lookup is what prevents a concurrent admit for the same object from committing a referencing row while this caller is being told none exists."
     },
     "trial_exhausted": {
       "sqlstate": "P0001",

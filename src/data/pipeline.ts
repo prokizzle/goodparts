@@ -1,3 +1,5 @@
+import { ENTRY_STAGE_KEYS } from './entry-stage-keys';
+
 export type JobType =
   | 'entry'
   | 'digest'
@@ -63,12 +65,12 @@ export const JOB_STATES: Record<JobState, { label: string; icon: string; tone: s
   failed:  { label: 'Needs you', icon: 'alert',     tone: '#c45b4a' },
 };
 
-export const ENTRY_STAGES: readonly PipelineStage[] = [
+const ENTRY_STAGE_COPY = {
   // Sub-steps describe the SERVER-side async leg only: the entry row (and so
   // this stage) exists only after the client upload + submit_audio_entry have
   // already succeeded, so naming the client upload here would show a finished
   // step as in-flight.
-  { key: 'transcribing',      gentle: 'Transcribing',           icon: 'feather',  tone: '#8a9385', sub: ['Queued for transcription', 'Transcribing in the cloud'] },
+  transcribing: { gentle: 'Transcribing',           icon: 'feather',  tone: '#8a9385', sub: ['Queued for transcription', 'Transcribing in the cloud'] },
   // Same constraint as 'transcribing' above, on BOTH submit paths: no client
   // upload is ever in flight here. `submit_entry` stores a transcript with no
   // audio at all, and an audio-first entry only reaches 'received' once the
@@ -76,14 +78,56 @@ export const ENTRY_STAGES: readonly PipelineStage[] = [
   // this point is "transcript stored, pipeline queued" (both RPCs end in a
   // pgmq.send), so the copy says that rather than describing a Cloud Storage
   // upload that already finished — or never happened.
-  { key: 'received',          gentle: 'Received',               icon: 'cloud',    tone: '#8a9385', sub: ['Saving your entry', 'Queuing the pipeline'] },
-  { key: 'cleaning',          gentle: 'Tidying the words',      icon: 'feather',  tone: '#7a8b6e', sub: ['Removing filler and false starts', 'Restoring punctuation'] },
-  { key: 'analyzing',         gentle: 'Listening for parts',    icon: 'people',   tone: '#5c6b5a', sub: ['Pre-screening against your parts library', 'Asking the model', 'Reconciling with known parts'] },
-  { key: 'detecting_persons', gentle: 'Noticing who came up',   icon: 'tag',      tone: '#a07259', sub: ['Scanning for people, places & situations', 'Summarizing each mention'] },
-  { key: 'mapping',           gentle: 'Mapping relationships',  icon: 'link',     tone: '#c4956a', sub: ['Linking parts to one another', 'Weighting by intensity'] },
-  { key: 'forecasting',       gentle: 'Sensing the shape',      icon: 'compass',  tone: '#7a8b6e', sub: ['Comparing against recent entries'] },
-  { key: 'synthesizing',      gentle: 'Weaving connections',    icon: 'sparkles', tone: '#5c6b5a', sub: ['Embedding the entry', 'Searching for echoes', 'Synthesizing memory'] },
-];
+  received: { gentle: 'Received',               icon: 'cloud',    tone: '#8a9385', sub: ['Saving your entry', 'Queuing the pipeline'] },
+  cleaning: { gentle: 'Tidying the words',      icon: 'feather',  tone: '#7a8b6e', sub: ['Removing filler and false starts', 'Restoring punctuation'] },
+  analyzing: { gentle: 'Listening for parts',    icon: 'people',   tone: '#5c6b5a', sub: ['Pre-screening against your parts library', 'Asking the model', 'Reconciling with known parts'] },
+  detecting_persons: { gentle: 'Noticing who came up',   icon: 'tag',      tone: '#a07259', sub: ['Scanning for people, places & situations', 'Summarizing each mention'] },
+  mapping: { gentle: 'Mapping relationships',  icon: 'link',     tone: '#c4956a', sub: ['Linking parts to one another', 'Weighting by intensity'] },
+  forecasting: { gentle: 'Sensing the shape',      icon: 'compass',  tone: '#7a8b6e', sub: ['Comparing against recent entries'] },
+  synthesizing: { gentle: 'Weaving connections',    icon: 'sparkles', tone: '#5c6b5a', sub: ['Embedding the entry', 'Searching for echoes', 'Synthesizing memory'] },
+} satisfies Record<(typeof ENTRY_STAGE_KEYS)[number] | 'transcribing' | 'received' | 'forecasting' | 'synthesizing', Omit<PipelineStage, 'key'>>;
+
+/**
+ * The drawn journey for a backend shape.
+ *
+ * A parameter rather than a read of process.env inside the expression: an env-dependent
+ * branch at module scope is dead code in whichever build is running, so one side of it can
+ * never be covered and the 100% branch threshold fails under one of the two shapes. Same
+ * lesson as entryStatusStageIndex below — take the input, do not close over it.
+ *
+ * The Firebase fallback still runs forecast and synthesis before completion; the Supabase
+ * journey ends at mapping, with post-enrichment running after the entry is already
+ * complete.
+ */
+export function entryStagesFor(useSupabase: boolean): readonly PipelineStage[] {
+  const keys = [
+    'transcribing',
+    'received',
+    ...ENTRY_STAGE_KEYS,
+    ...(useSupabase ? [] : (['forecasting', 'synthesizing'] as const)),
+  ] as const;
+  return keys.map((key) => ({ key, ...ENTRY_STAGE_COPY[key] }));
+}
+
+export const ENTRY_STAGES: readonly PipelineStage[] =
+  entryStagesFor(process.env.EXPO_PUBLIC_USE_SUPABASE === 'true');
+
+/**
+ * Every status this build knows a name for, whether or not it is on the journey above.
+ *
+ * The journey is what the app DRAWS; this is what it RECOGNIZES, and the two cannot be the
+ * same list. App and worker deploy independently, so a build that has dropped
+ * `forecasting`/`synthesizing` from the Supabase journey still meets entries that an
+ * in-flight older worker parked in exactly those statuses. Recognizing only the drawn
+ * stages turns a healthy entry into "Needs you" (review catch on #484) — the worst possible
+ * misreport, because the entry is fine and the user is told to act.
+ */
+export const KNOWN_ENTRY_STATUSES: readonly string[] = Object.keys(ENTRY_STAGE_COPY);
+
+/** Copy for a known status, drawn or not — same table, so the two can never disagree. */
+export function entryStatusCopy(status: string): Omit<PipelineStage, 'key'> | undefined {
+  return (ENTRY_STAGE_COPY as Record<string, Omit<PipelineStage, 'key'>>)[status];
+}
 
 const INSIGHT_STAGES: readonly PipelineStage[] = [
   { key: 'gathering', gentle: 'Gathering the week', icon: 'book',      tone: '#7a8b6e', sub: ['Reading the last 7 days', 'Loading active parts'] },
@@ -175,6 +219,33 @@ export function stageStatusFor(job: PipelineJob, stageIndex: number): StageStatu
 /** Returns -1 when status is not a known stage key — callers must handle. */
 export function pipelineStatusToStageIndex(stages: readonly PipelineStage[], status: string): number {
   return stages.findIndex((s) => s.key === status);
+}
+
+/**
+ * Where to RENDER an entry status on the drawn journey.
+ *
+ * Recognizing an undrawn status as running is only half the compatibility story: the
+ * renderer still needs an index, and the plain lookup returns -1, which `usePipelineJobs`
+ * floors to 0 — so an entry an older worker had almost finished drew as "Transcribing" at
+ * 100%, which reads as barely started rather than nearly done (review catch on #484).
+ *
+ * Every undrawn status is late-pipeline (forecast and synthesis run after mapping), so the
+ * last drawn stage is the honest place for them: the bar is near full and the label names
+ * the last thing this build knows the entry to have passed. A status that is not known at
+ * all still returns -1 — that one is genuinely unrecognized and must not be drawn.
+ *
+ * `stages` is a parameter rather than a closed-over ENTRY_STAGES so the undrawn case is
+ * reachable in a test whatever EXPO_PUBLIC_USE_SUPABASE happens to be. With ENTRY_STAGES
+ * baked in, the Firebase shape draws forecasting/synthesizing and that branch is dead code
+ * — which is how it passed locally and failed CI's 100% branch threshold at 99.96%.
+ */
+export function entryStatusStageIndex(
+  status: string,
+  stages: readonly PipelineStage[] = ENTRY_STAGES,
+): number {
+  const drawn = pipelineStatusToStageIndex(stages, status);
+  if (drawn >= 0) return drawn;
+  return KNOWN_ENTRY_STATUSES.includes(status) ? stages.length - 1 : -1;
 }
 
 export function subIndexFor(stage: PipelineStage, stageProgress: number): number {

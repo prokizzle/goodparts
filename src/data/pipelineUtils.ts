@@ -1,48 +1,31 @@
 import { JobState } from './pipeline';
-import { ENTRY_STAGES } from './pipeline';
+import { ENTRY_STAGES, KNOWN_ENTRY_STATUSES, entryStatusCopy, entryStatusStageIndex } from './pipeline';
 
-/** Maps backend entry statuses (Supabase or Firestore) to pipeline job states. */
+/**
+ * Maps backend entry statuses (Supabase or Firestore) to pipeline job states.
+ *
+ * Keyed on KNOWN_ENTRY_STATUSES rather than on the drawn journey: a status this build no
+ * longer draws is still running, not failed. See KNOWN_ENTRY_STATUSES for why the two lists
+ * differ.
+ */
 export const STATUS_TO_STATE: Record<string, JobState> = {
-  transcribing: 'running',
-  received: 'running',
-  cleaning: 'running',
-  analyzing: 'running',
-  detecting_persons: 'running',
-  mapping: 'running',
-  forecasting: 'running',
-  synthesizing: 'running',
+  ...Object.fromEntries(KNOWN_ENTRY_STATUSES.map((status) => [status, 'running' as const])),
   enriched: 'done',
   failed: 'failed',
 };
 
 /**
- * Canonical overall progress (0-1) per status for baseline fraction before live snapshot.
- * `journalStore.watchPipeline` reads the same table for its live snapshots, so the two can
- * never drift.
+ * Overall baseline sits a fifth of the way into each stage's own band.
  *
- * INVARIANT — applies ONLY to statuses that are themselves `ENTRY_STAGES` keys. The
- * terminal statuses below (`enriched`, and `failed` if ever added) are not stages —
- * `pipelineStatusToStageIndex` returns -1 for them — so they sit outside the banding
- * rule and `enriched` is pinned to 1 rather than to a band.
- *
- * For each stage status, its fraction must fall inside that stage's own band of the
- * `ENTRY_STAGES` sequence: `i / N <= fraction < (i + 1) / N`, where `i` is the status's
- * index in ENTRY_STAGES and `N` is ENTRY_STAGES.length. `usePipelineJobs` converts this
- * OVERALL fraction back into within-stage progress with `fraction * N - stageIndex`, so a
- * value below its own band clamps to 0 and the baseline is silently discarded (the bar
- * pins to the stage floor and the sub-step never advances). Adding or removing an
- * ENTRY_STAGES entry changes N and therefore every band — respace these values with it.
- * Enforced by `STATUS_BASELINE_FRACTION` tests in __tests__/pipelineUtils.test.ts.
+ * A known-but-undrawn status has no band of its own, so it borrows the last drawn stage's:
+ * those statuses are all late-pipeline, and the alternative — no entry at all — would leave
+ * the bar at zero for an entry that is nearly done.
  */
+const lastBand = (ENTRY_STAGES.length - 1 + 0.2) / ENTRY_STAGES.length;
 export const STATUS_BASELINE_FRACTION: Record<string, number> = {
-  transcribing: 0.02,
-  received: 0.15,
-  cleaning: 0.3,
-  analyzing: 0.45,
-  detecting_persons: 0.55,
-  mapping: 0.7,
-  forecasting: 0.85,
-  synthesizing: 0.95,
+  ...Object.fromEntries(KNOWN_ENTRY_STATUSES.map((status) => [status, lastBand])),
+  ...Object.fromEntries(ENTRY_STAGES.map((stage, index) =>
+    [stage.key, (index + 0.2) / ENTRY_STAGES.length])),
   enriched: 1,
 };
 
@@ -69,9 +52,13 @@ export function isRunningStatus(status: string): boolean {
  * Returns undefined for the terminal statuses (`enriched`, `failed`) and for
  * anything unrecognized: those are not stages, and each screen renders its own
  * terminal copy.
+ *
+ * Resolved from the copy table rather than from the drawn journey, so a status an older
+ * worker is still publishing gets its real name instead of a blank label on an entry the
+ * app has already agreed is running.
  */
 export function stageLabelForStatus(status: string): string | undefined {
-  return ENTRY_STAGES.find((s) => s.key === status)?.gentle;
+  return entryStatusCopy(status)?.gentle;
 }
 
 /**
@@ -101,5 +88,11 @@ export function failedStageIndexFromError(analysisError: string | undefined): nu
   if (!match) return -1;
   const key = BACKEND_STAGE_NAME_TO_KEY[match[1]];
   if (!key) return -1;
-  return ENTRY_STAGES.findIndex((s) => s.key === key);
+  // Same compatibility as entryStatusStageIndex, and for the same reason: `forecast` and
+  // `synthesize_memory` map to keys the Supabase journey does not draw, and a raw -1 is
+  // floored to 0 by usePipelineJobs -- so an entry that failed at the END of the pipeline
+  // was drawn as having failed at 'Transcribing' (review catch on #484). This path is the
+  // one taken when there is no live snapshot to fall back on, i.e. after an app restart,
+  // which is exactly when the user is looking for what went wrong.
+  return entryStatusStageIndex(key);
 }
