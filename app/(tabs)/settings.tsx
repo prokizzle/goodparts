@@ -278,6 +278,13 @@ export default function SettingsTab() {
     const base = { icon: row.icon, iconColor: row.iconColor, title: row.title, subtitle: row.subtitle, value: row.value, badge: row.badge };
     const nav = row.route ? () => router.push(row.route!) : undefined;
     switch (row.key) {
+      case 'microphone':
+        return {
+          ...base,
+          onPress: () => void Linking.openSettings().catch(() =>
+            Alert.alert('Couldn’t open Settings', 'Open your device Settings, find GoodParts, and manage microphone access there.'),
+          ),
+        };
       case 'reminders':
         return { ...base, subtitle: reminderSummary, onPress: nav };
       case 'theme':

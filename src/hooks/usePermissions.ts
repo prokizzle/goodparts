@@ -1,10 +1,4 @@
-// Why this hook is excluded from coverage (see `package.json`
-// `collectCoverageFrom` list): it composes `useState` + native-touching
-// APIs (`AudioModule.getRecordingPermissionsAsync`) + AppState side
-// effects. Testing it would require @testing-library/react-native, which
-// we removed intentionally. The hook is thin glue — all conditional logic
-// lives in the component that consumes it.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { AudioModule } from 'expo-audio';
 
@@ -14,28 +8,38 @@ export interface PermissionState {
 
 export interface PermissionsResult {
   allGranted: boolean;
+  canAskAgain: boolean;
+  refresh: () => Promise<void>;
   states: PermissionState;
 }
 
 export function usePermissions(): PermissionsResult {
   const [micGranted, setMicGranted] = useState(false);
 
-  const check = () => {
-    AudioModule.getRecordingPermissionsAsync().then((perm) => {
+  const [canAskAgain, setCanAskAgain] = useState(true);
+  const refresh = useCallback(async () => {
+    try {
+      const perm = await AudioModule.getRecordingPermissionsAsync();
       setMicGranted(perm.granted);
-    });
-  };
+      setCanAskAgain(perm.canAskAgain);
+    } catch {
+      // A failed read must not leave a stale grant enabling capture.
+      setMicGranted(false);
+    }
+  }, []);
 
   useEffect(() => {
-    check();
+    void refresh();
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') check();
+      if (state === 'active') void refresh();
     });
     return () => sub.remove();
-  }, []);
+  }, [refresh]);
 
   return {
     allGranted: micGranted,
+    canAskAgain,
+    refresh,
     states: { microphone: micGranted },
   };
 }

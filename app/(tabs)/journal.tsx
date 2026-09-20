@@ -11,7 +11,7 @@ import { formatRecordingDuration } from '../../src/services/recordingFlowMessage
 import { usePipelineJobsContext } from '../../src/components/navigation/PipelineJobsProvider';
 import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
 import { pendingCounts } from '../../src/components/navigation/peekSurfaceState';
-import { PermissionsGate, usePermissions } from '../../src/components/PermissionsGate';
+import { usePermissions } from '../../src/hooks/usePermissions';
 import { InsightBriefCard, JournalDayHeader, JournalFeedRow, JournalFilterRail, JournalGreeting, MergeCandidateBanner, RecordHeroCard, type JournalFilter } from '../../src/components/journal';
 import { buildJournalFeed, type JournalFeedItem } from '../../src/components/journal/journalFeedItems';
 import { FeedFooter, OfflineBanner } from '../../src/components/journal/FeedStatus';
@@ -84,7 +84,7 @@ export default function JournalTab() {
   const loadError = useJournalStore((s) => s.error);
   // Set only when the bootstrap could not read the persisted session (GOO-535).
   const sessionUnreadable = useJournalStore((s) => s.sessionUnreadable);
-  const { allGranted } = usePermissions();
+  const { allGranted, refresh: refreshPermission } = usePermissions();
   // The single app-wide recording flow (owned by RecordingProvider).
   const { recording, duration, partialTranscript, error, hint, beginRecord: beginRecordCtx } =
     useRecording();
@@ -294,6 +294,7 @@ export default function JournalTab() {
   // three drift apart — a take saved against the prompt id of one option and the subject
   // of another is not a state any test here could catch. A free take passes null.
   const beginRecord = (option: PromptOption | null, onStart?: () => void) => {
+    if (!recording && !allGranted) return;
     // Set the card-display refs ONLY when a fresh start actually commits (the
     // shared flow owns the trial gate + single-start guard), so a blocked or
     // double-tap start can't corrupt them.
@@ -342,8 +343,6 @@ export default function JournalTab() {
     persistDismiss(promptId);
   };
 
-  if (!allGranted) return <PermissionsGate />;
-
   return (
     <View style={styles.screen}>
       <FlatList
@@ -384,6 +383,8 @@ export default function JournalTab() {
             <MergeCandidateBanner />
             <RecordHeroCard
               recording={recording}
+              recordDisabled={!allGranted}
+              onPermissionGranted={refreshPermission}
               error={error}
               hint={hint}
               promptOptions={promptOptions}
@@ -425,13 +426,15 @@ export default function JournalTab() {
           ) : (
             <>
               <EmptyPrompt
-                text={emptyPrompt.text}
+                text={emptyPrompt.action === 'record' && !allGranted
+                  ? 'Your entries will appear here. Microphone access is only needed to record.'
+                  : emptyPrompt.text}
                 // 'refresh' only for the retry state; every other state keeps the
                 // default mic.
                 icon={emptyPrompt.action === 'retry' ? 'refresh' : 'mic'}
                 onPress={
                   emptyPrompt.action === 'record'
-                    ? onRecord
+                    ? (allGranted ? onRecord : undefined)
                     : emptyPrompt.action === 'clear-filter'
                       ? () => setFilter('all')
                       : emptyPrompt.action === 'retry'

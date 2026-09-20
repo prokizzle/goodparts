@@ -66,6 +66,11 @@ discarded. A background stop produces an entry.
 
 ## Acceptance Criteria
 
+- Denying microphone access leaves the journal feed, prompts, filters, and existing entries
+  readable. Only capture is disabled; its inline permission action can request access or open
+  device Settings. Reflection recording errors offer the same recovery, and Settings always
+  has a microphone row. Granting access enables capture without restarting the app.
+
 - A user can record an entry from the journal screen with a single tap, either free-form or
   against the displayed prompt.
 - The transcript is visible and growing while the user is still speaking, not only after

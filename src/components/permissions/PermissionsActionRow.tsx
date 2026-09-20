@@ -8,6 +8,7 @@ import type { PermissionItem } from './permissionsCopy';
 interface Props {
   item: PermissionItem;
   requesting: boolean;
+  opensSettings?: boolean;
   onPress: () => void;
 }
 
@@ -17,10 +18,10 @@ interface Props {
  * It says "Continue" rather than "Allow" or "Enable" for the same reason as the onboarding
  * rows: Guideline 5.1.1(iv) reads a custom button mirroring the alert's affirmative as
  * directing the user's answer, and build 1.0 (73) was rejected for that control. `onPress`
- * reaches requestRecordingPermissionsAsync — it is a pre-permission button, not a link to
- * Settings, which is the case Apple explicitly permits.
+ * reaches requestRecordingPermissionsAsync while the OS can ask. Once it cannot,
+ * the same row becomes an explicit "Open Settings" link.
  */
-export function PermissionsActionRow({ item, requesting, onPress }: Props) {
+export function PermissionsActionRow({ item, requesting, onPress, opensSettings = false }: Props) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
   return (
@@ -39,7 +40,7 @@ export function PermissionsActionRow({ item, requesting, onPress }: Props) {
         color={requesting ? colors.textMuted : colors.textOnPrimary}
       />
       <Text style={[styles.buttonText, requesting && styles.buttonTextDisabled]}>
-        {requesting ? 'Opening settings...' : 'Continue'}
+        {requesting ? 'One moment…' : opensSettings ? 'Open Settings' : 'Continue'}
       </Text>
     </TouchableOpacity>
   );

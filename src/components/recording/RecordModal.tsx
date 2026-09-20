@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
 import { hitSlopToReach, Radius, Shadow, Spacing } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
+import { MicrophoneAccess } from '../permissions/MicrophoneAccess';
 import { InlineError } from '../primitives/InlineError';
 import { RecordHeroRecording } from '../journal/recordHero/RecordHeroRecording';
 import { formatRecordingDuration } from '../../services/recordingFlowMessages';
@@ -183,7 +184,9 @@ export function RecordModal({
           )}
           {/* A failed start is shown next to the orb that caused it, in the legible
               errorText role and announced as an alert; a hint stays quiet copy. */}
-          {error ? (
+          {error === 'Microphone permission denied' ? (
+            <MicrophoneAccess />
+          ) : error ? (
             <InlineError message={error} style={styles.footer} />
           ) : hint ? (
             <Text style={[styles.footer, styles.hint, { color: colors.textMuted }]}>{hint}</Text>

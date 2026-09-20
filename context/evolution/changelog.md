@@ -436,3 +436,18 @@ scroll beneath the pinned controls so long prompts remain readable.
 PR review follow-up: bounded the expanded scroller with a flex parent and flex scroll
 area, replacing the library view that injects absolute positioning. Added a layout
 contract regression check to keep long prompts below the pinned recording controls.
+
+## GOO-543 — Microphone denial keeps the journal readable
+
+**Date**: 2026-09-19
+
+Removed the journal-wide permission gate. The prompt pager and entry feed remain mounted;
+only capture controls and the empty-feed record action are disabled. The former gate is now
+an inline `MicrophoneAccess` recovery component shared by the journal and reflection errors.
+It requests permission when the OS can ask, otherwise labels and opens Settings, and reports
+failed hand-offs inline. A Settings microphone row opens the same device settings. Permission
+state refreshes after a request and on foreground return, including revocation/read failure.
+
+Regression checks cover denied-feed rendering, disabled free/prompt capture with working
+paging, reflection recovery, settings-link failure, and grant/return refresh. JS-only: no
+native configuration or dependency changes.

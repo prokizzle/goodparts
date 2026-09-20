@@ -7,10 +7,13 @@ import { RecordHeroFooter } from './recordHero/RecordHeroFooter';
 import { RecordHeroIdle } from './recordHero/RecordHeroIdle';
 import type { PromptOption } from './promptGenerator';
 import { RECORDING_SHEET_COLLAPSED_HEIGHT } from '../recording/recordingSheetState';
+import { MicrophoneAccess } from '../permissions/MicrophoneAccess';
 import { recordingYieldedContent } from './recordHero/yieldedContent';
 
 interface RecordHeroCardProps {
   recording: boolean;
+  recordDisabled?: boolean;
+  onPermissionGranted?: () => void;
   error?: string | null;
   hint?: string | null;
   /** Swipeable prompt options for the idle card (GOO-316). */
@@ -29,6 +32,8 @@ interface RecordHeroCardProps {
 
 export function RecordHeroCard({
   recording,
+  recordDisabled = false,
+  onPermissionGranted,
   error,
   hint,
   promptOptions,
@@ -69,6 +74,7 @@ export function RecordHeroCard({
         // The hero returns to idle the instant capture stops — transcription now
         // runs in the background and shows per-card in the feed (no blocking state).
         <RecordHeroIdle
+          recordDisabled={recordDisabled}
           options={promptOptions}
           index={promptIndex}
           onIndexChange={onPromptIndexChange}
@@ -77,7 +83,9 @@ export function RecordHeroCard({
           onDismissPrompt={onDismissPrompt}
         />
       )}
-      <RecordHeroFooter error={error} hint={hint} />
+      {recordDisabled && !recording ? (
+        <MicrophoneAccess onGranted={onPermissionGranted} />
+      ) : <RecordHeroFooter error={error} hint={hint} />}
     </SurfaceCard>
   );
 }

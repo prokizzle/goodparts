@@ -1,5 +1,6 @@
 import { StyleSheet, Text } from 'react-native';
 import { Spacing } from '../../../design-tokens/spacing';
+import { MicrophoneAccess } from '../../permissions/MicrophoneAccess';
 import { useTheme } from '../../../theme/ThemeContext';
 
 interface RecordHeroFooterProps {
@@ -12,6 +13,7 @@ interface RecordHeroFooterProps {
 export function RecordHeroFooter({ error, hint }: RecordHeroFooterProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
+  if (error === 'Microphone permission denied') return <MicrophoneAccess />;
   if (error) {
     return (
       <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="polite">

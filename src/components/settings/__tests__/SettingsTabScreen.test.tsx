@@ -389,3 +389,16 @@ describe('SettingsTab', () => {
     expect(Text).toBeDefined();
   });
 });
+
+it('opens the microphone setting and explains a failed hand-off', async () => {
+  const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await render(<SettingsTab />);
+  await fireEvent.press(screen.getByText('Microphone'));
+  expect(openSettings).toHaveBeenCalledTimes(1);
+  openSettings.mockRejectedValueOnce(new Error('unavailable'));
+  await fireEvent.press(screen.getByText('Microphone'));
+  await waitFor(() => expect(alert).toHaveBeenCalledWith('Couldn’t open Settings', expect.stringContaining('microphone')));
+  openSettings.mockRestore();
+  alert.mockRestore();
+});

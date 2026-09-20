@@ -31,6 +31,7 @@ import {
 } from "./promptPagerState";
 
 interface RecordHeroIdleProps {
+  recordDisabled?: boolean;
   /** Swipeable prompt options; options[index] is recorded on the mic tap (GOO-316). */
   options: PromptOption[];
   index: number;
@@ -52,6 +53,7 @@ const eyebrowFor = (opt: PromptOption | undefined) =>
   isSpecificPrompt(opt) ? "A GENTLE PROMPT" : "WHAT'S HERE RIGHT NOW?";
 
 export function RecordHeroIdle({
+  recordDisabled = false,
   options,
   index,
   onIndexChange,
@@ -284,7 +286,9 @@ export function RecordHeroIdle({
       )}
       <TouchableOpacity
         onPress={onPress}
-        style={styles.recordOrb}
+        disabled={recordDisabled}
+        accessibilityState={{ disabled: recordDisabled }}
+        style={[styles.recordOrb, recordDisabled && { backgroundColor: colors.textMuted }]}
         activeOpacity={ActiveOpacity}
         accessibilityLabel={
           isSpecific
@@ -300,6 +304,8 @@ export function RecordHeroIdle({
       {isSpecific && (
         <TouchableOpacity
           onPress={onRecordFree}
+          disabled={recordDisabled}
+          accessibilityState={{ disabled: recordDisabled }}
           activeOpacity={ActiveOpacity}
           hitSlop={FREE_LINK_SLOP}
           style={styles.freeLink}

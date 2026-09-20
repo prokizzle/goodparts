@@ -50,6 +50,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     title: 'Privacy & data',
     footer: 'Your recordings become text, and that text is analyzed to find your parts, the people you mention, and your insights. Nothing you write is ever used to train AI.',
     rows: [
+      { key: 'microphone', icon: 'mic', title: 'Microphone', subtitle: 'Manage access in device Settings' },
       { key: 'privacy', icon: 'check', iconColor: 'success', title: 'Privacy & data', subtitle: 'Encrypted · never trains AI', route: '/settings/privacy' },
       // Shown only when cloud transcription is enabled (filtered at runtime in
       // app/(tabs)/settings.tsx); the choice has no effect while the flag is off.

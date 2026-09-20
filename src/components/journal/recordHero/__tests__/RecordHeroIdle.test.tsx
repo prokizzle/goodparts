@@ -93,3 +93,16 @@ describe('RecordHeroIdle "Stop asking this"', () => {
     expect(JSON.stringify(screen.toJSON())).not.toContain('"backgroundColor":"#c4956a"');
   });
 });
+
+it('disables both capture buttons while leaving prompts browsable', async () => {
+  const { props, result } = renderIdle({ recordDisabled: true, options: [serverPrompt, otherPrompt] });
+  await result;
+  expect(screen.getByLabelText('Record a response to this prompt')).toBeDisabled();
+  expect(screen.getByLabelText('Record a free entry instead')).toBeDisabled();
+  await fireEvent.press(screen.getByLabelText('Record a response to this prompt'));
+  await fireEvent.press(screen.getByLabelText('Record a free entry instead'));
+  expect(props.onPress).not.toHaveBeenCalled();
+  expect(props.onRecordFree).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByLabelText('Next prompt'));
+  expect(props.onIndexChange).toHaveBeenCalledWith(1);
+});

@@ -6,6 +6,9 @@ import { confirmDestructive } from '../../primitives/confirmDestructive';
 import JournalTab from '../../../../app/(tabs)/journal';
 import { useJournalStore } from '../../../store/journalStore';
 
+let mockMicGranted = true;
+const mockRefreshPermission = jest.fn();
+const mockBeginRecord = jest.fn(() => false);
 const mockHeroProps: { current: Record<string, any> } = { current: {} };
 
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
@@ -31,14 +34,14 @@ jest.mock('../../../services/firstCompletionSeen', () => ({
 }));
 jest.mock('../../recording/RecordingProvider', () => ({
   useRecording: () => ({
-    recording: false, duration: 0, partialTranscript: '', error: null, hint: null, beginRecord: jest.fn(() => false),
+    recording: false, duration: 0, partialTranscript: '', error: null, hint: null, beginRecord: mockBeginRecord,
   }),
 }));
 jest.mock('../../../services/recordingFlowMessages', () => ({ formatRecordingDuration: () => '0:00' }));
 jest.mock('../../navigation/PipelineJobsProvider', () => ({ usePipelineJobsContext: () => [] }));
 jest.mock('../../navigation/AppTopBarInsetContext', () => ({ useAppTopBarContentOffset: () => 0 }));
 jest.mock('../../navigation/peekSurfaceState', () => ({ pendingCounts: () => ({ activeCount: 0, failedCount: 0 }) }));
-jest.mock('../../PermissionsGate', () => ({ PermissionsGate: () => null, usePermissions: () => ({ allGranted: true }) }));
+jest.mock('../../../hooks/usePermissions', () => ({ usePermissions: () => ({ allGranted: mockMicGranted, refresh: mockRefreshPermission }) }));
 jest.mock('../index', () => ({
   InsightBriefCard: () => null,
   JournalDayHeader: () => null,
@@ -103,6 +106,7 @@ const prompt = (id: string) => ({ id, text: `Prompt ${id}` });
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockMicGranted = true;
   mockHeroProps.current = {};
   state = {};
   setState({
@@ -196,7 +200,7 @@ describe('JournalTab, unreadable session (GOO-535)', () => {
     expect(screen.queryByLabelText('Start fresh on this device')).toBeNull();
   });
 
-  it('keeps retry on the prompt itself', async () => {
+ it('keeps retry on the prompt itself', async () => {
     unreadable(true);
     await render(<JournalTab />);
 
@@ -250,4 +254,27 @@ describe('JournalTab, unreadable session (GOO-535)', () => {
     expect(state.startFresh).not.toHaveBeenCalled();
     expect(state.initialize).not.toHaveBeenCalled();
   });
+});
+
+it('keeps the journal and prompt card mounted without mic access, with capture disabled', async () => {
+  mockMicGranted = false;
+  await render(<JournalTab />);
+  expect(screen.getByText('Your journal')).toBeTruthy();
+  expect(mockHeroProps.current.recordDisabled).toBe(true);
+  await act(async () => mockHeroProps.current.onPress());
+  await act(async () => mockHeroProps.current.onRecordFree());
+  expect(mockBeginRecord).not.toHaveBeenCalled();
+  mockMicGranted = true;
+  await screen.rerender(<JournalTab />);
+  expect(mockHeroProps.current.recordDisabled).toBe(false);
+  await act(async () => mockHeroProps.current.onPress());
+  expect(mockBeginRecord).toHaveBeenCalled();
+});
+
+it('does not offer an inert record button in the empty journal without mic access', async () => {
+  mockMicGranted = false;
+  setState({ entries: [] });
+  await render(<JournalTab />);
+  expect(screen.getByText('Your entries will appear here. Microphone access is only needed to record.')).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
 });
