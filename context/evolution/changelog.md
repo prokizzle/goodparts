@@ -554,6 +554,15 @@ closed. Raw entry and audio fields are never copied into the packet. Markdown re
 user text, and the structured result is available to a future PDF renderer. No UI, network,
 sharing or native changes. Tests cover empty/sparse/large windows, incomplete reads and privacy.
 
+## Refactor — Decompose journalStore into focused modules
+
+**Date**: 2026-09-20
+
+Extracted types, mappers, submit flow, pipeline snapshot logic, and pipeline watcher from
+`journalStore.ts` into covered pure helpers (`journalStoreTypes`, `journalStoreHelpers`,
+`journalStoreMappers`, `entrySubmitFlow`, `pipelineStatusUpdate`, `pipelineWatcher`). The store
+file shrank from ~1981 to ~1207 lines while preserving behavior; `addEntry` and
+`submitAudioEntry` now share one post-submit path. New unit tests cover the extracted modules.
 
 ## GOO-544 — Clarify anonymous recovery and export scope
 

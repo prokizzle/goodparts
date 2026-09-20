@@ -114,6 +114,7 @@
       "!src/services/audioFocus.ts",
       "!src/services/transcription/cloudAssemblyAI.ts",
       "!src/store/journalStore.ts",
+      "!src/store/pipelineWatcher.ts",
       "!src/components/journal/journalSelectors.ts",
       "!src/components/journal/selectors/index.ts",
       "!src/components/onboarding/onboardingCopy.ts"

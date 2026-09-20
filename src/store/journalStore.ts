@@ -1,21 +1,15 @@
 import { create } from 'zustand';
 import { AppState } from 'react-native';
-import type { ReflectSubjectRef } from '../data/reflectSubject';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from '../services/sentry';
-import { collection, query, orderBy, limit, getDocs, getDoc, addDoc, Timestamp, doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { collection, query, orderBy, limit, getDocs, getDoc, doc, updateDoc, Timestamp } from 'firebase/firestore';
 import { db, ensureAuthenticated } from '../firebase/config';
 import { USE_SUPABASE, ensureSupabaseAuth, startFreshSession, supabase } from '../supabase/config';
-import { SessionUnreadableError } from '../services/sessionUnreadableEscape';
 import { redeemPendingMergeClaim } from '../supabase/auth';
 import * as sb from '../supabase/journal';
 import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboardingProfile';
 import { shouldSeedPrompts } from './onboardingSeedGate';
-import { isExpectedGateRejection } from '../data/trial';
-import { isSessionMismatch } from '../supabase/expectedCaller';
 import { toError } from '../utils/errors';
-import { STATUS_BASELINE_FRACTION } from '../data/pipelineUtils';
-import type { Insight, InsightEvidenceEntry, InsightPartReference, JournalEntry } from '../data/model';
 import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
 import { nextCursor, appendPage, computeHasMore } from './entriesPagination';
 import {
@@ -23,14 +17,9 @@ import {
   fail as failPending,
   markOffline as markOfflinePending,
   resolve as resolvePending,
-  type PendingTranscription,
 } from './pendingTranscriptions';
 import { pendingTranscriptionsAfterSessionChange } from './pendingTranscriptionSession';
-import {
-  captureSession,
-  type SessionIdentity,
-  type SessionScope,
-} from './sessionScope';
+import { captureSession } from './sessionScope';
 import { authSessionTransition } from './authSessionSync';
 import { isStaleBootstrapAfterAuthRead } from './bootstrapSessionCheck';
 import { createLoadSequencer } from './loadSequence';
@@ -40,34 +29,50 @@ import {
   type ObservableClaimFailure,
   type PendingClaimOutcome,
 } from '../services/mergeClaimOutcome';
-import { mergeClaimFailureWarning, type AnonymousDataWarning } from '../services/anonymousDataGuard';
-/** Shared so both submit paths reject with the identical, user-facing wording. */
-const SUBMIT_TIMEOUT_MESSAGE = 'Saving timed out. Please try again.';
+import { mergeClaimFailureWarning } from '../services/anonymousDataGuard';
+import {
+  finalizeSubmittedEntry,
+  submitEntryWithTimeout,
+  submitFirebaseTextEntry,
+} from './entrySubmitFlow';
+import {
+  locallyReadInsightIds,
+  MAX_RELOAD,
+  PAGE_SIZE,
+  RELOAD_TIMEOUT_MS,
+  rethrowUnlessStale,
+  sessionUnreadableFrom,
+  withStoreTimeout,
+} from './journalStoreHelpers';
+import {
+  mapFirestoreEntries,
+  mapFirestoreInsights,
+  mapFirestoreMentions,
+  mapFirestoreParts,
+  mapSupabaseMention,
+  mapSupabasePart,
+  toFSEntry,
+  toFSInsight,
+} from './journalStoreMappers';
+import type {
+  EntrySubmitOptions,
+  FSEntry,
+  FSInsight,
+  FSMention,
+  FSPart,
+  JournalState,
+  PipelineStatusRecord,
+} from './journalStoreTypes';
+import { createPipelineWatcher } from './pipelineWatcher';
 
-/**
- * Bound on the caller's post-submit hook. Short on purpose: by the time it runs the
- * entry is already committed, so this is bookkeeping, and a hung hook must never turn
- * a successful save into a rejection the worker would retry.
- */
-const SUBMIT_HOOK_TIMEOUT_MS = 5_000;
-
-/**
- * Insights marked read locally this session, whose server write may not have landed yet.
- *
- * `loadAll` replaces the whole insights array, so an optimistic `isRead` can be clobbered
- * by a reload whose fetch started before the write committed — the card would then show
- * the insight the user just opened, again. This is the set that survives that.
- *
- * Safe to keep for the whole session with no expiry because `isRead` is MONOTONIC: an
- * insight that has been read never becomes unread, so re-applying the flag can only ever
- * agree with the server. That is what makes this a one-line merge rather than a
- * reconciliation with timestamps.
- *
- * Module-level rather than store state: it must not trigger renders of its own, and it is
- * read inside the loadAll mapping rather than by any component. Cleared on reset() so a
- * different account never inherits it.
- */
-const locallyReadInsightIds = new Set<string>();
+export type {
+  EntrySubmitOptions,
+  FSInsight,
+  FSMention,
+  FSPart,
+  PipelineStatusRecord,
+} from './journalStoreTypes';
+export type { PendingTranscription } from './pendingTranscriptions';
 
 /**
  * Orders overlapping `loadAll` calls: a load writes only if no load that started after it already
@@ -82,371 +87,6 @@ const loads = createLoadSequencer();
  * no newer page request owns it (GOO-523).
  */
 let loadMoreGeneration = 0;
-
-export interface EntrySubmitOptions {
-  /**
-   * Idempotency key forwarded to submit_entry as `p_client_key`. Derived from the
-   * persisted transcription job (`${jobId}-${createdAt}`), so a Retry of the same take
-   * re-sends the identical value and the server resolves it to the entry it already
-   * admitted instead of creating a second one.
-   *
-   * Omitted for callers with no durable job to key on. The server treats a missing or
-   * blank key as absent and behaves exactly as it did before the key existed, so this
-   * is safe to leave unset — it just forfeits the protection.
-   */
-  clientKey?: string;
-  /** Called immediately after the irreversible submit RPC succeeds, before reload. */
-  onEntrySubmitted?: (entryId: string) => void | Promise<void>;
-  /**
-   * What this entry was a reflection on — stored as entries.subject_kind/subject_id
-   * (GOO-375). Captured at record START and carried on the transcription job, so it
-   * arrives here from the job rather than from a live read at save time.
-   *
-   * Supabase only. The Firebase fallback has no equivalent field and deliberately
-   * drops it rather than inventing a shadow schema on a path being retired — a
-   * reflection saved there records the entry, just not what prompted it.
-   */
-  subject?: ReflectSubjectRef | null;
-  /**
-   * The account the entry belongs to, sent to the server so it refuses the submit if the
-   * request arrives under a different session (GOO-557). A transcription job supplies the uid
-   * it was stamped with when recorded; that is the one that must be named, because the drain
-   * can reach this save after an account switch, when the live uid is already someone else's.
-   * Omitted, the action names the uid it started under.
-   */
-  expectedUid?: string | null;
-}
-
-// Re-export the pending-transcription type through the store so consumers can
-// pull it from one place (the pure reducer stays store-decoupled; the store is
-// the public surface). See src/store/pendingTranscriptions.ts for the reducer.
-export type { PendingTranscription } from './pendingTranscriptions';
-
-export interface PipelineStatusRecord {
-  status: string;
-  fraction: number | null;
-  errorMessage?: string;
-  finishedAt?: number;
-  /** Last non-terminal stage key seen; used so failed jobs render the stage they failed at. */
-  lastStageKey?: string;
-}
-
-export interface FSInsight {
-  id: string; type: string; title: string; body: string;
-  detailBody?: string;
-  /** GOO-438: optional, and NO hex fallback here — the store used to coerce a
-   *  missing accentColor to the light accent '#c4956a', which pre-empted the
-   *  themed accent/accentText fallback at every render site (the ink would
-   *  have stayed 2.67:1 on light and light-frozen in dark). Absent means
-   *  "let the theme decide". */
-  icon: string; accentColor?: string; priority: number;
-  isRead: boolean; createdAt?: Date;
-  /** Entries the model cited for this insight. Always [] on the Firestore path. */
-  evidence: InsightEvidenceEntry[];
-  parts: InsightPartReference[];
-}
-
-export interface FSPart {
-  id: string; name: string; canonicalName: string;
-  roleCategory: string; description?: string; summary?: string; frequency?: number;
-  firstSeen?: Date; lastSeen?: Date;
-  color?: string;
-}
-
-export interface FSMention {
-  id: string; name: string; canonicalName: string;
-  type: 'person' | 'pet' | 'place' | 'situation' | 'scenario';
-  relationship?: string; valence?: number;
-  frequency?: number; associatedPartIds?: string[];
-  firstMentioned?: Date; lastMentioned?: Date; summary?: string;
-}
-
-interface FSEntry {
-  id: string; transcript: string;
-  status: string; title?: string; partsCount?: number;
-  parts?: Array<{ name: string; roleCategory: string }>;
-  analysis?: { mood?: { primary?: string }; themes?: string[]; summary?: string };
-  createdAt?: Date;
-  /** Raw DB created_at string — the pagination cursor (see nextCursor). */
-  createdAtIso?: string;
-  updatedAt?: Date;
-  analysisError?: string;
-}
-
-interface JournalState {
-  uid: string | null; isAuthenticated: boolean; isLoading: boolean;
-  /** Advanced on every session transition; see SessionIdentity. */
-  sessionEpoch: number;
-  /**
-   * Advanced when rows may have moved into the current account without a session transition:
-   * after every bootstrap, which follows a sign-in's merge, and when a deferred merge retry's
-   * reload lands. Detail screens key their own fetches on it; see hooks/useResetOnAccountChange.
-   */
-  accountDataGeneration: number;
-  /**
-   * Count of loads that have APPLIED data to the store — not a spinner and not a load count.
-   * `isLoading` cannot stand in for it: every in-scope settle clears the spinner, including a
-   * load a newer one has already overtaken (loadSequence.ts), so `!isLoading` can be true while
-   * the load that will actually populate the store is still in flight. Anything that must not
-   * read an empty store waits for this to advance instead (see store/onboardingSeedTrigger).
-   */
-  loadsApplied: number;
-  entries: FSEntry[]; parts: FSPart[]; mentions: FSMention[]; insights: FSInsight[];
-  pipelineStatuses: Record<string, PipelineStatusRecord>;
-  pipelineErrors: Record<string, string>;
-  error: string | null;
-  /**
-   * Set when the last bootstrap failed because the persisted session could not be read (GOO-535),
-   * with whether enough launches have failed that way to offer starting fresh. Null otherwise.
-   */
-  sessionUnreadable: { offerFreshStart: boolean } | null;
-  /** Feed pagination: whether another page likely exists, whether a page is in
-   *  flight, and the last page-load error (entries stay visible on error). */
-  hasMoreEntries: boolean;
-  isLoadingMore: boolean;
-  entriesPageError: string | null;
-  entryIds: string[];
-  /** Free-trial entries used (server counter); gates recording before the paywall. */
-  trialEntriesUsed: number;
-  /** Server-side subscription status (RevenueCat-truth fallback when isPro lags). */
-  subscriptionStatus: string | null;
-  /** Server-generated typed prompts, ranked — the client shows the top one. */
-  serverPrompts: sb.ServerPrompt[];
-  /**
-   * Optimistic cards for takes still transcribing (or that failed) in the
-   * background queue. Keyed by the job's `jobId`, ordered/deduped for the feed by
-   * `buildJournalFeed`. NOT persisted — rebuilt from the durable transcription
-   * queue via the `onPending` replay on launch (see recording.ts startup sweep).
-   */
-  pendingTranscriptions: PendingTranscription[];
-  /**
-   * One-shot notice for a deferred merge claim that came back spent, published by the merge retry
-   * once nothing it is still doing could contradict it (services/mergeClaimRetry.ts).
-   */
-  pendingMergeFailureNotice: (AnonymousDataWarning & { reason: ObservableClaimFailure }) | null;
-
-  initialize: () => Promise<void>;
-  /**
-   * The user's confirmed "start fresh on this device" (GOO-535): discard the unreadable session,
-   * then bootstrap and load as usual. A failure leaves the empty state and its retry in place.
-   */
-  startFresh: () => Promise<void>;
-  /** Clear all in-memory user data + auth back to the empty initial state (used on
-   *  account deletion so a re-init failure can't leave the deleted user's data on
-   *  screen). */
-  reset: () => void;
-  maybeSeedOnboardingPrompts: () => Promise<void>;
-  addEntry: (
-    transcript: string,
-    duration?: number,
-    promptId?: string | null,
-    hooks?: EntrySubmitOptions,
-  ) => Promise<string>;
-  /**
-   * Admit an audio-first entry from an already-uploaded WAV (long cloud takes
-   * routed through the async transcription path — see `recording.ts`'s
-   * `drainTranscriptions`). Mirrors `addEntry`'s submit+reload shape, but by
-   * Storage path instead of transcript text: the server transcribes async via
-   * AssemblyAI and reports progress through the entry's own Realtime pipeline.
-   */
-  submitAudioEntry: (
-    storagePath: string,
-    audioDuration?: number,
-    promptId?: string | null,
-    hooks?: EntrySubmitOptions,
-  ) => Promise<string>;
-  /** Drop every optimistic pending card (session rotation — queue replay re-adds). */
-  clearPendingTranscriptions: () => void;
-  /** Upsert a pending card by `jobId` (append new, or replace in place for Retry). */
-  addPendingTranscription: (pending: PendingTranscription) => void;
-  /** Flip the card matching `jobId` to `status: 'failed'` with the given error. */
-  failPendingTranscription: (jobId: string, error: string) => void;
-  /** Flip a pending card to 'offline' — a cloud take waiting for connectivity. */
-  markOfflineTranscription: (jobId: string) => void;
-  /** Drop the card matching `jobId` — the success handoff AND the Discard drop. */
-  resolvePendingTranscription: (jobId: string) => void;
-  loadAll: () => Promise<void>;
-  /**
-   * Retries a deferred merge claim now, reloading if rows moved, with follow-ups while it stays
-   * unsettled; see services/mergeClaimRetry.ts. For the root layout's triggers: a return to the
-   * foreground and a reconnect. Never rejects.
-   */
-  retryPendingMerge: () => Promise<void>;
-  dismissPendingMergeFailureNotice: () => void;
-  /** Clear every slice that belongs to one account, keeping session identity itself. */
-  clearAccountScopedState: () => void;
-  /** The current session identity, for session-scoped writes (see sessionScope.ts). */
-  sessionIdentity: () => SessionIdentity;
-  /** Advances accountDataGeneration, so mounted detail screens refetch what they hold. */
-  markAccountDataChanged: () => void;
-  /** Apply a Supabase auth state change to the store's session identity (GOO-556). */
-  syncAuthSession: (sessionUserId: string | null, event: string) => void;
-  /** Subscribe the store to Supabase auth state changes; returns the unsubscribe. */
-  watchAuthSession: () => () => void;
-  /** Fetch the next page for the feed's infinite scroll (Supabase path). */
-  loadMoreEntries: () => Promise<void>;
-  watchPipeline: (entryId: string) => () => void;
-  /** Keep serverPrompts live: subscribe to prompt changes and reload on any
-   *  (catches the post-enrichment suggest-prompts write). Returns unsubscribe. */
-  subscribeServerPrompts: () => () => void;
-  retryEntry: (entryId: string) => Promise<void>;
-  /** Rename a part; returns collision info so the caller can offer a merge. */
-  renamePart: (partId: string, name: string) => Promise<sb.RenamePartResult>;
-  /** Fetch on-demand AI name ideas for a part (GOO-315). */
-  suggestPartNames: (partId: string, limit?: number) => Promise<sb.PartNameSuggestions>;
-  deletePart: (partId: string) => Promise<void>;
-  /** Fold `secondaryId` into `primaryId` (survivor); optional merged name. */
-  mergeParts: (primaryId: string, secondaryId: string, name?: string | null) => Promise<void>;
-  /** Rename a mention. On a canonical collision the server does NOT mutate and reports
-   *  the colliding mention, so the caller can offer a merge instead of a failed rename. */
-  renamePerson: (personId: string, name: string) => Promise<sb.RenamePersonResult>;
-  /** GOO-457: set (user-owned) or clear (back to model control) a relationship. */
-  updatePersonRelationship: (personId: string, relationship: string | null) => Promise<void>;
-  /** Fold `secondaryId` person into `primaryId` (survivor); reloads (GOO-330). */
-  mergePersons: (primaryId: string, secondaryId: string) => Promise<void>;
-  /** The most recent undoable merge whose survivor is `primaryId`, or null (GOO-312). */
-  getUndoableMerge: (primaryId: string) => Promise<sb.UndoableMerge | null>;
-  /** Reverse a merge, restoring both parts; reloads on success (GOO-312). */
-  undoMerge: (mergeId: string) => Promise<void>;
-  /** Retire a server prompt (e.g. a duplicate suggestion): answered or dismissed. */
-  resolvePrompt: (promptId: string, status: 'answered' | 'dismissed') => Promise<void>;
-  /** Drop a prompt from serverPrompts locally only (no server call) — used when a
-   *  recording answers it so the card advances to a fresh prompt immediately; the
-   *  server marks it answered via submit_entry (GOO-318). */
-  retireServerPrompt: (promptId: string) => void;
-  /**
-   * Mark an insight read, locally and on the server (GOO-365 follow-up).
-   *
-   * Optimistic and best-effort in that order. The local flag is what makes the journal's
-   * brief card advance to the next unread insight on the very next render — waiting for
-   * the round trip would leave the card showing the thing the user just opened. A failed
-   * write is swallowed: nothing user-visible depends on the server copy until the next
-   * load, and surfacing an error for "we did not record that you read this" would be
-   * noise about something the user did not ask for.
-   */
-  markInsightRead: (insightId: string) => void;
-  /**
-   * Direct fetch for a detail route whose id is not in the cached top 20. Resolves null for an
-   * insight that is not there (or a session that moved), and rejects on a failed load for the
-   * current session, like the other detail loaders (see rethrowUnlessStale).
-   */
-  loadInsight: (insightId: string) => Promise<FSInsight | null>;
-  partById: (id: string) => FSPart | undefined;
-  loadEntryParts: (
-    entryId: string,
-  ) => Promise<
-    Array<{ partId: string; name: string; roleCategory: string; quote: string | null; sentiment: number | null }>
-  >;
-  loadEntryPersons: (
-    entryId: string,
-  ) => Promise<Array<{ personId: string | null; name: string; context: string | null }>>;
-  // `stance` (GOO-377) is how the user was relating to the part in that entry, carried
-  // through raw — see partStanceLabel.ts, which is the only place it is interpreted.
-  loadPartAppearances: (
-    partId: string,
-    limit?: number,
-  ) => Promise<
-    Array<{
-      entryId: string;
-      quote: string | null;
-      sentiment: number | null;
-      stance: string | null;
-      createdAt: string | null;
-    }>
-  >;
-  loadPart: (partId: string) => Promise<FSPart | null>;
-  loadMentionAppearances: (
-    personId: string,
-    limit?: number,
-  ) => Promise<Array<{ entryId: string; context: string | null; createdAt: string | null }>>;
-  loadMention: (personId: string) => Promise<FSMention | null>;
-  /** Parts co-occurring with a person across their entries (GOO-307). */
-  loadRelatedParts: (personId: string) => Promise<sb.RelatedPart[]>;
-}
-
-// The entry save runs on the decoupled background-transcription worker, which has
-// no timeout of its own (removing that avoids turning a slow post-submit reload
-// into a false failure + duplicate). So bound the two legs HERE: the irreversible
-// SUBMIT is bounded so a hung network can't wedge the single-flight worker; the
-// post-submit REFRESH is bounded AND swallowed so a slow reload never fails an
-// already-succeeded save. Generous on submit so a genuinely slow (not hung)
-// network isn't turned into a spurious retry/duplicate.
-const SUBMIT_TIMEOUT_MS = 45_000;
-const RELOAD_TIMEOUT_MS = 30_000;
-function withStoreTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(message)), ms);
-    promise.then(
-      (v) => { clearTimeout(timer); resolve(v); },
-      (e) => { clearTimeout(timer); reject(e); },
-    );
-  });
-}
-
-// Feed page size for the initial load and each infinite-scroll page.
-const PAGE_SIZE = 20;
-// Cap how many entries a full reload re-fetches, so a deeply-scrolled feed
-// doesn't refetch hundreds/thousands on every loadAll (save / pipeline-complete).
-const MAX_RELOAD = 200;
-
-// JournalEntry (from the loaders) → the store's FSEntry shape. Shared by the
-// initial load and loadMoreEntries so the mapping stays in one place.
-function toFSEntry(x: JournalEntry): FSEntry {
-  return {
-    id: x.id, transcript: x.transcript, status: x.status, title: x.title,
-    partsCount: x.partsCount, parts: x.parts,
-    analysis: x.analysis, createdAt: x.createdAt, createdAtIso: x.createdAtIso,
-    updatedAt: x.updatedAt, analysisError: x.analysisError,
-  };
-}
-
-function toFSInsight(x: Insight): FSInsight {
-  return {
-    id: x.id,
-    type: x.type,
-    title: x.title,
-    body: x.body,
-    detailBody: x.detailBody,
-    icon: x.icon ?? '',
-    // GOO-438: pass through as-is — absent stays absent so render sites can
-    // fall back to the themed accent/accentText pair.
-    accentColor: x.accentColor,
-    priority: x.priority,
-    isRead: x.isRead || locallyReadInsightIds.has(x.id),
-    createdAt: x.createdAt,
-    evidence: x.evidence,
-    parts: x.parts,
-  };
-}
-
-/**
- * The catch arm of the detail-screen loaders (insight, entry parts/persons, part and mention
- * appearances, related parts, part, mention). They rethrow instead of resolving `[]`/`null`
- * because the screens tell a failed load (inline error + Retry) from an empty one ("not
- * found", "none yet"): swallowing the error rendered every outage as missing data. A session
- * that moved while the request was in flight still resolves empty, failure or not — that
- * answer belongs to an account that is gone, so there is nothing to retry (GOO-556).
- */
-function rethrowUnlessStale<T>(error: unknown, session: SessionScope, empty: T): T {
-  if (!session.isCurrent()) return empty;
-  throw error;
-}
-
-/**
- * Publishes the spent-claim notice for the root presenter. Only the merge retry calls this, and it
- * decides when (GOO-524): the store keeps no rule of its own about it.
- */
-function publishPendingMergeFailureNotice(reason: ObservableClaimFailure): void {
-  const warning = mergeClaimFailureWarning(reason);
-  useJournalStore.setState({
-    pendingMergeFailureNotice: { reason, title: warning.title, message: warning.message },
-  });
-}
-
-/** What the empty state needs to know about a bootstrap failure that was an unreadable session. */
-function sessionUnreadableFrom(error: unknown): JournalState['sessionUnreadable'] {
-  return error instanceof SessionUnreadableError ? { offerFreshStart: error.offerFreshStart } : null;
-}
 
 export const useJournalStore = create<JournalState>((set, get) => ({
   uid: null, isAuthenticated: false, isLoading: true,
@@ -768,118 +408,30 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     const session = captureSession(() => get().sessionIdentity());
     const trimmed = transcript.trim();
     if (!trimmed) throw new Error('Cannot save an empty entry');
-    // Capture the server-assigned id from whichever backend admits the entry. It
-    // is the reconciliation key for the kill-safe guard below (both submit_entry
-    // and Firestore addDoc return the new id).
-    let entryId: string;
-    if (USE_SUPABASE) {
-      try {
-        entryId = await withStoreTimeout(
-          // The recording account when a job supplied one, else the account this action started
-          // under. Never the live uid read later: that is how a drained take would be accepted
-          // into whichever account is signed in by then (GOO-557).
-          sb.submitEntry(trimmed, audioDuration, promptId, hooks?.clientKey, hooks?.subject, hooks?.expectedUid ?? uid),
-          SUBMIT_TIMEOUT_MS,
-          SUBMIT_TIMEOUT_MESSAGE,
-        );
-      } catch (e) {
-        // Deliberately NOT reconciling a timeout against an existing entry here.
-        // withStoreTimeout is a bare Promise.race with no AbortController, so it can
-        // neither cancel the RPC nor learn whether the server committed — a timeout
-        // proves nothing. Matching a timed-out submit to an entry by transcript text
-        // would resolve this promise, which makes the drain take its SUCCESS path and
-        // delete the WAV (services/recording.ts), where throwing retains it for Retry.
-        // Trading a recoverable duplicate for an unrecoverable deletion is the wrong
-        // direction, and it inverts the rule audioCleanupPolicy.ts sets for this exact
-        // decision: destroy a take only on proof, never on inference.
-        //
-        // The duplicate this guards against is instead prevented upstream, by the
-        // submittedEntryId stamped on the durable job the moment submit returns. The
-        // remaining window (submit committed, client saw a timeout) needs a real
-        // idempotency key on submit_entry to close — see the PR discussion.
-
-        // Expected gate rejections (trial/quota) are handled by the paywall, not
-        // bugs — only capture genuine save failures. session_mismatch is expected too: it is
-        // the server refusing a save for an account the session has already switched away
-        // from, which is the guard doing its job (GOO-557).
-        if (!isExpectedGateRejection(e) && !isSessionMismatch(e)) {
-          // Supabase/Postgrest errors are bare objects ({message,code,details,
-          // hint}); capturing them directly yields a useless "keys: message"
-          // event, so surface the real fields here and attach them to Sentry.
-          const pgErr = e as { message?: string; code?: string; details?: string; hint?: string };
-          if (__DEV__) {
-            console.error('[goodparts] submitEntry failed:', {
-              message: pgErr?.message,
-              code: pgErr?.code,
-              details: pgErr?.details,
-              hint: pgErr?.hint,
-            });
-          }
-          Sentry.captureException(toError(e), {
-            tags: { flow: 'submitEntry', code: pgErr?.code },
-            extra: { message: pgErr?.message, details: pgErr?.details, hint: pgErr?.hint },
-          });
-        }
-        throw e;
-      }
-    } else {
-      const ref = await withStoreTimeout(
-        addDoc(collection(db, 'users', uid, 'entries'), {
-          transcript: trimmed,
-          status: 'received',
-          audioDuration: audioDuration ?? null,
-          promptId: promptId ?? null,
-          createdAt: Timestamp.now(),
-        }),
-        SUBMIT_TIMEOUT_MS,
-        SUBMIT_TIMEOUT_MESSAGE,
-      );
-      entryId = ref.id;
-    }
-    // Bounded and swallowed for the same reason as the reload below: the submit has
-    // already committed, so a slow or throwing hook must never surface as a save
-    // failure — the worker retries those, which is precisely what duplicates the entry.
-    // Failing to stamp submittedEntryId degrades to the pre-existing behaviour (a
-    // possible duplicate if the take is retried), which is strictly better than
-    // manufacturing one here.
-    if (hooks?.onEntrySubmitted) {
-      await withStoreTimeout(
-        Promise.resolve(hooks.onEntrySubmitted(entryId)),
-        SUBMIT_HOOK_TIMEOUT_MS,
-        'Submit hook timed out',
-      ).catch(() => {});
-    }
-    // The entry is already saved. Bound the refresh AND swallow a timeout: the
-    // submit already succeeded, so a slow/hung reload must never surface as a save
-    // failure (which the worker would retry, duplicating the entry). loadAll also
-    // swallows its own errors internally.
-    await withStoreTimeout(get().loadAll(), RELOAD_TIMEOUT_MS, 'Reload timed out').catch(() => {});
-    // Kill-safe reconciliation guarantee. The background-transcription worker
-    // resolves the pending card on the line right after `await saveEntry(...)`
-    // resolves (see useRecordingFlow.onTranscribed). That resolve MUST see the
-    // just-saved entry already in local `entries` — otherwise the take vanishes
-    // from the feed (saved server-side, but no pending card AND no row) until a
-    // later full load, and buildJournalFeed does no pending<->entry cross-dedup to
-    // recover it. `loadAll` can miss the row two ways: its read threw (swallowed
-    // internally, never rethrown), OR an eventual-consistency read succeeded but
-    // omitted the just-inserted row. Either way, if the id isn't present, insert
-    // an optimistic 'received' placeholder so the row is guaranteed local when
-    // resolve fires. A later loadAll / realtime update replaces `entries`
-    // wholesale and dedups by id, so the real row supersedes this placeholder —
-    // never a duplicate. This runs in the same macrotask as loadAll's `set`, so
-    // React batching still coalesces "entry present + card gone" into one render.
-    // Session-scoped for the same reason as loadAll (GOO-556): the submit and the reload
-    // above are both awaited, so a switch can land before this placeholder is inserted, and
-    // an entry id belonging to the previous account must not appear in the new one's feed.
-    if (session.isCurrent() && !get().entries.some((e) => e.id === entryId)) {
-      set((s) => ({
-        entries: [
-          { id: entryId, transcript: trimmed, status: 'received', createdAt: new Date() },
-          ...s.entries,
-        ].sort(sortByCreatedAtDesc),
-      }));
-    }
-    return entryId;
+    const submitDeps = {
+      uid,
+      session,
+      loadAll: () => get().loadAll(),
+      getEntries: () => get().entries,
+      setEntries: (updater: (entries: FSEntry[]) => FSEntry[]) => set((s) => ({ entries: updater(s.entries) })),
+    };
+    const entryId = USE_SUPABASE
+      ? await submitEntryWithTimeout({
+        flowTag: 'submitEntry',
+        submit: () => sb.submitEntry(
+          trimmed,
+          audioDuration,
+          promptId,
+          hooks?.clientKey,
+          hooks?.subject,
+          hooks?.expectedUid ?? uid,
+        ),
+      })
+      : await submitFirebaseTextEntry(uid, trimmed, audioDuration, promptId);
+    return finalizeSubmittedEntry(submitDeps, entryId, hooks, {
+      transcript: trimmed,
+      status: 'received',
+    });
   },
 
   submitAudioEntry: async (storagePath, audioDuration, promptId, hooks) => {
@@ -887,87 +439,29 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!uid) throw new Error('Not authenticated');
     if (!USE_SUPABASE) throw new Error('Audio-first entries require the Supabase backend');
     const session = captureSession(() => get().sessionIdentity());
-    let entryId: string;
-    try {
-      entryId = await withStoreTimeout(
-        sb.submitAudioEntry(storagePath, audioDuration, promptId, hooks?.subject, hooks?.expectedUid ?? uid),
-        SUBMIT_TIMEOUT_MS,
-        SUBMIT_TIMEOUT_MESSAGE,
-      );
-    } catch (e) {
-      // Same gate-rejection handling as addEntry: a trial/quota rejection is
-      // EXPECTED (the paywall handles it), not a bug worth a Sentry report — and so is
-      // session_mismatch (GOO-557).
-      if (!isExpectedGateRejection(e) && !isSessionMismatch(e)) {
-        const pgErr = e as { message?: string; code?: string; details?: string; hint?: string };
-        if (__DEV__) {
-          console.error('[goodparts] submitAudioEntry failed:', {
-            message: pgErr?.message,
-            code: pgErr?.code,
-            details: pgErr?.details,
-            hint: pgErr?.hint,
-          });
-        }
-        Sentry.captureException(toError(e), {
-          tags: { flow: 'submitAudioEntry', code: pgErr?.code },
-          extra: { message: pgErr?.message, details: pgErr?.details, hint: pgErr?.hint },
-        });
-      }
-      throw e;
-    }
-    // Bounded and swallowed for the same reason as the reload below: the submit has
-    // already committed, so a slow or throwing hook must never surface as a save
-    // failure — the worker retries those, which is precisely what duplicates the entry.
-    // Failing to stamp submittedEntryId degrades to the pre-existing behaviour (a
-    // possible duplicate if the take is retried), which is strictly better than
-    // manufacturing one here.
-    if (hooks?.onEntrySubmitted) {
-      await withStoreTimeout(
-        Promise.resolve(hooks.onEntrySubmitted(entryId)),
-        SUBMIT_HOOK_TIMEOUT_MS,
-        'Submit hook timed out',
-      ).catch(() => {});
-    }
-    // Deliberately NOT calling get().watchPipeline(entryId) here. Doing so
-    // would hand back an unsubscribe closure with nowhere to go — this action
-    // has no React lifecycle to tie cleanup to, so the subscription would leak
-    // for the rest of the app session (one open Realtime channel per
-    // async-uploaded entry). Live tracking for this entry is instead owned by
-    // `usePipelineJobs`'s ref-counted acquire/release, the same as every other
-    // entry: it starts polling/subscribing once the entry's status is a
-    // recognized "running" state. `STATUS_TO_STATE` (src/data/pipelineUtils.ts)
-    // and `watchPipeline`'s local `stages` map both carry a 'transcribing'
-    // entry, so this row is tracked from admission onward — `usePipelineJobs`
-    // acquires the listener as soon as the row lands via the `loadAll()`
-    // below. This path and `usePipelineJobs` can never double-subscribe,
-    // because this action never acquires a subscription of its own.
-    // The entry is already admitted server-side. Bound the refresh AND swallow
-    // a timeout — the submit already succeeded, so a slow/hung reload must
-    // never surface as a failure (the worker would retry, re-uploading the
-    // WAV). loadAll also swallows its own errors internally.
-    await withStoreTimeout(get().loadAll(), RELOAD_TIMEOUT_MS, 'Reload timed out').catch(() => {});
-    // Same kill-safe reconciliation guarantee as addEntry's placeholder above
-    // (see there for the full rationale) — useRecordingFlow's onAudioUploaded
-    // resolves the pending card on the line right after `await
-    // submitAudioEntry(...)` resolves, and that resolve MUST see the
-    // just-admitted entry already in local `entries` or the take vanishes from
-    // the feed until a later full load. The seed status here is 'transcribing',
-    // not 'received': that's the status the server actually assigns an
-    // audio-first entry, and a 'received' placeholder would misrepresent its
-    // real stage — 'transcribing' has its own STATUS_TO_STATE mapping and
-    // leading ENTRY_STAGES entry, so it renders correctly. There's no
-    // transcript text yet either — the server transcribes this one
-    // asynchronously — so it seeds empty.
-    // Same session scoping as addEntry's placeholder (GOO-556).
-    if (session.isCurrent() && !get().entries.some((e) => e.id === entryId)) {
-      set((s) => ({
-        entries: [
-          { id: entryId, transcript: '', status: 'transcribing', createdAt: new Date() },
-          ...s.entries,
-        ].sort(sortByCreatedAtDesc),
-      }));
-    }
-    return entryId;
+    const submitDeps = {
+      uid,
+      session,
+      loadAll: () => get().loadAll(),
+      getEntries: () => get().entries,
+      setEntries: (updater: (entries: FSEntry[]) => FSEntry[]) => set((s) => ({ entries: updater(s.entries) })),
+    };
+    const entryId = await submitEntryWithTimeout({
+      flowTag: 'submitAudioEntry',
+      submit: () => sb.submitAudioEntry(
+        storagePath,
+        audioDuration,
+        promptId,
+        hooks?.subject,
+        hooks?.expectedUid ?? uid,
+      ),
+    });
+    // Deliberately NOT calling get().watchPipeline(entryId) here — live tracking is owned by
+    // `usePipelineJobs`'s ref-counted acquire/release once the row lands via loadAll() below.
+    return finalizeSubmittedEntry(submitDeps, entryId, hooks, {
+      transcript: '',
+      status: 'transcribing',
+    });
   },
 
   // --- Background-transcription pending cards ---------------------------------
@@ -1047,17 +541,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         // toFSEntry carries per-entry parts (loadEntries embeds their roles) so
         // the role filter pills actually match entries (GOO-311).
         const sbEntries: FSEntry[] = reloaded.map(toFSEntry);
-        const sbParts: FSPart[] = p.map((x) => ({
-          id: x.id, name: x.name, canonicalName: x.canonicalName, roleCategory: x.roleCategory,
-          description: x.description, summary: x.summary, frequency: x.frequency,
-          // Part.color is string | null (GOO-437); FSPart keeps `color?: string`.
-          firstSeen: x.firstSeen, lastSeen: x.lastSeen, color: x.color ?? undefined,
-        }));
-        const sbMentions: FSMention[] = m.map((x) => ({
-          id: x.id, name: x.name, canonicalName: x.canonicalName || x.name,
-          type: x.type, relationship: x.relationship, valence: x.valence, frequency: x.frequency,
-          firstMentioned: x.firstMentioned, lastMentioned: x.lastMentioned, summary: x.summary,
-        }));
+        const sbParts: FSPart[] = p.map(mapSupabasePart);
+        const sbMentions: FSMention[] = m.map(mapSupabaseMention);
         // OR in toFSInsight, never assignment: a read this session outranks a server row
         // fetched before the write landed. Monotonic, so it can only agree with server.
         const sbInsights: FSInsight[] = i.map(toFSInsight);
@@ -1094,73 +579,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         getDocs(query(collection(db, 'users', uid, 'insights'), orderBy('createdAt', 'desc'), limit(20))),
       ]);
 
-      const entries: FSEntry[] = [];
-      entrySnap.forEach((d) => {
-        const data = d.data();
-        entries.push({
-          id: d.id, transcript: data.transcript || '',
-          status: data.status || 'unknown',
-          title: typeof data.title === 'string' ? data.title : undefined,
-          partsCount: data.partsCount,
-          parts: data.parts ? (data.parts as Array<{ name: string; roleCategory: string }>).map((p) => ({ ...p, roleCategory: p.roleCategory.toLowerCase() })) : undefined,
-          analysis: data.analysis, createdAt: dateFromTimestamp(data.createdAt),
-          updatedAt: dateFromTimestamp(data.updatedAt),
-          analysisError: typeof data.analysisError === 'string' ? data.analysisError : undefined,
-        });
-      });
-
-      const parts: FSPart[] = [];
-      partSnap.forEach((d) => {
-        const data = d.data();
-        parts.push({
-          id: d.id, name: data.name || '', canonicalName: data.canonicalName || data.name || '',
-          roleCategory: data.roleCategory || 'unknown', description: data.description,
-          frequency: data.frequency, firstSeen: dateFromTimestamp(data.firstSeen),
-          lastSeen: dateFromTimestamp(data.lastSeen),
-          // GOO-437: doc-supplied color or nothing — the old roleCategoryToColor
-          // fallback froze the light hex into the model, defeating dark mode.
-          // Render sites fall back through the theme instead (same as loadPart).
-          color: typeof data.color === 'string' ? data.color : undefined,
-        });
-      });
-
-      const mentions: FSMention[] = [];
-      mentionSnap.forEach((d) => {
-        const data = d.data();
-        mentions.push({
-          id: d.id, name: data.name || '', canonicalName: data.canonicalName || data.name || '',
-          // Coerce the untyped Firestore fields to strings — a malformed/old doc could
-          // hold a non-string, which would throw when mentionSubtypeLabel trims it.
-          type: (typeof data.type === 'string' ? data.type : 'person') as FSMention['type'],
-          relationship: typeof data.relationship === 'string' ? data.relationship.trim() || undefined : undefined,
-          valence: typeof data.valence === 'number' ? data.valence : undefined,
-          frequency: data.frequency,
-          associatedPartIds: data.associatedPartIds,
-          firstMentioned: dateFromTimestamp(data.firstMentioned),
-          lastMentioned: dateFromTimestamp(data.lastMentioned),
-          summary: data.summary,
-        });
-      });
-
-      const insights: FSInsight[] = [];
-      insightSnap.forEach((d) => {
-        const data = d.data();
-        insights.push({
-          id: d.id, type: data.type || '', title: data.title || '',
-          // GOO-438: `|| undefined` (not a hex) — absent lets the theme decide.
-          body: data.body || '', icon: data.icon || '',
-          // typeof-guarded like the block's other Firestore strings: a truthy
-          // non-string (old/malformed write) must not reach the renderer as a colour.
-          accentColor: typeof data.accentColor === 'string' && data.accentColor ? data.accentColor : undefined,
-          detailBody: typeof data.detailBody === 'string' ? data.detailBody : undefined,
-          priority: data.priority || 0, isRead: data.isRead || false,
-          createdAt: dateFromTimestamp(data.createdAt),
-          // The legacy Firestore path has no insight_entries equivalent, so insights
-          // there simply carry no evidence and render as they always have.
-          evidence: [],
-          parts: [],
-        });
-      });
+      const entries = mapFirestoreEntries(entrySnap);
+      const parts = mapFirestoreParts(partSnap);
+      const mentions = mapFirestoreMentions(mentionSnap);
+      const insights = mapFirestoreInsights(insightSnap);
 
       session.write(() => {
         const write = loads.claimSuccess(ticket);
@@ -1318,247 +740,32 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   watchPipeline: (entryId) => {
     const { uid } = get();
     if (!uid) return () => {};
-    // Every write below — realtime rows, polling ticks, give-up, listener errors — lands through
-    // callbacks that outlive an account switch: `usePipelineJobs` tears these watchers down in a
-    // later React effect, after the auth subscription has already cleared the maps. Without the
-    // scope, a queued callback for the previous account repopulates pipelineStatuses and
-    // pipelineErrors and triggers its loadAll under the new one (GOO-556).
     const session = captureSession(() => get().sessionIdentity());
-    // This map recognizes a status and carries its fraction — nothing else. Both
-    // of those come from somewhere shared rather than being restated here.
-    //
-    // Fractions come from STATUS_BASELINE_FRACTION: usePipelineJobs uses the SAME
-    // number whether it came from a live snapshot (this map) or the pre-snapshot
-    // baseline, and it must satisfy that table's stage-band invariant either way.
-    // Two hand-maintained copies drifted once already when a stage was added —
-    // one source of truth.
-    //
-    // Labels are NOT here at all. A `displayName` used to sit on these very lines
-    // and disagreed with `ENTRY_STAGES[].gentle` on all seven shared stages, so
-    // the feed and the entry screen named the same stage differently (GOO-428).
-    // Callers resolve copy through `stageLabelForStatus`.
-    const stages: Record<string, { fraction: number | null }> = {
-      transcribing: { fraction: STATUS_BASELINE_FRACTION.transcribing },
-      received: { fraction: STATUS_BASELINE_FRACTION.received },
-      cleaning: { fraction: STATUS_BASELINE_FRACTION.cleaning },
-      analyzing: { fraction: STATUS_BASELINE_FRACTION.analyzing },
-      detecting_persons: { fraction: STATUS_BASELINE_FRACTION.detecting_persons },
-      mapping: { fraction: STATUS_BASELINE_FRACTION.mapping },
-      forecasting: { fraction: STATUS_BASELINE_FRACTION.forecasting },
-      synthesizing: { fraction: STATUS_BASELINE_FRACTION.synthesizing },
-      enriched: { fraction: STATUS_BASELINE_FRACTION.enriched },
-      failed: { fraction: null },
-    };
-
-    // Shared applier — Firestore snapshots and Supabase realtime both feed it.
-    const apply = (status: string, updatedAtMs: number | undefined, rawError: unknown) => {
-      if (!session.isCurrent()) return;
-      const stage = stages[status];
-      const isTerminal = status === 'enriched' || status === 'failed';
-      const finishedAt = isTerminal ? (updatedAtMs ?? Date.now()) : undefined;
-      const errorMessage =
-        status === 'failed' && typeof rawError === 'string' ? rawError : undefined;
-      // Nothing to do for an unrecognized status with no error to clear — skip the
-      // set() so we don't notify subscribers with an unchanged state.
-      if (!stage && !(entryId in get().pipelineErrors)) return;
-      // Single update: a healthy event clears any transient listener error (even
-      // for an unrecognized status), and a recognized stage updates the status.
-      set((s) => {
-        const next: Partial<JournalState> = {};
-        if (entryId in s.pipelineErrors) {
-          const nextErrors = { ...s.pipelineErrors };
-          delete nextErrors[entryId];
-          next.pipelineErrors = nextErrors;
-        }
-        if (stage) {
-          const prev = s.pipelineStatuses[entryId];
-          // Failed-first falls back to 'received' so the UI reports failure at the
-          // entry-ingest stage rather than rendering stage 0 mute.
-          const lastStageKey = isTerminal
-            ? (prev?.lastStageKey ?? prev?.status ?? 'received')
-            : status;
-          next.pipelineStatuses = {
-            ...s.pipelineStatuses,
-            [entryId]: { status, ...stage, finishedAt, errorMessage, lastStageKey },
-          };
-        }
-        return next;
-      });
-      if (stage && isTerminal && !get().isLoading) {
-        void get().loadAll().catch((e) => {
-          Sentry.captureException(toError(e), { tags: { flow: 'loadAllAfterPipeline', entryId } });
+    return createPipelineWatcher({
+      uid,
+      entryId,
+      session,
+      getSnapshotState: () => ({
+        pipelineStatuses: get().pipelineStatuses,
+        pipelineErrors: get().pipelineErrors,
+        isLoading: get().isLoading,
+      }),
+      applySnapshotUpdate: (update) => set((s) => ({ ...s, ...update })),
+      reloadAll: () => get().loadAll(),
+      clearPipelineStatus: (id) => {
+        if (!(id in get().pipelineStatuses)) return;
+        set((s) => {
+          const next = { ...s.pipelineStatuses };
+          delete next[id];
+          return { pipelineStatuses: next };
         });
-      }
-    };
-
-    if (USE_SUPABASE) {
-      let unsub: (() => void) | null = null;
-      let cancelled = false;
-      let done = false; // terminal status seen — ignore late channel errors
-      let pollTimer: ReturnType<typeof setInterval> | null = null;
-      const stopPolling = () => {
-        if (pollTimer) {
-          clearInterval(pollTimer);
-          pollTimer = null;
-        }
-      };
-      const feed = (row: { status: string; updated_at: string | null; analysis_error: string | null }) => {
-        try {
-          apply(
-            row.status || 'unknown',
-            row.updated_at ? new Date(row.updated_at).getTime() : undefined,
-            row.analysis_error,
-          );
-          // Terminal from either source (realtime or poll) ends all tracking, so a
-          // late channel close can't restart polling / re-trigger loadAll.
-          if (row.status === 'enriched' || row.status === 'failed') {
-            done = true;
-            stopPolling();
-          }
-        } catch (e) {
-          Sentry.captureException(toError(e), { tags: { flow: 'pipelineSnapshot', entryId } });
-        }
-      };
-      // A realtime channel close/timeout is a transport hiccup (e.g. the WebSocket
-      // idling out across a long pipeline stage), NOT a pipeline failure — the
-      // worker keeps running and the entry still reaches `enriched`. Fall back to
-      // polling the row until it's terminal instead of surfacing a fake failure.
-      // Polling re-auths via getEntryStatus, so it also recovers from token expiry.
-      let polling = false; // in-flight guard — never overlap getEntryStatus calls
-      let pollCount = 0; // shared ceiling across the whole watch lifetime
-      const POLL_MAX = 150; // ceiling on poll attempts (~10 min at 4s spacing)
-      const giveUp = () => {
-        if (!session.isCurrent()) return;
-        // Gave up live tracking (ceiling reached, incl. persistent errors) — one
-        // authoritative refresh so the UI isn't stranded on a stale stage, stop.
-        // Mark done so a later channel error can't restart polling / re-run this.
-        done = true;
-        stopPolling();
-        // Drop the now-stale live status so the UI falls back to the authoritative
-        // entry.status from loadAll() instead of freezing on the last polled stage.
-        if (entryId in get().pipelineStatuses) {
-          set((s) => {
-            const next = { ...s.pipelineStatuses };
-            delete next[entryId];
-            return { pipelineStatuses: next };
-          });
-        }
-        if (!get().isLoading) {
-          void get().loadAll().catch((e) => {
-            Sentry.captureException(toError(e), { tags: { flow: 'pipelinePollGiveUp', entryId } });
-          });
-        }
-      };
-      const tick = async () => {
-        // Bail if stopped (cleared interval may have a callback already queued) or
-        // a request is still in flight.
-        if (cancelled || polling || pollTimer === null) return;
-        // Before ANY supabase call, and stopping the timer rather than just skipping this tick.
-        // React tears this watcher down in a later effect than the auth change, so a queued tick
-        // can still fire after sign-out. Its getEntryStatus call can no longer create a session
-        // (GOO-559), but a dead watcher should neither make the request nor keep ticking
-        // (GOO-556).
-        if (!session.isCurrent()) {
-          stopPolling();
-          return;
-        }
-        // Ceiling check runs before the request, so persistent errors can't bypass it.
-        if (pollCount >= POLL_MAX) return giveUp();
-        polling = true;
-        try {
-          pollCount += 1;
-          const row = await sb.getEntryStatus(entryId);
-          // Bail if cancelled or polling was stopped (terminal / realtime resumed)
-          // while this request was in flight — don't apply a stale result.
-          if (cancelled || pollTimer === null) return;
-          if (!row) {
-            // Entry is gone (deleted / not visible) — terminal, so a later channel
-            // error can't restart polling.
-            done = true;
-            stopPolling();
-            return;
-          }
-          feed(row); // feed() stops polling + marks done on a terminal status
-        } catch (e) {
-          Sentry.captureException(toError(e), { tags: { flow: 'pipelinePoll', entryId } });
-        } finally {
-          polling = false;
-        }
-      };
-      const startPolling = () => {
-        // A stale watcher must not start the timer at all: every tick would issue a request
-        // for a session that is gone (GOO-556).
-        if (pollTimer || cancelled || done || !session.isCurrent()) return;
-        pollTimer = setInterval(() => void tick(), 4000);
-      };
-      const onErr = (_reason: string) => {
-        if (!session.isCurrent()) return;
-        // Don't mark the entry failed — recover progress by polling, unless we've
-        // already reached a terminal status (ignore a late channel close).
-        if (done) return;
-        startPolling();
-      };
-      let gotRealtime = false;
-      void sb
-        .subscribeEntryStatus(
-          entryId,
-          (row) => {
-            gotRealtime = true;
-            stopPolling(); // realtime is back — stop the fallback poll
-            feed(row);
-          },
-          onErr,
-        )
-        .then(async (u) => {
-          // subscribeEntryStatus awaited a session read before resolving, so the session may
-          // have moved. Tear the channel down rather than seed through a dead watcher.
-          if (cancelled || !session.isCurrent()) {
-            u();
-            return;
-          }
-          unsub = u;
-          // Realtime only delivers future UPDATEs — seed the current status once,
-          // but skip if a realtime update already landed (avoid a stale overwrite).
-          try {
-            const row = await sb.getEntryStatus(entryId);
-            if (row && !cancelled && !gotRealtime && session.isCurrent()) feed(row);
-          } catch (e) {
-            Sentry.captureException(toError(e), { tags: { flow: 'pipelineSeed', entryId } });
-          }
-        })
-        .catch((err) => {
-          Sentry.captureException(toError(err), { tags: { flow: 'pipelineListener', entryId } });
-          if (!session.isCurrent()) return;
-          // Listener failed to attach — poll as a fallback rather than erroring out.
-          startPolling();
-        });
-      return () => {
-        cancelled = true;
-        stopPolling();
-        unsub?.();
-      };
-    }
-
-    const ref = doc(db, 'users', uid, 'entries', entryId);
-    return onSnapshot(
-      ref,
-      (snap) => {
-        try {
-          if (!snap.exists()) return;
-          const data = snap.data();
-          apply(data.status || 'unknown', dateFromTimestamp(data.updatedAt)?.getTime(), data.analysisError);
-        } catch (e) {
-          Sentry.captureException(toError(e), { tags: { flow: 'pipelineSnapshot', entryId } });
-        }
       },
-      (err) => {
-        Sentry.captureException(toError(err), { tags: { flow: 'pipelineListener', entryId } });
-        if (!session.isCurrent()) return;
+      setPipelineError: (id, message) => {
         set((s) => ({
-          pipelineErrors: { ...s.pipelineErrors, [entryId]: err.message || String(err) },
+          pipelineErrors: { ...s.pipelineErrors, [id]: message },
         }));
-      }
-    );
+      },
+    });
   },
 
   retryEntry: async (entryId) => {
@@ -1955,6 +1162,17 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     }
   },
 }));
+
+/**
+ * Publishes the spent-claim notice for the root presenter. Only the merge retry calls this, and it
+ * decides when (GOO-524): the store keeps no rule of its own about it.
+ */
+function publishPendingMergeFailureNotice(reason: ObservableClaimFailure): void {
+  const warning = mergeClaimFailureWarning(reason);
+  useJournalStore.setState({
+    pendingMergeFailureNotice: { reason, title: warning.title, message: warning.message },
+  });
+}
 
 /**
  * The one retry for deferred merge claims (GOO-523). Created once for the process, so the root
