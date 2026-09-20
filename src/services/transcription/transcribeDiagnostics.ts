@@ -11,6 +11,8 @@
  * `transcriptionSentryContext`.
  */
 
+import { SESSION_MISMATCH } from '../../supabase/expectedCaller';
+
 /** Enough of the proxy's or our function's error text to recognise it; never user content. */
 export const TRANSCRIBE_BODY_SNIPPET_CHARS = 300;
 
@@ -82,6 +84,29 @@ export async function transcribeHttpDiagnostics(
     contentType: header('content-type'),
     bodySnippet,
   };
+}
+
+/**
+ * Whether a non-2xx was the `transcribe` function refusing the request because the live session
+ * is not the account the client stated it was acting for (GOO-678).
+ *
+ * The status alone is not enough — a proxy, or some later authorization failure, could answer 403
+ * too. So this reads the code off the PARSED body rather than matching a substring of the
+ * snippet: the function's error body is the small JSON its `jsonError` builds
+ * (`{"error":"session_mismatch"}`), far inside TRANSCRIBE_BODY_SNIPPET_CHARS, so the snippet is
+ * the whole body and parses. Anything else — no body, a proxy's HTML, a truncated snippet — is
+ * not this, and falls through to the ordinary outage path.
+ */
+export function isSessionMismatchResponse(
+  diagnostics: TranscribeHttpDiagnostics | null | undefined,
+): boolean {
+  if (diagnostics?.status !== 403) return false;
+  try {
+    const body = JSON.parse(diagnostics.bodySnippet ?? '') as { error?: unknown } | null;
+    return body?.error === SESSION_MISMATCH;
+  } catch {
+    return false;
+  }
 }
 
 /** Attach diagnostics to the error the recording flow will eventually capture. */

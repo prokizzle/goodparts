@@ -1,6 +1,7 @@
 import {
   TRANSCRIBE_BODY_SNIPPET_CHARS,
   isFunctionsHttpError,
+  isSessionMismatchResponse,
   transcribeHttpDiagnostics,
   transcriptionSentryContext,
   type TranscribeHttpDiagnostics,
@@ -144,5 +145,38 @@ describe('parseTranscribeResponse + transcriptionSentryContext', () => {
       thrown = e;
     }
     expect(transcriptionSentryContext(thrown)).toEqual({ tags: {}, extra: {} });
+  });
+});
+
+// GOO-678: the `transcribe` function refuses a request whose `x-goodparts-expected-uid` names a
+// different account than the JWT resolves to. The client has to recognise THAT 403 specifically,
+// because it means "park this take for its real owner", not "the service is down".
+describe('isSessionMismatchResponse', () => {
+  const at403 = (bodySnippet: string | null): TranscribeHttpDiagnostics => ({
+    status: 403,
+    cfRay: null,
+    server: null,
+    contentType: 'application/json',
+    bodySnippet,
+  });
+
+  it('recognises the function\'s own session_mismatch body', () => {
+    expect(isSessionMismatchResponse(at403('{"error":"session_mismatch"}'))).toBe(true);
+  });
+
+  it('ignores a 403 that is not this code', () => {
+    // Status alone must not be enough: a proxy or a future authorization failure can also 403,
+    // and parking the take for a different owner would be the wrong response to either.
+    expect(isSessionMismatchResponse(at403('{"error":"unauthorized"}'))).toBe(false);
+    expect(isSessionMismatchResponse(at403('<html>Forbidden</html>'))).toBe(false);
+    expect(isSessionMismatchResponse(at403(null))).toBe(false);
+  });
+
+  it('ignores the same body on another status, and a non-HTTP failure', () => {
+    expect(
+      isSessionMismatchResponse({ ...at403('{"error":"session_mismatch"}'), status: 502 }),
+    ).toBe(false);
+    expect(isSessionMismatchResponse(null)).toBe(false);
+    expect(isSessionMismatchResponse(undefined)).toBe(false);
   });
 });

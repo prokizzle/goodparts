@@ -1,7 +1,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { supabase, requireSupabaseSession } from '../../supabase/config';
+import { EXPECTED_CALLER_HEADER } from '../../supabase/expectedCaller';
 import { parseTranscribeResponse } from './cloudAssemblyAIParse';
-import { transcribeHttpDiagnostics } from './transcribeDiagnostics';
+import { transcribeHttpDiagnostics, isSessionMismatchResponse } from './transcribeDiagnostics';
 import { addAppBreadcrumb } from '../sentry';
 import { base64ToBytes } from '../wav';
 import type { Transcriber, TranscribeOptions } from './types';
@@ -89,7 +90,16 @@ export const cloudAssemblyAITranscriber: Transcriber = {
       addAppBreadcrumb('transcribe', 'transcribe request', { bytes: audio.byteLength });
       const { data, error } = await supabase.functions.invoke('transcribe', {
         body: audio,
-        headers: { 'content-type': 'application/octet-stream' },
+        // The expected-caller header is what actually closes this window (GOO-678). The check
+        // above is stale by the time the request goes out — invoke reads the session token
+        // again just before it fetches — so the account this take was recorded for rides ON
+        // the request and the function refuses a mismatch server-side, before any audio
+        // reaches AssemblyAI. Omitted rather than blank when there is none: the server reads a
+        // missing header as "no expectation", same as installs on older OTA bundles.
+        headers: {
+          'content-type': 'application/octet-stream',
+          ...(opts.expectedUid ? { [EXPECTED_CALLER_HEADER]: opts.expectedUid } : {}),
+        },
         signal: opts.signal,
       });
       // A request the signal dropped comes back as a fetch error. Report it as the cancel it was,
@@ -104,6 +114,22 @@ export const cloudAssemblyAITranscriber: Transcriber = {
         // before it collapses into the stable user message. Non-HTTP errors (fetch/relay)
         // yield null and are recorded as such.
         const diagnostics = await transcribeHttpDiagnostics(error);
+        // The server refused the request for exactly the reason the pre-send check above looks
+        // for, having caught the switch that landed inside invoke's own session read (GOO-678).
+        // Reported as the same outcome, so recording.ts parks or defers the take for its real
+        // owner instead of failing it and showing an outage card for a guard working correctly.
+        // Its own breadcrumb rather than the "non-2xx" one below: this is not an outage, and on
+        // Android these breadcrumbs are the only record of the request at all.
+        if (isSessionMismatchResponse(diagnostics)) {
+          addAppBreadcrumb(
+            'transcribe',
+            'transcribe session mismatch',
+            // 403 by construction — isSessionMismatchResponse only says yes for that status.
+            { status: 403, elapsedMs },
+            'warning',
+          );
+          throw new TranscribeOwnershipMismatchError();
+        }
         addAppBreadcrumb(
           'transcribe',
           // Two labels on purpose: "non-2xx" means a Response came back and its status is

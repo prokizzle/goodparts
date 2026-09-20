@@ -227,4 +227,98 @@ describe('cloudAssemblyAITranscriber.transcribe', () => {
       cloudAssemblyAITranscriber.transcribe('file:///take.wav', { language: 'en' }),
     ).rejects.toThrow('The voice transcription service is unavailable. Please try again.');
   });
+
+  // GOO-678. The re-check above is NOT the last thing before the send: invoke reads the session
+  // token again before it fetches, so an account switch landing there still sends account A's
+  // audio under account B's JWT and no client-side check can see it. The account rides on the
+  // request instead, and the function refuses a mismatch server-side.
+  describe('the expected-caller header, and the 403 it can come back with', () => {
+    it('states the recording account on the request when one is given', async () => {
+      await cloudAssemblyAITranscriber.transcribe('file:///take.wav', {
+        language: 'en',
+        expectedUid: 'uid-1',
+      });
+
+      const [, opts] = mockInvoke.mock.calls[0] as [string, { headers: Record<string, string> }];
+      expect(opts.headers).toEqual({
+        'content-type': 'application/octet-stream',
+        'x-goodparts-expected-uid': 'uid-1',
+      });
+    });
+
+    it('omits the header entirely when there is no account to state', async () => {
+      // Omitted, not blank: the server reads a missing header as "no expectation", which is
+      // also how installs on an older OTA bundle behave. A blank one would be a new shape.
+      await cloudAssemblyAITranscriber.transcribe('file:///take.wav', { language: 'en' });
+
+      const [, opts] = mockInvoke.mock.calls[0] as [string, { headers: Record<string, string> }];
+      expect(opts.headers).toEqual({ 'content-type': 'application/octet-stream' });
+      expect('x-goodparts-expected-uid' in opts.headers).toBe(false);
+    });
+
+    /** The 403 the function answers with: `jsonError(403, 'session_mismatch')`. */
+    const sessionMismatch403 = () =>
+      Object.assign(new Error('Edge Function returned a non-2xx status code'), {
+        name: 'FunctionsHttpError',
+        context: {
+          status: 403,
+          headers: { get: (name: string) => (name === 'content-type' ? 'application/json' : null) },
+          text: () => Promise.resolve('{"error":"session_mismatch"}'),
+        },
+      });
+
+    it('reports a 403 session_mismatch as an ownership mismatch, so the take parks instead of failing', async () => {
+      mockInvoke.mockResolvedValue({ data: null, error: sessionMismatch403() });
+
+      await expect(
+        cloudAssemblyAITranscriber.transcribe('file:///take.wav', {
+          language: 'en',
+          expectedUid: 'uid-1',
+        }),
+      ).rejects.toThrow(TranscribeOwnershipMismatchError);
+    });
+
+    it('does not collapse that 403 into the stable outage message or the non-2xx breadcrumb', async () => {
+      // The whole point: recording.ts branches on the error CLASS. Wrapped as the stable
+      // "service is unavailable" error it would fail the take and show an outage card for a
+      // privacy guard working exactly as intended.
+      mockInvoke.mockResolvedValue({ data: null, error: sessionMismatch403() });
+
+      let thrown: unknown;
+      await cloudAssemblyAITranscriber
+        .transcribe('file:///take.wav', { language: 'en', expectedUid: 'uid-1' })
+        .catch((e) => {
+          thrown = e;
+        });
+
+      expect(thrown).toBeInstanceOf(TranscribeOwnershipMismatchError);
+      expect((thrown as Error).message).not.toContain('unavailable');
+      expect(mockBreadcrumb.mock.calls.some((c) => c[1] === 'transcribe non-2xx')).toBe(false);
+      const crumb = mockBreadcrumb.mock.calls.find((c) => c[1] === 'transcribe session mismatch');
+      expect(crumb?.[2]).toMatchObject({ status: 403 });
+      expect(crumb?.[3]).toBe('warning');
+    });
+
+    it('leaves every other 403 on the ordinary outage path', async () => {
+      mockInvoke.mockResolvedValue({
+        data: null,
+        error: Object.assign(new Error('Edge Function returned a non-2xx status code'), {
+          name: 'FunctionsHttpError',
+          context: {
+            status: 403,
+            headers: { get: () => null },
+            text: () => Promise.resolve('<html>403 Forbidden</html>'),
+          },
+        }),
+      });
+
+      await expect(
+        cloudAssemblyAITranscriber.transcribe('file:///take.wav', {
+          language: 'en',
+          expectedUid: 'uid-1',
+        }),
+      ).rejects.toThrow('The voice transcription service is unavailable. Please try again.');
+      expect(mockBreadcrumb.mock.calls.some((c) => c[1] === 'transcribe non-2xx')).toBe(true);
+    });
+  });
 });
