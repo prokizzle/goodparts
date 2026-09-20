@@ -48,11 +48,11 @@ export function RecordHeroCard({
   // The CAPTURED prompt, from the provider, not the card's current selection. The pool
   // shifts under a live take (usePromptSync, GOO-318), so a live read can echo a prompt
   // the take is not answering while the sheet shows the right one (GOO-370).
-  const { activePromptText } = useRecording();
-  const yielded = recordingYieldedContent(activePromptText);
+  const { activePromptText, takeInFlight } = useRecording();
+  const yielded = recordingYieldedContent(activePromptText, takeInFlight && !recording);
   return (
     <SurfaceCard style={styles.recordHero}>
-      {recording ? (
+      {recording || takeInFlight ? (
         // The hero yields while a take is live: RecordingSheet owns the recording UI
         // app-wide now, so rendering it here too would put two live timers and two stop
         // buttons on the journal tab. The sheet is docked above the tab bar and stays

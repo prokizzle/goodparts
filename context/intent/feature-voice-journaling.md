@@ -8,8 +8,12 @@ is the only way entries are created — there is no typing path.
 **Starting a take.** The journal screen carries a record card. The user can speak freely, or
 speak against the prompt shown on the card (see
 [Guided Prompts](feature-guided-prompts.md)). Either way one tap starts, and a second tap
-stops. An insight can also be opened as a recording, which starts a take framed by that
+stops. While the mic opens, the sheet and reflection modal ask the user to wait before
+speaking. “Recording” and the timer appear only after the first retained audio buffer arrives;
+cancelling startup never announces a live take. An insight can also be opened as a recording, which starts a take framed by that
 observation (see [Insights](feature-insights.md)).
+
+Cancelling microphone opening waits for native teardown before another take can start.
 
 **While recording.** A recording surface stays on screen for the whole take, so the user can
 move between tabs, read an old entry, or look at a part, and still see how long they have

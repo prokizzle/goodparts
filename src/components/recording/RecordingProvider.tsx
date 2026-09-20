@@ -231,7 +231,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     [storeSubmitAudioEntry],
   );
 
-  const { isRecording: recording, duration, partialTranscript, error, hint, handleMic, audioLevel } =
+  const { isRecording: recording, duration, partialTranscript, error, hint, handleMic, stop, audioLevel } =
     useRecordingFlow({
       saveEntry,
       submitAudioEntry,
@@ -267,15 +267,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     if (model.ready) setRecordBlockedByModel(false);
   }, [model.ready]);
 
-  // Release the single-start guard once capture stops. Keyed on `error` too so a
-  // FAILED start (recording never flips true, but error changes) still clears the
-  // guard — otherwise a permission denial would lock out further recording.
-  useEffect(() => {
-    if (!recording) setStartPending(false);
-  }, [recording, error]);
-
   // Drop the echoed prompt when the take ends. Deliberately keyed on `recording` ALONE,
-  // unlike the guard above: handleMic resets `error` as part of starting, so an effect
+  // handleMic resets `error` as part of starting, so an effect
   // that also watched `error` could fire while a start is still in flight — recording not
   // yet true — and clear the prompt the dispatch just set.
   useEffect(() => {
@@ -351,7 +344,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       // answering.
       setActivePromptText(opts?.promptText);
       opts?.onStart?.();
-      void handleMic(promptId, opts?.subject ?? null);
+      // Release after native startup settles, even if it never became recording.
+      void handleMic(promptId, opts?.subject ?? null).finally(() => setStartPending(false));
       return true;
     },
     [recording, rcReady, rcError, productsUnavailable, trialEntriesUsed, subscribed, handleMic, model.ready, model.error, retryModel],
@@ -399,7 +393,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     // Same arguments as the normal dispatch above, subject included: the held take is
     // resumed here, so anything read off `opts` there has to be read off it here too or
     // a reflection that happened to trip the consent gate would save unattributed.
-    void handleMic(promptId, opts?.subject ?? null);
+    void handleMic(promptId, opts?.subject ?? null).finally(() => setStartPending(false));
   }, [handleMic]);
 
   const handleConsentDecline = useCallback(() => {
@@ -486,6 +480,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       <RecordModal
         subject={reflectSubject}
         recording={recording}
+        opening={startPending && !recording}
+        onStop={() => void stop()}
         duration={duration}
         partialTranscript={partialTranscript}
         error={mergedError}
@@ -498,12 +494,13 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
           survives navigation, so before this it could run with no indicator and no
           stop control once you left the journal. Gated on the reflect modal — whatever
           it is reflecting on — which renders its own recording UI for that flow. */}
-      {shouldShowRecordingSheet({ recording, reflectModalOpen: !!reflectSubject }) ? (
+      {shouldShowRecordingSheet({ recording, opening: startPending, reflectModalOpen: !!reflectSubject }) ? (
         <RecordingSheet
+          opening={startPending && !recording}
           audioLevel={audioLevel}
           durationLabel={formatRecordingDuration(duration)}
           promptText={activePromptText}
-          onStop={() => beginRecord(null)}
+          onStop={() => void stop()}
         />
       ) : null}
       <TranscriptionConsentModal

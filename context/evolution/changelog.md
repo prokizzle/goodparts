@@ -452,6 +452,18 @@ Regression checks cover denied-feed rendering, disabled free/prompt capture with
 paging, reflection recovery, settings-link failure, and grant/return refresh. JS-only: no
 native configuration or dependency changes.
 
+## GOO-539 — Wait for captured audio before saying Recording
+
+**Date**: 2026-09-19
+
+The recording sheet, reflection modal and journal card show an opening-mic state until the
+first retained PCM buffer arrives. That buffer remains in the WAV; only then does the timer
+start and the app announce recording. Startup cancellation, permission denial and timeout
+release the start guard. A late init cannot reopen a timed-out stream, and a focus interruption
+during opening stops without leaving a timer running. Native modules and configuration are
+unchanged. Tests drive delayed init, delayed/no audio, cancellation, failure/retry and the
+provider's opening controls.
+
 
 ## PR #456 — Cover the extracted transcription modules
 
@@ -503,3 +515,17 @@ Only the waveform refreshes at 10 Hz; stale readings become quiet after 500 ms.
 Reduce Motion substitutes a text indicator refreshed once per second. Meter samples
 are transient, and the display timer is removed when the sheet collapses or closes.
 Added PCM, stale-signal, recording lifecycle, and waveform cleanup/motion checks.
+
+
+## PR #458 — Sequence startup cancellation through microphone release
+
+**Date**: 2026-09-20
+
+Startup cancellation now awaits the existing idempotent capture stop, including Android's
+stop-drain interval. The start lock remains held until that teardown finishes, preventing an
+immediate retry from reinitializing the microphone before its previous release. The Android
+regression test fails when cancellation resolves early and verifies a fresh take afterward.
+
+Merged the recording extraction, full coverage gate, waveform and consent-waiting changes.
+The old empty-capture finalization branch is obsolete: only a capture with a retained non-empty
+PCM buffer can become live; silent startup follows the existing bounded startup failure path.

@@ -26,6 +26,8 @@ interface RecordModalProps {
    */
   subject: ReflectSubject | null;
   recording: boolean;
+  opening?: boolean;
+  onStop: () => void;
   duration: number;
   partialTranscript: string;
   error: string | null;
@@ -38,6 +40,8 @@ interface RecordModalProps {
 export function RecordModal({
   subject,
   recording,
+  opening = false,
+  onStop,
   duration,
   partialTranscript,
   error,
@@ -99,6 +103,11 @@ export function RecordModal({
 
   // Closing mid-take must stop the mic (the modal is the only stop control).
   const handleClose = () => {
+    if (opening) {
+      onStop();
+      onClose();
+      return;
+    }
     if (recording) {
       beginRecord(null); // stop; the auto-close effect dismisses when it settles
       return;
@@ -160,11 +169,12 @@ export function RecordModal({
               )}
             </View>
           )}
-          {recording ? (
+          {recording || opening ? (
             <RecordHeroRecording
+              opening={opening}
               durationLabel={formatRecordingDuration(duration)}
               partialTranscript={partialTranscript}
-              onPress={onRecord}
+              onPress={handleClose}
             />
           ) : (
             <View style={styles.idle}>

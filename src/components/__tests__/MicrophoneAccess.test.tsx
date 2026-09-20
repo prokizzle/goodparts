@@ -155,7 +155,7 @@ it('replaces denial in the shared reflection modal and journal footer with recov
   await render(<RecordModal
     subject={{ kind: 'part', id: 'p1', name: 'Planner', summary: null }}
     recording={false} duration={0} partialTranscript="" error="Microphone permission denied"
-    hint={null} beginRecord={jest.fn(() => false)} onClose={jest.fn()}
+    hint={null} beginRecord={jest.fn(() => false)} onClose={jest.fn()} onStop={jest.fn()}
   />);
   expect(screen.getByText('Planner')).toBeTruthy();
   expect(screen.queryByText('Microphone permission denied')).toBeNull();

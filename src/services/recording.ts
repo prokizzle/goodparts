@@ -66,7 +66,6 @@ import { createWhisperTranscriber, isWhisperModelDownloaded } from './whisperMod
 export { isWhisperModelDownloaded };
 import { whisperCacheDir, wavPathForJob } from './recordingPaths';
 import {
-  NO_SPEECH_MESSAGE,
   CONTEXT_READY_TIMEOUT_MS,
   queueRuntime,
   nextJobId,
@@ -254,15 +253,8 @@ async function enqueueTranscription(
   /** The account captured when this take STARTED; see activeOwnerUid. */
   ownerUid: string | null,
 ): Promise<void> {
-  const wavChunks = chunks.length > 0 ? wavFileChunks(chunks, PCM_SAMPLE_RATE) : null;
-  if (!wavChunks) {
-    // Nothing captured — surface the transient banner only if we still own the
-    // UI (a newer recording may have claimed it during capture.stop()).
-    if (owns()) {
-      safeNotify(onStateChange, { error: NO_SPEECH_MESSAGE, isRecording: false, isTranscribing: false });
-    }
-    return;
-  }
+  // Only a capture that retained its first non-empty PCM buffer can be finalized.
+  const wavChunks = wavFileChunks(chunks, PCM_SAMPLE_RATE)!;
 
   // Ensure the startup sweep has seeded queueRuntime.transcriptionSeq past any persisted
   // survivor BEFORE minting a jobId — otherwise a recording stopped before
@@ -792,6 +784,12 @@ let startInFlight = false;
 // yet assigned). The in-flight start honors it and tears itself down instead of
 // going live, so a stop tapped right after record isn't silently swallowed.
 let stopRequested = false;
+// The capture startRecording is currently opening, exposed only for the window
+// between its creation and commit (`capture = active`) or abandonment. Lets a
+// stopRecording that lands during that window stop the native stream immediately
+// instead of merely flagging `stopRequested` and waiting for the first buffer (or
+// CAPTURE_START_TIMEOUT_MS) to let the in-flight start() unwind on its own.
+let startingCapture: ActiveCapture | null = null;
 // Generation that most recently put the iOS audio session into record mode. A
 // finalize restores the session ONLY when its own generation still owns it — the
 // precise "who holds the live session right now" signal, so a stale finalize
@@ -893,6 +891,15 @@ function createPcmCapture(onLevel: (level: number) => void): ActiveCapture {
   const chunks: Uint8Array[] = [];
   let sub: { remove: () => void } | null = null;
   let stopped = false;
+  let stopping = false;
+  // Resolves the "wait for the first buffer" promise in start() early when stop()
+  // is called during startup, so a cancel doesn't have to wait for real audio (or
+  // CAPTURE_START_TIMEOUT_MS) before start() returns control to the caller.
+  let resolveStartWait: (() => void) | null = null;
+  // Cached so a second stop() call (the caller's own post-cancel teardown, on top
+  // of the cancel-triggered one below) replays the same result instead of issuing
+  // a second native stop — stop() must stay idempotent per capture instance.
+  let stopPromise: Promise<Uint8Array[]> | null = null;
   // Android-specific: the native module skips the first two buffers and its
   // stop() is a void flag-set, so buffer size sets both head loss and tail clip,
   // and a short drain after stop keeps the in-flight buffer (GOO-483).
@@ -918,35 +925,56 @@ function createPcmCapture(onLevel: (level: number) => void): ActiveCapture {
       } catch (e) {
         throw new Error(PCM_INIT_FAILED_MESSAGE, { cause: e });
       }
-      sub = LiveAudioStream.on('data', (chunk: string) => {
-        if (stopped) return;
-        const bytes = base64ToBytes(chunk);
-        chunks.push(bytes);
-        onLevel(pcm16Level(bytes));
+      // A timed-out init can settle after teardown; never reopen that orphan stream.
+      if (stopping) return;
+      // Native start() is void. The first retained buffer proves the stream is open,
+      // including Android's two discarded startup buffers. Keep it in the WAV.
+      await new Promise<void>((resolve) => {
+        resolveStartWait = resolve;
+        sub = LiveAudioStream.on('data', (chunk: string) => {
+          if (stopped) return;
+          const bytes = base64ToBytes(chunk);
+          chunks.push(bytes);
+          onLevel(pcm16Level(bytes));
+          if (bytes.length > 0) resolve();
+        });
+        LiveAudioStream.start();
       });
-      LiveAudioStream.start();
+      resolveStartWait = null;
     },
     async stop() {
-      // Set `stopped` only AFTER stop() resolves: the native stream can flush a
-      // final buffered chunk during the stop await, and dropping it would clip
-      // the last fraction of a second of audio. Removing the listener below then
-      // guarantees no further pushes regardless of the flag.
-      try {
-        await LiveAudioStream.stop();
-      } catch (e) {
-        Sentry.captureException(e, { tags: { flow: 'pcmStreamStop' } });
-      }
-      // Android's stop() resolves before the recording thread has returned from
-      // its blocking read; that read's buffer is emitted afterwards, and the
-      // thread's finally releases the AudioRecord. Keep listening long enough to
-      // catch the buffer and to let the release run before a new take can init().
-      if (tuning.stopDrainMs > 0) await sleep(tuning.stopDrainMs);
-      stopped = true;
-      if (sub) {
-        try { sub.remove(); } catch { /* best effort */ }
-        sub = null;
-      }
-      return chunks;
+      if (stopPromise) return stopPromise;
+      stopPromise = (async () => {
+        stopping = true;
+        // Unblock a start() still awaiting the first buffer immediately, so a
+        // cancel during startup doesn't wait for real audio (or the 15s startup
+        // timeout) before the native stream below actually closes.
+        if (resolveStartWait) {
+          resolveStartWait();
+          resolveStartWait = null;
+        }
+        // Set `stopped` only AFTER stop() resolves: the native stream can flush a
+        // final buffered chunk during the stop await, and dropping it would clip
+        // the last fraction of a second of audio. Removing the listener below then
+        // guarantees no further pushes regardless of the flag.
+        try {
+          await LiveAudioStream.stop();
+        } catch (e) {
+          Sentry.captureException(e, { tags: { flow: 'pcmStreamStop' } });
+        }
+        // Android's stop() resolves before the recording thread has returned from
+        // its blocking read; that read's buffer is emitted afterwards, and the
+        // thread's finally releases the AudioRecord. Keep listening long enough to
+        // catch the buffer and to let the release run before a new take can init().
+        if (tuning.stopDrainMs > 0) await sleep(tuning.stopDrainMs);
+        stopped = true;
+        if (sub) {
+          try { sub.remove(); } catch { /* best effort */ }
+          sub = null;
+        }
+        return chunks;
+      })();
+      return stopPromise;
     },
   };
 }
@@ -1277,6 +1305,7 @@ export async function startRecording(
         safeNotify(onStateChange, { audioLevel: { level, at: Date.now() } });
       }
     });
+    startingCapture = active;
 
     // Reset UI + counters BEFORE starting capture.
     trackedDuration = 0;
@@ -1286,7 +1315,6 @@ export async function startRecording(
     releaseAudioFocus();
     clearArmedAutoStop();
     appStateLast = AppState.currentState;
-    safeNotify(onStateChange, { isRecording: true, isTranscribing: false, duration: 0, partialTranscript: '', error: null });
     // GOO-500 (Android; 'unavailable' elsewhere): take transient audio focus
     // BEFORE capture starts so other media pauses instead of playing into the
     // first moments of the take, and the API 29+ silenced-recording callback is
@@ -1318,7 +1346,6 @@ export async function startRecording(
       }
     });
 
-    addAppBreadcrumb('recording', 'Recording started');
     // Bounded like the other native awaits — a wedged start() must not latch
     // startInFlight true and brick the mic button (the finally clears it).
     // `capture` is intentionally NOT assigned until AFTER this resolves: a stop
@@ -1330,12 +1357,15 @@ export async function startRecording(
       CAPTURE_START_TIMEOUT_MS,
       'Could not start recording. Please try again.'
     );
+    // Ownership of this capture is decided below (committed or torn down) —
+    // stopRecording's cancel-during-startup path no longer has anything to reach.
+    startingCapture = null;
 
     // If stop was tapped while we were still starting up, honor it now instead of
     // going live: tear down the just-started capture and report stopped.
     if (stopRequested) {
       stopRequested = false;
-      active.stop().catch(() => { /* best effort */ });
+      await active.stop().catch(() => { /* best effort */ });
       resetRecorderState();
       await restoreAudioSession();
       safeNotify(onStateChange, { isRecording: false, isTranscribing: false, partialTranscript: '' });
@@ -1400,14 +1430,17 @@ export async function startRecording(
       }
     });
 
-    // Wire lifecycle cleanup before honoring a focus event latched during startup.
+    // Lifecycle hooks are installed before any callback can stop the live take.
     if (pendingFocusInterrupt !== null) {
       // A stop-worthy focus event fired while start() was still resolving.
       const type = pendingFocusInterrupt;
       pendingFocusInterrupt = null;
       addAppBreadcrumb('recording', 'Recording interrupted by audio focus loss', { type });
       void triggerAutoStop('interrupted', onStateChange, callbacks.onAutoStop);
+      return;
     }
+    safeNotify(onStateChange, { isRecording: true, isTranscribing: false, duration: 0, partialTranscript: '', error: null });
+    addAppBreadcrumb('recording', 'Recording started');
 
   } catch (e) {
     // Stop the capture THIS call created (not the module global) so its mic
@@ -1416,20 +1449,30 @@ export async function startRecording(
     // finally). The generation guard neutralizes any late finalize.
     if (active) active.stop().catch(() => { /* best effort */ });
     Sentry.captureException(e, { tags: { flow: 'startRecording' } });
-    // startInFlight is held through this catch: no newer start can own these globals.
+    // startInFlight prevents a newer start from owning this state.
     resetRecorderState();
     // If the session was switched into record mode before the failure, restore
     // it so playback isn't stuck in "recording allowed" mode.
     await restoreAudioSession();
-    // Clear the recording flags too — the reset onStateChange already set
-    // isRecording:true, so error-only here would leave the UI stuck recording.
-    safeNotify(onStateChange, {
-      error: normalizeRecordingError(e, 'Failed to start recording'),
-      isRecording: false,
-      isTranscribing: false,
-    });
+    // A cancel during startup already told the user the take is gone (via
+    // stopRecording's own idle notify) — mic init failing on top of that is not
+    // a user-facing error, just the cancel racing the native start. Mirror the
+    // no-error teardown the `stopRequested` branch above uses when start()
+    // resolves cleanly.
+    if (stopRequested) {
+      stopRequested = false;
+      safeNotify(onStateChange, { isRecording: false, isTranscribing: false, partialTranscript: '' });
+    } else {
+      // Land a terminal state even when capture failed before becoming live.
+      safeNotify(onStateChange, {
+        error: normalizeRecordingError(e, 'Failed to start recording'),
+        isRecording: false,
+        isTranscribing: false,
+      });
+    }
   } finally {
     startInFlight = false;
+    startingCapture = null;
   }
 }
 
@@ -1452,8 +1495,20 @@ export async function stopRecording(
     if (startInFlight) {
       // A start is mid-flight but hasn't assigned its capture yet. Don't touch the
       // shared globals it's initializing — instead flag the cancel so the in-flight
-      // start tears itself down once started instead of going hot.
+      // start tears itself down once started instead of going hot. Also stop the
+      // native stream directly rather than only setting the flag: without this,
+      // the mic stays open (and chunks keep buffering) until the in-flight
+      // active.start() sees its first real buffer or CAPTURE_START_TIMEOUT_MS
+      // fires, even though the UI already reads as cancelled. `stop()` is
+      // idempotent per capture, so the in-flight start's own teardown call below
+      // is safe to also run.
       stopRequested = true;
+      if (startingCapture) {
+        const cancelled = startingCapture;
+        await cancelled.stop().catch((e) => {
+          Sentry.captureException(e, { tags: { flow: 'recordingCancelDuringStart' } });
+        });
+      }
     } else if (!isProcessingStop) {
       // Don't reset while a finalize is in flight (isProcessingStop) — the
       // in-flight finalize clears state when it ends.

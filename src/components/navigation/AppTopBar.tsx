@@ -36,7 +36,7 @@ export function AppTopBar() {
   const router = useRouter();
   const pathname = usePathname();
   const { isPro } = useRevenueCat();
-  const { showPaywall, recording, reviewCloudConsent } = useRecording();
+  const { showPaywall, takeInFlight: recording, reviewCloudConsent } = useRecording();
   const jobs = usePipelineJobsContext();
   const partitioned = selectPartitionedJobs(jobs);
   const { inFlight } = partitioned;

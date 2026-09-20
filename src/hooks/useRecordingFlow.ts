@@ -14,6 +14,7 @@ import {
   configureTranscription,
   startRecording,
   stopRecording,
+  type RecordingResult,
   type RecordingState,
 } from '../services/recording';
 import {
@@ -82,6 +83,7 @@ interface UseRecordingFlowOptions {
 }
 
 interface RecordingFlow {
+  stop: () => Promise<RecordingResult | null>;
   audioLevel: RefObject<RecordingLevel | null>;
   isRecording: boolean;
   duration: number;
@@ -240,5 +242,6 @@ export function useRecordingFlow({
     [isRecording, applyState],
   );
 
-  return { isRecording, duration, partialTranscript, hint, error, handleMic, audioLevel };
+  const stop = useCallback(() => stopRecording(applyState), [applyState]);
+  return { isRecording, duration, partialTranscript, hint, error, handleMic, stop, audioLevel };
 }

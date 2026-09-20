@@ -10,6 +10,7 @@
 export interface RecordingSheetVisibilityInput {
   /** True while the mic is live, from useRecording(). */
   recording: boolean;
+  opening?: boolean;
   /**
    * True while the reflect-record modal owns the screen (RecordModal, GOO-317).
    *
@@ -30,7 +31,7 @@ export interface RecordingSheetVisibilityInput {
  * the sheet owns every other one.
  */
 export function shouldShowRecordingSheet(input: RecordingSheetVisibilityInput): boolean {
-  return input.recording && !input.reflectModalOpen;
+  return (input.recording || input.opening === true) && !input.reflectModalOpen;
 }
 
 /**
@@ -186,7 +187,9 @@ export function recordingSheetLayoutProps(
 export function recordingSheetAccessibilityLabel(
   durationLabel: string,
   expanded: boolean,
+  opening = false,
 ): string {
+  if (opening) return RECORDING_OPENING_MESSAGE;
   const status = `Recording in progress, ${durationLabel}.`;
   return expanded ? status : `${status} Swipe up for controls.`;
 }
@@ -208,3 +211,6 @@ export function recordingSheetAccessibilityLabel(
  */
 export const RECORDING_SHEET_FOREGROUND_NOTE =
   'Keep GoodParts open. The screen stays on while you record, and recording stops if you leave the app.';
+
+/** Shared by the sheet and reflection modal before any PCM is retained. */
+export const RECORDING_OPENING_MESSAGE = 'Opening the mic. Please wait before speaking.';

@@ -31,6 +31,8 @@
  * someone who is talking.
  */
 
+import { RECORDING_OPENING_MESSAGE } from '../../recording/recordingSheetState';
+
 export interface YieldedContent {
   /** Small caps line above the body. */
   eyebrow: string;
@@ -59,7 +61,8 @@ export const FREE_BODY = "No prompt. Just what's here.";
  * the point of this module is that the space is never empty again, so every path has to
  * produce something.
  */
-export function recordingYieldedContent(promptText: string | undefined): YieldedContent {
+export function recordingYieldedContent(promptText: string | undefined, opening = false): YieldedContent {
+  if (opening) return { eyebrow: 'OPENING MIC', body: RECORDING_OPENING_MESSAGE };
   const prompt = (promptText ?? '').trim();
   if (prompt.length === 0) return { eyebrow: FREE_EYEBROW, body: FREE_BODY };
   return { eyebrow: ANSWERING_EYEBROW, body: prompt };

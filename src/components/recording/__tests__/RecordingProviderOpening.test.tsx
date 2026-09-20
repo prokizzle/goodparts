@@ -1,0 +1,59 @@
+import React from 'react';
+import { Button } from 'react-native';
+import { render, screen, fireEvent, act } from '@testing-library/react-native';
+import { RecordingProvider, useRecording } from '../RecordingProvider';
+
+const mockStart = jest.fn();
+const mockStop = jest.fn();
+const mockState = { uid: 'owner', clearPendingTranscriptions: jest.fn() };
+let mockFinishStart: () => void;
+jest.mock('../../../store/journalStore', () => ({
+  useJournalStore: Object.assign((selector: (s: typeof mockState) => unknown) => selector(mockState), {
+    getState: () => mockState,
+  }),
+}));
+jest.mock('../../../hooks/useRecordingFlow', () => ({
+  useRecordingFlow: () => ({ isRecording: false, duration: 0, error: null, hint: null, handleMic: mockStart, stop: mockStop }),
+}));
+jest.mock('../../../hooks/useWhisperModelPreparation', () => ({
+  useWhisperModelPreparation: () => ({ state: { phase: 'ready' }, retry: jest.fn() }),
+}));
+jest.mock('../../../services/recording', () => ({ resumeTranscriptionForSession: jest.fn() }));
+jest.mock('../../../revenuecat/provider', () => ({ useRevenueCat: () => ({ isPro: true }) }));
+jest.mock('../../../services/transcription/registry', () => ({
+  activeTranscriberId: () => 'whisperOnDevice', ON_DEVICE_TRANSCRIPTION_SELECTABLE: false,
+}));
+jest.mock('../../../services/transcriptionPreference', () => ({ bindUnboundCloudConsent: jest.fn() }));
+jest.mock('../../PaywallView', () => ({ PaywallView: () => null }));
+jest.mock('../RecordModal', () => ({ RecordModal: () => null }));
+jest.mock('../TranscriptionConsentModal', () => ({ TranscriptionConsentModal: () => null }));
+jest.mock('../RecordingSheet', () => ({
+  RecordingSheet: ({ opening, onStop }: { opening: boolean; onStop: () => void }) => {
+    const { Button } = require('react-native');
+    return <Button title={opening ? 'Cancel opening' : 'Stop recording'} onPress={onStop} />;
+  },
+}));
+function Controls() {
+  const { beginRecord } = useRecording();
+  return <Button title="Record" onPress={() => beginRecord(null)} />;
+}
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockStart.mockImplementation(() => new Promise<void>((resolve) => { mockFinishStart = resolve; }));
+});
+
+it('shows opening until startup settles, ignores duplicate starts and can cancel', async () => {
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+  await fireEvent.press(screen.getByText('Record'));
+  expect(screen.getByText('Cancel opening')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Record'));
+  expect(mockStart).toHaveBeenCalledTimes(1);
+  await fireEvent.press(screen.getByText('Cancel opening'));
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(mockStart).toHaveBeenCalledTimes(1);
+  await act(async () => { mockFinishStart(); });
+  expect(screen.queryByText('Cancel opening')).toBeNull();
+  await fireEvent.press(screen.getByText('Record'));
+  expect(mockStart).toHaveBeenCalledTimes(2);
+  await act(async () => { mockFinishStart(); });
+});

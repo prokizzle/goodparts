@@ -1,3 +1,4 @@
+import { RECORDING_OPENING_MESSAGE } from '../../recording/recordingSheetState';
 import { useRef } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../../theme/ThemeContext';
@@ -8,13 +9,14 @@ import { GoodPartsIcon } from '../../GoodPartsIcon';
 
 interface RecordHeroRecordingProps {
   durationLabel: string;
+  opening?: boolean;
   partialTranscript?: string;
   /** When set, this entry answers a prompt — shown as a reminder while recording. */
   promptText?: string;
   onPress: () => void;
 }
 
-export function RecordHeroRecording({ durationLabel, partialTranscript, promptText, onPress }: RecordHeroRecordingProps) {
+export function RecordHeroRecording({ durationLabel, opening = false, partialTranscript, promptText, onPress }: RecordHeroRecordingProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
   const scrollRef = useRef<ScrollView>(null);
@@ -30,10 +32,10 @@ export function RecordHeroRecording({ durationLabel, partialTranscript, promptTe
         </Text>
       ) : null}
       <View style={styles.recordingStateRow}>
-        <View style={styles.liveDot} />
-        <Text style={[type.microWide, styles.recordingLabel]}>RECORDING</Text>
+        <View style={[styles.liveDot, opening && { backgroundColor: colors.textMuted }]} />
+        <Text style={[type.microWide, styles.recordingLabel]}>{opening ? 'OPENING MIC' : 'RECORDING'}</Text>
       </View>
-      <Text style={styles.recordTimer}>{durationLabel}</Text>
+      <Text style={styles.recordTimer}>{opening ? '…' : durationLabel}</Text>
       {hasText ? (
         <ScrollView
           ref={scrollRef}
@@ -45,13 +47,13 @@ export function RecordHeroRecording({ durationLabel, partialTranscript, promptTe
           <Text style={styles.transcriptText}>{partialTranscript}</Text>
         </ScrollView>
       ) : (
-        <Text style={styles.recordSub}>Let any part speak. You can stop whenever.</Text>
+        <Text style={styles.recordSub}>{opening ? RECORDING_OPENING_MESSAGE : 'Let any part speak. You can stop whenever.'}</Text>
       )}
       <TouchableOpacity
         onPress={onPress}
         style={styles.recordOrbStop}
         activeOpacity={ActiveOpacity}
-        accessibilityLabel="Stop recording"
+        accessibilityLabel={opening ? 'Cancel recording' : 'Stop recording'}
         accessibilityRole="button"
       >
         {/* GOO-437: on-fill glyph duty — textOnPrimary flips to dark ink in dark

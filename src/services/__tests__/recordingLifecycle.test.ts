@@ -55,6 +55,7 @@ beforeEach(() => {
   jest.useFakeTimers(); jest.resetAllMocks();
   dev = __DEV__;
   jest.spyOn(console, 'error').mockImplementation(() => {});
+  mockStart.mockImplementation(() => { mockPcm(''); mockPcm('AAE='); });
   mockOs = 'ios'; mockEngine = 'cloudAssemblyAI'; uid = 'u1'; states = [];
   mockPermission.mockResolvedValue({ granted: true });
   for (const m of [mockInit, mockStop, mockAudioMode, mockPrepare, mockMkdir, mockSetItem, mockDelete, mockActivate, mockDeactivate, mockWhisperPrepare]) m.mockResolvedValue(undefined);
@@ -83,10 +84,6 @@ it('keeps the final Android buffer while stopping and ignores events after remov
   expect(mockWrite).toHaveBeenCalledWith(new Uint8Array([0, 1]));
   expect(mockWrite).not.toHaveBeenCalledWith(new Uint8Array([2, 3]));
   expect(mockRemove).toHaveBeenCalled();
-});
-it('reports a take with no audio without creating a WAV', async () => {
-  await rec.startRecording(notify); await stop();
-  expect(states.at(-1)?.error).toContain("Didn't catch any speech"); expect(mockCreate).not.toHaveBeenCalled();
 });
 it('uses the live owner only when no session existed at start', async () => {
   uid = null; await rec.startRecording(notify); mockPcm('AAE='); uid = 'u1'; await stop();
@@ -305,7 +302,7 @@ it.each(['replace', 'cancel', 'failure'])('contains rejected best-effort capture
   } else if (path === 'cancel') {
     const init = deferred<void>(); mockInit.mockReturnValueOnce(init.promise);
     const p = rec.startRecording(notify); await flush(); await rec.stopRecording(notify);
-    mockStop.mockRejectedValueOnce(new Error('stop')); init.resolve(); await p;
+    init.resolve(); await p;
   } else {
     mockStart.mockImplementationOnce(() => { throw new Error('start'); });
     mockStop.mockRejectedValueOnce(new Error('stop')); await rec.startRecording(notify);
@@ -342,4 +339,20 @@ it('contains a startup reporting failure without losing the startup promise', as
   reload(); await flush();
   expect(mockCapture).toHaveBeenCalledWith(new Error('report'), { tags: { flow: 'transcriptionStartup' } });
   await expect(rec.pendingTakeCount()).resolves.toBeNull();
+});
+
+it('waits for cancellation teardown failures without reporting a live take', async () => {
+  const init = deferred<void>(); mockInit.mockReturnValueOnce(init.promise);
+  mockCapture.mockImplementation((_error, context) => { if (context.tags.flow === 'pcmStreamStop') throw new Error('report'); });
+  mockStop.mockRejectedValueOnce(new Error('stop'));
+  const starting = rec.startRecording(notify); await flush();
+  await rec.stopRecording(notify); init.resolve(); await starting;
+  expect(states.some(s => s.isRecording)).toBe(false);
+  expect(mockCapture).toHaveBeenCalledWith(expect.any(Error), { tags: { flow: 'recordingCancelDuringStart' } });
+});
+it('cancels while permission is pending before a capture exists', async () => {
+  const permission = deferred<{ granted: boolean }>(); mockPermission.mockReturnValueOnce(permission.promise);
+  const starting = rec.startRecording(notify); await flush();
+  await rec.stopRecording(notify); permission.resolve({ granted: true }); await starting;
+  expect(states.some(s => s.isRecording)).toBe(false);
 });

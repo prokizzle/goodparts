@@ -205,3 +205,9 @@ describe('sheet heights', () => {
     expect(RECORDING_SHEET_EXPANDED_HEIGHT).toBeLessThan(320);
   });
 });
+
+it('shows the opening sheet but yields to a reflection modal', () => {
+  expect(shouldShowRecordingSheet({ recording: false, opening: true, reflectModalOpen: false })).toBe(true);
+  expect(shouldShowRecordingSheet({ recording: false, opening: true, reflectModalOpen: true })).toBe(false);
+  expect(recordingSheetAccessibilityLabel('0:00', true, true)).toBe('Opening the mic. Please wait before speaking.');
+});

@@ -161,6 +161,18 @@ only when expanded so a second off-screen Stop button never enters the tree.
 - **Status**: Accepted
 - **Note**: Documented from existing implementation
 
+
+## Outcome — microphone readiness (GOO-539, 2026-09-19)
+
+The sheet also owns the opening interval, using the provider's existing start-pending state.
+The reflection modal shows the same wait-before-speaking message. Native `start()` returns
+before audio arrives, and Android discards its first two buffers, so `createPcmCapture.start()`
+now resolves only after retaining the first non-empty PCM buffer. The existing 15-second
+startup timeout bounds a silent stream. Only then are lifecycle hooks installed and recording
+announced. Cancellation remains available; a late init after timeout cannot reopen the stream.
+The provider releases its start guard when startup settles, including failure or cancellation
+without any live-recording transition. No native configuration changes are required.
+
 ## Live microphone feedback — 2026-09-20
 
 The expanded sheet adds a compact amplitude history from the existing 16 kHz mono

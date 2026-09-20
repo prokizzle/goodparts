@@ -600,6 +600,7 @@ describe('queue writes around a merge', () => {
     let emit: (chunk: string) => void = () => {};
     mockPcmOn.mockImplementation((_event: string, listener: (chunk: string) => void) => {
       emit = listener;
+      void Promise.resolve().then(() => listener('AAAAAAAA'));
       return { remove: () => {} };
     });
     const { rec, cb } = launch();
@@ -629,6 +630,7 @@ describe('queue writes around a merge', () => {
     let emit: (chunk: string) => void = () => {};
     mockPcmOn.mockImplementation((_event: string, listener: (chunk: string) => void) => {
       emit = listener;
+      void Promise.resolve().then(() => listener('AAAAAAAA'));
       return { remove: () => {} };
     });
     const { rec, cb } = launch();
@@ -694,7 +696,10 @@ describe('live microphone levels', () => {
     const { rec, cb } = launch();
     await settleAll();
     const onState = jest.fn();
-    await rec.startRecording(onState);
+    const starting = rec.startRecording(onState);
+    await settleAll();
+    emit('AEAAwA==');
+    await starting;
     emit('AEAAwA=='); // +16384, -16384 in signed 16-bit little-endian PCM
     const levelUpdate = onState.mock.calls.at(-1)?.[0];
     // A broken UI consumer must never stop buffering or saving audio.

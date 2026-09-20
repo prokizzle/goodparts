@@ -10,6 +10,7 @@ import { GoodPartsIcon } from '../GoodPartsIcon';
 import { tabBarOccupiedHeight } from '../navigation/tabBarMetrics';
 import {
   RECORDING_SHEET_FOREGROUND_NOTE,
+  RECORDING_OPENING_MESSAGE,
   RECORDING_SHEET_PROMPT_LABEL,
   RECORDING_SHEET_INITIAL_INDEX,
   isRecordingSheetExpanded,
@@ -18,6 +19,7 @@ import {
 } from './recordingSheetState';
 
 interface RecordingSheetProps {
+  opening?: boolean;
   audioLevel: RefObject<RecordingLevel | null>;
   /** Elapsed time, pre-formatted by the caller (formatRecordingDuration). */
   durationLabel: string;
@@ -54,6 +56,7 @@ interface RecordingSheetProps {
 export function RecordingSheet({
   audioLevel,
   durationLabel,
+  opening = false,
   promptText,
   onStop,
 }: RecordingSheetProps) {
@@ -107,21 +110,21 @@ export function RecordingSheet({
         <View style={styles.bar}>
           <View style={styles.status}>
             <View style={styles.statusLabel} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <View style={styles.liveDot} />
-              <Text style={[type.microWide, styles.barLabel]}>RECORDING</Text>
+              <View style={[styles.liveDot, opening && { backgroundColor: colors.textMuted }]} />
+              <Text style={[type.microWide, styles.barLabel]}>{opening ? 'OPENING MIC' : 'RECORDING'}</Text>
             </View>
             <Text
               style={[type.title, styles.barTimer]}
-              accessibilityLabel={recordingSheetAccessibilityLabel(durationLabel, expanded)}
+              accessibilityLabel={recordingSheetAccessibilityLabel(durationLabel, expanded, opening)}
             >
-              {durationLabel}
+              {opening ? '…' : durationLabel}
             </Text>
           </View>
           <TouchableOpacity
             onPress={handleStop}
             style={styles.stopButton}
             activeOpacity={0.86}
-            accessibilityLabel="Stop recording"
+            accessibilityLabel={opening ? 'Cancel recording' : 'Stop recording'}
             accessibilityRole="button"
           >
             <GoodPartsIcon name="stop" size={18} color={colors.errorText} />
@@ -152,7 +155,7 @@ export function RecordingSheet({
                 </Text>
               </>
             ) : null}
-            <Text style={[type.footnote, styles.foregroundNote]}>{RECORDING_SHEET_FOREGROUND_NOTE}</Text>
+            <Text style={[type.footnote, styles.foregroundNote]}>{opening ? RECORDING_OPENING_MESSAGE : RECORDING_SHEET_FOREGROUND_NOTE}</Text>
           </BottomSheetScrollView>
         ) : null}
       </View>

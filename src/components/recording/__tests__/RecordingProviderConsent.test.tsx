@@ -3,7 +3,7 @@ import { Alert, Button } from 'react-native';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 import { RecordingProvider, useRecording } from '../RecordingProvider';
 
-const mockHandleMic = jest.fn();
+const mockHandleMic = jest.fn(async () => {});
 const mockSaveConsent = jest.fn();
 const mockStore = { uid: 'owner', clearPendingTranscriptions: jest.fn() };
 jest.mock('../../../store/journalStore', () => ({

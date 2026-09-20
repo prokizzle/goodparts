@@ -59,3 +59,11 @@ describe('recordingYieldedContent', () => {
     }
   });
 });
+
+
+it('asks the user to wait before speaking during startup', () => {
+  expect(recordingYieldedContent(undefined, true)).toEqual({
+    eyebrow: 'OPENING MIC',
+    body: 'Opening the mic. Please wait before speaking.',
+  });
+});
