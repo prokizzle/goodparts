@@ -6,6 +6,7 @@ import Purchases from 'react-native-purchases';
 import SettingsTab from '../../../../app/(tabs)/settings';
 import { useJournalStore } from '../../../store/journalStore';
 import { getAccount, signOut } from '../../../services/accountAuth';
+import type { Account } from '../../../services/accountAuth';
 
 const mockPush = jest.fn();
 let mockIsPro = false;
@@ -401,4 +402,31 @@ it('opens the microphone setting and explains a failed hand-off', async () => {
   await waitFor(() => expect(alert).toHaveBeenCalledWith('Couldn’t open Settings', expect.stringContaining('microphone')));
   openSettings.mockRestore();
   alert.mockRestore();
+});
+
+it('explains anonymous recovery limits even when the journal has a backend uid', async () => {
+  (getAccount as jest.Mock).mockResolvedValue({ signedIn: false, name: null, provider: null });
+  await render(<SettingsTab />);
+  expect(screen.getByText(/not linked to a sign-in/)).toBeTruthy();
+  expect(screen.getByText(/keep access if you lose this session/)).toBeTruthy();
+});
+
+it('says nothing about recovery while a refocus re-reads the account under the same uid', async () => {
+  // linkIdentity upgrades an anonymous user IN PLACE and keeps the uid, so the refocus after
+  // that sign-in renders the stale signed-out account against an unchanged uid. Nothing in the
+  // identity marks it stale — only clearing the marker per focus does (GOO-544).
+  (getAccount as jest.Mock).mockResolvedValue({ signedIn: false, name: null, provider: null });
+  await render(<SettingsTab />);
+  await waitFor(() => expect(screen.getByText(/not linked to a sign-in/)).toBeTruthy());
+
+  const pending = deferred<Account>();
+  (getAccount as jest.Mock).mockReturnValue(pending.promise);
+  await blurScreen();
+  await focusScreen();
+  expect(screen.queryByText(/not linked to a sign-in/)).toBeNull();
+
+  await act(async () => {
+    pending.resolve({ signedIn: true, name: 'Nick', provider: 'apple' });
+  });
+  expect(screen.queryByText(/not linked to a sign-in/)).toBeNull();
 });

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, Modal, Linking, Alert, TouchableOpacity, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -9,7 +9,7 @@ import { Typography } from '../../src/design-tokens/typography';
 import { confirmDestructive } from '../../src/components/primitives/confirmDestructive';
 import { SettingsRow, type SettingsRowProps } from '../../src/components/settings/SettingsRow';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
-import { SETTINGS_SECTIONS, type SettingsRowConfig } from '../../src/components/settings/settingsConfig';
+import { accountBackupStatus, SETTINGS_SECTIONS, type SettingsRowConfig } from '../../src/components/settings/settingsConfig';
 import { formatSubscription } from '../../src/components/settings/subscriptionDisplay';
 import { useJournalStore } from '../../src/store/journalStore';
 import { useRevenueCat } from '../../src/revenuecat/provider';
@@ -67,7 +67,22 @@ export default function SettingsTab() {
   const uid = useJournalStore((s) => s.uid);
   const { isPro, customerInfo, restorePurchases, refreshCustomerInfo } = useRevenueCat();
 
+  // Held in a ref, not read directly in the focus effect: it is a context value, and a
+  // provider that returns a new function identity per render would otherwise make an effect
+  // that writes state re-run on its own write.
+  const refreshCustomerInfoRef = useRef(refreshCustomerInfo);
+  refreshCustomerInfoRef.current = refreshCustomerInfo;
+
   const [account, setAccount] = useState<Account>(SIGNED_OUT);
+  // SIGNED_OUT is a placeholder, not an answer: uid is available synchronously for a signed-in
+  // user while getAccount() is still in flight, and that pair reads as "anonymous journal".
+  // Nothing derived from `account` may judge the session until the fetch lands (GOO-544).
+  //
+  // Cleared at the START of every focus refresh, not keyed to uid: linkIdentity upgrades an
+  // anonymous user in place and KEEPS THE SAME UID, so the refocus after that sign-in renders
+  // the stale signed-out account against an unchanged uid — the same false notice, with
+  // nothing in the identity to notice it by.
+  const [accountResolved, setAccountResolved] = useState(false);
   const [reminderSummary, setReminderSummary] = useState('Off');
   const [appLockOn, setAppLockOn] = useState(false);
   const [textSize, setTextSize] = useState<TextSize>('medium');
@@ -85,6 +100,7 @@ export default function SettingsTab() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
+      setAccountResolved(false);
       // Synchronous cache read — reflects a choice changed in the transcription sub-screen.
       setTranscriptionChoice(cachedTranscriptionPreference().choice);
       // Each read falls back to its default so one rejected AsyncStorage call
@@ -97,15 +113,20 @@ export default function SettingsTab() {
       ]).then(([acc, rem, lock, appearance]) => {
         if (!active) return;
         setAccount(acc);
+        setAccountResolved(true);
         setReminderSummary(formatReminderSummary(rem));
         setAppLockOn(lock.enabled);
         setTextSize(appearance.textSize);
       });
-      refreshCustomerInfo().catch(() => {});
+      refreshCustomerInfoRef.current().catch(() => {});
       return () => {
         active = false;
       };
-    }, [refreshCustomerInfo]),
+      // `uid` only. The effect SETS state, so anything unstable in this list re-triggers it on
+      // its own state write and spins: refreshCustomerInfo comes from context and is read
+      // through a ref for exactly that reason. `uid` is here because an identity change has to
+      // refetch rather than leave the previous account rendered against the new one.
+    }, [uid]),
   );
 
   // A link that cannot open says so and hands over the address, instead of the tap
@@ -292,7 +313,7 @@ export default function SettingsTab() {
       case 'display':
         return { ...base, value: SIZE_LABEL[textSize], onPress: nav };
       case 'sync':
-        return { ...base, value: uid ? 'On' : 'Off' };
+        return { ...base, value: accountBackupStatus(account, uid, accountResolved).value };
       case 'applock':
         return { ...base, value: appLockOn ? 'On' : 'Off', onPress: nav };
       case 'subscription':
@@ -339,6 +360,7 @@ export default function SettingsTab() {
     }
   };
 
+  const backupNotice = accountBackupStatus(account, uid, accountResolved).notice;
   const initial = (account.name?.[0] ?? 'G').toUpperCase();
   const profileName = account.signedIn ? account.name ?? 'Your account' : 'Your journal';
   const version = Constants.expoConfig?.version ?? '2.0';
@@ -379,6 +401,9 @@ export default function SettingsTab() {
               {entries.length} {entries.length === 1 ? 'entry' : 'entries'} · {parts.length}{' '}
               {parts.length === 1 ? 'part' : 'parts'}
             </Text>
+            {backupNotice ? (
+              <Text style={[type.caption, styles.profileCounts, { color: colors.textSecondary }]}>{backupNotice}</Text>
+            ) : null}
           </View>
           {/* GOO-438: the pill FILL stays an accent tint, but Pro/Free is
               informational text and its paired sparkle matches that ink —

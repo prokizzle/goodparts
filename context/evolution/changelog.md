@@ -555,6 +555,18 @@ user text, and the structured result is available to a future PDF renderer. No U
 sharing or native changes. Tests cover empty/sparse/large windows, incomplete reads and privacy.
 
 
+## GOO-544 — Clarify anonymous recovery and export scope
+
+**Date**: 2026-09-20
+
+Settings now explains when a journal is not linked to a sign-in and shows “Sign in” for
+an anonymous session's Sync & backup value instead of “On.” Unknown identity has separate
+confirmation copy. Export and Privacy describe the file as currently loaded data, with an
+explicit warning that older/unloaded records may be missing. The JSON carries its account
+uid and `loaded-data` scope. This implements the ticket's copy option; no full-account
+pagination was added. Regression checks cover account states, rendered recovery copy and
+export disclosure/metadata.
+
 ## GOO-530 — Seed onboarding prompts on the launch that captures answers
 
 **Date**: 2026-09-20

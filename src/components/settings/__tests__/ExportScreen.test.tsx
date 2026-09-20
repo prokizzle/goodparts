@@ -17,7 +17,7 @@ jest.mock('expo-file-system/legacy', () => ({
 }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../../store/journalStore', () => {
-  const state = { entries: [{}, {}], parts: [{}], mentions: [], insights: [] };
+  const state = { uid: 'anonymous-user', entries: [{}, {}], parts: [{}], mentions: [], insights: [] };
   const store = jest.fn((selector: (s: unknown) => unknown) => selector(state)) as jest.Mock & {
     getState: () => unknown;
   };
@@ -38,6 +38,9 @@ describe('ExportScreen', () => {
   it('renders counts in tabular figures', async () => {
     await render(<ExportScreen />);
     expect(useJournalStore).toHaveBeenCalled();
+    expect(screen.getByText('Currently loaded data, as JSON')).toBeTruthy();
+    expect(screen.getByText(/Older or unloaded records may be missing/)).toBeTruthy();
+    expect(screen.queryByText('Everything, as JSON')).toBeNull();
     expect([screen.getByText('2 entries').props.style].flat(3)).toEqual(
       expect.arrayContaining([expect.objectContaining({ fontVariant: ['tabular-nums'] })]),
     );
@@ -52,5 +55,6 @@ describe('ExportScreen', () => {
     await waitFor(() => expect(screen.getByText(/could not create the export file/)).toBeTruthy());
     await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(mockWrite).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(mockWrite.mock.calls[0][1])).toMatchObject({ uid: 'anonymous-user', scope: 'loaded-data', entries: [{}, {}] });
   });
 });

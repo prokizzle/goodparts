@@ -37,10 +37,12 @@ and if the lock is somehow reached on a device with nothing enrolled, it opens r
 than trapping the user out of their own journal. Turning the lock off while the app is
 in the background takes effect on return.
 
-**Export.** The user can export everything the app holds about them — transcripts,
+**Export.** The user can export the journal data currently loaded in the app — transcripts,
 detected parts, people, and insights — as a single JSON file, shared through the
 normal system share sheet. The screen shows live counts of what will be included
-before the export runs. Audio files are not included. Export needs no account, no
+before the export runs. Older or unloaded records may be missing; the export is not a
+complete account backup. The JSON identifies its loaded-data scope and account uid. Audio
+files are not included. Export needs no account, no
 support request, and no waiting period.
 
 **Deletion.** A signed-in user can permanently delete their account and everything in
@@ -51,9 +53,11 @@ showing the deleted user's data until the next launch.
 **The privacy explainer.** A dedicated screen states, in the user's own language,
 what happens to their words: voice is transcribed to text and never used to train AI;
 on-device transcription keeps audio on the phone and works offline; entries sync over
-an encrypted connection to a space only their account can read; everything can be
-exported as JSON at any time; and the app is funded by subscriptions, never by ads or
-by selling data. Settings also shows whether sync is currently on.
+an encrypted connection to a space only their account can read; currently loaded journal data can be
+exported as JSON; and the app is funded by subscriptions, never by ads or
+by selling data. Settings distinguishes a signed-in account from an anonymous session: an anonymous uid
+does not imply recoverable backup. The account card explains that sign-in preserves access
+when a session is lost or the user changes devices. Unverified identity is shown separately.
 
 ## Why
 

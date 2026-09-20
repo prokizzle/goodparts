@@ -28,7 +28,7 @@ const BLOCKS: PrivacyBlock[] = [
   {
     icon: 'sparkles',
     heading: 'Your data, your call',
-    body: 'You can export everything as JSON at any time from Settings, then Export your data.',
+    body: 'You can export currently loaded journal data as JSON from Settings, then Export your data. Older or unloaded records may be missing.',
   },
   {
     icon: 'alert',

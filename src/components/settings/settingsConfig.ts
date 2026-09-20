@@ -57,7 +57,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
       { key: 'transcription', icon: 'mic', title: 'Transcription', subtitle: 'Cloud', route: '/settings/transcription' },
       { key: 'sync', icon: 'cloud', title: 'Sync & backup', value: '—' },
       { key: 'applock', icon: 'gear', title: 'App lock', value: 'Off', route: '/settings/app-lock' },
-      { key: 'export', icon: 'layers', title: 'Export your data', subtitle: 'JSON · transcripts', route: '/settings/export' },
+      { key: 'export', icon: 'layers', title: 'Export your data', subtitle: 'Currently loaded data · JSON', route: '/settings/export' },
     ],
   },
   {
@@ -84,3 +84,27 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     ],
   },
 ];
+
+/**
+ * A backend uid also exists for anonymous sessions; it does not provide account recovery.
+ *
+ * `resolved` is false until `getAccount()` has answered. The screen's `account` starts at
+ * SIGNED_OUT while `uid` is already available for a signed-in user, so judging the pair before
+ * the fetch lands would tell a linked user their journal is "not linked to a sign-in" and then
+ * take it back a moment later. Say nothing until the answer is in.
+ */
+export function accountBackupStatus(
+  account: { signedIn: boolean; identityUnknown?: boolean },
+  uid: string | null,
+  resolved = true,
+) {
+  if (!resolved) return { value: '—', notice: null };
+  if (account.identityUnknown) {
+    return { value: 'Check sign-in', notice: "We couldn't confirm your sign-in. Check your connection and try again." };
+  }
+  if (account.signedIn) return { value: uid ? 'On' : 'Off', notice: null };
+  return {
+    value: uid ? 'Sign in' : 'Off',
+    notice: 'Your journal is not linked to a sign-in. Sign in to keep access if you lose this session or change devices.',
+  };
+}

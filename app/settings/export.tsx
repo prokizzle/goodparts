@@ -38,6 +38,8 @@ export default function ExportScreen() {
       const state = useJournalStore.getState();
       const payload = {
         exportedAt: new Date().toISOString(),
+        uid: state.uid,
+        scope: 'loaded-data',
         entries: state.entries,
         parts: state.parts,
         mentions: state.mentions,
@@ -92,7 +94,7 @@ export default function ExportScreen() {
   }
 
   return (
-    <SettingsScreen title="Export your data" subtitle="Everything, as JSON">
+    <SettingsScreen title="Export your data" subtitle="Currently loaded data, as JSON">
       <SettingsCard style={styles.summaryCard}>
         {summaryRows.map((row, i) => (
           <View
@@ -129,7 +131,7 @@ export default function ExportScreen() {
       ) : null}
 
       <Text style={[type.caption, styles.caption, { color: colors.textMuted }]}>
-        Includes transcripts, detected parts, people, and insights. Audio files are not included.
+        Exports only the entries, parts, people, and insights currently loaded in the app. Older or unloaded records may be missing. Audio files are not included.
       </Text>
     </SettingsScreen>
   );

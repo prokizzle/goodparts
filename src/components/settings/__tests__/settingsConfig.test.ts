@@ -1,4 +1,4 @@
-import { SETTINGS_SECTIONS } from '../settingsConfig';
+import { accountBackupStatus, SETTINGS_SECTIONS } from '../settingsConfig';
 
 describe('SETTINGS_SECTIONS', () => {
   it('has the expected section titles in order', () => {
@@ -42,4 +42,29 @@ describe('SETTINGS_SECTIONS', () => {
       }
     }
   });
+});
+
+it.each([
+  [false, false, 'anonymous', 'Sign in', 'not linked to a sign-in'],
+  [false, false, null, 'Off', 'not linked to a sign-in'],
+  [true, false, 'user', 'On', null],
+  [true, false, null, 'Off', null],
+  [false, true, 'user', 'Check sign-in', 'confirm your sign-in'],
+] as const)('describes recovery for signedIn=%s unknown=%s uid=%s', (signedIn, identityUnknown, uid, value, notice) => {
+  const status = accountBackupStatus({ signedIn, identityUnknown }, uid);
+  expect(status.value).toBe(value);
+  if (notice === null) expect(status.notice).toBeNull();
+  else expect(status.notice).toContain(notice);
+});
+
+it.each([
+  [false, 'anonymous'],
+  [true, 'user'],
+  [false, null],
+] as const)('says nothing about recovery until getAccount answers (signedIn=%s uid=%s)', (signedIn, uid) => {
+  // The screen holds SIGNED_OUT while uid is already known; judging that pair would flash
+  // "not linked to a sign-in" at a signed-in user (GOO-544).
+  const status = accountBackupStatus({ signedIn }, uid, false);
+  expect(status.value).toBe('—');
+  expect(status.notice).toBeNull();
 });
