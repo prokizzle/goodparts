@@ -1,9 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import BottomSheet, { BottomSheetView } from '@gorhom/bottom-sheet';
+import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Typography } from '../../design-tokens/typography';
-import { hitSlopToReach, Spacing } from '../../design-tokens/spacing';
+import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { tabBarOccupiedHeight } from '../navigation/tabBarMetrics';
@@ -93,7 +92,7 @@ export function RecordingSheet({
       backgroundStyle={styles.sheetBackground}
       handleIndicatorStyle={styles.handle}
     >
-      <BottomSheetView style={styles.content}>
+      <View style={styles.content}>
         {/* Collapsed row. Stays rendered when expanded so the stop control never moves
             out from under a thumb that is already reaching for it. */}
         {/* NOT an `accessible` container. Grouping these into one element would make the
@@ -103,34 +102,27 @@ export function RecordingSheet({
             Instead the decorative dot and label are hidden and the timer carries the full
             announcement, so the bar reads as exactly two stops: status, then Stop. */}
         <View style={styles.bar}>
-          <View
-            style={styles.liveDot}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-          />
-          <Text
-            style={[type.microWide, styles.barLabel]}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-          >
-            RECORDING
-          </Text>
-          <Text
-            style={styles.barTimer}
-            accessibilityLabel={recordingSheetAccessibilityLabel(durationLabel, expanded)}
-          >
-            {durationLabel}
-          </Text>
+          <View style={styles.status}>
+            <View style={styles.statusLabel} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <View style={styles.liveDot} />
+              <Text style={[type.microWide, styles.barLabel]}>RECORDING</Text>
+            </View>
+            <Text
+              style={[type.title, styles.barTimer]}
+              accessibilityLabel={recordingSheetAccessibilityLabel(durationLabel, expanded)}
+            >
+              {durationLabel}
+            </Text>
+          </View>
           <TouchableOpacity
             onPress={handleStop}
             style={styles.stopButton}
-            hitSlop={STOP_SLOP}
             activeOpacity={0.86}
             accessibilityLabel="Stop recording"
             accessibilityRole="button"
           >
-            {/* GOO-437: on-error-fill glyph — textOnPrimary flips per palette. */}
-            <GoodPartsIcon name="stop" size={18} color={colors.textOnPrimary} />
+            <GoodPartsIcon name="stop" size={18} color={colors.errorText} />
+            <Text style={[type.callout, styles.stopLabel]}>Stop</Text>
           </TouchableOpacity>
         </View>
 
@@ -147,29 +139,30 @@ export function RecordingSheet({
             tall panel duplicating the bar. Expanded now adds only what the bar cannot
             show. */}
         {expanded ? (
-          <View style={styles.expanded}>
+          <BottomSheetScrollView style={styles.expanded} contentContainerStyle={styles.expandedContent}>
             {promptText ? (
               <>
                 <Text style={[type.microWide, styles.promptLabel]}>{RECORDING_SHEET_PROMPT_LABEL}</Text>
-                <Text style={styles.promptText} numberOfLines={3}>
+                <Text style={type.title3}>
                   {promptText}
                 </Text>
               </>
             ) : null}
-            <Text style={styles.foregroundNote}>{RECORDING_SHEET_FOREGROUND_NOTE}</Text>
-          </View>
+            <Text style={[type.footnote, styles.foregroundNote]}>{RECORDING_SHEET_FOREGROUND_NOTE}</Text>
+          </BottomSheetScrollView>
         ) : null}
-      </BottomSheetView>
+      </View>
     </BottomSheet>
   );
 }
 
-const STOP_SLOP = hitSlopToReach(40, 40);
-
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     sheetBackground: {
-      backgroundColor: colors.surface,
+      backgroundColor: colors.surfaceOverlay,
+      borderRadius: Radius.xl,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairlineStrong,
     },
     handle: {
       backgroundColor: colors.textMuted,
@@ -184,7 +177,16 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingHorizontal: Spacing.screenHorizontal,
     },
     bar: {
-      height: 56,
+      minHeight: 56,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.sm,
+    },
+    status: {
+      flex: 1,
+      gap: Spacing.xs,
+    },
+    statusLabel: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: Spacing.sm,
@@ -200,40 +202,40 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       color: colors.errorText,
     },
     barTimer: {
-      flex: 1,
-      fontFamily: Typography.display.fontFamily,
-      fontSize: 20,
-      color: colors.textPrimary,
       fontVariant: ['tabular-nums'],
     },
     stopButton: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      backgroundColor: colors.error,
+      minWidth: HitTarget,
+      minHeight: HitTarget,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.sm,
+      borderRadius: Radius.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.errorText,
+      flexDirection: 'row',
+      gap: Spacing.sm,
       alignItems: 'center',
       justifyContent: 'center',
     },
+    stopLabel: {
+      color: colors.errorText,
+    },
     expanded: {
-      paddingTop: Spacing.sm,
+      flex: 1,
+      marginTop: Spacing.sm,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+    },
+    expandedContent: {
+      paddingVertical: Spacing.lg,
     },
     // Metrics from type.microWide.
     promptLabel: {
       color: colors.textMuted,
       marginBottom: Spacing.sm,
     },
-    promptText: {
-      // GOO-446: serif floor — display@19 sat below DM Serif's optical minimum;
-      // title3 (20/24) is the smallest serif the scale allows, so the text grows
-      // 1px by design.
-      ...Typography.title3,
-      color: colors.textPrimary,
-    },
     foregroundNote: {
       marginTop: Spacing.lg,
-      fontSize: 12.5,
-      lineHeight: 18,
       color: colors.textSecondary,
-      textAlign: 'center',
     },
   });

@@ -422,3 +422,17 @@ and the drain each ask about the account concerned, and a merged anonymous accou
 to the takes it recorded (`mergedFrom`) but not to the destination's own. A current device-wide
 grant goes to the account signed in at the first launch after the update. The transcription
 engine choice stays device-wide. Fingerprint unchanged.
+
+
+## 2026-09-19 — Recording popup polish
+
+The global recording sheet now groups its live status with a larger, themed timer and
+a labeled Stop control with a full platform touch target. A raised panel, quieter
+outlined control, divider, and aligned prompt/reminder text clarify the hierarchy.
+Existing detents, tab-bar clearance, recording callbacks, and screen-reader labels
+remain unchanged. Timer, prompt, and reminder typography use the user's text scale. Expanded details
+scroll beneath the pinned controls so long prompts remain readable.
+
+PR review follow-up: bounded the expanded scroller with a flex parent and flex scroll
+area, replacing the library view that injects absolute positioning. Added a layout
+contract regression check to keep long prompts below the pinned recording controls.
