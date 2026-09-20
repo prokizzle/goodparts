@@ -37,7 +37,7 @@ export interface FirstPartOption {
  *  supplies only its header copy so the eyebrow numbering stays aligned with the
  *  progress dots. */
 export const STEP_COPY: readonly OnboardingStepCopy[] = [
-  { eyebrow: 'GOODPARTS', headline: 'You are many parts.', subCopy: 'A quiet place to listen to them. Speak freely, on your terms.', ctaLabel: 'Begin' },
+  { eyebrow: 'GOODPARTS', headline: 'You are many parts.', subCopy: 'A quiet place to listen to them. Speak freely, on your terms. On-device transcription needs a one-time 148 MB download, started on Wi-Fi.', ctaLabel: 'Begin' },
   { eyebrow: 'WHAT IS IFS?', headline: 'There are no bad parts.', subCopy: 'Internal Family Systems sees every voice inside you as having a purpose. Managers keep you organized. Exiles hold old pain. Firefighters react fast to protect you. And Self can lead them all.', ctaLabel: 'Continue' },
   { eyebrow: 'HOW IT WORKS', headline: 'Speak, then listen.', subCopy: '', ctaLabel: 'Continue' },
   { eyebrow: 'YOUR WORDS', headline: 'How your words become text.', subCopy: 'Choose where your recordings are transcribed. You can change this any time in Settings.', ctaLabel: 'Continue' },

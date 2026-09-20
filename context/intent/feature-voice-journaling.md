@@ -45,6 +45,10 @@ change it later in settings. The choice is presented in plain language and is th
 not a silent default (see [on-device transcription](../decisions/002-on-device-transcription.md)
 and [cloud transcription](../decisions/003-cloud-transcription.md)).
 
+The one-time 148 MB on-device model download starts only when Wi-Fi is reported.
+A cached model works offline; connecting to Wi-Fi retries deferred preparation.
+Onboarding names the download size and connection requirement.
+
 When on-device model preparation fails, returning to the app or restoring connectivity tries
 again automatically. A mic tap first shows the failure before retrying. A native initialization
 failure preserves validated model bytes rather than forcing another large download.

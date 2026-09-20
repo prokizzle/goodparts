@@ -3,6 +3,9 @@ import * as Sentry from '@sentry/react-native';
 import { WHISPER_MODEL_BYTES as SIZE, WHISPER_MODEL_URL as URL, WHISPER_MODEL_FILENAME, MODEL_STORAGE_MESSAGE } from '../recordingUtils';
 
 const mockInit = jest.fn();
+const mockNetwork = jest.fn();
+const mockLoadNetwork = jest.fn();
+jest.mock('../expoNetwork', () => ({ loadExpoNetwork: () => mockLoadNetwork() }));
 let mockDocumentDirectory: string | null = 'file:///docs/';
 jest.mock('whisper.rn', () => ({ initWhisper: (...args: unknown[]) => mockInit(...args) }), { virtual: true });
 jest.mock('../sentry', () => ({ addAppBreadcrumb: jest.fn() }));
@@ -24,6 +27,8 @@ let dev: boolean;
 
 beforeEach(() => {
   mockDocumentDirectory = 'file:///docs/';
+  mockNetwork.mockReset().mockResolvedValue({ type: 'WIFI', isConnected: true });
+  mockLoadNetwork.mockReturnValue({ getNetworkStateAsync: mockNetwork });
   jest.useFakeTimers();
   jest.clearAllMocks();
   dev = __DEV__;
@@ -217,4 +222,35 @@ it('refuses unavailable document storage before native initialization', async ()
   await expect(model.ensureContext()).rejects.toThrow('Document directory unavailable');
   expect(mockInit).not.toHaveBeenCalled();
   mockDocumentDirectory = 'file:///docs/';
+  mockNetwork.mockReset().mockResolvedValue({ type: 'WIFI', isConnected: true });
+  mockLoadNetwork.mockReturnValue({ getNetworkStateAsync: mockNetwork });
+});
+
+it.each([{ type: 'CELLULAR' }, { type: 'UNKNOWN' }, {}, { type: 'WIFI', isConnected: false }, { type: 'WIFI', isInternetReachable: false }])('defers downloads for %j without deleting a partial', async state => {
+  mockNetwork.mockResolvedValue(state);
+  files.set(PATH, { exists: true, size: 100 });
+  await expect(model.ensureContext()).rejects.toThrow('Connect to Wi-Fi');
+  expect(fs.createDownloadResumable).not.toHaveBeenCalled();
+  expect(fs.deleteAsync).not.toHaveBeenCalled();
+});
+it('defers when the network module or reading is unavailable', async () => {
+  mockLoadNetwork.mockReturnValue(null);
+  await expect(model.ensureContext()).rejects.toThrow('Connect to Wi-Fi');
+  mockLoadNetwork.mockReturnValue({ getNetworkStateAsync: mockNetwork });
+  mockNetwork.mockRejectedValue(new Error('unavailable'));
+  await expect(model.ensureContext()).rejects.toThrow('Connect to Wi-Fi');
+  expect(fs.createDownloadResumable).not.toHaveBeenCalled();
+});
+it('uses a complete cached model without consulting the network', async () => {
+  files.set(PATH, { exists: true, size: SIZE });
+  mockLoadNetwork.mockReturnValue(null);
+  await model.ensureContext();
+  expect(mockLoadNetwork).not.toHaveBeenCalled();
+});
+it('rechecks Wi-Fi before retrying a failed download', async () => {
+  mockNetwork.mockResolvedValueOnce({ type: 'WIFI' }).mockResolvedValue({ type: 'CELLULAR' });
+  download.mockRejectedValue(new Error('Network request failed'));
+  const result = await finish(model.ensureContext());
+  expect(result).toHaveProperty('error.message', expect.stringContaining('Connect to Wi-Fi'));
+  expect(download).toHaveBeenCalledTimes(1);
 });

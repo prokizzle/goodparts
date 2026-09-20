@@ -585,3 +585,14 @@ After successfully persisting onboarding answers, completion now invokes the exi
 later launch. Failed profile writes do not seed stale answers, and failed or stalled network
 requests do not block marking onboarding complete or entering the journal. Hook regression
 tests cover save ordering, final-step/skip completion, persistence failure and network failure.
+
+## 2026-09-20 — Wi-Fi model download admission (GOO-537)
+
+- The shared model downloader checks connection type before initial filesystem changes and
+  before each retry. Cellular, unknown, offline and unavailable readings defer with actionable
+  copy; a complete cache still works offline. The preparation hook retries on connection-type
+  changes, including cellular to Wi-Fi without an offline event.
+- Onboarding discloses the 148 MB download. No native dependencies or config change.
+- Expo Network does not report metered/expensive Wi-Fi, and legacy FileSystem has no
+  `allowsCellularAccess` download option. This gates starting attempts, not native handover
+  during an active transfer or metered-hotspot detection.

@@ -4,6 +4,8 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { initWhisper } from 'whisper.rn';
 import { addAppBreadcrumb } from './sentry';
 import { withTimeout } from './recordingAsync';
+import { loadExpoNetwork } from './expoNetwork';
+import { isOnline } from './network';
 import { modelCachePath, whisperCacheDir } from './recordingPaths';
 import type { Transcriber, TranscribeOptions } from './transcription/types';
 import {
@@ -279,6 +281,13 @@ async function persistDownloadResumeState(
   }
 }
 
+async function requireWifiForDownload(): Promise<void> {
+  const network = await loadExpoNetwork()?.getNetworkStateAsync().catch(() => null);
+  if (network?.type !== 'WIFI' || !isOnline(network)) {
+    throw new Error('Connect to Wi-Fi to download the 148 MB voice model. Once downloaded, it works offline.');
+  }
+}
+
 async function ensureModelDownloaded(
   onDownloadProgress?: (fraction: number) => void
 ): Promise<string> {
@@ -301,6 +310,7 @@ async function ensureModelDownloaded(
       notifyDownloadProgressListener(onDownloadProgress, lastDownloadProgress);
     }
 
+    await requireWifiForDownload();
     await FileSystem.makeDirectoryAsync(whisperCacheDir(), { intermediates: true }).catch(
       async (e) => {
         // Kotlin's mkdirs() swallows ENOSPC and expo throws a message with no
@@ -358,6 +368,7 @@ async function ensureModelDownloaded(
     // their connection.
     let lastFailureRetryable = false;
     for (let attempt = 1; attempt <= WHISPER_DOWNLOAD_MAX_ATTEMPTS; attempt++) {
+      if (attempt > 1) await requireWifiForDownload();
       attemptsMade = attempt;
       const outcome = await attemptModelDownload(cached, resumeData);
       if (outcome.ok) {

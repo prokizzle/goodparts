@@ -100,6 +100,7 @@ export function useWhisperModelPreparation(enabled: boolean) {
     };
     retryRef.current = retry;
     let connected: boolean | undefined;
+    let connectionType: string | undefined;
     // Guarded load: a build without the ExpoNetwork native module must degrade to
     // "no connectivity events", not crash the route at import (see services/expoNetwork).
     const networkModule = loadExpoNetwork();
@@ -107,7 +108,8 @@ export function useWhisperModelPreparation(enabled: boolean) {
       // Shared predicate: an unknown isConnected/reachability reading counts as online,
       // so a failed preparation cannot miss a transition reported with null fields.
       const online = isOnline(state);
-      if (online && !connected) retry();
+      if (online && (!connected || state.type !== connectionType)) retry();
+      connectionType = state.type;
       connected = online;
     });
     let lastAppState = AppState.currentState;

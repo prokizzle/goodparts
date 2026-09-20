@@ -2,6 +2,7 @@
 // unit-testable and covered (useNetworkStatus, which calls expo-network, is not).
 
 export interface NetworkStateLike {
+  type?: string;
   isConnected?: boolean | null;
   isInternetReachable?: boolean | null;
 }

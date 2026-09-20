@@ -80,3 +80,13 @@ it('treats an unknown connectivity reading as online', async () => {
   await act(async () => { network({ isConnected: false }); network(unknownReading); });
   await tick(); expect(prepare).toHaveBeenCalledTimes(2);
 });
+
+it('retries when cellular becomes Wi-Fi without an offline event', async () => {
+  const { result } = await renderHook(() => useWhisperModelPreparation(true)); await flush();
+  await act(async () => { network({ type: 'CELLULAR' as Network.NetworkStateType, isConnected: true }); });
+  await tick();
+  prepare.mockResolvedValue(undefined);
+  await act(async () => { network({ type: 'WIFI' as Network.NetworkStateType, isConnected: true }); });
+  await tick();
+  expect(result.current.state.phase).toBe('ready');
+});

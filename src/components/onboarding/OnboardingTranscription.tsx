@@ -29,7 +29,7 @@ interface EngineOption {
 // the CTA handler maps the selected index to the persisted choice below.
 const OPTIONS: readonly EngineOption[] = [
   { label: 'Cloud · recommended', desc: 'Instant, with nothing to download.' },
-  { label: 'Private · on-device', desc: 'Never leaves your device and works offline. Downloads a ~148 MB model first.' },
+  { label: 'Private · on-device', desc: 'Never leaves your device and works offline. Downloads a 148 MB model first, starting on Wi-Fi.' },
 ];
 
 const PRIVATE_INDEX = 1;
