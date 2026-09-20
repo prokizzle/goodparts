@@ -1196,7 +1196,16 @@ export async function deleteAccount(): Promise<DeletionOutcome> {
   // would be the same false success this whole field exists to prevent. Those installs now
   // see the partial-deletion copy, which is what is actually true for them.
   const residueCounted = typeof residue === 'number';
-  const outstandingArtifacts = residueCounted ? residue : 0;
+  // When delete_account returns a count, it includes every outstanding register row under this
+  // uid — including anonymous-source artifacts registered by delete_claimed_anonymous_accounts
+  // in an earlier attempt. Adding claimed.artifacts on top double-counts within one call and
+  // was the only thing that made a retry after a partial failure look fully confirmed when
+  // the erase RPC had already dropped the claim tokens.
+  const outstandingArtifacts = residueCounted
+    ? residue
+    : claimed.known
+      ? claimed.artifacts
+      : 0;
   // The account is gone server-side now; local sign-out is best-effort cleanup — a
   // failure here must NOT surface as "delete failed" and make the user retry a
   // deletion that already succeeded. The stale/invalid session is replaced by a
@@ -1204,7 +1213,7 @@ export async function deleteAccount(): Promise<DeletionOutcome> {
   await nativeSignOut().catch(() => {});
   return {
     audio: purge,
-    outstandingArtifacts: outstandingArtifacts + claimed.artifacts,
+    outstandingArtifacts,
     residueKnown: residueCounted && claimed.known,
   };
 }

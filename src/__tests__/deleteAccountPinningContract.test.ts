@@ -57,3 +57,12 @@ it('sends delete_account only through the expected-caller wrapper', () => {
   const wrapped = body.match(/withExpectedCaller\(supabase\.rpc\('delete_account'\), uid\)/g) ?? [];
   expect(bare).toHaveLength(wrapped.length);
 });
+
+it('does not add claimed.artifacts on top of a numeric delete_account residue count', () => {
+  // delete_account counts every register row under the destination uid, including anonymous
+  // sources erased in an earlier attempt. Adding claimed.artifacts again double-counts within
+  // one call and makes a retry after a partial failure look fully confirmed.
+  const body = deleteAccountSource();
+  expect(body).toMatch(/const outstandingArtifacts = residueCounted\s*\?\s*residue/);
+  expect(body).not.toMatch(/outstandingArtifacts\s*\+\s*claimed\.artifacts/);
+});
