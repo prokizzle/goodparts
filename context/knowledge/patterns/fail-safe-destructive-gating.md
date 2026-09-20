@@ -21,7 +21,7 @@ the native-touching code that calls it.
   user cannot re-make. When the costs are asymmetric, the default must be the
   cheap mistake.
 - Whenever the caller is a module excluded from coverage collection
-  (`src/services/recording.ts` is), which makes an inline `if` the one branch in
+  (such as `src/store/journalStore.ts`), which makes an inline `if` the one branch in
   the feature that nothing can test. See
   [covered pure helper](covered-pure-helper.md).
 

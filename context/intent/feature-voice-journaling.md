@@ -23,6 +23,7 @@ written up after they stop.
 that limit the app says so, and at the limit it stops the take on its own — the entry is
 still captured and saved rather than discarded. Recording is foreground-only: leaving the
 app stops the take, and again the audio already captured is kept and turned into an entry.
+An interruption during microphone startup also stops the take and its elapsed-time updates.
 
 **After stopping.** The entry appears in the feed immediately as a card that says it is
 still being written up, and becomes the real entry when it is saved. If transcription

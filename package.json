@@ -112,7 +112,6 @@
       "!src/revenuecat/config.ts",
       "!src/services/notifications.ts",
       "!src/services/audioFocus.ts",
-      "!src/services/recording.ts",
       "!src/services/transcription/cloudAssemblyAI.ts",
       "!src/store/journalStore.ts",
       "!src/components/journal/journalSelectors.ts",

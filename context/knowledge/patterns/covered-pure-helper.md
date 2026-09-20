@@ -13,7 +13,7 @@ render-test path. A decision written inline in JSX is therefore a decision nothi
 test and nothing will notice breaking. Moving it one file over makes it a covered unit.
 
 The same reasoning applies to impure modules that are explicitly excluded from coverage
-(`src/services/recording.ts`, `src/store/journalStore.ts`, `src/hooks/useRecordingFlow.ts`,
+(`src/store/journalStore.ts`, `src/hooks/useRecordingFlow.ts`,
 `src/supabase/journal.ts`): a branch written inline in any of those is untestable for the
 same reason, so it is extracted into a covered `.ts` helper too.
 
@@ -139,7 +139,7 @@ export function isAlreadySubmitted(job: Pick<TranscriptionJob, 'submittedEntryId
 - `src/services/recordingFlowMessages.ts`, `src/services/recordingUtils.ts` ←
   `src/hooks/useRecordingFlow.ts` (coverage-excluded)
 - `src/services/transcriptionQueue.ts`, `src/store/pendingTranscriptions.ts` ←
-  `src/services/recording.ts` and `src/store/journalStore.ts` (both coverage-excluded)
+  `src/services/recording.ts` and `src/store/journalStore.ts` (only the store remains coverage-excluded)
 - `src/services/audioCleanupPolicy.ts`, `src/services/transcriptionOfflineState.ts`,
   `src/services/transcription/asyncTranscriptionState.ts`
 - `src/store/journalStoreSelectors.ts`, `src/store/entriesPagination.ts`,

@@ -22,9 +22,9 @@ eas submit --profile production   # Submit to App Store; Android: draft on the p
 ```
 
 Tests live in `__tests__/**/*.test.ts` or `__tests__/**/*.test.tsx`. Coverage threshold: 100% on
-`src/**/*.ts` — **minus the `collectCoverageFrom` exclusion list** in package.json: 25 entries,
-including `services/recording.ts`, `supabase/secureStorage.ts`, `store/journalStore.ts`, and 8 of
-the 12 files in `src/hooks/`.
+`src/**/*.ts` — **minus the `collectCoverageFrom` exclusion list** in package.json, including
+`supabase/secureStorage.ts`, `store/journalStore.ts`, and effectful hooks. `services/recording.ts`
+is covered at 100% by native-edge lifecycle and queue harnesses.
 
 Treat that list as a hazard, not a footnote: a change inside an excluded file is invisible to the
 gate. Rewriting `STORE_OPTIONS` to `SecureStore.WHEN_UNLOCKED` — the exact GOODPARTS-IOS-17

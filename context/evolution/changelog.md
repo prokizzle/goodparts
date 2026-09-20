@@ -452,6 +452,36 @@ Regression checks cover denied-feed rendering, disabled free/prompt capture with
 paging, reflection recovery, settings-link failure, and grant/return refresh. JS-only: no
 native configuration or dependency changes.
 
+
+## PR #456 — Cover the extracted transcription modules
+
+**Date**: 2026-09-19
+
+Added direct native-edge harnesses for whisper model preparation, durable queue persistence,
+and the transcription drain after their extraction from the coverage-excluded recording
+service. They cover cache/resume integrity, HTTP and storage failures, cancellation/timeouts,
+queue rollback, consent/session changes, callback teardown, and safe uploaded-audio cleanup.
+The existing discard, consent and retry harnesses continue exercising the integration paths.
+
+Removed the unreachable inner download lock (all callers already share `contextInFlight`),
+the unused worker-release initializer, and null fallbacks below the proven owner/storage
+guards. No coverage exclusions or threshold changes; the extracted modules meet 100% on
+statements, branches, functions and lines.
+
+
+## PR #456 — Include recording lifecycle in the coverage gate
+
+**Date**: 2026-09-20
+
+Removed the `recording.ts` exclusion and added native-edge lifecycle tests covering startup,
+permissions, audio focus, foreground transitions, limits, overlapping takes, storage errors
+and startup queue recovery. The recording service now meets 100% statements, branches,
+functions and lines.
+
+The tests exposed a timer leak when audio focus interrupted microphone startup: lifecycle
+hooks now register before the pending interruption stops the take. Reused timer cleanup
+and removed a redundant generation check protected by the start lock.
+
 ## GOO-676 — Make cloud-consent waits actionable
 
 **Date**: 2026-09-19

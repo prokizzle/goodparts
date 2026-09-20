@@ -179,7 +179,8 @@ guess deletes a recording).
 The removal did not undo the fix `f53ae8c` was for. `submittedEntryId` is still stamped on
 the durable job the moment the RPC returns, and the drain still checks it before doing
 irreversible work again — through a covered predicate rather than an inline truthiness
-check, because `recording.ts` is excluded from coverage:
+check, because `recording.ts` was excluded from coverage when this guard was added
+(the service now has native-edge coverage):
 
 ```ts
 // src/services/transcriptionQueue.ts

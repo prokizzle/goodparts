@@ -1,0 +1,74 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FS from 'expo-file-system/legacy';
+import * as Sentry from '@sentry/react-native';
+import * as persistence from '../transcriptionPersistence';
+import { queueRuntime as runtime } from '../transcriptionQueueRuntime';
+import { initialQueueState, enqueue, type TranscriptionJob } from '../transcriptionQueue';
+
+jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn(), setItem: jest.fn() }));
+jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
+jest.mock('expo-file-system/legacy', () => ({ documentDirectory: 'file:///docs/', getInfoAsync: jest.fn(), readDirectoryAsync: jest.fn(), deleteAsync: jest.fn() }));
+const job: TranscriptionJob = { jobId: '1', uid: 'u1', wavUri: 'old/recording-1.wav', createdAt: 1, durationSec: 10, promptId: null };
+const storage = AsyncStorage as jest.Mocked<typeof AsyncStorage>;
+const fs = FS as jest.Mocked<typeof FS>;
+beforeEach(() => {
+  jest.resetAllMocks();
+  runtime.persistChain = Promise.resolve();
+  runtime.persistedJobs = [job];
+  runtime.queueState = enqueue(initialQueueState(), job);
+  runtime.mergedOwners = [];
+  storage.setItem.mockResolvedValue();
+  fs.deleteAsync.mockResolvedValue();
+});
+it.each([null, '{}', 'broken', JSON.stringify([job])])('reads the durable boundary conservatively: %s', async raw => {
+  storage.getItem.mockResolvedValue(raw);
+  const result = await persistence.readPersistedJobs();
+  expect(runtime.persistedJobsUnreadable).toBe(raw === '{}' || raw === 'broken');
+  expect(result).toEqual(raw?.startsWith('[') ? [{ ...job, wavUri: 'file:///docs/whisper/recording-1.wav' }] : []);
+});
+it('recovers from a failed read and an absent WAV directory', async () => {
+  storage.getItem.mockRejectedValueOnce(new Error('io'));
+  expect(await persistence.readPersistedJobs()).toEqual([]);
+  expect(runtime.persistedJobsUnreadable).toBe(true);
+  fs.getInfoAsync.mockResolvedValue({ exists: false, uri: '', isDirectory: false });
+  expect(await persistence.listRecordingWavJobIds()).toEqual([]);
+  expect(runtime.wavListingUnreadable).toBe(false);
+  fs.getInfoAsync.mockRejectedValueOnce(new Error('io'));
+  expect(await persistence.listRecordingWavJobIds()).toEqual([]);
+  expect(runtime.wavListingUnreadable).toBe(true);
+  fs.getInfoAsync.mockResolvedValue({ exists: true } as FS.FileInfo);
+  fs.readDirectoryAsync.mockResolvedValue(['recording-2.wav', 'recording-3.wav', 'model.bin']);
+  expect(await persistence.listRecordingWavJobIds()).toEqual(['2', '3']);
+  expect(runtime.wavListingUnreadable).toBe(false);
+});
+it('serializes mutations despite a prior failure and does not duplicate a job', async () => {
+  await expect(persistence.serializePersist(async () => { throw new Error('prior'); })).rejects.toThrow('prior');
+  expect(await persistence.persistAddJob(job)).toBe(true);
+  expect(storage.setItem).not.toHaveBeenCalled();
+  expect(await persistence.persistAddJob({ ...job, jobId: '2' })).toBe(true);
+  expect(runtime.persistedJobs.map(j => j.jobId)).toEqual(['1', '2']);
+});
+it('rolls back failed durable edits while retaining the runtime retry budget', async () => {
+  storage.setItem.mockRejectedValue(new Error('full'));
+  expect(await persistence.persistAddJob({ ...job, jobId: '2' })).toBe(false);
+  expect(await persistence.persistRemoveJob('1')).toBe(false);
+  await persistence.persistMarkSubmitted('1', 'entry');
+  expect(runtime.persistedJobs).toEqual([job]);
+  expect(runtime.queueState.queue).toEqual([job]);
+  await persistence.persistNetworkAttempt('1', 2);
+  expect(runtime.persistedJobs).toEqual([job]);
+  expect(runtime.queueState.queue[0].networkAttempts).toBe(2);
+});
+it('persists submit and retry markers before removing the durable job', async () => {
+  await persistence.persistMarkSubmitted('1', 'entry');
+  await persistence.persistNetworkAttempt('1', 1);
+  expect(runtime.persistedJobs[0]).toMatchObject({ submittedEntryId: 'entry', networkAttempts: 1 });
+  expect(await persistence.persistRemoveJob('1')).toBe(true);
+  expect(runtime.persistedJobs).toEqual([]);
+});
+it('reports failed WAV deletion without claiming success', async () => {
+  expect(await persistence.deleteWav(job.wavUri)).toBe(true);
+  fs.deleteAsync.mockRejectedValueOnce(new Error('io'));
+  expect(await persistence.deleteWav(job.wavUri)).toBe(false);
+  expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), { tags: { flow: 'deleteWav' } });
+});

@@ -5,8 +5,8 @@
  * the transcription queue lives on the device and names its owner per job. Every take still queued
  * under the anonymous uid then stayed foreign to the live session, never drained, and showed no card.
  *
- * Three pure pieces, so each rule is pinned by tests; `recording.ts` and `supabase/auth.ts`, which do
- * the I/O, are outside the coverage gate:
+ * Three pure pieces, so each rule is pinned by tests; the recording I/O has separate harnesses,
+ * while `supabase/auth.ts` remains outside the coverage gate:
  *
  *   - The merged-owner list, kept in AsyncStorage: pairs `{from, to}`, newest first, one hop only.
  *     A `to` is never also a `from`, so no uid resolves through two merges.

@@ -38,7 +38,7 @@ Specific `.ts` modules are excluded by path, in four groups:
 
 | Group | Files | Why |
 |---|---|---|
-| Native / SDK-touching services | `services/recording.ts`, `services/notifications.ts`, `services/transcription/cloudAssemblyAI.ts` | Drive `whisper.rn`, the PCM stream, `expo-notifications`, and network upload; behaviour is the native module's, not ours |
+| Native / SDK-touching services | `services/notifications.ts`, `services/transcription/cloudAssemblyAI.ts` | Drive `whisper.rn`, the PCM stream, `expo-notifications`, and network upload; behaviour is the native module's, not ours |
 | Backend clients and config | `supabase/journal.ts`, `supabase/config.ts`, `supabase/auth.ts`, `firebase/config.ts`, `revenuecat/config.ts` | Thin wrappers over an SDK client; a test would assert the mock, not the contract |
 | Effectful hooks | `useRecordingFlow`, `usePipelineJobs`, `useOnboardingFlow`, `useWhisperModelPreparation`, `usePermissions`, `useNetworkStatus`, `usePromptSync`, `useOTAUpdates` | React effects + subscriptions; testable only by rendering, which this strategy does not do |
 | Store and glue | `store/journalStore.ts`, `components/journal/journalSelectors.ts`, `components/journal/selectors/index.ts`, `components/journal/index.ts`, `components/journal/types.ts`, `components/primitives/index.ts`, `components/onboarding/onboardingCopy.ts` | Barrels, type-only modules, copy constants, and the store's effectful branch-per-backend body |
@@ -55,8 +55,8 @@ exception, not a pattern to extend.
 excluded, *every branch decision is pushed out of the component into a pure `.ts` helper
 that is measured*. `useWhisperModelPreparation.ts` is excluded, but the state transitions
 it performs live in `whisperPrepUtils.ts` and are covered. `provider.tsx` is not measured,
-but `resolveApiKey.ts`, `errors.ts` and `loadPaywallProducts.ts` are. `recording.ts` is
-excluded, but `recordingUtils.shouldStopRecordingOnAppState` is not. The `.tsx` layer is
+but `resolveApiKey.ts`, `errors.ts` and `loadPaywallProducts.ts` are. `recording.ts` and
+`recordingUtils.shouldStopRecordingOnAppState` are now both covered (amended 2026-09-20). The `.tsx` layer is
 kept as thin glue: read state, call helper, render. This is documented as
 [covered-pure-helper](../knowledge/patterns/covered-pure-helper.md).
 
@@ -225,7 +225,7 @@ remain resolved only under `jest-expo`.
   stays there — the standing fix is to extract it to a `.ts` helper and test the helper.
   New code is therefore shaped by the threshold rather than exempted from it.
 - The exclusion list in `package.json` is the honest inventory of what is not verified:
-  recording, the store, the Supabase client layer, and the effectful hooks. Changes there
+  the store, the Supabase client layer, and the effectful hooks. Changes there
   are verified by running the app, not by CI.
 - Removing `react-native-worklets/jest/resolver.js` or changing an `app.json` invariant
   fails with a message that explains itself, not with an opaque native-binding error.
@@ -236,6 +236,10 @@ remain resolved only under `jest-expo`.
   baseline. On a PR into `main` that touches nothing the app reads, `ci` skips every step
   after its detect step and reports success; `deps` does the same when none of its inputs
   changed.
+
+- **2026-09-20 (PR #456).** Removed the `recording.ts` exclusion. Native-edge lifecycle
+  and queue harnesses cover startup, interruption, persistence failures and overlapping
+  takes at 100% across all four metrics; native device behavior still needs device checks.
 
 ## Related
 
@@ -256,6 +260,6 @@ remain resolved only under `jest-expo`.
 - **Created**: 2026-07-29 (Phase: Intent)
 - **Status**: Accepted; amended 2026-08-08 (GOO-384) and 2026-08-17 (GOO-472) — RTL
   adopted for seam tests, redundant top-level test-tool declarations removed, coverage
-  scope unchanged
+  scope unchanged at that point; amended 2026-09-20 to include `recording.ts`
 - **Ticket**: GOO-384, GOO-393, GOO-472
 - **Note**: Documented from existing implementation

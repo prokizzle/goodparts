@@ -1,0 +1,81 @@
+import {
+  initialQueueState,
+  type DiscardOutcome,
+  type QueueState,
+  type TranscriptionJob,
+} from './transcriptionQueue';
+import type { MergedTakeOwner } from './mergedTakeOwners';
+import type { TranscriptionCallbacks } from './recording';
+
+// AsyncStorage key for the durable transcription queue — the set of every
+// enqueued job not yet successfully saved or explicitly discarded. Value is
+// JSON.stringify(TranscriptionJob[]); no separate persistence DTO.
+export const TRANSCRIPTION_QUEUE_KEY = 'goodparts.transcriptionQueue.v1';
+// User-facing copy for an empty transcript (whisper returned only non-speech
+// markers, or nothing was said). Reused by the stop path and the worker.
+export const NO_SPEECH_MESSAGE = "Didn't catch any speech. Please try again.";
+// Failed-card copy when the SAVE (not the transcribe) was gated by the server
+// trial/quota. The take is safely on disk — the user subscribes, then taps Retry.
+export const SAVE_GATE_MESSAGE =
+  "You're out of free entries. Subscribe, then tap Retry to save this one.";
+// Bound the Storage upload for a long (async-path) cloud take. This leg runs
+// inside the SAME single-flight lock as whisper transcription: an unbounded
+// upload would wedge every later queued job — including unrelated short
+// on-device takes — until the OS/network eventually gives up on its own. The
+// WAV is raw 16 kHz mono PCM (~32 KB/s), so the async path (jobs at/above
+// ASYNC_TRANSCRIPTION_THRESHOLD_SEC = 180s) uploads ~5.76 MB at minimum, up to
+// ~57 MB for a full RECORDING_MAX_DURATION_SEC (30 min) take. 10 minutes is
+// generous for that range — even a slow mobile connection sustaining as little
+// as ~100 KB/s finishes the largest take in well under 10 minutes — while still
+// eventually freeing a genuinely stalled upload back to the failure path
+// (WAV + persisted job retained for Retry) instead of hanging forever.
+export const UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
+// Bound the orphan-audio cleanup delete (see discardUploadedAudio). It runs on
+// an already-failing path inside the single-flight lock, so it gets a short
+// leash: the job is going to the failure path either way, and a wedged delete
+// must not hold up every later queued job just to tidy one object. Short enough
+// to be invisible, long enough for a single Storage DELETE on a slow link.
+export const AUDIO_CLEANUP_TIMEOUT_MS = 15_000;
+// Bound the native/network awaits in startRecording so a stall can't leave
+// startInFlight latched true forever (which would brick the mic button). The
+// model download itself is NOT bounded here — it's warmed in the background by
+// RecordingProvider + onboarding (and the record affordance gates on readiness), so a
+// slow ensureContext() at record time means something is wrong and the user should get
+// a retryable error, not a hang.
+export const CONTEXT_READY_TIMEOUT_MS = 60_000;
+
+/**
+ * Shared mutable transcription-queue state. Exported as a single object so
+ * TypeScript allows cross-module mutation (individual `export let` bindings are
+ * readonly to importers).
+ */
+export const queueRuntime = {
+  queueState: initialQueueState() as QueueState,
+  persistedJobs: [] as TranscriptionJob[],
+  transcriptionSeq: 0,
+  transcribeInFlight: false,
+  transcriptionCallbacks: null as TranscriptionCallbacks | null,
+  startupPromise: null as Promise<void> | null,
+  discardsInFlight: new Map<string, Promise<DiscardOutcome>>(),
+  mergedOwners: [] as readonly MergedTakeOwner[],
+  mergedOwnersChain: Promise.resolve(true) as Promise<boolean>,
+  consentWaiting: new Set<string>(),
+  stopConsentListener: null as (() => void) | null,
+  persistChain: Promise.resolve() as Promise<void>,
+  persistedJobsUnreadable: false,
+  persistedJobsLoaded: false,
+  wavListingUnreadable: false,
+  reconnectSub: null as { remove: () => void } | null,
+  retryTimer: null as ReturnType<typeof setTimeout> | null,
+  workerJob: null as {
+    jobId: string;
+    released: Promise<void>;
+    release: () => void;
+    controller: AbortController;
+  } | null,
+};
+
+/** Stringified monotonic counter: "1", "2", "3", … (deterministic id source). */
+export function nextJobId(): string {
+  return String(++queueRuntime.transcriptionSeq);
+}

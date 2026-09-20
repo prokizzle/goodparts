@@ -1,0 +1,345 @@
+import type { RecordingState, TranscriptionCallbacks } from '../recording';
+
+const mockInit = jest.fn(), mockStart = jest.fn(), mockStop = jest.fn(), mockRemove = jest.fn();
+const mockPermission = jest.fn(), mockAudioMode = jest.fn(), mockPrepare = jest.fn();
+const mockWrite = jest.fn(), mockClose = jest.fn(), mockCreate = jest.fn(), mockMkdir = jest.fn();
+const mockSetItem = jest.fn(), mockGetItem = jest.fn(), mockDelete = jest.fn(), mockInfo = jest.fn(), mockList = jest.fn();
+const mockCapture = jest.fn(), mockMessage = jest.fn(), mockBreadcrumb = jest.fn();
+const mockActivate = jest.fn(), mockDeactivate = jest.fn(), mockFocusRequest = jest.fn(), mockFocusRemove = jest.fn();
+const mockRelease = jest.fn(), mockWhisperPrepare = jest.fn(), mockConsentSubscribe = jest.fn();
+let mockOs = 'ios';
+let mockPcm: (data: string) => void;
+let mockFocus: (event: string) => void;
+let mockAppState: (state: string) => void;
+const mockAppRemove = jest.fn();
+let mockEngine = 'cloudAssemblyAI';
+jest.mock('react-native', () => {
+  const native = jest.requireActual('react-native');
+  return Object.create(native, {
+    Platform: { value: Object.create(native.Platform, { OS: { get: () => mockOs } }) },
+    AppState: { value: { currentState: 'active', addEventListener: (_: string, listener: (s: string) => void) => { mockAppState = listener; return { remove: mockAppRemove }; } } },
+  });
+});
+jest.mock('@fugood/react-native-audio-pcm-stream', () => ({ init: (...a: unknown[]) => mockInit(...a), start: () => mockStart(), stop: () => mockStop(), on: (_: string, cb: (data: string) => void) => { mockPcm = cb; return { remove: mockRemove }; } }));
+jest.mock('expo-audio', () => ({ AudioModule: { requestRecordingPermissionsAsync: () => mockPermission() }, setAudioModeAsync: (...a: unknown[]) => mockAudioMode(...a) }));
+jest.mock('expo-keep-awake', () => ({ activateKeepAwakeAsync: (...a: unknown[]) => mockActivate(...a), deactivateKeepAwake: (...a: unknown[]) => mockDeactivate(...a) }));
+jest.mock('expo-file-system/legacy', () => ({ documentDirectory: 'file:///docs/', deleteAsync: (...a: unknown[]) => mockDelete(...a), getInfoAsync: (...a: unknown[]) => mockInfo(...a), readDirectoryAsync: () => mockList(), makeDirectoryAsync: (...a: unknown[]) => mockMkdir(...a) }));
+jest.mock('expo-file-system', () => ({ File: function File() { return { create: (...a: unknown[]) => mockCreate(...a), open: () => ({ writeBytes: (...a: unknown[]) => mockWrite(...a), close: () => mockClose() }) }; }, FileMode: { Truncate: 1 } }));
+jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: (...a: unknown[]) => mockGetItem(...a), setItem: (...a: unknown[]) => mockSetItem(...a) }));
+jest.mock('expo-network', () => ({ getNetworkStateAsync: async () => ({ isConnected: true }) }));
+jest.mock('@sentry/react-native', () => ({ captureException: (...a: unknown[]) => mockCapture(...a), captureMessage: (...a: unknown[]) => mockMessage(...a), addBreadcrumb: jest.fn() }));
+jest.mock('../sentry', () => ({ addAppBreadcrumb: (...a: unknown[]) => mockBreadcrumb(...a) }));
+jest.mock('../audioFocus', () => ({ requestRecordingFocus: () => mockFocusRequest(), abandonRecordingFocus: jest.fn(), subscribeAudioFocusChange: (cb: (event: string) => void) => { mockFocus = cb; return mockFocusRemove; } }));
+jest.mock('../whisperModel', () => ({ isWhisperModelDownloaded: jest.fn(), createWhisperTranscriber: () => ({ prepare: (...a: unknown[]) => mockWhisperPrepare(...a), release: () => mockRelease() }) }));
+jest.mock('../../supabase/journal', () => ({}));
+jest.mock('../transcriptionPreference', () => ({ hasCloudConsentForTake: async () => false, onCloudConsentGranted: (...a: unknown[]) => mockConsentSubscribe(...a) }));
+jest.mock('../transcription/registry', () => ({ activeTranscriberId: () => mockEngine }));
+jest.mock('../transcription/cloudAssemblyAI', () => ({ cloudAssemblyAITranscriber: { id: 'cloudAssemblyAI', prepare: (...a: unknown[]) => mockPrepare(...a), release: () => mockRelease() } }));
+
+let rec: typeof import('../recording');
+let runtime: typeof import('../transcriptionQueueRuntime')['queueRuntime'];
+let states: Partial<RecordingState>[];
+let cb: jest.Mocked<TranscriptionCallbacks>;
+let uid: string | null;
+let dev: boolean;
+const notify = (s: Partial<RecordingState>) => { states.push(s); };
+const flush = async () => { for (let i = 0; i < 80; i++) await Promise.resolve(); };
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(r => { resolve = r; });
+  return { promise, resolve };
+}
+async function stop() { const p = rec.stopRecording(notify); await jest.advanceTimersByTimeAsync(500); return p; }
+
+beforeEach(() => {
+  jest.useFakeTimers(); jest.resetAllMocks();
+  dev = __DEV__;
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  mockOs = 'ios'; mockEngine = 'cloudAssemblyAI'; uid = 'u1'; states = [];
+  mockPermission.mockResolvedValue({ granted: true });
+  for (const m of [mockInit, mockStop, mockAudioMode, mockPrepare, mockMkdir, mockSetItem, mockDelete, mockActivate, mockDeactivate, mockWhisperPrepare]) m.mockResolvedValue(undefined);
+  mockInfo.mockResolvedValue({ exists: true, size: 100 }); mockList.mockResolvedValue([]); mockGetItem.mockResolvedValue(null);
+  mockFocusRequest.mockReturnValue('unavailable'); mockConsentSubscribe.mockReturnValue(jest.fn());
+  jest.isolateModules(() => { rec = require('../recording'); runtime = require('../transcriptionQueueRuntime').queueRuntime; });
+  cb = { currentUid: jest.fn(() => uid), onPending: jest.fn(), onFailed: jest.fn(), onOffline: jest.fn(), onAlreadySubmitted: jest.fn(), onTranscribed: jest.fn(), onAudioUploaded: jest.fn() };
+  rec.configureTranscription(cb);
+});
+afterEach(() => { Object.defineProperty(global, '__DEV__', { value: dev, configurable: true }); jest.clearAllTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });
+
+it('records PCM and duration, closes the WAV, and preserves start-time attribution', async () => {
+  await rec.startRecording(notify, {}, 'prompt', { kind: 'part', id: 'part' });
+  mockPcm('AAECAw=='); await jest.advanceTimersByTimeAsync(2000);
+  uid = 'u2'; await stop();
+  expect(mockWrite).toHaveBeenCalledWith(new Uint8Array([0, 1, 2, 3]));
+  expect(mockClose).toHaveBeenCalledTimes(1);
+  expect(runtime.persistedJobs[0]).toMatchObject({ uid: 'u1', durationSec: 2, promptId: 'prompt', subject: { kind: 'part', id: 'part' } });
+  expect(mockAudioMode).toHaveBeenLastCalledWith({ allowsRecording: false, playsInSilentMode: true });
+  expect(mockAppRemove).toHaveBeenCalled(); expect(mockFocusRemove).toHaveBeenCalled();
+});
+it('keeps the final Android buffer while stopping and ignores events after removal', async () => {
+  mockOs = 'android'; await rec.startRecording(notify);
+  mockStop.mockImplementation(async () => { mockPcm('AAE='); });
+  await stop(); mockPcm('AgM=');
+  expect(mockWrite).toHaveBeenCalledWith(new Uint8Array([0, 1]));
+  expect(mockWrite).not.toHaveBeenCalledWith(new Uint8Array([2, 3]));
+  expect(mockRemove).toHaveBeenCalled();
+});
+it('reports a take with no audio without creating a WAV', async () => {
+  await rec.startRecording(notify); await stop();
+  expect(states.at(-1)?.error).toContain("Didn't catch any speech"); expect(mockCreate).not.toHaveBeenCalled();
+});
+it('uses the live owner only when no session existed at start', async () => {
+  uid = null; await rec.startRecording(notify); mockPcm('AAE='); uid = 'u1'; await stop();
+  expect(runtime.persistedJobs[0].uid).toBe('u1');
+});
+it('removes an unpersisted WAV and reports a failed save', async () => {
+  await rec.startRecording(notify); mockPcm('AAE='); mockSetItem.mockRejectedValue(new Error('full')); await stop();
+  expect(states.at(-1)?.error).toBe('Could not save your recording. Try again.'); expect(mockDelete).toHaveBeenCalled();
+});
+it.each([new Error('write'), null, 'write'])('closes the file after a write failure: %s', async error => {
+  await rec.startRecording(notify); mockPcm('AAE='); mockWrite.mockImplementation(() => { throw error; });
+  if (error === null) Object.defineProperty(global, '__DEV__', { value: false, configurable: true });
+  await stop(); expect(mockClose).toHaveBeenCalled(); expect(states.at(-1)?.error).toBeTruthy();
+});
+it.each(['permission', 'prepare', 'mode', 'init', 'start'])('clears a failed start and permits retry: %s', async phase => {
+  const source = { permission: mockPermission, prepare: mockPrepare, mode: mockAudioMode, init: mockInit, start: mockStart }[phase]!;
+  if (phase === 'start') source.mockImplementationOnce(() => { throw new Error('start'); });
+  else source.mockRejectedValueOnce(new Error(phase));
+  await rec.startRecording(notify); await flush();
+  expect(states.at(-1)).toMatchObject({ isRecording: false, error: expect.any(String) });
+  await rec.startRecording(notify); expect(mockStart).toHaveBeenCalled(); await stop();
+});
+it('does not start a denied microphone', async () => {
+  mockPermission.mockResolvedValue({ granted: false }); await rec.startRecording(notify);
+  expect(states.at(-1)?.error).toBe('Microphone permission denied'); expect(mockInit).not.toHaveBeenCalled();
+});
+it('bounds a hung permission request and unlocks the next attempt', async () => {
+  mockPermission.mockReturnValueOnce(new Promise(() => {})); const p = rec.startRecording(notify);
+  await jest.advanceTimersByTimeAsync(60000); await p;
+  expect(states.at(-1)?.error).toContain('Could not request microphone');
+  await rec.startRecording(notify); await stop();
+});
+it('ignores duplicate starts and honors cancellation while native init is pending', async () => {
+  const init = deferred<void>(); mockInit.mockReturnValueOnce(init.promise);
+  const p = rec.startRecording(notify); await flush(); await rec.startRecording(notify); await rec.stopRecording(notify);
+  init.resolve(); await p; expect(mockInit).toHaveBeenCalledTimes(1); expect(states.at(-1)?.isRecording).toBe(false);
+  expect(mockDeactivate).toHaveBeenCalled();
+});
+it('replaces a live take without leaking its old timer or subscription', async () => {
+  await rec.startRecording(notify); await rec.startRecording(notify); await jest.advanceTimersByTimeAsync(1000);
+  expect(states.filter(s => s.duration === 1)).toHaveLength(1); expect(mockStop).toHaveBeenCalledTimes(1); await stop();
+});
+it('contains UI, telemetry, keep-awake and native teardown failures', async () => {
+  mockActivate.mockRejectedValue(new Error('awake')); mockDeactivate.mockRejectedValue(new Error('awake'));
+  mockRemove.mockImplementation(() => { throw new Error('remove'); }); mockFocusRemove.mockImplementation(() => { throw new Error('focus'); });
+  await rec.startRecording(notify); mockPcm('AAE='); mockStop.mockRejectedValueOnce(new Error('stop'));
+  mockAudioMode.mockRejectedValueOnce(new Error('restore'));
+  await stop(); expect(mockClose).toHaveBeenCalled();
+  mockActivate.mockResolvedValue(undefined); mockDeactivate.mockResolvedValue(undefined);
+  mockCapture.mockImplementation(() => { throw new Error('telemetry'); });
+  await rec.startRecording(() => { throw new Error('UI'); });
+  mockAudioMode.mockRejectedValueOnce(new Error('restore'));
+  await rec.stopRecording(() => { throw new Error('UI'); });
+});
+it.each([true, false])('warns once then stops at the cap, optional callbacks=%s', async present => {
+  const warning = jest.fn(() => { throw new Error('UI'); }); const auto = jest.fn(() => { throw new Error('UI'); });
+  await rec.startRecording(notify, present ? { onApproachingLimit: warning, onAutoStop: auto } : {});
+  mockPcm('AAE='); await jest.advanceTimersByTimeAsync(1801000); await flush();
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  if (present) { expect(warning).toHaveBeenCalledTimes(1); expect(auto).toHaveBeenCalledWith(null, 'capped'); }
+  expect(runtime.persistedJobs[0].durationSec).toBe(1800);
+});
+it('stops on iOS backgrounding and joins an in-flight automatic stop', async () => {
+  const ending = deferred<void>(); mockStop.mockReturnValueOnce(ending.promise);
+  const auto = jest.fn(); await rec.startRecording(notify, { onAutoStop: auto }); mockPcm('AAE=');
+  mockAppState('active'); mockAppState('background');
+  const manual = rec.stopRecording(notify); ending.resolve(); await manual; await flush();
+  expect(auto).toHaveBeenCalledWith(null, 'backgrounded'); expect(mockStop).toHaveBeenCalledTimes(1);
+});
+it('keeps Android brief pauses and stops after a sustained background transition', async () => {
+  mockOs = 'android'; await rec.startRecording(notify); mockPcm('AAE=');
+  mockAppState('background'); mockAppState('background'); mockAppState('active');
+  await jest.advanceTimersByTimeAsync(3000); expect(mockStop).not.toHaveBeenCalled();
+  mockAppState('background'); await jest.advanceTimersByTimeAsync(5000); expect(mockStop).toHaveBeenCalledTimes(1);
+});
+it('ignores focus gain but stops on focus loss, including a denied focus request', async () => {
+  mockFocusRequest.mockReturnValue('denied'); await rec.startRecording(notify); mockPcm('AAE=');
+  mockFocus('gain'); expect(mockStop).not.toHaveBeenCalled(); mockFocus('loss'); await flush();
+  expect(mockStop).toHaveBeenCalledTimes(1);
+});
+it('applies an interruption latched during native initialization without leaving timers', async () => {
+  const init = deferred<void>(); mockInit.mockReturnValueOnce(init.promise);
+  const p = rec.startRecording(notify); await flush(); mockFocus('silenced'); init.resolve(); await p; await flush();
+  expect(mockStop).toHaveBeenCalledTimes(1); states = [];
+  await jest.advanceTimersByTimeAsync(1000); expect(states.some(s => s.duration !== undefined)).toBe(false);
+});
+it('waits for automatic teardown before enabling the next audio session', async () => {
+  const ending = deferred<void>(); mockStop.mockReturnValueOnce(ending.promise);
+  await rec.startRecording(notify); mockAppState('background');
+  const p = rec.startRecording(notify); await flush(); expect(mockInit).toHaveBeenCalledTimes(1);
+  ending.resolve(); await p; expect(mockInit).toHaveBeenCalledTimes(2); await stop();
+});
+it('bounds a stalled automatic stop and suppresses its stale UI updates', async () => {
+  const ending = deferred<void>(); mockStop.mockReturnValueOnce(ending.promise);
+  await rec.startRecording(notify); mockAppState('background'); const p = rec.startRecording(notify);
+  await jest.advanceTimersByTimeAsync(30000); await p; states = []; ending.resolve(); await flush();
+  expect(states).toEqual([]); await stop();
+});
+it('keeps a concurrent manual finalize from resetting a newer session', async () => {
+  const ending = deferred<void>(); mockStop.mockReturnValueOnce(ending.promise);
+  await rec.startRecording(notify); const p = rec.stopRecording(notify); await rec.stopRecording(notify);
+  await rec.startRecording(notify); states = []; ending.resolve(); await p;
+  expect(states).toEqual([]); await stop();
+});
+it('stopping an idle recorder is safe and engine preparation/release follow the selector', async () => {
+  await rec.stopRecording(notify); const progress = jest.fn(); await rec.prefetchWhisperModel(progress); rec.releaseWhisper();
+  expect(mockPrepare).toHaveBeenCalledWith(progress); expect(mockRelease).toHaveBeenCalled();
+  mockEngine = 'whisperOnDevice'; await rec.prefetchWhisperModel(); rec.releaseWhisper();
+  expect(mockWhisperPrepare).toHaveBeenCalled();
+  mockEngine = 'unknown'; await rec.prefetchWhisperModel();
+});
+
+it('deduplicates discards and reports a retry whose durable record is missing', async () => {
+  await flush();
+  expect(await rec.retryTranscription('missing')).toBe('missing');
+  const deletion = deferred<void>(); mockDelete.mockReturnValueOnce(deletion.promise);
+  const first = rec.discardTranscription('missing'); const second = rec.discardTranscription('missing');
+  expect(second).toBe(first); deletion.resolve(); await first;
+  expect(mockCapture).toHaveBeenCalledWith(expect.any(Error), { tags: { flow: 'retryTranscription' } });
+});
+
+it('rejects conflicting merged owners and reports unavailable merge storage', async () => {
+  await flush();
+  runtime.mergedOwners = [{ from: 'anon', to: 'u1' }];
+  expect(await rec.adoptMergedTakes({ from: 'anon', to: 'u2' })).toBe(false);
+  mockGetItem.mockRejectedValue(new Error('storage'));
+  expect(await rec.adoptMergedTakes({ from: 'anon2', to: 'u1' })).toBe(false);
+  expect(mockCapture).toHaveBeenCalledWith(expect.any(Error), { tags: { flow: 'readMergedOwners' } });
+});
+
+const QUEUE_KEY = 'goodparts.transcriptionQueue.v1';
+const OWNERS_KEY = 'goodparts.transcriptionQueue.mergedOwners.v1';
+function reload() {
+  jest.isolateModules(() => { rec = require('../recording'); runtime = require('../transcriptionQueueRuntime').queueRuntime; });
+  rec.configureTranscription(cb);
+}
+it.each([false, true])('startup removes missing records and orphan WAVs, write fails=%s', async fails => {
+  await flush(); uid = null;
+  const jobs = [{ jobId: 'abc', uid: 'u1', wavUri: 'old', createdAt: 1, durationSec: 10, promptId: null }];
+  mockGetItem.mockImplementation(async key => key === QUEUE_KEY ? JSON.stringify(jobs) : null);
+  mockList.mockResolvedValue(['recording-orphan.wav']);
+  if (fails) mockSetItem.mockRejectedValue(new Error('full'));
+  reload(); await flush();
+  expect(runtime.persistedJobs).toHaveLength(fails ? 1 : 0);
+  expect(mockDelete).toHaveBeenCalledWith('file:///docs/whisper/recording-orphan.wav', { idempotent: true });
+});
+it('reports startup merge-read and malformed job failures without deleting unknown audio', async () => {
+  await flush(); uid = null;
+  mockGetItem.mockImplementation(async key => { if (key === OWNERS_KEY) throw new Error('read'); return '[null]'; });
+  reload(); await flush();
+  expect(mockCapture).toHaveBeenCalledWith(expect.any(Error), { tags: { flow: 'readMergedOwners' } });
+  expect(mockCapture).toHaveBeenCalledWith(expect.any(Error), { tags: { flow: 'readPersistedQueue' } });
+  expect(mockDelete).not.toHaveBeenCalled();
+});
+it('replaces corrupt merge metadata and recovers its write chain after reporting throws', async () => {
+  await flush();
+  mockGetItem.mockResolvedValue('corrupt');
+  expect(await rec.adoptMergedTakes({ from: 'a', to: 'u1' })).toBe(true);
+  expect(mockMessage).toHaveBeenCalledWith('merged take owners unreadable', expect.anything());
+  mockGetItem.mockRejectedValueOnce(new Error('read'));
+  mockCapture.mockImplementationOnce(() => { throw new Error('report'); });
+  await expect(rec.adoptMergedTakes({ from: 'b', to: 'u1' })).rejects.toThrow('report');
+  await flush();
+  mockGetItem.mockResolvedValue(null);
+  expect(await rec.adoptMergedTakes({ from: 'c', to: 'u1' })).toBe(true);
+});
+it('adopts queued ownerless jobs once and leaves unchanged snapshots alone', async () => {
+  await flush(); uid = null;
+  const job = { jobId: '1', uid: null, wavUri: 'take.wav', createdAt: 1, durationSec: 10, promptId: null };
+  runtime.queueState = { activeId: null, queue: [job] }; runtime.persistedJobs = [job];
+  await rec.adoptOwnerlessTakesFor('u1');
+  expect(runtime.queueState.queue[0].uid).toBe('u1');
+  const count = mockSetItem.mock.calls.length;
+  await rec.adoptOwnerlessTakesFor('u1');
+  expect(mockSetItem).toHaveBeenCalledTimes(count);
+});
+it.each(['startup', 'adoption'])('does not replay cards after the account changes during %s', async phase => {
+  await flush();
+  const hold = deferred<void>();
+  if (phase === 'startup') runtime.startupPromise = hold.promise;
+  else runtime.persistChain = hold.promise;
+  const p = rec.resumeTranscriptionForSession(); await flush(); uid = 'u2'; hold.resolve(); await p;
+  expect(cb.onPending).not.toHaveBeenCalled();
+});
+it('reports failures in background restamping and session resume', async () => {
+  await flush();
+  runtime.startupPromise = Promise.reject(new Error('startup failed'));
+  const adopted = rec.adoptMergedTakes({ from: 'a', to: 'u1' });
+  await rec.resumeTranscriptionForSession(); await adopted; await flush();
+  expect(mockCapture).toHaveBeenCalledWith(expect.any(Error), { tags: { flow: 'adoptMergedTakes' } });
+  expect(mockCapture).toHaveBeenCalledWith(expect.any(Error), { tags: { flow: 'resumeTranscriptionForSession' } });
+});
+it('does not put a late save failure onto the next recording', async () => {
+  await rec.startRecording(notify); mockPcm('AAE=');
+  const write = deferred<void>(); mockSetItem.mockImplementationOnce(() => write.promise.then(() => { throw new Error('full'); }));
+  const p = rec.stopRecording(notify); await flush(); await rec.startRecording(notify); states = [];
+  write.resolve(); await p; expect(states).toEqual([]); await stop();
+});
+it('does not put a late native write error onto the next recording', async () => {
+  await rec.startRecording(notify); mockPcm('AAE=');
+  const mkdir = deferred<void>(); mockMkdir.mockImplementationOnce(() => mkdir.promise.then(() => { throw new Error('io'); }));
+  const p = rec.stopRecording(notify); await flush(); await rec.startRecording(notify); states = [];
+  mkdir.resolve(); await p; expect(states).toEqual([]); await stop();
+});
+it('clears an old timer and subscription if its replacement fails before capture setup', async () => {
+  await rec.startRecording(notify); mockPermission.mockRejectedValueOnce(new Error('request'));
+  await rec.startRecording(notify); states = []; await jest.advanceTimersByTimeAsync(1000);
+  expect(states).toEqual([]); expect(mockAppRemove).toHaveBeenCalled();
+});
+it.each(['replace', 'cancel', 'failure'])('contains rejected best-effort capture teardown: %s', async path => {
+  // A native-stop report can throw too; its rejection must not strand a new start/cancel.
+  mockCapture.mockImplementation((_error, context) => { if (context.tags.flow === 'pcmStreamStop') throw new Error('report'); });
+  if (path === 'replace') {
+    await rec.startRecording(notify); mockStop.mockRejectedValueOnce(new Error('stop'));
+    await rec.startRecording(notify);
+  } else if (path === 'cancel') {
+    const init = deferred<void>(); mockInit.mockReturnValueOnce(init.promise);
+    const p = rec.startRecording(notify); await flush(); await rec.stopRecording(notify);
+    mockStop.mockRejectedValueOnce(new Error('stop')); init.resolve(); await p;
+  } else {
+    mockStart.mockImplementationOnce(() => { throw new Error('start'); });
+    mockStop.mockRejectedValueOnce(new Error('stop')); await rec.startRecording(notify);
+  }
+  await flush(); await stop();
+});
+it('ignores a background callback already queued when manual stop clears its timer', async () => {
+  mockOs = 'android'; const timers = jest.spyOn(global, 'setTimeout');
+  await rec.startRecording(notify); mockAppState('background');
+  const timer = timers.mock.calls.find(([, delay]) => delay === 1500)![0] as () => void;
+  await stop(); timer(); await flush(); expect(mockStop).toHaveBeenCalledTimes(1);
+});
+it('ignores already-queued cap callbacks after teardown begins or finishes', async () => {
+  const timers = jest.spyOn(global, 'setInterval'); const ending = deferred<void>();
+  mockStop.mockReturnValueOnce(ending.promise);
+  await rec.startRecording(notify); const tick = timers.mock.calls[0][0] as () => void;
+  await jest.advanceTimersByTimeAsync(1800000); tick();
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  ending.resolve(); await flush(); tick();
+  expect(mockStop).toHaveBeenCalledTimes(1);
+});
+
+it('does not rewrite a merged-owner list already persisted identically', async () => {
+  await flush();
+  const owner = { from: 'a', to: 'u1' };
+  mockGetItem.mockResolvedValue(JSON.stringify([owner]));
+  expect(await rec.adoptMergedTakes(owner)).toBe(true);
+  expect(mockSetItem).not.toHaveBeenCalled();
+});
+it('contains a startup reporting failure without losing the startup promise', async () => {
+  await flush();
+  mockGetItem.mockRejectedValueOnce(new Error('read'));
+  mockCapture.mockImplementationOnce(() => { throw new Error('report'); });
+  reload(); await flush();
+  expect(mockCapture).toHaveBeenCalledWith(new Error('report'), { tags: { flow: 'transcriptionStartup' } });
+  await expect(rec.pendingTakeCount()).resolves.toBeNull();
+});

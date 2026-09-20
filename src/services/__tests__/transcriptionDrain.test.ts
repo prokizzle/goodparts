@@ -1,0 +1,294 @@
+import type { TranscriptionJob } from '../transcriptionQueue';
+import type { TranscriptionCallbacks } from '../recording';
+
+const mockInfo = jest.fn();
+const mockUpload = jest.fn();
+const mockDeleteWav = jest.fn();
+const mockDeleteAudio = jest.fn();
+const mockTarget = jest.fn();
+const mockConsent = jest.fn();
+const mockNetwork = jest.fn();
+const mockListen = jest.fn();
+const mockCapture = jest.fn();
+let mockNetworkMissing = false;
+jest.mock('expo-file-system/legacy', () => ({ documentDirectory: 'file:///docs/', FileSystemUploadType: { BINARY_CONTENT: 0 }, getInfoAsync: (...a: unknown[]) => mockInfo(...a), uploadAsync: (...a: unknown[]) => mockUpload(...a), deleteAsync: (...a: unknown[]) => mockDeleteWav(...a) }));
+jest.mock('@react-native-async-storage/async-storage', () => ({ setItem: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('@sentry/react-native', () => ({ captureException: (...a: unknown[]) => mockCapture(...a), addBreadcrumb: jest.fn() }));
+jest.mock('../../supabase/journal', () => ({ createEntryAudioUploadUrl: (...a: unknown[]) => mockTarget(...a), deleteEntryAudio: (...a: unknown[]) => mockDeleteAudio(...a) }));
+jest.mock('../transcriptionPreference', () => ({ hasCloudConsentForTake: (...a: unknown[]) => mockConsent(...a) }));
+jest.mock('../transcription/cloudAssemblyAI', () => ({ TranscribeOwnershipMismatchError: class extends Error {} }));
+jest.mock('expo-network', () => {
+  if (mockNetworkMissing) throw new Error('native module missing');
+  return { getNetworkStateAsync: (...a: unknown[]) => mockNetwork(...a), addNetworkStateListener: (...a: unknown[]) => mockListen(...a) };
+});
+let drain: typeof import('../transcriptionDrain');
+let runtime: typeof import('../transcriptionQueueRuntime')['queueRuntime'];
+let uid: string | null;
+let callbacks: jest.Mocked<TranscriptionCallbacks>;
+let engine: { id: 'cloudAssemblyAI' | 'whisperOnDevice'; prepare: jest.Mock; transcribe: jest.Mock; isReady: jest.Mock; release: jest.Mock };
+const job: TranscriptionJob = { jobId: '1', uid: 'u1', createdAt: 100, durationSec: 10, promptId: null, wavUri: 'take.wav' };
+function queue(patch: Partial<TranscriptionJob> = {}) {
+  const j = { ...job, ...patch };
+  runtime.queueState = { activeId: null, queue: [j] };
+  runtime.persistedJobs = [j];
+}
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.useFakeTimers();
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  mockNetworkMissing = false;
+  jest.resetModules();
+  {
+    runtime = require('../transcriptionQueueRuntime').queueRuntime;
+    drain = require('../transcriptionDrain');
+  }
+  uid = 'u1';
+  callbacks = {
+    currentUid: jest.fn(() => uid), onPending: jest.fn(), onFailed: jest.fn(), onOffline: jest.fn(),
+    onTranscribed: jest.fn().mockResolvedValue(undefined), onAudioUploaded: jest.fn().mockResolvedValue(undefined),
+    onAlreadySubmitted: jest.fn().mockResolvedValue(undefined),
+  };
+  runtime.transcriptionCallbacks = callbacks;
+  engine = { id: 'cloudAssemblyAI', prepare: jest.fn().mockResolvedValue(undefined), transcribe: jest.fn().mockResolvedValue('Hello'), isReady: jest.fn(), release: jest.fn() };
+  mockInfo.mockReset().mockResolvedValue({ exists: true, size: 100 });
+  mockUpload.mockReset().mockResolvedValue({ status: 200 });
+  mockDeleteAudio.mockReset().mockResolvedValue(undefined);
+  mockDeleteWav.mockReset().mockResolvedValue(undefined);
+  mockTarget.mockReset().mockResolvedValue({ path: 'u1/take.wav', signedUrl: 'https://upload' });
+  mockConsent.mockReset().mockResolvedValue(true);
+  mockNetwork.mockReset().mockResolvedValue({ isConnected: true });
+  mockListen.mockReset().mockReturnValue({ remove: jest.fn() });
+});
+afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });
+async function run() { drain.setActiveTranscriberResolver(() => engine); await drain.drainTranscriptions(); }
+
+it('releases the lock when no transcriber is configured', async () => {
+  queue();
+  await expect(drain.drainTranscriptions()).rejects.toThrow('resolver not configured');
+  expect(runtime.transcribeInFlight).toBe(false);
+});
+it('defers unauthenticated work and parks another account’s take', async () => {
+  queue(); uid = null;
+  await run();
+  expect(runtime.queueState.queue).toHaveLength(1);
+  uid = 'u2'; await run();
+  expect(runtime.queueState.queue).toHaveLength(0);
+  expect(runtime.persistedJobs).toHaveLength(1);
+  expect(engine.prepare).not.toHaveBeenCalled();
+});
+it('contains callback failures and never notifies a missing or different session', () => {
+  callbacks.onPending.mockImplementation(() => { throw new Error('pending'); });
+  callbacks.onFailed.mockImplementation(() => { throw new Error('failed'); });
+  drain.notifyPending('1', 10, null, 100, 'u1');
+  drain.notifyFailed('1', 'failed', 'u1');
+  expect(mockCapture).toHaveBeenCalledTimes(2);
+  uid = 'u2'; drain.notifyPending('1', 10, null, 100, 'u1'); drain.notifyFailed('1', 'failed', 'u1');
+  runtime.transcriptionCallbacks = null;
+  drain.notifyPending('1', 10, null, 100, 'u1'); drain.notifyFailed('1', 'failed', 'u1');
+  expect(callbacks.onPending).toHaveBeenCalledTimes(1);
+  expect(callbacks.onFailed).toHaveBeenCalledTimes(1);
+});
+it.each([false, true])('cleans already-submitted work without submitting twice, callback throws=%s', async throws => {
+  queue({ submittedEntryId: 'entry' });
+  if (throws) callbacks.onAlreadySubmitted.mockRejectedValue(new Error('reload'));
+  await run();
+  expect(callbacks.onAlreadySubmitted).toHaveBeenCalledWith('1');
+  expect(runtime.persistedJobs).toEqual([]);
+  expect(engine.transcribe).not.toHaveBeenCalled();
+  expect(mockDeleteWav).toHaveBeenCalled();
+});
+it.each(['missing', 'empty', 'http-low', 'http-high'])('retains failed uploads: %s', async failure => {
+  queue({ durationSec: 200, networkAttempts: 3 });
+  if (failure === 'missing') mockInfo.mockResolvedValue({ exists: false });
+  if (failure === 'empty') mockInfo.mockResolvedValue({ exists: true, size: 0 });
+  if (failure.startsWith('http')) mockUpload.mockResolvedValue({ status: failure === 'http-low' ? 199 : 500 });
+  await run();
+  expect(callbacks.onAudioUploaded).not.toHaveBeenCalled();
+  expect(callbacks.onFailed).toHaveBeenCalled();
+  expect(runtime.persistedJobs).toHaveLength(1);
+  expect(mockDeleteWav).not.toHaveBeenCalled();
+});
+it.each(['ok', 'throws', 'hangs', 'raw'])('cleans provably unadmitted cloud audio best-effort: %s', async cleanup => {
+  queue({ durationSec: 200 });
+  callbacks.onAudioUploaded.mockRejectedValue({ message: 'trial_exhausted' });
+  if (cleanup === 'throws') mockDeleteAudio.mockRejectedValue(new Error('cleanup'));
+  if (cleanup === 'raw') mockDeleteAudio.mockRejectedValue(null);
+  if (cleanup === 'hangs') mockDeleteAudio.mockImplementation(() => new Promise(() => {}));
+  const running = run();
+  await jest.runAllTimersAsync(); await running;
+  expect(mockDeleteAudio).toHaveBeenCalledWith('u1/take.wav');
+  expect(callbacks.onFailed).toHaveBeenCalledWith('1', expect.stringContaining('Subscribe'));
+  expect(runtime.persistedJobs).toHaveLength(1);
+});
+it('preserves ambiguous cloud admits for safe retry', async () => {
+  queue({ durationSec: 200, networkAttempts: 3 });
+  callbacks.onAudioUploaded.mockRejectedValue(new Error('Network request failed'));
+  await run();
+  expect(mockDeleteAudio).not.toHaveBeenCalled();
+  expect(runtime.persistedJobs).toHaveLength(1);
+});
+it.each(['no-speech', 'prepare-failed', 'raw-error', 'session-mismatch'])('handles terminal outcomes: %s', async outcome => {
+  queue(); engine.id = 'whisperOnDevice';
+  if (outcome === 'no-speech') engine.transcribe.mockResolvedValue('');
+  if (outcome === 'prepare-failed') engine.prepare.mockRejectedValue(new Error('model'));
+  if (outcome === 'raw-error') engine.transcribe.mockRejectedValue(null);
+  if (outcome === 'session-mismatch') engine.transcribe.mockRejectedValue({ message: 'session_mismatch' });
+  await run();
+  expect(callbacks.onFailed).toHaveBeenCalled();
+  expect(runtime.persistedJobs).toHaveLength(outcome === 'no-speech' ? 0 : 1);
+});
+it('rechecks a changed engine before it sends audio', async () => {
+  queue();
+  drain.setActiveTranscriberResolver(jest.fn().mockReturnValueOnce({ ...engine, id: 'whisperOnDevice' }).mockReturnValue(engine));
+  await drain.drainTranscriptions();
+  expect(mockConsent).toHaveBeenCalledTimes(1);
+  expect(callbacks.onTranscribed).toHaveBeenCalledTimes(1);
+});
+it.each(['before-upload', 'after-upload', 'after-transcribe'])('defers when a session disappears %s', async phase => {
+  queue({ durationSec: phase === 'after-transcribe' ? 10 : 200 });
+  if (phase === 'before-upload') engine.prepare.mockImplementation(async () => { uid = null; });
+  if (phase === 'after-upload') mockUpload.mockImplementation(async () => { uid = null; return { status: 200 }; });
+  if (phase === 'after-transcribe') engine.transcribe.mockImplementation(async () => { uid = null; return 'Hello'; });
+  await run();
+  expect(callbacks.onTranscribed).not.toHaveBeenCalled();
+  expect(callbacks.onAudioUploaded).not.toHaveBeenCalled();
+  expect(runtime.queueState.queue).toHaveLength(1);
+});
+it('keeps offline work queued and tolerates an offline callback failure', async () => {
+  queue(); mockNetwork.mockResolvedValue({ isConnected: false });
+  callbacks.onOffline.mockImplementation(() => { throw new Error('UI'); });
+  await run(); await run();
+  expect(mockListen).toHaveBeenCalledTimes(1);
+  expect(runtime.queueState.queue).toHaveLength(1);
+  expect(mockCapture).toHaveBeenCalled();
+});
+it('assumes online when the native connectivity probe fails', async () => {
+  queue(); mockNetwork.mockRejectedValue(new Error('probe'));
+  await run();
+  expect(callbacks.onTranscribed).toHaveBeenCalled();
+});
+
+it('degrades to an online attempt when expo-network cannot load, including retry registration', async () => {
+  mockNetworkMissing = true;
+  queue(); engine.transcribe.mockRejectedValueOnce(new Error('Network request failed'));
+  await run();
+  expect(mockListen).not.toHaveBeenCalled();
+  expect(runtime.queueState.queue).toHaveLength(1);
+  await jest.runAllTimersAsync();
+  expect(callbacks.onTranscribed).toHaveBeenCalledTimes(1);
+});
+
+it('replaces an existing retry timer and ignores duplicate/offline reconnect events', async () => {
+  queue(); mockNetwork.mockResolvedValue({ isConnected: false });
+  await run();
+  const listener = mockListen.mock.calls[0][0];
+  listener({ isConnected: false });
+  expect(mockNetwork).toHaveBeenCalledTimes(1);
+  runtime.retryTimer = setTimeout(() => { throw new Error('stale retry'); }, 1000);
+  mockNetwork.mockResolvedValue({ isConnected: true });
+  engine.transcribe.mockRejectedValueOnce(new Error('Network request failed'));
+  listener({ isConnected: true });
+  // Let the reconnect drain reach its retry timer without advancing that timer.
+  for (let i = 0; i < 50; i++) await Promise.resolve();
+  expect(runtime.retryTimer).not.toBeNull();
+  runtime.reconnectSub = null;
+  listener({ isConnected: true });
+  for (let i = 0; i < 50; i++) await Promise.resolve();
+  await jest.runAllTimersAsync();
+  expect(callbacks.onTranscribed).toHaveBeenCalledTimes(1);
+});
+
+it.each([null, 'u2'])('skips stale offline notifications after the connectivity await: %s', async nextUid => {
+  queue();
+  mockNetwork.mockImplementation(async () => { uid = nextUid; if (nextUid === null) runtime.transcriptionCallbacks = null; return { isConnected: false }; });
+  await run();
+  expect(callbacks.onOffline).not.toHaveBeenCalled();
+  expect(runtime.persistedJobs).toHaveLength(1);
+});
+
+it.each([null, 'u2'])('rechecks submitted-job ownership: %s', async nextUid => {
+  queue({ submittedEntryId: 'entry' });
+  callbacks.currentUid.mockReturnValueOnce('u1').mockReturnValue(nextUid);
+  await run();
+  expect(callbacks.onAlreadySubmitted).not.toHaveBeenCalled();
+  expect(runtime.persistedJobs).toHaveLength(1);
+});
+
+it('does not write an already-submitted card into a newly active session', async () => {
+  queue({ submittedEntryId: 'entry' });
+  callbacks.currentUid.mockReturnValueOnce('u1').mockReturnValueOnce('u1').mockReturnValue('u2');
+  await run();
+  expect(callbacks.onAlreadySubmitted).not.toHaveBeenCalled();
+});
+
+it.each([new Error('session read'), 'session read', null])('retains a submitted job if cleanup cannot check its session: %s', async error => {
+  queue({ submittedEntryId: 'entry' });
+  const dev = __DEV__;
+  Object.defineProperty(global, '__DEV__', { value: error !== null, configurable: true });
+  callbacks.currentUid.mockReturnValueOnce('u1').mockReturnValueOnce('u1').mockImplementationOnce(() => { throw error; }).mockReturnValue('u1');
+  await run();
+  Object.defineProperty(global, '__DEV__', { value: dev, configurable: true });
+  expect(mockCapture).toHaveBeenCalledWith(error, { tags: { flow: 'completeSubmittedJob' } });
+  expect(runtime.persistedJobs).toHaveLength(1);
+});
+
+it.each(['before-upload', 'after-upload'])('parks a long take when the active owner changes %s', async phase => {
+  queue({ durationSec: 200 });
+  if (phase === 'before-upload') engine.prepare.mockImplementation(async () => { uid = 'u2'; });
+  else mockUpload.mockImplementation(async () => { uid = 'u2'; return { status: 200 }; });
+  await run();
+  expect(callbacks.onAudioUploaded).not.toHaveBeenCalled();
+  expect(runtime.queueState.queue).toEqual([]);
+  expect(runtime.persistedJobs).toHaveLength(1);
+});
+
+it('defers if consent resolution loses the active session', async () => {
+  queue(); mockConsent.mockImplementation(async () => { uid = null; return true; });
+  await run();
+  expect(engine.transcribe).not.toHaveBeenCalled();
+  expect(runtime.queueState.queue).toHaveLength(1);
+});
+
+it('never sends a take discarded while preparation was pending', async () => {
+  queue();
+  engine.prepare.mockImplementation(async () => { runtime.discardsInFlight.set('1', Promise.resolve('discarded')); });
+  await run();
+  expect(engine.transcribe).not.toHaveBeenCalled();
+  expect(mockUpload).not.toHaveBeenCalled();
+});
+
+it('defers a cloud ownership refusal when the session is unresolved', async () => {
+  const { TranscribeOwnershipMismatchError } = require('../transcription/cloudAssemblyAI');
+  queue(); engine.transcribe.mockImplementation(async () => { uid = null; throw new TranscribeOwnershipMismatchError(); });
+  await run();
+  expect(callbacks.onFailed).not.toHaveBeenCalled();
+  expect(runtime.queueState.queue).toHaveLength(1);
+});
+
+it('retains terminal failures in production without relying on diagnostic logging', async () => {
+  queue({ durationSec: 200 }); callbacks.onAudioUploaded.mockRejectedValue({ message: 'trial_exhausted' });
+  mockDeleteAudio.mockRejectedValue(new Error('cleanup'));
+  const dev = __DEV__;
+  Object.defineProperty(global, '__DEV__', { value: false, configurable: true });
+  await run();
+  Object.defineProperty(global, '__DEV__', { value: dev, configurable: true });
+  expect(callbacks.onFailed).toHaveBeenCalled();
+  expect(mockCapture).toHaveBeenCalled();
+});
+
+it.each([false, true])('retains audio if the callback unregisters during the final identity read, long=%s', async long => {
+  queue({ durationSec: long ? 200 : 10 });
+  // Callback providers may tear down their registration while resolving a lost session.
+  // Return the last known identity, but do not let the worker interpret no handler as a save.
+  const unregister = () => callbacks.currentUid.mockImplementationOnce(() => {
+    runtime.transcriptionCallbacks = null;
+    return 'u1';
+  });
+  if (long) mockUpload.mockImplementation(async () => { unregister(); return { status: 200 }; });
+  else engine.transcribe.mockImplementation(async () => { unregister(); return 'Hello'; });
+  await run();
+  expect(runtime.persistedJobs).toHaveLength(1);
+  expect(mockDeleteWav).not.toHaveBeenCalled();
+  expect(callbacks.onTranscribed).not.toHaveBeenCalled();
+  expect(callbacks.onAudioUploaded).not.toHaveBeenCalled();
+});
