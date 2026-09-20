@@ -1,3 +1,9 @@
+import {
+  isAdmissibleTranscript,
+  TRANSCRIPT_TOO_SHORT_KEPT_MESSAGE,
+  TRANSCRIPT_TOO_SHORT_MESSAGE,
+  TRANSCRIPT_TOO_SHORT_STUCK_MESSAGE,
+} from './transcriptAdmission';
 import * as Sentry from '@sentry/react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { hasCloudConsentForTake } from './transcriptionPreference';
@@ -14,7 +20,6 @@ import {
 import {
   AUDIO_CLEANUP_TIMEOUT_MS,
   CONTEXT_READY_TIMEOUT_MS,
-  NO_SPEECH_MESSAGE,
   SAVE_GATE_MESSAGE,
   UPLOAD_TIMEOUT_MS,
   queueRuntime,
@@ -713,16 +718,43 @@ export async function drainTranscriptions(): Promise<void> {
           queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
           continue;
         }
-        if (!text) {
-          // No speech is TERMINAL, not retriable: re-transcribing runs whisper
-          // over the same silence for the same empty result, and retaining the
-          // WAV would re-transcribe it on every relaunch forever. Surface the
-          // "no speech" card, then PURGE (drop the WAV + persisted meta) so it
-          // can't loop. Not a Sentry error — silence is a normal outcome.
-          notifyFailed(job.jobId, NO_SPEECH_MESSAGE, job.uid);
+        if (!isAdmissibleTranscript(text)) {
+          // Empty and thin takes cannot support analysis. Purge before submission;
+          // the panel offers only OK because there is no saved take to retry.
+          //
+          // Ownership is re-checked FIRST, for the same reason the submit path below does it:
+          // the gate above this block ran before the awaits inside transcribe(), so it is
+          // stale. It matters more here than there, because notifyFailed is suppressed for a
+          // non-active owner while this purge is not — so an account switch mid-transcription
+          // would destroy the previous owner's take silently instead of parking it for their
+          // return.
+          const thinOwnership = guardOwnershipBeforeSubmit(job);
+          if (thinOwnership === 'deferred') break;
+          if (thinOwnership === 'parked') continue;
+          // WAV first, record only if the audio actually went — the order discardJobArtifacts
+          // uses and tests. A record that outlives its WAV can never be retried, so the audio
+          // is what has to go first.
+          const wavGone = await deleteWav(job.wavUri);
+          const recordGone = wavGone ? await persistRemoveJob(job.jobId) : false;
           queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
-          await persistRemoveJob(job.jobId);
-          await deleteWav(job.wavUri);
+          // Both helpers report failure by returning false rather than throwing, and the
+          // dismiss-only copy states "Nothing was saved". That is only true when both
+          // succeeded: a surviving job is re-transcribed on the next launch. When either
+          // did not, say so and keep retry/discard (peekSurfaceState keys the controls off
+          // this exact message).
+          // Three outcomes, not two, because what the user can DO differs in each:
+          //   both gone  -> truly purged, nothing to offer but OK;
+          //   audio gone -> nothing left to re-transcribe, so Retry could only fail;
+          //   audio kept -> the WAV is still on disk, so Retry is genuinely possible.
+          notifyFailed(
+            job.jobId,
+            wavGone
+              ? recordGone
+                ? TRANSCRIPT_TOO_SHORT_MESSAGE
+                : TRANSCRIPT_TOO_SHORT_STUCK_MESSAGE
+              : TRANSCRIPT_TOO_SHORT_KEPT_MESSAGE,
+            job.uid,
+          );
           continue;
         }
         // Save the entry. The save path (store.addEntry) bounds the irreversible

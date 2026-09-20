@@ -175,7 +175,7 @@ beforeEach(() => {
   mockDeleteAsync.mockResolvedValue(undefined);
   mockGetInfoAsync.mockResolvedValue({ exists: true, size: 44 });
   mockPrepare.mockResolvedValue(undefined);
-  mockTranscribe.mockResolvedValue('words');
+  mockTranscribe.mockResolvedValue('I feel sad today, again');
   mockUploadAsync.mockResolvedValue({ status: 200 });
   mockCreateUploadUrl.mockResolvedValue({ path: 'u1/1-1000.wav', signedUrl: 'https://storage.test/upload' });
   mockAddNetworkStateListener.mockReturnValue({ remove: () => {} });
@@ -430,7 +430,7 @@ describe("the live session can rotate during the cloud engine's own request setu
     storeConsents({ u1: current(5) });
     mockTranscribe.mockImplementation(async (_wavUri: string, opts: { expectedUid?: string | null }) => {
       if (opts.expectedUid === 'u1') throw new TranscribeOwnershipMismatchError();
-      return 'words';
+      return 'I feel sad today, again';
     });
     const { cb } = await launch([take('1')]);
     await settleAll();

@@ -14,9 +14,10 @@ interface QueueListProps {
   items: readonly ActivityQueueItem[];
   onRetryPending: (jobId: string) => void;
   onDiscardPending: (jobId: string) => void;
+  onDismissPending: (jobId: string) => void;
 }
 
-export function QueueList({ items, onRetryPending, onDiscardPending }: QueueListProps) {
+export function QueueList({ items, onRetryPending, onDiscardPending, onDismissPending }: QueueListProps) {
   const router = useRouter();
   const { reviewCloudConsent } = useRecording();
   const { colors, type } = useTheme();
@@ -42,6 +43,7 @@ export function QueueList({ items, onRetryPending, onDiscardPending }: QueueList
                         onConsent={reviewCloudConsent}
                         onRetry={onRetryPending}
                         onDiscard={onDiscardPending}
+                        onDismiss={onDismissPending}
                       />
                     </View>
                   );

@@ -121,6 +121,7 @@ export default function ActivityScreen() {
         items={filteredItems}
         onRetryPending={onRetryPending}
         onDiscardPending={onDiscardPending}
+        onDismissPending={resolvePendingTranscription}
       />
     </ScrollView>
   );

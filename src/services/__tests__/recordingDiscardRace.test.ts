@@ -415,7 +415,7 @@ describe('Retry, Discard and the transcription worker on one take', () => {
       holdNextWriteThenFail(attemptWrite);
       throw networkError();
     });
-    mockTranscribe.mockResolvedValue('words');
+    mockTranscribe.mockResolvedValue('I feel sad today, again');
     let rec!: Recording;
     jest.isolateModules(() => {
       rec = require('../recording');
@@ -444,7 +444,7 @@ describe('Retry, Discard and the transcription worker on one take', () => {
     const take = (jobId: string) => ({ jobId, wavUri: '', durationSec: 5, promptId: null, createdAt: 1000, uid: 'u1' });
     mockStore.set(QUEUE_KEY, JSON.stringify([take('1'), take('2')]));
     mockReadDirectoryAsync.mockResolvedValue(['recording-1.wav', 'recording-2.wav']);
-    mockTranscribe.mockResolvedValue('words');
+    mockTranscribe.mockResolvedValue('I feel sad today, again');
     const order: string[] = [];
     const markWrite = held<void>(order, 'mark write');
     let rec!: Recording;

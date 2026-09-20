@@ -38,13 +38,15 @@ async function renderPeek(
     onRetry?: jest.Mock;
     onConsent?: jest.Mock;
     onDiscard?: jest.Mock;
+    onDismiss?: jest.Mock;
   } = {},
 ) {
+  const onDismiss = handlers.onDismiss ?? jest.fn();
   const onRetry = handlers.onRetry ?? jest.fn();
   const onDiscard = handlers.onDiscard ?? jest.fn();
   const onConsent = handlers.onConsent ?? jest.fn();
-  await render(<PendingTakePeek onConsent={onConsent} content={content} onRetry={onRetry} onDiscard={onDiscard} />);
-  return { onRetry, onDiscard, onConsent };
+  await render(<PendingTakePeek onDismiss={onDismiss} onConsent={onConsent} content={content} onRetry={onRetry} onDiscard={onDiscard} />);
+  return { onRetry, onDiscard, onConsent, onDismiss };
 }
 
 describe('PendingTakePeek', () => {
@@ -75,4 +77,18 @@ it('opens consent for a saved take without retrying it', async () => {
   await fireEvent.press(screen.getByLabelText('Review cloud transcription'));
   expect(onConsent).toHaveBeenCalledTimes(1);
   expect(onRetry).not.toHaveBeenCalled();
+});
+
+
+it('offers only OK for a purged take and dismisses it without retry or discard', async () => {
+  const { TRANSCRIPT_TOO_SHORT_MESSAGE } = require('../../../services/transcriptAdmission');
+  const { onDismiss, onRetry, onDiscard } = await renderPeek(
+    pendingPeekContent(take({ status: 'failed', error: TRANSCRIPT_TOO_SHORT_MESSAGE }), 0),
+  );
+  expect(screen.queryAllByLabelText('Retry transcription')).toHaveLength(0);
+  expect(screen.queryAllByLabelText('Discard recording')).toHaveLength(0);
+  await fireEvent.press(screen.getByLabelText('OK'));
+  expect(onDismiss).toHaveBeenCalledWith('j1');
+  expect(onRetry).not.toHaveBeenCalled();
+  expect(onDiscard).not.toHaveBeenCalled();
 });

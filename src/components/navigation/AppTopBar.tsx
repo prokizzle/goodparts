@@ -145,6 +145,7 @@ export function AppTopBar() {
             onConsent={reviewCloudConsent}
             onRetry={onRetryPending}
             onDiscard={onDiscardPending}
+            onDismiss={resolvePendingTranscription}
           />
         )}
         {surface.kind === 'jobs' && (

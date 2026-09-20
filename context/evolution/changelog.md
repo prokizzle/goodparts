@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-09-20 — Reject thin transcripts before submission (GOO-527, GOO-528)
+
+- The shared transcription drain admits five or more whitespace-separated words. Empty
+  and short results purge the local job/audio before any entry submission.
+- Both the top-bar peek and activity queue show the requested “Nothing to work with yet”
+  copy with a single OK action that resolves the panel, without retry or discard confirmation.
+- Audio-first uploads remain unchanged: their transcript is produced after server admission.
+- Covered the word-count boundary, drain rejection/cleanup, and dismiss-only controls;
+  existing successful-transcription fixtures now contain admissible text.
+
+
 ## 2026-09-20 — Shared Supabase client version (GOO-568)
 
 - Worker and three edge functions now pin 2.116.0; the app already resolved 2.116.0

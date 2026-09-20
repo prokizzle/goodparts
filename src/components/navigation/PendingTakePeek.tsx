@@ -13,7 +13,14 @@ import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
 import { Motion } from '../../design-tokens/motion';
 import { useReduceMotionLive } from '../../hooks/useReduceMotionLive';
-import type { PendingPeekContent } from './peekSurfaceState';
+import { peekActionSlots, type PendingPeekContent } from './peekSurfaceState';
+
+/** Button text and its screen-reader label, which differ for Retry. */
+const PRIMARY_ACTIONS = {
+  retry: { text: 'Retry', a11yLabel: 'Retry transcription' },
+  consent: { text: 'Review cloud transcription', a11yLabel: 'Review cloud transcription' },
+  ok: { text: 'OK', a11yLabel: 'OK' },
+} as const;
 
 interface PendingTakePeekProps {
   content: PendingPeekContent;
@@ -22,6 +29,7 @@ interface PendingTakePeekProps {
   onRetry: (jobId: string) => void;
   /** Delete the WAV and drop the take. */
   onDiscard: (jobId: string) => void;
+  onDismiss: (jobId: string) => void;
 }
 
 /** How wide the travelling shimmer is, as a fraction of the track. */
@@ -39,7 +47,7 @@ const SHIMMER_WIDTH_RATIO = 0.4;
  * What it says and which controls it offers are decided in `peekSurfaceState.ts`
  * so they are covered by tests; this file only renders and animates.
  */
-export function PendingTakePeek({ content, onRetry, onDiscard, onConsent }: PendingTakePeekProps) {
+export function PendingTakePeek({ content, onRetry, onDiscard, onConsent, onDismiss }: PendingTakePeekProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
   // The live hook, not Reanimated's useReducedMotion (captured at launch, never updates).
@@ -77,7 +85,10 @@ export function PendingTakePeek({ content, onRetry, onDiscard, onConsent }: Pend
     return { transform: [{ translateX: -width + shimmer.value * (trackWidth + width) }] };
   });
 
-  const isFailed = content.status === 'failed';
+  const slots = peekActionSlots(content.controls);
+  // A cleanly purged take is a normal outcome, not an error — it must not take the
+  // error accent. Everything still awaiting real recovery does.
+  const isFailed = content.status === 'failed' && content.controls !== 'dismiss';
   const countLabel = content.extraCount > 0 ? ` · ${content.extraCount} more` : '';
 
   return (
@@ -96,7 +107,7 @@ export function PendingTakePeek({ content, onRetry, onDiscard, onConsent }: Pend
       </View>
 
       {content.detail && (
-        <Text style={styles.detail} numberOfLines={2}>
+        <Text style={styles.detail} numberOfLines={content.controls === 'dismiss' ? undefined : 2}>
           {content.detail}
         </Text>
       )}
@@ -121,26 +132,36 @@ export function PendingTakePeek({ content, onRetry, onDiscard, onConsent }: Pend
         </View>
       )}
 
-      {content.controls !== 'none' && (
-        <View style={styles.actionRow}>
-          <TouchableOpacity
-            onPress={() => content.controls === 'consent-discard' ? onConsent() : onRetry(content.jobId)}
-            activeOpacity={0.74}
-            accessibilityRole="button"
-            accessibilityLabel={content.controls === 'consent-discard' ? 'Review cloud transcription' : 'Retry transcription'}
-            style={[styles.action, { backgroundColor: colors.accent }]}
-          >
-            <Text style={[styles.actionText, { color: colors.textOnPrimary }]}>{content.controls === 'consent-discard' ? 'Review cloud transcription' : 'Retry'}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => onDiscard(content.jobId)}
-            activeOpacity={0.74}
-            accessibilityRole="button"
-            accessibilityLabel="Discard recording"
-            style={[styles.action, styles.actionGhost, { borderColor: colors.hairline }]}
-          >
-            <Text style={[styles.actionText, { color: colors.textSecondary }]}>Discard</Text>
-          </TouchableOpacity>
+      {(slots.primary || slots.showDiscard) && (
+        <View style={slots.primary && slots.showDiscard ? styles.actionRow : undefined}>
+          {slots.primary && (
+            <TouchableOpacity
+              onPress={() => {
+                if (slots.primary === 'consent') onConsent();
+                else if (slots.primary === 'ok') onDismiss(content.jobId);
+                else onRetry(content.jobId);
+              }}
+              activeOpacity={0.74}
+              accessibilityRole="button"
+              accessibilityLabel={PRIMARY_ACTIONS[slots.primary].a11yLabel}
+              style={[styles.action, { backgroundColor: colors.accent }]}
+            >
+              <Text style={[styles.actionText, { color: colors.textOnPrimary }]}>
+                {PRIMARY_ACTIONS[slots.primary].text}
+              </Text>
+            </TouchableOpacity>
+          )}
+          {slots.showDiscard && (
+            <TouchableOpacity
+              onPress={() => onDiscard(content.jobId)}
+              activeOpacity={0.74}
+              accessibilityRole="button"
+              accessibilityLabel="Discard recording"
+              style={[styles.action, styles.actionGhost, { borderColor: colors.hairline }]}
+            >
+              <Text style={[styles.actionText, { color: colors.textSecondary }]}>Discard</Text>
+            </TouchableOpacity>
+          )}
         </View>
       )}
     </View>

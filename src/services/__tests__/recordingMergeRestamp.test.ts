@@ -266,7 +266,7 @@ beforeEach(() => {
   mockGetInfoAsync.mockResolvedValue({ exists: true, size: 44 });
   mockReadDirectoryAsync.mockResolvedValue([]);
   mockPrepare.mockResolvedValue(undefined);
-  mockTranscribe.mockResolvedValue('words');
+  mockTranscribe.mockResolvedValue('I feel sad today, again');
   mockGetNetworkState.mockResolvedValue({ isConnected: true, isInternetReachable: true });
   mockAddNetworkStateListener.mockReturnValue({ remove: () => {} });
 });
@@ -324,7 +324,7 @@ describe('a queued take after a proven merge', () => {
     await until(() => order.includes('transcribe'));
     await expect(rec.pendingTakeCount()).resolves.toBe(1);
 
-    transcribe.settle('words');
+    transcribe.settle('I feel sad today, again');
     await until(() => mockDeleteAsync.mock.calls.length === 1);
     await expect(rec.pendingTakeCount()).resolves.toBe(0);
   });
@@ -393,7 +393,7 @@ describe('a queued take after a proven merge', () => {
     await expect(rec.adoptMergedTakes(MERGE)).resolves.toBe(true);
     expect(stored(MERGED_OWNERS_KEY)).toEqual([MERGE]);
 
-    transcribe.settle('words');
+    transcribe.settle('I feel sad today, again');
     await until(() => mockDeleteAsync.mock.calls.length === 1);
     expect(savedAs(cb)).toEqual([['1', 'perm-b']]);
   });
@@ -458,7 +458,7 @@ describe('a merge landing while the worker is busy', () => {
     expect(cb.onPending).toHaveBeenCalledTimes(3);
     expect(mockTranscribe).toHaveBeenCalledTimes(1);
 
-    transcribe.settle('words');
+    transcribe.settle('I feel sad today, again');
     await until(() => cb.onTranscribed.mock.calls.length === 1);
     await settleAll();
 

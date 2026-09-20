@@ -1,9 +1,16 @@
 import {
+  TRANSCRIPT_TOO_SHORT_KEPT_MESSAGE,
+  TRANSCRIPT_TOO_SHORT_MESSAGE,
+  TRANSCRIPT_TOO_SHORT_STUCK_MESSAGE,
+} from '../../../services/transcriptAdmission';
+import {
   activityCounts,
   leadPendingTake,
+  peekActionSlots,
   pendingPeekContent,
   pendingCounts,
   resolvePeekSurface,
+  thinTakePurge,
 } from '../peekSurfaceState';
 import type { PendingTranscription } from '../../../store/pendingTranscriptions';
 import type { PipelineJob } from '../../../data/pipeline';
@@ -123,7 +130,7 @@ describe('pendingPeekContent', () => {
 
 describe('pendingCounts', () => {
   it('counts nothing for an empty list', () => {
-    expect(pendingCounts([])).toEqual({ activeCount: 0, failedCount: 0 });
+    expect(pendingCounts([])).toEqual({ activeCount: 0, failedCount: 0, dismissibleCount: 0 });
   });
 
   it('counts transcribing and offline takes as active work, mirroring in-flight jobs', () => {
@@ -131,7 +138,7 @@ describe('pendingCounts', () => {
       take({ jobId: 'a' }),
       take({ jobId: 'b', status: 'offline' }),
     ]);
-    expect(counts).toEqual({ activeCount: 2, failedCount: 0 });
+    expect(counts).toEqual({ activeCount: 2, failedCount: 0, dismissibleCount: 0 });
   });
 
   it('counts failed takes separately, so they can badge rather than spin', () => {
@@ -140,7 +147,7 @@ describe('pendingCounts', () => {
       take({ jobId: 'b', status: 'failed' }),
       take({ jobId: 'c', status: 'failed' }),
     ]);
-    expect(counts).toEqual({ activeCount: 1, failedCount: 2 });
+    expect(counts).toEqual({ activeCount: 1, failedCount: 2, dismissibleCount: 0 });
   });
 });
 
@@ -244,6 +251,97 @@ describe('consent waiting', () => {
       indeterminate: false,
     });
     expect(leadPendingTake([waiting, take({ createdAt: 2000 })])).toBe(waiting);
-    expect(pendingCounts([waiting])).toEqual({ activeCount: 0, failedCount: 1 });
+    expect(pendingCounts([waiting])).toEqual({ activeCount: 0, failedCount: 1, dismissibleCount: 0 });
+  });
+});
+
+
+it('gives purged short and empty takes a dismiss-only explanation', () => {
+  expect(pendingPeekContent(take({ status: 'failed', error: TRANSCRIPT_TOO_SHORT_MESSAGE }), 0)).toMatchObject({
+    label: 'Nothing to work with yet', detail: TRANSCRIPT_TOO_SHORT_MESSAGE,
+    controls: 'dismiss', indeterminate: false,
+  });
+});
+
+it('offers retry/discard when a thin take could not be fully purged', () => {
+  // The dismiss-only state is keyed off the exact purged-take message. A take whose cleanup
+  // did not finish is still on the device, so it must keep its recovery controls.
+  const content = pendingPeekContent(
+    { jobId: '1', status: 'failed', error: TRANSCRIPT_TOO_SHORT_KEPT_MESSAGE } as never,
+    0,
+  );
+  expect(content.controls).toBe('retry-discard');
+  expect(content.label).toBe("Couldn't finish this entry");
+});
+
+it('keeps Discard when a thin take lost its audio but kept its record', () => {
+  // The audio is gone, so Retry could only fail — but the durable record survived, and
+  // Discard is the only caller of discardTranscription. Offering dismiss here would retire
+  // the card and strand that record in AsyncStorage, where it counts as a pending take and
+  // replays on a later session.
+  const content = pendingPeekContent(
+    { jobId: '1', status: 'failed', error: TRANSCRIPT_TOO_SHORT_STUCK_MESSAGE } as never,
+    0,
+  );
+  expect(content.controls).toBe('discard-only');
+  expect(content.label).toBe('Nothing to work with yet');
+  expect(peekActionSlots(content.controls)).toEqual({ primary: null, showDiscard: true });
+});
+
+describe('thinTakePurge', () => {
+  it('classifies a fully purged take as clean and a half-purged one as stuck', () => {
+    expect(
+      thinTakePurge({ jobId: '1', status: 'failed', error: TRANSCRIPT_TOO_SHORT_MESSAGE } as never),
+    ).toBe('clean');
+    expect(
+      thinTakePurge({
+        jobId: '1',
+        status: 'failed',
+        error: TRANSCRIPT_TOO_SHORT_STUCK_MESSAGE,
+      } as never),
+    ).toBe('stuck');
+  });
+
+  it('classifies nothing for an ordinary failure or a take that has not failed', () => {
+    expect(thinTakePurge(take({ status: 'failed', error: 'network down' }))).toBeNull();
+    expect(
+      thinTakePurge(take({ status: 'transcribing', error: TRANSCRIPT_TOO_SHORT_MESSAGE })),
+    ).toBeNull();
+  });
+});
+
+describe('peekActionSlots', () => {
+  it('maps each controls value to the buttons it renders', () => {
+    expect(peekActionSlots('retry-discard')).toEqual({ primary: 'retry', showDiscard: true });
+    expect(peekActionSlots('consent-discard')).toEqual({ primary: 'consent', showDiscard: true });
+    expect(peekActionSlots('discard-only')).toEqual({ primary: null, showDiscard: true });
+    expect(peekActionSlots('dismiss')).toEqual({ primary: 'ok', showDiscard: false });
+    expect(peekActionSlots('none')).toEqual({ primary: null, showDiscard: false });
+  });
+});
+
+describe('purged takes and the attention badge', () => {
+  it('counts a cleanly purged take as dismissible, never as a failure', () => {
+    // A thin take that purged cleanly is a normal outcome. Counting it in failedCount put a
+    // "needs attention" badge on the activity button for something nothing is wrong with.
+    const counts = pendingCounts([
+      { jobId: '1', status: 'failed', error: TRANSCRIPT_TOO_SHORT_MESSAGE } as never,
+    ]);
+    expect(counts).toEqual({ activeCount: 0, failedCount: 0, dismissibleCount: 1 });
+  });
+
+  it('still counts a half-purged take as a failure, because its record needs removing', () => {
+    const counts = pendingCounts([
+      { jobId: '1', status: 'failed', error: TRANSCRIPT_TOO_SHORT_STUCK_MESSAGE } as never,
+    ]);
+    expect(counts).toEqual({ activeCount: 0, failedCount: 1, dismissibleCount: 0 });
+  });
+
+  it('keeps a dismissible take in the activity total without badging it', () => {
+    expect(
+      activityCounts({ inFlight: [], failedCount: 0 }, [
+        { jobId: '1', status: 'failed', error: TRANSCRIPT_TOO_SHORT_MESSAGE } as never,
+      ]),
+    ).toEqual({ inFlightCount: 0, failedCount: 0, activityCount: 1 });
   });
 });

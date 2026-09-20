@@ -100,6 +100,10 @@ discarded. A background stop produces an entry.
 - Sending the app to the background stops the take and still produces an entry.
 - Between stopping and the entry being saved, the feed shows a placeholder card for that
   take.
+- A transcript returned to the client must contain at least five whitespace-separated words
+  before submission. Short or empty results purge the local take and show “Nothing to work
+  with yet” with a single OK control in both pending-take surfaces; no impossible Retry.
+  Audio-first cloud uploads have no client transcript to check and remain unchanged.
 - A failed transcription offers retry and discard; retry re-uses the same recording, and
   discard removes both the card and the audio.
 - A take captured offline is preserved and completes when connectivity returns.

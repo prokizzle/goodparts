@@ -17,6 +17,10 @@
  * Pure: no I/O, no clock, and no input is ever mutated.
  */
 
+import {
+  TRANSCRIPT_TOO_SHORT_MESSAGE,
+  TRANSCRIPT_TOO_SHORT_STUCK_MESSAGE,
+} from '../../services/transcriptAdmission';
 import type { PendingTranscription } from '../../store/pendingTranscriptions';
 import type { PipelineJob } from '../../data/pipeline';
 import { peekSummary, type PeekSummary } from './activityDrawerState';
@@ -32,8 +36,21 @@ const GENERIC_FAILURE_DETAIL = 'Something went wrong. Your recording is safe. Tr
  * user to speak again, and Discard deletes that audio. Retiring the feed card
  * without carrying them across would make a failed transcription unrecoverable
  * and orphan the recording.
+ *
+ * `discard-only` and `dismiss` both belong to a take whose audio is already gone,
+ * so neither offers Retry. They differ in what is left to clean up: `dismiss`
+ * only retires the in-memory card, so it is correct only when the durable
+ * record went with the audio. When the record survived, Discard has to stay on
+ * offer — it is the only caller of `discardTranscription`, and without it the
+ * record would sit in AsyncStorage counting as a pending take and replaying on a
+ * later session.
  */
-export type PendingPeekControls = 'none' | 'retry-discard' | 'consent-discard';
+export type PendingPeekControls =
+  | 'none'
+  | 'retry-discard'
+  | 'consent-discard'
+  | 'discard-only'
+  | 'dismiss';
 
 /** Everything the pending panel renders, resolved from one take. */
 export interface PendingPeekContent {
@@ -64,6 +81,29 @@ export type PeekSurface =
   | { kind: 'none' }
   | { kind: 'pending'; content: PendingPeekContent }
   | { kind: 'jobs'; summary: PeekSummary };
+
+/**
+ * How much of a thin take's cleanup actually completed.
+ *
+ * `clean` — the WAV and the durable job record are both gone. Nothing is left to
+ * act on, so this is a normal outcome the user acknowledges rather than a
+ * failure.
+ * `stuck` — the WAV is gone but the record survived. Still a failure: something
+ * has to remove that record, or it counts as a pending take forever.
+ *
+ * One classifier for one question, because the answer drives both the controls
+ * the panel offers and whether the take badges the activity button. Deriving it
+ * twice is how those two disagreed.
+ */
+export type ThinTakePurge = 'clean' | 'stuck';
+
+/** Classify a take's purge state, or null when it is not a purged thin take. */
+export function thinTakePurge(take: PendingTranscription): ThinTakePurge | null {
+  if (take.status !== 'failed') return null;
+  if (take.error === TRANSCRIPT_TOO_SHORT_MESSAGE) return 'clean';
+  if (take.error === TRANSCRIPT_TOO_SHORT_STUCK_MESSAGE) return 'stuck';
+  return null;
+}
 
 /** A take the user has to act on before it can go anywhere. */
 function isBlocked(take: PendingTranscription): boolean {
@@ -104,12 +144,16 @@ export function pendingPeekContent(
 ): PendingPeekContent {
   const base = { jobId: take.jobId, status: take.status, extraCount };
   if (take.status === 'failed') {
+    // Neither purge state leaves anything to re-transcribe: the audio is gone either
+    // way, so Retry could only fail. They diverge on what remains to clean up — see
+    // `PendingPeekControls`.
+    const purge = thinTakePurge(take);
     return {
       ...base,
-      label: "Couldn't finish this entry",
+      label: purge ? 'Nothing to work with yet' : "Couldn't finish this entry",
       detail: take.error ?? GENERIC_FAILURE_DETAIL,
       indeterminate: false,
-      controls: 'retry-discard',
+      controls: purge === 'clean' ? 'dismiss' : purge === 'stuck' ? 'discard-only' : 'retry-discard',
     };
   }
   if (take.status === 'consent') {
@@ -138,12 +182,53 @@ export function pendingPeekContent(
   };
 }
 
+/**
+ * The buttons one `PendingPeekControls` value puts on screen.
+ *
+ * `primary` is the single filled button, `showDiscard` the ghost one beside it.
+ *
+ * This lives here rather than in the panel because the panel is a `.tsx`, which
+ * `collectCoverageFrom` excludes — a rule spelled as a chain of `controls === ...`
+ * comparisons inside the view is untested by construction, and that is how
+ * `dismiss` came to be offered for a take whose durable record had survived.
+ */
+export interface PeekActionSlots {
+  primary: 'retry' | 'consent' | 'ok' | null;
+  showDiscard: boolean;
+}
+
+/** Resolve which buttons a controls value renders. */
+export function peekActionSlots(controls: PendingPeekControls): PeekActionSlots {
+  switch (controls) {
+    case 'retry-discard':
+      return { primary: 'retry', showDiscard: true };
+    case 'consent-discard':
+      return { primary: 'consent', showDiscard: true };
+    case 'discard-only':
+      return { primary: null, showDiscard: true };
+    case 'dismiss':
+      return { primary: 'ok', showDiscard: false };
+    default:
+      return { primary: null, showDiscard: false };
+  }
+}
+
 /** Pending takes split the way `partitionJobs` splits pipeline jobs. */
 export interface PendingCounts {
   /** Takes still moving on their own — transcribing, or held offline. */
   activeCount: number;
   /** Takes needing user action: retry, consent, or discard (the attention badge). */
   failedCount: number;
+  /**
+   * Takes that finished in a normal outcome and are only waiting to be
+   * acknowledged — a cleanly purged thin take.
+   *
+   * Held apart from `failedCount` on purpose. These carry `status: 'failed'`
+   * because nothing was transcribed, but there is no error to attend to and
+   * nothing left to clean up, so badging them as needing attention tells the user
+   * something is wrong when the app is doing exactly what it should.
+   */
+  dismissibleCount: number;
 }
 
 /**
@@ -154,11 +239,13 @@ export interface PendingCounts {
 export function pendingCounts(pending: readonly PendingTranscription[]): PendingCounts {
   let activeCount = 0;
   let failedCount = 0;
+  let dismissibleCount = 0;
   for (const take of pending) {
-    if (isBlocked(take)) failedCount += 1;
+    if (thinTakePurge(take) === 'clean') dismissibleCount += 1;
+    else if (isBlocked(take)) failedCount += 1;
     else activeCount += 1;
   }
-  return { activeCount, failedCount };
+  return { activeCount, failedCount, dismissibleCount };
 }
 
 /** What the activity control announces and badges, across both kinds of work. */
@@ -185,7 +272,14 @@ export function activityCounts(
   const takes = pendingCounts(pending);
   const inFlightCount = jobs.inFlight.length + takes.activeCount;
   const failedCount = jobs.failedCount + takes.failedCount;
-  return { inFlightCount, failedCount, activityCount: inFlightCount + failedCount };
+  // A dismissible take counts as activity but never as a failure: it is still on
+  // screen and still owed a tap, so hiding it from the activity total would make
+  // the button claim nothing is happening while the peek panel shows otherwise.
+  return {
+    inFlightCount,
+    failedCount,
+    activityCount: inFlightCount + failedCount + takes.dismissibleCount,
+  };
 }
 
 /**

@@ -11,9 +11,6 @@ import type { TranscriptionCallbacks } from './recording';
 // enqueued job not yet successfully saved or explicitly discarded. Value is
 // JSON.stringify(TranscriptionJob[]); no separate persistence DTO.
 export const TRANSCRIPTION_QUEUE_KEY = 'goodparts.transcriptionQueue.v1';
-// User-facing copy for an empty transcript (whisper returned only non-speech
-// markers, or nothing was said). Reused by the stop path and the worker.
-export const NO_SPEECH_MESSAGE = "Didn't catch any speech. Please try again.";
 // Failed-card copy when the SAVE (not the transcribe) was gated by the server
 // trial/quota. The take is safely on disk — the user subscribes, then taps Retry.
 export const SAVE_GATE_MESSAGE =

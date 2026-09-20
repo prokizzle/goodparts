@@ -49,7 +49,7 @@ beforeEach(() => {
     onAlreadySubmitted: jest.fn().mockResolvedValue(undefined),
   };
   runtime.transcriptionCallbacks = callbacks;
-  engine = { id: 'cloudAssemblyAI', prepare: jest.fn().mockResolvedValue(undefined), transcribe: jest.fn().mockResolvedValue('Hello'), isReady: jest.fn(), release: jest.fn() };
+  engine = { id: 'cloudAssemblyAI', prepare: jest.fn().mockResolvedValue(undefined), transcribe: jest.fn().mockResolvedValue('I feel sad today, again'), isReady: jest.fn(), release: jest.fn() };
   mockInfo.mockReset().mockResolvedValue({ exists: true, size: 100 });
   mockUpload.mockReset().mockResolvedValue({ status: 200 });
   mockDeleteAudio.mockReset().mockResolvedValue(undefined);
@@ -148,7 +148,7 @@ it.each(['before-upload', 'after-upload', 'after-transcribe'])('defers when a se
   queue({ durationSec: phase === 'after-transcribe' ? 10 : 200 });
   if (phase === 'before-upload') engine.prepare.mockImplementation(async () => { uid = null; });
   if (phase === 'after-upload') mockUpload.mockImplementation(async () => { uid = null; return { status: 200 }; });
-  if (phase === 'after-transcribe') engine.transcribe.mockImplementation(async () => { uid = null; return 'Hello'; });
+  if (phase === 'after-transcribe') engine.transcribe.mockImplementation(async () => { uid = null; return 'I feel sad today, again'; });
   await run();
   expect(callbacks.onTranscribed).not.toHaveBeenCalled();
   expect(callbacks.onAudioUploaded).not.toHaveBeenCalled();
@@ -285,10 +285,62 @@ it.each([false, true])('retains audio if the callback unregisters during the fin
     return 'u1';
   });
   if (long) mockUpload.mockImplementation(async () => { unregister(); return { status: 200 }; });
-  else engine.transcribe.mockImplementation(async () => { unregister(); return 'Hello'; });
+  else engine.transcribe.mockImplementation(async () => { unregister(); return 'I feel sad today, again'; });
   await run();
   expect(runtime.persistedJobs).toHaveLength(1);
   expect(mockDeleteWav).not.toHaveBeenCalled();
   expect(callbacks.onTranscribed).not.toHaveBeenCalled();
   expect(callbacks.onAudioUploaded).not.toHaveBeenCalled();
+});
+
+it.each(['', 'I feel sad.', 'one two three four'])('purges an inadmissible transcript without submitting: %j', async text => {
+  queue();
+  engine.transcribe.mockResolvedValue(text);
+  await run();
+  expect(callbacks.onTranscribed).not.toHaveBeenCalled();
+  expect(callbacks.onAudioUploaded).not.toHaveBeenCalled();
+  expect(callbacks.onFailed).toHaveBeenCalledWith('1', expect.stringContaining('Nothing was saved.'));
+  expect(runtime.persistedJobs).toEqual([]);
+  expect(mockDeleteWav).toHaveBeenCalledWith('take.wav', { idempotent: true });
+});
+
+it.each([null, 'u2'])('parks a thin take instead of purging it when the account switched: %s', async nextUid => {
+  // notifyFailed is suppressed for a non-active owner while the purge is not, so without an
+  // ownership recheck a switch mid-transcription destroys the previous owner's take in silence.
+  queue();
+  engine.transcribe.mockResolvedValue('too short');
+  // Two 'u1' reads first so the switch lands AFTER transcribe(), on the new recheck, rather
+  // than on the gate that already runs before it.
+  callbacks.currentUid.mockReturnValueOnce('u1').mockReturnValueOnce('u1').mockReturnValue(nextUid);
+  await run();
+  expect(runtime.persistedJobs).toHaveLength(1);
+  expect(mockDeleteWav).not.toHaveBeenCalled();
+  expect(callbacks.onFailed).not.toHaveBeenCalled();
+});
+
+it('keeps the take retryable when the thin-take purge cannot delete the audio', async () => {
+  // deleteWav reports failure by returning false. Claiming "Nothing was saved" here would be
+  // false, and would strip the take of its retry/discard controls.
+  queue();
+  engine.transcribe.mockResolvedValue('too short');
+  mockDeleteWav.mockRejectedValueOnce(new Error('disk'));
+  await run();
+  expect(callbacks.onFailed).toHaveBeenCalledWith('1', expect.stringContaining('may appear again'));
+  expect(callbacks.onFailed).not.toHaveBeenCalledWith('1', expect.stringContaining('Nothing was saved.'));
+  expect(runtime.persistedJobs).toHaveLength(1);
+});
+
+it('offers no retry when the thin take audio went but its record did not', async () => {
+  // Reported by Seer: with the WAV gone there is nothing left to re-transcribe, so Retry could
+  // only fail. The record survived, so this is not the clean-purge message either.
+  queue();
+  engine.transcribe.mockResolvedValue('too short');
+  const storage = jest.requireMock('@react-native-async-storage/async-storage') as { setItem: jest.Mock };
+  storage.setItem.mockRejectedValueOnce(new Error('disk full'));
+  await run();
+  expect(mockDeleteWav).toHaveBeenCalled();
+  expect(callbacks.onFailed).toHaveBeenCalledWith(
+    '1',
+    expect.stringContaining('clearing its record from this device did not finish'),
+  );
 });
