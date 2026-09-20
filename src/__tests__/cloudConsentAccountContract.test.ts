@@ -36,7 +36,7 @@ describe('RecordingProvider cloud consent wiring', () => {
 
 describe('the drain asks about the take, not the session', () => {
   it('checks consent for the queued job itself', () => {
-    expect(read('services/transcriptionDrain.ts')).toContain('await hasCloudConsentForTake(job)');
+    expect(read('services/transcriptionDrain/gates.ts')).toContain('await hasCloudConsentForTake(job)');
   });
 
   // The consent read awaits AsyncStorage, so the session can rotate before it resolves
@@ -44,7 +44,7 @@ describe('the drain asks about the take, not the session', () => {
   // the drain must re-check it — via the same guard every other post-await submit path uses —
   // before acting on the consent result.
   it('re-checks job ownership against the current session right after that await', () => {
-    const source = read('services/transcriptionDrain.ts');
+    const source = read('services/transcriptionDrain/gates.ts');
     const start = source.indexOf('await hasCloudConsentForTake(job)');
     expect(start).toBeGreaterThan(-1);
     const after = source.slice(start, start + 700);
