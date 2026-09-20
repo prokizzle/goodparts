@@ -1,8 +1,10 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
+import { RecordingWaveform } from './RecordingWaveform';
+import type { RecordingLevel } from '../../services/recordingLevel';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { tabBarOccupiedHeight } from '../navigation/tabBarMetrics';
@@ -16,6 +18,7 @@ import {
 } from './recordingSheetState';
 
 interface RecordingSheetProps {
+  audioLevel: RefObject<RecordingLevel | null>;
   /** Elapsed time, pre-formatted by the caller (formatRecordingDuration). */
   durationLabel: string;
   /**
@@ -43,13 +46,13 @@ interface RecordingSheetProps {
  * the mic running with no indicator and no stop control anywhere, while the duration cap
  * kept counting. The journal hero now collapses while recording and this owns the UI.
  *
- * Expanded adds ONLY what the collapsed bar cannot show: the prompt this take answers,
- * and the foreground-only warning. It used to embed RecordHeroRecording, which brought a
+ * Expanded adds mic amplitude, the prompt this take answers, and the foreground-only warning. It used to embed RecordHeroRecording, which brought a
  * second timer, a second stop control, and a transcript box that never fills — see the
  * comment at the expanded block. RecordModal still renders its own recording UI for the
  * insight flow, which is why the caller gates this sheet on that modal being closed.
  */
 export function RecordingSheet({
+  audioLevel,
   durationLabel,
   promptText,
   onStop,
@@ -138,6 +141,7 @@ export function RecordingSheet({
             src/services/recording.ts, which is the authority on this. What was left was a
             tall panel duplicating the bar. Expanded now adds only what the bar cannot
             show. */}
+        {expanded ? <RecordingWaveform audioLevel={audioLevel} /> : null}
         {expanded ? (
           <BottomSheetScrollView style={styles.expanded} contentContainerStyle={styles.expandedContent}>
             {promptText ? (

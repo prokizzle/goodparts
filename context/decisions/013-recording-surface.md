@@ -26,14 +26,15 @@ the insight `RecordModal` closed. `RecordModal` renders its own copy of
 screen for one recording.
 
 **Two snap points, and the count is load-bearing.**
-`RECORDING_SHEET_SNAP_POINTS = [96, 420]` — collapsed is the live dot, timer, and stop
-button; expanded adds the prompt echo, the foreground-only warning, and a larger stop
-orb. Expanded is deliberately not full-screen; covering the app would defeat the point.
+`RECORDING_SHEET_SNAP_POINTS = [96, 260]` — collapsed shows the live status, timer,
+and labeled Stop button. Expanded adds the prompt echo and foreground-only reminder
+in a bounded scroll area below those pinned controls. Long prompts scroll without
+truncation. Expanded is deliberately not full-screen; covering the app would defeat
+the point.
 
-It also mounts `RecordHeroRecording`'s transcript box, but that box renders only when
-`partialTranscript` is non-empty, and `partialTranscript` is never populated during a take
-(see [002](002-on-device-transcription.md) — transcription is whole-file, after stop). In
-practice nothing appears there today.
+The sheet does not embed `RecordHeroRecording`: that would duplicate its timer and stop
+control. There is no live transcript (see [002](002-on-device-transcription.md)).
+`RecordModal` still uses `RecordHeroRecording` for reflect takes.
 
 **Layout invariants are a covered helper, not literals in JSX.**
 `recordingSheetLayoutProps(TAB_BAR_OCCUPIED_HEIGHT)` in `recordingSheetState.ts` returns
@@ -85,8 +86,8 @@ only when expanded so a second off-screen Stop button never enters the tree.
   watching while you speak". There is no live transcript: transcription runs on the whole
   WAV after stop. The change may still be right on the remaining grounds above, but it was
   never validated on a device, so treat it as unsettled rather than decided.
-- **Reuse `RecordHeroRecording` for expanded content.** One visual language for "a take
-  is running" rather than a second implementation that drifts from the first.
+- **Keep one timer and one Stop control.** Expanded content adds context without
+  duplicating the controls already available in the pinned row.
 - **Say the foreground-only truth out loud.** Recording is foreground-only *by
   construction*: `app.json` sets `enableBackgroundPlayback: false` and
   `enableBackgroundRecording: false` on the `expo-audio` plugin so it stops emitting
@@ -131,9 +132,13 @@ only when expanded so a second off-screen Stop button never enters the tree.
   into `index > 1`, false at both snap points, so re-expanding after a collapse gave an
   expanded sheet with no content in it. Documented as
   [constant with two meanings](../knowledge/anti-patterns/constant-with-two-meanings.md).
-- `promptText` is wired as a prop but not currently passed: the selected prompt lives in
-  the journal screen, not in `RecordingProvider`. The prop exists so that stays a
-  one-line change. See [guided prompts](../intent/feature-guided-prompts.md).
+- `RecordingProvider` captures the selected prompt in `activePromptText` and passes it
+  to the sheet for the lifetime of the take. Free takes omit the prompt.
+- PR #462 refines the live status and Stop control, uses themed text scaling, and makes
+  expanded details scroll below the controls. A plain flex `View` replaces
+  `BottomSheetView`, whose absolute positioning otherwise leaves the scroll area
+  unbounded. The scroller also has `flex: 1`; a source-contract test guards the layout.
+  Native visual verification remains outstanding.
 
 ## Related
 
@@ -155,3 +160,13 @@ only when expanded so a second off-screen Stop button never enters the tree.
 - **Created**: 2026-07-29 (Phase: Intent)
 - **Status**: Accepted
 - **Note**: Documented from existing implementation
+
+## Live microphone feedback — 2026-09-20
+
+The expanded sheet adds a compact amplitude history from the existing 16 kHz mono
+PCM stream. RMS maps a fixed -60 to -6 dBFS range onto the bars; it never normalizes
+silence into activity. The audio is decoded once and still buffered unchanged.
+A timestamped ref carries the latest reading without rerendering the recording
+provider; only the waveform samples it at 10 Hz. Readings older than 500 ms become
+zero. Reduce Motion uses a text indicator refreshed once per second, with no moving
+bars. The meter is transient UI data, never stored or sent to telemetry.

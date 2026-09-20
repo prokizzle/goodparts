@@ -231,7 +231,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     [storeSubmitAudioEntry],
   );
 
-  const { isRecording: recording, duration, partialTranscript, error, hint, handleMic } =
+  const { isRecording: recording, duration, partialTranscript, error, hint, handleMic, audioLevel } =
     useRecordingFlow({
       saveEntry,
       submitAudioEntry,
@@ -500,6 +500,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
           it is reflecting on — which renders its own recording UI for that flow. */}
       {shouldShowRecordingSheet({ recording, reflectModalOpen: !!reflectSubject }) ? (
         <RecordingSheet
+          audioLevel={audioLevel}
           durationLabel={formatRecordingDuration(duration)}
           promptText={activePromptText}
           onStop={() => beginRecord(null)}

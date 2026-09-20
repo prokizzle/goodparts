@@ -682,3 +682,30 @@ describe('queue writes around a merge', () => {
     expect(stored()).toEqual([]);
   });
 });
+
+describe('live microphone levels', () => {
+  it('emits real PCM levels only for the active capture and still saves the take', async () => {
+    live = 'anon-a';
+    let emit: (chunk: string) => void = () => {};
+    mockPcmOn.mockImplementation((_event: string, listener: (chunk: string) => void) => {
+      emit = listener;
+      return { remove: () => {} };
+    });
+    const { rec, cb } = launch();
+    await settleAll();
+    const onState = jest.fn();
+    await rec.startRecording(onState);
+    emit('AEAAwA=='); // +16384, -16384 in signed 16-bit little-endian PCM
+    const levelUpdate = onState.mock.calls.at(-1)?.[0];
+    // A broken UI consumer must never stop buffering or saving audio.
+    onState.mockImplementationOnce(() => { throw new Error('UI failed'); });
+    expect(() => emit('AAAAAAAA')).not.toThrow();
+    await rec.stopRecording(onState);
+    expect(levelUpdate).toEqual({ audioLevel: { level: expect.any(Number), at: expect.any(Number) } });
+    expect(levelUpdate.audioLevel.level).toBeCloseTo(1, 2);
+    const callsAfterStop = onState.mock.calls.length;
+    emit('AEAAwA==');
+    expect(onState).toHaveBeenCalledTimes(callsAfterStop);
+    await until(() => cb.onTranscribed.mock.calls.length === 1);
+  });
+});

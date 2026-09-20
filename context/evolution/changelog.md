@@ -463,3 +463,13 @@ the existing queue; declining preserves the audio, and neither action starts a f
 Sign-in refusal now names unfinished recordings and directs the user to the waiting card.
 Regression checks cover queue parking/resume, card actions, account rotation and consent-write
 failure. No upload gates or native dependencies changed.
+
+
+## 2026-09-20 — Live recording waveform
+
+The expanded recording popup shows a short history of actual microphone amplitude,
+computed from the existing PCM chunks without changing capture or transcription.
+Only the waveform refreshes at 10 Hz; stale readings become quiet after 500 ms.
+Reduce Motion substitutes a text indicator refreshed once per second. Meter samples
+are transient, and the display timer is removed when the sheet collapses or closes.
+Added PCM, stale-signal, recording lifecycle, and waveform cleanup/motion checks.

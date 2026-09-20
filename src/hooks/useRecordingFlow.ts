@@ -7,7 +7,8 @@
 // `messageForAutoStop`, `formatApproachingLimitMessage`,
 // `emptyFlowMessage`, `normalizeRecordingError`, and
 // `extractTranscription`. The hook itself is thin glue.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import type { RecordingLevel } from '../services/recordingLevel';
 
 import {
   configureTranscription,
@@ -81,6 +82,7 @@ interface UseRecordingFlowOptions {
 }
 
 interface RecordingFlow {
+  audioLevel: RefObject<RecordingLevel | null>;
   isRecording: boolean;
   duration: number;
   /** Retained for the record-hero shape; always '' — transcription happens off the session now. */
@@ -111,6 +113,7 @@ export function useRecordingFlow({
   reloadEntries,
   currentUid,
 }: UseRecordingFlowOptions): RecordingFlow {
+  const audioLevel = useRef<RecordingLevel | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [duration, setDuration] = useState(0);
   const [partialTranscript, setPartialTranscript] = useState('');
@@ -118,7 +121,12 @@ export function useRecordingFlow({
   const [error, setError] = useState<string | null>(null);
 
   const applyState = useCallback((s: Partial<RecordingState>) => {
-    if (s.isRecording !== undefined) setIsRecording(s.isRecording);
+    // Meter updates stay out of React state: only the waveform rerenders at 10 Hz.
+    if (s.audioLevel !== undefined) audioLevel.current = s.audioLevel;
+    if (s.isRecording !== undefined) {
+      audioLevel.current = null;
+      setIsRecording(s.isRecording);
+    }
     if (s.duration !== undefined) setDuration(s.duration);
     if (s.partialTranscript !== undefined) setPartialTranscript(s.partialTranscript);
     if (s.error !== undefined) setError(s.error);
@@ -232,5 +240,5 @@ export function useRecordingFlow({
     [isRecording, applyState],
   );
 
-  return { isRecording, duration, partialTranscript, hint, error, handleMic };
+  return { isRecording, duration, partialTranscript, hint, error, handleMic, audioLevel };
 }

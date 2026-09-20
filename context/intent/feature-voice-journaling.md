@@ -14,7 +14,9 @@ observation (see [Insights](feature-insights.md)).
 **While recording.** A recording surface stays on screen for the whole take, so the user can
 move between tabs, read an old entry, or look at a part, and still see how long they have
 been speaking and stop from wherever they are. It can be collapsed to a slim bar, and it
-never covers the tab bar. The user does not see their words during the take — the entry is
+never covers the tab bar. Expanded, it shows a short waveform of actual microphone
+amplitude; silence and stale input settle to a flat line. Reduce Motion uses a quiet text
+indicator instead. The user does not see their words during the take — the entry is
 written up after they stop.
 
 **Limits and interruptions.** A single take runs up to 30 minutes. About five minutes before
@@ -76,8 +78,8 @@ discarded. A background stop produces an entry.
 
 - A user can record an entry from the journal screen with a single tap, either free-form or
   against the displayed prompt.
-- The transcript is visible and growing while the user is still speaking, not only after
-  they stop.
+- The expanded recording sheet reflects actual microphone amplitude while recording,
+  with a text alternative under Reduce Motion. The transcript appears after stopping.
 - A live take remains visible and stoppable from every tab, and can be collapsed without
   being stopped.
 - A take reaching 30 minutes stops on its own and still produces an entry; the user is

@@ -9,6 +9,7 @@ it('bounds the prompt scroller below the pinned recording controls', () => {
   expect(source).toContain('<View style={styles.content}>');
   expect(source).toMatch(/content:\s*\{\s*flex: 1/);
   expect(source).toMatch(/expanded:\s*\{\s*flex: 1/);
+  expect(source).toContain('accessibilityLabel="Stop recording"');
   expect(source.indexOf('accessibilityLabel="Stop recording"')).toBeLessThan(
     source.indexOf('<BottomSheetScrollView'),
   );

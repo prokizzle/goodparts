@@ -1,3 +1,4 @@
+import { pcm16Level, type RecordingLevel } from './recordingLevel';
 import { hasCloudConsentForTake, onCloudConsentGranted } from './transcriptionPreference';
 import { AudioModule, setAudioModeAsync } from 'expo-audio';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
@@ -634,6 +635,8 @@ export async function prefetchWhisperModel(
 }
 
 export interface RecordingState {
+  /** Transient mic feedback; never persisted with the take. */
+  audioLevel: RecordingLevel;
   isRecording: boolean;
   isTranscribing: boolean;
   duration: number;
@@ -2589,7 +2592,7 @@ function safeNotify(
 }
 
 /** Open a 16 kHz mono 16-bit PCM stream from the mic and buffer its chunks. */
-function createPcmCapture(): ActiveCapture {
+function createPcmCapture(onLevel: (level: number) => void): ActiveCapture {
   // Decode each base64 chunk to bytes as it arrives rather than buffering the
   // base64 strings: a 16-bit UTF-16 JS string costs ~2 bytes per base64 char
   // (~2.67 bytes per PCM byte), so decoding on arrival keeps the long-lived
@@ -2624,7 +2627,10 @@ function createPcmCapture(): ActiveCapture {
         throw new Error(PCM_INIT_FAILED_MESSAGE, { cause: e });
       }
       sub = LiveAudioStream.on('data', (chunk: string) => {
-        if (!stopped) chunks.push(base64ToBytes(chunk));
+        if (stopped) return;
+        const bytes = base64ToBytes(chunk);
+        chunks.push(bytes);
+        onLevel(pcm16Level(bytes));
       });
       LiveAudioStream.start();
     },
@@ -2969,7 +2975,12 @@ export async function startRecording(
       'Could not start recording. Please try again.'
     );
 
-    active = createPcmCapture();
+    active = createPcmCapture((level) => {
+      // Ignore startup, draining buffers, and callbacks from a superseded take.
+      if (capture === active && myGen === recordingGeneration) {
+        safeNotify(onStateChange, { audioLevel: { level, at: Date.now() } });
+      }
+    });
 
     // Reset UI + counters BEFORE starting capture.
     trackedDuration = 0;
