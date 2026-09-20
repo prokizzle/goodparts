@@ -1,3 +1,4 @@
+import { stopInsightSpeech } from './insightSpeech';
 import { pcm16Level, type RecordingLevel } from './recordingLevel';
 import { onCloudConsentGranted } from './transcriptionPreference';
 import { AudioModule, setAudioModeAsync } from 'expo-audio';
@@ -826,6 +827,9 @@ const PERMISSION_TIMEOUT_MS = 60_000;
 // start, but long enough that a normal finalize completes its session restore
 // first (and frees the singleton mic stream).
 const AUTO_STOP_DRAIN_TIMEOUT_MS = 30_000;
+// The one string a failed speech stop may surface. Named because the call site has to hand
+// it to both the timeout and the translating catch, and those must not drift apart.
+const SPEECH_STOP_MESSAGE = 'Could not stop playback. Please try again.';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -1188,6 +1192,11 @@ async function triggerAutoStop(
   }
 }
 
+/** Synchronous guard also covers native startup before React receives recording state. */
+export function isRecordingActive(): boolean {
+  return startInFlight || capture !== null;
+}
+
 export async function startRecording(
   onStateChange: (state: Partial<RecordingState>) => void,
   callbacks: StartRecordingCallbacks = {},
@@ -1246,6 +1255,19 @@ export async function startRecording(
       } catch {
         /* orphan slow or failed — proceed; generation guard neutralizes it */
       }
+    }
+
+    // Stop speech before opening the mic, after cleaning up any older capture.
+    //
+    // stopInsightSpeech bounds the native stop at 4s with its own technical message, so that
+    // inner rejection always won the race against this 5s one and "Speech stop timed out"
+    // was what the user actually read. The outer bound stays — it is the only thing covering
+    // a wedged pending chain, which the inner one does not reach — and every failure is
+    // translated into the copy meant for the user.
+    try {
+      await withTimeout(stopInsightSpeech(), 5000, SPEECH_STOP_MESSAGE);
+    } catch {
+      throw new Error(SPEECH_STOP_MESSAGE);
     }
 
     // Bounded like the other native awaits so a wedged permission bridge can't

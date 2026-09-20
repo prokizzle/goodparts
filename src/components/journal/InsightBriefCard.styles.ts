@@ -1,6 +1,6 @@
 import { StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { Spacing } from '../../design-tokens/spacing';
+import { HitTarget, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies, type ThemedTypography } from '../../design-tokens/typography';
 
 export const makeStyles = (
@@ -45,7 +45,7 @@ export const makeStyles = (
       marginTop: Spacing.md,
     },
     readLink: {
-      minHeight: 30,
+      minHeight: HitTarget,
       marginLeft: 'auto',
       flexDirection: 'row',
       alignItems: 'center',

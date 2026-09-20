@@ -1,8 +1,8 @@
 {
   "lockfile": "apps/goodparts/package-lock.json",
   "coverage": {
-    "packages": 902,
-    "withText": 892,
+    "packages": 903,
+    "withText": 893,
     "withoutText": 10,
     "uniqueTexts": 325,
     "platformSpecific": 20,
@@ -4720,6 +4720,15 @@
     {
       "name": "expo-sharing",
       "version": "57.0.12",
+      "license": "MIT",
+      "notice": null,
+      "text": "371567d5d8999eef",
+      "textFrom": null,
+      "vendored": []
+    },
+    {
+      "name": "expo-speech",
+      "version": "57.0.3",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",

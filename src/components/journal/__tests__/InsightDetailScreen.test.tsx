@@ -1,3 +1,4 @@
+jest.mock('../InsightPlayButton', () => ({ InsightPlayButton: () => null }));
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import InsightDetail from '../../../../app/insight/[id]';

@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-09-20 — Opt-in spoken insights (GOO-561)
+
+- Brief and detail Play/Stop controls use Expo Speech 57.0.3 with a shared, cancellable queue.
+  Script selection reuses detail paragraphs, removes citation ordinals/formatting, and chunks
+  long text to the native limit. Background, navigation, account changes, and recording stop it.
+- iOS speech uses its own system-managed session. Recording awaits native speech stop before
+  its existing audio-mode setup; failed stops keep the microphone closed and remain retryable.
+- New native build required. Measured iOS fingerprint: `026428adf316bd30ca3b4816f4a0347640213f42`
+  (188 sources) → `cf48eb6df3162a23f33e810d22d2eaa2775935dc` (189). Android:
+  `7ac9243084d390ff9292d854452fc418d0c92128` (189) → `2939087cea2a76f69933e3b83a6af4134197dbb3` (190).
+- Device voice availability, iOS silent mode, and audible recording handoff need a physical-device
+  smoke test on the new build. No store build or production deployment was performed here.
+
 ## 2026-09-20 — Generate backend contracts and align progress (GOO-553)
 
 - Admission metadata, including prose and provenance, is generated from the backend authority.

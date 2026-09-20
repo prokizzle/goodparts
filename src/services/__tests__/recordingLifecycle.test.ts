@@ -1,3 +1,5 @@
+const mockSpeechSpeak = jest.fn(), mockSpeechStop = jest.fn();
+jest.mock('expo-speech', () => ({ maxSpeechInputLength: 4000, speak: (...a: unknown[]) => mockSpeechSpeak(...a), stop: () => mockSpeechStop() }));
 import type { RecordingState, TranscriptionCallbacks } from '../recording';
 
 const mockInit = jest.fn(), mockStart = jest.fn(), mockStop = jest.fn(), mockRemove = jest.fn();
@@ -37,6 +39,7 @@ jest.mock('../transcription/registry', () => ({ activeTranscriberId: () => mockE
 jest.mock('../transcription/cloudAssemblyAI', () => ({ cloudAssemblyAITranscriber: { id: 'cloudAssemblyAI', prepare: (...a: unknown[]) => mockPrepare(...a), release: () => mockRelease() } }));
 
 let rec: typeof import('../recording');
+let speech: typeof import('../insightSpeech');
 let runtime: typeof import('../transcriptionQueueRuntime')['queueRuntime'];
 let states: Partial<RecordingState>[];
 let cb: jest.Mocked<TranscriptionCallbacks>;
@@ -57,11 +60,12 @@ beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
   mockStart.mockImplementation(() => { mockPcm(''); mockPcm('AAE='); });
   mockOs = 'ios'; mockEngine = 'cloudAssemblyAI'; uid = 'u1'; states = [];
+  mockSpeechStop.mockResolvedValue(undefined);
   mockPermission.mockResolvedValue({ granted: true });
   for (const m of [mockInit, mockStop, mockAudioMode, mockPrepare, mockMkdir, mockSetItem, mockDelete, mockActivate, mockDeactivate, mockWhisperPrepare]) m.mockResolvedValue(undefined);
   mockInfo.mockResolvedValue({ exists: true, size: 100 }); mockList.mockResolvedValue([]); mockGetItem.mockResolvedValue(null);
   mockFocusRequest.mockReturnValue('unavailable'); mockConsentSubscribe.mockReturnValue(jest.fn());
-  jest.isolateModules(() => { rec = require('../recording'); runtime = require('../transcriptionQueueRuntime').queueRuntime; });
+  jest.isolateModules(() => { rec = require('../recording'); speech = require('../insightSpeech'); runtime = require('../transcriptionQueueRuntime').queueRuntime; });
   cb = { currentUid: jest.fn(() => uid), onPending: jest.fn(), onFailed: jest.fn(), onOffline: jest.fn(), onAlreadySubmitted: jest.fn(), onTranscribed: jest.fn(), onAudioUploaded: jest.fn() };
   rec.configureTranscription(cb);
 });
@@ -217,7 +221,7 @@ it('rejects conflicting merged owners and reports unavailable merge storage', as
 const QUEUE_KEY = 'goodparts.transcriptionQueue.v1';
 const OWNERS_KEY = 'goodparts.transcriptionQueue.mergedOwners.v1';
 function reload() {
-  jest.isolateModules(() => { rec = require('../recording'); runtime = require('../transcriptionQueueRuntime').queueRuntime; });
+  jest.isolateModules(() => { rec = require('../recording'); speech = require('../insightSpeech'); runtime = require('../transcriptionQueueRuntime').queueRuntime; });
   rec.configureTranscription(cb);
 }
 it.each([false, true])('startup removes missing records and orphan WAVs, write fails=%s', async fails => {
@@ -355,4 +359,39 @@ it('cancels while permission is pending before a capture exists', async () => {
   const starting = rec.startRecording(notify); await flush();
   await rec.stopRecording(notify); permission.resolve({ granted: true }); await starting;
   expect(states.some(s => s.isRecording)).toBe(false);
+});
+
+it('blocks speech during both microphone startup and capture', async () => {
+  expect(rec.isRecordingActive()).toBe(false);
+  const start = rec.startRecording(notify);
+  expect(rec.isRecordingActive()).toBe(true);
+  await start;
+  expect(rec.isRecordingActive()).toBe(true);
+  await stop();
+  expect(rec.isRecordingActive()).toBe(false);
+});
+
+it('awaits speech stop before touching the microphone audio mode', async () => {
+  await speech.playInsightSpeech('insight', 'Reflection', () => !rec.isRecordingActive(), jest.fn());
+  const stopping = deferred<void>();
+  mockSpeechStop.mockReturnValueOnce(stopping.promise);
+  const start = rec.startRecording(notify);
+  await flush();
+  expect(mockAudioMode).not.toHaveBeenCalled();
+  expect(mockStart).not.toHaveBeenCalled();
+  stopping.resolve();
+  await start;
+  expect(mockStart).toHaveBeenCalled();
+  await stop();
+});
+
+it('keeps the mic closed when speech cannot be stopped', async () => {
+  await speech.playInsightSpeech('insight', 'Reflection', () => !rec.isRecordingActive(), jest.fn());
+  mockSpeechStop.mockRejectedValueOnce(new Error('speech stop failed'));
+  await rec.startRecording(notify);
+  expect(mockStart).not.toHaveBeenCalled();
+  expect(rec.isRecordingActive()).toBe(false);
+  // The native failure is translated: insightSpeech's own bound rejects with a technical
+  // string, and that must not be what the user reads.
+  expect(states.at(-1)).toMatchObject({ error: 'Could not stop playback. Please try again.' });
 });

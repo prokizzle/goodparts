@@ -1,3 +1,4 @@
+import { InsightPlayButton } from '../../src/components/journal/InsightPlayButton';
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -160,6 +161,7 @@ export default function InsightDetail() {
             })}
           </Text>
         ))}
+        <InsightPlayButton insight={insight} />
         <ReflectButton subject={insightSubject(insight)} style={styles.reflect} />
 
         {insight.evidence.length > 0 ? (

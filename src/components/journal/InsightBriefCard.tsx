@@ -1,4 +1,5 @@
-import { Text, View } from 'react-native';
+import { InsightPlayButton } from './InsightPlayButton';
+import { Text, View, Pressable } from 'react-native';
 import { Insight } from '../../data/model';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
@@ -19,32 +20,34 @@ export function InsightBriefCard({ insight, onPress }: InsightBriefCardProps) {
   // glyph paired with it take the AA-clearing ink. See the selector.
   const accent = insightAccentColor(colors, insight);
   return (
-    <PressableSurface
-      onPress={onPress}
-      style={styles.insightCard}
-      accessibilityLabel={`Open today's brief: ${insight.title}`}
-    >
-      <View style={styles.insightLabelRow}>
-        <View style={[styles.insightGlyphWrap, { backgroundColor: `${accent.fill}24` }]}>
-          <GoodPartsIcon name="sparkles" size={12} color={accent.ink} />
+    <PressableSurface style={styles.insightCard}>
+      {/* `onPress` is optional, and without `disabled` an absent handler still left a
+          focusable button that announced itself and then did nothing. */}
+      <Pressable onPress={onPress} disabled={!onPress} accessibilityRole="button" accessibilityLabel={`Open today's brief: ${insight.title}`}
+        style={({ pressed }) => ({ backgroundColor: pressed ? colors.surfacePressed : 'transparent' })}>
+        <View style={styles.insightLabelRow}>
+          <View style={[styles.insightGlyphWrap, { backgroundColor: `${accent.fill}24` }]}>
+            <GoodPartsIcon name="sparkles" size={12} color={accent.ink} />
+          </View>
+          <Text style={[type.microWide, { color: accent.ink }]} numberOfLines={1}>
+            {insightEyebrowLabel(insight.type)}
+          </Text>
         </View>
-        <Text style={[type.microWide, { color: accent.ink }]} numberOfLines={1}>
-          {insightEyebrowLabel(insight.type)}
+        <Text style={styles.insightTitle} numberOfLines={2}>
+          {insight.title}
         </Text>
-      </View>
-      <Text style={styles.insightTitle} numberOfLines={2}>
-        {insight.title}
-      </Text>
-      {/* GOO-455: citation tokens flatten to labels — no nested links on a card. */}
-      <Text style={styles.insightBody} numberOfLines={3}>
-        {plainEntryRefs(insight.body, insight.evidence)}
-      </Text>
+        {/* GOO-455: citation tokens flatten to labels — no nested links on a card. */}
+        <Text style={styles.insightBody} numberOfLines={3}>
+          {plainEntryRefs(insight.body, insight.evidence)}
+        </Text>
+      </Pressable>
       <View style={styles.chipRow}>
-        <View style={styles.readLink}>
+        <InsightPlayButton insight={insight} />
+        <Pressable onPress={onPress} disabled={!onPress} style={({ pressed }) => [styles.readLink, { backgroundColor: pressed ? colors.surfacePressed : 'transparent' }]} accessibilityRole="button" accessibilityLabel={`Read ${insight.title}`}>
           <Text style={styles.readLinkText}>Read</Text>
           {/* GOO-438: chevron pairs with the "Read" label — same accentText ink. */}
           <GoodPartsIcon name="chevronRight" size={14} color={colors.accentText} />
-        </View>
+        </Pressable>
       </View>
     </PressableSurface>
   );

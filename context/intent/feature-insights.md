@@ -44,6 +44,10 @@ insight about a week that has passed reads as the app not paying attention.
 
 ## Acceptance Criteria
 
+- The brief card and detail offer explicit Play/Stop controls for the reflection. Playback
+  never starts automatically and stops on navigation, backgrounding, account changes, or
+  microphone startup. Device speech reads plain text without citation ordinals or formatting.
+
 - Insights are produced by analysis of the user's entries; the user is never asked to write
   one.
 - Each insight shows a kind label, a title, and a body.
@@ -66,6 +70,8 @@ insight about a week that has passed reads as the app not paying attention.
 - While an insight recording is open, no second recording surface is shown for the same take.
 
 ## Related
+
+- [Spoken insights](../decisions/023-spoken-insights.md) — device speech and recording handoff
 
 - [Project Intent](project-intent.md)
 - [Voice Journaling](feature-voice-journaling.md) — reflecting on an insight produces an
