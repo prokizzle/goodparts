@@ -5,22 +5,28 @@ import * as SecureStore from 'expo-secure-store';
 import {
   chunkCountKey,
   chunkKey,
+  chunkKeysForRemoval,
   decodeChunkMeta,
   encodeChunkMeta,
+  exceedsSweepableChunkBound,
   isCompleteValue,
   isSafeSecureStoreKey,
   joinChunks,
+  readChunkMeta,
   splitIntoChunks,
   staleChunkKeys,
-  unreadableBlobChunkKeys,
   utf8ByteLength,
+  MAX_SWEEPABLE_SESSION_CHUNKS,
 } from '../services/secureSessionChunks';
 import {
   SESSION_KEYCHAIN_ACCESSIBILITY,
   classifySecureStoreFailure,
   isSecureStoreModuleMissing,
+  parseRecordedChunkCount,
+  recordedChunkCountAfterWrite,
   recoverSecureGet,
   recoverSecureSet,
+  sessionChunkCountKey,
   secureGetRetryDelayMs,
   secureStoreFailureReport,
   sessionPresenceKey,
@@ -172,6 +178,49 @@ function markSessionPresent(key: string, present: boolean): Promise<void> {
 }
 
 /**
+ * The non-secret record of how many chunk keys this install's session occupies (GOO-535).
+ *
+ * Removal cannot ask the keychain when the keychain is the thing that will not decrypt, so the
+ * count is mirrored here — in AsyncStorage, beside the presence marker, holding an integer and
+ * never a token. Advisory like the marker: a lost write only sends removal back to the bounded
+ * sweep, which is what installs that wrote their session before this change get anyway.
+ */
+async function readRecordedChunkCount(key: string): Promise<number | null> {
+  try {
+    return parseRecordedChunkCount(await AsyncStorage.getItem(sessionChunkCountKey(key)));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Record the count BEFORE the chunks are written, as a high-water mark.
+ *
+ * Before, not after, and that ordering is the whole value of the record: a write interrupted
+ * between chunk 2 and the count key must leave a record that over-counts, because an
+ * over-count costs a no-op delete while an under-count strands a chunk the next removal never
+ * looks at. A high-water mark also covers a failed shrink, whose orphan the keychain's own
+ * (now smaller) count would disown.
+ */
+async function recordChunkCount(key: string, count: number): Promise<void> {
+  try {
+    const next = recordedChunkCountAfterWrite(await readRecordedChunkCount(key), count);
+    await AsyncStorage.setItem(sessionChunkCountKey(key), String(next));
+  } catch {
+    /* advisory: removal falls back to the bounded sweep */
+  }
+}
+
+/** Drop the record, once the blob it describes is confirmed gone. */
+async function forgetChunkCount(key: string): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(sessionChunkCountKey(key));
+  } catch {
+    /* advisory: a stale record only widens the next removal's range */
+  }
+}
+
+/**
  * Whether a session was persisted on this install (GOO-490). Read by
  * `ensureSupabaseAuth` before minting an anonymous user: storage answering
  * "nothing" while this says a session exists means UNREADABLE, not absent.
@@ -305,6 +354,24 @@ async function writeSecure(key: string, value: string): Promise<void> {
   const previous = decodeChunkMeta(await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS));
   const chunks = splitIntoChunks(value);
 
+  // splitIntoChunks has no maximum, so a value can in principle need more pieces than the
+  // removal sweep's bound accounts for, and those extra chunks would survive a removal that
+  // could not read the count (Copilot, secureSessionChunks.ts ~154). The guard REPORTS rather
+  // than refuses: throwing here fails the write of a session this adapter promises never to
+  // lose, and truncating stores a value that cannot be parsed back — both trade a real session
+  // for a hypothetical fragment. The non-secret record below makes the removal exact anyway;
+  // this is the signal to raise MAX_SWEEPABLE_SESSION_CHUNKS before the fallback sweep matters.
+  if (exceedsSweepableChunkBound(chunks.length)) {
+    Sentry.captureMessage('secure session exceeds the sweepable chunk bound', {
+      level: 'warning',
+      tags: { flow: 'secureStorage.set' },
+      extra: { chunks: chunks.length, bound: MAX_SWEEPABLE_SESSION_CHUNKS, bytes: utf8ByteLength(value) },
+    });
+  }
+  // Recorded before the first chunk lands, so an interrupted write leaves a record that
+  // over-counts rather than one that under-counts. See recordChunkCount.
+  await recordChunkCount(key, chunks.length);
+
   // The count is written LAST. A crash midway then leaves the PREVIOUS count in place;
   // the length check on read sees the mismatch and reports no session, which costs a
   // re-authentication. Writing it first would instead advertise a value that is only
@@ -345,31 +412,57 @@ async function removeSecure(key: string): Promise<void> {
   // used to read it bare, so the throw skipped every delete below and left the blob in place —
   // still unreadable, so the GOO-490 gate kept refusing to mint for good, and a user who chose
   // to start fresh got the same failure back. Removal is the caller's decision already made
-  // (sign-out, delete account, start fresh), so an unknown count sweeps a bounded range of
-  // chunk indices instead of trusting a number it cannot read.
+  // (sign-out, delete account, start fresh), so an unknown count consults the non-secret
+  // record, and only sweeps a bounded range of indices when there is no record either.
   //
   // The sweep is also reachable from auth-js itself, not only from our callers: its
   // `_removeSession` calls `removeItem` after a refresh fails with a non-retryable error (a
   // revoked or already-used refresh token). Deleting is right there too. The server has
   // already refused that refresh token, so the blob grants no access to anything, and an
-  // anonymous account behind it cannot be recovered from it. And `removeItem` has already
-  // cleared the presence marker, so leaving undecryptable chunks behind would make the probe
-  // answer 'unreadable' on every later launch: the GOO-490 gate would refuse to mint forever
-  // over a session that no longer exists.
-  let knownChunks: string[];
+  // anonymous account behind it cannot be recovered from it.
+  const chunkKeys = chunkKeysForRemoval(key, await readableChunkCount(key), await readRecordedChunkCount(key));
+
+  // CHUNKS FIRST, count key last — the opposite of what this did before (Copilot,
+  // secureStorage.ts ~371). deleteQuietly swallows a per-chunk failure, and with the count key
+  // already gone the next probe answers 'absent', the marker is cleared, and a fresh anonymous
+  // session is minted over the fragments that are still there. So each chunk delete is checked,
+  // and the first failure stops the removal with the count key still in place: the probe keeps
+  // answering 'present', the GOO-490 gate keeps refusing, and the user is offered the way out
+  // again instead of a second account.
+  for (const [index, stale] of chunkKeys.entries()) {
+    try {
+      await SecureStore.deleteItemAsync(stale, STORE_OPTIONS);
+    } catch (e) {
+      // No key names and no values: the index and the count are the whole story.
+      Sentry.captureMessage('secure session blob only partly removed', {
+        level: 'warning',
+        tags: { flow: 'secureStorage.remove' },
+        extra: { index, chunks: chunkKeys.length, originalMessage: toError(e).message },
+      });
+      throw e;
+    }
+  }
+  await deleteQuietly(chunkCountKey(key));
+  await forgetChunkCount(key);
+}
+
+/**
+ * The chunk count the keychain itself can state, or null when it cannot state one.
+ *
+ * Unreadable, corrupt and absent all answer null, and that is deliberate: `decodeChunkMeta`
+ * collapsed corrupt into "zero chunks", which built an empty known-chunk list and deleted only
+ * the `.chunks` key, leaving every chunk behind (Copilot, secureStorage.ts ~362). Null sends
+ * removal to the non-secret record, and then to the bounded sweep.
+ */
+async function readableChunkCount(key: string): Promise<number | null> {
+  let read: ReturnType<typeof readChunkMeta>;
   try {
-    const meta = decodeChunkMeta(await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS));
-    knownChunks = staleChunkKeys(key, meta?.count ?? 0, 0);
+    read = readChunkMeta(await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS));
   } catch (e) {
     reportSecureFailure(e, 'secureStorage.remove');
-    knownChunks = unreadableBlobChunkKeys(key);
+    return null;
   }
-  // The count goes first here, the opposite of writeSecure: an interrupted REMOVE should
-  // leave the value unreadable rather than half-present. Losing it is the intent.
-  await deleteQuietly(chunkCountKey(key));
-  for (const stale of knownChunks) {
-    await deleteQuietly(stale);
-  }
+  return read.kind === 'meta' ? read.meta.count : null;
 }
 
 /**
@@ -489,17 +582,13 @@ export const secureSessionStorage = {
 
   async removeItem(key: string): Promise<void> {
     memoryCache.delete(key);
-    // A deliberate sign-out means "no session" is now the truth — clear the marker so
-    // the next launch is allowed to mint a fresh anonymous account (GOO-490). AWAITED,
-    // unlike the set-side writes: sign-out/delete-account flows call ensureSupabaseAuth
-    // almost immediately, and an in-flight clear would make the mint guard refuse the
-    // very first re-auth (review catch).
-    await markSessionPresent(key, false);
+    let blobGone = true;
     if (isSafeSecureStoreKey(key)) {
       try {
         await removeSecure(key);
       } catch (e) {
         reportSecureFailure(e, 'secureStorage.remove');
+        blobGone = false;
       }
     }
     // Always clear the legacy copy too, safe key or not. A sign-out must not leave a
@@ -509,5 +598,13 @@ export const secureSessionStorage = {
     } catch (e) {
       Sentry.captureException(e, { tags: { flow: 'secureStorage.remove', reason: 'asyncstorage' } });
     }
+    // The marker clear comes LAST, and only when the blob is confirmed gone. A deliberate
+    // sign-out means "no session" is now the truth, so the next launch may mint a fresh
+    // anonymous account (GOO-490) — but marker-absent over a half-removed blob is exactly the
+    // mint-a-second-user path that guard exists for, so a partial removal keeps the marker and
+    // the count key and lets the gate refuse again. Still AWAITED: sign-out/delete-account
+    // flows call ensureSupabaseAuth almost immediately, and an in-flight clear would make the
+    // mint guard refuse the very first re-auth (review catch on GOO-490).
+    if (blobGone) await markSessionPresent(key, false);
   },
 };

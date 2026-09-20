@@ -191,6 +191,42 @@ export function sessionPresenceKey(storageKey: string): string {
   return `goodparts.sessionPresent.${storageKey}`;
 }
 
+/**
+ * The non-secret "this install's session is split into N chunks" record (GOO-535).
+ *
+ * Beside the presence marker, in AsyncStorage, and non-secret for the same reason: it
+ * holds a small integer and never a token. It exists because removal has to know how many
+ * chunk keys to delete, and the count the keychain itself holds is exactly the thing that
+ * cannot be decrypted in the failure this escape hatch is for. Without it, removal had
+ * only a bounded sweep of indices to guess with.
+ */
+export function sessionChunkCountKey(storageKey: string): string {
+  return `goodparts.sessionChunkCount.${storageKey}`;
+}
+
+/**
+ * The recorded count, or null for anything this did not write — including `0`, which is
+ * not a session any write produces (an empty value is still one chunk). Null means "no
+ * record", which sends removal to the bounded sweep rather than to a count of zero.
+ */
+export function parseRecordedChunkCount(raw: string | null): number | null {
+  if (raw === null || !/^\d+$/.test(raw)) return null;
+  const count = Number(raw);
+  return count > 0 ? count : null;
+}
+
+/**
+ * What to record for a write of `count` chunks: a HIGH-WATER MARK, never a decrease.
+ *
+ * A write that shrinks from three chunks to two prunes chunk 2 itself, but the prune is
+ * best-effort and a failed one strands it. Recording the larger number keeps that orphan
+ * inside the next removal's range; the cost is a no-op delete, against a fragment of a
+ * previous session left in secure storage.
+ */
+export function recordedChunkCountAfterWrite(recorded: number | null, count: number): number {
+  return Math.max(recorded ?? 0, count);
+}
+
 export function shouldBlockAnonymousSignIn(sessionMarkerPresent: boolean): boolean {
   return sessionMarkerPresent;
 }

@@ -137,21 +137,63 @@ export function staleChunkKeys(baseKey: string, previousCount: number, nextCount
 }
 
 /**
- * How many chunk indices a removal sweeps when the count key itself cannot be read.
+ * The most chunk indices anything here promises to account for.
  *
- * 8 × MAX_CHUNK_BYTES is 12.8 KB, several times the measured session (2112 bytes, two chunks).
+ * Two jobs, and they have to be the SAME number or the promise is empty:
+ *
+ *  - the removal sweep's upper bound, when neither the keychain's own count nor the
+ *    non-secret record can say how many pieces exist (GOO-535);
+ *  - the bound `exceedsSweepableChunkBound` measures a write against, so a value that
+ *    outgrows the sweep is REPORTED instead of silently stranding chunk 8 and beyond.
+ *
+ * The maths: 8 × MAX_CHUNK_BYTES (1600) is 12,800 bytes. The measured session from this
+ * project's own GoTrue is 2112 bytes — two chunks — so the bound is 6× a real session and
+ * a session would have to grow past 11,201 bytes (5.3× measured) to need a ninth chunk.
+ * The parts that grow are the access-token JWT (928 bytes, bounded by the claim set) and
+ * the user object (1062 bytes, bounded by `user_metadata`), and nothing in this app writes
+ * user metadata. So the bound is not tight — but it is also not enforced by the platform,
+ * which is why the guard exists rather than a comment asserting it cannot happen.
  */
-export const UNREADABLE_BLOB_SWEEP_CHUNKS = 8;
+export const MAX_SWEEPABLE_SESSION_CHUNKS = 8;
 
 /**
- * Chunk keys to delete when a value is removed but its count key cannot be decrypted (GOO-535).
+ * Whether a value needs more pieces than the removal sweep can account for.
  *
- * Without the count there is no telling how many pieces exist, and deleting only the count
- * leaves every chunk behind. The user chose to discard this blob, so sweeping a bounded range
- * of indices is the removal they asked for; deleting a key that was never written is a no-op.
+ * Checked at write time. It does not refuse the write — see `writeSecure` — it only makes
+ * the fact reportable, so the constant can be raised before a removal starts leaving
+ * fragments behind.
  */
-export function unreadableBlobChunkKeys(baseKey: string): string[] {
-  return staleChunkKeys(baseKey, UNREADABLE_BLOB_SWEEP_CHUNKS, 0);
+export function exceedsSweepableChunkBound(count: number): boolean {
+  return count > MAX_SWEEPABLE_SESSION_CHUNKS;
+}
+
+/**
+ * Every chunk key a removal must delete.
+ *
+ * `storedCount` is the count read from the keychain, or null when it could not be read as
+ * a number at all — unreadable, corrupt, or absent. Those three are one case on purpose:
+ * each of them means "the keychain cannot say", and the corrupt one used to answer zero
+ * and delete nothing (Copilot, secureStorage.ts ~362).
+ *
+ * `recordedCount` is the non-secret AsyncStorage record, a HIGH-WATER MARK of every count
+ * ever written on this install. It is preferred over nothing and never trusted below the
+ * keychain's own count, so an over-count costs a no-op delete while an under-count — the
+ * expensive direction — cannot happen.
+ *
+ * With neither, the bounded sweep is all that is left: the caller has already decided to
+ * discard this blob (sign-out, delete account, start fresh), and deleting a key that was
+ * never written is a no-op.
+ */
+export function chunkKeysForRemoval(
+  baseKey: string,
+  storedCount: number | null,
+  recordedCount: number | null,
+): string[] {
+  const count =
+    storedCount === null
+      ? (recordedCount ?? MAX_SWEEPABLE_SESSION_CHUNKS)
+      : Math.max(storedCount, recordedCount ?? 0);
+  return staleChunkKeys(baseKey, count, 0);
 }
 
 /**
@@ -219,4 +261,23 @@ export function decodeChunkMeta(raw: string | null): ChunkMeta | null {
  */
 export function isCompleteValue(value: string, meta: ChunkMeta): boolean {
   return value.length === meta.length;
+}
+
+/**
+ * What a read of the count key found: nothing, something unusable, or the metadata.
+ *
+ * `decodeChunkMeta` collapses the first two into null, which is right for a READ — both
+ * mean "no session here" — and wrong for a REMOVAL, where absent means "nothing to
+ * delete" and corrupt means "delete as much as you can find". Keeping them apart is the
+ * whole of the finding at secureStorage.ts ~362.
+ */
+export type ChunkMetaRead =
+  | { kind: 'absent' }
+  | { kind: 'corrupt' }
+  | { kind: 'meta'; meta: ChunkMeta };
+
+export function readChunkMeta(raw: string | null): ChunkMetaRead {
+  if (raw === null || raw === undefined) return { kind: 'absent' };
+  const meta = decodeChunkMeta(raw);
+  return meta === null ? { kind: 'corrupt' } : { kind: 'meta', meta };
 }

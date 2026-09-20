@@ -218,10 +218,16 @@ async function runFreshStart(): Promise<string> {
     return session.user.id;
   }
   const launches = parseUnreadableCount(await readUnreadableCount());
-  // The adapter's own remove path: every chunk key, the count key, and the legacy AsyncStorage
-  // copy. It never throws; a failed delete is reported there and caught by the gate below.
+  // The adapter's own remove path: every chunk key, then the count key, then the legacy
+  // AsyncStorage copy, and the presence marker last — and the marker ONLY once every chunk
+  // delete succeeded (GOO-535). It never throws; a failed delete is reported there and caught
+  // by the gate below.
+  //
+  // This used to clear the marker again here, belt and braces. That is now wrong rather than
+  // redundant: a removal that left a chunk behind deliberately keeps the marker, so clearing it
+  // from out here would undo the one thing standing between the fragments and a second
+  // anonymous account (GOO-490).
   await secureSessionStorage.removeItem(SESSION_STORAGE_KEY);
-  await clearSessionMarker(SESSION_STORAGE_KEY);
   // The count is NOT reset here: the bootstrap below resets it when it returns a session. A
   // removal that did not take leaves the blob unreadable, the gate refuses again, and the user
   // must still be offered the way out rather than wait three more launches for it.

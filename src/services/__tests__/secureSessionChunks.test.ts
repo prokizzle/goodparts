@@ -7,10 +7,12 @@ import {
   isSafeSecureStoreKey,
   joinChunks,
   MAX_CHUNK_BYTES,
+  MAX_SWEEPABLE_SESSION_CHUNKS,
+  chunkKeysForRemoval,
+  exceedsSweepableChunkBound,
+  readChunkMeta,
   splitIntoChunks,
   staleChunkKeys,
-  UNREADABLE_BLOB_SWEEP_CHUNKS,
-  unreadableBlobChunkKeys,
   utf8ByteLength,
 } from '../secureSessionChunks';
 
@@ -155,16 +157,86 @@ describe('staleChunkKeys', () => {
   });
 });
 
-describe('unreadableBlobChunkKeys', () => {
-  it('names every chunk index a session could plausibly use, from 0', () => {
-    const keys = unreadableBlobChunkKeys('k');
-    expect(keys).toHaveLength(UNREADABLE_BLOB_SWEEP_CHUNKS);
-    expect(keys[0]).toBe(chunkKey('k', 0));
-    expect(keys[keys.length - 1]).toBe(chunkKey('k', UNREADABLE_BLOB_SWEEP_CHUNKS - 1));
+describe('MAX_SWEEPABLE_SESSION_CHUNKS', () => {
+  it('covers a session several times the measured size', () => {
+    expect(MAX_SWEEPABLE_SESSION_CHUNKS * MAX_CHUNK_BYTES).toBeGreaterThanOrEqual(
+      4 * MEASURED_SESSION_BYTES,
+    );
   });
 
-  it('covers a session several times the measured size', () => {
-    expect(UNREADABLE_BLOB_SWEEP_CHUNKS * MAX_CHUNK_BYTES).toBeGreaterThanOrEqual(4 * MEASURED_SESSION_BYTES);
+  it('is the bound the write-time guard measures against', () => {
+    // The sweep and the guard read the SAME number, which is the whole point of the
+    // constant: a bound nothing enforces is a bound that silently stops being true.
+    expect(exceedsSweepableChunkBound(MAX_SWEEPABLE_SESSION_CHUNKS)).toBe(false);
+    expect(exceedsSweepableChunkBound(MAX_SWEEPABLE_SESSION_CHUNKS + 1)).toBe(true);
+    expect(exceedsSweepableChunkBound(1)).toBe(false);
+  });
+
+  it('still fits a session that has grown far past the measured one', () => {
+    // A 6x session must not trip the guard, or the report becomes noise rather than
+    // the signal that the constant needs raising.
+    const chunks = splitIntoChunks('a'.repeat(6 * MEASURED_SESSION_BYTES));
+    expect(exceedsSweepableChunkBound(chunks.length)).toBe(false);
+  });
+});
+
+describe('readChunkMeta', () => {
+  it('tells an absent count key apart from a corrupt one', () => {
+    // The distinction is the bug (Copilot, secureStorage.ts ~362): decodeChunkMeta
+    // answers null for both, and the corrupt branch used to build an EMPTY known-chunk
+    // list and delete only the `.chunks` key, leaving every chunk behind.
+    expect(readChunkMeta(null)).toEqual({ kind: 'absent' });
+    expect(readChunkMeta('{"n":2,"len":10}')).toEqual({
+      kind: 'meta',
+      meta: { count: 2, length: 10 },
+    });
+    expect(readChunkMeta('{"n":"2","len":10}')).toEqual({ kind: 'corrupt' });
+    expect(readChunkMeta('not json')).toEqual({ kind: 'corrupt' });
+    expect(readChunkMeta('2')).toEqual({ kind: 'corrupt' });
+  });
+});
+
+describe('chunkKeysForRemoval', () => {
+  it('uses the keychain count when it reads, and never trusts it below the record', () => {
+    expect(chunkKeysForRemoval('k', 2, 2)).toEqual([chunkKey('k', 0), chunkKey('k', 1)]);
+    // The record is a high-water mark, so a count that shrank still sweeps the orphans
+    // a failed shrink left behind.
+    expect(chunkKeysForRemoval('k', 1, 3)).toEqual([
+      chunkKey('k', 0),
+      chunkKey('k', 1),
+      chunkKey('k', 2),
+    ]);
+    expect(chunkKeysForRemoval('k', 3, null)).toEqual([
+      chunkKey('k', 0),
+      chunkKey('k', 1),
+      chunkKey('k', 2),
+    ]);
+  });
+
+  it('uses the non-secret record when the keychain count is unknown', () => {
+    // Unknown covers unreadable, corrupt and absent alike: all three mean "we cannot
+    // ask the keychain how many pieces there are".
+    expect(chunkKeysForRemoval('k', null, 3)).toEqual([
+      chunkKey('k', 0),
+      chunkKey('k', 1),
+      chunkKey('k', 2),
+    ]);
+  });
+
+  it('falls back to the bounded sweep only when there is no record either', () => {
+    const keys = chunkKeysForRemoval('k', null, null);
+    expect(keys).toHaveLength(MAX_SWEEPABLE_SESSION_CHUNKS);
+    expect(keys[0]).toBe(chunkKey('k', 0));
+    expect(keys[keys.length - 1]).toBe(chunkKey('k', MAX_SWEEPABLE_SESSION_CHUNKS - 1));
+  });
+
+  it('sweeps the bound when the record itself is over it', () => {
+    // A record written before the constant was raised must not shrink the sweep below
+    // what the bound promises.
+    expect(chunkKeysForRemoval('k', null, 1)).toEqual([chunkKey('k', 0)]);
+    expect(chunkKeysForRemoval('k', null, MAX_SWEEPABLE_SESSION_CHUNKS + 2)).toHaveLength(
+      MAX_SWEEPABLE_SESSION_CHUNKS + 2,
+    );
   });
 });
 

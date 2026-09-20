@@ -13,6 +13,7 @@ const URL_REF = 'abcref';
 const SESSION_KEY = `sb-${URL_REF}-auth-token`;
 const COUNT_KEY = 'goodparts.sessionUnreadableLaunches';
 const MARKER_KEY = `goodparts.sessionPresent.${SESSION_KEY}`;
+const CHUNK_COUNT_KEY = `goodparts.sessionChunkCount.${SESSION_KEY}`;
 
 /** Native SecureStore contents. */
 const mockSecure = new Map<string, string>();
@@ -120,12 +121,35 @@ function storeUnreadableBlob(): void {
   mockAsync.set(MARKER_KEY, '1');
 }
 
+/**
+ * A persisted session in `chunks` pieces whose count key the Keystore cannot decrypt.
+ * `recordChunkCount` writes the non-secret record an install made after GOO-535 would have.
+ */
+function storeUnreadableBlobOfChunks(chunks: number, recordChunkCount: boolean): void {
+  mockSecure.set(`${SESSION_KEY}.chunks`, JSON.stringify({ n: chunks, len: chunks * 5 }));
+  for (let index = 0; index < chunks; index += 1) {
+    mockSecure.set(`${SESSION_KEY}.chunk.${index}`, 'abcde');
+  }
+  mockPoisoned.add(`${SESSION_KEY}.chunks`);
+  mockAsync.set(MARKER_KEY, '1');
+  if (recordChunkCount) mockAsync.set(CHUNK_COUNT_KEY, String(chunks));
+}
+
 /** A readable persisted session for `uid`, as the adapter writes it. */
 function storeReadableSession(uid: string): void {
   const value = JSON.stringify({ user: { id: uid } });
   mockSecure.set(`${SESSION_KEY}.chunks`, JSON.stringify({ n: 1, len: value.length }));
   mockSecure.set(`${SESSION_KEY}.chunk.0`, value);
   mockAsync.set(MARKER_KEY, '1');
+}
+
+/** The session storage adapter alone, for the paths auth-js drives rather than config.ts. */
+function launchStorage(): typeof import('../secureStorage') {
+  let storage!: typeof import('../secureStorage');
+  jest.isolateModules(() => {
+    storage = require('../secureStorage');
+  });
+  return storage;
 }
 
 async function bootstrapError(config: Config): Promise<unknown> {
@@ -138,6 +162,11 @@ async function bootstrapError(config: Config): Promise<unknown> {
 }
 
 const count = () => mockAsync.get(COUNT_KEY) ?? null;
+const deletedChunks = () =>
+  mockOrder
+    .filter((op) => op.startsWith(`secure delete ${SESSION_KEY}.chunk.`))
+    .map((op) => Number(op.slice(`secure delete ${SESSION_KEY}.chunk.`.length)))
+    .sort((a, b) => a - b);
 const sessionKeysLeft = () => [...mockSecure.keys()].filter((k) => k.startsWith(SESSION_KEY));
 
 const ORIGINAL_ENV = { ...process.env };
@@ -415,5 +444,117 @@ describe("the 'clear-marker-then-mint' path is unchanged", () => {
     // The fresh session re-marks itself present once written.
     expect(mockAsync.get(MARKER_KEY)).toBe('1');
     expect(mockCaptureMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('removing a blob whose count key cannot be read (GOO-535)', () => {
+  it('removes all three chunks from the non-secret record, and mints exactly one session', async () => {
+    storeUnreadableBlobOfChunks(3, true);
+    const config = launch();
+
+    const uid = await config.startFreshSession();
+
+    expect(uid).toBe('anon-1');
+    expect(mockSignInAnonymously).toHaveBeenCalledTimes(1);
+    // The record said three, so three went — and nothing beyond them was even attempted.
+    expect(deletedChunks()).toEqual([0, 1, 2]);
+    const signIn = mockOrder.indexOf('signInAnonymously anon-1');
+    for (let index = 0; index < 3; index += 1) {
+      expect(mockOrder.indexOf(`secure delete ${SESSION_KEY}.chunk.${index}`)).toBeLessThan(signIn);
+    }
+    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.chunk.0`, `${SESSION_KEY}.chunks`]);
+    // The record now describes the new one-chunk session, not the discarded three.
+    expect(mockAsync.get(CHUNK_COUNT_KEY)).toBe('1');
+  });
+
+  it('records the chunk count on every successful write, keyed beside the marker', async () => {
+    const storage = launchStorage();
+
+    await storage.secureSessionStorage.setItem(SESSION_KEY, 'a'.repeat(4000));
+
+    // 4000 bytes at 1600 per chunk is three pieces.
+    expect(mockAsync.get(CHUNK_COUNT_KEY)).toBe('3');
+    expect(mockAsync.get(MARKER_KEY)).toBe('1');
+  });
+
+  it('falls back to the bounded sweep for an install that wrote before the record existed', async () => {
+    storeUnreadableBlobOfChunks(3, false);
+    const config = launch();
+
+    await expect(config.startFreshSession()).resolves.toBe('anon-1');
+
+    // No record, no readable count: the bounded sweep is all that is left, and it must
+    // reach every index the bound promises — not stop at the three that happen to exist.
+    expect(deletedChunks()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.chunk.0`, `${SESSION_KEY}.chunks`]);
+  });
+
+  it('treats corrupt metadata exactly like a count it cannot decrypt', async () => {
+    // Not poisoned — it READS, and decodes to nothing. The old code built an empty
+    // known-chunk list from it and deleted only the `.chunks` key (Copilot, ~362).
+    storeUnreadableBlobOfChunks(3, true);
+    mockPoisoned.delete(`${SESSION_KEY}.chunks`);
+    mockSecure.set(`${SESSION_KEY}.chunks`, 'not json');
+    const config = launch();
+
+    await expect(config.startFreshSession()).resolves.toBe('anon-1');
+
+    expect(deletedChunks()).toEqual([0, 1, 2]);
+    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.chunk.0`, `${SESSION_KEY}.chunks`]);
+  });
+
+  it('still removes the chunks on an ordinary sign-out with an unreadable count', async () => {
+    storeUnreadableBlobOfChunks(2, true);
+    mockAsync.set(SESSION_KEY, 'legacy plaintext copy');
+
+    await launchStorage().secureSessionStorage.removeItem(SESSION_KEY);
+
+    expect(deletedChunks()).toEqual([0, 1]);
+    expect(sessionKeysLeft()).toEqual([]);
+    expect(mockAsync.has(SESSION_KEY)).toBe(false);
+    expect(mockAsync.has(MARKER_KEY)).toBe(false);
+    expect(mockAsync.has(CHUNK_COUNT_KEY)).toBe(false);
+  });
+});
+
+describe('a chunk delete that fails (GOO-535)', () => {
+  it('leaves the count key and the marker, refuses, and mints nobody', async () => {
+    storeUnreadableBlobOfChunks(3, true);
+    mockUndeletable.add(`${SESSION_KEY}.chunk.1`);
+    mockAsync.set(COUNT_KEY, '3');
+    const config = launch();
+
+    const error = await config.startFreshSession().then(
+      () => {
+        throw new Error('expected the fresh start to refuse');
+      },
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(config.SessionUnreadableError);
+    expect((error as { offerFreshStart: boolean }).offerFreshStart).toBe(true);
+    expect(mockSignInAnonymously).not.toHaveBeenCalled();
+    // The count key stays, so the probe still answers 'present' and the GOO-490 gate
+    // keeps refusing rather than minting a second account over the fragments.
+    expect(mockSecure.has(`${SESSION_KEY}.chunks`)).toBe(true);
+    expect(mockSecure.has(`${SESSION_KEY}.chunk.1`)).toBe(true);
+    expect(mockAsync.get(MARKER_KEY)).toBe('1');
+    // Stopping at the failure is the point: nothing past it was attempted.
+    expect(deletedChunks()).toEqual([0]);
+    expect(mockCaptureMessage).toHaveBeenCalledWith(
+      'secure session blob only partly removed',
+      expect.objectContaining({ level: 'warning' }),
+    );
+  });
+
+  it('clears the marker only once the whole blob is gone', async () => {
+    storeUnreadableBlobOfChunks(2, true);
+    mockUndeletable.add(`${SESSION_KEY}.chunk.0`);
+
+    await launchStorage().secureSessionStorage.removeItem(SESSION_KEY);
+
+    // A marker cleared over a half-present blob is the mint-a-second-user path (GOO-490).
+    expect(mockAsync.get(MARKER_KEY)).toBe('1');
+    expect(mockAsync.get(CHUNK_COUNT_KEY)).toBe('2');
   });
 });

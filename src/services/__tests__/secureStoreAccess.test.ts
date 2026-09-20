@@ -7,6 +7,9 @@ import {
   recoverSecureSet,
   secureGetRetryDelayMs,
   secureStoreFailureReport,
+  parseRecordedChunkCount,
+  recordedChunkCountAfterWrite,
+  sessionChunkCountKey,
   sessionPresenceKey,
   shouldBlockAnonymousSignIn,
   resolveAnonymousSignInGate,
@@ -225,6 +228,36 @@ describe('anonymous sign-in guard (GOO-490)', () => {
   // alongside the secure write, so it survives a Keystore hiccup by construction.
   it('derives a stable non-secret marker key', () => {
     expect(sessionPresenceKey('sb-abc-auth-token')).toBe('goodparts.sessionPresent.sb-abc-auth-token');
+  });
+
+  it('derives a stable non-secret chunk-count key beside it', () => {
+    // Beside the marker, and non-secret for the same reason: it holds a small integer,
+    // never a token. Removal reads it when the keychain's own count cannot be decrypted
+    // (GOO-535), which is the only way to know how many chunks to delete.
+    expect(sessionChunkCountKey('sb-abc-auth-token')).toBe(
+      'goodparts.sessionChunkCount.sb-abc-auth-token',
+    );
+    expect(sessionChunkCountKey('sb-abc-auth-token')).not.toBe(
+      sessionPresenceKey('sb-abc-auth-token'),
+    );
+  });
+
+  it('reads the recorded chunk count, or null for anything it did not write', () => {
+    expect(parseRecordedChunkCount('3')).toBe(3);
+    expect(parseRecordedChunkCount(null)).toBeNull();
+    expect(parseRecordedChunkCount('')).toBeNull();
+    expect(parseRecordedChunkCount('0')).toBeNull(); // zero chunks is not a session
+    expect(parseRecordedChunkCount('2.5')).toBeNull();
+    expect(parseRecordedChunkCount('-1')).toBeNull();
+    expect(parseRecordedChunkCount('lots')).toBeNull();
+  });
+
+  it('records a high-water mark, so a shrink never lowers what removal sweeps', () => {
+    // An over-count costs a no-op delete; an under-count strands a fragment of a
+    // previous session in the keychain, which is the thing this record exists to stop.
+    expect(recordedChunkCountAfterWrite(null, 2)).toBe(2);
+    expect(recordedChunkCountAfterWrite(2, 3)).toBe(3);
+    expect(recordedChunkCountAfterWrite(3, 2)).toBe(3);
   });
 
   it('blocks the anonymous signup while the marker says a session exists', () => {
