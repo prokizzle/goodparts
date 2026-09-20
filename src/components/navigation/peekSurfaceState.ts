@@ -33,7 +33,7 @@ const GENERIC_FAILURE_DETAIL = 'Something went wrong. Your recording is safe. Tr
  * without carrying them across would make a failed transcription unrecoverable
  * and orphan the recording.
  */
-export type PendingPeekControls = 'none' | 'retry-discard';
+export type PendingPeekControls = 'none' | 'retry-discard' | 'consent-discard';
 
 /** Everything the pending panel renders, resolved from one take. */
 export interface PendingPeekContent {
@@ -67,13 +67,13 @@ export type PeekSurface =
 
 /** A take the user has to act on before it can go anywhere. */
 function isBlocked(take: PendingTranscription): boolean {
-  return take.status === 'failed';
+  return take.status === 'failed' || take.status === 'consent';
 }
 
 /**
  * The take the panel speaks for.
  *
- * A failed take outranks a running one regardless of age: the running one will
+ * A failed or consent-waiting take outranks a running one regardless of age: the running one will
  * resolve itself, while the failed one is stuck until the user retries or
  * discards it, and a single-occupant surface that showed the self-healing one
  * would hide the only actionable state behind work that needs no attention.
@@ -112,6 +112,15 @@ export function pendingPeekContent(
       controls: 'retry-discard',
     };
   }
+  if (take.status === 'consent') {
+    return {
+      ...base,
+      label: 'Waiting for your OK to transcribe',
+      detail: 'Your recording is saved. Review cloud transcription to continue.',
+      indeterminate: false,
+      controls: 'consent-discard',
+    };
+  }
   if (take.status === 'offline') {
     return {
       ...base,
@@ -133,7 +142,7 @@ export function pendingPeekContent(
 export interface PendingCounts {
   /** Takes still moving on their own — transcribing, or held offline. */
   activeCount: number;
-  /** Takes stopped until the user retries or discards them. */
+  /** Takes needing user action: retry, consent, or discard (the attention badge). */
   failedCount: number;
 }
 

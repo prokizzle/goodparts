@@ -288,7 +288,7 @@ describe('a queued take after a proven merge', () => {
     await expect(rec.adoptMergedTakes(MERGE)).resolves.toBe(true);
     await until(() => mockDeleteAsync.mock.calls.length === 1);
 
-    expect(cb.onPending.mock.calls).toEqual([['1', 5, null, 1000]]);
+    expect(cb.onPending.mock.calls).toEqual([['1', 5, null, 1000, 'transcribing']]);
     expect(savedAs(cb)).toEqual([['1', 'perm-b']]);
     expect(cb.onFailed).not.toHaveBeenCalled();
     expect(mockDeleteAsync).toHaveBeenCalledWith(wavFor('1'), { idempotent: true });

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import { Modal } from 'react-native';
+import { Alert, Modal } from 'react-native';
 import { useRecordingFlow } from '../../hooks/useRecordingFlow';
 import { useJournalStore } from '../../store/journalStore';
 import { resumeTranscriptionForSession } from '../../services/recording';
@@ -59,6 +59,8 @@ interface RecordingContextValue {
    *  the async native start may still fail. Returns false for a stop, a blocked
    *  gate, or a start already in flight — callers key per-take state off that. */
   beginRecord: (promptId: string | null, opts?: BeginRecordOptions) => boolean;
+  /** Review consent for saved audio without starting a new recording. */
+  reviewCloudConsent: () => void;
   /** Open the reflect-record modal on a subject — an insight, part, mention or
    *  entry (GOO-317, generalised in GOO-375). */
   openReflectRecord: (subject: ReflectSubject) => void;
@@ -139,6 +141,14 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const [paywallVisible, setPaywallVisible] = useState(false);
   const [reflectSubject, setReflectSubject] = useState<ReflectSubject | null>(null);
   const [consentVisible, setConsentVisible] = useState(false);
+  // Non-null means this modal is for saved audio, never a request to start the mic.
+  const queuedConsentUidRef = useRef<string | null>(null);
+  const reviewCloudConsent = useCallback(() => {
+    const owner = useJournalStore.getState().uid;
+    if (!owner) return;
+    queuedConsentUidRef.current = owner;
+    setConsentVisible(true);
+  }, []);
   // Why the last consent decline did not stick, shown on the record surface once the modal has
   // closed. Cleared by the next record attempt, which asks again.
   const [consentSaveError, setConsentSaveError] = useState<string | null>(null);
@@ -329,6 +339,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
           ),
         })
       ) {
+        queuedConsentUidRef.current = null;
         pendingPromptIdRef.current = promptId;
         pendingOptsRef.current = opts ?? null;
         setConsentVisible(true);
@@ -366,6 +377,14 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     // take started here would be drained on-device under a consent the user just gave.
     if (decliningRef.current) return;
     setConsentVisible(false);
+    if (queuedConsentUidRef.current !== null) {
+      const owner = queuedConsentUidRef.current;
+      if (owner !== useJournalStore.getState().uid) return;
+      void saveCloudConsent(owner, Date.now()).then((saved) => {
+        if (!saved) Alert.alert('Couldn’t save your OK', 'Your recording is still waiting. Please try again.');
+      });
+      return;
+    }
     // Not awaited: the user consented to this take here, and the take goes ahead either way. A
     // write that fails only rolls the stamp back, so the next cloud take asks again.
     // For the account signed in now, which is the one that saw the disclosure (GOO-654).
@@ -384,6 +403,10 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   }, [handleMic]);
 
   const handleConsentDecline = useCallback(() => {
+    if (queuedConsentUidRef.current !== null) {
+      setConsentVisible(false);
+      return; // Keep the saved take parked; declining never deletes its audio.
+    }
     // v1 (GOO-574): with on-device not selectable there is no second engine to fall back to.
     // Writing the on-device choice anyway would store a preference the resolver ignores, leave
     // consent unstamped, and re-open this modal on the next record tap — a loop with no exit.
@@ -438,6 +461,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       error: mergedError,
       hint: mergedHint,
       beginRecord,
+      reviewCloudConsent,
       openReflectRecord,
       takeInFlight: recording || startPending,
       showPaywall,
@@ -445,7 +469,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       handoffBlocked:
         recording || startPending || paywallVisible || !!reflectSubject || consentVisible,
     }),
-    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, openReflectRecord, startPending, showPaywall, activePromptText, paywallVisible, reflectSubject, consentVisible],
+    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, reviewCloudConsent, openReflectRecord, startPending, showPaywall, activePromptText, paywallVisible, reflectSubject, consentVisible],
   );
 
   return (

@@ -17,6 +17,7 @@ import type { PendingPeekContent } from './peekSurfaceState';
 
 interface PendingTakePeekProps {
   content: PendingPeekContent;
+  onConsent: () => void;
   /** Re-enqueue the take's on-disk WAV. */
   onRetry: (jobId: string) => void;
   /** Delete the WAV and drop the take. */
@@ -38,7 +39,7 @@ const SHIMMER_WIDTH_RATIO = 0.4;
  * What it says and which controls it offers are decided in `peekSurfaceState.ts`
  * so they are covered by tests; this file only renders and animates.
  */
-export function PendingTakePeek({ content, onRetry, onDiscard }: PendingTakePeekProps) {
+export function PendingTakePeek({ content, onRetry, onDiscard, onConsent }: PendingTakePeekProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
   // The live hook, not Reanimated's useReducedMotion (captured at launch, never updates).
@@ -120,16 +121,16 @@ export function PendingTakePeek({ content, onRetry, onDiscard }: PendingTakePeek
         </View>
       )}
 
-      {content.controls === 'retry-discard' && (
+      {content.controls !== 'none' && (
         <View style={styles.actionRow}>
           <TouchableOpacity
-            onPress={() => onRetry(content.jobId)}
+            onPress={() => content.controls === 'consent-discard' ? onConsent() : onRetry(content.jobId)}
             activeOpacity={0.74}
             accessibilityRole="button"
-            accessibilityLabel="Retry transcription"
+            accessibilityLabel={content.controls === 'consent-discard' ? 'Review cloud transcription' : 'Retry transcription'}
             style={[styles.action, { backgroundColor: colors.accent }]}
           >
-            <Text style={[styles.actionText, { color: colors.textOnPrimary }]}>Retry</Text>
+            <Text style={[styles.actionText, { color: colors.textOnPrimary }]}>{content.controls === 'consent-discard' ? 'Review cloud transcription' : 'Retry'}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => onDiscard(content.jobId)}
@@ -168,7 +169,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       overflow: 'hidden',
     },
     shimmer: { height: 3, borderRadius: 2 },
-    actionRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.xs },
+    actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginTop: Spacing.xs },
     action: {
       minHeight: HitTarget,
       paddingHorizontal: Spacing.lg,

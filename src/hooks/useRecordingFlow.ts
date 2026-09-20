@@ -152,13 +152,13 @@ export function useRecordingFlow({
 
   useEffect(() => {
     configureTranscription({
-      onPending: (jobId, durationSec, promptId, createdAt) =>
+      onPending: (jobId, durationSec, promptId, createdAt, status = 'transcribing') =>
         wiring.current.addPendingTranscription({
           jobId,
           durationSec,
           promptId,
           createdAt,
-          status: 'transcribing',
+          status,
         }),
       onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject, ownerUid) => {
         // Resolve-after-insert: saveEntry inserts the real entry (submit_entry +

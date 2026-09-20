@@ -50,8 +50,10 @@ import {
   isDrainableBy,
   jobOwnershipAction,
   adoptOwnerlessJobs,
+  liveConsentWaitingIds,
   park as parkJob,
   patchJobInSnapshots,
+  pruneConsentWaiting,
   restampMergedJobs,
   restampMergedSnapshots,
   resumeCandidates,
@@ -676,6 +678,7 @@ export interface TranscriptionCallbacks {
     durationSec: number,
     promptId: string | null,
     createdAt: number,
+    status?: 'transcribing' | 'consent',
   ) => void;
   /**
    * Fired when a job transcribes to non-empty text. RETURNS A PROMISE: the
@@ -872,7 +875,10 @@ async function resumeConsentWaitingTakes(): Promise<void> {
   if (resumed.length === 0) return;
   const resumedIds = new Set(resumed.map((job) => job.jobId));
   consentWaiting = new Set([...consentWaiting].filter((jobId) => !resumedIds.has(jobId)));
-  for (const job of resumed) queueState = enqueue(queueState, job);
+  for (const job of resumed) {
+    notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid);
+    queueState = enqueue(queueState, job);
+  }
   void drainTranscriptions();
 }
 
@@ -927,11 +933,12 @@ function notifyPending(
   promptId: string | null,
   createdAt: number,
   ownerUid: TranscriptionJob['uid'],
+  status: 'transcribing' | 'consent' = 'transcribing',
 ): void {
   const cb = transcriptionCallbacks;
   if (!cb || !cardBelongsToActiveSession(ownerUid)) return;
   try {
-    cb.onPending(jobId, durationSec, promptId, createdAt);
+    cb.onPending(jobId, durationSec, promptId, createdAt, status);
   } catch (e) {
     Sentry.captureException(e, { tags: { flow: 'onPending' } });
   }
@@ -1193,6 +1200,12 @@ async function persistAddJob(job: TranscriptionJob): Promise<boolean> {
 /**
  * Drop a jobId from the durable set and rewrite it (success / discard). Resolves false when
  * the write failed and the durable set was restored, so a discard can tell it didn't land.
+ *
+ * Also prunes `jobId` from `consentWaiting` when the removal lands: this is the one place every
+ * path a job leaves the durable set for good (discard, terminal transcribe success, the "no
+ * speech" purge) funnels through, so it is where `consentWaiting` stops growing without bound
+ * over a long session (GOO-676 Copilot review). `consentWaitingTakeCount` already filters against
+ * `persistedJobs`, so this prune is a memory bound, not a correctness fix on its own.
  */
 async function persistRemoveJob(jobId: string): Promise<boolean> {
   let removed = true;
@@ -1202,6 +1215,7 @@ async function persistRemoveJob(jobId: string): Promise<boolean> {
     removed = await writePersistedJobs(persistedJobs);
     if (!removed) persistedJobs = before;
   });
+  if (removed) consentWaiting = pruneConsentWaiting(consentWaiting, jobId);
   return removed;
 }
 
@@ -1511,11 +1525,11 @@ async function drainTranscriptions(): Promise<void> {
       // Consent gate (GOO-654): nothing goes to the cloud engine unless the take's owner holds
       // consent for the CURRENT disclosure. A bumped CLOUD_CONSENT_VERSION leaves every take queued
       // before the update without it. Such a take waits, like an offline one, rather than failing:
-      // parked (WAV, record and retry budget untouched, card left as it is) and remembered, so the
+      // parked (WAV, record and retry budget untouched, card invites consent) and remembered, so the
       // next consent write re-queues it (resumeConsentWaitingTakes). Parking also takes it out of
       // the runtime queue, so the drain checks it once per pass rather than looping on it.
       // Relaunch and Retry reach this without the recording UI, where the prompt lives; the prompt
-      // still appears on the next record tap, and accepting it drains the take.
+      // also opens from the waiting card, and accepting it drains the take.
       if (transcriber.id === 'cloudAssemblyAI') {
         const consented = await hasCloudConsentForTake(job);
         // The session can rotate while that AsyncStorage read is pending (the ownership check at
@@ -1533,6 +1547,7 @@ async function drainTranscriptions(): Promise<void> {
             message: 'take waiting for cloud consent',
             data: { jobId: job.jobId },
           });
+          notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid, 'consent');
           consentWaiting = new Set([...consentWaiting, job.jobId]);
           queueState = parkJob(queueState, job.jobId);
           continue;
@@ -1976,6 +1991,31 @@ export async function pendingTakeCount(): Promise<number | null> {
     persistedJobsUnreadable,
     wavListingUnreadable,
   );
+}
+
+/**
+ * How many takes are, right now, parked waiting for their owner's cloud-consent grant
+ * (GOO-654) rather than merely queued, transcribing, offline, failed, or owned by another
+ * account. A strict subset of {@link pendingTakeCount}.
+ *
+ * Exposed so copy naming "the waiting recording" can tell whether a consent grant is actually
+ * what would unblock it — an ordinary pending take needs nothing from the user, a failed one
+ * needs Retry, and a take owned by another account may not even be rendered in this session, so
+ * none of those are satisfied by "tap Review cloud transcription" (GOO-676).
+ *
+ * Always a number, never null: `consentWaiting` is in-memory only, so there is no
+ * unreadable-storage case here to distinguish from zero the way {@link pendingTakeCount} must.
+ *
+ * Counts only ids `liveConsentWaitingIds` still finds in `persistedJobs` and owned by the
+ * active account — not raw set size. `consentWaiting` only grows on its own (see
+ * `pruneConsentWaiting`'s doc comment); without this filter a discarded waiting take, or one
+ * left behind by a session switch, would still be counted here and could send the sign-in
+ * warning looking for a consent card that is gone or belongs to someone else (GOO-676 Copilot
+ * review).
+ */
+export async function consentWaitingTakeCount(): Promise<number> {
+  await ensureTranscriptionStartup();
+  return liveConsentWaitingIds(consentWaiting, persistedJobs, activeUid()).length;
 }
 
 export async function retryTranscription(jobId: string): Promise<RetryOutcome> {

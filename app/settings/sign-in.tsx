@@ -119,7 +119,11 @@ export default function SignInScreen() {
         return;
       }
       if (e instanceof AnonymousDataWouldBeLostError) {
-        const warning = anonymousDataWarning(e.entryCount, e.pendingTakeCount);
+        const warning = anonymousDataWarning(
+          e.entryCount,
+          e.pendingTakeCount,
+          e.consentWaitingTakeCount,
+        );
         Alert.alert(warning.title, warning.message);
         return;
       }

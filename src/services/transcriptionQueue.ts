@@ -734,3 +734,43 @@ export function resumeCandidates(
     (job) => job.jobId !== heldJobId,
   );
 }
+
+/**
+ * The `consentWaiting` jobIds that are still real, for {@link consentWaitingTakeCount} in
+ * recording.ts (GOO-676).
+ *
+ * `consentWaiting` only ever gains ids (the drain adds one when it parks a take for consent);
+ * nothing in that set expires on its own. An id lingers there after the take it named is gone
+ * — discarded, completed, or purged as an orphan — and after a session switch its recorded
+ * owner is no longer the live account. Raw set size counts both as still-waiting, which is
+ * wrong in both directions: a discarded or completed take is not waiting for anything, and a
+ * take switched away from is not waiting FOR THIS ACCOUNT (it may not even be rendered in this
+ * session — see {@link isDrainableBy}). Filtering against the durable set and the active
+ * account on every read, rather than trying to keep `consentWaiting` itself always current, is
+ * what makes this correct regardless of which path removed or re-owned the take.
+ */
+export function liveConsentWaitingIds(
+  consentWaiting: ReadonlySet<string>,
+  persisted: readonly TranscriptionJob[],
+  currentUid: string | null,
+): string[] {
+  const persistedById = new Map(persisted.map((job) => [job.jobId, job]));
+  return [...consentWaiting].filter((jobId) => {
+    const job = persistedById.get(jobId);
+    return job !== undefined && isDrainableBy(job, currentUid);
+  });
+}
+
+/**
+ * `consentWaiting` with `jobId` removed, if present. Called wherever a job leaves the durable
+ * set for good (`persistRemoveJob` in recording.ts) so the set cannot grow without bound over a
+ * session that discards or completes many consent-waiting takes — {@link liveConsentWaitingIds}
+ * alone keeps the COUNT correct, but leaves the id parked in memory forever otherwise.
+ */
+export function pruneConsentWaiting(
+  consentWaiting: ReadonlySet<string>,
+  jobId: string,
+): ReadonlySet<string> {
+  if (!consentWaiting.has(jobId)) return consentWaiting;
+  return new Set([...consentWaiting].filter((id) => id !== jobId));
+}

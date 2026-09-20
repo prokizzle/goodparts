@@ -44,6 +44,7 @@ import { mergedTakeOwnerFor } from '../services/mergedTakeOwners';
 import {
   adoptMergedTakes,
   adoptOwnerlessTakesFor,
+  consentWaitingTakeCount,
   pendingTakeCount,
 } from '../services/recording';
 import { createClaimSecureStore, type DurableWrite } from '../services/claimSecureStore';
@@ -761,6 +762,14 @@ async function signInToExistingAccount(
     const strandedTakes = await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, () =>
       pendingTakeCount(),
     ).catch(() => null);
+    // Of the takes above, how many are specifically parked on a cloud-consent grant (GOO-676):
+    // the only pending state "tap Review cloud transcription" actually resolves. A failed read
+    // or a timeout falls back to 0 rather than blocking on it — this count only ever shapes the
+    // refusal's copy, never `shouldBlockExistingAccountSignIn`'s decision, so an under-count here
+    // costs nothing but a less specific message.
+    const strandedConsentWaiting = await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, () =>
+      consentWaitingTakeCount(),
+    ).catch(() => 0);
     const credentials = { provider, token, access_token: accessToken };
     // Before either switch below: a superseded flow must not move the device to its account after
     // the newer flow has signed in.
@@ -795,7 +804,7 @@ async function signInToExistingAccount(
       // Without a claim there is no way to carry the journal across, so fall back to the old
       // behaviour: refuse, rather than sign in and strand it.
       Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
-      throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes);
+      throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes, strandedConsentWaiting);
     }
     claimTokens.recordMint(claimToken, mintStartedAt, sourceUid);
     // Before touching the stored claim: a flow superseded while it minted must not overwrite the
@@ -833,7 +842,7 @@ async function signInToExistingAccount(
       // is retired, best-effort, so no later permanent session binds and redeems it; the claims
       // that were there before are untouched.
       if (saveAttempted) await removeClaim(claimToken);
-      throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes);
+      throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes, strandedConsentWaiting);
     }
     // Takes with no owner at all (recorded with no session) belong to the anonymous account being
     // left. Stamped with it now, before the switch, so the resume for the account signed in next does

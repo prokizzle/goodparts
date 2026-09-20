@@ -33,12 +33,22 @@ export class AnonymousDataWouldBeLostError extends Error {
    * the durable queue could not be read at all.
    */
   readonly pendingTakeCount: number | null;
+  /**
+   * Of `pendingTakeCount`, how many are parked waiting for a cloud-consent grant (GOO-676) —
+   * always a number, since the in-memory consent-waiting set has no unreadable-storage case.
+   */
+  readonly consentWaitingTakeCount: number;
 
-  constructor(entryCount: number | null, pendingTakeCount: number | null) {
+  constructor(
+    entryCount: number | null,
+    pendingTakeCount: number | null,
+    consentWaitingTakeCount = 0,
+  ) {
     super('Signing in would leave this device’s entries behind');
     this.name = 'AnonymousDataWouldBeLostError';
     this.entryCount = entryCount;
     this.pendingTakeCount = pendingTakeCount;
+    this.consentWaitingTakeCount = consentWaitingTakeCount;
   }
 }
 
@@ -83,10 +93,20 @@ export interface AnonymousDataWarning {
  * stopped: the first thing they need to know is that their writing is still
  * there. The unknown-count wording avoids naming a number we could not read
  * rather than guessing at one.
+ *
+ * `consentWaitingTakeCount` — not the bare `pendingTakeCount` — decides whether the copy points
+ * the user at the consent-waiting card. `pendingTakeCount` is the WHOLE durable queue: ordinary
+ * transcribing takes, offline ones, failed ones, and jobs owned by another account are all
+ * counted there, and none of those is fixed by "tap Review cloud transcription" — a failed take
+ * needs Retry, and a foreign job may not even be rendered in this session (GOO-676). Naming
+ * consent only when a consent-waiting take is actually the reason keeps the guard's other
+ * pending-take states on the previous, generic wording instead of sending the user looking for a
+ * card that isn't there.
  */
 export function anonymousDataWarning(
   entryCount: number | null,
   pendingTakeCount: number | null,
+  consentWaitingTakeCount = 0,
 ): AnonymousDataWarning {
   // A take still being transcribed is described as an entry on purpose. To the user
   // it is the thing they just recorded; "queued transcription job" is our word for
@@ -104,7 +124,12 @@ export function anonymousDataWarning(
     message:
       `${subject} not part of an account yet, and signing in to an existing account ` +
       'would leave them behind. Nothing has been lost. Keep journaling on this device, ' +
-      'and sign in on the account these entries already belong to.',
+      'and sign in on the account these entries already belong to.' +
+      (consentWaitingTakeCount > 0
+        ? ` ${consentWaitingTakeCount === 1 ? '1 recording is' : `${consentWaitingTakeCount} recordings are`} waiting to finish. ` +
+          'Open Journal and find the waiting recording. If it says “Waiting for your OK to transcribe”, ' +
+          'tap Review cloud transcription. Let it finish, then try signing in again.'
+        : ''),
   };
 }
 

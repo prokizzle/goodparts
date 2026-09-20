@@ -29,8 +29,10 @@ import {
   isDrainableBy,
   jobOwnershipAction,
   adoptOwnerlessJobs,
+  liveConsentWaitingIds,
   park,
   patchJobInSnapshots,
+  pruneConsentWaiting,
   restampMergedJobs,
   restampMergedSnapshots,
   resumeCandidates,
@@ -880,6 +882,55 @@ describe('resumeCandidates and resumeCardCandidates (GOO-526)', () => {
 
   it('offers no cards when no account is named', () => {
     expect(resumeCardCandidates(persisted, '', new Map())).toStrictEqual([]);
+  });
+});
+
+describe('liveConsentWaitingIds (GOO-676)', () => {
+  const mineA = makeJob('1', { uid: 'perm-b' });
+  const mineB = makeJob('2', { uid: 'perm-b' });
+  const foreign = makeJob('3', { uid: 'other-c' });
+  const persisted = [mineA, mineB, foreign];
+
+  it('counts a waiting take that is still persisted and owned by the active account', () => {
+    expect(liveConsentWaitingIds(new Set(['1']), persisted, 'perm-b')).toStrictEqual(['1']);
+  });
+
+  it('counts two waiting takes for the active account', () => {
+    expect(liveConsentWaitingIds(new Set(['1', '2']), persisted, 'perm-b')).toStrictEqual(['1', '2']);
+  });
+
+  it('drops an id no longer in the durable set (discarded, completed, or purged)', () => {
+    expect(liveConsentWaitingIds(new Set(['1', 'gone']), persisted, 'perm-b')).toStrictEqual(['1']);
+  });
+
+  it('drops an id owned by a different account than the active one', () => {
+    expect(liveConsentWaitingIds(new Set(['3']), persisted, 'perm-b')).toStrictEqual([]);
+  });
+
+  it('drops every id when no account is active', () => {
+    expect(liveConsentWaitingIds(new Set(['1', '2']), persisted, null)).toStrictEqual([]);
+  });
+
+  it('is empty for an empty waiting set', () => {
+    expect(liveConsentWaitingIds(new Set(), persisted, 'perm-b')).toStrictEqual([]);
+  });
+});
+
+describe('pruneConsentWaiting (GOO-676)', () => {
+  it('removes the id when present', () => {
+    const before = new Set(['1', '2']);
+    const after = pruneConsentWaiting(before, '1');
+    expect([...after]).toStrictEqual(['2']);
+  });
+
+  it('returns the same set instance when the id is absent', () => {
+    const before = new Set(['1', '2']);
+    expect(pruneConsentWaiting(before, '3')).toBe(before);
+  });
+
+  it('leaves an empty set empty', () => {
+    const before = new Set<string>();
+    expect(pruneConsentWaiting(before, '1')).toBe(before);
   });
 });
 

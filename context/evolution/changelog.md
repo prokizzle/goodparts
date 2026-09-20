@@ -451,3 +451,15 @@ state refreshes after a request and on foreground return, including revocation/r
 Regression checks cover denied-feed rendering, disabled free/prompt capture with working
 paging, reflection recovery, settings-link failure, and grant/return refresh. JS-only: no
 native configuration or dependency changes.
+
+## GOO-676 — Make cloud-consent waits actionable
+
+**Date**: 2026-09-19
+
+The drain publishes a consent-waiting pending card instead of leaving saved audio labelled
+“Transcribing”. The top-bar peek and activity queue offer Review cloud transcription and
+confirmed Discard. Accepting grants consent for the account that opened the prompt and resumes
+the existing queue; declining preserves the audio, and neither action starts a fresh recording.
+Sign-in refusal now names unfinished recordings and directs the user to the waiting card.
+Regression checks cover queue parking/resume, card actions, account rotation and consent-write
+failure. No upload gates or native dependencies changed.

@@ -4,8 +4,8 @@
  * A pending card mirrors a background {@link TranscriptionJob} by `jobId` and
  * lives in the journal feed from the moment capture stops until the entry is
  * saved (resolve) or the user discards a failed take. Its status is only ever
- * 'transcribing', 'failed', or 'offline' (a cloud take queued while the device is
- * offline, awaiting reconnect) — a successful transcription is REMOVED (the real
+ * 'transcribing', 'failed', 'consent' (awaiting the owner's OK), or 'offline'
+ * (a cloud take awaiting reconnect) — a successful transcription is REMOVED (the real
  * entry replaces it), never marked "done".
  *
  * These functions are pure: no I/O, no `Date.now()`/`Math.random()`, and they
@@ -23,7 +23,7 @@ export interface PendingTranscription {
   promptId: string | null;
   /** == the job's `createdAt` (shared source of truth, drives feed order). */
   createdAt: number;
-  status: 'transcribing' | 'failed' | 'offline';
+  status: 'transcribing' | 'failed' | 'offline' | 'consent';
   /** Set only when `status === 'failed'`. */
   error?: string;
 }

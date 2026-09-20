@@ -233,3 +233,17 @@ describe('resolvePeekSurface', () => {
     expect(surface.kind).toBe('none');
   });
 });
+
+
+describe('consent waiting', () => {
+  it('offers consent without suggesting that transcription is running', () => {
+    const waiting = take({ status: 'consent' });
+    expect(pendingPeekContent(waiting, 0)).toMatchObject({
+      label: 'Waiting for your OK to transcribe',
+      controls: 'consent-discard',
+      indeterminate: false,
+    });
+    expect(leadPendingTake([waiting, take({ createdAt: 2000 })])).toBe(waiting);
+    expect(pendingCounts([waiting])).toEqual({ activeCount: 0, failedCount: 1 });
+  });
+});

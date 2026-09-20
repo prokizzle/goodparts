@@ -199,8 +199,8 @@ describe('a queued cloud take with no current consent (finding 1: park until re-
     expect(mockPrepare).not.toHaveBeenCalled();
     expect(cb.onFailed).not.toHaveBeenCalled();
     expect(cb.onOffline).not.toHaveBeenCalled();
-    // The card the startup replay put up is left as it is: the take is not failed.
-    expect(cb.onPending).toHaveBeenCalledTimes(1);
+    // The parked take advertises the action that can release it.
+    expect(cb.onPending).toHaveBeenLastCalledWith('1', durationSec, null, 1000, 'consent');
     // Audio and record kept, and the network retry budget untouched.
     expect(mockDeleteAsync).not.toHaveBeenCalled();
     expect(storedQueue()).toEqual([expect.objectContaining({ jobId: '1', wavUri: WAV, networkAttempts: 1 })]);
@@ -228,8 +228,21 @@ describe('a queued cloud take with no current consent (finding 1: park until re-
     await pref.saveCloudConsent('u1', 5);
     await until(() => cb.onTranscribed.mock.calls.length === 1);
     expect(mockTranscribe).toHaveBeenCalledWith(WAV, expect.anything());
+    expect(cb.onPending).toHaveBeenLastCalledWith('1', 30, null, 1000, 'transcribing');
     expect(cb.onFailed).not.toHaveBeenCalled();
     await until(() => storedQueue().length === 0);
+  });
+
+  it('keeps the consent card and audio when saving consent fails', async () => {
+    const { pref, cb } = await launch([take('1')]);
+    mockSetItem.mockRejectedValueOnce(new Error('storage unavailable'));
+    await expect(pref.saveCloudConsent('u1', 5)).resolves.toBe(false);
+    await settleAll();
+    expect(cb.onPending).toHaveBeenLastCalledWith('1', 30, null, 1000, 'consent');
+    expect(mockTranscribe).not.toHaveBeenCalled();
+    expect(mockUploadAsync).not.toHaveBeenCalled();
+    expect(mockDeleteAsync).not.toHaveBeenCalled();
+    expect(storedQueue()).toHaveLength(1);
   });
 
   it('uploads a long take once its owner consents', async () => {

@@ -36,13 +36,15 @@ async function renderPeek(
   content: ReturnType<typeof pendingPeekContent>,
   handlers: {
     onRetry?: jest.Mock;
+    onConsent?: jest.Mock;
     onDiscard?: jest.Mock;
   } = {},
 ) {
   const onRetry = handlers.onRetry ?? jest.fn();
   const onDiscard = handlers.onDiscard ?? jest.fn();
-  await render(<PendingTakePeek content={content} onRetry={onRetry} onDiscard={onDiscard} />);
-  return { onRetry, onDiscard };
+  const onConsent = handlers.onConsent ?? jest.fn();
+  await render(<PendingTakePeek onConsent={onConsent} content={content} onRetry={onRetry} onDiscard={onDiscard} />);
+  return { onRetry, onDiscard, onConsent };
 }
 
 describe('PendingTakePeek', () => {
@@ -65,4 +67,12 @@ describe('PendingTakePeek', () => {
     await fireEvent.press(screen.getByLabelText('Discard recording'));
     expect(onDiscard).toHaveBeenCalledWith('failed-9');
   });
+});
+
+
+it('opens consent for a saved take without retrying it', async () => {
+  const { onConsent, onRetry } = await renderPeek(pendingPeekContent(take({ status: 'consent' }), 0));
+  await fireEvent.press(screen.getByLabelText('Review cloud transcription'));
+  expect(onConsent).toHaveBeenCalledTimes(1);
+  expect(onRetry).not.toHaveBeenCalled();
 });

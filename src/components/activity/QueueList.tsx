@@ -1,3 +1,4 @@
+import { useRecording } from '../recording/RecordingProvider';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../theme/ThemeContext';
@@ -17,6 +18,7 @@ interface QueueListProps {
 
 export function QueueList({ items, onRetryPending, onDiscardPending }: QueueListProps) {
   const router = useRouter();
+  const { reviewCloudConsent } = useRecording();
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   return (
@@ -37,6 +39,7 @@ export function QueueList({ items, onRetryPending, onDiscardPending }: QueueList
                       {/* Discard confirms inside discardPendingTake; no second prompt here. */}
                       <PendingTakePeek
                         content={pendingPeekContent(item.take, 0)}
+                        onConsent={reviewCloudConsent}
                         onRetry={onRetryPending}
                         onDiscard={onDiscardPending}
                       />

@@ -27,7 +27,10 @@ still being written up, and becomes the real entry when it is saved. If transcri
 fails, the card says so and offers two actions: try again, which re-uses the same recording
 rather than asking the user to speak it over, or discard, which drops the card and deletes
 the audio. A take captured with no connection waits in that state and finishes when the
-device is back online. Nothing about this survives only in memory — a take interrupted by
+device is back online. A take awaiting current cloud consent says “Waiting for your OK to
+transcribe” in the top bar and activity queue. Its Review cloud transcription action opens
+the disclosure; accepting resumes saved audio without starting the mic, and declining keeps
+it saved. Sign-in refusal explains how to finish waiting recordings first. Nothing about this survives only in memory — a take interrupted by
 the app being killed is still there on relaunch.
 
 **Where the words are turned into text.** The user chooses this during onboarding and can

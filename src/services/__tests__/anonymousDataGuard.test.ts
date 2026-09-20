@@ -82,6 +82,14 @@ describe('AnonymousDataWouldBeLostError', () => {
   it('names itself, so a Sentry report is not an anonymous "Error"', () => {
     expect(new AnonymousDataWouldBeLostError(1, 0).name).toBe('AnonymousDataWouldBeLostError');
   });
+
+  it('carries the consent-waiting count so the screen can name consent only when it applies', () => {
+    expect(new AnonymousDataWouldBeLostError(1, 3, 2).consentWaitingTakeCount).toBe(2);
+  });
+
+  it('defaults the consent-waiting count to 0 for a caller that has not computed it', () => {
+    expect(new AnonymousDataWouldBeLostError(1, 3).consentWaitingTakeCount).toBe(0);
+  });
 });
 
 describe('queued takes count as data worth protecting', () => {
@@ -367,5 +375,49 @@ describe('SignInSupersededError', () => {
     const e = new SignInSupersededError();
     expect(e).toBeInstanceOf(Error);
     expect(e.name).toBe('SignInSupersededError');
+  });
+});
+
+
+describe('consent-specific copy in anonymousDataWarning', () => {
+  // pendingTakeCount is the WHOLE durable queue — ordinary transcribing takes, offline ones,
+  // failed ones, and jobs owned by another account are all counted there. Only
+  // consentWaitingTakeCount says a consent-waiting take is actually the reason, so only it may
+  // steer the user at the consent card and its Review button (GOO-676).
+
+  it('names the consent card when a take is actually waiting for consent', () => {
+    const message = anonymousDataWarning(0, 1, 1).message;
+    expect(message).toContain('1 recording is waiting');
+    expect(message).toContain('Waiting for your OK to transcribe');
+    expect(message).toContain('Review cloud transcription');
+    expect(message).toContain('Journal');
+  });
+
+  it('pluralizes for more than one consent-waiting take', () => {
+    expect(anonymousDataWarning(0, 2, 2).message).toContain('2 recordings are waiting');
+  });
+
+  it('keeps the previous, generic wording for an ordinary pending (transcribing) take', () => {
+    // pendingTakeCount > 0 but nothing is parked on consent: no card to point at.
+    const message = anonymousDataWarning(0, 1, 0).message;
+    expect(message).not.toContain('Waiting for your OK to transcribe');
+    expect(message).not.toContain('Review cloud transcription');
+    expect(message).not.toContain('waiting');
+  });
+
+  it('keeps the generic wording for a failed take, which needs Retry rather than consent', () => {
+    const message = anonymousDataWarning(0, 1, 0).message;
+    expect(message).not.toContain('tap Review cloud transcription');
+  });
+
+  it('keeps the generic wording for a take owned by another account, which may not even render', () => {
+    // Same shape at this layer as the ordinary/failed cases: pendingTakeCount counts it,
+    // consentWaitingTakeCount does not, because granting consent here would not surface it.
+    const message = anonymousDataWarning(0, 1, 0).message;
+    expect(message).not.toContain('Waiting for your OK to transcribe');
+  });
+
+  it('defaults to the generic wording when no consent-waiting count is passed at all', () => {
+    expect(anonymousDataWarning(0, 1).message).not.toContain('Waiting for your OK to transcribe');
   });
 });
