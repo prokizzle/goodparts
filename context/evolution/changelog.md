@@ -529,3 +529,15 @@ regression test fails when cancellation resolves early and verifies a fresh take
 Merged the recording extraction, full coverage gate, waveform and consent-waiting changes.
 The old empty-capture finalization branch is obsolete: only a capture with a retained non-empty
 PCM buffer can become live; silent startup follows the existing bounded startup failure path.
+
+
+## GOO-612 — Summary-only Session Prep generator
+
+**Date**: 2026-09-20
+
+Added a pure date-scoped packet generator with explicit summary fields, observed stance labels,
+co-occurrence names, open prompts and an entry-count provenance footer. Every input read must
+be complete and match the requested UTC window. Invalid counts, dates and missing text fail
+closed. Raw entry and audio fields are never copied into the packet. Markdown rendering escapes
+user text, and the structured result is available to a future PDF renderer. No UI, network,
+sharing or native changes. Tests cover empty/sparse/large windows, incomplete reads and privacy.
