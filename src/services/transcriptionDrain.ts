@@ -428,6 +428,312 @@ export async function resumeConsentWaitingTakes(): Promise<void> {
   void drainTranscriptions();
 }
 
+/** What the drain loop should do after one job iteration finishes. */
+type DrainIteration = 'continue' | 'break';
+
+function drainStepForOwnership(job: TranscriptionJob): 'proceed' | DrainIteration {
+  const ownership = guardOwnershipBeforeSubmit(job);
+  if (ownership === 'deferred') return 'break';
+  if (ownership === 'parked') return 'continue';
+  return 'proceed';
+}
+
+function sessionGateForJob(job: TranscriptionJob): { uid: string } | DrainIteration {
+  const uid = activeUid();
+  if (!uid) {
+    queueRuntime.queueState = deferJob(queueRuntime.queueState, job.jobId);
+    return 'break';
+  }
+  if (!isDrainableBy(job, uid)) {
+    queueRuntime.queueState = parkJob(queueRuntime.queueState, job.jobId);
+    return 'continue';
+  }
+  return { uid };
+}
+
+async function processAlreadySubmittedJob(job: TranscriptionJob): Promise<DrainIteration> {
+  const ownership = drainStepForOwnership(job);
+  if (ownership !== 'proceed') return ownership;
+  try {
+    await completeSubmittedJob(job);
+  } catch (e) {
+    if (__DEV__) {
+      console.error('[goodparts] submitted-job cleanup failed:', {
+        jobId: job.jobId,
+        message: (e as Error)?.message ?? String(e),
+      });
+    }
+    Sentry.captureException(e, { tags: { flow: 'completeSubmittedJob' } });
+    notifyFailed(job.jobId, 'Could not finish saving. Please try again.', job.uid);
+    queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
+  }
+  return 'continue';
+}
+
+async function cloudConsentGate(job: TranscriptionJob, transcriber: Transcriber): Promise<DrainIteration | 'proceed'> {
+  if (transcriber.id !== 'cloudAssemblyAI') return 'proceed';
+  const consented = await hasCloudConsentForTake(job);
+  const ownership = drainStepForOwnership(job);
+  if (ownership !== 'proceed') return ownership;
+  if (!consented) {
+    Sentry.addBreadcrumb({
+      category: 'transcription',
+      level: 'info',
+      message: 'take waiting for cloud consent',
+      data: { jobId: job.jobId },
+    });
+    notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid, 'consent');
+    queueRuntime.consentWaiting = new Set([...queueRuntime.consentWaiting, job.jobId]);
+    queueRuntime.queueState = parkJob(queueRuntime.queueState, job.jobId);
+    return 'continue';
+  }
+  return 'proceed';
+}
+
+async function cloudOfflineGate(job: TranscriptionJob, transcriber: Transcriber): Promise<DrainIteration | 'proceed'> {
+  if (
+    transcriber.id !== 'cloudAssemblyAI' ||
+    !shouldQueueForLater({ engine: 'cloudAssemblyAI', online: await isOnlineNow() })
+  ) {
+    return 'proceed';
+  }
+  notifyOffline(job.jobId, job.uid);
+  queueRuntime.queueState = deferJob(queueRuntime.queueState, job.jobId);
+  registerReconnectDrain();
+  return 'break';
+}
+
+async function prepareTranscriber(job: TranscriptionJob, transcriber: Transcriber): Promise<DrainIteration | 'proceed'> {
+  let ready = true;
+  try {
+    await withTimeout(
+      transcriber.prepare(),
+      CONTEXT_READY_TIMEOUT_MS,
+      'Could not start transcription. Please try again.',
+    );
+  } catch {
+    ready = false;
+  }
+  if (!ready) {
+    notifyFailed(job.jobId, 'Could not start transcription. Please try again.', job.uid);
+    queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
+    return 'continue';
+  }
+  return 'proceed';
+}
+
+async function runAsyncCloudUpload(job: TranscriptionJob, uid: string): Promise<DrainIteration> {
+  let ownership = drainStepForOwnership(job);
+  if (ownership !== 'proceed') return ownership;
+  const path = await withTimeout(
+    (async () => {
+      const target = await createEntryAudioUploadUrl(storageObjectKey(job), uid);
+      const sent = await uploadWavFile(
+        target.signedUrl,
+        job.wavUri,
+        () => queueRuntime.discardsInFlight.has(job.jobId),
+      );
+      return sent ? target.path : null;
+    })(),
+    UPLOAD_TIMEOUT_MS,
+    'Upload timed out. Please try again.',
+  );
+  if (path === null || queueRuntime.discardsInFlight.has(job.jobId)) {
+    queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
+    return 'continue';
+  }
+  ownership = drainStepForOwnership(job);
+  if (ownership !== 'proceed') return ownership;
+  try {
+    await notifyAudioUploaded(path, job.durationSec, job.promptId, job.jobId, subjectForJob(job), uid);
+  } catch (e) {
+    if (shouldDiscardUploadedAudio(e)) {
+      await discardUploadedAudio(path);
+    }
+    throw e;
+  }
+  queueRuntime.queueState = complete(queueRuntime.queueState, job.jobId);
+  await persistRemoveJob(job.jobId);
+  await deleteWav(job.wavUri);
+  return 'continue';
+}
+
+async function purgeInadmissibleTranscript(job: TranscriptionJob): Promise<DrainIteration> {
+  const thinOwnership = drainStepForOwnership(job);
+  if (thinOwnership !== 'proceed') return thinOwnership;
+  const wavGone = await deleteWav(job.wavUri);
+  const recordGone = wavGone ? await persistRemoveJob(job.jobId) : false;
+  queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
+  notifyFailed(
+    job.jobId,
+    wavGone
+      ? recordGone
+        ? TRANSCRIPT_TOO_SHORT_MESSAGE
+        : TRANSCRIPT_TOO_SHORT_STUCK_MESSAGE
+      : TRANSCRIPT_TOO_SHORT_KEPT_MESSAGE,
+    job.uid,
+  );
+  return 'continue';
+}
+
+async function submitLocalTranscript(
+  job: TranscriptionJob,
+  uid: string,
+  text: string,
+): Promise<DrainIteration> {
+  const ownership = drainStepForOwnership(job);
+  if (ownership !== 'proceed') return ownership;
+  await notifyTranscribed(
+    text,
+    job.durationSec,
+    job.promptId,
+    job.jobId,
+    storageObjectKey(job),
+    subjectForJob(job),
+    uid,
+  );
+  queueRuntime.queueState = complete(queueRuntime.queueState, job.jobId);
+  await persistRemoveJob(job.jobId);
+  await deleteWav(job.wavUri);
+  return 'continue';
+}
+
+async function runLocalTranscription(
+  job: TranscriptionJob,
+  uid: string,
+  transcriber: Transcriber,
+  discardSignal: AbortSignal,
+): Promise<DrainIteration> {
+  const text = await transcriber.transcribe(job.wavUri, {
+    language: 'en',
+    signal: discardSignal,
+    expectedUid: uid,
+  });
+  if (queueRuntime.discardsInFlight.has(job.jobId)) {
+    queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
+    return 'continue';
+  }
+  if (!isAdmissibleTranscript(text)) {
+    return purgeInadmissibleTranscript(job);
+  }
+  return submitLocalTranscript(job, uid, text);
+}
+
+async function handleTranscriptionFailure(job: TranscriptionJob, e: unknown): Promise<DrainIteration> {
+  if (queueRuntime.discardsInFlight.has(job.jobId)) {
+    queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
+    return 'continue';
+  }
+  if (e instanceof TranscribeOwnershipMismatchError) {
+    const ownership = drainStepForOwnership(job);
+    if (ownership !== 'proceed') return ownership;
+    queueRuntime.queueState = parkJob(queueRuntime.queueState, job.jobId);
+    return 'continue';
+  }
+  const gated = isExpectedGateRejection(e);
+  if (__DEV__) {
+    console.error('[goodparts] background transcription failed:', {
+      jobId: job.jobId,
+      message: (e as Error)?.message ?? String(e),
+    });
+  }
+  const kind = classifyTranscriptionFailure(e, gated);
+  const attempts = (job.networkAttempts ?? 0) + 1;
+  if (shouldRetryTranscription(kind, attempts)) {
+    Sentry.addBreadcrumb({
+      category: 'transcription',
+      level: 'info',
+      message: 'retrying a network-shaped transcription failure',
+      data: { jobId: job.jobId, attempts },
+    });
+    await persistNetworkAttempt(job.jobId, attempts);
+    if (queueRuntime.discardsInFlight.has(job.jobId)) {
+      queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
+      return 'continue';
+    }
+    queueRuntime.queueState = deferJob(queueRuntime.queueState, job.jobId);
+    registerReconnectDrain();
+    scheduleTranscriptionRetry(retryDelayMs(attempts));
+    return 'break';
+  }
+  if (!gated && !isSessionMismatch(e)) {
+    const context = transcriptionSentryContext(e);
+    Sentry.captureException(e, {
+      tags: { flow: 'drainTranscriptions', ...context.tags },
+      extra: context.extra,
+    });
+  }
+  notifyFailed(
+    job.jobId,
+    gated ? SAVE_GATE_MESSAGE : normalizeRecordingError(e, 'Transcription failed'),
+    job.uid,
+  );
+  queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
+  return 'continue';
+}
+
+async function runTranscriptionAttempt(
+  job: TranscriptionJob,
+  uid: string,
+  transcriber: Transcriber,
+  discardSignal: AbortSignal,
+): Promise<DrainIteration> {
+  if (queueRuntime.discardsInFlight.has(job.jobId)) {
+    queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
+    return 'continue';
+  }
+  try {
+    if (
+      shouldUseAsyncTranscription({
+        engine: transcriber.id,
+        durationSec: job.durationSec,
+      })
+    ) {
+      return await runAsyncCloudUpload(job, uid);
+    }
+    return await runLocalTranscription(job, uid, transcriber, discardSignal);
+  } catch (e) {
+    return handleTranscriptionFailure(job, e);
+  }
+}
+
+async function resolveTranscriberForJob(job: TranscriptionJob): Promise<{ transcriber: Transcriber } | DrainIteration> {
+  let transcriber = getActiveTranscriber();
+  const gatedTranscriberId = transcriber.id;
+
+  const consent = await cloudConsentGate(job, transcriber);
+  if (consent !== 'proceed') return consent;
+
+  const offline = await cloudOfflineGate(job, transcriber);
+  if (offline !== 'proceed') return offline;
+
+  transcriber = getActiveTranscriber();
+  if (transcriber.id !== gatedTranscriberId) {
+    queueRuntime.queueState = deferJob(queueRuntime.queueState, job.jobId);
+    return 'continue';
+  }
+
+  const prepared = await prepareTranscriber(job, transcriber);
+  if (prepared !== 'proceed') return prepared;
+
+  return { transcriber };
+}
+
+async function processDrainJob(job: TranscriptionJob, discardSignal: AbortSignal): Promise<DrainIteration> {
+  const session = sessionGateForJob(job);
+  if (session === 'continue' || session === 'break') return session;
+  const { uid } = session;
+
+  if (isAlreadySubmitted(job)) {
+    return processAlreadySubmittedJob(job);
+  }
+
+  const resolved = await resolveTranscriberForJob(job);
+  if (resolved === 'continue' || resolved === 'break') return resolved;
+
+  return runTranscriptionAttempt(job, uid, resolved.transcriber, discardSignal);
+}
+
 /**
  * Single-flight background worker. Drains the FIFO, transcribing one job at a
  * time on whisper's one context. On success: save the entry, drop the job +
@@ -449,438 +755,8 @@ export async function drainTranscriptions(): Promise<void> {
       const job = next.job;
       if (!job) break;
       const discardSignal = holdWorkerJob(job.jobId);
-
-      // "No session yet" and "not this session's job" are different conditions and must
-      // not share a branch. Parking is TERMINAL for this process — a parked job leaves the
-      // runtime queue and nothing re-enqueues it until the next launch — so parking on a
-      // merely-unknown uid would strand every queued take on every cold start, since the
-      // startup sweep runs on mount before auth bootstrap has resolved a uid.
-      const uid = activeUid();
-      if (!uid) {
-        // Defer: keep the job in the queue and stop the pass. No job can drain without a
-        // session, so there is nothing further to try. resumeTranscriptionForSession()
-        // re-kicks this once a uid exists.
-        queueRuntime.queueState = deferJob(queueRuntime.queueState, job.jobId);
-        break;
-      }
-      if (!isDrainableBy(job, uid)) {
-        // Known to belong to someone else: admitting it would file a prior user's audio
-        // under the current account. Parked, not failed — WAV and persisted record kept,
-        // no error card — and drainable again if that account returns, or once a proven
-        // merge re-owns it to the account that is live (adoptMergedTakes). Parking also takes
-        // it out of the runtime queue, without which the drain would meet it at the head
-        // and loop on it forever.
-        queueRuntime.queueState = parkJob(queueRuntime.queueState, job.jobId);
-        continue;
-      }
-
-      // This captured uid equals the take's owner after the gate above. Keep using it
-      // across awaits; a later session read must never become the upload/submit owner.
-      if (isAlreadySubmitted(job)) {
-        const ownership = guardOwnershipBeforeSubmit(job);
-        if (ownership === 'deferred') break;
-        if (ownership === 'parked') continue;
-        try {
-          await completeSubmittedJob(job);
-        } catch (e) {
-          if (__DEV__) {
-            console.error('[goodparts] submitted-job cleanup failed:', {
-              jobId: job.jobId,
-              message: (e as Error)?.message ?? String(e),
-            });
-          }
-          Sentry.captureException(e, { tags: { flow: 'completeSubmittedJob' } });
-          notifyFailed(job.jobId, 'Could not finish saving. Please try again.', job.uid);
-          queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
-        }
-        continue;
-      }
-
-      // Active transcriber must be ready before we hand it the job. Routed
-      // through the Transcriber port (not the whisper-specific ensureContext())
-      // so a cloud-active build never touches the whisper model here. Normally
-      // already prepared by the recording that produced this job; on relaunch
-      // it may not be initialized yet, so lazily prepare it (bounded) so
-      // rehydrated survivors auto-transcribe rather than instantly failing. For
-      // whisper, prepare() IS ensureContext() and already short-circuits
-      // instantly once the context is cached in memory, so this is
-      // behavior-identical to the previous ad-hoc context-variable fast path.
-      // Resolved once for the gates below, and again below the gates: `let`, not `const`, because
-      // the consent-gate await can complete a preference hydration that was still in flight when
-      // this iteration started, and the object used to prepare()/transcribe() must reflect it
-      // rather than whatever the selector returned before hydration landed. Unreachable today
-      // (activeTranscriberId() ignores the stored choice entirely while
-      // ON_DEVICE_TRANSCRIPTION_SELECTABLE is false — see registry.ts), but the two resolutions
-      // keep this correct once that flag flips on.
-      let transcriber = getActiveTranscriber();
-      // The id the gates below evaluate. Compared against the re-resolution after the gates: if a
-      // hydration lands mid-await and flips the active engine, `transcriber` at that point would be
-      // an engine the gates never ran against — an on-device grant (or no grant needed at all)
-      // would silently authorize a cloud upload. Comparing ids, not object identity, is the whole
-      // point: it is exactly the engine identity the consent/offline checks reasoned about.
-      const gatedTranscriberId = transcriber.id;
-
-      // Consent gate (GOO-654): nothing goes to the cloud engine unless the take's owner holds
-      // consent for the CURRENT disclosure. A bumped CLOUD_CONSENT_VERSION leaves every take queued
-      // before the update without it. Such a take waits, like an offline one, rather than failing:
-      // parked (WAV, record and retry budget untouched, card invites consent) and remembered, so the
-      // next consent write re-queues it (resumeConsentWaitingTakes). Parking also takes it out of
-      // the runtime queue, so the drain checks it once per pass rather than looping on it.
-      // Relaunch and Retry reach this without the recording UI, where the prompt lives; the prompt
-      // also opens from the waiting card, and accepting it drains the take.
-      if (transcriber.id === 'cloudAssemblyAI') {
-        const consented = await hasCloudConsentForTake(job);
-        // The session can rotate while that AsyncStorage read is pending (the ownership check at
-        // the head of this iteration is now stale): re-check ownership against the CURRENT session
-        // before acting on the result, and park or defer exactly as that earlier check would.
-        // Otherwise a job owned by A could pass this gate on A's grant and then transcribe/upload
-        // under B once the await resolves.
-        const ownership = guardOwnershipBeforeSubmit(job);
-        if (ownership === 'deferred') break;
-        if (ownership === 'parked') continue;
-        if (!consented) {
-          Sentry.addBreadcrumb({
-            category: 'transcription',
-            level: 'info',
-            message: 'take waiting for cloud consent',
-            data: { jobId: job.jobId },
-          });
-          notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid, 'consent');
-          queueRuntime.consentWaiting = new Set([...queueRuntime.consentWaiting, job.jobId]);
-          queueRuntime.queueState = parkJob(queueRuntime.queueState, job.jobId);
-          continue;
-        }
-      }
-
-      // Offline gate (§9.5): a cloud upload needs connectivity. When offline, don't
-      // attempt a doomed upload — mark the card 'offline' (not failed), leave the job at
-      // the head of the queue via defer(), register a one-shot reconnect re-drain, and
-      // stop this pass. On-device whisper never needs the network, so it never queues.
-      if (
-        transcriber.id === 'cloudAssemblyAI' &&
-        shouldQueueForLater({ engine: 'cloudAssemblyAI', online: await isOnlineNow() })
-      ) {
-        notifyOffline(job.jobId, job.uid);
-        queueRuntime.queueState = deferJob(queueRuntime.queueState, job.jobId);
-        registerReconnectDrain();
-        break;
-      }
-
-      // Re-resolve at the point of use, below every gate's await: see the comment on the first
-      // resolution above.
-      transcriber = getActiveTranscriber();
-
-      // If a preference hydration landed during one of the gate awaits above, `transcriber` here
-      // can now disagree with `gatedTranscriberId` — the engine the consent/offline checks actually
-      // evaluated. Using it anyway would mean an on-device (or already-cloud-consented) gate result
-      // authorizing a DIFFERENT engine's upload, which is exactly the privacy hole this guards:
-      // a take could reach the cloud without the consent gate ever having evaluated the cloud
-      // engine. Fix, not workaround: defer this job (it stays at the head of the runtime queue,
-      // `activeId` cleared) and `continue` so the very next loop iteration re-evaluates it from the
-      // top — ownership check, consent gate and offline gate all re-run against whatever engine is
-      // now active. This provably cannot spin: `getActiveTranscriber()` only changes when a
-      // preference hydration resolves, which happens at most once per app session, so this branch
-      // can defer-and-retry the same job at most once before the two resolutions agree.
-      if (transcriber.id !== gatedTranscriberId) {
-        queueRuntime.queueState = deferJob(queueRuntime.queueState, job.jobId);
-        continue;
-      }
-
-      let ready = true;
-      try {
-        await withTimeout(
-          transcriber.prepare(),
-          CONTEXT_READY_TIMEOUT_MS,
-          'Could not start transcription. Please try again.',
-        );
-      } catch {
-        ready = false;
-      }
-      if (!ready) {
-        notifyFailed(job.jobId, 'Could not start transcription. Please try again.', job.uid);
-        queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
-        continue;
-      }
-
-      // A discard confirmed on this take (a Retry handed it here first) is waiting for the worker
-      // to let go before it deletes anything. Let go before the upload or transcribe starts, again
-      // below before any audio is sent and before the take is handed to the save callback, and
-      // after every failure-path await, rather than send or save a take the user has discarded.
-      // No card update: the discard settles the card. That handoff is the point of no return: the
-      // save's own awaits (the store's session read, then the RPC) run after it and are not
-      // recalled, so a discard confirmed after the handoff waits for the save and then removes
-      // what is left.
-      if (queueRuntime.discardsInFlight.has(job.jobId)) {
-        queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
-        continue;
-      }
-
-      try {
-        if (
-          shouldUseAsyncTranscription({
-            engine: transcriber.id,
-            durationSec: job.durationSec,
-          })
-        ) {
-          // Long cloud take: upload the WAV to Storage and admit an audio-first
-          // entry instead of transcribing locally — AssemblyAI transcribes it
-          // async server-side and the transcript arrives through the entry's
-          // own Realtime pipeline (status 'transcribing' -> ... -> 'enriched').
-          // Any failure here (missing uid, upload, RPC) falls through to the
-          // SAME catch below: WAV + persisted job retained for Retry, exactly
-          // like a failed local transcribe.
-          // storageObjectKey mixes createdAt into the key so a jobId that
-          // recurs after an app restart (transcriptionSeq resets when the
-          // queue is empty at startup) can never upsert over an unrelated
-          // take's still-pending audio — see its doc in transcriptionQueue.ts.
-          // createEntryAudioUploadUrl derives the `{uid}/…` prefix from the session
-          // and refuses outright when that session is not the account that
-          // recorded this take (job.uid) — so a job drained after an account
-          // switch uploads nothing, rather than placing the previous account's
-          // audio under the new account's readable prefix (GOO-557). That refusal,
-          // like any other failure there, lands in the SAME catch below with the
-          // WAV and job retained.
-          // Mint + transfer share ONE timeout budget (not one each) so the
-          // whole async-upload leg stays bounded by UPLOAD_TIMEOUT_MS, same as
-          // the single-call byte-upload this replaced.
-          let ownership = guardOwnershipBeforeSubmit(job);
-          if (ownership === 'deferred') break;
-          if (ownership === 'parked') continue;
-          // The discard gate is read again inside that budget, after minting and before any audio
-          // is sent (uploadWavFile checks it after its last await): a discard confirmed while the
-          // target was minted sends nothing, and the leg resolves null.
-          const path = await withTimeout(
-            (async () => {
-              const target = await createEntryAudioUploadUrl(storageObjectKey(job), uid);
-              const sent = await uploadWavFile(target.signedUrl, job.wavUri, () => queueRuntime.discardsInFlight.has(job.jobId));
-              return sent ? target.path : null;
-            })(),
-            UPLOAD_TIMEOUT_MS,
-            'Upload timed out. Please try again.',
-          );
-          if (path === null || queueRuntime.discardsInFlight.has(job.jobId)) {
-            // Let go without deleting the object, whether or not this attempt uploaded it. This
-            // attempt issued no admit, but the key is the same on every attempt of this job
-            // (storageObjectKey, upserted), so an earlier attempt's admit that timed out may still
-            // have committed an entry that points at it. shouldDiscardUploadedAudio keeps the
-            // object whenever that cannot be ruled out, and so does this: a kept object is one
-            // orphan in a private bucket, a wrong delete strands a saved entry on missing audio.
-            queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
-            continue;
-          }
-          ownership = guardOwnershipBeforeSubmit(job);
-          if (ownership === 'deferred') break;
-          if (ownership === 'parked') continue;
-          try {
-            await notifyAudioUploaded(path, job.durationSec, job.promptId, job.jobId, subjectForJob(job), uid);
-          } catch (e) {
-            // The WAV may be in Storage with no entry claiming it (typically the
-            // RPC hit the trial/quota gate). Nothing server-side will ever
-            // collect an unreferenced object, so remove it here before falling
-            // into the shared failure path below — but ONLY when the failure
-            // proves no entry was admitted. A timeout or dropped connection
-            // doesn't: the RPC can still commit after the client gives up, and
-            // deleting then would strand a real entry on missing audio. See
-            // shouldDiscardUploadedAudio for the full rationale. Best-effort
-            // either way, and the original error is rethrown untouched so the
-            // card copy + retain/retry semantics for the LOCAL WAV and the
-            // persisted job are exactly as before.
-            if (shouldDiscardUploadedAudio(e)) {
-              await discardUploadedAudio(path);
-            }
-            throw e;
-          }
-          // Handoff complete: drop the pending card + the local WAV exactly
-          // like a successful transcribe — the entry's own pipeline card takes
-          // over from here.
-          queueRuntime.queueState = complete(queueRuntime.queueState, job.jobId);
-          await persistRemoveJob(job.jobId);
-          await deleteWav(job.wavUri);
-          continue;
-        }
-
-        // getActiveTranscriber().transcribe() aborts the native op
-        // (handle.stop()) if the timeout fires, so a timed-out transcribe is
-        // cancelled before the NEXT job re-enters whisper's single context.
-        const text = await transcriber.transcribe(job.wavUri, {
-          language: 'en',
-          // Aborted by a discard confirmed on this take (abortWorkerJob). The cloud engine checks
-          // it before the request and hands it to the request, so a take discarded before the send
-          // is not sent and a request in flight is dropped rather than holding up the discard.
-          signal: discardSignal,
-          // The recording account, re-checked by the cloud engine immediately before the request
-          // (GOO-654): the ownership gate above this block ran before the awaits inside
-          // transcribe() (WAV read, session resolution), so it is stale by the time the request
-          // would go out. See TranscribeOwnershipMismatchError below.
-          expectedUid: uid,
-        });
-        if (queueRuntime.discardsInFlight.has(job.jobId)) {
-          queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
-          continue;
-        }
-        if (!isAdmissibleTranscript(text)) {
-          // Empty and thin takes cannot support analysis. Purge before submission;
-          // the panel offers only OK because there is no saved take to retry.
-          //
-          // Ownership is re-checked FIRST, for the same reason the submit path below does it:
-          // the gate above this block ran before the awaits inside transcribe(), so it is
-          // stale. It matters more here than there, because notifyFailed is suppressed for a
-          // non-active owner while this purge is not — so an account switch mid-transcription
-          // would destroy the previous owner's take silently instead of parking it for their
-          // return.
-          const thinOwnership = guardOwnershipBeforeSubmit(job);
-          if (thinOwnership === 'deferred') break;
-          if (thinOwnership === 'parked') continue;
-          // WAV first, record only if the audio actually went — the order discardJobArtifacts
-          // uses and tests. A record that outlives its WAV can never be retried, so the audio
-          // is what has to go first.
-          const wavGone = await deleteWav(job.wavUri);
-          const recordGone = wavGone ? await persistRemoveJob(job.jobId) : false;
-          queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
-          // Both helpers report failure by returning false rather than throwing, and the
-          // dismiss-only copy states "Nothing was saved". That is only true when both
-          // succeeded: a surviving job is re-transcribed on the next launch. When either
-          // did not, say so and keep retry/discard (peekSurfaceState keys the controls off
-          // this exact message).
-          // Three outcomes, not two, because what the user can DO differs in each:
-          //   both gone  -> truly purged, nothing to offer but OK;
-          //   audio gone -> nothing left to re-transcribe, so Retry could only fail;
-          //   audio kept -> the WAV is still on disk, so Retry is genuinely possible.
-          notifyFailed(
-            job.jobId,
-            wavGone
-              ? recordGone
-                ? TRANSCRIPT_TOO_SHORT_MESSAGE
-                : TRANSCRIPT_TOO_SHORT_STUCK_MESSAGE
-              : TRANSCRIPT_TOO_SHORT_KEPT_MESSAGE,
-            job.uid,
-          );
-          continue;
-        }
-        // Save the entry. The save path (store.addEntry) bounds the irreversible
-        // submit itself and treats the post-submit refresh as best-effort, so a
-        // slow reload can't turn a SUCCESSFUL save into a failure->retry->
-        // duplicate. A rejection here means the submit genuinely failed (or the
-        // gate blocked it) -> routed to onFailed below, WAV retained for Retry.
-        // storageObjectKey is reused as the submit idempotency key, not just as an
-        // audio object name: it is `${jobId}-${createdAt}`, both stamped once and
-        // persisted on the job, so a Retry of THIS job re-derives the identical value
-        // and the server resolves it to the entry already admitted. The audio path
-        // already relies on that property for its own upload key.
-        const ownership = guardOwnershipBeforeSubmit(job);
-        if (ownership === 'deferred') break;
-        if (ownership === 'parked') continue;
-        await notifyTranscribed(
-          text,
-          job.durationSec,
-          job.promptId,
-          job.jobId,
-          storageObjectKey(job),
-          // Not `job.subject`: jobs persisted before this field existed have no such
-          // key and must submit as free takes — see subjectForJob.
-          subjectForJob(job),
-          // The recording account, not the live one (GOO-557).
-          uid,
-        );
-        // Success: drop from runtime queue + durable set, then delete the WAV.
-        queueRuntime.queueState = complete(queueRuntime.queueState, job.jobId);
-        await persistRemoveJob(job.jobId);
-        await deleteWav(job.wavUri);
-      } catch (e) {
-        // A discard confirmed while this attempt ran is waiting for the worker to let go, and it
-        // settles the card. No failure card over it, no report, and no retry of a take being
-        // deleted. An engine that stopped for the discard (its signal, above) lands here too.
-        if (queueRuntime.discardsInFlight.has(job.jobId)) {
-          queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
-          continue;
-        }
-        // The cloud engine's own last-instant re-check refused to send (GOO-654): the live
-        // session was no longer this take's owner by the time transcribe() reached the request.
-        // Same treatment as every other ownership check in this function — parked or deferred for
-        // the take's own owner, never failed, and never reported (the guard working as intended).
-        if (e instanceof TranscribeOwnershipMismatchError) {
-          const ownership = guardOwnershipBeforeSubmit(job);
-          if (ownership === 'deferred') break;
-          // 'parked' or (rarely) 'proceed' — activeUid() can already agree with job.uid again by
-          // the time we re-check, even though the engine caught a live session that briefly
-          // disagreed. Either way nothing was sent, so park conservatively rather than treat a
-          // caught cross-account attempt as safe to retry immediately.
-          queueRuntime.queueState = parkJob(queueRuntime.queueState, job.jobId);
-          continue;
-        }
-        // A save gated by the server trial/quota is EXPECTED, not a defect: the
-        // take transcribed fine but submit_entry rejected (the user hit the
-        // paywall). Skip the Sentry report and show a save-specific card message
-        // (Retry-after-subscribe), instead of a raw 'trial_exhausted' code under a
-        // misleading "couldn't transcribe". Either way the WAV + meta are RETAINED.
-        const gated = isExpectedGateRejection(e);
-        if (__DEV__) {
-          console.error('[goodparts] background transcription failed:', {
-            jobId: job.jobId,
-            message: (e as Error)?.message ?? String(e),
-          });
-        }
-
-        // Not every failure is final. A request that never left the device, or a 5xx,
-        // is the far end saying "not now" rather than "no" — and until this existed
-        // both were treated identically to a missing file. GOODPARTS-IOS-16 is the
-        // shape of it: the same edge function answered 200 twenty-two seconds after
-        // the take had already been marked failed and handed to the user to deal with.
-        const kind = classifyTranscriptionFailure(e, gated);
-        const attempts = (job.networkAttempts ?? 0) + 1;
-        if (shouldRetryTranscription(kind, attempts)) {
-          // No notify: the card stays "Transcribing your entry…", which is the truth —
-          // the take is still being worked on. Announcing a blip that clears in five
-          // seconds is precisely the noise this exists to remove.
-          Sentry.addBreadcrumb({
-            category: 'transcription',
-            level: 'info',
-            message: 'retrying a network-shaped transcription failure',
-            data: { jobId: job.jobId, attempts },
-          });
-          await persistNetworkAttempt(job.jobId, attempts);
-          // Read again after the write: a discard confirmed during it holds the take now. Let go
-          // of the job instead of deferring it, which would keep it queued and schedule a retry
-          // that drains a take whose WAV and record the discard is about to delete.
-          if (queueRuntime.discardsInFlight.has(job.jobId)) {
-            queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
-            continue;
-          }
-          queueRuntime.queueState = deferJob(queueRuntime.queueState, job.jobId);
-          // Both recoveries, because they cover different failures: the reconnect hook
-          // catches a real offline→online transition, the timer catches a blip that
-          // never moved the connectivity state. Whichever fires first re-drains; the
-          // other then finds the work already done and no-ops.
-          registerReconnectDrain();
-          scheduleTranscriptionRetry(retryDelayMs(attempts));
-          // Break rather than continue: defer leaves the job at the head of the queue,
-          // so looping would re-pick it immediately and spend the whole budget in one
-          // tight loop with none of the waiting that makes a retry worth doing.
-          break;
-        }
-
-        // session_mismatch is not reported either: the server refused this take because the
-        // session is no longer the account that recorded it, which is the guard working. The
-        // WAV and job are retained like any other failure, so the take is still retryable once
-        // its own account is signed in again (GOO-557).
-        if (!gated && !isSessionMismatch(e)) {
-          // A cloud non-2xx carries its status / proxy headers / body snippet on the
-          // error (transcribeDiagnostics); empty for every other failure (GOO-480).
-          const context = transcriptionSentryContext(e);
-          Sentry.captureException(e, {
-            tags: { flow: 'drainTranscriptions', ...context.tags },
-            extra: context.extra,
-          });
-        }
-        notifyFailed(
-          job.jobId,
-          gated ? SAVE_GATE_MESSAGE : normalizeRecordingError(e, 'Transcription failed'),
-          job.uid,
-        );
-        // Failure: drop from the runtime queue but RETAIN the WAV + persisted
-        // meta so Retry re-transcribes the same file and relaunch auto-retries.
-        queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
-      }
+      const iteration = await processDrainJob(job, discardSignal);
+      if (iteration === 'break') break;
     }
   } finally {
     releaseWorkerJob();

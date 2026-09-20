@@ -48,6 +48,7 @@ describe('the drain asks about the take, not the session', () => {
     const start = source.indexOf('await hasCloudConsentForTake(job)');
     expect(start).toBeGreaterThan(-1);
     const after = source.slice(start, start + 700);
-    expect(after).toContain('guardOwnershipBeforeSubmit(job)');
+    // drainStepForOwnership delegates to guardOwnershipBeforeSubmit for every post-await path.
+    expect(after).toMatch(/guardOwnershipBeforeSubmit\(job\)|drainStepForOwnership\(job\)/);
   });
 });
