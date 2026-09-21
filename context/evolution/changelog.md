@@ -734,3 +734,10 @@ tests cover save ordering, final-step/skip completion, persistence failure and n
 - Expo Network does not report metered/expensive Wi-Fi, and legacy FileSystem has no
   `allowsCellularAccess` download option. This gates starting attempts, not native handover
   during an active transfer or metered-hotspot detection.
+
+## 2026-09-21 — Centralize Live Activity teardown
+
+The Live Activity module now uses one teardown helper for both normal completion and failure
+recovery. Listener removal and all activity/token state reset together, so the next activity
+always starts cleanly and registers a reused push token. Existing native-boundary regression
+coverage verifies both paths.

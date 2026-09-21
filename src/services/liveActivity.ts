@@ -164,6 +164,17 @@ function attachTokenListener(target: Activity): void {
   });
 }
 
+/** Release the module-owned activity state after either terminal path. */
+function clearActivityState(): void {
+  tokenSubscription?.remove();
+  tokenSubscription = null;
+  activity = null;
+  pushToken = null;
+  // The token dies with its activity, so a later activity must publish even if it receives
+  // the same token.
+  publishedToken = null;
+}
+
 /**
  * Start the activity, or update the one already running.
  *
@@ -214,13 +225,7 @@ export async function startOrUpdate(content: LiveActivityContent): Promise<void>
     addAppBreadcrumb('live-activity', 'Live Activity could not start or update', {
       reason: e instanceof Error ? e.message : 'unknown',
     }, 'warning');
-    tokenSubscription?.remove();
-    tokenSubscription = null;
-    activity = null;
-    pushToken = null;
-    // The token dies with its activity, so the memo must not outlive it — otherwise a
-    // later activity that happened to be handed the same token would never be published.
-    publishedToken = null;
+    clearActivityState();
   }
 }
 
@@ -257,12 +262,6 @@ export async function end(content: LiveActivityContent): Promise<void> {
   } finally {
     // Drop the handle either way. A stuck reference would make every later
     // startOrUpdate take the update path against a dead activity.
-    tokenSubscription?.remove();
-    tokenSubscription = null;
-    activity = null;
-    pushToken = null;
-    // The token dies with its activity, so the memo must not outlive it — otherwise a
-    // later activity that happened to be handed the same token would never be published.
-    publishedToken = null;
+    clearActivityState();
   }
 }
