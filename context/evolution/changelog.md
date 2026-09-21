@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-09-21 — Correct App Store privacy metadata (GOO-672)
+
+- Applied owner-approved description, cloud-transcription review instructions and canonical
+  privacy links to version 1.0/build 96; verified by reading App Store Connect back.
+- Published linked Name, Health and Audio Data declarations and journal personalization use.
+- Preserved review credentials. Version remains REJECTED; subscription submission and launch
+  remain separate work. See [verification](../../docs/app-store/GOO-672-verification.md).
+
 ## 2026-09-20 — Distinguish pending microphone checks from denial (GOO-531)
 
 - Hide the permission prompt until the first native read settles, while keeping capture
