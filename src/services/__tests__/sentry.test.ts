@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 import type { Breadcrumb, Event } from '@sentry/core';
-import { filterAppBreadcrumb, sanitizeBreadcrumbUrl, beforeBreadcrumb, addAppBreadcrumb, buildSentryIntegrations, isDevOnlyNativeModuleError, resolveSentryDsn } from '../sentry';
+import { filterAppBreadcrumb, sanitizeBreadcrumbUrl, beforeBreadcrumb, addAppBreadcrumb, buildSentryIntegrations, isDevOnlyNativeModuleError, resolveSentryDsn, shouldReportToSentry } from '../sentry';
 
 jest.mock('@sentry/react-native', () => ({
   addBreadcrumb: jest.fn(),
@@ -248,5 +248,38 @@ describe('resolveSentryDsn', () => {
   it('trims surrounding whitespace rather than passing it to the SDK', () => {
     expect(resolveSentryDsn('ios', { shared: ` ${IOS_DSN}\n` })).toBe(IOS_DSN);
     expect(resolveSentryDsn('android', { android: `\t${ANDROID_DSN} ` })).toBe(ANDROID_DSN);
+  });
+});
+
+describe('shouldReportToSentry', () => {
+  it('reports from a production build', () => {
+    expect(shouldReportToSentry(false)).toBe(true);
+  });
+
+  // The failure this rule exists for: the store-capture simulator run (GOO-692) carried a
+  // DSN, so fifteen unsigned-simulator keychain errors landed in the production project and
+  // auto-filed three P1 issues against two simulator device IDs.
+  it('stays silent in a development build even when a DSN is present', () => {
+    expect(shouldReportToSentry(true)).toBe(false);
+  });
+
+  it('reports from a development build only when explicitly opted in', () => {
+    expect(shouldReportToSentry(true, '1')).toBe(true);
+    expect(shouldReportToSentry(true, 'true')).toBe(true);
+    expect(shouldReportToSentry(true, ' 1 ')).toBe(true);
+  });
+
+  it('treats anything other than an opt-in value as absent', () => {
+    expect(shouldReportToSentry(true, '')).toBe(false);
+    expect(shouldReportToSentry(true, '0')).toBe(false);
+    expect(shouldReportToSentry(true, 'false')).toBe(false);
+    expect(shouldReportToSentry(true, 'yes')).toBe(false);
+    expect(shouldReportToSentry(true, undefined)).toBe(false);
+  });
+
+  // The opt-in is a development affordance and must never be able to silence production.
+  it('ignores the opt-in in a production build', () => {
+    expect(shouldReportToSentry(false, '0')).toBe(true);
+    expect(shouldReportToSentry(false, 'false')).toBe(true);
   });
 });

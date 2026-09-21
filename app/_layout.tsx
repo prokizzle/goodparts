@@ -33,8 +33,8 @@ import {
   beforeBreadcrumb,
   buildSentryIntegrations,
   navigationIntegration,
-  isDevOnlyNativeModuleError,
   resolveSentryDsn,
+  shouldReportToSentry,
 } from "../src/services/sentry";
 import {
   ForegroundHandoffPresenter,
@@ -55,9 +55,18 @@ const sentryDsn = resolveSentryDsn(Platform.OS, {
   android: process.env.EXPO_PUBLIC_SENTRY_DSN_ANDROID,
 });
 
+// A DSN is necessary but not sufficient (GOO-692): a development or simulator build that
+// happens to carry one otherwise reports into the production project alongside shipped
+// installs. Gating `enabled` rather than only `beforeSend` also covers the native side,
+// whose crashes are persisted by the native SDK and sent on the next launch without passing
+// through a JS callback. Set EXPO_PUBLIC_SENTRY_ENABLE_IN_DEV=1 to report from a dev build
+// on purpose.
+const sentryEnabled =
+  !!sentryDsn && shouldReportToSentry(__DEV__, process.env.EXPO_PUBLIC_SENTRY_ENABLE_IN_DEV);
+
 Sentry.init({
   dsn: sentryDsn,
-  enabled: !!sentryDsn,
+  enabled: sentryEnabled,
   debug: __DEV__,
   environment: __DEV__ ? "development" : "production",
   enableAutoSessionTracking: true,
@@ -70,23 +79,20 @@ Sentry.init({
   // buildSentryIntegrations (maskAllText/maskAllImages).
   attachScreenshot: false,
   attachStacktrace: true,
-  enableNativeCrashHandling: !!sentryDsn,
-  enableNative: !!sentryDsn,
-  enableNativeFramesTracking: !!sentryDsn && !isRunningInExpoGo(),
+  enableNativeCrashHandling: sentryEnabled,
+  enableNative: sentryEnabled,
+  enableNativeFramesTracking: sentryEnabled && !isRunningInExpoGo(),
   maxBreadcrumbs: 100,
   integrations: (defaults) => buildSentryIntegrations(defaults),
   beforeBreadcrumb,
+  // Belt and braces alongside `enabled` above: an event constructed before init settles, or
+  // by a path that re-enables the client, still has to pass the same rule. This replaces two
+  // narrower dev-only drops — a Jest guard and the stale-dev-build "native module missing"
+  // crashes (GOODPARTS-IOS-P / -T) — each of which was this rule applied to one symptom.
   beforeSend(event) {
-    if (__DEV__ && Platform.OS === "ios" && process.env.JEST_WORKER_ID) {
-      return null;
-    }
-    // Drop stale-dev-build "native module missing" crashes (GOODPARTS-IOS-P / -T)
-    // in dev only — a self-consistent production build can't produce them, and a
-    // production OTA that references a missing native module still reports.
-    if (__DEV__ && isDevOnlyNativeModuleError(event)) {
-      return null;
-    }
-    return event;
+    return shouldReportToSentry(__DEV__, process.env.EXPO_PUBLIC_SENTRY_ENABLE_IN_DEV)
+      ? event
+      : null;
   },
 });
 

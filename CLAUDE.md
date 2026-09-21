@@ -43,6 +43,7 @@ lived in an excluded file too. Two ways to cover one anyway:
 | Variable | Required | Purpose |
 |----------|----------|---------|
 | `EXPO_PUBLIC_SENTRY_DSN` | Yes | Sentry error reporting |
+| `EXPO_PUBLIC_SENTRY_ENABLE_IN_DEV` | No | `"1"`/`"true"` lets a `__DEV__` build report to Sentry. Off by default: a DSN alone used to be enough, so the store-capture simulator run filed 15 production events and three P1 issues (GOO-692). |
 | `EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY` | Production iOS | RevenueCat IAP |
 | `EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY` | Production Android | RevenueCat IAP |
 | `EXPO_PUBLIC_USE_SUPABASE` | Supabase mode | `"true"` routes to Supabase; else Firebase/Firestore |

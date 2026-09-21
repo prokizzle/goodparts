@@ -148,6 +148,38 @@ export function isDevOnlyNativeModuleError(event: Event): boolean {
   });
 }
 
+/**
+ * The opt-in that lets a development build report anyway, for the one case that needs it:
+ * verifying the Sentry wiring itself. Deliberately an env var rather than an edit to the
+ * rule below, so proving a change works does not mean deleting the guard and forgetting to
+ * put it back.
+ */
+export const SENTRY_DEV_OPT_IN_VALUES = ['1', 'true'];
+
+/**
+ * Whether this build may send events to Sentry at all (GOO-692).
+ *
+ * `environment: __DEV__ ? 'development' : 'production'` TAGS the environment; it does not
+ * suppress it. Any dev or simulator build carrying a DSN reports into the same project as
+ * shipped installs, and the store-capture simulator run proved what that costs: fifteen
+ * events from an unsigned build whose keychain has no entitlement, filed against two
+ * simulator device IDs, auto-raised as three P1 issues (GOO-689/690/691) and marked
+ * escalating. Nothing there could happen to a signed device build.
+ *
+ * This supersedes the two narrower `__DEV__` drops `beforeSend` used to carry — a Jest-only
+ * guard and `isDevOnlyNativeModuleError` — both of which were this rule applied to one
+ * symptom each. `isDevOnlyNativeModuleError` stays exported: it describes a class of event,
+ * and that classification is still worth naming and testing even though no caller drops on
+ * it any more.
+ *
+ * The opt-in cannot silence production: `isDev` decides first, and a production build
+ * reports whatever the variable says.
+ */
+export function shouldReportToSentry(isDev: boolean, devOptIn?: string): boolean {
+  if (!isDev) return true;
+  return SENTRY_DEV_OPT_IN_VALUES.includes((devOptIn ?? '').trim());
+}
+
 export type AppBreadcrumbLevel = 'debug' | 'info' | 'warning' | 'error';
 
 export function addAppBreadcrumb(
