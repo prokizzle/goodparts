@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-09-21 — Refuse new collection for a withdrawn account (GOO-684)
+
+- The four admit RPCs (`submit_entry`, `submit_audio_entry`, `reanalyze_entry`, `seed_prompts`)
+  refuse once the account has withdrawn consent to collection, checked immediately after the
+  account lock so the gate cannot race an in-flight submit.
+- Enforced in the database because that is the only layer old builds reach: a store build on an
+  older runtime version never receives an OTA, so a client-side check alone could never cover
+  them. The app translates the new `processing_withdrawn` code into words rather than showing
+  the bare server token.
+- Withdrawing optional sharing alone blocks nothing, and reads stay allowed throughout — a
+  withdrawal must not read as a deletion.
+- No dependency or native configuration changes; OTA-safe.
+
 ## 2026-09-21 — Correct App Store privacy metadata (GOO-672)
 
 - Applied owner-approved description, cloud-transcription review instructions and canonical

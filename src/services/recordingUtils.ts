@@ -1,3 +1,4 @@
+import { CONSENT_WITHDRAWN_MESSAGE, isProcessingWithdrawnRefusal } from './consentGate';
 // base.en (≈148 MB) over small.en (≈488 MB): the large first-run download was the
 // single biggest reliability risk — timeouts + OOM on cellular/low-RAM devices and a
 // dead-end during App Review (Guideline 2.1). base.en downloads ~3.3x faster/more
@@ -405,8 +406,15 @@ export function appStateAutoStopAction(
 /**
  * Narrow an unknown caught value to a user-facing string. Falls back to
  * `fallback` when the value can't be coerced to a meaningful message.
+ *
+ * Server REFUSALS are translated before the raw message is used (GOO-684). This function
+ * otherwise passes `error.message` through verbatim, which is right for copy the server wrote
+ * for a person but wrong for a policy code: a withdrawn account would be shown the bare token
+ * `processing_withdrawn [code=P0001]`. Handled here rather than at each call site because this
+ * is the one place every caught recording error is turned into words.
  */
 export function normalizeRecordingError(error: unknown, fallback: string): string {
+  if (isProcessingWithdrawnRefusal(error)) return CONSENT_WITHDRAWN_MESSAGE;
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === 'string' && error.length > 0) return error;
   return fallback;

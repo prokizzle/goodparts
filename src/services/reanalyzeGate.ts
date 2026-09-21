@@ -17,6 +17,8 @@
  * Pure: no I/O, no clock, no mutation.
  */
 
+import { CONSENT_WITHDRAWN_MESSAGE, isProcessingWithdrawnRefusal } from './consentGate';
+
 /**
  * The server's marker for the daily allowance.
  *
@@ -57,6 +59,13 @@ export function isReanalyzeQuotaRefusal(value: unknown): boolean {
 export function retryOutcome(value: unknown, fallback: string): RetryOutcome {
   if (isReanalyzeQuotaRefusal(value)) {
     return { message: REANALYZE_QUOTA_MESSAGE, report: false };
+  }
+  // reanalyze_entry is one of the four RPCs that refuse a withdrawn account (GOO-684), so this
+  // surface can receive that refusal too. Same reasoning as the quota above: a consent gate
+  // doing its job is not a fault, so it gets words rather than the bare code, and no Sentry
+  // event — reporting it would bury real pipeline faults under a setting working correctly.
+  if (isProcessingWithdrawnRefusal(value)) {
+    return { message: CONSENT_WITHDRAWN_MESSAGE, report: false };
   }
   return { message: fallback, report: true };
 }

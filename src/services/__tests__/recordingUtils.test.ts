@@ -624,3 +624,18 @@ describe('audioFocusStopAction — silenced (GOO-500 review)', () => {
     expect(audioFocusStopAction('silenced')).toBe('stop');
   });
 });
+
+// GOO-684: this is the one place every caught recording error becomes words, so the consent
+// refusal has to be translated here or the user is shown the bare server token.
+it('translates a consent refusal instead of showing the raw server code', () => {
+  const copy = normalizeRecordingError(new Error('processing_withdrawn [code=P0001]'), 'fallback');
+  expect(copy).not.toContain('processing_withdrawn');
+  expect(copy).not.toContain('P0001');
+  expect(copy.toLowerCase()).toContain('existing entries');
+});
+
+it('still passes an ordinary error message through unchanged', () => {
+  expect(normalizeRecordingError(new Error('Network request failed'), 'fallback'))
+    .toBe('Network request failed');
+});
+

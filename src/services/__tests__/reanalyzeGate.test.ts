@@ -46,3 +46,14 @@ describe('retryOutcome', () => {
     expect(retryOutcome('boom', FALLBACK)).toEqual({ message: FALLBACK, report: true });
   });
 });
+
+// GOO-684: reanalyze_entry is one of the four RPCs that refuse a withdrawn account, so this
+// surface receives that refusal too. Like the quota it is a policy working, not a fault: words
+// rather than the bare code, and no Sentry event.
+it('treats a consent withdrawal as a refusal, not a fault', () => {
+  const outcome = retryOutcome(new Error('processing_withdrawn [code=P0001]'), 'fallback');
+  expect(outcome.report).toBe(false);
+  expect(outcome.message).not.toContain('processing_withdrawn');
+  expect(outcome.message.toLowerCase()).toContain('existing entries');
+});
+
