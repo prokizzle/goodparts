@@ -15,6 +15,10 @@ observation (see [Insights](feature-insights.md)).
 
 Cancelling microphone opening waits for native teardown before another take can start.
 
+The initial microphone permission check is unknown until it settles: capture stays disabled,
+but no denial prompt flashes. A failed check explains the problem and keeps the permission
+action available for another attempt. The journal stays readable throughout (GOO-531).
+
 **While recording.** A recording surface stays on screen for the whole take, so the user can
 move between tabs, read an old entry, or look at a part, and still see how long they have
 been speaking and stop from wherever they are. It can be collapsed to a slim bar, and it

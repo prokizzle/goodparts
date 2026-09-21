@@ -6,7 +6,7 @@ import { confirmDestructive } from '../../primitives/confirmDestructive';
 import JournalTab from '../../../../app/(tabs)/journal';
 import { useJournalStore } from '../../../store/journalStore';
 
-let mockMicGranted = true;
+let mockMicGranted: boolean | null = true;
 const mockRefreshPermission = jest.fn();
 const mockBeginRecord = jest.fn(() => false);
 const mockHeroProps: { current: Record<string, any> } = { current: {} };
@@ -256,8 +256,8 @@ describe('JournalTab, unreadable session (GOO-535)', () => {
   });
 });
 
-it('keeps the journal and prompt card mounted without mic access, with capture disabled', async () => {
-  mockMicGranted = false;
+it.each([false, null])('keeps the journal mounted with capture disabled when mic access is %s', async granted => {
+  mockMicGranted = granted;
   await render(<JournalTab />);
   expect(screen.getByText('Your journal')).toBeTruthy();
   expect(mockHeroProps.current.recordDisabled).toBe(true);

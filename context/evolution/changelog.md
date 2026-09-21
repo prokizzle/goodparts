@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-09-20 — Distinguish pending microphone checks from denial (GOO-531)
+
+- Hide the permission prompt until the first native read settles, while keeping capture
+  disabled and the journal readable.
+- Show the existing retryable error message on failed permission reads, including refresh
+  failures after a grant request. Successful refresh clears the failure state.
+- Regression tests drive the real hook and native-edge failures; no native or dependency changes.
+
 ## 2026-09-20 — Recover merged reflections (GOO-593)
 
 - A queued reflection rejected because its part/person was folded by an account merge can

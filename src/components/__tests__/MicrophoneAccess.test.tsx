@@ -48,6 +48,9 @@ async function pressEnable() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  audio.getRecordingPermissionsAsync.mockReset();
+  audio.requestRecordingPermissionsAsync.mockReset();
+  jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
   (usePermissions as jest.Mock).mockReturnValue({ allGranted: false, canAskAgain: true, refresh: jest.fn().mockResolvedValue(undefined) });
 });
 
@@ -165,4 +168,55 @@ it('replaces denial in the shared reflection modal and journal footer with recov
   await fireEvent.press(screen.getByText('Open Settings'));
   expect(settings).toHaveBeenCalledTimes(2);
   settings.mockRestore();
+});
+
+it('shows no denial prompt while the initial permission read is unresolved', async () => {
+  (usePermissions as jest.Mock).mockImplementation(jest.requireActual('../../hooks/usePermissions').usePermissions);
+  let resolve!: (permission: { granted: boolean; canAskAgain: boolean }) => void;
+  audio.getRecordingPermissionsAsync.mockReturnValue(new Promise(done => { resolve = done; }));
+  const onGranted = jest.fn();
+  await render(<MicrophoneAccess onGranted={onGranted} />);
+  expect(screen.toJSON()).toBeNull();
+  expect(onGranted).not.toHaveBeenCalled();
+  await act(async () => resolve({ granted: true, canAskAgain: true }));
+  expect(screen.toJSON()).toBeNull();
+  expect(onGranted).toHaveBeenCalledTimes(1);
+});
+
+it('explains a failed initial check and recovers on the next tap', async () => {
+  (usePermissions as jest.Mock).mockImplementation(jest.requireActual('../../hooks/usePermissions').usePermissions);
+  audio.getRecordingPermissionsAsync.mockRejectedValueOnce(new Error('bridge unavailable'));
+  const onGranted = jest.fn();
+  await render(<MicrophoneAccess onGranted={onGranted} />);
+  expect(screen.getByText(MIC_PERMISSION_ERROR)).toBeTruthy();
+  expect(onGranted).not.toHaveBeenCalled();
+  audio.getRecordingPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true });
+  await pressEnable();
+  expect(screen.toJSON()).toBeNull();
+  expect(onGranted).toHaveBeenCalledTimes(1);
+});
+
+it('explains a failed refresh after a successful permission request', async () => {
+  (usePermissions as jest.Mock).mockImplementation(jest.requireActual('../../hooks/usePermissions').usePermissions);
+  audio.getRecordingPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true });
+  audio.requestRecordingPermissionsAsync.mockImplementationOnce(async () => {
+    audio.getRecordingPermissionsAsync.mockRejectedValue(new Error('bridge unavailable'));
+    return { granted: true };
+  });
+  const onGranted = jest.fn();
+  await render(<MicrophoneAccess onGranted={onGranted} />);
+  await pressEnable();
+  expect(screen.getByText(MIC_PERMISSION_ERROR)).toBeTruthy();
+  expect(onGranted).not.toHaveBeenCalled();
+});
+
+it('explains a rejected native permission prompt and permits another attempt', async () => {
+  audio.getRecordingPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true });
+  audio.requestRecordingPermissionsAsync.mockRejectedValueOnce(new Error('bridge unavailable'));
+  await render(<MicrophoneAccess />);
+  await pressEnable();
+  expect(screen.getByText(MIC_PERMISSION_ERROR)).toBeTruthy();
+  audio.requestRecordingPermissionsAsync.mockResolvedValue({ granted: true });
+  await pressEnable();
+  expect(screen.queryByText(MIC_PERMISSION_ERROR)).toBeNull();
 });

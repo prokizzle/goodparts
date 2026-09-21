@@ -20,7 +20,7 @@ export const MIC_PERMISSION_DENIED =
   'GoodParts needs the microphone to record. Tap again to allow it, or turn it on in Settings.';
 
 export function MicrophoneAccess({ onGranted }: MicrophoneAccessProps) {
-  const { allGranted, canAskAgain, refresh } = usePermissions();
+  const { allGranted, checkFailed, canAskAgain, refresh } = usePermissions();
   const [requesting, setRequesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const micCopy = copyForPermission('mic');
@@ -31,7 +31,7 @@ export function MicrophoneAccess({ onGranted }: MicrophoneAccessProps) {
     }
   }, [allGranted, onGranted]);
 
-  if (allGranted) return null;
+  if (allGranted !== false) return null;
 
   const handleGrantMic = async () => {
     setRequesting(true);
@@ -57,11 +57,12 @@ export function MicrophoneAccess({ onGranted }: MicrophoneAccessProps) {
     }
   };
 
+  const visibleError = error || (checkFailed ? MIC_PERMISSION_ERROR : null);
   return (
     <View style={styles.container}>
       <PermissionRow item={micCopy} />
       <PermissionsActionRow item={micCopy} requesting={requesting} onPress={handleGrantMic} opensSettings={!canAskAgain} />
-      {error ? <InlineError message={error} style={styles.error} /> : null}
+      {visibleError ? <InlineError message={visibleError} style={styles.error} /> : null}
     </View>
   );
 }
