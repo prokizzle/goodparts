@@ -1028,12 +1028,17 @@ function clearRecordingTimer(): void {
   if (timer) { clearInterval(timer); timer = null; }
 }
 
-function resetRecorderState(): void {
+/** Release resources shared by a completed, cancelled, or replaced live take. */
+function releaseLiveRecordingResources(): void {
   clearRecordingTimer();
   if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
   releaseAudioFocus();
   clearArmedAutoStop();
   releaseScreenAwake();
+}
+
+function resetRecorderState(): void {
+  releaseLiveRecordingResources();
   capture = null;
   isProcessingStop = false;
   trackedDuration = 0;
@@ -1157,11 +1162,7 @@ function detachRunningCapture(): {
   };
   capture = null;
   isProcessingStop = true;
-  clearRecordingTimer();
-  if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
-  releaseAudioFocus();
-  clearArmedAutoStop();
-  releaseScreenAwake();
+  releaseLiveRecordingResources();
   return detached;
 }
 
