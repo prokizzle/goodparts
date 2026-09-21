@@ -59,6 +59,10 @@ When on-device model preparation fails, returning to the app or restoring connec
 again automatically. A mic tap first shows the failure before retrying. A native initialization
 failure preserves validated model bytes rather than forcing another large download.
 
+Startup has one 15-second budget for authentication, pending account merges and loading the
+journal. A stalled attempt shows the existing Retry state and preserves any visible entries.
+Late responses from that attempt cannot clear the error or overwrite a newer attempt (GOO-529).
+
 **The feed.** Entries are listed newest first under a day header, with a greeting that shows
 the current streak and when the last entry was. The list can be filtered to everything, the
 ones still being analyzed, the finished ones, or the failed ones, and pages in more entries

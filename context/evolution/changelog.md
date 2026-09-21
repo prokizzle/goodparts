@@ -8,6 +8,14 @@
   failures after a grant request. Successful refresh clears the failure state.
 - Regression tests drive the real hook and native-edge failures; no native or dependency changes.
 
+## 2026-09-20 — Bound startup loading (GOO-529)
+
+- Give authentication, pending-merge redemption and the first journal load one 15-second
+  budget. A hung request now reaches the existing error/Retry state.
+- Ignore results from timed-out or superseded bootstrap attempts, including journal load
+  success/failure and prompt seeding; retain existing account-change guards and merge retries.
+- Applies to Supabase and the Firebase fallback. No native or dependency changes.
+
 ## 2026-09-20 — Recover merged reflections (GOO-593)
 
 - A queued reflection rejected because its part/person was folded by an account merge can

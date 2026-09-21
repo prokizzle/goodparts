@@ -163,7 +163,8 @@ export interface JournalState {
   failPendingTranscription: (jobId: string, error: string) => void;
   markOfflineTranscription: (jobId: string) => void;
   resolvePendingTranscription: (jobId: string) => void;
-  loadAll: () => Promise<void>;
+  /** Optional bootstrap guard prevents expired attempts from applying late data/errors. */
+  loadAll: (isCurrent?: () => boolean) => Promise<void>;
   retryPendingMerge: () => Promise<void>;
   dismissPendingMergeFailureNotice: () => void;
   clearAccountScopedState: () => void;

@@ -13,7 +13,7 @@ jest.mock('firebase/firestore', () => ({
   onSnapshot: jest.fn(),
   updateDoc: jest.fn(),
 }));
-jest.mock('../../firebase/config', () => ({ db: {}, ensureAuthenticated: jest.fn() }));
+jest.mock('../../firebase/config', () => ({ db: {}, ensureAuthenticated: jest.fn(), abandonFirebaseAuth: jest.fn() }));
 
 let mockUseSupabase = true;
 jest.mock('../../supabase/config', () => ({
@@ -21,6 +21,7 @@ jest.mock('../../supabase/config', () => ({
     return mockUseSupabase;
   },
   ensureSupabaseAuth: jest.fn(),
+  abandonSupabaseBootstrap: jest.fn(),
   supabase: { auth: { onAuthStateChange: jest.fn(() => ({ data: { subscription: { unsubscribe: jest.fn() } } })) } },
 }));
 jest.mock('../../supabase/auth', () => ({ redeemPendingMergeClaim: jest.fn() }));

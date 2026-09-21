@@ -11,6 +11,7 @@ import type { Auth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import ReactNativeAsyncStorage from '@react-native-async-storage/async-storage';
 import { isAuthAlreadyInitialized } from './authHelpers';
+import { createAttemptFence, SupersededAttemptError } from '../services/attemptFence';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyCE2T_97YDyLUhrpgGND_b9898EGy8EzHc',
@@ -43,17 +44,64 @@ function createAuth(): Auth {
 export const auth = createAuth();
 export const db = getFirestore(app);
 
-export async function ensureAuthenticated(): Promise<string> {
+/**
+ * One attempt at a time, and only the newest may sign in (GOO-529).
+ *
+ * This had no single-flight at all: every call installed another `onAuthStateChanged` listener
+ * — torn down only on the settled path — and could call `signInAnonymously` of its own. The
+ * bootstrap deadline made that reachable in an ordinary flow rather than only under a race:
+ * hang, Retry, Retry leaks a listener each time and can mint more than one anonymous account,
+ * leaving Firebase on a different uid than the bootstrap adopted.
+ *
+ * The mirror image of the Supabase path, which has a single-flight that is too durable to
+ * release when it hangs. Both now answer to the same rule: one attempt in flight, superseded
+ * attempts tear down and refuse to mint.
+ */
+const firebaseAuthFence = createAttemptFence();
+let authInFlight: Promise<string> | null = null;
+
+export function ensureAuthenticated(): Promise<string> {
+  if (!authInFlight) {
+    const attempt = firebaseAuthFence.begin();
+    authInFlight = runFirebaseAuth(attempt).finally(() => {
+      if (firebaseAuthFence.isCurrent(attempt)) authInFlight = null;
+    });
+  }
+  return authInFlight;
+}
+
+/**
+ * Give up on the attempt in flight so the next `ensureAuthenticated()` starts a fresh one, and
+ * revoke its permission to sign in. The Firebase fallback's counterpart to
+ * `abandonSupabaseBootstrap()`; see there for why the deadline needs it.
+ */
+export function abandonFirebaseAuth(): void {
+  firebaseAuthFence.abandon();
+  authInFlight = null;
+}
+
+function runFirebaseAuth(attempt: number): Promise<string> {
   return new Promise((resolve, reject) => {
     let settled = false;
+    // Every exit tears the listener down, including supersession — the leak was that only the
+    // settled paths did.
+    const finish = (run: () => void) => {
+      if (settled) return;
+      settled = true;
+      unsubscribe();
+      run();
+    };
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (settled) return;
-      if (user) { settled = true; unsubscribe(); resolve(user.uid); }
-      else {
-        signInAnonymously(auth).then((cred) => {
-          if (!settled) { settled = true; unsubscribe(); resolve(cred.user.uid); }
-        }).catch((e) => { if (!settled) { settled = true; unsubscribe(); reject(e); } });
-      }
+      if (!firebaseAuthFence.isCurrent(attempt)) { finish(() => reject(new SupersededAttemptError('Firebase auth'))); return; }
+      if (user) { finish(() => resolve(user.uid)); return; }
+      // Re-checked immediately before the mint, not only on entry: the wait for this callback is
+      // where a deadline lands. A superseded attempt that signed in here would hand the app an
+      // orphaned anonymous account, or a uid the bootstrap never adopted.
+      if (!firebaseAuthFence.isCurrent(attempt)) { finish(() => reject(new SupersededAttemptError('Firebase auth'))); return; }
+      signInAnonymously(auth)
+        .then((cred) => finish(() => resolve(cred.user.uid)))
+        .catch((e) => finish(() => reject(e)));
     });
   });
 }

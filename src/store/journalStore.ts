@@ -3,8 +3,8 @@ import { AppState } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from '../services/sentry';
 import { collection, query, orderBy, limit, getDocs, getDoc, doc, updateDoc, Timestamp } from 'firebase/firestore';
-import { db, ensureAuthenticated } from '../firebase/config';
-import { USE_SUPABASE, ensureSupabaseAuth, startFreshSession, supabase } from '../supabase/config';
+import { abandonFirebaseAuth, db, ensureAuthenticated } from '../firebase/config';
+import { USE_SUPABASE, abandonSupabaseBootstrap, ensureSupabaseAuth, startFreshSession, supabase } from '../supabase/config';
 import { redeemPendingMergeClaim } from '../supabase/auth';
 import * as sb from '../supabase/journal';
 import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboardingProfile';
@@ -36,6 +36,7 @@ import {
   submitFirebaseTextEntry,
 } from './entrySubmitFlow';
 import {
+  BOOTSTRAP_TIMEOUT_MS,
   locallyReadInsightIds,
   MAX_RELOAD,
   PAGE_SIZE,
@@ -81,6 +82,7 @@ export type { PendingTranscription } from './pendingTranscriptions';
  * trigger renders, and only loadAll reads it.
  */
 const loads = createLoadSequencer();
+let bootstrapGeneration = 0;
 
 /**
  * Counts loadMoreEntries requests, so a page that is dropped clears the footer spinner only while
@@ -200,7 +202,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
 
   initialize: async () => {
     addAppBreadcrumb('auth', 'Journal store bootstrap started');
-    try {
+    const generation = ++bootstrapGeneration;
+    let active = true;
+    const isCurrent = () => active && generation === bootstrapGeneration;
+    let failureSession = captureSession(() => get().sessionIdentity());
+    const bootstrap = async () => {
       // No pre-clear needed on the Supabase path: `syncAuthSession` already adopted and cleared
       // at the swap, before the sign-in call that switched accounts returned — so by the time
       // this runs, a failed auth read below leaves the NEW account's empty store, never the
@@ -209,6 +215,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       const epochBeforeAuth = get().sessionEpoch;
       const uidBeforeAuth = get().uid;
       const uid = USE_SUPABASE ? await ensureSupabaseAuth() : await ensureAuthenticated();
+      if (!isCurrent()) return;
       if (USE_SUPABASE) {
         // The auth subscription is the authority on which account the store holds, and it is
         // newer than this read whenever the two disagree. If any session transition landed
@@ -264,9 +271,25 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // once nativeSignIn returns, and the foreground retry reloads while the store is on the
       // account the rows moved into (GOO-523).
       const bootstrapSession = captureSession(() => get().sessionIdentity());
+      failureSession = bootstrapSession;
       let claim: PendingClaimOutcome | null = null;
       if (USE_SUPABASE) {
-        claim = await redeemPendingMergeClaim(bootstrapSession.isCurrent, uid, 'bootstrap');
+        claim = await redeemPendingMergeClaim(() => isCurrent() && bootstrapSession.isCurrent(), uid, 'bootstrap');
+        if (!isCurrent()) {
+          // The deadline (or a newer bootstrap) landed while the redemption was in flight. This
+          // bootstrap writes nothing from here on, but the redemption may still have COMMITTED —
+          // the rows moved into this account — and every guard below returns early, so without a
+          // hand-over nothing reloads them and a spent claim's notice is never published: the
+          // journal stays hidden until some unrelated foreground or reconnect trigger fires.
+          //
+          // loadLanded is false because this bootstrap never reached loadAll, so the reload is
+          // still owed. Scoped to the session that was redeemed for: an outcome belonging to an
+          // account that is already gone must not schedule work against whichever account is live
+          // now (GOO-556). scheduleAfter itself ignores outcomes that need neither a reload nor a
+          // notice, so an aborted redeem costs nothing here.
+          if (bootstrapSession.isCurrent()) mergeClaimRetry.scheduleAfter(claim, uid, false);
+          return;
+        }
         if (claim.kind === 'merged') {
           addAppBreadcrumb('auth', 'Pending account merge completed');
         } else if (claim.kind === 'busy') {
@@ -290,7 +313,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // keeps the debt (GOO-523). A spent claim's notice is not lost with such a load either:
       // not_anonymous shows from this hand-over, and claim_not_found is owed with the debt (GOO-524).
       if (claim && handsOverBeforeLoad(claim)) mergeClaimRetry.scheduleAfter(claim, uid, false);
-      await get().loadAll();
+      await get().loadAll(isCurrent);
+      if (!isCurrent()) return;
       // And after the load. If the session moved while it was in flight, loadAll dropped its
       // writes without setting `error`, so the seed gate below would read an empty store as a
       // brand-new user and seed the new session while its journal was never loaded (GOO-556).
@@ -322,7 +346,26 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // `entries` empty), so seeding off a failed load would read a stale empty
       // entries array and spuriously seed a returning user.
       if (!get().error) void get().maybeSeedOnboardingPrompts();
+    };
+    try {
+      await withStoreTimeout(bootstrap(), BOOTSTRAP_TIMEOUT_MS, 'Loading your journal timed out. Please try again.');
     } catch (e) {
+      // Release the auth attempt this bootstrap was waiting on, whatever failed it (GOO-529).
+      // `withStoreTimeout` cannot cancel the work it wraps, so on a deadline the auth call is
+      // still running and still owns its single-flight slot. Without this, the Retry the user
+      // is about to be offered re-joins that same dead promise and times out again, forever.
+      // It also revokes the abandoned attempt's permission to sign in, so it cannot mint an
+      // anonymous account the store would then adopt from `onAuthStateChange`.
+      //
+      // Unconditional rather than timeout-only: a bootstrap that failed for any reason has
+      // stopped waiting, and both helpers are no-ops when nothing is in flight.
+      if (USE_SUPABASE) abandonSupabaseBootstrap();
+      else abandonFirebaseAuth();
+      if (!isCurrent()) return;
+      if (!failureSession.isCurrent()) {
+        void get().initialize();
+        return;
+      }
       addAppBreadcrumb('auth', 'Journal store bootstrap failed', undefined, 'warning');
       Sentry.captureException(toError(e), {
         tags: {
@@ -333,6 +376,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         },
       });
       set({ error: String(e), isLoading: false, sessionUnreadable: sessionUnreadableFrom(e) });
+    } finally {
+      active = false;
     }
   },
 
@@ -486,7 +531,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   resolvePendingTranscription: (jobId) =>
     set((s) => ({ pendingTranscriptions: resolvePending(s.pendingTranscriptions, jobId) })),
 
-  loadAll: async () => {
+  loadAll: async (isCurrent = () => true) => {
     const { uid } = get();
     if (!uid) return;
     // Captured before the fetches start, checked before each write: six requests fan out
@@ -535,6 +580,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           // Prompts are non-critical; keep the current set on a fetch failure.
           sb.loadPrompts(20).catch(() => get().serverPrompts),
         ]);
+        if (!isCurrent()) return;
         // More pages remain iff the probe row came back; trim it before mapping.
         const hasMore = e.length > reloadLimit;
         const reloaded = hasMore ? e.slice(0, reloadLimit) : e;
@@ -579,6 +625,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         getDocs(query(collection(db, 'users', uid, 'insights'), orderBy('createdAt', 'desc'), limit(20))),
       ]);
 
+      if (!isCurrent()) return;
       const entries = mapFirestoreEntries(entrySnap);
       const parts = mapFirestoreParts(partSnap);
       const mentions = mapFirestoreMentions(mentionSnap);
@@ -600,6 +647,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         });
       });
     } catch (e) {
+      if (!isCurrent()) return;
       // GOO-507: capture the normalized Error, never the raw thrown value —
       // Supabase/Firestore reject with plain objects, and a raw capture produced
       // production events titled "loadAll" with an empty message and no stack.

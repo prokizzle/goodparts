@@ -10,6 +10,7 @@ import {
   secureSessionStorage,
 } from './secureStorage';
 import { resolveAnonymousSignInGate } from '../services/secureStoreAccess';
+import { createAttemptFence, SupersededAttemptError } from '../services/attemptFence';
 import {
   SESSION_UNREADABLE_COUNT_KEY,
   SessionUnreadableError,
@@ -68,6 +69,12 @@ let signInInFlight: Promise<string> | null = null;
 /** The whole of ensureSupabaseAuth() or startFreshSession(), from its first read to its result. */
 let bootstrapInFlight: Promise<string> | null = null;
 /**
+ * Which bootstrap attempt may still mint (GOO-529). See attemptFence.ts for why refusing the
+ * MINT is the only effective fence: the store adopts sessions from `onAuthStateChange`, so
+ * discarding a superseded attempt's return value does not stop it taking over the account.
+ */
+const bootstrapFence = createAttemptFence();
+/**
  * Whether this process has already counted an unreadable-session launch (GOO-535). Module state
  * is per process, so this is "per launch": a Retry inside one launch must never move the count.
  */
@@ -109,13 +116,37 @@ export function ensureSupabaseAuth(): Promise<string> {
   // sign-in step at the end. requireSupabaseSession() waits on this, and a data call made while
   // the marker and blob probes below are still running would otherwise find no session and
   // nothing in flight, and give up (GOO-559). It also dedupes concurrent bootstraps end to end.
-  bootstrapInFlight ??= runSupabaseBootstrap().finally(() => {
-    bootstrapInFlight = null;
-  });
+  if (!bootstrapInFlight) {
+    const attempt = bootstrapFence.begin();
+    bootstrapInFlight = runSupabaseBootstrap(attempt).finally(() => {
+      // Only the attempt that still owns the slot may clear it. An abandoned one settling later
+      // must not wipe the retry that replaced it (GOO-529).
+      if (bootstrapFence.isCurrent(attempt)) bootstrapInFlight = null;
+    });
+  }
   return bootstrapInFlight;
 }
 
-async function runSupabaseBootstrap(): Promise<string> {
+/**
+ * Give up on the bootstrap in flight so the next `ensureSupabaseAuth()` starts a fresh one
+ * (GOO-529).
+ *
+ * The journal store bounds its bootstrap with a deadline, but `withStoreTimeout` cannot cancel
+ * the work it wraps. Without this, the timed-out attempt keeps owning `bootstrapInFlight`
+ * forever when it hangs, so tapping Retry re-joins the same dead promise and times out again —
+ * indefinitely. Superseding it frees the slot AND revokes its permission to mint, so the
+ * abandoned attempt cannot sign in an anonymous user the store would then adopt.
+ *
+ * Deliberately does not reject the outstanding promise: `requireSupabaseSession()` may be
+ * awaiting it, and a rejection there would surface as a data error rather than the retry the
+ * user is being offered. It is left to settle and be ignored.
+ */
+export function abandonSupabaseBootstrap(): void {
+  bootstrapFence.abandon();
+  bootstrapInFlight = null;
+}
+
+async function runSupabaseBootstrap(attempt: number): Promise<string> {
   if (!USE_SUPABASE) {
     throw new Error('ensureSupabaseAuth called while EXPO_PUBLIC_USE_SUPABASE is not enabled');
   }
@@ -150,6 +181,13 @@ async function runSupabaseBootstrap(): Promise<string> {
   if (gate === 'clear-marker-then-mint') {
     await clearSessionMarker(SESSION_STORAGE_KEY);
   }
+
+  // The last point of no return: everything above only READS. A superseded attempt stops here
+  // rather than minting (GOO-529). The store adopts whatever session `onAuthStateChange`
+  // reports, and auth-js fires that before `signInAnonymously` resolves, so an abandoned
+  // attempt reaching this line would hand the store an orphaned anonymous account — or
+  // overwrite the account the retry just established — no matter that nobody awaits its result.
+  if (!bootstrapFence.isCurrent(attempt)) throw new SupersededAttemptError('Supabase bootstrap');
 
   // De-dupe concurrent callers so two simultaneous calls don't each create an
   // anonymous user (the same race we guard in the RevenueCat identify path).
@@ -193,14 +231,17 @@ async function publishFreshStart(): Promise<string> {
   while (bootstrapInFlight) {
     await bootstrapInFlight.catch(() => undefined);
   }
-  const attempt = runFreshStart().finally(() => {
-    bootstrapInFlight = null;
+  // Claimed synchronously, between the drain above and the assignment below, so the "no await
+  // in between" property the loop relies on still holds.
+  const attempt = bootstrapFence.begin();
+  const running = runFreshStart(attempt).finally(() => {
+    if (bootstrapFence.isCurrent(attempt)) bootstrapInFlight = null;
   });
-  bootstrapInFlight = attempt;
-  return attempt;
+  bootstrapInFlight = running;
+  return running;
 }
 
-async function runFreshStart(): Promise<string> {
+async function runFreshStart(attempt: number): Promise<string> {
   if (!USE_SUPABASE) {
     throw new Error('startFreshSession called while EXPO_PUBLIC_USE_SUPABASE is not enabled');
   }
@@ -239,7 +280,7 @@ async function runFreshStart(): Promise<string> {
   });
   // The bootstrap body directly, not ensureSupabaseAuth(): this IS the in-flight bootstrap, and
   // awaiting it from inside itself would never settle.
-  return runSupabaseBootstrap();
+  return runSupabaseBootstrap(attempt);
 }
 
 /** Bump the unreadable-launch count at most once per launch, and return it. */
