@@ -1,3 +1,5 @@
+import { transcribeHttpStatus } from './transcription/transcribeDiagnostics';
+
 /**
  * Whether a failed take is worth trying again, and when.
  *
@@ -112,6 +114,8 @@ export function classifyTranscriptionFailure(
   isGated: boolean,
 ): TranscriptionFailureKind {
   if (isGated) return 'gated';
+  const status = transcribeHttpStatus(error);
+  if (status !== null && (status === 429 || (status >= 500 && status <= 599))) return 'network';
   const message = messageOf(error);
   if (!message) return 'terminal';
   // Before the network list, not after: a local transcribe timeout matches "timed out"

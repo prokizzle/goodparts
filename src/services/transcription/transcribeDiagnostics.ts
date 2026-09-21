@@ -117,6 +117,15 @@ export function withTranscribeDiagnostics<E extends Error>(
   return Object.assign(error, { [DIAGNOSTICS_KEY]: diagnostics });
 }
 
+/** Read the HTTP status preserved on a wrapped transcription failure. */
+export function transcribeHttpStatus(error: unknown): number | null {
+  if (!(error instanceof Error)) return null;
+  const diagnostics = (error as Partial<Record<typeof DIAGNOSTICS_KEY, TranscribeHttpDiagnostics>>)[
+    DIAGNOSTICS_KEY
+  ];
+  return diagnostics?.status ?? null;
+}
+
 /**
  * Tags and extra for `Sentry.captureException` — a `transcribe.status` tag so the
  * events group and filter by status, and the full diagnostics as extra. Empty when

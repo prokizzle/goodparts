@@ -5,6 +5,7 @@ import {
   retryDelayMs,
   shouldRetryTranscription,
 } from '../transcriptionRetryPolicy';
+import { parseTranscribeResponse } from '../transcription/cloudAssemblyAIParse';
 
 describe('classifyTranscriptionFailure', () => {
   it('recognises the failure that actually happened in production', () => {
@@ -55,6 +56,35 @@ describe('classifyTranscriptionFailure', () => {
   it('treats a non-2xx edge function response as retryable', () => {
     expect(classifyTranscriptionFailure(new Error('Edge Function returned a non-2xx status code'), false))
       .toBe('network');
+  });
+
+  it('reads the HTTP status preserved on the stable cloud error', () => {
+    let thrown: unknown;
+    try {
+      parseTranscribeResponse(null, new Error('Edge Function returned a non-2xx status code'), {
+        status: 502,
+        cfRay: null,
+        server: null,
+        contentType: 'text/plain',
+        bodySnippet: 'Bad Gateway',
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(classifyTranscriptionFailure(thrown, false)).toBe('network');
+
+    try {
+      parseTranscribeResponse(null, new Error('Edge Function returned a non-2xx status code'), {
+        status: 403,
+        cfRay: null,
+        server: null,
+        contentType: 'text/plain',
+        bodySnippet: 'Forbidden',
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(classifyTranscriptionFailure(thrown, false)).toBe('terminal');
   });
 
   it('keeps a gate rejection out of the retry path entirely', () => {
