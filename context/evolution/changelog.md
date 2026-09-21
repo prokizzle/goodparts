@@ -30,6 +30,33 @@
 - Native-edge tests cover relaunch, interrupted append, failed transfers, malformed responses,
   cleanup and Wi-Fi changes. No dependency/native configuration changes; OTA-safe.
 
+## 2026-09-20 — Align SDK 57 patches (GOO-564)
+
+- Align the packages Expo reports, **except** React Native and its Jest preset. Expo is 57.0.24;
+  React Native and `@react-native/jest-preset` stay on the SDK 57 baseline 0.86.2, and `jest-expo`
+  is pinned to exactly `57.0.4`. TypeScript stays ~6.0.3.
+- The Jest preset is why the pin is exact rather than `~57.0.4`. `jest-expo` 57.0.5 peers
+  `@react-native/jest-preset: ^0.86.3`, which only pairs with React Native 0.86.3 — off the SDK 57
+  baseline, so the `deps` gate rejects it and npm cannot resolve the tree with 0.86.2 alone. A
+  caret-or-tilde range re-admits 57.0.5 the moment it exists, so the range is what drifted the
+  trio off-baseline in the first place. Off-pin upgrades wait for the next SDK.
+- Review audio, notifications, file-system, secure-store and updates changelogs; no app API
+  changes needed. Re-fetch version-pinned upstream licence texts and regenerate notices. Both
+  metro 0.84.4 and 0.84.5 ship — `@expo/metro` pins 0.84.5 exactly — so the 0.84.5 texts are swept
+  at their own tag, as are the nested 0.86.2/0.86.3 @react-native/* copies and ob1; notices
+  cover 910 of 920 packages. The 10 without text ship no root LICENSE and are the same 10
+  already missing on main.
+- iOS fingerprint: `8eb2e003d8e96e44445df14b75ea067aa97ba8a1` (191 sources). Android:
+  `5b7c2ed3412059635bb0921b1a6ac5c03cdf44ed` (192). New native/store builds required — native
+  package versions move, so this cannot ship as an OTA update. Measured on this branch with the
+  installed `@expo/fingerprint` 0.20.13, per platform. These are recorded as the resulting state
+  rather than as a before/after pair: `main` carries an older pinned fingerprint binary, and a
+  hash produced by one version is not comparable with one produced by another.
+- Expo check, 21 doctor checks, typecheck, 3,800 tests at 100% coverage, and both Metro exports
+  pass. Audit retains 14 findings (8 high, 6 moderate), attributed in the PR.
+- Development build blocked before upload: EAS lacks internal-distribution credentials for
+  ExpoWidgetsTarget. Recording/transcription/save and notification device smoke remain pending.
+
 ## 2026-09-20 — Opt-in spoken insights (GOO-561)
 
 - Brief and detail Play/Stop controls use Expo Speech 57.0.3 with a shared, cancellable queue.
