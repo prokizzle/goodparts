@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-09-21 — Add screenshot-provenance release gate (GOO-696)
+
+- Added a named-owner pre-submission gate for genuine iPhone and iPad captures,
+  provenance, stale-copy review, approved-asset storage and ASC read-back.
+- Required the release issue to record both a passing GOO-688 replacement-set
+  run and a failing rejected-build-96 run; the current ASC set is documented as
+  failing because it has no iPad bucket and was the rejected set.
+
 ## 2026-09-21 — Refuse new collection for a withdrawn account (GOO-684)
 
 - The four admit RPCs (`submit_entry`, `submit_audio_entry`, `reanalyze_entry`, `seed_prompts`)
