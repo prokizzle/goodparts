@@ -3,6 +3,7 @@ import { Alert, Linking, Text, type AlertButton } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
 import Purchases from 'react-native-purchases';
+import { ReactNativeLegal } from 'react-native-legal';
 import SettingsTab from '../../../../app/(tabs)/settings';
 import { useJournalStore } from '../../../store/journalStore';
 import { getAccount, signOut } from '../../../services/accountAuth';
@@ -34,6 +35,7 @@ jest.mock('expo-router', () => {
   };
 });
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
+jest.mock('react-native-legal', () => ({ ReactNativeLegal: { launchLicenseListScreen: jest.fn() } }));
 jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('expo-constants', () => ({ expoConfig: { version: '9.9.9' } }));
@@ -161,6 +163,11 @@ async function focusScreen() {
 }
 
 describe('SettingsTab', () => {
+  it('opens the offline native license list from Settings', async () => {
+    await render(<SettingsTab />);
+    await fireEvent.press(screen.getByText('Open-source licenses'));
+    expect(ReactNativeLegal.launchLicenseListScreen).toHaveBeenCalledWith('Open-source licenses');
+  });
   it('confirms before signing out, and signs out only on the destructive choice', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await render(<SettingsTab />);

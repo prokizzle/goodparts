@@ -1,3 +1,4 @@
+import { ReactNativeLegal } from 'react-native-legal';
 import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, Modal, Linking, Alert, TouchableOpacity, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -333,6 +334,8 @@ export default function SettingsTab() {
           onPress: () =>
             openWebLink(HELP_URL, 'Couldn’t open support', `Visit ${HELP_URL} in your browser to contact support.`),
         };
+      case 'licenses':
+        return { ...base, onPress: () => ReactNativeLegal.launchLicenseListScreen('Open-source licenses') };
       case 'help':
         return {
           ...base,

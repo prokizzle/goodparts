@@ -72,6 +72,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     rows: [
       { key: 'feedback', icon: 'feather', title: 'Contact support' },
       { key: 'help', icon: 'book', title: 'Help & guides' },
+      { key: 'licenses', icon: 'book', title: 'Open-source licenses' },
     ],
   },
   {

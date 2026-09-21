@@ -86,6 +86,9 @@ uploaded audio (see [fail-safe destructive gating](../knowledge/patterns/fail-sa
 | [Privacy Controls](feature-privacy-controls.md) | App lock, a plain-language account of what happens to the data, and full export. |
 | [Reminders](feature-reminders.md) | Optional local reminders on a chosen time and set of weekdays. |
 
+Settings also exposes offline open-source license notices for bundled libraries and fonts.
+See the [maintenance guide](../../docs/mobile-license-notices.md).
+
 ## Related
 
 - [Context Mesh framework](../.context-mesh-framework.md)

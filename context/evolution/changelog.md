@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-09-21 — Bundle mobile license notices (GOO-578)
+
+- Added Settings → Open-source licenses to GoodParts, BecomingOne and Shanks, using an offline
+  native list with npm, CocoaPods/Gradle and font attribution. Preserved Apache NOTICE and
+  bundled archive license text; native builds fail on missing license bodies.
+- CI checks emitted iOS/Android source maps against the attribution inventory. Font hashes
+  pin the captured copyright/RFN. Local meditation modules were already UNLICENSED.
+- Included emitted notices in runtime fingerprints and moved BecomingOne from appVersion to
+  fingerprint, preventing OTAs from leaving stale native attribution. All apps need new binaries.
+- Typechecks/tests and release exports pass; GoodParts retains 100% coverage (3,917 tests).
+  Native build/resource checks, EAS archive verification and measured fingerprints are in the
+  [maintenance guide](../../docs/mobile-license-notices.md). No submission or release performed.
+
 ## 2026-09-21 — Add screenshot-provenance release gate (GOO-696)
 
 - Added a named-owner pre-submission gate for genuine iPhone and iPad captures,
