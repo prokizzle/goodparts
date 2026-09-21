@@ -47,6 +47,8 @@ and [cloud transcription](../decisions/003-cloud-transcription.md)).
 
 The one-time 148 MB on-device model download starts only when Wi-Fi is reported.
 A cached model works offline; connecting to Wi-Fi retries deferred preparation.
+Completed download ranges survive interruptions and app restarts on both platforms; only
+the unfinished range (up to 8 MiB) needs downloading again when the server honors ranges.
 Onboarding names the download size and connection requirement.
 
 When on-device model preparation fails, returning to the app or restoring connectivity tries

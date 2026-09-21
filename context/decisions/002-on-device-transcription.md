@@ -48,8 +48,8 @@ Model and lifecycle:
 - Downloaded once into `${documentDirectory}whisper/`, resumable, with a bounded
   retry (`WHISPER_DOWNLOAD_MAX_ATTEMPTS = 4`) plus exponential backoff and jitter.
   Non-2xx responses are treated as failures even though `downloadAsync()` resolves on
-  them and writes the error page body to disk; a completed download whose size does
-  not match exactly is deleted rather than loaded.
+  them and writes the error page body to disk. Only exact-size, matching ranges enter
+  the durable prefix; invalid scratch bodies are discarded rather than loaded.
 - Pre-warmed during onboarding and by `RecordingProvider`, so the record affordance
   gates on readiness instead of a first-tap download.
 - Superseded models are purged (`purgeStaleModels`), which is how the earlier
@@ -151,7 +151,6 @@ development runs against an `eas build --profile development` dev client.
 - **Created**: 2026-07-29 (Phase: Intent)
 - **Status**: Accepted
 - **Note**: Documented from existing implementation
-
 ### GOO-592 — capture and sign-in exclusion (2026-09-20)
 
 Refuse native sign-in while a take is starting, recording or finalizing. Once admitted,
@@ -160,3 +159,20 @@ and failure. This closes both the missed-pending-count window and a new recordin
 after that count. Track finalizations independently of UI stop state, which a newer take
 can reset. Overlapping/superseded sign-ins each release only their own hold. Durable queued
 takes continue through the existing claim and adoption guards after capture settles.
+
+### GOO-536 — durable range checkpoints (2026-09-20)
+
+Download the immutable model in 8 MiB HTTP ranges into a scratch file. Validate each
+206 Content-Range and exact body size before appending it with the existing FileHandle
+API. The model file's actual length is the checkpoint, including a prefix left by the
+old Android downloader. A kill or network fault repeats only the unfinished range.
+A complete 200 response may replace the prefix only after exact-size validation, and the
+prefix is removed before the move: the legacy moveAsync has no overwrite option and the
+native move refuses an existing destination, which a resume guarantees.
+
+Expo's opaque iOS resume data is produced by pausing an active task, not by its progress
+callback; pausing after a failed task is too late. Retaining that token also depends on
+OS temporary files. Range checkpoints avoid both dependencies without native changes.
+Old download-state.json is obsolete. Keep the four-attempt retry, Wi-Fi gate, disk headroom
+and final model-size check. The 8 MiB scratch file fits within the existing 50 MiB headroom;
+append buffers are bounded to one range. This trades about 18 requests for portable recovery.

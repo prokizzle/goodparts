@@ -18,6 +18,18 @@
 - Existing durable take counts, merge claims and proven-merge adoption remain in charge after
   capture settles. No native/dependency changes; OTA-safe.
 
+## 2026-09-20 — Resume interrupted model downloads (GOO-536)
+
+- Download the pinned voice model in validated 8 MiB HTTP ranges. Append each completed
+  range through FileHandle and resume from the actual retained prefix on either platform.
+- Preserve orphan Android prefixes and partial writes; reject mismatched Content-Range,
+  wrong-length bodies and error pages. A complete 200 fallback replaces rather than appends,
+  removing any retained prefix first so the move cannot fail on an existing destination.
+- Remove opaque native resume-token handling, which could not recover a failed iOS task.
+  Keep Wi-Fi checks, storage admission, bounded retries and exact final-size validation.
+- Native-edge tests cover relaunch, interrupted append, failed transfers, malformed responses,
+  cleanup and Wi-Fi changes. No dependency/native configuration changes; OTA-safe.
+
 ## 2026-09-20 — Opt-in spoken insights (GOO-561)
 
 - Brief and detail Play/Stop controls use Expo Speech 57.0.3 with a shared, cancellable queue.

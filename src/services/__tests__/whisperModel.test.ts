@@ -1,8 +1,10 @@
 import * as FS from 'expo-file-system/legacy';
 import * as Sentry from '@sentry/react-native';
-import { WHISPER_MODEL_BYTES as SIZE, WHISPER_MODEL_URL as URL, WHISPER_MODEL_FILENAME, MODEL_STORAGE_MESSAGE } from '../recordingUtils';
+import { WHISPER_MODEL_BYTES as SIZE, WHISPER_MODEL_URL as URL, WHISPER_MODEL_FILENAME, MODEL_STORAGE_MESSAGE, WHISPER_DOWNLOAD_MAX_ATTEMPTS, WHISPER_DOWNLOAD_HEADROOM_BYTES as HEADROOM } from '../recordingUtils';
 
 const mockInit = jest.fn();
+const mockFile = jest.fn();
+jest.mock('expo-file-system', () => ({ File: function (path: string) { return mockFile(path); }, FileMode: { Append: 'wa' } }));
 const mockNetwork = jest.fn();
 const mockLoadNetwork = jest.fn();
 jest.mock('../expoNetwork', () => ({ loadExpoNetwork: () => mockLoadNetwork() }));
@@ -12,16 +14,21 @@ jest.mock('../sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn(), captureMessage: jest.fn() }));
 jest.mock('expo-file-system/legacy', () => ({
   get documentDirectory() { return mockDocumentDirectory; }, getInfoAsync: jest.fn(), readDirectoryAsync: jest.fn(),
-  readAsStringAsync: jest.fn(), writeAsStringAsync: jest.fn(), deleteAsync: jest.fn(),
+  readAsStringAsync: jest.fn(), writeAsStringAsync: jest.fn(), deleteAsync: jest.fn(), moveAsync: jest.fn(),
   makeDirectoryAsync: jest.fn(), getFreeDiskStorageAsync: jest.fn(), createDownloadResumable: jest.fn(),
 }));
 const fs = FS as unknown as Record<string, jest.Mock>;
 const PATH = `file:///docs/whisper/${WHISPER_MODEL_FILENAME}`;
+const SCRATCH = `${PATH}.part`;
+const CHUNK = 8 * 1024 * 1024;
+// First four bytes of a ggml model, base64 — 6c 6d 67 67 ("lmgg").
+const MAGIC = 'bG1nZw==';
 const STATE = 'file:///docs/whisper/download-state.json';
 let model: typeof import('../whisperModel');
-let files: Map<string, { exists: boolean; size?: number }>;
+let files: Map<string, { exists: boolean; size?: number; magic?: string }>;
 let download: jest.Mock;
-let pause: jest.Mock;
+let write: jest.Mock;
+let close: jest.Mock;
 let transcribe: jest.Mock;
 let dev: boolean;
 
@@ -41,10 +48,23 @@ beforeEach(() => {
   fs.makeDirectoryAsync.mockResolvedValue(undefined);
   fs.getFreeDiskStorageAsync.mockResolvedValue(1e10);
   fs.writeAsStringAsync.mockResolvedValue(undefined);
-  fs.readAsStringAsync.mockResolvedValue(JSON.stringify({ url: URL, fileUri: PATH, resumeData: 'resume' }));
-  download = jest.fn(async () => { files.set(PATH, { exists: true, size: SIZE }); return { uri: PATH, status: 200 }; });
-  pause = jest.fn().mockResolvedValue({ resumeData: 'resume' });
-  fs.createDownloadResumable.mockImplementation(() => ({ downloadAsync: download, pauseAsync: pause }));
+  // A positioned base64 read is the model-header probe; anything else is the legacy pause state.
+  // Entries may carry `magic` to stand in for a non-model body (an HTML error page); the default
+  // is the real ggml magic so an ordinary retained prefix still resumes.
+  fs.readAsStringAsync.mockImplementation(async (path: string, opts?: { encoding?: string }) => {
+    if (opts?.encoding === 'base64') return files.get(path)?.magic ?? MAGIC;
+    return JSON.stringify({ url: URL, fileUri: PATH, resumeData: 'resume' });
+  });
+  download = jest.fn(async () => { files.set(SCRATCH, { exists: true, size: SIZE }); return { uri: SCRATCH, status: 200, headers: {} }; });
+  fs.moveAsync.mockImplementation(async ({ from, to }) => { files.set(to, files.get(from)!); files.delete(from); });
+  write = jest.fn((bytes: { length: number }) => { files.set(PATH, { exists: true, size: (files.get(PATH)?.size ?? 0) + bytes.length }); });
+  close = jest.fn();
+  mockFile.mockImplementation((path: string) => ({
+    exists: files.has(path), create: () => files.set(path, { exists: true, size: 0 }),
+    bytesSync: () => ({ length: files.get(path)?.size }),
+    open: () => ({ writeBytes: write, close }),
+  }));
+  fs.createDownloadResumable.mockImplementation(() => ({ downloadAsync: download }));
   transcribe = jest.fn(() => ({ promise: Promise.resolve({ result: 'Hello.' }) }));
   mockInit.mockReset().mockResolvedValue({ transcribe });
 });
@@ -83,14 +103,14 @@ it('downloads, reports bounded progress, and only purges obsolete model files', 
   fs.readDirectoryAsync.mockResolvedValue(['ggml-old.bin', WHISPER_MODEL_FILENAME, 'recording-1.wav']);
   const progress = jest.fn();
   fs.createDownloadResumable.mockImplementation((_url, _path, _options, report) => {
-    report({ totalBytesWritten: 1, totalBytesExpectedToWrite: 0 });
+    report({ totalBytesWritten: 0, totalBytesExpectedToWrite: 0 });
     report({ totalBytesWritten: -1, totalBytesExpectedToWrite: 10 });
-    report({ totalBytesWritten: 5, totalBytesExpectedToWrite: 10 });
-    report({ totalBytesWritten: 20, totalBytesExpectedToWrite: 10 });
-    return { downloadAsync: download, pauseAsync: pause };
+    report({ totalBytesWritten: SIZE / 2, totalBytesExpectedToWrite: SIZE });
+    report({ totalBytesWritten: SIZE * 2, totalBytesExpectedToWrite: SIZE });
+    return { downloadAsync: download };
   });
   await model.ensureContext(progress);
-  expect(progress.mock.calls.map(([p]) => p)).toEqual([0, 0, 0.5, 1, 1]);
+  expect(progress.mock.calls.map(([p]) => p)).toEqual([0, 0, 0, 0.5, 1, 1, 1]);
   expect(fs.deleteAsync).toHaveBeenCalledWith('file:///docs/whisper/ggml-old.bin', { idempotent: true });
   expect(fs.deleteAsync).not.toHaveBeenCalledWith(PATH, expect.anything());
 });
@@ -106,7 +126,7 @@ it.each(['missing-dir', 'list-failure', 'delete-failure', 'state-clear-failure']
   if (failure === 'list-failure') fs.readDirectoryAsync.mockRejectedValue(new Error('io'));
   if (failure === 'delete-failure') {
     fs.readDirectoryAsync.mockResolvedValue(['ggml-old.bin']);
-    fs.deleteAsync.mockRejectedValue(new Error('io'));
+    fs.deleteAsync.mockImplementation(async (path: string) => { if (path.endsWith('ggml-old.bin')) throw new Error('io'); files.delete(path); });
   }
   if (failure === 'state-clear-failure') {
     files.set(PATH, { exists: true, size: SIZE });
@@ -116,14 +136,19 @@ it.each(['missing-dir', 'list-failure', 'delete-failure', 'state-clear-failure']
   await expect(model.ensureContext()).resolves.toHaveProperty('transcribe');
 });
 
-it.each(['url', 'path', 'missing', 'empty', 'invalid', 'valid', 'size-unknown'])('handles persisted resume state: %s', async kind => {
-  resume(kind === 'size-unknown' ? undefined : 12);
-  if (kind === 'url' || kind === 'path') fs.readAsStringAsync.mockResolvedValue(JSON.stringify({ url: kind === 'url' ? 'old' : URL, fileUri: kind === 'path' ? 'old' : PATH, resumeData: 'resume' }));
-  if (kind === 'missing') files.delete(PATH);
-  if (kind === 'empty') files.set(PATH, { exists: true, size: 0 });
-  if (kind === 'invalid') fs.readAsStringAsync.mockResolvedValue('broken json');
+it('clears obsolete opaque resume metadata', async () => {
+  resume(12);
   await model.ensureContext();
-  expect(fs.createDownloadResumable.mock.calls[0][4]).toBe(['valid', 'size-unknown'].includes(kind) ? 'resume' : undefined);
+  // Narrowed to the pause-state read this test is actually about. The model-header probe also
+  // uses readAsStringAsync, but positioned and base64 — asserting the function is never called
+  // at all would now fail for a reason unrelated to obsolete resume metadata.
+  expect(
+    (fs.readAsStringAsync as jest.Mock).mock.calls.filter(
+      ([, opts]) => (opts as { encoding?: string } | undefined)?.encoding !== 'base64',
+    ),
+  ).toEqual([]);
+  expect(fs.deleteAsync).toHaveBeenCalledWith(STATE, { idempotent: true });
+  expect(fs.createDownloadResumable.mock.calls[0][2].headers.Range).toBe('bytes=12-8388619');
 });
 
 it.each([404, 302, 199, 503, undefined])('rejects HTTP bodies instead of loading them: %s', async status => {
@@ -132,29 +157,24 @@ it.each([404, 302, 199, 503, undefined])('rejects HTTP bodies instead of loading
   expect(result).toHaveProperty('error');
   expect(mockInit).not.toHaveBeenCalled();
   expect(download).toHaveBeenCalledTimes(status === 503 || status === undefined ? 4 : 1);
-  expect(fs.deleteAsync).toHaveBeenCalledWith(PATH, { idempotent: true });
+  expect(fs.deleteAsync).toHaveBeenCalledWith(SCRATCH, { idempotent: true });
 });
 
-it.each(['missing', 'empty', 'oversized', 'partial', 'pause-fails'])('retries incomplete bodies safely: %s', async kind => {
+it.each(['missing', 'empty', 'oversized', 'partial'])('rejects incomplete 200 bodies: %s', async kind => {
   download.mockImplementationOnce(async () => {
-    if (kind !== 'missing') files.set(PATH, { exists: true, size: kind === 'empty' ? 0 : kind === 'oversized' ? SIZE + 1 : 10 });
-    return { uri: PATH, status: 206 };
+    if (kind !== 'missing') files.set(SCRATCH, { exists: true, size: kind === 'empty' ? 0 : kind === 'oversized' ? SIZE + 1 : 10 });
+    return { uri: SCRATCH, status: 200, headers: {} };
   });
-  if (kind === 'pause-fails') pause.mockRejectedValue(new Error('ended'));
   expect(await finish(model.ensureContext())).toHaveProperty('value');
   expect(download).toHaveBeenCalledTimes(2);
-  expect(fs.createDownloadResumable.mock.calls[1][4]).toBe(kind === 'partial' ? 'resume' : undefined);
+  expect(write).not.toHaveBeenCalled();
 });
 
-it.each(['resume', 'no-resume', 'pause-fails', 'write-fails', 'no-uri'])('recovers a failed transfer: %s', async kind => {
-  if (kind === 'no-uri') download.mockResolvedValueOnce(undefined);
+it.each(['network', 'no-result'])('recovers a failed transfer: %s', async kind => {
+  if (kind === 'no-result') download.mockResolvedValueOnce(undefined);
   else download.mockRejectedValueOnce(new Error('Network request failed'));
-  if (kind === 'no-resume') pause.mockResolvedValue(undefined);
-  if (kind === 'pause-fails') pause.mockRejectedValue(new Error('ended'));
-  if (kind === 'write-fails') fs.writeAsStringAsync.mockRejectedValue(new Error('io'));
-  const outcome = await finish(model.ensureContext());
-  expect(outcome).toHaveProperty(kind === 'no-uri' ? 'error' : 'value');
-  expect(download).toHaveBeenCalledTimes(kind === 'no-uri' ? 1 : 2);
+  expect(await finish(model.ensureContext())).toHaveProperty('value');
+  expect(download).toHaveBeenCalledTimes(2);
 });
 
 it.each(['network string', 'ENOSPC'])('reports exhausted transfer failures honestly: %s', async message => {
@@ -248,9 +268,244 @@ it('uses a complete cached model without consulting the network', async () => {
   expect(mockLoadNetwork).not.toHaveBeenCalled();
 });
 it('rechecks Wi-Fi before retrying a failed download', async () => {
-  mockNetwork.mockResolvedValueOnce({ type: 'WIFI' }).mockResolvedValue({ type: 'CELLULAR' });
+  mockNetwork.mockResolvedValueOnce({ type: 'WIFI' }).mockResolvedValueOnce({ type: 'WIFI' }).mockResolvedValue({ type: 'CELLULAR' });
   download.mockRejectedValue(new Error('Network request failed'));
   const result = await finish(model.ensureContext());
   expect(result).toHaveProperty('error.message', expect.stringContaining('Connect to Wi-Fi'));
   expect(download).toHaveBeenCalledTimes(1);
+});
+
+it('continues an orphan prefix after a process kill without opaque resume state', async () => {
+  files.set(PATH, { exists: true, size: 8 * 1024 * 1024 });
+  const progress = jest.fn();
+  await model.ensureContext(progress);
+  expect(progress).toHaveBeenNthCalledWith(1, CHUNK / SIZE);
+  expect(fs.createDownloadResumable.mock.calls[0][2]).toEqual({
+    headers: { Range: 'bytes=8388608-16777215' },
+  });
+});
+
+function serveRanges() {
+  fs.createDownloadResumable.mockImplementation((_url, _path, options, report) => ({
+    downloadAsync: jest.fn(async () => {
+      const [start, end] = options.headers.Range.slice(6).split('-').map(Number);
+      const size = end - start + 1;
+      report({ totalBytesWritten: size, totalBytesExpectedToWrite: size });
+      files.set(SCRATCH, { exists: true, size });
+      return { uri: SCRATCH, status: 206, headers: { 'Content-Range': `bytes ${start}-${end}/${SIZE}` } };
+    }),
+  }));
+}
+
+it('checkpoints every range and never loads the model before the final range', async () => {
+  serveRanges();
+  const progress = jest.fn();
+  await model.ensureContext(progress);
+  expect(fs.createDownloadResumable).toHaveBeenCalledTimes(Math.ceil(SIZE / CHUNK));
+  expect(fs.createDownloadResumable.mock.calls[1][2].headers.Range).toBe(`bytes=${CHUNK}-${2 * CHUNK - 1}`);
+  expect(write.mock.calls.map(([bytes]) => bytes.length)).toEqual([
+    ...Array(Math.floor(SIZE / CHUNK)).fill(CHUNK), SIZE % CHUNK,
+  ]);
+  expect(close).toHaveBeenCalledTimes(write.mock.calls.length);
+  expect(files.get(PATH)?.size).toBe(SIZE);
+  expect(mockInit).toHaveBeenCalledTimes(1);
+  expect(progress).toHaveBeenLastCalledWith(1);
+  expect(fs.writeAsStringAsync).not.toHaveBeenCalled();
+});
+
+it('recovers retained bytes on a new launch after an interrupted append', async () => {
+  serveRanges();
+  write.mockImplementationOnce(() => {
+    files.set(PATH, { exists: true, size: 100 });
+    throw new Error('ENOSPC');
+  });
+  await expect(model.ensureContext()).rejects.toThrow(MODEL_STORAGE_MESSAGE);
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(mockInit).not.toHaveBeenCalled();
+  expect(files.get(PATH)?.size).toBe(100);
+  jest.isolateModules(() => { model = require('../whisperModel'); });
+  await model.ensureContext();
+  expect(fs.createDownloadResumable.mock.calls[1][2].headers.Range).toBe(`bytes=100-${100 + CHUNK - 1}`);
+});
+
+it('retains a prefix through exhausted network failures and uses it on the next launch', async () => {
+  files.set(PATH, { exists: true, size: CHUNK });
+  download.mockRejectedValue(new Error('Network request failed'));
+  expect(await finish(model.ensureContext())).toHaveProperty('error');
+  expect(download).toHaveBeenCalledTimes(4);
+  expect(files.get(PATH)?.size).toBe(CHUNK);
+  expect(mockInit).not.toHaveBeenCalled();
+  jest.isolateModules(() => { model = require('../whisperModel'); });
+  serveRanges();
+  await model.ensureContext();
+  expect(fs.createDownloadResumable.mock.calls[4][2].headers.Range).toBe(`bytes=${CHUNK}-${2 * CHUNK - 1}`);
+});
+
+// The free-space gate reserves only the REMAINING bytes when a prefix is retained, but a
+// Range-ignoring origin answers 200 with a complete body that lands in scratch while the prefix
+// is still on disk — so peak demand is prefix + full model, not prefix + remainder. The gate can
+// therefore admit a download that cannot fit, and it is not fixable in advance: whether the
+// origin honours Range is only knowable from the response status, by which point the body is
+// already being written.
+//
+// What that costs is nothing the user can see beyond a wait. The shortfall surfaces as ENOSPC,
+// isRetryableDownloadError lets isStorageError win outright, so the attempt is TERMINAL: no
+// retry budget is spent re-failing, the copy blames storage instead of Wi-Fi, and every retained
+// byte survives for the next launch. Pinned here because the three obvious "fixes" are all
+// regressions — gating on the worst case blocks resumes that would have fitted, and recovering
+// by discarding the prefix destroys up to ~148 MB of progress without asking.
+it('keeps the retained prefix when a Range-ignoring 200 runs the disk out mid-body', async () => {
+  const prefix = SIZE - CHUNK;
+  files.set(PATH, { exists: true, size: prefix });
+  // Exactly enough for the remainder, which is what the gate asks for — and far short of the
+  // full body the 200 fallback actually writes.
+  fs.getFreeDiskStorageAsync.mockResolvedValue(CHUNK + HEADROOM);
+  download.mockRejectedValue(new Error('ENOSPC: no space left on device'));
+  await expect(model.ensureContext()).rejects.toThrow(MODEL_STORAGE_MESSAGE);
+  expect(download).toHaveBeenCalledTimes(1);
+  expect(files.get(PATH)?.size).toBe(prefix);
+  expect(mockInit).not.toHaveBeenCalled();
+});
+
+it.each(['wrong-start', 'wrong-end', 'wrong-total', 'missing-header', 'wrong-size', 'empty-200'])('never appends a mismatched response: %s', async kind => {
+  files.set(PATH, { exists: true, size: 100 });
+  download.mockImplementation(async () => {
+    files.set(SCRATCH, { exists: true, size: kind === 'wrong-size' ? 5 : CHUNK });
+    const range = `bytes ${kind === 'wrong-start' ? 0 : 100}-${kind === 'wrong-end' ? CHUNK : 100 + CHUNK - 1}/${kind === 'wrong-total' ? SIZE + 1 : SIZE}`;
+    return { uri: SCRATCH, status: kind === 'empty-200' ? 200 : 206, headers: kind === 'missing-header' ? {} : { 'content-range': range } };
+  });
+  expect(await finish(model.ensureContext())).toHaveProperty('error');
+  expect(write).not.toHaveBeenCalled();
+  expect(files.get(PATH)?.size).toBe(100);
+  expect(mockInit).not.toHaveBeenCalled();
+});
+
+it('restarts at zero after the server rejects a range', async () => {
+  files.set(PATH, { exists: true, size: CHUNK });
+  download.mockResolvedValueOnce({ uri: SCRATCH, status: 416 });
+  expect(await finish(model.ensureContext())).toHaveProperty('value');
+  expect(fs.createDownloadResumable.mock.calls[1][2].headers.Range).toBe(`bytes=0-${CHUNK - 1}`);
+});
+
+it.each([0, SIZE + 1])('discards an unusable cached size: %s', async size => {
+  files.set(PATH, { exists: true, size });
+  await model.ensureContext();
+  expect(fs.deleteAsync).toHaveBeenCalledWith(PATH, { idempotent: true });
+});
+
+it('accounts for retained bytes at the disk gate', async () => {
+  files.set(PATH, { exists: true, size: SIZE - 1 });
+  fs.getFreeDiskStorageAsync.mockResolvedValue(50 * 1024 * 1024 + 1);
+  serveRanges();
+  await model.ensureContext();
+  expect(write.mock.calls[0][0].length).toBe(1);
+});
+
+it.each([0, SIZE + 1])('does not accept a stalled or oversized append: %s', async size => {
+  serveRanges();
+  write.mockImplementation(() => files.set(PATH, { exists: true, size }));
+  expect(await finish(model.ensureContext())).toHaveProperty('error');
+  expect(mockInit).not.toHaveBeenCalled();
+});
+
+// A Range-ignoring origin answering a RESUME. The prefix on disk is the destination of the
+// move, and the legacy moveAsync has no overwrite option: the real native call fails when the
+// destination exists. The mock above overwrites happily, which is why this path looked fine —
+// so this test models the native refusal explicitly. Before the fix the move threw, the finally
+// deleted the validated full body, and the download could never complete against such an origin.
+it('replaces a retained prefix when the origin ignores Range and returns a full body', async () => {
+  files.set(PATH, { exists: true, size: CHUNK });
+  fs.moveAsync.mockImplementation(async ({ from, to }: { from: string; to: string }) => {
+    if (files.has(to)) throw new Error(`file exists: ${to}`);
+    files.set(to, files.get(from)!);
+    files.delete(from);
+  });
+
+  await expect(model.ensureContext()).resolves.toHaveProperty('transcribe');
+  expect(files.get(PATH)?.size).toBe(SIZE);
+  // Replaced, never appended: an append onto the prefix would have produced CHUNK + SIZE.
+  expect(write).not.toHaveBeenCalled();
+});
+
+// The old downloader wrote whatever the response body held, so a run that died before its
+// status check could leave an HTML or JSON error page at the model path. It is non-empty and
+// far under the expected size, which is indistinguishable from a good prefix by length alone —
+// and resuming from its length appends real model bytes after it, reaching EXACTLY the expected
+// size with a corrupt file that every later check accepts.
+it('discards a retained prefix that is not a model and restarts from zero', async () => {
+  files.set(PATH, { exists: true, size: 4096, magic: 'PGh0bWw=' }); // "<html"
+  serveRanges();
+  await expect(model.ensureContext()).resolves.toHaveProperty('transcribe');
+  expect(fs.deleteAsync).toHaveBeenCalledWith(PATH, { idempotent: true });
+  // Restarted from zero rather than resuming at 4096, which is the whole point.
+  expect(fs.createDownloadResumable.mock.calls[0][2].headers.Range).toBe('bytes=0-8388607');
+});
+
+it('resumes a retained prefix that carries the model magic', async () => {
+  files.set(PATH, { exists: true, size: 4096 });
+  serveRanges();
+  await model.ensureContext();
+  expect(fs.deleteAsync).not.toHaveBeenCalledWith(PATH, { idempotent: true });
+  expect(fs.createDownloadResumable.mock.calls[0][2].headers.Range).toBe('bytes=4096-8392703');
+});
+
+// An unreadable prefix is not a trustworthy one. Failing towards a fresh start costs a
+// re-download; resuming onto it risks the corrupt-model path above.
+it('treats an unreadable prefix as not a model', async () => {
+  files.set(PATH, { exists: true, size: 4096 });
+  fs.readAsStringAsync.mockRejectedValue(new Error('io'));
+  serveRanges();
+  await expect(model.ensureContext()).resolves.toHaveProperty('transcribe');
+  expect(fs.deleteAsync).toHaveBeenCalledWith(PATH, { idempotent: true });
+});
+
+// A process killed between appending the last validated range and attemptModelDownload's
+// finally leaves the model at its exact expected size with scratch beside it. Every later
+// launch takes the cached fast path and returns immediately, so without a sweep here nothing
+// ever revisits it and the leak is permanent.
+it('sweeps a leaked scratch file when the cached model is already complete', async () => {
+  files.set(PATH, { exists: true, size: SIZE });
+  files.set(SCRATCH, { exists: true, size: 1024 });
+  await expect(model.ensureContext()).resolves.toHaveProperty('transcribe');
+  expect(fs.deleteAsync).toHaveBeenCalledWith(SCRATCH, { idempotent: true });
+  expect(files.has(SCRATCH)).toBe(false);
+  // Still the fast path: no download was started to get there.
+  expect(fs.createDownloadResumable).not.toHaveBeenCalled();
+});
+
+it('still prepares a complete cached model when that sweep fails', async () => {
+  files.set(PATH, { exists: true, size: SIZE });
+  files.set(SCRATCH, { exists: true, size: 1024 });
+  fs.deleteAsync.mockRejectedValue(new Error('io'));
+  await expect(model.ensureContext()).resolves.toHaveProperty('transcribe');
+});
+
+// headers is typed required, but it crosses the native bridge and the same function already
+// uses result?.status. Object.entries(undefined) throws a TypeError, whose message matches no
+// retryable pattern — so without the default it would dead-end the download rather than retry.
+it('retries rather than dead-ends when a download result carries no headers', async () => {
+  download.mockResolvedValue({ uri: SCRATCH, status: 206 });
+  files.set(SCRATCH, { exists: true, size: CHUNK });
+  const result = await finish(model.ensureContext());
+  expect(result).toHaveProperty('error');
+  // The per-attempt rejection is INCOMPLETE_MODEL, which IS retryable — so the loop spends its
+  // whole budget and the message that surfaces is the exhausted-retries copy. Asserting the
+  // attempt count is the actual proof of retryability; a TypeError would have stopped at one.
+  expect(download).toHaveBeenCalledTimes(WHISPER_DOWNLOAD_MAX_ATTEMPTS);
+  expect((result as { error: Error }).error.message).toMatch(/keeps failing/i);
+});
+
+it('ignores scratch cleanup failure after validated completion', async () => {
+  // Initial abandoned scratch cleanup succeeds; final cleanup fails.
+  fs.deleteAsync.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('cleanup'));
+  await expect(model.ensureContext()).resolves.toHaveProperty('transcribe');
+});
+
+it('parks a retained range when Wi-Fi disappears between chunks', async () => {
+  serveRanges();
+  mockNetwork.mockResolvedValueOnce({ type: 'WIFI' }).mockResolvedValueOnce({ type: 'WIFI' }).mockResolvedValue({ type: 'CELLULAR' });
+  await expect(model.ensureContext()).rejects.toThrow('Connect to Wi-Fi');
+  expect(files.get(PATH)?.size).toBe(CHUNK);
+  expect(fs.createDownloadResumable).toHaveBeenCalledTimes(1);
+  expect(mockInit).not.toHaveBeenCalled();
 });

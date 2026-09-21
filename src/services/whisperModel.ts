@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 import * as FileSystem from 'expo-file-system/legacy';
+import { File, FileMode } from 'expo-file-system';
 // @ts-expect-error - whisper.rn root import is supported at runtime but not exposed in package exports.
 import { initWhisper } from 'whisper.rn';
 import { addAppBreadcrumb } from './sentry';
@@ -22,16 +23,11 @@ import {
   isStorageError,
   MODEL_STORAGE_MESSAGE,
   shouldResumeIncompleteDownload,
+  looksLikeModelPrefix,
   whisperDownloadBackoffMs,
   type WhisperTranscriptionResult,
 } from './recordingUtils';
 import { LOCAL_TRANSCRIBE_TIMEOUT_MESSAGE } from './transcriptionRetryPolicy';
-
-type WhisperDownloadPauseState = {
-  url: string;
-  fileUri: string;
-  resumeData?: string;
-};
 
 // A whisper.rn context, used for file transcription: transcribe(path) returns a
 // handle whose `promise` resolves to the transcript. Typed as
@@ -111,41 +107,9 @@ function emitDownloadProgress(fraction: number): void {
   });
 }
 
-async function readDownloadResumeData(): Promise<string | undefined> {
-  const path = downloadStatePath();
-  const info = await FileSystem.getInfoAsync(path);
-  if (!info.exists) return undefined;
-  try {
-    const raw = await FileSystem.readAsStringAsync(path);
-    const state = JSON.parse(raw) as WhisperDownloadPauseState;
-    if (state.url !== WHISPER_MODEL_URL || state.fileUri !== modelCachePath()) {
-      return undefined;
-    }
-    // Resume data is only usable while the partial file it references still exists.
-    // A prior exhausted run may have deleted the partial (error-page body / size
-    // mismatch) yet left this state file behind; resuming onto a missing file
-    // wedges the download into a self-perpetuating single-attempt failure. Drop the
-    // orphaned state so the next attempt restarts fresh. (A valid resume partial is
-    // SMALLER than the full model, so only missing/empty disqualifies it here.)
-    const partial = await FileSystem.getInfoAsync(state.fileUri);
-    if (!partial.exists || partial.size === 0) {
-      await clearDownloadPauseState();
-      return undefined;
-    }
-    return state.resumeData;
-  } catch (e) {
-    Sentry.captureException(e, { tags: { flow: 'readDownloadResumeData' } });
-    return undefined;
-  }
-}
-
-async function writeDownloadPauseState(state: WhisperDownloadPauseState): Promise<void> {
-  await FileSystem.writeAsStringAsync(downloadStatePath(), JSON.stringify(state));
-}
-
 // Best-effort: clearing the pause-state file must NEVER abort the caller. It runs on
 // the success path (a completed download must not fail because state cleanup did),
-// per-attempt in the retry loop, and on the cached-model fast path — a filesystem
+// before a fresh download and on the cached-model fast path — a filesystem
 // error here is reported but swallowed.
 async function clearDownloadPauseState(): Promise<void> {
   try {
@@ -161,123 +125,139 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// Result of a single download attempt. `uri` present => success. Otherwise the
-// attempt failed: `retryable` says whether the outer loop should back off and
-// try again, and `resumeData` carries forward a partial (undefined => the next
-// attempt must restart fresh, e.g. after an error-page body or size mismatch).
+// The immutable model file itself is the durable checkpoint on both platforms.
+// ponytail: one 8 MiB range in memory; use smaller ranges if low-memory devices need it.
+const MODEL_RANGE_BYTES = 8 * 1024 * 1024;
+const INCOMPLETE_MODEL = 'The voice model download was incomplete. Please try again on Wi-Fi.';
 type ModelDownloadAttempt =
   | { ok: true; uri: string }
-  | { ok: false; error: unknown; retryable: boolean; resumeData: string | undefined };
+  | { ok: false; error: unknown; retryable: boolean };
 
-// One download attempt. Inspects the resolved HTTP status (a 5xx/429 RESOLVES
-// with an error-page body, GOODPARTS-IOS-12) and the completed-file size, and
-// maps a mid-stream rejection to resume data so the next attempt continues the
-// partial 148MB file instead of re-downloading it.
-async function attemptModelDownload(
-  cached: string,
-  resumeData: string | undefined,
-): Promise<ModelDownloadAttempt> {
-  const downloadable = FileSystem.createDownloadResumable(
-    WHISPER_MODEL_URL,
-    cached,
-    {},
-    (progress) => {
-      if (progress.totalBytesExpectedToWrite <= 0) return;
-      emitDownloadProgress(
-        progress.totalBytesWritten / progress.totalBytesExpectedToWrite
-      );
-    },
-    resumeData
-  );
-
+/**
+ * Whether the file already at `cached` is plausibly a model prefix rather than whatever else a
+ * previous run left there. See looksLikeModelPrefix for why length alone cannot answer this.
+ *
+ * Reads only the first four bytes, positioned, rather than opening the file: a completed model is
+ * ~148 MB and reading it into memory to inspect its header would be its own problem.
+ */
+async function retainedPrefixIsModel(cached: string, size: number): Promise<boolean> {
+  if (!shouldResumeIncompleteDownload(size, WHISPER_MODEL_BYTES)) return false;
   try {
-    const result = await downloadable.downloadAsync();
-    if (!result?.uri) throw new Error('Whisper model download returned no URI');
-
-    // HTTP status gate. downloadAsync() resolves (does not reject) on ANY non-2xx
-    // and writes the response BODY to disk. Accept only a real 2xx (200, or 206 when
-    // a resume returns partial content); treat everything else — 3xx redirect pages,
-    // 4xx, 5xx, or a missing status — as a failed attempt. Discard the body and drop
-    // resumeData so the retry starts fresh rather than resuming onto a wrong body.
-    // Only isTransientHttpStatus (5xx/408/425/429) is worth retrying; a 3xx/4xx is
-    // terminal, so it surfaces immediately instead of burning the retry budget. A
-    // MISSING/non-numeric status is an ambiguous native hiccup, not a definitive
-    // rejection — retry it (bounded) rather than dead-end onboarding on unknown state.
-    const status = result.status;
-    const hasNumericStatus = typeof status === 'number';
-    if (!hasNumericStatus || status < 200 || status >= 300) {
-      await FileSystem.deleteAsync(cached, { idempotent: true });
-      return {
-        ok: false,
-        error: new Error(
-          `The voice model download failed (HTTP ${hasNumericStatus ? status : 'unknown'}).`
-        ),
-        retryable: !hasNumericStatus || isTransientHttpStatus(status),
-        resumeData: undefined,
-      };
-    }
-
-    // Integrity gate on a COMPLETED 2xx download. A truncated / throttled body can
-    // finish with the wrong size; initWhisper on it throws the opaque "Failed to
-    // load the model" (GOODPARTS-IOS-W). Preserve a non-empty prefix as resume
-    // data instead of repeatedly downloading the same prefix from zero (GOO-474).
-    const finalInfo = await FileSystem.getInfoAsync(result.uri);
-    if (!finalInfo.exists || finalInfo.size !== WHISPER_MODEL_BYTES) {
-      let nextResume: string | undefined;
-      if (
-        finalInfo.exists
-        && shouldResumeIncompleteDownload(finalInfo.size, WHISPER_MODEL_BYTES)
-      ) {
-        try {
-          nextResume = (await downloadable.pauseAsync()).resumeData;
-        } catch {
-          // The completed native task cannot provide resume data on this platform.
-        }
-      }
-      if (!nextResume) {
-        await FileSystem.deleteAsync(result.uri, { idempotent: true });
-      }
-      return {
-        ok: false,
-        error: new Error('The voice model download was incomplete. Please try again on Wi-Fi.'),
-        retryable: true,
-        resumeData: nextResume,
-      };
-    }
-
-    return { ok: true, uri: result.uri };
-  } catch (e) {
-    // A mid-stream network fault. Pause to capture resumeData so the next attempt
-    // RESUMES the partial file; pause can fail once the native task has ended, in
-    // which case the next attempt simply restarts.
-    let nextResume: string | undefined;
-    try {
-      const paused = await downloadable.pauseAsync();
-      nextResume = paused?.resumeData ?? undefined;
-    } catch {
-      // native task already ended — no resume data available
-    }
-    return { ok: false, error: e, retryable: isRetryableDownloadError(e), resumeData: nextResume };
+    const head = await FileSystem.readAsStringAsync(cached, {
+      encoding: 'base64',
+      position: 0,
+      length: 4,
+    });
+    return looksLikeModelPrefix(head);
+  } catch {
+    // Unreadable is not trustworthy. Falling through to a fresh start costs a re-download;
+    // resuming onto it risks a corrupt model that passes every later check.
+    return false;
   }
 }
 
-// Keep the persisted resume state in lock-step with the current in-memory resume
-// data. Called after EVERY attempt (not just on exhaustion) so a background/kill
-// between retries can resume the partial 148MB file on the next launch instead of
-// restarting. A falsy resumeData means the partial was deleted (error-page body /
-// size mismatch), so clear any stale state to avoid resuming onto a missing file.
-async function persistDownloadResumeState(
-  cached: string,
-  resumeData: string | undefined
-): Promise<void> {
-  if (resumeData) {
-    try {
-      await writeDownloadPauseState({ url: WHISPER_MODEL_URL, fileUri: cached, resumeData });
-    } catch (fsError) {
-      Sentry.captureException(fsError, { tags: { flow: 'downloadResumeStateWrite' } });
+async function modelPrefixBytes(cached: string): Promise<number> {
+  const info = await FileSystem.getInfoAsync(cached);
+  return info.exists ? info.size : 0;
+}
+
+function appendModelRange(cached: string, scratch: string): void {
+  const file = new File(cached);
+  if (!file.exists) file.create();
+  const bytes = new File(scratch).bytesSync();
+  const handle = file.open(FileMode.Append);
+  try {
+    handle.writeBytes(bytes);
+  } finally {
+    handle.close();
+  }
+}
+
+async function downloadModelRange(cached: string, offset: number): Promise<ModelDownloadAttempt> {
+  const scratch = `${cached}.part`;
+  const end = Math.min(offset + MODEL_RANGE_BYTES, WHISPER_MODEL_BYTES) - 1;
+  const task = FileSystem.createDownloadResumable(WHISPER_MODEL_URL, scratch, {
+    headers: { Range: `bytes=${offset}-${end}` },
+  }, (progress) => {
+    emitDownloadProgress((offset + Math.max(0, progress.totalBytesWritten)) / WHISPER_MODEL_BYTES);
+  });
+  const result = await task.downloadAsync();
+  const status = result?.status;
+  if (!result || (status !== 200 && status !== 206)) {
+    // A stale prefix rejected by the origin gets one clean restart within the retry budget.
+    if (status === 416) await FileSystem.deleteAsync(cached, { idempotent: true });
+    return {
+      ok: false,
+      error: new Error(`The voice model download failed (HTTP ${status ?? 'unknown'}).`),
+      retryable: typeof status !== 'number' || isTransientHttpStatus(status),
+    };
+  }
+  const size = await modelPrefixBytes(scratch);
+  if (status === 200 && size === WHISPER_MODEL_BYTES) {
+    // A server ignoring Range supplied a complete model: replace, never append it.
+    //
+    // Remove the retained prefix FIRST. The legacy moveAsync has no overwrite option and the
+    // native move fails outright when the destination exists (iOS), which is exactly the case
+    // here whenever a prefix is being resumed — and the only case this branch can be reached
+    // with. attemptModelDownload's finally then deletes the scratch file, so the failure would
+    // discard a complete, already-validated body and leave the prefix that caused it: against a
+    // Range-ignoring origin the download could never finish, no matter how many retries.
+    //
+    // Deleting before the move rather than after is what makes this safe to interrupt. The
+    // scratch file is the validated full model at this point, so a process death between the
+    // two lines leaves no prefix and a complete `.part`; the next attempt starts cleanly from
+    // zero. The reverse order could leave a full-length `cached` that was never actually
+    // written.
+    // Conditional on the destination actually existing, rather than on `offset > 0`: a previous
+    // run can leave a zero-length file behind (appendModelRange creates before it writes), which
+    // reports a prefix of 0 bytes and would still block the move.
+    if ((await FileSystem.getInfoAsync(cached)).exists) {
+      await FileSystem.deleteAsync(cached, { idempotent: true });
     }
-  } else {
-    await clearDownloadPauseState();
+    await FileSystem.moveAsync({ from: scratch, to: cached });
+    return { ok: true, uri: cached };
+  }
+  // `headers` is typed as required, but this object crosses the native bridge and the same
+  // function already distrusts its shape a few lines up (`result?.status`). Being defensive on
+  // one field and not the other is the inconsistency worth closing: `Object.entries(undefined)`
+  // throws a TypeError, and a TypeError message matches none of the retryable patterns in
+  // isRetryableDownloadError, so it would DEAD-END onboarding rather than back off and retry.
+  //
+  // Defaulting to {} degrades to exactly the right thing instead: `range` is undefined, the
+  // mismatch branch below rejects the response as INCOMPLETE_MODEL, and that message IS
+  // retryable — so a malformed result costs one clean retry rather than the whole download.
+  const range = Object.entries(result.headers ?? {}).find(([key]) => key.toLowerCase() === 'content-range')?.[1];
+  if (status !== 206 || range !== `bytes ${offset}-${end}/${WHISPER_MODEL_BYTES}` || size !== end - offset + 1) {
+    return { ok: false, error: new Error(INCOMPLETE_MODEL), retryable: true };
+  }
+  appendModelRange(cached, scratch);
+  return { ok: true, uri: cached };
+}
+
+async function attemptModelDownload(cached: string): Promise<ModelDownloadAttempt> {
+  try {
+    let offset = await modelPrefixBytes(cached);
+    if (offset > WHISPER_MODEL_BYTES) {
+      await FileSystem.deleteAsync(cached, { idempotent: true });
+      offset = 0;
+    }
+    while (offset < WHISPER_MODEL_BYTES) {
+      await requireWifiForDownload();
+      try {
+        const outcome = await downloadModelRange(cached, offset);
+        if (!outcome.ok) return outcome;
+        const next = await modelPrefixBytes(cached);
+        if (next <= offset || next > WHISPER_MODEL_BYTES) throw new Error(INCOMPLETE_MODEL);
+        offset = next;
+        emitDownloadProgress(offset / WHISPER_MODEL_BYTES);
+      } catch (error) {
+        return { ok: false, error, retryable: isRetryableDownloadError(error) };
+      }
+    }
+    return { ok: true, uri: cached };
+  } finally {
+    // Scratch cleanup cannot turn successfully retained bytes into a failed preparation.
+    await FileSystem.deleteAsync(`${cached}.part`, { idempotent: true }).catch(() => {});
   }
 }
 
@@ -293,18 +273,28 @@ async function ensureModelDownloaded(
 ): Promise<string> {
   // ensureContext owns the single-flight lock for download and native initialization.
   try {
-    emitDownloadProgress(0);
-
     const cached = modelCachePath();
     const info = await FileSystem.getInfoAsync(cached);
     if (info.exists && info.size === WHISPER_MODEL_BYTES) {
       await clearDownloadPauseState();
+      // Sweep a scratch file the previous run could not clean up. attemptModelDownload deletes
+      // it in a finally, but a process killed between appending the LAST validated range and
+      // reaching that finally leaves the model already at its exact expected size with up to
+      // 8 MiB of scratch beside it. Every later launch then takes this branch and returns
+      // immediately, so nothing would ever revisit it — the leak is permanent rather than
+      // transient, which is what makes it worth a call on the fast path.
+      //
+      // Best-effort and awaited but never thrown: a cached, complete model must not fail to
+      // prepare because a cleanup did.
+      await FileSystem.deleteAsync(`${cached}.part`, { idempotent: true }).catch(() => {});
       emitDownloadProgress(1);
       if (onDownloadProgress) {
         notifyDownloadProgressListener(onDownloadProgress, lastDownloadProgress);
       }
       return cached;
     }
+    emitDownloadProgress(info.exists && shouldResumeIncompleteDownload(info.size, WHISPER_MODEL_BYTES)
+      ? info.size / WHISPER_MODEL_BYTES : 0);
     if (onDownloadProgress) {
       downloadProgressListeners.add(onDownloadProgress);
       notifyDownloadProgressListener(onDownloadProgress, lastDownloadProgress);
@@ -326,15 +316,22 @@ async function ensureModelDownloaded(
       }
     );
     await purgeStaleModels();
-    let resumeData = await readDownloadResumeData();
-    // Delete a non-resumable orphan BEFORE probing free space, so its bytes
-    // count as reclaimed. Probing first wedged the device that crashed at 90%
-    // of a first download: the ~133 MB orphan depleted `freeBytes`, counted as
-    // 0 downloaded, and every retry threw the storage message while the app
-    // itself held the space (caught in the GOO-501 adversarial review).
-    if (info.exists && info.size !== WHISPER_MODEL_BYTES && !resumeData) {
+    await clearDownloadPauseState();
+    await FileSystem.deleteAsync(`${cached}.part`, { idempotent: true });
+    // Keep plausible prefixes even when the process died before writing any resume metadata —
+    // but "plausible" has to mean more than "non-empty and undersized". The old downloader wrote
+    // whatever the response body held, so a run that died before its status check could leave an
+    // HTML or JSON error page here. Resuming from its length appends real model bytes after it
+    // and reaches EXACTLY the expected size with a corrupt file, which the final size check
+    // cannot catch: it surfaces later as an unexplained native init failure.
+    //
+    // A genuine prefix starts with the ggml magic; an error page does not. A read failure is
+    // treated as "not a model" so the safe direction is a fresh start, never resuming onto
+    // something unreadable.
+    if (info.exists && !(await retainedPrefixIsModel(cached, info.size))) {
       await FileSystem.deleteAsync(cached, { idempotent: true });
     }
+    const resumable = (await FileSystem.getInfoAsync(cached)).exists;
 
     // GOO-501: free-space pre-check BEFORE any bytes move. A device without
     // room for the ~148 MB model previously failed mid-write with ENOSPC and
@@ -342,8 +339,12 @@ async function ensureModelDownloaded(
     // bytes (its own size is already spent from `freeBytes`); a probe failure
     // fails open (the write still surfaces a real shortage below).
     const freeBytes = await FileSystem.getFreeDiskStorageAsync().catch(() => null);
+    // Keyed off `resumable`, not off the stale `info`: a prefix just rejected as not-a-model has
+    // been deleted, so its bytes are free again and reserving only the remainder would under-ask.
     const partialBytes =
-      info.exists && info.size !== WHISPER_MODEL_BYTES && resumeData ? (info.size ?? 0) : 0;
+      resumable && info.exists && shouldResumeIncompleteDownload(info.size, WHISPER_MODEL_BYTES)
+        ? info.size
+        : 0;
     if (freeBytes !== null && !hasEnoughDiskForModelDownload(freeBytes, partialBytes)) {
       addAppBreadcrumb(
         'whisper.download',
@@ -356,8 +357,8 @@ async function ensureModelDownloaded(
 
     // Bounded retry with exponential backoff + jitter. Hugging Face's CDN throws
     // transient 5xx/timeouts under load (GOODPARTS-IOS-12); a single attempt then
-    // dead-ends onboarding. Each attempt resumes the partial file when it can, or
-    // restarts fresh after an error-page body / size mismatch.
+    // dead-ends onboarding. Each attempt continues from the retained file length.
+    // Invalid response bodies stay in scratch storage and never enter the prefix.
     let lastError: unknown = new Error(
       'The voice model download failed. Please try again on Wi-Fi.'
     );
@@ -370,7 +371,7 @@ async function ensureModelDownloaded(
     for (let attempt = 1; attempt <= WHISPER_DOWNLOAD_MAX_ATTEMPTS; attempt++) {
       if (attempt > 1) await requireWifiForDownload();
       attemptsMade = attempt;
-      const outcome = await attemptModelDownload(cached, resumeData);
+      const outcome = await attemptModelDownload(cached);
       if (outcome.ok) {
         await clearDownloadPauseState();
         emitDownloadProgress(1);
@@ -378,10 +379,6 @@ async function ensureModelDownloaded(
       }
       lastError = outcome.error;
       lastFailureRetryable = outcome.retryable;
-      resumeData = outcome.resumeData;
-      // Persist (or clear) the resume state after EACH attempt so a background/kill
-      // between retries resumes the partial file next launch instead of restarting.
-      await persistDownloadResumeState(cached, resumeData);
       if (!outcome.retryable || attempt >= WHISPER_DOWNLOAD_MAX_ATTEMPTS) break;
       addAppBreadcrumb(
         'whisper.download',
@@ -389,16 +386,15 @@ async function ensureModelDownloaded(
         {
           attempt,
           maxAttempts: WHISPER_DOWNLOAD_MAX_ATTEMPTS,
-          resuming: resumeData != null,
+          resuming: (await modelPrefixBytes(cached)) > 0,
         },
         'warning'
       );
       await sleep(whisperDownloadBackoffMs(attempt));
     }
 
-    // Every attempt failed. Resume state is already persisted/cleared per-attempt
-    // above. Capture the REAL error (which may be a raw NSError/network string) to
-    // Sentry — tagged with the ACTUAL attempts made, not the max, so an early break
+    // Every attempt failed. Completed prefixes remain on disk. Capture the REAL error
+    // (which may be a raw NSError/network string) to Sentry — tagged with the ACTUAL attempts made, not the max, so an early break
     // on a fatal error is visible — but throw a STABLE user-facing message. The
     // recording/transcription flow feeds a thrown error's `.message` straight into
     // card copy via normalizeRecordingError, so surfacing "Network request failed"

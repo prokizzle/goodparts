@@ -187,6 +187,36 @@ export function shouldResumeIncompleteDownload(
 }
 
 /**
+ * The first four bytes of a ggml model, base64-encoded: `6c 6d 67 67` ("lmgg", the ggml magic
+ * stored little-endian). Verified against the pinned revision itself with a ranged request
+ * rather than taken from documentation.
+ */
+export const WHISPER_MODEL_MAGIC_BASE64 = 'bG1nZw==';
+
+/**
+ * Whether a retained prefix is plausibly the model rather than something else left at that path.
+ *
+ * Length alone cannot tell them apart. The OLD downloader wrote whatever the response body
+ * contained, so a process that died before its status check could leave an HTML or JSON error
+ * page at this URI — non-empty and far under the expected size, which reads as a perfectly good
+ * resume prefix. The range downloader would then request the next range from that body's length
+ * and append real model bytes after it, reaching EXACTLY the expected size with a corrupt file.
+ * The final size check passes, `isWhisperModelDownloaded` reports ready, and the failure surfaces
+ * much later as an unexplained native init error.
+ *
+ * Checking the magic closes that without discarding what the resume is for: a genuine partial
+ * download — including an orphan prefix from the old Android downloader — starts with these bytes,
+ * and an error page does not.
+ *
+ * Deliberately NOT a whole-file checksum. The digest of a partial file is unknown by definition,
+ * so it could only validate the completed model, which is exactly when it is too late to avoid
+ * having downloaded 148 MB onto a bad prefix.
+ */
+export function looksLikeModelPrefix(firstBytesBase64: string | null): boolean {
+  return firstBytesBase64 === WHISPER_MODEL_MAGIC_BASE64;
+}
+
+/**
  * Exponential backoff (ms) with FULL jitter for the just-failed 1-indexed
  * attempt. Full jitter (a random point in [0, capped]) de-synchronizes a fleet
  * of first-run installs all recovering from the same HF outage, avoiding a
