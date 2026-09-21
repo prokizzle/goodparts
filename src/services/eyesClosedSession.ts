@@ -168,7 +168,7 @@ export function transitionSession(
       return handleResumedState(state, event, config);
 
     case 'stopped':
-      return handleStoppedState(state, event);
+      return handleStoppedState(state, event, config);
 
     case 'submitting':
       return handleSubmittingState(state, event);
@@ -233,7 +233,7 @@ function handleRecordingState(
 
     case 'TICK_DURATION': {
       if (event.durationSec >= config.maxDurationSec) {
-        return transitionToSubmitting(state, 'hard_cap', event.durationSec);
+        return transitionToSubmitting(state, 'hard_cap', event.durationSec, config);
       }
       return {
         state: { ...state, durationSec: Math.max(0, event.durationSec) },
@@ -242,11 +242,11 @@ function handleRecordingState(
     }
 
     case 'HARD_CAP_EXCEEDED': {
-      return transitionToSubmitting(state, 'hard_cap');
+      return transitionToSubmitting(state, 'hard_cap', state.durationSec, config);
     }
 
     case 'USER_STOP': {
-      return handleUserStop(state);
+      return handleUserStop(state, config);
     }
 
     case 'SCREEN_LOCK': {
@@ -298,7 +298,7 @@ function handleRecordingState(
         }
 
         // Zero grace on normal mode: terminal submit
-        return transitionToSubmitting(state, 'intentional_leave');
+        return transitionToSubmitting(state, 'intentional_leave', undefined, config);
       }
 
       return { state, actions: [] };
@@ -411,7 +411,7 @@ function handleInterruptedState(
     case 'LEAVE_TIMEOUT_EXPIRED': {
       // Intentional leave confirmed
       if (isRecoverableTake(state)) {
-        return transitionToSubmitting(state, 'intentional_leave');
+        return transitionToSubmitting(state, 'intentional_leave', undefined, config);
       }
       const idleState = createInitialSessionState();
       return {
@@ -425,7 +425,7 @@ function handleInterruptedState(
     }
 
     case 'USER_STOP': {
-      return handleUserStop(state);
+      return handleUserStop(state, config);
     }
 
     default:
@@ -444,15 +444,22 @@ function handleResumedState(
       ...state,
       phase: 'recording',
     };
-    return handleRecordingState(activeState, event, config);
+    const result = handleRecordingState(activeState, event, config);
+    if (result.actions.some((action) => action.type === 'notify_state_change')) {
+      return result;
+    }
+    return {
+      state: result.state,
+      actions: [...result.actions, { type: 'notify_state_change', state: result.state }],
+    };
   }
 
   if (event.type === 'USER_STOP') {
-    return handleUserStop(state);
+    return handleUserStop(state, config);
   }
 
   if (event.type === 'HARD_CAP_EXCEEDED') {
-    return transitionToSubmitting(state, 'hard_cap');
+    return transitionToSubmitting(state, 'hard_cap', state.durationSec, config);
   }
 
   if (
@@ -474,10 +481,15 @@ function handleResumedState(
 
 function handleStoppedState(
   state: SessionState,
-  event: SessionEvent
+  event: SessionEvent,
+  config: SessionConfig
 ): { state: SessionState; actions: SessionAction[] } {
+  if (event.type !== 'USER_STOP') {
+    return { state, actions: [] };
+  }
+
   if (isRecoverableTake(state)) {
-    return transitionToSubmitting(state, 'user_stop');
+    return transitionToSubmitting(state, 'user_stop', undefined, config);
   }
   const idleState = createInitialSessionState();
   return {
@@ -569,12 +581,16 @@ function transitionToResumed(
 function transitionToSubmitting(
   state: SessionState,
   reason: 'user_stop' | 'hard_cap' | 'intentional_leave' | 'failed_restore',
-  overrideDuration?: number
+  overrideDuration: number | undefined,
+  config: SessionConfig
 ): { state: SessionState; actions: SessionAction[] } {
   const nextState: SessionState = {
     ...state,
     phase: 'submitting',
-    durationSec: overrideDuration !== undefined ? overrideDuration : state.durationSec,
+    durationSec:
+      overrideDuration !== undefined
+        ? Math.min(config.maxDurationSec, Math.max(0, overrideDuration))
+        : state.durationSec,
     interruptionReason: null,
     interruptionStartedAt: null,
     leaveArmedAt: null,
@@ -591,10 +607,11 @@ function transitionToSubmitting(
 }
 
 function handleUserStop(
-  state: SessionState
+  state: SessionState,
+  config: SessionConfig
 ): { state: SessionState; actions: SessionAction[] } {
   if (isRecoverableTake(state)) {
-    return transitionToSubmitting(state, 'user_stop');
+    return transitionToSubmitting(state, 'user_stop', undefined, config);
   }
 
   // Non-recoverable take (0 audio bytes or chunks): discard cleanly

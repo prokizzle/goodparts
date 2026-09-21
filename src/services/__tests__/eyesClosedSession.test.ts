@@ -205,7 +205,7 @@ describe('eyesClosedSession', () => {
         recordingState,
         {
           type: 'TICK_DURATION',
-          durationSec: 1800,
+          durationSec: 1801,
           timestamp: now + 1800_000,
         },
         DEFAULT_SESSION_CONFIG
@@ -220,12 +220,13 @@ describe('eyesClosedSession', () => {
     });
 
     it('triggers submitting on HARD_CAP_EXCEEDED event', () => {
-      const res = transitionSession(recordingState, {
+      const res = transitionSession({ ...recordingState, durationSec: 1901 }, {
         type: 'HARD_CAP_EXCEEDED',
         timestamp: now + 1800_000,
       });
 
       expect(res.state.phase).toBe('submitting');
+      expect(res.state.durationSec).toBe(DEFAULT_SESSION_CONFIG.maxDurationSec);
       expect(res.actions).toContainEqual({
         type: 'finalize_and_submit',
         reason: 'hard_cap',
@@ -757,6 +758,7 @@ describe('eyesClosedSession', () => {
       expect(res.state.phase).toBe('recording');
       expect(res.state.audioChunksCount).toBe(6);
       expect(res.state.audioBytesCount).toBe(17024);
+      expect(res.actions).toContainEqual({ type: 'notify_state_change', state: res.state });
     });
 
     it('transitions back to recording on TICK_DURATION', () => {
@@ -768,6 +770,17 @@ describe('eyesClosedSession', () => {
 
       expect(res.state.phase).toBe('recording');
       expect(res.state.durationSec).toBe(11);
+    });
+
+    it('keeps the hard-cap notification when resumed duration reaches the limit', () => {
+      const res = transitionSession(resumedState, {
+        type: 'TICK_DURATION',
+        durationSec: DEFAULT_SESSION_CONFIG.maxDurationSec,
+        timestamp: now + 1800_000,
+      });
+
+      expect(res.state.phase).toBe('submitting');
+      expect(res.actions).toContainEqual({ type: 'notify_state_change', state: res.state });
     });
 
     it('stops on USER_STOP when resumed', () => {
@@ -869,6 +882,24 @@ describe('eyesClosedSession', () => {
 
       expect(res.state.phase).toBe('idle');
       expect(res.actions).toContainEqual({ type: 'discard_empty_session' });
+    });
+
+    it('ignores non-stop events while stopped', () => {
+      const stoppedWithAudio: SessionState = {
+        ...createInitialSessionState(),
+        phase: 'stopped',
+        audioChunksCount: 5,
+        audioBytesCount: 16000,
+        recoverable: true,
+      };
+
+      const res = transitionSession(stoppedWithAudio, {
+        type: 'AUDIO_CHUNK',
+        bytes: 1024,
+        timestamp: now,
+      });
+
+      expect(res).toEqual({ state: stoppedWithAudio, actions: [] });
     });
   });
 
