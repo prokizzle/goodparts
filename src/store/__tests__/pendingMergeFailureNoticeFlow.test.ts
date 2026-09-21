@@ -89,6 +89,7 @@ describe('pending merge failure notice, through the real retry', () => {
       uid: 'user-b',
       isAuthenticated: true,
       pendingMergeFailureNotice: null,
+      pendingMergeFailureNoticeQueue: [],
       error: null,
       loadAll: loadAllFailing(0),
       maybeSeedOnboardingPrompts: jest.fn(async () => {}),

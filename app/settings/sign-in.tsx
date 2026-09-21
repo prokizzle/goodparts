@@ -111,7 +111,7 @@ export default function SignInScreen() {
         // That re-bootstrap often finishes the merge itself: an earlier response that was lost, or
         // an abort after the server had committed. Say the entries have not moved only while a
         // claim is still waiting; otherwise they are already on screen (GOO-523).
-        if (await hasPendingMergeClaim()) {
+        if (await hasPendingMergeClaim(useJournalStore.getState().uid)) {
           const warning = mergeDeferredWarning();
           Alert.alert(warning.title, warning.message);
         }

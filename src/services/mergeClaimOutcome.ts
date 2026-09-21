@@ -28,7 +28,7 @@ export type ClaimRpcFailure =
 
 export type ObservableClaimFailure = 'claim_not_found' | 'not_anonymous';
 
-export type PendingClaimOutcome =
+export type PendingClaimOutcome = (
   /** Another claim actor holds the gate; it owns the outcome. */
   | { kind: 'busy' }
   /** No claim is pending. */
@@ -50,7 +50,11 @@ export type PendingClaimOutcome =
       consumed?: true;
     }
   /** The attempt failed without spending the claim; it stays for a later attempt. */
-  | { kind: 'kept'; reason: 'aborted' | 'session_mismatch' | 'session_moved' | 'error' };
+  | { kind: 'kept'; reason: 'aborted' | 'session_mismatch' | 'session_moved' | 'error' }
+) & {
+  /** Per-claim results when one redeem pass attempted multiple claims. */
+  readonly outcomes?: readonly PendingClaimOutcome[];
+};
 
 const SPENT_CODES = ['claim_not_found', 'not_anonymous', 'cannot_claim_self'] as const;
 
@@ -155,6 +159,7 @@ export function claimNotFoundProvesConsumed(
  * costs one refresh.
  */
 export function reloadOwedAfter(outcome: PendingClaimOutcome): boolean {
+  if (outcome.outcomes) return outcome.outcomes.some(reloadOwedAfter);
   if (outcome.kind === 'merged') return true;
   return outcome.kind === 'spent' && outcome.reason === 'claim_not_found';
 }
@@ -241,7 +246,9 @@ export function decideClaimNotice(
  */
 export function handsOverBeforeLoad(outcome: PendingClaimOutcome): boolean {
   if (reloadOwedAfter(outcome)) return true;
-  return outcome.kind === 'spent' && outcome.reason === 'not_anonymous' && !outcome.repeat;
+  return (outcome.outcomes ?? [outcome]).some(
+    (claimOutcome) => claimOutcome.kind === 'spent' && claimOutcome.reason === 'not_anonymous' && !claimOutcome.repeat,
+  );
 }
 
 /**

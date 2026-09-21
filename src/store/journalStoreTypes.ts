@@ -141,6 +141,7 @@ export interface JournalState {
    * once nothing it is still doing could contradict it (services/mergeClaimRetry.ts).
    */
   pendingMergeFailureNotice: (AnonymousDataWarning & { reason: ObservableClaimFailure }) | null;
+  pendingMergeFailureNoticeQueue: Array<AnonymousDataWarning & { reason: ObservableClaimFailure }>;
 
   initialize: () => Promise<void>;
   startFresh: () => Promise<void>;

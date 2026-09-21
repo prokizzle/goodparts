@@ -237,6 +237,7 @@ describe('several stored claims (GOO-579)', () => {
 
     await expect(auth.redeemPendingMergeClaim(() => true, 'perm-b', 'foreground')).resolves.toEqual({
       kind: 'merged',
+      outcomes: [{ kind: 'merged' }, { kind: 'held', reason: 'destination' }],
     });
 
     expect(mockClaimAnonymousData.mock.calls.map(([token]) => token)).toEqual(['tok-b']);
@@ -254,6 +255,7 @@ describe('several stored claims (GOO-579)', () => {
     await expect(auth.redeemPendingMergeClaim(() => true, 'perm-b', 'foreground')).resolves.toEqual({
       kind: 'kept',
       reason: 'error',
+      outcomes: [{ kind: 'kept', reason: 'error' }, { kind: 'merged' }],
     });
 
     expect(mockClaimAnonymousData.mock.calls.map(([token]) => token)).toEqual(['tok-1', 'tok-2']);
@@ -286,9 +288,11 @@ describe('several stored claims (GOO-579)', () => {
 
   it('answers hasPendingMergeClaim from the list', async () => {
     const auth = loadAuth();
-    await expect(auth.hasPendingMergeClaim()).resolves.toBe(false);
+    await expect(auth.hasPendingMergeClaim('perm-b')).resolves.toBe(false);
     storeClaims([listClaim('tok')]);
-    await expect(auth.hasPendingMergeClaim()).resolves.toBe(true);
+    await expect(auth.hasPendingMergeClaim('perm-b')).resolves.toBe(true);
+    storeClaims([listClaim('tok', { destination: 'other-c' })]);
+    await expect(auth.hasPendingMergeClaim('perm-b')).resolves.toBe(false);
   });
 
   it('leaves an unbound claim bound to the proven account after a failed attempt', async () => {
@@ -320,6 +324,7 @@ describe('several stored claims (GOO-579)', () => {
 
     await expect(auth.redeemPendingMergeClaim(isStillCurrent, 'perm-b', 'foreground')).resolves.toEqual({
       kind: 'merged',
+      outcomes: [{ kind: 'merged' }, { kind: 'held', reason: 'session-moved' }],
     });
 
     expect(mockClaimAnonymousData.mock.calls.map(([token]) => token)).toEqual(['tok-1']);
@@ -329,14 +334,14 @@ describe('several stored claims (GOO-579)', () => {
     mockNativeThrows.value = true;
     const auth = loadAuth();
 
-    await expect(auth.hasPendingMergeClaim()).resolves.toBe(true);
+    await expect(auth.hasPendingMergeClaim('perm-b')).resolves.toBe(true);
   });
 
   it('reports a storage failure to Sentry', async () => {
     mockNativeThrows.value = true;
     const auth = loadAuth();
 
-    await auth.hasPendingMergeClaim();
+    await auth.hasPendingMergeClaim('perm-b');
 
     expect(mockCaptureMessage).toHaveBeenCalledWith(
       'merge claim storage failed',

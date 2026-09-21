@@ -132,6 +132,7 @@ export const MERGE_RETRY_MAX_FOLLOW_UPS = 16;
  * itself.
  */
 export function needsFollowUp(outcome: PendingClaimOutcome): boolean {
+  if (outcome.outcomes) return outcome.outcomes.some(needsFollowUp);
   if (outcome.kind === 'busy') return true;
   if (outcome.kind === 'held') return outcome.reason === 'destination-unknown';
   return outcome.kind === 'kept' && (outcome.reason === 'error' || outcome.reason === 'aborted');
@@ -165,8 +166,8 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
   let cancelFollowUp: (() => void) | null = null;
   /** The account a reload is owed to: rows moved into it, and the reload after did not land. */
   let reloadOwedFor: string | null = null;
-  /** A claim_not_found notice waiting for that reload. Only ever owed alongside it. */
-  let owedNotice: OwedClaimNotice | null = null;
+  /** claim_not_found notices waiting for the reload owed to each account. */
+  let owedNotices: OwedClaimNotice[] = [];
   /** Outcomes the notice has already been given. */
   const noticed = new WeakSet<PendingClaimOutcome>();
 
@@ -181,16 +182,42 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
     const fresh = !noticed.has(outcome);
     noticed.add(outcome);
     const current = deps.currentUid() === uid;
-    const decision = decideClaimNotice(owedNotice, {
+    const owedForUid = owedNotices.filter((notice) => notice.uid === uid);
+    const freshClaimNotFound =
+      fresh && outcome.kind === 'spent' && outcome.reason === 'claim_not_found' && !outcome.repeat && !outcome.consumed;
+    const decision = decideClaimNotice(owedForUid[0] ?? null, {
       uid,
       outcome,
       fresh,
       loadLanded: current ? loadLanded : null,
     });
-    // Dropped with the reload debt it waits for, so it can never outlive it, and as soon as the
-    // store is seen on another account, whichever step sees it.
-    owedNotice = current && reloadOwedFor === uid ? decision.owed : null;
-    if (decision.publish !== null && current) deps.onClaimNotice?.(decision.publish);
+    if (!current) {
+      owedNotices = [];
+      return;
+    }
+
+    // Keep one queued notice per fresh claim, not one per reload. A failed reload can fan out
+    // several claim_not_found outcomes, and the later successful reload must publish all of them.
+    const noticesToPublish =
+      decision.publish === 'claim_not_found' && loadLanded === true
+        ? owedForUid.length + (freshClaimNotFound ? 1 : 0)
+        : decision.publish === null
+          ? 0
+          : 1;
+    if (noticesToPublish > 0) {
+      for (let i = 0; i < noticesToPublish; i++) deps.onClaimNotice?.(decision.publish!);
+    }
+    if (loadLanded === true) {
+      owedNotices = owedNotices.filter((notice) => notice.uid !== uid);
+    } else if (freshClaimNotFound) {
+      owedNotices = [...owedNotices, { uid }];
+    }
+  };
+
+  const settleNotices = (uid: string, outcome: PendingClaimOutcome, loadLanded: boolean | null) => {
+    for (const claimOutcome of outcome.outcomes ?? [outcome]) {
+      settleNotice(uid, claimOutcome, loadLanded);
+    }
   };
 
   const attempt = async (): Promise<Attempt> => {
@@ -199,7 +226,7 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
     if (uid === null) return { result: 'no-session', followUp: false };
     if (reloadOwedFor !== uid) {
       reloadOwedFor = null;
-      owedNotice = null;
+      owedNotices = [];
     }
     const owed = reloadOwedFor !== null;
 
@@ -213,11 +240,11 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
     }
     if (deps.currentUid() !== uid) {
       reloadOwedFor = null;
-      owedNotice = null;
+      owedNotices = [];
       return { result: 'destination-not-current', followUp: false };
     }
     if (!owed && !reloadOwedAfter(outcome)) {
-      settleNotice(uid, outcome, null);
+      settleNotices(uid, outcome, null);
       return { result: 'nothing-owed', followUp: needsFollowUp(outcome) };
     }
 
@@ -230,7 +257,7 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
       landed = false;
     }
     reloadOwedFor = landed ? null : uid;
-    settleNotice(uid, outcome, landed);
+    settleNotices(uid, outcome, landed);
     return {
       result: landed ? 'reloaded' : 'reload-failed',
       followUp: !landed || needsFollowUp(outcome),
@@ -265,7 +292,7 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
       clearFollowUp();
       if (reloadOwedAfter(outcome) && !loadLanded) reloadOwedFor = uid;
       else if (loadLanded && reloadOwedFor === uid) reloadOwedFor = null;
-      settleNotice(uid, outcome, loadLanded);
+      settleNotices(uid, outcome, loadLanded);
       if (reloadOwedFor === uid || needsFollowUp(outcome)) scheduleNext({ followUps: 0 });
     },
     cancel: clearFollowUp,

@@ -71,6 +71,7 @@ describe('pending merge failure notice', () => {
     useJournalStore.setState({ uid: 'user-b', isAuthenticated: true } as any);
     useJournalStore.setState({
       pendingMergeFailureNotice: null,
+      pendingMergeFailureNoticeQueue: [],
       error: null,
       loadAll: jest.fn(async () => {}),
       maybeSeedOnboardingPrompts: jest.fn(async () => {}),
@@ -176,6 +177,17 @@ describe('pending merge failure notice', () => {
 
     useJournalStore.getState().dismissPendingMergeFailureNotice();
 
+    expect(noticeNow()).toBeNull();
+  });
+
+  it('queues multiple notices until the presenter dismisses each one', () => {
+    mockOnClaimNotice!('claim_not_found');
+    mockOnClaimNotice!('not_anonymous');
+
+    expect(noticeNow()).toEqual({ reason: 'claim_not_found', ...mergeClaimFailureWarning('claim_not_found') });
+    useJournalStore.getState().dismissPendingMergeFailureNotice();
+    expect(noticeNow()).toEqual({ reason: 'not_anonymous', ...mergeClaimFailureWarning('not_anonymous') });
+    useJournalStore.getState().dismissPendingMergeFailureNotice();
     expect(noticeNow()).toBeNull();
   });
 

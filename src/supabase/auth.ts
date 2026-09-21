@@ -60,6 +60,7 @@ import { createPendingClaimStore } from '../services/pendingClaimStore';
 import {
   addPendingClaim,
   bindPendingClaim,
+  CLAIM_CLIENT_TTL_MS,
   oldestFirst,
   removePendingClaim,
   type PendingMergeClaim,
@@ -306,14 +307,16 @@ async function withAbortDeadline<T>(
  * moved while they are on screen is false (GOO-523). Read under the gate like every claim read;
  * while another actor holds it the claim is still in play, so that answers true.
  */
-export async function hasPendingMergeClaim(): Promise<boolean> {
+export async function hasPendingMergeClaim(uid: string | null): Promise<boolean> {
   const release = mergeClaimGate.tryAcquire();
   if (!release) return true;
   try {
     // The list's own store call is bounded by claimSecureStore's deadline. An unreadable store
     // still has a claim in play as far as the caller can know.
     const loaded = await pendingClaims.load();
-    return !loaded.ok || loaded.claims.length > 0;
+    return !loaded.ok || loaded.claims.some(
+      (claim) => claim.destination === UNBOUND_CLAIM_DESTINATION || claim.destination === uid,
+    );
   } catch {
     return true;
   } finally {
@@ -480,10 +483,19 @@ async function redeemStoredClaim(
   expectedUid: string,
   caller: MergeClaimCaller,
 ): Promise<PendingClaimOutcome> {
-  const loaded = await pendingClaims.load();
+  let loaded = await pendingClaims.load();
   // Unreadable is not empty: a claim may be there, and guessing would risk the wrong account.
   if (!loaded.ok) return { kind: 'held', reason: 'destination-unknown' };
   if (loaded.claims.length === 0) return { kind: 'none' };
+  const liveClaims = loaded.claims.filter(
+    (claim) =>
+      Date.now() - claim.mintedAt <= CLAIM_CLIENT_TTL_MS ||
+      claim.destination === expectedUid ||
+      claim.destination === UNBOUND_CLAIM_DESTINATION,
+  );
+  if (liveClaims.length !== loaded.claims.length && (await pendingClaims.save(liveClaims)) === 'durable') {
+    loaded = { ok: true, claims: liveClaims };
+  }
   const outcomes: PendingClaimOutcome[] = [];
   // Oldest first, one at a time, all under the gate this caller holds (GOO-579).
   for (const claim of oldestFirst(loaded.claims)) {
@@ -492,7 +504,8 @@ async function redeemStoredClaim(
     // The account changed under us: nothing more may be attempted for the old one.
     if (outcome.kind === 'held' && outcome.reason === 'session-moved') break;
   }
-  return combineClaimOutcomes(outcomes);
+  const combined = combineClaimOutcomes(outcomes);
+  return outcomes.length > 1 ? { ...combined, outcomes } : combined;
 }
 
 async function redeemOneClaim(

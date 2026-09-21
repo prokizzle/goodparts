@@ -523,6 +523,40 @@ describe('createMergeClaimRetry: the failure notice', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  it('reloads once and fans out mixed multi-claim notices without duplicates', async () => {
+    const onClaimNotice = jest.fn();
+    const outcomes: PendingClaimOutcome[] = [notAnonymous(), notFound()];
+    const aggregate: PendingClaimOutcome = { kind: 'spent', reason: 'claim_not_found', outcomes };
+    const { deps, retry } = setup({ redeem: jest.fn(async () => aggregate), onClaimNotice });
+
+    await expect(retry.run()).resolves.toBe('reloaded');
+    expect(deps.reload).toHaveBeenCalledTimes(1);
+    expect(onClaimNotice.mock.calls).toEqual([['not_anonymous'], ['claim_not_found']]);
+
+    retry.scheduleAfter(aggregate, 'user-b', true);
+    expect(onClaimNotice).toHaveBeenCalledTimes(2);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('keeps each claim_not_found notice owed when the first reload fails', async () => {
+    const onClaimNotice = jest.fn();
+    const aggregate: PendingClaimOutcome = {
+      kind: 'spent',
+      reason: 'claim_not_found',
+      outcomes: [notFound(), notFound()],
+    };
+    const redeem = redeemMock().mockResolvedValueOnce(aggregate).mockResolvedValue({ kind: 'none' });
+    const reload = jest.fn<Promise<boolean>, []>().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const { deps, retry } = setup({ redeem, reload, onClaimNotice });
+
+    await expect(retry.run()).resolves.toBe('reload-failed');
+    expect(onClaimNotice).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(MERGE_RETRY_FOLLOW_UP_DELAYS_MS[0]);
+    expect(deps.reload).toHaveBeenCalledTimes(2);
+    expect(onClaimNotice.mock.calls).toEqual([['claim_not_found'], ['claim_not_found']]);
+  });
+
   it('says nothing while a follow-up still owes the reload, then shows it once that reload lands', async () => {
     const onClaimNotice = jest.fn();
     const redeem = redeemMock().mockResolvedValueOnce(notFound()).mockResolvedValue({ kind: 'none' });
@@ -744,6 +778,7 @@ describe('needsFollowUp', () => {
     { kind: 'busy' },
     { kind: 'kept', reason: 'error' },
     { kind: 'kept', reason: 'aborted' },
+    { kind: 'kept', reason: 'error', outcomes: [{ kind: 'merged' }, { kind: 'kept', reason: 'error' }] },
     // A storage read or binding failure, not an answer about the claim.
     { kind: 'held', reason: 'destination-unknown' },
   ])('follows up after %o', (outcome) => {

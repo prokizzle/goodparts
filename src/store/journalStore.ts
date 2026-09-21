@@ -103,6 +103,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   serverPrompts: [],
   pendingTranscriptions: [],
   pendingMergeFailureNotice: null,
+  pendingMergeFailureNoticeQueue: [],
   error: null,
   sessionUnreadable: null,
 
@@ -128,6 +129,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       serverPrompts: [],
       pendingTranscriptions: pendingTranscriptionsAfterSessionChange(get().pendingTranscriptions),
       pendingMergeFailureNotice: null,
+      pendingMergeFailureNoticeQueue: [],
       error: null,
       // The mark is per account, not per store lifetime: a count carried over from the
       // previous account would say "a load has landed" while the new account's entries are
@@ -676,7 +678,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     await mergeClaimRetry.run();
   },
 
-  dismissPendingMergeFailureNotice: () => set({ pendingMergeFailureNotice: null }),
+  dismissPendingMergeFailureNotice: () => set((state) => {
+    const [next, ...rest] = state.pendingMergeFailureNoticeQueue;
+    return { pendingMergeFailureNotice: next ?? null, pendingMergeFailureNoticeQueue: rest };
+  }),
 
   loadMoreEntries: async () => {
     // Supabase-only (the legacy Firestore path doesn't paginate). The UI gates
@@ -1217,9 +1222,13 @@ export const useJournalStore = create<JournalState>((set, get) => ({
  */
 function publishPendingMergeFailureNotice(reason: ObservableClaimFailure): void {
   const warning = mergeClaimFailureWarning(reason);
-  useJournalStore.setState({
-    pendingMergeFailureNotice: { reason, title: warning.title, message: warning.message },
-  });
+  const notice = { reason, title: warning.title, message: warning.message };
+  useJournalStore.setState((state) => ({
+    pendingMergeFailureNotice: state.pendingMergeFailureNotice ?? notice,
+    pendingMergeFailureNoticeQueue: state.pendingMergeFailureNotice
+      ? [...state.pendingMergeFailureNoticeQueue, notice]
+      : state.pendingMergeFailureNoticeQueue,
+  }));
 }
 
 /**

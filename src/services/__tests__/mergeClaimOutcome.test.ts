@@ -166,6 +166,16 @@ describe('reloadOwedAfter', () => {
     expect(reloadOwedAfter({ kind: 'merged' })).toBe(true);
   });
 
+  it('owes a reload when any claim in a multi-claim result merged', () => {
+    expect(
+      reloadOwedAfter({
+        kind: 'held',
+        reason: 'destination',
+        outcomes: [{ kind: 'merged' }, { kind: 'held', reason: 'destination' }],
+      }),
+    ).toBe(true);
+  });
+
   it('owes a reload after claim_not_found, which may be an earlier attempt that committed', () => {
     expect(reloadOwedAfter({ kind: 'spent', reason: 'claim_not_found' })).toBe(true);
   });
