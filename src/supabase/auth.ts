@@ -7,7 +7,6 @@ import {
 } from '@react-native-google-signin/google-signin';
 import type { Session, User } from '@supabase/supabase-js';
 
-import { secureSessionStorage } from './secureStorage';
 import * as Sentry from '@sentry/react-native';
 
 import { supabase } from './config';
@@ -235,8 +234,7 @@ const claimTokens = createMergeClaimTokenLedger();
 
 /**
  * The pending merge claims, one list in one SecureStore value (GOO-579, GOO-582). Every load and
- * save happens under mergeClaimGate. The legacy single-claim keys are read and removed through the
- * session adapter, which wrote them.
+ * save happens under mergeClaimGate.
  */
 const pendingClaims = createPendingClaimStore({
   secure: createClaimSecureStore(undefined, undefined, (op, failure) =>
@@ -245,11 +243,6 @@ const pendingClaims = createPendingClaimStore({
       tags: { flow: 'mergeClaimStorage', op, failure },
     }),
   ),
-  legacy: {
-    get: (key) => secureSessionStorage.getItem(key),
-    remove: (key) => secureSessionStorage.removeItem(key),
-  },
-  now: Date.now,
 });
 
 /**
@@ -317,8 +310,7 @@ export async function hasPendingMergeClaim(): Promise<boolean> {
   const release = mergeClaimGate.tryAcquire();
   if (!release) return true;
   try {
-    // The list's own store call is bounded by claimSecureStore's deadline; a first-load migration
-    // of the legacy keys also goes through secureSessionStorage, which is not. An unreadable store
+    // The list's own store call is bounded by claimSecureStore's deadline. An unreadable store
     // still has a claim in play as far as the caller can know.
     const loaded = await pendingClaims.load();
     return !loaded.ok || loaded.claims.length > 0;
@@ -511,8 +503,8 @@ async function redeemOneClaim(
 ): Promise<PendingClaimOutcome> {
   const claimToken = claim.token;
   // The source travels with its token in one record, so it proves which account's queued takes a
-  // redemption re-owns (GOO-526). Null only for a migrated claim whose origin record did not name
-  // this token, so no source is proven (mergedTakeOwnerFor then skips re-owning, `no-source`).
+  // redemption re-owns (GOO-526). Null means no source is proven, so
+  // mergedTakeOwnerFor skips re-owning (`no-source`).
   const sourceUid = claim.sourceUid;
   // Only the account this claim was minted to move into may redeem it. Any other session holds
   // it untouched: the claim is left in the list for its own account, whose next attempt redeems it

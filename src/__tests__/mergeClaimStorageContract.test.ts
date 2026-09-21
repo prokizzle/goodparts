@@ -11,7 +11,9 @@ const source = readFileSync(AUTH, 'utf8');
 
 describe('merge-claim storage in auth.ts', () => {
   it('never writes through the session adapter', () => {
-    expect(source).not.toMatch(/secureSessionStorage\.setItem/);
+    expect(source).not.toMatch(/secureSessionStorage/);
+    expect(source).not.toMatch(/(?:import\s+\*\s+as\s+SecureStore|SecureStore\.(?:setItemAsync|getItemAsync|deleteItemAsync))/);
+    expect(source).not.toMatch(/(?:import\s+AsyncStorage|AsyncStorage\.(?:setItem|getItem|removeItem))/);
   });
 
   it('names no single-claim key', () => {

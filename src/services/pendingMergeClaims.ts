@@ -8,11 +8,9 @@
  *
  * Pure: nothing here does I/O or mutates its input. pendingClaimStore.ts loads and saves the list.
  */
-import { claimOriginSource, MERGE_CLAIM_ORIGIN_KEY } from './mergedTakeOwners';
-
 export interface PendingMergeClaim {
   readonly token: string;
-  /** The anonymous account the claim moves. Null only for a migrated claim with no provable source. */
+  /** The anonymous account the claim moves, when its source is proven. */
   readonly sourceUid: string | null;
   /**
    * The account the claim may be redeemed into, or UNBOUND_CLAIM_DESTINATION before the switch.
@@ -35,36 +33,6 @@ export const MAX_PENDING_CLAIMS = 4;
  * An estimate for pruning only; the server decides.
  */
 export const CLAIM_CLIENT_TTL_MS = 65 * 60_000;
-
-/**
- * The destination a migrated legacy claim gets when its destination key was missing or empty.
- *
- * Not {@link UNBOUND_CLAIM_DESTINATION}: `legacy.get` goes through `secureSessionStorage.getItem`,
- * which answers null for a failed read exactly the same as for a genuinely absent key. Reusing
- * "unbound" here would make a keychain hiccup indistinguishable from a claim that was never bound at
- * all, and an explicitly unbound claim may be redeemed by the first permanent account proven to hold
- * it — so a failed read of a claim actually bound to account B could hand it to whichever permanent
- * account C happens to be live (GOO-557). This value holds instead: it is not a uuid, so it can't
- * match any account, and it isn't `UNBOUND_CLAIM_DESTINATION`, so `pendingClaimDecision` treats it as
- * bound to an account that never matches and the claim just sits there until the mint-time TTL prune
- * retires it.
- */
-export const LEGACY_UNKNOWN_DESTINATION = 'legacy-unknown';
-
-/** The single-claim keys this list replaces, read once by the migration in pendingClaimStore.ts. */
-export const LEGACY_CLAIM_KEYS = {
-  token: 'goodparts.pendingMergeClaim',
-  destination: 'goodparts.pendingMergeClaimDestination',
-  source: 'goodparts.pendingMergeClaimSource',
-  origin: MERGE_CLAIM_ORIGIN_KEY,
-} as const;
-
-export interface LegacyClaimValues {
-  readonly token: string | null;
-  readonly destination: string | null;
-  readonly source: string | null;
-  readonly origin: string | null;
-}
 
 const VERSION = 1;
 
@@ -124,8 +92,8 @@ export function pruneExpiredClaims(
  * ever switched: every other stored claim with that `sourceUid` is dead. Left in place, one could be
  * an orphaned unbound claim from a failed best-effort `removeClaim` that a later session redeems into
  * the wrong account, or could cause a false cold-launch `claim_not_found` notice once S's journal has
- * already merged elsewhere through this new claim. A `sourceUid` of null (migrated, unproven) is
- * never dropped by this rule — there is no proof behind it to act on.
+ * already merged elsewhere through this new claim. A `sourceUid` of null is never dropped by this
+ * rule — there is no proof behind it to act on.
  */
 export function addPendingClaim(
   list: readonly PendingMergeClaim[],
@@ -157,25 +125,4 @@ export function removePendingClaim(
 /** Oldest mint first; Array.prototype.sort is stable, so ties keep list order. */
 export function oldestFirst(list: readonly PendingMergeClaim[]): readonly PendingMergeClaim[] {
   return [...list].sort((a, b) => a.mintedAt - b.mintedAt);
-}
-
-/**
- * The claim the four legacy keys describe. `now` stands in for the unknown mint time, which can
- * only make the client keep it longer than the server will; the server's TTL still decides.
- *
- * `sourceUid` is the origin record's proof only, never `values.source`. That legacy key is
- * advisory — kept for a spent-claim Sentry tag, and never proof of which account's queued takes a
- * merge moved (GOO-526) — and the migrated claim's `sourceUid` is no longer advisory once it is
- * the list's own field: `redeemOneClaim` uses it directly as the re-own proof, so a stale or wrong
- * advisory value would let takes move to the wrong account. `values.source` is kept in
- * {@link LegacyClaimValues} only so the migration can still read it for that Sentry tag.
- */
-export function claimFromLegacyKeys(values: LegacyClaimValues, now: number): PendingMergeClaim | null {
-  if (!isText(values.token)) return null;
-  return {
-    token: values.token,
-    sourceUid: claimOriginSource(values.origin, values.token),
-    destination: isText(values.destination) ? values.destination : LEGACY_UNKNOWN_DESTINATION,
-    mintedAt: now,
-  };
 }

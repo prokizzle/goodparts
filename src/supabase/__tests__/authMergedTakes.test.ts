@@ -2,29 +2,21 @@
  * How supabase/auth.ts turns a merge-claim outcome into re-owned takes (GOO-526).
  *
  * The proof rules are pure and pinned in mergedTakeOwners.test.ts. auth.ts is outside the coverage
- * gate, so these tests pin its wiring: the token-paired origin record written and read back at mint,
- * ownerless takes stamped with the anonymous account before the switch, the destination recorded for
+ * gate, so these tests pin its wiring: ownerless takes stamped with the anonymous account before the switch, the destination recorded for
  * every request sent, and which outcomes hand a proven pair to recording.ts, before the claim is
  * cleared. The recording queue, storage, Supabase and the native sheets are mocked; the claim gate,
  * the token ledger and every decision run for real.
  */
-import { encodeClaimOrigin } from '../../services/mergedTakeOwners';
 import {
-  LEGACY_UNKNOWN_DESTINATION,
   parsePendingClaims,
   serializePendingClaims,
   type PendingMergeClaim,
 } from '../../services/pendingMergeClaims';
 
-const CLAIM_KEY = 'goodparts.pendingMergeClaim';
-const DESTINATION_KEY = 'goodparts.pendingMergeClaimDestination';
-const SOURCE_KEY = 'goodparts.pendingMergeClaimSource';
-const ORIGIN_KEY = 'goodparts.pendingMergeClaimOrigin.v1';
 const CLAIMS_KEY = 'goodparts.pendingMergeClaims.v1';
 const PAIR = { from: 'anon-a', to: 'perm-b' };
 const PERM_B = { id: 'perm-b', is_anonymous: false, user_metadata: { full_name: 'B' } };
 
-const mockSecure = new Map<string, string>();
 /** Native SecureStore's own store, holding the list key (goes through claimSecureStore). */
 const mockNative = new Map<string, string>();
 /** Native SecureStore writes the fake drops, as a keychain that accepts a set and keeps nothing. */
@@ -36,7 +28,6 @@ const mockNativeWriteThrows = { value: false };
 /** Every storage call and queue hand-off, in order. */
 const mockOrder: string[] = [];
 /** Keys whose writes the storage adapter swallows, as it does a failed SecureStore write. */
-const mockDroppedWrites = new Set<string>();
 const mockClaimAnonymousData = jest.fn();
 const mockCreateMergeClaim = jest.fn();
 const mockAdoptMergedTakes = jest.fn();
@@ -85,19 +76,6 @@ jest.mock('expo-secure-store', () => ({
     mockNative.delete(key);
   },
 }));
-jest.mock('../secureStorage', () => ({
-  secureSessionStorage: {
-    getItem: async (key: string) => mockSecure.get(key) ?? null,
-    setItem: async (key: string, value: string) => {
-      mockOrder.push(`set ${key}`);
-      if (!mockDroppedWrites.has(key)) mockSecure.set(key, value);
-    },
-    removeItem: async (key: string) => {
-      mockOrder.push(`remove ${key}`);
-      mockSecure.delete(key);
-    },
-  },
-}));
 jest.mock('../config', () => ({ supabase: mockSupabase }));
 jest.mock('../journal', () => ({
   claimAnonymousData: (...args: unknown[]) => mockClaimAnonymousData(...args),
@@ -121,21 +99,6 @@ function loadAuth(): Auth {
   return auth;
 }
 
-/** A claim left by an earlier launch: bound to perm-b, minted from anon-a. */
-function storeClaim(origin: string = encodeClaimOrigin('tok', 'anon-a')): void {
-  mockSecure.set(CLAIM_KEY, 'tok');
-  mockSecure.set(DESTINATION_KEY, 'perm-b');
-  mockSecure.set(SOURCE_KEY, 'anon-a');
-  mockSecure.set(ORIGIN_KEY, origin);
-}
-
-/** A legacy claim with a token and origin but no destination key at all: a failed destination read. */
-function storeClaimWithNoDestination(): void {
-  mockSecure.set(CLAIM_KEY, 'tok');
-  mockSecure.set(SOURCE_KEY, 'anon-a');
-  mockSecure.set(ORIGIN_KEY, encodeClaimOrigin('tok', 'anon-a'));
-}
-
 function storedClaims(): readonly PendingMergeClaim[] {
   return parsePendingClaims(mockNative.get(CLAIMS_KEY) ?? null);
 }
@@ -146,6 +109,10 @@ function storeClaims(claims: readonly PendingMergeClaim[]): void {
 
 function listClaim(token: string, over: Partial<PendingMergeClaim> = {}): PendingMergeClaim {
   return { token, sourceUid: 'anon-a', destination: 'perm-b', mintedAt: Date.now(), ...over };
+}
+
+function storeClaim(): void {
+  storeClaims([listClaim('tok')]);
 }
 
 /** The Apple sheet, an identity that already belongs to perm-b, and an anonymous journal to carry. */
@@ -174,13 +141,11 @@ function mergedTakeWarnings(): unknown[][] {
 beforeEach(() => {
   jest.resetAllMocks();
   mockRecordingHold.mockReturnValue(mockRecordingRelease);
-  mockSecure.clear();
   mockNative.clear();
   mockNativeDropsWrites.value = false;
   mockNativeThrows.value = false;
   mockNativeWriteThrows.value = false;
   mockOrder.length = 0;
-  mockDroppedWrites.clear();
   mockAdoptMergedTakes.mockImplementation(async () => {
     mockOrder.push('adopt merged');
     return true;
@@ -207,24 +172,7 @@ describe('a stored merge claim redeemed by a later attempt', () => {
       mockOrder.lastIndexOf(`native set ${CLAIMS_KEY}`),
     );
     expect(storedClaims()).toEqual([]);
-    expect([...mockSecure.keys()]).toEqual([]);
     expect(mergedTakeWarnings()).toEqual([]);
-  });
-
-  it('re-owns nothing when the origin record is another claim’s, and says so', async () => {
-    storeClaim(encodeClaimOrigin('older-token', 'anon-old'));
-    mockClaimAnonymousData.mockResolvedValue(undefined);
-    const auth = loadAuth();
-
-    await expect(auth.redeemPendingMergeClaim(() => true, 'perm-b', 'foreground')).resolves.toEqual({
-      kind: 'merged',
-    });
-
-    expect(mockAdoptMergedTakes).not.toHaveBeenCalled();
-    expect(mergedTakeWarnings()).toEqual([
-      ['merged takes not re-owned', expect.objectContaining({ tags: { flow: 'mergedTakeOwner', reason: 'no-source' } })],
-    ]);
-    expect(storedClaims()).toEqual([]);
   });
 
   it('reports a re-own whose merge list did not persist, and still clears the claim', async () => {
@@ -336,19 +284,6 @@ describe('several stored claims (GOO-579)', () => {
     expect(mockClaimAnonymousData).not.toHaveBeenCalled();
   });
 
-  it('keeps the legacy keys when their migration is not durable', async () => {
-    storeClaim();
-    mockNativeDropsWrites.value = true;
-    const auth = loadAuth();
-
-    await expect(auth.redeemPendingMergeClaim(() => true, 'perm-b', 'foreground')).resolves.toEqual({
-      kind: 'held',
-      reason: 'destination-unknown',
-    });
-    expect(mockSecure.get(CLAIM_KEY)).toBe('tok');
-    expect(mockClaimAnonymousData).not.toHaveBeenCalled();
-  });
-
   it('answers hasPendingMergeClaim from the list', async () => {
     const auth = loadAuth();
     await expect(auth.hasPendingMergeClaim()).resolves.toBe(false);
@@ -410,27 +345,6 @@ describe('several stored claims (GOO-579)', () => {
   });
 });
 
-describe('a migrated legacy claim with no readable destination (GOO-557)', () => {
-  it('holds rather than redeems, and keeps LEGACY_UNKNOWN_DESTINATION as its destination', async () => {
-    storeClaimWithNoDestination();
-    mockSupabase.auth.getSession.mockResolvedValue({
-      data: { session: { user: { id: 'perm-c', is_anonymous: false } } },
-      error: null,
-    });
-    const auth = loadAuth();
-
-    await expect(auth.redeemPendingMergeClaim(() => true, 'perm-c', 'foreground')).resolves.toEqual({
-      kind: 'held',
-      reason: 'destination',
-    });
-
-    expect(mockClaimAnonymousData).not.toHaveBeenCalled();
-    expect(storedClaims()).toEqual([
-      expect.objectContaining({ token: 'tok', destination: LEGACY_UNKNOWN_DESTINATION }),
-    ]);
-  });
-});
-
 describe('a sign-in into an existing account that carries the anonymous journal', () => {
   it('mints into the claim list, stamps ownerless takes before the switch, and re-owns takes after the redeem', async () => {
     existingAccountSignIn();
@@ -446,7 +360,6 @@ describe('a sign-in into an existing account that carries the anonymous journal'
     expect(at('adopt ownerless')).toBeLessThan(at('switch'));
     expect(at('switch')).toBeLessThan(at('adopt merged'));
     expect(at('adopt merged')).toBeLessThan(mockOrder.lastIndexOf(`native set ${CLAIMS_KEY}`));
-    expect([...mockSecure.keys()]).toEqual([]);
     expect(storedClaims()).toEqual([]);
   });
 
@@ -577,15 +490,6 @@ describe('minting into the claim list (GOO-579, GOO-582)', () => {
     ]);
   });
 
-  it('never writes the legacy single-claim keys', async () => {
-    existingAccountSignIn();
-    mockClaimAnonymousData.mockRejectedValue(new Error('Failed to fetch'));
-    const auth = loadAuth();
-
-    await expect(auth.nativeSignIn('apple')).rejects.toMatchObject({ name: 'AnonymousDataMergeDeferredError' });
-    expect(mockOrder.filter((step) => step.startsWith('set '))).toEqual([]);
-    expect(storedClaims()).toEqual([expect.objectContaining({ token: 'tok', destination: 'perm-b' })]);
-  });
 });
 
 describe('removing or binding only this sign-in\'s own claim, keeping others (GOO-579, GOO-582)', () => {

@@ -120,11 +120,9 @@ describe('key naming', () => {
     expect(isSafeSecureStoreKey(chunkCountKey(base))).toBe(true);
   });
 
-  it('accepts the four keys this app actually stores', () => {
+  it('accepts the claim list key', () => {
     expect(isSafeSecureStoreKey('sb-leedktubqleobkmejral-auth-token')).toBe(true);
-    expect(isSafeSecureStoreKey('goodparts.pendingMergeClaim')).toBe(true);
-    expect(isSafeSecureStoreKey('goodparts.pendingMergeClaimDestination')).toBe(true);
-    expect(isSafeSecureStoreKey('goodparts.pendingMergeClaimSource')).toBe(true);
+    expect(isSafeSecureStoreKey('goodparts.pendingMergeClaims.v1')).toBe(true);
   });
 
   it('rejects keys with characters SecureStore does not allow', () => {

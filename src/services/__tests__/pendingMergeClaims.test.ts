@@ -1,14 +1,10 @@
 import { UNBOUND_CLAIM_DESTINATION } from '../anonymousDataGuard';
-import { encodeClaimOrigin } from '../mergedTakeOwners';
 import {
   CLAIM_CLIENT_TTL_MS,
-  LEGACY_CLAIM_KEYS,
-  LEGACY_UNKNOWN_DESTINATION,
   MAX_PENDING_CLAIMS,
   PENDING_MERGE_CLAIMS_KEY,
   addPendingClaim,
   bindPendingClaim,
-  claimFromLegacyKeys,
   oldestFirst,
   parsePendingClaims,
   pruneExpiredClaims,
@@ -24,14 +20,8 @@ function claim(token: string, over: Partial<PendingMergeClaim> = {}): PendingMer
 }
 
 describe('keys', () => {
-  it('names the record and the four legacy keys exactly', () => {
+  it('names the pending claim list', () => {
     expect(PENDING_MERGE_CLAIMS_KEY).toBe('goodparts.pendingMergeClaims.v1');
-    expect(LEGACY_CLAIM_KEYS).toEqual({
-      token: 'goodparts.pendingMergeClaim',
-      destination: 'goodparts.pendingMergeClaimDestination',
-      source: 'goodparts.pendingMergeClaimSource',
-      origin: 'goodparts.pendingMergeClaimOrigin.v1',
-    });
   });
 });
 
@@ -72,11 +62,6 @@ describe('parse and serialize', () => {
     expect(parsePendingClaims(raw)).toEqual([first]);
   });
 
-  it('keeps an entry whose destination is legacy-unknown, since it is a non-empty string', () => {
-    const entry = claim('a', { destination: LEGACY_UNKNOWN_DESTINATION });
-    const raw = JSON.stringify({ v: 1, claims: [entry] });
-    expect(parsePendingClaims(raw)).toEqual([entry]);
-  });
 });
 
 describe('pruneExpiredClaims', () => {
@@ -186,39 +171,5 @@ describe('oldestFirst', () => {
     const list = [claim('late', { mintedAt: NOW + 5 }), claim('a'), claim('b')];
     expect(oldestFirst(list).map((c) => c.token)).toEqual(['a', 'b', 'late']);
     expect(list[0].token).toBe('late');
-  });
-});
-
-describe('claimFromLegacyKeys', () => {
-  const base = { token: 'tok', destination: 'perm-b', source: 'anon-src', origin: encodeClaimOrigin('tok', 'anon-a') };
-
-  it('takes the source from the origin record when it names this token', () => {
-    expect(claimFromLegacyKeys(base, NOW)).toEqual({
-      token: 'tok',
-      sourceUid: 'anon-a',
-      destination: 'perm-b',
-      mintedAt: NOW,
-    });
-  });
-
-  it('does not fall back to the advisory source when the origin names another token', () => {
-    const values = { ...base, origin: encodeClaimOrigin('other', 'anon-x') };
-    expect(claimFromLegacyKeys(values, NOW)?.sourceUid).toBeNull();
-  });
-
-  it('keeps the claim with no source when neither proves one', () => {
-    expect(claimFromLegacyKeys({ ...base, origin: null, source: null }, NOW)?.sourceUid).toBeNull();
-  });
-
-  it.each([
-    ['null', null],
-    ['empty', ''],
-  ])('treats a %s destination as legacy-unknown, never unbound (GOO-557)', (_label, destination) => {
-    expect(claimFromLegacyKeys({ ...base, destination }, NOW)?.destination).toBe(LEGACY_UNKNOWN_DESTINATION);
-  });
-
-  it('returns null without a token', () => {
-    expect(claimFromLegacyKeys({ ...base, token: null }, NOW)).toBeNull();
-    expect(claimFromLegacyKeys({ ...base, token: '' }, NOW)).toBeNull();
   });
 });

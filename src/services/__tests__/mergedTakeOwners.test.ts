@@ -1,9 +1,6 @@
 import {
   MAX_MERGED_TAKE_OWNERS,
   MERGED_TAKE_OWNERS_KEY,
-  MERGE_CLAIM_ORIGIN_KEY,
-  claimOriginSource,
-  encodeClaimOrigin,
   mergedTakeOwnerFor,
   ownerAfterMerge,
   parseMergedTakeOwners,
@@ -27,7 +24,6 @@ function pairs(count: number, prefix = 'anon'): MergedTakeOwner[] {
 describe('storage keys', () => {
   it('keeps the keys older bundles ignore, so renaming one is a deliberate change', () => {
     expect(MERGED_TAKE_OWNERS_KEY).toBe('goodparts.transcriptionQueue.mergedOwners.v1');
-    expect(MERGE_CLAIM_ORIGIN_KEY).toBe('goodparts.pendingMergeClaimOrigin.v1');
     expect(MAX_MERGED_TAKE_OWNERS).toBe(16);
   });
 });
@@ -275,30 +271,6 @@ describe('ownerAfterMerge', () => {
       aToB,
     ]);
     expect(ownerAfterMerge('anon-a', [aToB, { from: 'perm-b', to: 'perm-c' }])).toBe('perm-b');
-  });
-});
-
-describe('encodeClaimOrigin and claimOriginSource', () => {
-  it('pairs the source with the token it was minted for', () => {
-    const raw = encodeClaimOrigin('token-a', 'anon-a');
-
-    expect(JSON.parse(raw)).toStrictEqual({ v: 1, token: 'token-a', sourceUid: 'anon-a' });
-    expect(claimOriginSource(raw, 'token-a')).toBe('anon-a');
-  });
-
-  it.each<[string, string | null]>([
-    ['nothing stored', null],
-    ['bad JSON', '{bad'],
-    ['JSON null', 'null'],
-    ['an array', '[]'],
-    ['another version', JSON.stringify({ v: 2, token: 'token-a', sourceUid: 'anon-a' })],
-    ['no token', JSON.stringify({ v: 1, sourceUid: 'anon-a' })],
-    ['no source', JSON.stringify({ v: 1, token: 'token-a' })],
-    ['an empty source', JSON.stringify({ v: 1, token: 'token-a', sourceUid: '' })],
-    ['a non-string source', JSON.stringify({ v: 1, token: 'token-a', sourceUid: 7 })],
-    ['another claim’s token', encodeClaimOrigin('token-old', 'anon-old')],
-  ])('proves no source from %s', (_label, raw) => {
-    expect(claimOriginSource(raw, 'token-a')).toBeNull();
   });
 });
 

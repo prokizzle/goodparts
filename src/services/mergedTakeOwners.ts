@@ -10,8 +10,7 @@
  *
  *   - The merged-owner list, kept in AsyncStorage: pairs `{from, to}`, newest first, one hop only.
  *     A `to` is never also a `from`, so no uid resolves through two merges.
- *   - The origin record, kept in SecureStore beside the claim: the anonymous uid a claim was minted
- *     from, paired with that claim's token so a record left over from an earlier claim proves nothing.
+ *   - The source uid stored on the pending claim, paired with its token in the same record.
  *   - The proof decision: whether an outcome, and what this process knows about the claim, prove
  *     which source moved into which destination. Only a pair from here may re-own a take.
  */
@@ -157,32 +156,6 @@ export function ownerAfterMerge(
   return list.find((owner) => owner.from === uid)?.to ?? uid;
 }
 
-/**
- * SecureStore key of the origin record. Load-bearing, unlike the advisory source key in auth.ts: it is
- * what proves the source of a claim redeemed by a later launch.
- */
-export const MERGE_CLAIM_ORIGIN_KEY = 'goodparts.pendingMergeClaimOrigin.v1';
-const CLAIM_ORIGIN_VERSION = 1;
-
-export function encodeClaimOrigin(token: string, sourceUid: string): string {
-  return JSON.stringify({ v: CLAIM_ORIGIN_VERSION, token, sourceUid });
-}
-
-/**
- * The anonymous uid an origin record names, only when the record is for `claimToken`. Anything else,
- * including a record left from an earlier claim whose clear did not persist, proves nothing.
- */
-export function claimOriginSource(raw: string | null, claimToken: string): string | null {
-  if (raw === null) return null;
-  const parsed = parseJson(raw);
-  if (typeof parsed !== 'object' || parsed === null) return null;
-  const { v, token, sourceUid } = parsed as { v?: unknown; token?: unknown; sourceUid?: unknown };
-  if (v !== CLAIM_ORIGIN_VERSION || !isUid(token) || token !== claimToken || !isUid(sourceUid)) {
-    return null;
-  }
-  return sourceUid;
-}
-
 /** A claim this process minted: when minting started, from which account, and every destination sent. */
 export interface ClaimMint {
   readonly startedAt: number;
@@ -200,7 +173,7 @@ export interface MergeProofInput {
   readonly destinationUid: string;
   /** The ledger's mint for this claim's token, or null when this process did not mint it. */
   readonly mintedHere: ClaimMint | null;
-  /** `claimOriginSource` for this claim's token. */
+  /** The source uid stored on the pending claim. */
   readonly originSourceUid: string | null;
 }
 
@@ -228,7 +201,7 @@ function sentOnlyTo(mint: ClaimMint | null, uid: string): boolean {
  * Whether an outcome proves which account's takes moved where, and so may re-own them. In order:
  *
  *  1. The outcome must prove a commit (`provesMergeCommitted`).
- *  2. The source is the mint's, or the origin record's; both known and different refuses, since
+ *  2. The source is the mint's, or the stored claim's; both known and different refuses, since
  *     neither can then be trusted.
  *  3. A `claim_not_found` proven consumed says an earlier request committed, not which one. Unless
  *     every request this process sent for the token named this destination, that commit may have
