@@ -54,6 +54,7 @@ import {
   adoptOwnerlessTakesFor,
   consentWaitingTakeCount,
   pendingTakeCount,
+  holdRecordingForSignIn,
 } from '../services/recording';
 import { createClaimSecureStore, type DurableWrite } from '../services/claimSecureStore';
 import { createPendingClaimStore } from '../services/pendingClaimStore';
@@ -649,12 +650,8 @@ export async function nativeSignIn(provider: NativeProvider): Promise<User | nul
     activeSignIn?.staleAfterMs ?? NATIVE_SIGN_IN_STALE_MS,
   );
   if (admission === 'busy') throw new SignInBusyError('sign-in');
-  if (admission === 'supersede') {
-    Sentry.captureMessage('native sign-in superseded after a stall', {
-      level: 'warning',
-      tags: { flow: 'nativeSignIn' },
-    });
-  }
+  const releaseRecording = holdRecordingForSignIn();
+  if (!releaseRecording) throw new SignInBusyError('recording');
   // Starts in the native sheet, which gets the longer window; the first step after it moves the
   // flow onto the ordinary one.
   const mine = { lastProgressAt: now, staleAfterMs: NATIVE_SIGN_IN_SHEET_STALE_MS };
@@ -665,11 +662,18 @@ export async function nativeSignIn(provider: NativeProvider): Promise<User | nul
     mine.staleAfterMs = NATIVE_SIGN_IN_STALE_MS;
   };
   try {
+    if (admission === 'supersede') {
+      Sentry.captureMessage('native sign-in superseded after a stall', {
+        level: 'warning',
+        tags: { flow: 'nativeSignIn' },
+      });
+    }
     return await signInWithNativeToken(provider, step);
   } finally {
     // Only its own record: a superseded flow that finishes late must not clear the one that
     // replaced it.
     if (activeSignIn === mine) activeSignIn = null;
+    releaseRecording();
   }
 }
 

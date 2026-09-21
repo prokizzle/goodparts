@@ -421,3 +421,12 @@ describe('consent-specific copy in anonymousDataWarning', () => {
     expect(anonymousDataWarning(0, 1).message).not.toContain('Waiting for your OK to transcribe');
   });
 });
+
+it('explains that a live or saving take must finish before sign-in', () => {
+  const error = new SignInBusyError('recording');
+  expect(error.message).toContain('recording');
+  const copy = signInBusyWarning(error.reason);
+  expect(copy.title).toBe('Finish your recording first');
+  expect(copy.message).toContain('wait for it to save');
+  expect(copy.message).toContain('account has not changed');
+});

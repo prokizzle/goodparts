@@ -292,18 +292,20 @@ export async function pendingClaimVerdict(
 /**
  * Why a sign-in was refused as busy. `sign-in`: another native sign-in in this process is still
  * running. `claim`: a merge-claim retry held the claim longer than the sign-in would wait.
+ * `recording`: a take is starting, live or saving and cannot safely change accounts.
  */
-export type SignInBusyReason = 'sign-in' | 'claim';
+export type SignInBusyReason = 'sign-in' | 'claim' | 'recording';
 
 /**
- * Thrown instead of going ahead with a sign-in that would overlap other claim work. Nothing was
+ * Thrown instead of going ahead with a sign-in that would overlap capture or claim work. Nothing was
  * counted, minted or switched.
  */
 export class SignInBusyError extends Error {
   readonly reason: SignInBusyReason;
 
   constructor(reason: SignInBusyReason) {
-    super(reason === 'claim' ? 'A merge is still being finished' : 'An earlier sign-in is still finishing');
+    super(reason === 'recording' ? 'Finish your recording before signing in'
+      : reason === 'claim' ? 'A merge is still being finished' : 'An earlier sign-in is still finishing');
     this.name = 'SignInBusyError';
     this.reason = reason;
   }
@@ -311,6 +313,12 @@ export class SignInBusyError extends Error {
 
 /** What the sign-in screen shows when a sign-in is refused as busy. */
 export function signInBusyWarning(reason: SignInBusyReason): AnonymousDataWarning {
+  if (reason === 'recording') {
+    return {
+      title: 'Finish your recording first',
+      message: 'Finish your take and wait for it to save before signing in. Your account has not changed.',
+    };
+  }
   if (reason === 'claim') {
     return {
       title: 'Still finishing up',

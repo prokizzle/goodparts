@@ -395,3 +395,77 @@ it('keeps the mic closed when speech cannot be stopped', async () => {
   // string, and that must not be what the user reads.
   expect(states.at(-1)).toMatchObject({ error: 'Could not stop playback. Please try again.' });
 });
+
+it('refuses sign-in while native capture startup is pending', async () => {
+  const permission = deferred<{ granted: boolean }>();
+  mockPermission.mockReturnValueOnce(permission.promise);
+  const starting = rec.startRecording(notify);
+  expect(rec.holdRecordingForSignIn()).toBeNull();
+  permission.resolve({ granted: false });
+  await starting;
+  const release = rec.holdRecordingForSignIn();
+  expect(release).not.toBeNull();
+  release!();
+});
+
+it('refuses sign-in while recording and while a detached take is saving', async () => {
+  await rec.startRecording(notify);
+  expect(rec.holdRecordingForSignIn()).toBeNull();
+  const saving = deferred<void>();
+  mockSetItem.mockReturnValueOnce(saving.promise);
+  const stopping = rec.stopRecording(notify);
+  await jest.advanceTimersByTimeAsync(500);
+  expect(rec.isRecordingActive()).toBe(false);
+  expect(rec.holdRecordingForSignIn()).toBeNull();
+  saving.resolve();
+  await stopping;
+  expect(runtime.persistedJobs).toHaveLength(1);
+  const release = rec.holdRecordingForSignIn();
+  expect(release).not.toBeNull();
+  release!();
+});
+
+it('blocks new recordings until every admitted sign-in settles, with idempotent release', async () => {
+  const first = rec.holdRecordingForSignIn()!;
+  const second = rec.holdRecordingForSignIn()!;
+  first(); first();
+  await rec.startRecording(notify);
+  expect(mockPermission).not.toHaveBeenCalled();
+  expect(states.at(-1)).toMatchObject({ error: 'Finish signing in before recording a new take.', isRecording: false });
+  second();
+  await rec.startRecording(notify);
+  expect(rec.isRecordingActive()).toBe(true);
+  await stop();
+});
+
+it('keeps sign-in closed for an older finalize after a newer take has finished', async () => {
+  await rec.startRecording(notify);
+  const oldNativeStop = deferred<void>();
+  mockStop.mockReturnValueOnce(oldNativeStop.promise);
+  const oldStop = rec.stopRecording(notify);
+  await flush();
+  await rec.startRecording(notify);
+  await stop();
+  expect(rec.isRecordingActive()).toBe(false);
+  expect(rec.holdRecordingForSignIn()).toBeNull();
+  oldNativeStop.resolve();
+  await jest.advanceTimersByTimeAsync(500);
+  await oldStop;
+  const release = rec.holdRecordingForSignIn();
+  expect(release).not.toBeNull();
+  release!();
+});
+
+it('refuses sign-in during automatic stop and releases it after a failed save', async () => {
+  await rec.startRecording(notify);
+  const ending = deferred<void>();
+  mockStop.mockReturnValueOnce(ending.promise);
+  mockWrite.mockImplementation(() => { throw new Error('disk'); });
+  mockAppState('background');
+  expect(rec.holdRecordingForSignIn()).toBeNull();
+  ending.resolve();
+  await rec.stopRecording(notify);
+  const release = rec.holdRecordingForSignIn();
+  expect(release).not.toBeNull();
+  release!();
+});

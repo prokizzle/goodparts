@@ -58,6 +58,8 @@ exported as JSON; and the app is funded by subscriptions, never by ads or
 by selling data. Settings distinguishes a signed-in account from an anonymous session: an anonymous uid
 does not imply recoverable backup. The account card explains that sign-in preserves access
 when a session is lost or the user changes devices. Unverified identity is shown separately.
+Sign-in asks the user to finish any starting, live, or saving take first. While sign-in
+is in progress, new recordings are blocked until it finishes so takes cannot be stranded by the switch.
 
 ## Why
 

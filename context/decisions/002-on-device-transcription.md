@@ -151,3 +151,12 @@ development runs against an `eas build --profile development` dev client.
 - **Created**: 2026-07-29 (Phase: Intent)
 - **Status**: Accepted
 - **Note**: Documented from existing implementation
+
+### GOO-592 — capture and sign-in exclusion (2026-09-20)
+
+Refuse native sign-in while a take is starting, recording or finalizing. Once admitted,
+sign-in holds recording closed until its own finally block runs, including cancellation
+and failure. This closes both the missed-pending-count window and a new recording starting
+after that count. Track finalizations independently of UI stop state, which a newer take
+can reset. Overlapping/superseded sign-ins each release only their own hold. Durable queued
+takes continue through the existing claim and adoption guards after capture settles.

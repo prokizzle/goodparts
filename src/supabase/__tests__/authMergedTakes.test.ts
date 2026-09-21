@@ -42,6 +42,8 @@ const mockCreateMergeClaim = jest.fn();
 const mockAdoptMergedTakes = jest.fn();
 const mockAdoptOwnerlessTakesFor = jest.fn();
 const mockPendingTakeCount = jest.fn();
+const mockRecordingHold = jest.fn();
+const mockRecordingRelease = jest.fn();
 const mockCaptureMessage = jest.fn();
 const mockAppleSignIn = jest.fn();
 const mockSupabase = {
@@ -102,6 +104,7 @@ jest.mock('../journal', () => ({
   createMergeClaim: (...args: unknown[]) => mockCreateMergeClaim(...args),
 }));
 jest.mock('../../services/recording', () => ({
+  holdRecordingForSignIn: () => mockRecordingHold(),
   pendingTakeCount: () => mockPendingTakeCount(),
   adoptMergedTakes: (owner: unknown) => mockAdoptMergedTakes(owner),
   adoptOwnerlessTakesFor: (uid: string) => mockAdoptOwnerlessTakesFor(uid),
@@ -170,6 +173,7 @@ function mergedTakeWarnings(): unknown[][] {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  mockRecordingHold.mockReturnValue(mockRecordingRelease);
   mockSecure.clear();
   mockNative.clear();
   mockNativeDropsWrites.value = false;
@@ -663,5 +667,33 @@ describe('removing or binding only this sign-in\'s own claim, keeping others (GO
       expect.objectContaining({ token: 'tok-c', destination: 'perm-c' }),
       expect.objectContaining({ token: 'tok', destination: 'perm-other' }),
     ]);
+  });
+});
+
+describe('recording exclusion around native sign-in', () => {
+  it.each(['apple', 'google'] as const)('refuses %s before opening a native sheet or counting data', async provider => {
+    mockRecordingHold.mockReturnValue(null);
+    const auth = loadAuth();
+    await expect(auth.nativeSignIn(provider)).rejects.toMatchObject({ name: 'SignInBusyError', reason: 'recording' });
+    expect(mockAppleSignIn).not.toHaveBeenCalled();
+    expect(mockSupabase.auth.linkIdentity).not.toHaveBeenCalled();
+    expect(mockPendingTakeCount).not.toHaveBeenCalled();
+    expect(mockSupabase.auth.signInWithIdToken).not.toHaveBeenCalled();
+    expect(mockRecordingRelease).not.toHaveBeenCalled();
+  });
+
+  it.each(['success', 'cancel', 'failure'])('releases recording admission after %s', async outcome => {
+    existingAccountSignIn();
+    mockClaimAnonymousData.mockResolvedValue(undefined);
+    mockAppleSignIn.mockImplementation(async () => {
+      expect(mockRecordingHold).toHaveBeenCalledTimes(1);
+      expect(mockRecordingRelease).not.toHaveBeenCalled();
+      if (outcome !== 'success') throw { code: outcome === 'cancel' ? 'ERR_REQUEST_CANCELED' : 'broken' };
+      return { identityToken: 'id-token', fullName: null };
+    });
+    const auth = loadAuth();
+    if (outcome === 'success') await expect(auth.nativeSignIn('apple')).resolves.toEqual(PERM_B);
+    else await expect(auth.nativeSignIn('apple')).rejects.toBeDefined();
+    expect(mockRecordingRelease).toHaveBeenCalledTimes(1);
   });
 });

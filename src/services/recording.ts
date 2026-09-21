@@ -781,6 +781,17 @@ let recordingGeneration = 0;
 // await so a fast double-tap / programmatic retry can't spin up a second mic
 // stream and orphan the first (which would leak its interval + native work).
 let startInFlight = false;
+// Unlike isProcessingStop, this survives UI resets/new starts until every save settles.
+let finalizationsInFlight = 0;
+const signInRecordingHolds = new Set<symbol>();
+
+/** Synchronous admission: no capture may begin between the pending count and session switch. */
+export function holdRecordingForSignIn(): (() => void) | null {
+  if (isRecordingActive() || finalizationsInFlight > 0) return null;
+  const hold = Symbol();
+  signInRecordingHolds.add(hold);
+  return () => { signInRecordingHolds.delete(hold); };
+}
 // Set when stopRecording is called while a start is still in flight (capture not
 // yet assigned). The in-flight start honors it and tears itself down instead of
 // going live, so a stop tapped right after record isn't silently swallowed.
@@ -1087,14 +1098,14 @@ async function finalizeRecording(
   gen: number,
   ownerUid: string | null,
 ): Promise<void> {
-  // Hero returns to idle the instant capture stops — "transcribing" now lives
-  // per-card in the feed, not on the record button.
-  safeNotify(onStateChange, { isRecording: false, isTranscribing: false });
+  finalizationsInFlight += 1;
   // Fresh check (not a snapshot): a newer recording may claim the live session
   // during the capture.stop() await. Keyed on audioSessionGeneration = "who holds
   // the live session right now".
   const owns = () => gen === audioSessionGeneration;
   try {
+    // Hero returns to idle while the save remains protected by finalizationsInFlight.
+    safeNotify(onStateChange, { isRecording: false, isTranscribing: false });
     const chunks = await activeCapture.stop();
     // Free the mic session immediately — but only if a newer recording hasn't
     // already claimed + re-enabled it (restoring then would flip it off under the
@@ -1122,6 +1133,7 @@ async function finalizeRecording(
       });
     }
   } finally {
+    finalizationsInFlight -= 1;
     isProcessingStop = false;
   }
 }
@@ -1208,6 +1220,13 @@ export async function startRecording(
   // because isRecording only flips true partway through this function; without
   // this flag a second call would orphan the first capture's mic stream and
   // leak its forever-ticking interval.
+  if (signInRecordingHolds.size > 0) {
+    safeNotify(onStateChange, {
+      error: 'Finish signing in before recording a new take.',
+      isRecording: false,
+    });
+    return;
+  }
   if (startInFlight) return;
   startInFlight = true;
   // Read before the first await, with the start guard: the account the user was in when they

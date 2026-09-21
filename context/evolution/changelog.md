@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-09-20 — Keep capture and sign-in from racing (GOO-592)
+
+- Apple and Google sign-in now refuse before opening the native sheet while a take is
+  starting, live or saving. Existing busy-warning UI tells the user to finish the take first.
+- An admitted sign-in prevents new captures until its own completion, cancellation or failure.
+  Separate holds survive overlapping/superseded sign-ins; a finalize counter survives UI resets
+  and newer takes, so an older save cannot disappear from the admission decision.
+- Existing durable take counts, merge claims and proven-merge adoption remain in charge after
+  capture settles. No native/dependency changes; OTA-safe.
+
 ## 2026-09-20 — Opt-in spoken insights (GOO-561)
 
 - Brief and detail Play/Stop controls use Expo Speech 57.0.3 with a shared, cancellable queue.
