@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-09-20 — Recover merged reflections (GOO-593)
+
+- A queued reflection rejected because its part/person was folded by an account merge can
+  retry without that unavailable subject. Persist the fallback before showing the Retry notice.
+- Retain audio, owner, merge/consent provenance and the original submission identity. Storage
+  failures and concurrent account changes/discards remain safe; unrelated errors keep the link.
+- No backend, dependency or native configuration changes.
+
 ## 2026-09-20 — Keep capture and sign-in from racing (GOO-592)
 
 - Apple and Google sign-in now refuse before opening the native sheet while a take is

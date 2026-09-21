@@ -117,6 +117,11 @@ discarded. A background stop produces an entry.
 - A failed entry can be re-analyzed from the entry screen.
 - A free user is shown the paywall on their sixth entry attempt, before recording begins.
 
+A queued part/person reflection whose subject was folded during a proven account merge stays
+recoverable. An explicit ownership rejection durably clears the queued subject and explains
+that Retry will finish saving without that link. The WAV, submission identity, owner and cloud
+consent provenance are retained. Unknown failures never trigger this fallback (GOO-593).
+
 ## Related
 
 - [Project Intent](project-intent.md)

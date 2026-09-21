@@ -6,6 +6,7 @@ import {
   pruneConsentWaiting,
   revertJobPatch,
   restampMergedJobs,
+  shouldRecoverMergedSubject,
   withCurrentWavPaths,
   type TranscriptionJob,
 } from './transcriptionQueue';
@@ -142,6 +143,24 @@ export async function persistNetworkAttempt(jobId: string, attempts: number): Pr
       queueRuntime.persistedJobs = beforeJobs;
     }
   });
+}
+
+/** Persist the explicit merged-reflection fallback before telling the user Retry can save it. */
+export async function persistMergedSubjectFallback(job: TranscriptionJob, error: unknown): Promise<boolean> {
+  let saved = false;
+  await serializePersist(async () => {
+    const live = queueRuntime.persistedJobs.find((candidate) => candidate.jobId === job.jobId);
+    if (!live || live.uid !== job.uid || live.subject?.id !== job.subject?.id
+      || live.subject?.kind !== job.subject?.kind || !shouldRecoverMergedSubject(live, error)) return;
+    const patch = { subject: null };
+    const patched = patchJobInSnapshots(queueRuntime.queueState, queueRuntime.persistedJobs, job.jobId, patch);
+    saved = await writePersistedJobs(patched.persisted);
+    if (!saved) return;
+    queueRuntime.persistedJobs = patched.persisted;
+    // The queue can change while storage writes: patch its CURRENT members, never resurrect a discard.
+    queueRuntime.queueState = patchJobInSnapshots(queueRuntime.queueState, [], job.jobId, patch).queue;
+  });
+  return saved;
 }
 
 /** Resolves false (after reporting) when the file could not be deleted; never rejects. */

@@ -28,6 +28,26 @@ describe('shouldDiscardUploadedAudio', () => {
       expect(shouldDiscardUploadedAudio(new Error('subject_kind_unknown_no_entry'))).toBe(true);
     });
 
+    /**
+     * The long cloud path reaches this predicate through `fromPostgrestError`, which renders
+     * `${message} [code=…]`. The short path rethrows the bare code. An exact-set lookup
+     * recognised only the short form, so on the cloud path even a `_no_entry` code kept the
+     * upload and a later Discard left an orphaned Storage object behind.
+     */
+    it('discards a code the cloud path wrapped with its PostgREST detail block', () => {
+      expect(
+        shouldDiscardUploadedAudio(new Error('subject_not_owned_no_entry [code=42501]')),
+      ).toBe(true);
+      expect(
+        shouldDiscardUploadedAudio(
+          new Error('subject_incomplete_no_entry [code=42501 details=row absent hint=retry]'),
+        ),
+      ).toBe(true);
+      expect(shouldDiscardUploadedAudio({ message: 'storage_path_not_owned [code=42501]' })).toBe(
+        true,
+      );
+    });
+
     it('discards when no transcription callback was wired, so no RPC was sent', () => {
       expect(shouldDiscardUploadedAudio(new Error(TRANSCRIPTION_HANDLER_UNCONFIGURED))).toBe(true);
     });
@@ -39,6 +59,26 @@ describe('shouldDiscardUploadedAudio', () => {
   });
 
   describe('keeps the audio when the admit may have succeeded', () => {
+    /**
+     * Normalising the wrapper must not widen the match. The un-suffixed forms mean a failed
+     * entry ALREADY references the object, so they keep the audio wrapped exactly as they do
+     * bare — and an unknown code stays unknown rather than being rescued by the strip.
+     */
+    it('still keeps the un-suffixed forms when they arrive wrapped', () => {
+      expect(shouldDiscardUploadedAudio(new Error('subject_not_owned [code=42501]'))).toBe(false);
+      expect(shouldDiscardUploadedAudio(new Error('subject_incomplete [code=42501]'))).toBe(false);
+      expect(shouldDiscardUploadedAudio(new Error('something_new [code=42501]'))).toBe(false);
+    });
+
+    it('only strips a trailing PostgREST detail block, not a bracketed server message', () => {
+      expect(shouldDiscardUploadedAudio(new Error('subject_not_owned_no_entry [note=x]'))).toBe(
+        false,
+      );
+      expect(
+        shouldDiscardUploadedAudio(new Error('subject_not_owned_no_entry [code=1] trailing')),
+      ).toBe(false);
+    });
+
     it('keeps it on a client timeout — the RPC is not cancelled by the timer', () => {
       expect(shouldDiscardUploadedAudio(new Error('Saving timed out. Please try again.'))).toBe(
         false,

@@ -72,3 +72,42 @@ it('reports failed WAV deletion without claiming success', async () => {
   expect(await persistence.deleteWav(job.wavUri)).toBe(false);
   expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), { tags: { flow: 'deleteWav' } });
 });
+
+const mergedReflection = { ...job, mergedFrom: 'anon', subject: { kind: 'part' as const, id: 'folded' } };
+const unowned = new Error('subject_not_owned_no_entry');
+function seedReflection() {
+  runtime.persistedJobs = [mergedReflection];
+  runtime.queueState = enqueue(initialQueueState(), mergedReflection);
+}
+it('persists a fallback without changing identity, owner, consent provenance or WAV', async () => {
+  seedReflection();
+  expect(await persistence.persistMergedSubjectFallback(mergedReflection, unowned)).toBe(true);
+  const expected = { ...mergedReflection, subject: null };
+  expect(runtime.persistedJobs).toEqual([expected]);
+  expect(runtime.queueState.queue).toEqual([expected]);
+  expect(JSON.parse(storage.setItem.mock.calls[0][1])).toEqual([expected]);
+  expect(fs.deleteAsync).not.toHaveBeenCalled();
+});
+it('keeps both subject snapshots when the fallback cannot be persisted', async () => {
+  seedReflection(); storage.setItem.mockRejectedValue(new Error('disk'));
+  expect(await persistence.persistMergedSubjectFallback(mergedReflection, unowned)).toBe(false);
+  expect(runtime.persistedJobs).toEqual([mergedReflection]);
+  expect(runtime.queueState.queue).toEqual([mergedReflection]);
+});
+it.each(['missing', 'owner', 'subject-id', 'subject-kind', 'subject-absent', 'no-merge'])('refuses a stale recovery snapshot: %s', async change => {
+  seedReflection();
+  if (change === 'missing') runtime.persistedJobs = [];
+  if (change === 'owner') runtime.persistedJobs = [{ ...mergedReflection, uid: 'other' }];
+  if (change === 'subject-id') runtime.persistedJobs = [{ ...mergedReflection, subject: { kind: 'part', id: 'other' } }];
+  if (change === 'subject-kind') runtime.persistedJobs = [{ ...mergedReflection, subject: { kind: 'mention', id: 'folded' } }];
+  if (change === 'subject-absent') runtime.persistedJobs = [{ ...mergedReflection, subject: null }];
+  if (change === 'no-merge') runtime.persistedJobs = [{ ...mergedReflection, mergedFrom: undefined }];
+  expect(await persistence.persistMergedSubjectFallback(mergedReflection, unowned)).toBe(false);
+  expect(storage.setItem).not.toHaveBeenCalled();
+});
+it('does not resurrect a runtime discard while the fallback write is pending', async () => {
+  seedReflection();
+  storage.setItem.mockImplementationOnce(async () => { runtime.queueState = initialQueueState(); });
+  expect(await persistence.persistMergedSubjectFallback(mergedReflection, unowned)).toBe(true);
+  expect(runtime.queueState.queue).toEqual([]);
+});

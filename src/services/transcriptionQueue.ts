@@ -93,7 +93,8 @@ export interface TranscriptionJob {
    * The anonymous account this take was recorded under, set only when {@link restampMergedJobs}
    * re-owned it after a proven merge (GOO-526). Absent on every other take.
    *
-   * Read for one thing: cloud consent (GOO-654). Consent belongs to the account that gave it, and
+   * Records proven merge provenance for cloud consent (GOO-654) and recovery of folded
+   * reflection subjects (GOO-593). Consent belongs to the account that gave it, and
    * the anonymous account's grant covers the takes it recorded, so a re-owned take may go to the
    * cloud on it without granting the destination account anything for its own takes. Never an
    * owner: ownership checks and every submit use `uid`.
@@ -521,6 +522,17 @@ export function isAlreadySubmitted(job: Pick<TranscriptionJob, 'submittedEntryId
  */
 export function subjectForJob(job: Pick<TranscriptionJob, 'subject'>): ReflectSubjectRef | null {
   return job.subject ?? null;
+}
+
+/** Only a proven merged take may lose an unavailable part/person link (GOO-593). */
+export function shouldRecoverMergedSubject(job: TranscriptionJob, error: unknown): boolean {
+  if (typeof job.uid !== 'string' || !job.uid || typeof job.mergedFrom !== 'string'
+    || !job.mergedFrom || job.mergedFrom === job.uid || isAlreadySubmitted(job)) return false;
+  if (job.subject?.kind !== 'part' && job.subject?.kind !== 'mention') return false;
+  if (typeof error !== 'object' || error === null) return false;
+  const message = (error as { message?: unknown }).message;
+  return typeof message === 'string'
+    && /^subject_not_owned(?:_no_entry)?(?: \[code=42501(?: [\s\S]*)?\])?$/.test(message);
 }
 
 

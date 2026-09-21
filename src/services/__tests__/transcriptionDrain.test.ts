@@ -1,3 +1,4 @@
+import { fromPostgrestError } from '../../utils/errors';
 import type { TranscriptionJob } from '../transcriptionQueue';
 import type { TranscriptionCallbacks } from '../recording';
 
@@ -343,4 +344,66 @@ it('offers no retry when the thin take audio went but its record did not', async
     '1',
     expect.stringContaining('clearing its record from this device did not finish'),
   );
+});
+
+it.each([
+  ['part', 10, 'subject_not_owned_no_entry'],
+  ['mention', 1000, 'subject_not_owned'],
+] as const)('makes a merged %s reflection recoverable at %s seconds', async (kind, durationSec, message) => {
+  queue({ mergedFrom: 'anon', subject: { kind, id: 'folded' }, durationSec });
+  const submit = durationSec === 10 ? callbacks.onTranscribed : callbacks.onAudioUploaded;
+  submit.mockRejectedValueOnce(fromPostgrestError({ message, code: '42501', details: '', hint: '' }));
+  await run();
+  expect(runtime.persistedJobs[0]).toMatchObject({ uid: 'u1', mergedFrom: 'anon', subject: null });
+  expect(mockDeleteWav).not.toHaveBeenCalled();
+  expect(callbacks.onFailed).toHaveBeenCalledWith('1', expect.stringContaining('Retry without that link to finish saving it'));
+  // A relaunch/Retry reads the patched durable record and keeps the same idempotency identity.
+  runtime.queueState = { activeId: null, queue: [...runtime.persistedJobs] };
+  await run();
+  const subjectIndex = durationSec === 10 ? 5 : 4;
+  expect(submit.mock.calls[0][subjectIndex]).toEqual({ kind, id: 'folded' });
+  expect(submit.mock.calls[1][subjectIndex]).toBeNull();
+  expect(submit.mock.calls[0][3]).toBe(submit.mock.calls[1][3]);
+  expect(runtime.persistedJobs).toEqual([]);
+});
+
+it('retains the link and recording if persisting recovery fails', async () => {
+  queue({ mergedFrom: 'anon', subject: { kind: 'part', id: 'folded' } });
+  callbacks.onTranscribed.mockRejectedValue(new Error('subject_not_owned_no_entry'));
+  require('@react-native-async-storage/async-storage').setItem.mockRejectedValueOnce(new Error('disk'));
+  await run();
+  expect(runtime.persistedJobs[0].subject).toEqual({ kind: 'part', id: 'folded' });
+  expect(callbacks.onFailed).toHaveBeenCalledWith('1', expect.stringContaining('could not prepare it for retry'));
+  expect(mockDeleteWav).not.toHaveBeenCalled();
+});
+it.each([null, 'other'])('does not change a reflection after the active account becomes %s', async nextUid => {
+  queue({ mergedFrom: 'anon', subject: { kind: 'part', id: 'folded' } });
+  callbacks.onTranscribed.mockImplementationOnce(async () => { uid = nextUid; throw new Error('subject_not_owned'); });
+  await run();
+  expect(runtime.persistedJobs[0].subject).toEqual({ kind: 'part', id: 'folded' });
+  expect(callbacks.onFailed).not.toHaveBeenCalled();
+});
+it('does not restore a failed card if discard happens during the recovery write', async () => {
+  queue({ mergedFrom: 'anon', subject: { kind: 'part', id: 'folded' } });
+  callbacks.onTranscribed.mockRejectedValue(new Error('subject_not_owned'));
+  require('@react-native-async-storage/async-storage').setItem.mockImplementationOnce(async () => {
+    runtime.discardsInFlight.set('1', Promise.resolve('discarded'));
+    runtime.queueState = { activeId: null, queue: [] };
+  });
+  await run();
+  expect(callbacks.onFailed).not.toHaveBeenCalled();
+  expect(runtime.queueState.queue).toEqual([]);
+});
+it('does not remove a valid merged subject preemptively', async () => {
+  queue({ mergedFrom: 'anon', subject: { kind: 'mention', id: 'survivor' } });
+  await run();
+  expect(callbacks.onTranscribed.mock.calls[0][5]).toEqual({ kind: 'mention', id: 'survivor' });
+});
+it('keeps an unmerged subject on the same server rejection', async () => {
+  queue({ subject: { kind: 'part', id: 'unowned' } });
+  callbacks.onTranscribed.mockRejectedValue(new Error('subject_not_owned_no_entry'));
+  await run();
+  expect(runtime.persistedJobs[0].subject).toEqual({ kind: 'part', id: 'unowned' });
+  expect(callbacks.onFailed.mock.calls[0][1]).not.toContain('regular entry');
+  expect(mockDeleteWav).not.toHaveBeenCalled();
 });

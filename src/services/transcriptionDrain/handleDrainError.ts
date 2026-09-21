@@ -3,6 +3,7 @@ import { isExpectedGateRejection } from '../../data/trial';
 import { isSessionMismatch } from '../../supabase/expectedCaller';
 import {
   persistNetworkAttempt,
+  persistMergedSubjectFallback,
 } from '../transcriptionPersistence';
 import {
   SAVE_GATE_MESSAGE,
@@ -12,6 +13,7 @@ import {
   defer as deferJob,
   fail as failJob,
   park as parkJob,
+  shouldRecoverMergedSubject,
   type TranscriptionJob,
 } from '../transcriptionQueue';
 import {
@@ -39,6 +41,18 @@ export async function handleTranscriptionFailure(job: TranscriptionJob, e: unkno
     const ownership = drainStepForOwnership(job);
     if (ownership !== 'proceed') return ownership;
     queueRuntime.queueState = parkJob(queueRuntime.queueState, job.jobId);
+    return 'continue';
+  }
+  if (shouldRecoverMergedSubject(job, e)) {
+    const ownership = drainStepForOwnership(job);
+    if (ownership !== 'proceed') return ownership;
+    const recovered = await persistMergedSubjectFallback(job, e);
+    if (!queueRuntime.discardsInFlight.has(job.jobId)) {
+      notifyFailed(job.jobId, recovered
+        ? 'The part or person linked to this take is no longer available after your accounts were combined. Your recording is safe. Retry without that link to finish saving it.'
+        : 'Your recording is safe, but we could not prepare it for retry. Please try again.', job.uid);
+    }
+    queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
     return 'continue';
   }
   const gated = isExpectedGateRejection(e);

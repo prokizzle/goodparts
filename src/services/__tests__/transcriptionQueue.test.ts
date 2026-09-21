@@ -1,3 +1,4 @@
+import { fromPostgrestError } from '../../utils/errors';
 import {
   TranscriptionJob,
   QueueState,
@@ -39,6 +40,7 @@ import {
   resumeCardCandidates,
   revertJobPatch,
   subjectForJob,
+  shouldRecoverMergedSubject,
 } from '../transcriptionQueue';
 
 /** Deterministic job builder — no Date.now/random; createdAt is passed in. */
@@ -1075,5 +1077,25 @@ describe('discardJobArtifacts', () => {
       'deleteWav:file:///whisper/recording-7.wav',
       'removeRecord:7',
     ]);
+  });
+});
+
+describe('merged reflection recovery', () => {
+  const merged: TranscriptionJob = { jobId: 'merged', uid: 'dest', mergedFrom: 'source', wavUri: 'take.wav', durationSec: 10, createdAt: 1, promptId: null, subject: { kind: 'part', id: 'folded' } };
+  it.each(['part', 'mention'] as const)('accepts only explicit ownership rejections for a merged %s', kind => {
+    for (const message of ['subject_not_owned', 'subject_not_owned_no_entry']) {
+      expect(shouldRecoverMergedSubject({ ...merged, subject: { kind, id: 'folded' } }, new Error(message))).toBe(true);
+      expect(shouldRecoverMergedSubject({ ...merged, subject: { kind, id: 'folded' } }, fromPostgrestError({ message, code: '42501', details: 'details', hint: 'hint' }))).toBe(true);
+    }
+  });
+  it.each([
+    { uid: null }, { uid: '' }, { mergedFrom: undefined }, { mergedFrom: '' }, { mergedFrom: 'dest' },
+    { submittedEntryId: 'already-saved' }, { subject: null }, { subject: undefined },
+    { subject: { kind: 'entry' as const, id: 'e' } }, { subject: { kind: 'insight' as const, id: 'i' } },
+  ])('keeps the subject without eligible merge provenance: %j', patch => {
+    expect(shouldRecoverMergedSubject({ ...merged, ...patch }, new Error('subject_not_owned'))).toBe(false);
+  });
+  it.each([null, 'subject_not_owned', {}, new Error('subject_not_owned [code=XX000]'), new Error('timeout [hint=subject_not_owned]'), new Error('subject_not_owned_extra'), new Error('timeout'), new Error('session_mismatch'), new Error('subject_kind_unknown_no_entry')])('does not infer recovery from %j', error => {
+    expect(shouldRecoverMergedSubject(merged, error)).toBe(false);
   });
 });
