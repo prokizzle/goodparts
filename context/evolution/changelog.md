@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-09-21 — Clarify iPhone-only App Store coverage (GOO-696)
+
+- GoodParts already sets `ios.supportsTablet` to `false`; the screenshot gate
+  now requires only the declared iPhone buckets and explicitly excludes iPad.
+- The ASC evidence record treats the current iPhone-only inventory as
+  structurally complete; visual provenance and the rejected-set comparison
+  remain release-issue evidence.
+
 ## 2026-09-21 — Bundle mobile license notices (GOO-578)
 
 - Added Settings → Open-source licenses to GoodParts, BecomingOne and Shanks, using an offline
