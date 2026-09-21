@@ -1,23 +1,16 @@
-import { stopInsightSpeech } from './insightSpeech';
 import { pcm16Level, type RecordingLevel } from './recordingLevel';
 import { onCloudConsentGranted } from './transcriptionPreference';
-import { AudioModule, setAudioModeAsync } from 'expo-audio';
+import { setAudioModeAsync } from 'expo-audio';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
-import { AppState, Platform, type AppStateStatus } from 'react-native';
+import { AppState, type AppStateStatus } from 'react-native';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from './sentry';
-import {
-  abandonRecordingFocus,
-  requestRecordingFocus,
-  subscribeAudioFocusChange,
-} from './audioFocus';
+import { abandonRecordingFocus } from './audioFocus';
 import type { AutoStopReason } from './recordingFlowMessages';
 import * as FileSystem from 'expo-file-system/legacy';
-// @ts-ignore - @fugood/react-native-audio-pcm-stream ships types under a different module name.
-import LiveAudioStream from '@fugood/react-native-audio-pcm-stream';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { base64ToBytes, wavFileChunks } from './wav';
+import { wavFileChunks } from './wav';
 import { File, FileMode } from 'expo-file-system';
 import {
   enqueue,
@@ -49,14 +42,7 @@ import {
   type MergedTakeOwner,
 } from './mergedTakeOwners';
 import {
-  RECORDING_MAX_DURATION_SEC,
-  classifyRecordingDuration,
   PCM_SAMPLE_RATE,
-  PCM_INIT_FAILED_MESSAGE,
-  pcmCaptureTuning,
-  appStateAutoStopAction,
-  appStateAutoStopGraceMs,
-  audioFocusStopAction,
   normalizeRecordingError,
 } from './recordingUtils';
 import type { Transcriber } from './transcription/types';
@@ -92,6 +78,16 @@ import {
   notifyFailed,
   setActiveTranscriberResolver,
 } from './transcriptionDrain';
+import { createPcmCapture, type ActiveCapture } from './pcmCapture';
+import {
+  wireAudioFocus,
+  startDurationTimer,
+  subscribeAppStateAutoStop,
+} from './recordingLiveHooks';
+import {
+  prepareRecordingStart,
+  drainPendingAutoStop as drainAutoStopPromise,
+} from './recordingStartPrepare';
 
 // Transcription model: stream raw PCM from the mic into an in-memory buffer while
 // recording, then on stop write a single 16 kHz mono WAV and transcribe the WHOLE
@@ -100,11 +96,6 @@ import {
 // (Realtime streaming cut recordings short + missed audio; see the design doc.)
 // PCM_SAMPLE_RATE lives in recordingUtils so the per-OS buffer tuning can be
 // derived from it under test.
-// Android AudioSource.VOICE_RECOGNITION: a capture profile tuned for speech
-// recognition (skips the telephony AGC / noise suppression that muddies whisper
-// input). Ignored on iOS, which has no equivalent AudioSource selector.
-const ANDROID_AUDIO_SOURCE_VOICE_RECOGNITION = 6;
-
 // ---------------------------------------------------------------------------
 // Background transcription queue
 //
@@ -739,13 +730,6 @@ export interface StartRecordingCallbacks {
   onAutoStop?: (result: RecordingResult | null, reason: AutoStopReason) => void;
 }
 
-/** A live mic capture: `start()` opens the PCM stream, `stop()` closes it and
- *  returns the accumulated PCM byte chunks (ready to assemble into a WAV). */
-interface ActiveCapture {
-  start: () => Promise<void>;
-  stop: () => Promise<Uint8Array[]>;
-}
-
 let capture: ActiveCapture | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let trackedDuration = 0;
@@ -828,23 +812,6 @@ let activeOwnerUid: string | null = null;
 
 const AUDIO_SESSION_TIMEOUT_MS = 10_000;
 const CAPTURE_START_TIMEOUT_MS = 15_000;
-// Generous — the first-ever request shows the OS permission dialog and the user
-// may take a while to respond. Bounded only so a wedged native bridge can't latch
-// startInFlight forever; the underlying request keeps running, so a grant still
-// takes effect on the next tap.
-const PERMISSION_TIMEOUT_MS = 60_000;
-// How long a new start waits for an in-flight auto-stop finalize to drain before
-// enabling record mode. Bounded so a hung whisper transcribe can't latch the
-// start, but long enough that a normal finalize completes its session restore
-// first (and frees the singleton mic stream).
-const AUTO_STOP_DRAIN_TIMEOUT_MS = 30_000;
-// The one string a failed speech stop may surface. Named because the call site has to hand
-// it to both the timeout and the translating catch, and those must not drift apart.
-const SPEECH_STOP_MESSAGE = 'Could not stop playback. Please try again.';
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 const whisperTranscriber = createWhisperTranscriber();
 
@@ -896,101 +863,30 @@ function safeNotify(
   }
 }
 
-/** Open a 16 kHz mono 16-bit PCM stream from the mic and buffer its chunks. */
-function createPcmCapture(onLevel: (level: number) => void): ActiveCapture {
-  // Decode each base64 chunk to bytes as it arrives rather than buffering the
-  // base64 strings: a 16-bit UTF-16 JS string costs ~2 bytes per base64 char
-  // (~2.67 bytes per PCM byte), so decoding on arrival keeps the long-lived
-  // capture buffer ~1 byte per PCM byte — meaningfully lower peak memory for a
-  // long, unattended recording running up to the duration cap.
-  const chunks: Uint8Array[] = [];
-  let sub: { remove: () => void } | null = null;
-  let stopped = false;
-  let stopping = false;
-  // Resolves the "wait for the first buffer" promise in start() early when stop()
-  // is called during startup, so a cancel doesn't have to wait for real audio (or
-  // CAPTURE_START_TIMEOUT_MS) before start() returns control to the caller.
-  let resolveStartWait: (() => void) | null = null;
-  // Cached so a second stop() call (the caller's own post-cancel teardown, on top
-  // of the cancel-triggered one below) replays the same result instead of issuing
-  // a second native stop — stop() must stay idempotent per capture instance.
-  let stopPromise: Promise<Uint8Array[]> | null = null;
-  // Android-specific: the native module skips the first two buffers and its
-  // stop() is a void flag-set, so buffer size sets both head loss and tail clip,
-  // and a short drain after stop keeps the in-flight buffer (GOO-483).
-  const tuning = pcmCaptureTuning(Platform.OS);
+function liveHookDeps(
+  active: ActiveCapture,
+  myGen: number,
+  onStateChange: (state: Partial<RecordingState>) => void,
+  callbacks: StartRecordingCallbacks,
+): Parameters<typeof wireAudioFocus>[0] {
   return {
-    async start() {
-      // AWAITED: on Android init() rejects ("AudioRecord initialization failed")
-      // when the mic is held exclusively or the HAL refuses the config, and then
-      // start() is a silent no-op. Unawaited, that was an unhandled rejection,
-      // the timer ran for the whole take, and the user got "Didn't catch any
-      // speech". Rethrown with user-facing copy; the native error rides along as
-      // `cause` so the single Sentry capture in startRecording keeps it. (iOS
-      // init() returns nothing — awaiting undefined is a no-op there.)
-      try {
-        await LiveAudioStream.init({
-          sampleRate: PCM_SAMPLE_RATE,
-          channels: 1,
-          bitsPerSample: 16,
-          audioSource: ANDROID_AUDIO_SOURCE_VOICE_RECOGNITION,
-          bufferSize: tuning.bufferSize,
-          wavFile: '', // we assemble the WAV ourselves in finalize
-        });
-      } catch (e) {
-        throw new Error(PCM_INIT_FAILED_MESSAGE, { cause: e });
-      }
-      // A timed-out init can settle after teardown; never reopen that orphan stream.
-      if (stopping) return;
-      // Native start() is void. The first retained buffer proves the stream is open,
-      // including Android's two discarded startup buffers. Keep it in the WAV.
-      await new Promise<void>((resolve) => {
-        resolveStartWait = resolve;
-        sub = LiveAudioStream.on('data', (chunk: string) => {
-          if (stopped) return;
-          const bytes = base64ToBytes(chunk);
-          chunks.push(bytes);
-          onLevel(pcm16Level(bytes));
-          if (bytes.length > 0) resolve();
-        });
-        LiveAudioStream.start();
-      });
-      resolveStartWait = null;
+    isLiveCapture: () => capture === active && myGen === recordingGeneration,
+    onStateChange,
+    safeNotify,
+    callbacks,
+    triggerAutoStop: (reason) => {
+      void triggerAutoStop(reason, onStateChange, callbacks.onAutoStop);
     },
-    async stop() {
-      if (stopPromise) return stopPromise;
-      stopPromise = (async () => {
-        stopping = true;
-        // Unblock a start() still awaiting the first buffer immediately, so a
-        // cancel during startup doesn't wait for real audio (or the 15s startup
-        // timeout) before the native stream below actually closes.
-        if (resolveStartWait) {
-          resolveStartWait();
-          resolveStartWait = null;
-        }
-        // Set `stopped` only AFTER stop() resolves: the native stream can flush a
-        // final buffered chunk during the stop await, and dropping it would clip
-        // the last fraction of a second of audio. Removing the listener below then
-        // guarantees no further pushes regardless of the flag.
-        try {
-          await LiveAudioStream.stop();
-        } catch (e) {
-          Sentry.captureException(e, { tags: { flow: 'pcmStreamStop' } });
-        }
-        // Android's stop() resolves before the recording thread has returned from
-        // its blocking read; that read's buffer is emitted afterwards, and the
-        // thread's finally releases the AudioRecord. Keep listening long enough to
-        // catch the buffer and to let the release run before a new take can init().
-        if (tuning.stopDrainMs > 0) await sleep(tuning.stopDrainMs);
-        stopped = true;
-        if (sub) {
-          try { sub.remove(); } catch { /* best effort */ }
-          sub = null;
-        }
-        return chunks;
-      })();
-      return stopPromise;
-    },
+    bumpDuration: () => { trackedDuration += 1; return trackedDuration; },
+    getDuration: () => trackedDuration,
+    getWarnFired: () => warnFired,
+    setWarnFired: (fired) => { warnFired = fired; },
+    getAppStateLast: () => appStateLast,
+    setAppStateLast: (state) => { appStateLast = state; },
+    clearArmedAutoStop,
+    getArmedAutoStopTimer: () => armedAutoStopTimer,
+    setArmedAutoStopTimer: (t) => { armedAutoStopTimer = t; },
+    latchFocusInterrupt: (type) => { pendingFocusInterrupt = type; },
   };
 }
 
@@ -1269,35 +1165,14 @@ export async function startRecording(
     // generation guard still keeps the late orphan from flipping our session.
     const pendingAutoStop = autoStopInFlight;
     autoStopInFlight = null;
-    if (pendingAutoStop) {
-      try {
-        await withTimeout(pendingAutoStop, AUTO_STOP_DRAIN_TIMEOUT_MS, 'auto-stop drain timed out');
-      } catch {
-        /* orphan slow or failed — proceed; generation guard neutralizes it */
-      }
-    }
-
-    // Stop speech before opening the mic, after cleaning up any older capture.
-    //
-    // stopInsightSpeech bounds the native stop at 4s with its own technical message, so that
-    // inner rejection always won the race against this 5s one and "Speech stop timed out"
-    // was what the user actually read. The outer bound stays — it is the only thing covering
-    // a wedged pending chain, which the inner one does not reach — and every failure is
-    // translated into the copy meant for the user.
-    try {
-      await withTimeout(stopInsightSpeech(), 5000, SPEECH_STOP_MESSAGE);
-    } catch {
-      throw new Error(SPEECH_STOP_MESSAGE);
-    }
-
-    // Bounded like the other native awaits so a wedged permission bridge can't
-    // latch startInFlight true and brick the mic button (the finally clears it).
-    const permission = await withTimeout(
-      AudioModule.requestRecordingPermissionsAsync(),
-      PERMISSION_TIMEOUT_MS,
-      'Could not request microphone permission. Please try again.'
-    );
-    if (!permission.granted) {
+    const prepared = await prepareRecordingStart({
+      drainPendingAutoStop: () => drainAutoStopPromise(pendingAutoStop),
+      getActiveTranscriber,
+      contextReadyTimeoutMs: CONTEXT_READY_TIMEOUT_MS,
+      claimAudioSession: (gen) => { audioSessionGeneration = gen; },
+      myGen,
+    });
+    if (!prepared.ok) {
       // Clear isRecording/isTranscribing too: a just-superseded finalize may have
       // emitted isTranscribing:true and skipped its own reset (it no longer owns
       // the session), so this new start is now the UI owner and must land a
@@ -1305,41 +1180,6 @@ export async function startRecording(
       safeNotify(onStateChange, { error: 'Microphone permission denied', isRecording: false, isTranscribing: false });
       return;
     }
-
-    // The active transcriber must be ready (RecordingProvider warms it + the
-    // record affordance gates on readiness, but call defensively — returns
-    // immediately if already prepared). Routed through the port, not the
-    // whisper-specific ensureContext(), so a cloud-active build never triggers
-    // a whisper model download here; for whisper prepare() IS ensureContext().
-    // Init FIRST so a slow first-run init doesn't hold the global iOS audio
-    // session in record mode while nothing is recording yet.
-    //
-    // Deliberately NOT locally try/caught: prepare() resolves or throws (never
-    // resolves falsy, so there's no separate "not ready" case to branch on),
-    // and letting the rejection propagate to the outer catch (below) preserves
-    // its Sentry report + myGen-guarded UI reset — a local catch here would
-    // silently skip both.
-    await withTimeout(
-      getActiveTranscriber().prepare(),
-      CONTEXT_READY_TIMEOUT_MS,
-      'Could not start transcription. Please try again.'
-    );
-
-    // SDK 56 requires the global audio session to allow recording BEFORE the mic
-    // stream starts — otherwise iOS throws RecordingDisabledException. The PCM
-    // stream lib does not configure the AVAudioSession itself, so we keep this.
-    // Claim session ownership BEFORE enabling it, so an orphan finalize that
-    // resolves DURING the setAudioModeAsync(true) await sees the bumped
-    // generation and skips its restore instead of flipping the session off under
-    // us. Claimed only after permission + the transcriber's prepare() pass, so
-    // an early bail still leaves ownership with the prior recording; if the
-    // enable throws, the catch restores.
-    audioSessionGeneration = myGen;
-    await withTimeout(
-      setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true }),
-      AUDIO_SESSION_TIMEOUT_MS,
-      'Could not start recording. Please try again.'
-    );
 
     active = createPcmCapture((level) => {
       // Ignore startup, draining buffers, and callbacks from a superseded take.
@@ -1361,32 +1201,11 @@ export async function startRecording(
     // BEFORE capture starts so other media pauses instead of playing into the
     // first moments of the take, and the API 29+ silenced-recording callback is
     // registered before any audio flows (a take started mid-call is silenced
-    // from its very first buffer). A call DURING the take surfaces as transient
-    // loss; a call BEFORE it denies the request outright and is caught by the
-    // 'silenced' event instead — a denied request never enters the focus stack,
-    // so no loss event can fire for it. Denied focus is non-fatal: the take
-    // still records. Only a genuine DENIAL is breadcrumbed — 'unavailable' is
-    // every iOS take and must stay silent. Every failure/teardown path below
-    // runs releaseAudioFocus(), so a failed start cannot leak the focus.
-    const focusOutcome = requestRecordingFocus();
-    if (focusOutcome === 'denied') {
-      addAppBreadcrumb('recording', 'Transient audio focus denied', undefined, 'warning');
-    }
+    // from its very first buffer). Every failure/teardown path below runs
+    // releaseAudioFocus(), so a failed start cannot leak the focus.
     pendingFocusInterrupt = null;
-    audioFocusUnsub = subscribeAudioFocusChange((type) => {
-      if (audioFocusStopAction(type) !== 'stop') return;
-      if (capture === active) {
-        addAppBreadcrumb('recording', 'Recording interrupted by audio focus loss', { type });
-        void triggerAutoStop('interrupted', onStateChange, callbacks.onAutoStop);
-      } else {
-        // `capture` is committed only after start() resolves, and the native
-        // 'silenced' event is edge-triggered — it never re-fires. Dropping an
-        // event in that window would leave a mid-call take recording HAL
-        // silence to the cap, so LATCH it and apply it the moment the take
-        // goes live below. Teardown paths clear the latch.
-        pendingFocusInterrupt = type;
-      }
-    });
+    const hooks = liveHookDeps(active, myGen, onStateChange, callbacks);
+    audioFocusUnsub = wireAudioFocus(hooks);
 
     // Bounded like the other native awaits — a wedged start() must not latch
     // startInFlight true and brick the mic button (the finally clears it).
@@ -1423,54 +1242,8 @@ export async function startRecording(
     activeSubject = subject;
     activeOwnerUid = ownerAtStart;
     holdScreenAwake();
-    timer = setInterval(() => {
-      trackedDuration++;
-      safeNotify(onStateChange, { duration: trackedDuration });
-
-      const phase = classifyRecordingDuration(trackedDuration);
-      if (phase === 'warning' && !warnFired) {
-        warnFired = true;
-        if (callbacks.onApproachingLimit) {
-          try {
-            callbacks.onApproachingLimit(RECORDING_MAX_DURATION_SEC - trackedDuration);
-          } catch (e) {
-            Sentry.captureException(e, { tags: { flow: 'approachingLimitCallback' } });
-          }
-        }
-      } else if (phase === 'capped') {
-        void triggerAutoStop('capped', onStateChange, callbacks.onAutoStop);
-      }
-    }, 1000);
-
-    const autoStopGraceMs = appStateAutoStopGraceMs(Platform.OS);
-    appStateSubscription = AppState.addEventListener('change', (next) => {
-      const prev = appStateLast;
-      appStateLast = next;
-      const action = appStateAutoStopAction(
-        prev,
-        next,
-        capture !== null,
-        armedAutoStopTimer !== null,
-        autoStopGraceMs,
-      );
-      if (action === 'cancel') {
-        clearArmedAutoStop();
-        addAppBreadcrumb('recording', 'Recording kept through brief pause', {
-          durationSec: trackedDuration,
-        });
-      } else if (action === 'stop') {
-        void triggerAutoStop('backgrounded', onStateChange, callbacks.onAutoStop);
-      } else if (action === 'arm') {
-        armedAutoStopTimer = setTimeout(() => {
-          armedAutoStopTimer = null;
-          // Re-check: a manual stop or a newer take may have torn this down
-          // (both clear the timer, but the callback can already be queued).
-          if (capture === active) {
-            void triggerAutoStop('backgrounded', onStateChange, callbacks.onAutoStop);
-          }
-        }, autoStopGraceMs);
-      }
-    });
+    timer = startDurationTimer(hooks);
+    appStateSubscription = subscribeAppStateAutoStop(hooks);
 
     // Lifecycle hooks are installed before any callback can stop the live take.
     if (pendingFocusInterrupt !== null) {
