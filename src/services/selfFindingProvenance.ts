@@ -17,8 +17,35 @@ export interface SelfFindingPracticeRow {
   label: string | null;
 }
 
+function timestampNanos(value: unknown): bigint | null {
+  if (typeof value !== 'string') return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if (!match) return null;
+  const [, year, month, day, hour, minute, second, fraction, digits, zone] = match;
+  const calendar = new Date(0);
+  calendar.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
+  calendar.setUTCHours(Number(hour), Number(minute), Number(second), 0);
+  const parsed = Date.parse(fraction ? value.replace(fraction, '.000') : value);
+  if (
+    !Number.isFinite(parsed) ||
+    !(Number(zone.slice(1, 3)) <= 23 &&
+      Number(zone.slice(4, 6)) <= 59 &&
+      calendar.getUTCFullYear() === Number(year) &&
+      calendar.getUTCMonth() === Number(month) - 1 &&
+      calendar.getUTCDate() === Number(day) &&
+      calendar.getUTCHours() === Number(hour) &&
+      calendar.getUTCMinutes() === Number(minute) &&
+      calendar.getUTCSeconds() === Number(second))
+  ) return null;
+  return BigInt(parsed) * 1_000_000n + BigInt((digits ?? '').padEnd(9, '0'));
+}
+
 function isTimestamp(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && Number.isFinite(Date.parse(value));
+  return timestampNanos(value) !== null;
+}
+
+function isEarlier(left: string, right: string): boolean {
+  return timestampNanos(left)! < timestampNanos(right)!;
 }
 
 function cleanLabel(value: string | null | undefined): string | null {
@@ -33,7 +60,7 @@ export function toSelfFindingPracticeRow(
   if (!draft.promptId.trim() || !isTimestamp(draft.createdAt) || !isTimestamp(draft.completedAt)) {
     return null;
   }
-  if (Date.parse(draft.completedAt) < Date.parse(draft.createdAt)) return null;
+  if (isEarlier(draft.completedAt, draft.createdAt)) return null;
   return {
     kind: SELF_FINDING_KIND,
     part_id: null,
@@ -57,7 +84,7 @@ export function parseSelfFindingPractice(raw: unknown): SelfFindingPracticeRow |
     !value.prompt_id.trim() ||
     !isTimestamp(value.created_at) ||
     !isTimestamp(value.completed_at) ||
-    Date.parse(value.completed_at) < Date.parse(value.created_at) ||
+    isEarlier(value.completed_at as string, value.created_at as string) ||
     (value.label !== null && typeof value.label !== 'string')
   ) {
     return null;

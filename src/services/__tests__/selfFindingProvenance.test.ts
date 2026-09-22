@@ -28,6 +28,7 @@ describe('toSelfFindingPracticeRow', () => {
   it('stores an omitted or blank label as null', () => {
     expect(toSelfFindingPracticeRow({ ...draft, label: '  ' })).toEqual({ ...row, label: null });
     expect(toSelfFindingPracticeRow({ ...draft, label: undefined })).toEqual({ ...row, label: null });
+    expect(toSelfFindingPracticeRow({ ...draft, label: null })).toEqual({ ...row, label: null });
   });
 
   it('does not produce a row for abandoned or invalid practices', () => {
@@ -35,23 +36,42 @@ describe('toSelfFindingPracticeRow', () => {
     expect(toSelfFindingPracticeRow({ ...draft, promptId: ' ' })).toBeNull();
     expect(toSelfFindingPracticeRow({ ...draft, createdAt: 'not-a-date' })).toBeNull();
     expect(toSelfFindingPracticeRow({ ...draft, completedAt: '2026-09-22T09:59:00.000Z' })).toBeNull();
+    expect(
+      toSelfFindingPracticeRow({
+        ...draft,
+        createdAt: '2026-09-22T10:00:00.123456789Z',
+        completedAt: '2026-09-22T10:00:00.123456788Z',
+      }),
+    ).toBeNull();
   });
 });
 
 describe('parseSelfFindingPractice', () => {
   it('reads and normalizes a valid row', () => {
     expect(parseSelfFindingPractice({ ...row, prompt_id: '  curious-witness ' })).toEqual(row);
+    expect(parseSelfFindingPractice({ ...row, created_at: '2026-09-22T10:00:00.123456789+00:00' })).toEqual({
+      ...row,
+      created_at: '2026-09-22T10:00:00.123456789+00:00',
+    });
+    expect(parseSelfFindingPractice({ ...row, created_at: '2026-09-22T10:00:00Z' })).toEqual({
+      ...row,
+      created_at: '2026-09-22T10:00:00Z',
+    });
   });
 
   it('fails closed for malformed and part-shaped rows', () => {
     expect(parseSelfFindingPractice(null)).toBeNull();
     expect(parseSelfFindingPractice([])).toBeNull();
+    expect(parseSelfFindingPractice('not-an-object')).toBeNull();
+    expect(parseSelfFindingPractice(42)).toBeNull();
     expect(parseSelfFindingPractice({ ...row, kind: 'visit' })).toBeNull();
     expect(parseSelfFindingPractice({ ...row, part_id: 'self' })).toBeNull();
     expect(parseSelfFindingPractice({ ...row, role_category: 'SELF' })).toBeNull();
     expect(parseSelfFindingPractice({ ...row, name: 'Self' })).toBeNull();
     expect(parseSelfFindingPractice({ ...row, prompt_id: ' ' })).toBeNull();
     expect(parseSelfFindingPractice({ ...row, created_at: 'bad' })).toBeNull();
+    expect(parseSelfFindingPractice({ ...row, created_at: '2026-02-30T10:00:00.000Z' })).toBeNull();
+    expect(parseSelfFindingPractice({ ...row, created_at: '2026-09-22T10:00:00.000+24:00' })).toBeNull();
     expect(parseSelfFindingPractice({ ...row, completed_at: '2026-09-22T09:59:00.000Z' })).toBeNull();
     expect(parseSelfFindingPractice({ ...row, label: 1 })).toBeNull();
   });
