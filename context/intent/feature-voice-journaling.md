@@ -36,9 +36,10 @@ An interruption during microphone startup also stops the take and its elapsed-ti
 **Eyes-closed mode.** The opt-in setting changes a take to a screen-free mode for people who
 want to put the phone down or turn the display off. Start and stop remain available through
 the large recording affordance and haptic feedback; the recording surface hides the waveform
-and keeps copy minimal. On Android, screen lock/display-off and brief interruptions do not
-terminate an Eyes-closed take. iOS keeps the existing foreground-only lifecycle: interruptions
-or leaving the app stop the take, while the saved audio remains recoverable. The mode still
+and keeps copy minimal. On Android, screen lock/display-off and brief AppState pauses do not
+terminate an Eyes-closed take; audio-focus loss still stops it so phone-call-style interruptions
+cannot record silence. iOS keeps the existing foreground-only lifecycle: interruptions or
+leaving the app stop the take, while the saved audio remains recoverable. The mode still
 records one whole file through the normal submit path: it does not stream, auto-submit on
 silence, or add streaks or focus metrics.
 
@@ -110,9 +111,9 @@ discarded. A background stop produces an entry.
 
 - A user can record an entry from the journal screen with a single tap, either free-form or
   against the displayed prompt.
-- With Eyes-closed mode enabled, Android takes survive screen lock/display-off and brief
-  interruptions; iOS retains its foreground-only lifecycle. Both use the existing whole-file
-  submit path.
+- With Eyes-closed mode enabled, Android takes survive screen lock/display-off and brief AppState
+  pauses, while audio-focus loss still stops them; iOS retains its foreground-only lifecycle.
+  Both use the existing whole-file submit path.
 - Eyes-closed mode is opt-in, private by default, haptic/large-affordance stoppable, and adds
   no silence auto-submit, streaming transcript, streak, or focus-minute surface.
 - The expanded recording sheet reflects actual microphone amplitude while recording,
