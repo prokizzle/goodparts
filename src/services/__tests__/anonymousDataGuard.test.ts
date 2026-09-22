@@ -5,15 +5,17 @@ import {
   mergeClaimFailureWarning,
   mergeDeferredWarning,
   shouldBlockExistingAccountSignIn,
-  pendingClaimDecision,
-  isPermanentSessionUserFor,
-  pendingClaimVerdict,
-  UNBOUND_CLAIM_DESTINATION,
   SignInBusyError,
   SignInSupersededError,
   signInAdmission,
   signInBusyWarning,
 } from '../anonymousDataGuard';
+import {
+  UNBOUND_CLAIM_DESTINATION,
+  isPermanentSessionUserFor,
+  pendingClaimDecision,
+  pendingClaimVerdict,
+} from '../pendingClaimRedemption';
 
 describe('shouldBlockExistingAccountSignIn', () => {
   it('allows the sign-in when the anonymous session holds nothing', () => {

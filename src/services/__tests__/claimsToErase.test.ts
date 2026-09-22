@@ -1,4 +1,4 @@
-import { UNBOUND_CLAIM_DESTINATION } from '../anonymousDataGuard';
+import { UNBOUND_CLAIM_DESTINATION } from '../pendingClaimRedemption';
 import { claimTokensToErase } from '../claimsToErase';
 import type { PendingMergeClaim } from '../pendingMergeClaims';
 

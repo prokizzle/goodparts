@@ -15,7 +15,7 @@
  *     single-flight here would only serialise this module's own calls, which is how the first
  *     attempt at this (#360) went wrong.
  *   - Refusing to redeem into the wrong account is the destination rule in
- *     `anonymousDataGuard.pendingClaimVerdict`, backed by the server's expected-caller check.
+ *     `pendingClaimRedemption.pendingClaimVerdict`, backed by the server's expected-caller check.
  *
  * What this module decides is the reload, and the follow-up.
  *

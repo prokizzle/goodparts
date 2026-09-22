@@ -21,12 +21,14 @@ import {
   AnonymousDataWouldBeLostError,
   SignInBusyError,
   SignInSupersededError,
-  UNBOUND_CLAIM_DESTINATION,
-  isPermanentSessionUserFor,
-  pendingClaimVerdict,
   shouldBlockExistingAccountSignIn,
   signInAdmission,
 } from '../services/anonymousDataGuard';
+import {
+  UNBOUND_CLAIM_DESTINATION,
+  isPermanentSessionUserFor,
+  pendingClaimVerdict,
+} from '../services/pendingClaimRedemption';
 import { createClaimGate } from '../services/mergeClaimGate';
 import { claimTokensToErase } from '../services/claimsToErase';
 import { erasedClaims } from '../services/erasedClaims';

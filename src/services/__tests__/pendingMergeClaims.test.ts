@@ -1,4 +1,4 @@
-import { UNBOUND_CLAIM_DESTINATION } from '../anonymousDataGuard';
+import { UNBOUND_CLAIM_DESTINATION } from '../pendingClaimRedemption';
 import {
   CLAIM_CLIENT_TTL_MS,
   MAX_PENDING_CLAIMS,

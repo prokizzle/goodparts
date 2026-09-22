@@ -6,6 +6,11 @@
   readiness before a Visit.
 - The pure selection helper rotates deterministically and never introduces a part named Self.
 
+## 2026-09-22 — Isolate pending merge-claim redemption policy
+
+- Moved destination and permanence decisions out of the anonymous-data sign-in guard into a
+  dedicated, fully covered module; sign-in behavior and claim safety rules are unchanged.
+
 ## 2026-09-22 — Add account-wide privacy withdrawal controls (GOO-687)
 
 - Added signed-account controls in Settings to withdraw or restore future collection and optional sharing.
