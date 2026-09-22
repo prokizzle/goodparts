@@ -29,8 +29,10 @@ written up after they stop.
 
 **Limits and interruptions.** A single take runs up to 30 minutes. About five minutes before
 that limit the app says so, and at the limit it stops the take on its own — the entry is
-still captured and saved rather than discarded. Recording is foreground-only: leaving the
-app stops the take, and again the audio already captured is kept and turned into an entry.
+still captured and saved rather than discarded. Normal recording is foreground-only: leaving
+the app stops the take, and again the audio already captured is kept and turned into an entry.
+The Android Eyes-closed mode is the explicit screen-lock/display-off exception; audio-focus
+loss still stops it.
 An interruption during microphone startup also stops the take and its elapsed-time updates.
 
 **Eyes-closed mode.** The opt-in setting changes a take to a screen-free mode for people who
@@ -122,7 +124,9 @@ discarded. A background stop produces an entry.
   being stopped.
 - A take reaching 30 minutes stops on its own and still produces an entry; the user is
   warned roughly five minutes ahead.
-- Sending the app to the background stops the take and still produces an entry.
+- Sending the app to the background stops a normal take and still produces an entry. Android
+  Eyes-closed screen-lock/display-off follows its documented exception; audio-focus loss still
+  stops that take.
 - Between stopping and the entry being saved, the feed shows a placeholder card for that
   take.
 - A transcript returned to the client must contain at least five whitespace-separated words
