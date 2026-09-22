@@ -220,15 +220,7 @@ function handleRecordingState(
 ): { state: SessionState; actions: SessionAction[] } {
   switch (event.type) {
     case 'AUDIO_CHUNK': {
-      const nextChunks = state.audioChunksCount + 1;
-      const nextBytes = state.audioBytesCount + Math.max(0, event.bytes);
-      const nextState: SessionState = {
-        ...state,
-        audioChunksCount: nextChunks,
-        audioBytesCount: nextBytes,
-        recoverable: nextChunks > 0 && nextBytes > 0,
-      };
-      return { state: nextState, actions: [] };
+      return { state: withAudioChunk(state, event.bytes), actions: [] };
     }
 
     case 'TICK_DURATION': {
@@ -334,17 +326,7 @@ function handleInterruptedState(
   switch (event.type) {
     case 'AUDIO_CHUNK': {
       // Audio received during interruption (e.g. before hardware stream unmounted) is preserved
-      const nextChunks = state.audioChunksCount + 1;
-      const nextBytes = state.audioBytesCount + Math.max(0, event.bytes);
-      return {
-        state: {
-          ...state,
-          audioChunksCount: nextChunks,
-          audioBytesCount: nextBytes,
-          recoverable: nextChunks > 0 && nextBytes > 0,
-        },
-        actions: [],
-      };
+      return { state: withAudioChunk(state, event.bytes), actions: [] };
     }
 
     case 'APP_STATE_CHANGE': {
@@ -535,6 +517,18 @@ function handleSubmittingState(
 // ---------------------------------------------------------------------------
 // Transition helpers
 // ---------------------------------------------------------------------------
+
+/** Record an audio callback, keeping the recoverability invariant consistent across phases. */
+function withAudioChunk(state: SessionState, bytes: number): SessionState {
+  const audioChunksCount = state.audioChunksCount + 1;
+  const audioBytesCount = state.audioBytesCount + Math.max(0, bytes);
+  return {
+    ...state,
+    audioChunksCount,
+    audioBytesCount,
+    recoverable: audioChunksCount > 0 && audioBytesCount > 0,
+  };
+}
 
 function transitionToInterrupted(
   state: SessionState,
