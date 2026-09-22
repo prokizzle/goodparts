@@ -8,8 +8,8 @@
 
 ## 2026-09-22 — Ship opt-in Eyes-closed recording (GOO-698)
 
-- Added an opt-in recording mode that survives screen lock, display-off, and brief
-  interruptions on iOS and Android.
+- Added an opt-in recording mode with Android screen-lock/display-off survival and
+  interruption handling; iOS retains its foreground-only lifecycle.
 - Start/stop remains usable without watching the waveform through the large recording
   surface and haptic feedback; the mode submits one whole file through the existing queue.
 - Kept the feature private and deliberately excluded streaming, silence auto-submit, streaks,
