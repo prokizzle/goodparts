@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-09-22 — Define Self-Finding provenance rows (GOO-705)
+
+- Added a pure mapper for completed `self_finding` practices with prompt provenance, timestamps,
+  optional labels, and `part_id: null`; it cannot create a `SELF` part or role.
+- Abandoned drafts and malformed or part-shaped reads fail closed; no write is produced for an
+  incomplete practice.
+
 ## 2026-09-22 — Seed Self-Finding Visit prompts (GOO-704)
 
 - Added seven typed, non-clinical prompts covering body settling, curiosity, noticing, and

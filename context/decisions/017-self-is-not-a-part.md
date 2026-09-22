@@ -28,13 +28,16 @@ fifth kind of part.
 
 ## Decision
 
-`role_category` stays four-valued plus `UNKNOWN`. **Self is not modelled as a part**, and
-not as a row anywhere.
+`role_category` stays four-valued plus `UNKNOWN`. **Self is not modelled as a part or as a
+role-bearing entity row.** A self-finding practice may record prompt provenance and a reflection
+label in a `kind = self_finding` activity row with no part identity; that is an activity record,
+not a Self entity.
 
 What replaces the idea: GOO-377 adds a per-appearance **stance** to `entry_parts` — how the
 user was relating to each part in that entry, from blended through to compassionate. Self
 shows up as the trend in that stance over time, which is the axis IFS actually moves along,
-rather than as an entity the schema has to hold.
+rather than as an entity the schema has to hold. Self-finding activity rows remain provenance,
+not parts or role-category values.
 
 ## Rationale
 
