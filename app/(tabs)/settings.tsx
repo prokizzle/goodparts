@@ -40,6 +40,7 @@ import {
   ON_DEVICE_TRANSCRIPTION_SELECTABLE,
 } from '../../src/services/transcription/registry';
 import { cachedTranscriptionPreference } from '../../src/services/transcriptionPreference';
+import { isEyesClosedRecordingEnabled } from '../../src/services/eyesClosedMode';
 import type { TranscriptionChoice } from '../../src/services/transcriptionPreferenceState';
 import { hitSlopToReach, Radius, Shadow, Spacing } from '../../src/design-tokens/spacing';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
@@ -94,6 +95,7 @@ export default function SettingsTab() {
   const [transcriptionChoice, setTranscriptionChoice] = useState<TranscriptionChoice | null>(
     cachedTranscriptionPreference().choice,
   );
+  const [eyesClosedEnabled, setEyesClosedEnabled] = useState(false);
   const [paywallVisible, setPaywallVisible] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
@@ -119,6 +121,7 @@ export default function SettingsTab() {
         setReminderSummary(formatReminderSummary(rem));
         setAppLockOn(lock.enabled);
         setTextSize(appearance.textSize);
+        setEyesClosedEnabled(isEyesClosedRecordingEnabled());
       });
       refreshCustomerInfoRef.current().catch(() => {});
       return () => {
@@ -316,6 +319,8 @@ export default function SettingsTab() {
         };
       case 'reminders':
         return { ...base, subtitle: reminderSummary, onPress: nav };
+      case 'eyes-closed':
+        return { ...base, subtitle: eyesClosedEnabled ? 'On' : 'Off', onPress: nav };
       case 'theme':
         return { ...base, value: SCHEME_LABEL[scheme], onPress: nav };
       case 'display':

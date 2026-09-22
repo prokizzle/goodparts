@@ -5,6 +5,7 @@ import { RecordingProvider, useRecording } from '../RecordingProvider';
 
 const mockStart = jest.fn();
 const mockStop = jest.fn();
+const mockRecordingSheet = jest.fn();
 const mockState = { uid: 'owner', clearPendingTranscriptions: jest.fn() };
 let mockFinishStart: () => void;
 jest.mock('../../../store/journalStore', () => ({
@@ -19,6 +20,9 @@ jest.mock('../../../hooks/useWhisperModelPreparation', () => ({
   useWhisperModelPreparation: () => ({ state: { phase: 'ready' }, retry: jest.fn() }),
 }));
 jest.mock('../../../services/recording', () => ({ resumeTranscriptionForSession: jest.fn() }));
+jest.mock('../../../services/eyesClosedMode', () => ({
+  isEyesClosedRecordingEnabled: jest.fn(() => false),
+}));
 jest.mock('../../../revenuecat/provider', () => ({ useRevenueCat: () => ({ isPro: true }) }));
 jest.mock('../../../services/transcription/registry', () => ({
   activeTranscriberId: () => 'whisperOnDevice', ON_DEVICE_TRANSCRIPTION_SELECTABLE: false,
@@ -28,7 +32,8 @@ jest.mock('../../PaywallView', () => ({ PaywallView: () => null }));
 jest.mock('../RecordModal', () => ({ RecordModal: () => null }));
 jest.mock('../TranscriptionConsentModal', () => ({ TranscriptionConsentModal: () => null }));
 jest.mock('../RecordingSheet', () => ({
-  RecordingSheet: ({ opening, onStop }: { opening: boolean; onStop: () => void }) => {
+  RecordingSheet: ({ opening, onStop, minimal }: { opening: boolean; onStop: () => void; minimal?: boolean }) => {
+    mockRecordingSheet({ opening, minimal });
     const { Button } = require('react-native');
     return <Button title={opening ? 'Cancel opening' : 'Stop recording'} onPress={onStop} />;
   },
@@ -40,6 +45,16 @@ function Controls() {
 beforeEach(() => {
   jest.clearAllMocks();
   mockStart.mockImplementation(() => new Promise<void>((resolve) => { mockFinishStart = resolve; }));
+});
+
+it('uses the persisted Eyes-closed mode for normal recording starts', async () => {
+  const { isEyesClosedRecordingEnabled } = jest.requireMock('../../../services/eyesClosedMode') as {
+    isEyesClosedRecordingEnabled: jest.Mock;
+  };
+  isEyesClosedRecordingEnabled.mockReturnValue(true);
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+  await fireEvent.press(screen.getByText('Record'));
+  expect(mockRecordingSheet).toHaveBeenLastCalledWith({ opening: true, minimal: true });
 });
 
 it('shows opening until startup settles, ignores duplicate starts and can cancel', async () => {

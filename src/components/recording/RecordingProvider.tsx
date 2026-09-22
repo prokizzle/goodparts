@@ -27,6 +27,7 @@ import {
   saveTranscriptionChoice,
 } from '../../services/transcriptionPreference';
 import { declineCloudConsent } from './consentDecline';
+import { isEyesClosedRecordingEnabled } from '../../services/eyesClosedMode';
 
 interface BeginRecordOptions {
   /** Run when a fresh start is dispatched — gate + single-start guard passed (e.g.
@@ -346,7 +347,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         return false;
       }
       setStartPending(true);
-      setHapticOnly(opts?.hapticOnly === true);
+      setHapticOnly(opts?.hapticOnly ?? isEyesClosedRecordingEnabled());
       // Always assign, never conditionally: a free take must CLEAR the prompt a previous
       // prompted take left behind, or the sheet would echo a prompt this take is not
       // answering.
@@ -401,7 +402,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     // Same arguments as the normal dispatch above, subject included: the held take is
     // resumed here, so anything read off `opts` there has to be read off it here too or
     // a reflection that happened to trip the consent gate would save unattributed.
-    setHapticOnly(opts?.hapticOnly === true);
+    setHapticOnly(opts?.hapticOnly ?? isEyesClosedRecordingEnabled());
     void handleMic(promptId, opts?.subject ?? null).finally(() => setStartPending(false));
   }, [handleMic]);
 
