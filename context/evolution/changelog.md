@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-09-22 — Seed Self-Finding Visit prompts (GOO-704)
+
+- Added seven typed, non-clinical prompts covering body settling, curiosity, noticing, and
+  readiness before a Visit.
+- The pure selection helper rotates deterministically and never introduces a part named Self.
+
 ## 2026-09-22 — Add account-wide privacy withdrawal controls (GOO-687)
 
 - Added signed-account controls in Settings to withdraw or restore future collection and optional sharing.
