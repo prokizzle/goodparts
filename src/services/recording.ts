@@ -50,6 +50,8 @@ import { activeTranscriberId } from './transcription/registry';
 import { cloudAssemblyAITranscriber } from './transcription/cloudAssemblyAI';
 import { withTimeout } from './recordingAsync';
 import { createWhisperTranscriber, isWhisperModelDownloaded } from './whisperModel';
+import { isEyesClosedRecordingEnabled } from './eyesClosedMode';
+import type { TakeMode } from './eyesClosedSession';
 export { isWhisperModelDownloaded };
 import { whisperCacheDir, wavPathForJob } from './recordingPaths';
 import {
@@ -752,6 +754,8 @@ let appStateLast: AppStateStatus = 'active';
 // newer recording.
 let armedAutoStopTimer: ReturnType<typeof setTimeout> | null = null;
 let autoStopInFlight: Promise<void> | null = null;
+let activeTakeMode: TakeMode = 'normal';
+let screenAwakeHeld = false;
 // Keep-awake tag held for the lifetime of a take. Without it the Android screen
 // timeout (30 s default) pauses the Activity, which reads as 'background' and
 // ended every take longer than half a minute on release builds — dev builds masked
@@ -868,8 +872,10 @@ function liveHookDeps(
   myGen: number,
   onStateChange: (state: Partial<RecordingState>) => void,
   callbacks: StartRecordingCallbacks,
+  mode: TakeMode,
 ): Parameters<typeof wireAudioFocus>[0] {
   return {
+    mode,
     isLiveCapture: () => capture === active && myGen === recordingGeneration,
     onStateChange,
     safeNotify,
@@ -909,12 +915,14 @@ function clearArmedAutoStop(): void {
 
 /** Best-effort: a failed keep-awake must never fail the take. */
 function holdScreenAwake(): void {
+  screenAwakeHeld = true;
   activateKeepAwakeAsync(RECORDING_KEEP_AWAKE_TAG).catch((e) => {
     Sentry.captureException(e, { tags: { flow: 'keepAwakeActivate' } });
   });
 }
 
 function releaseScreenAwake(): void {
+  screenAwakeHeld = false;
   deactivateKeepAwake(RECORDING_KEEP_AWAKE_TAG).catch((e) => {
     Sentry.captureException(e, { tags: { flow: 'keepAwakeDeactivate' } });
   });
@@ -930,7 +938,7 @@ function releaseLiveRecordingResources(): void {
   if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
   releaseAudioFocus();
   clearArmedAutoStop();
-  releaseScreenAwake();
+  if (activeTakeMode === 'normal') releaseScreenAwake();
 }
 
 function resetRecorderState(): void {
@@ -942,6 +950,7 @@ function resetRecorderState(): void {
   activePromptId = null;
   activeSubject = null;
   activeOwnerUid = null;
+  activeTakeMode = 'normal';
   appStateLast = 'active';
   // Clear any leftover auto-stop promise. If a prior recording's
   // finalize hangs (transcription stuck), leaving this set blocks the
@@ -1134,6 +1143,7 @@ export async function startRecording(
   // a newer recording supersedes them, so a stale finalize/auto-stop can't flip
   // this recording's audio session.
   const myGen = ++recordingGeneration;
+  const takeMode: TakeMode = isEyesClosedRecordingEnabled() ? 'eyes-closed' : 'normal';
   // Captured locally so the catch tears down THIS call's capture, never the
   // module global (which a later recording could legitimately own).
   let active: ActiveCapture | null = null;
@@ -1204,7 +1214,7 @@ export async function startRecording(
     // from its very first buffer). Every failure/teardown path below runs
     // releaseAudioFocus(), so a failed start cannot leak the focus.
     pendingFocusInterrupt = null;
-    const hooks = liveHookDeps(active, myGen, onStateChange, callbacks);
+    const hooks = liveHookDeps(active, myGen, onStateChange, callbacks, takeMode);
     audioFocusUnsub = wireAudioFocus(hooks);
 
     // Bounded like the other native awaits — a wedged start() must not latch
@@ -1241,7 +1251,9 @@ export async function startRecording(
     activePromptId = promptId;
     activeSubject = subject;
     activeOwnerUid = ownerAtStart;
-    holdScreenAwake();
+    if (screenAwakeHeld) releaseScreenAwake();
+    activeTakeMode = takeMode;
+    if (takeMode === 'normal') holdScreenAwake();
     timer = startDurationTimer(hooks);
     appStateSubscription = subscribeAppStateAutoStop(hooks);
 

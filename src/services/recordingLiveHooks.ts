@@ -2,11 +2,13 @@ import { AppState, Platform, type AppStateStatus } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from './sentry';
 import {
+  isDisplayInteractive,
   requestRecordingFocus,
   subscribeAudioFocusChange,
 } from './audioFocus';
 import type { AutoStopReason } from './recordingFlowMessages';
 import type { RecordingState, StartRecordingCallbacks } from './recording';
+import type { TakeMode } from './eyesClosedSession';
 import {
   RECORDING_MAX_DURATION_SEC,
   classifyRecordingDuration,
@@ -16,6 +18,7 @@ import {
 } from './recordingUtils';
 
 export interface LiveHookDeps {
+  mode: TakeMode;
   isLiveCapture: () => boolean;
   onStateChange: (state: Partial<RecordingState>) => void;
   safeNotify: (
@@ -86,6 +89,10 @@ export function subscribeAppStateAutoStop(deps: LiveHookDeps): { remove: () => v
   return AppState.addEventListener('change', (next) => {
     const prev = deps.getAppStateLast();
     deps.setAppStateLast(next);
+    // Android reports screen-off as background, but the same event also covers
+    // leaving the app. Keep screen-off alive; normal AppState policy handles an
+    // app switch when the display is still interactive.
+    if (Platform.OS === 'android' && deps.mode === 'eyes-closed' && !isDisplayInteractive()) return;
     const action = appStateAutoStopAction(
       prev,
       next,

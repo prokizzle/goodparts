@@ -15,6 +15,7 @@ declare class AudioFocusNativeModule extends NativeModule<{
 }> {
   requestTransientFocus(): boolean;
   abandonFocus(): void;
+  isDisplayInteractive(): boolean;
 }
 
 // Resolved lazily and at most once. requireNativeModule throws when the binary
@@ -65,6 +66,20 @@ export function abandonRecordingFocus(): void {
     Sentry.captureException(e instanceof Error ? e : new Error(String(e)), {
       tags: { flow: 'audioFocusAbandon' },
     });
+  }
+}
+
+/** True when Android's display is on; unavailable binaries fail open. */
+export function isDisplayInteractive(): boolean {
+  const module = nativeModule();
+  if (!module) return true;
+  try {
+    return module.isDisplayInteractive();
+  } catch (e) {
+    Sentry.captureException(e instanceof Error ? e : new Error(String(e)), {
+      tags: { flow: 'displayInteractive' },
+    });
+    return true;
   }
 }
 

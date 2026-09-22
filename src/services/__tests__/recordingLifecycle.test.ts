@@ -15,6 +15,8 @@ let mockFocus: (event: string) => void;
 let mockAppState: (state: string) => void;
 const mockAppRemove = jest.fn();
 let mockEngine = 'cloudAssemblyAI';
+let mockEyesClosedRecordingEnabled = false;
+let mockDisplayInteractive = true;
 jest.mock('react-native', () => {
   const native = jest.requireActual('react-native');
   return Object.create(native, {
@@ -31,12 +33,13 @@ jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: (...a: 
 jest.mock('expo-network', () => ({ getNetworkStateAsync: async () => ({ isConnected: true }) }));
 jest.mock('@sentry/react-native', () => ({ captureException: (...a: unknown[]) => mockCapture(...a), captureMessage: (...a: unknown[]) => mockMessage(...a), addBreadcrumb: jest.fn() }));
 jest.mock('../sentry', () => ({ addAppBreadcrumb: (...a: unknown[]) => mockBreadcrumb(...a) }));
-jest.mock('../audioFocus', () => ({ requestRecordingFocus: () => mockFocusRequest(), abandonRecordingFocus: jest.fn(), subscribeAudioFocusChange: (cb: (event: string) => void) => { mockFocus = cb; return mockFocusRemove; } }));
+jest.mock('../audioFocus', () => ({ requestRecordingFocus: () => mockFocusRequest(), abandonRecordingFocus: jest.fn(), isDisplayInteractive: () => mockDisplayInteractive, subscribeAudioFocusChange: (cb: (event: string) => void) => { mockFocus = cb; return mockFocusRemove; } }));
 jest.mock('../whisperModel', () => ({ isWhisperModelDownloaded: jest.fn(), createWhisperTranscriber: () => ({ prepare: (...a: unknown[]) => mockWhisperPrepare(...a), release: () => mockRelease() }) }));
 jest.mock('../../supabase/journal', () => ({}));
 jest.mock('../transcriptionPreference', () => ({ hasCloudConsentForTake: async () => false, onCloudConsentGranted: (...a: unknown[]) => mockConsentSubscribe(...a) }));
 jest.mock('../transcription/registry', () => ({ activeTranscriberId: () => mockEngine }));
 jest.mock('../transcription/cloudAssemblyAI', () => ({ cloudAssemblyAITranscriber: { id: 'cloudAssemblyAI', prepare: (...a: unknown[]) => mockPrepare(...a), release: () => mockRelease() } }));
+jest.mock('../eyesClosedMode', () => ({ isEyesClosedRecordingEnabled: () => mockEyesClosedRecordingEnabled }));
 
 let rec: typeof import('../recording');
 let speech: typeof import('../insightSpeech');
@@ -60,6 +63,8 @@ beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
   mockStart.mockImplementation(() => { mockPcm(''); mockPcm('AAE='); });
   mockOs = 'ios'; mockEngine = 'cloudAssemblyAI'; uid = 'u1'; states = [];
+  mockEyesClosedRecordingEnabled = false;
+  mockDisplayInteractive = true;
   mockSpeechStop.mockResolvedValue(undefined);
   mockPermission.mockResolvedValue({ granted: true });
   for (const m of [mockInit, mockStop, mockAudioMode, mockPrepare, mockMkdir, mockSetItem, mockDelete, mockActivate, mockDeactivate, mockWhisperPrepare]) m.mockResolvedValue(undefined);
@@ -130,6 +135,13 @@ it('replaces a live take without leaking its old timer or subscription', async (
   await rec.startRecording(notify); await rec.startRecording(notify); await jest.advanceTimersByTimeAsync(1000);
   expect(states.filter(s => s.duration === 1)).toHaveLength(1); expect(mockStop).toHaveBeenCalledTimes(1); await stop();
 });
+it('releases normal keep-awake before an Eyes-closed replacement', async () => {
+  await rec.startRecording(notify);
+  mockEyesClosedRecordingEnabled = true;
+  await rec.startRecording(notify);
+  expect(mockDeactivate).toHaveBeenCalledWith('goodparts.recording');
+  await stop();
+});
 it('contains UI, telemetry, keep-awake and native teardown failures', async () => {
   mockActivate.mockRejectedValue(new Error('awake')); mockDeactivate.mockRejectedValue(new Error('awake'));
   mockRemove.mockImplementation(() => { throw new Error('remove'); }); mockFocusRemove.mockImplementation(() => { throw new Error('focus'); });
@@ -162,6 +174,17 @@ it('keeps Android brief pauses and stops after a sustained background transition
   mockAppState('background'); mockAppState('background'); mockAppState('active');
   await jest.advanceTimersByTimeAsync(3000); expect(mockStop).not.toHaveBeenCalled();
   mockAppState('background'); await jest.advanceTimersByTimeAsync(5000); expect(mockStop).toHaveBeenCalledTimes(1);
+});
+it('keeps an Eyes-closed Android take through display-off without keep-awake', async () => {
+  mockOs = 'android'; mockEyesClosedRecordingEnabled = true;
+  await rec.startRecording(notify); mockPcm('AAE=');
+  expect(mockActivate).not.toHaveBeenCalled();
+  mockDisplayInteractive = false; mockAppState('background'); await jest.advanceTimersByTimeAsync(60_000);
+  expect(mockStop).not.toHaveBeenCalled();
+  mockDisplayInteractive = true; mockAppState('active'); mockAppState('background');
+  await jest.advanceTimersByTimeAsync(5000);
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(mockDeactivate).not.toHaveBeenCalled();
 });
 it('ignores focus gain but stops on focus loss, including a denied focus request', async () => {
   mockFocusRequest.mockReturnValue('denied'); await rec.startRecording(notify); mockPcm('AAE=');

@@ -78,6 +78,13 @@ class AudioFocusModule : Module() {
       null
     }
 
+    // React Native reports both display-off and app switches as background on
+    // Android. PowerManager is the platform signal that separates them.
+    Function("isDisplayInteractive") {
+      val power = appContext.reactContext?.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+      power?.isInteractive ?: true
+    }
+
     OnDestroy {
       abandonInternal(audioManager)
     }

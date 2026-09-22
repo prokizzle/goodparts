@@ -22,8 +22,9 @@ describe('audio-focus module contract (GOO-500)', () => {
   });
 
   it('exposes the exact names the JS wrapper binds to', () => {
-    expect(kotlin).toContain('Name("AudioFocus")');
-    expect(kotlin).toContain('Events("onAudioFocusChange")');
+  expect(kotlin).toContain('Name("AudioFocus")');
+  expect(kotlin).toContain('Events("onAudioFocusChange")');
+  expect(kotlin).toContain('Function("isDisplayInteractive")');
     expect(kotlin).toContain('Function("requestTransientFocus")');
     expect(kotlin).toContain('Function("abandonFocus")');
   });
