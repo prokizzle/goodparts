@@ -146,16 +146,21 @@ export function startNext(state: QueueState): {
   return { state: { ...state, activeId: head.jobId }, job: head };
 }
 
+/** Remove one job from the runtime queue and release its single-flight slot. */
+function removeRuntimeJob(state: QueueState, jobId: string): QueueState {
+  return {
+    queue: state.queue.filter((job) => job.jobId !== jobId),
+    activeId: state.activeId === jobId ? null : state.activeId,
+  };
+}
+
 /**
  * Success path. Remove the job with `jobId` from the queue and, if it was the
  * active one, clear `activeId` so the worker can start the next job. The caller
  * deletes the WAV + drops the job from persistence.
  */
 export function complete(state: QueueState, jobId: string): QueueState {
-  return {
-    queue: state.queue.filter((job) => job.jobId !== jobId),
-    activeId: state.activeId === jobId ? null : state.activeId,
-  };
+  return removeRuntimeJob(state, jobId);
 }
 
 /**
@@ -166,10 +171,7 @@ export function complete(state: QueueState, jobId: string): QueueState {
  * unit-testable.
  */
 export function fail(state: QueueState, jobId: string): QueueState {
-  return {
-    queue: state.queue.filter((job) => job.jobId !== jobId),
-    activeId: state.activeId === jobId ? null : state.activeId,
-  };
+  return removeRuntimeJob(state, jobId);
 }
 
 /**
@@ -626,10 +628,7 @@ export function adoptOwnerlessJobs(
  * decline it, and loop on it forever.
  */
 export function park(state: QueueState, jobId: string): QueueState {
-  return {
-    queue: state.queue.filter((job) => job.jobId !== jobId),
-    activeId: state.activeId === jobId ? null : state.activeId,
-  };
+  return removeRuntimeJob(state, jobId);
 }
 
 /**
