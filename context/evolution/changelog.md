@@ -6,6 +6,15 @@
 - Reads and writes use the existing server RPCs; local cloud consent is treated as a cache and failed withdrawal checks fail closed.
 - Withdrawal preserves existing journal entries and subscriptions; no native or dependency changes.
 
+## 2026-09-22 — Ship opt-in Eyes-closed recording (GOO-698)
+
+- Added an opt-in recording mode that survives screen lock, display-off, and brief
+  interruptions on iOS and Android.
+- Start/stop remains usable without watching the waveform through the large recording
+  surface and haptic feedback; the mode submits one whole file through the existing queue.
+- Kept the feature private and deliberately excluded streaming, silence auto-submit, streaks,
+  and focus-minute metrics.
+
 ## 2026-09-21 — Clarify iPhone-only App Store coverage (GOO-696)
 
 - GoodParts already sets `ios.supportsTablet` to `false`; the screenshot gate

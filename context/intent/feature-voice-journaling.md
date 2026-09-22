@@ -33,6 +33,15 @@ still captured and saved rather than discarded. Recording is foreground-only: le
 app stops the take, and again the audio already captured is kept and turned into an entry.
 An interruption during microphone startup also stops the take and its elapsed-time updates.
 
+**Eyes-closed mode.** The opt-in setting changes a take to a screen-free mode for people who
+want to put the phone down or turn the display off. Start and stop remain available through
+the large recording affordance and haptic feedback; the recording surface hides the waveform
+and keeps copy minimal. Screen lock, display-off, and brief interruptions do not terminate an
+Eyes-closed take on either platform. The mode still records one whole file through the normal
+submit path: it does not stream, auto-submit on silence, or add streaks or focus metrics. An
+intentional leave still follows the existing foreground policy, and the saved audio remains
+recoverable when a take stops.
+
 **After stopping.** The entry appears in the feed immediately as a card that says it is
 still being written up, and becomes the real entry when it is saved. If transcription
 fails, the card says so and offers two actions: try again, which re-uses the same recording
@@ -101,6 +110,10 @@ discarded. A background stop produces an entry.
 
 - A user can record an entry from the journal screen with a single tap, either free-form or
   against the displayed prompt.
+- With Eyes-closed mode enabled, a take survives screen lock/display-off and brief
+  interruptions on iOS and Android, and uses the existing whole-file submit path.
+- Eyes-closed mode is opt-in, private by default, haptic/large-affordance stoppable, and adds
+  no silence auto-submit, streaming transcript, streak, or focus-minute surface.
 - The expanded recording sheet reflects actual microphone amplitude while recording,
   with a text alternative under Reduce Motion. The transcript appears after stopping.
 - A live take remains visible and stoppable from every tab, and can be collapsed without
