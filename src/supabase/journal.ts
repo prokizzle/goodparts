@@ -15,6 +15,7 @@ import {
 } from './mappers';
 import type { JournalEntry, Part, Mention, Insight } from '../data/model';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
+import type { ProcessingWithdrawal, WithdrawalScope } from '../services/processingWithdrawalState';
 
 /** Server-side admit: gate + atomic create + enqueue. Returns the new entry id. */
 export async function submitEntry(
@@ -732,6 +733,57 @@ export async function loadRelatedParts(personId: string, limit?: number): Promis
 export async function reanalyzeEntry(entryId: string): Promise<void> {
   await requireSupabaseSession();
   const { error } = await supabase.rpc('reanalyze_entry', { p_entry_id: entryId });
+  if (error) throw fromPostgrestError(error);
+}
+
+/** The caller's withdrawal history; the server remains authoritative over local consent. */
+export async function currentProcessingWithdrawals(expectedUid?: string | null): Promise<ProcessingWithdrawal[]> {
+  await requireSupabaseSession();
+  const { data, error } = await withExpectedCaller(
+    supabase.rpc('current_processing_withdrawals'),
+    expectedUid,
+  );
+  if (error) throw fromPostgrestError(error);
+  if (!Array.isArray(data)) throw new Error('current_processing_withdrawals returned an unexpected response');
+  return data
+    .filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null)
+    .flatMap((row) => {
+      const scope = row.scope;
+      if (scope !== 'collection' && scope !== 'optional_sharing') return [];
+      if (typeof row.requested_at !== 'string' || (row.effective_at !== null && typeof row.effective_at !== 'string')) return [];
+      return [{
+        scope,
+        requestedAt: row.requested_at,
+        requestedBy: typeof row.requested_by === 'string' ? row.requested_by : 'unknown',
+        effectiveAt: row.effective_at,
+        reinstatedAt: typeof row.reinstated_at === 'string' ? row.reinstated_at : null,
+      }];
+    });
+}
+
+export async function withdrawAccountProcessing(
+  scope: WithdrawalScope,
+  expectedUid?: string | null,
+): Promise<string> {
+  await requireSupabaseSession();
+  const { data, error } = await withExpectedCaller(
+    supabase.rpc('withdraw_account_processing', { p_scope: scope }),
+    expectedUid,
+  );
+  if (error) throw fromPostgrestError(error);
+  if (typeof data !== 'string') throw new Error('withdraw_account_processing returned an unexpected response');
+  return data;
+}
+
+export async function reinstateAccountProcessing(
+  scope: WithdrawalScope,
+  expectedUid?: string | null,
+): Promise<void> {
+  await requireSupabaseSession();
+  const { error } = await withExpectedCaller(
+    supabase.rpc('reinstate_account_processing', { p_scope: scope }),
+    expectedUid,
+  );
   if (error) throw fromPostgrestError(error);
 }
 

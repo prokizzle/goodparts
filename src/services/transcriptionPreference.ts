@@ -12,6 +12,7 @@ import {
   type TranscriptionChoice,
   type TranscriptionPreference,
 } from './transcriptionPreferenceState';
+import { activeProcessingWithdrawal } from './processingWithdrawalState';
 
 const KEY = 'goodparts:transcriptionPreference';
 
@@ -131,7 +132,17 @@ export async function bindUnboundCloudConsent(uid: string): Promise<boolean> {
  * and an unhydrated cache reads as "no consent".
  */
 export async function hasCloudConsentForTake(take: TakeConsentOwner): Promise<boolean> {
-  return takeHasCloudConsent(await loadTranscriptionPreference(), take);
+  const consented = takeHasCloudConsent(await loadTranscriptionPreference(), take);
+  if (!consented) return false;
+  if (process.env.EXPO_PUBLIC_USE_SUPABASE !== 'true') return true;
+  try {
+    const { currentProcessingWithdrawals } = require('../supabase/journal') as typeof import('../supabase/journal');
+    const withdrawals = await currentProcessingWithdrawals(take.uid ?? null);
+    return activeProcessingWithdrawal(withdrawals, 'collection') === null;
+  } catch (error) {
+    Sentry.captureException(error, { tags: { flow: 'cloudConsentWithdrawalCheck' } });
+    return false;
+  }
 }
 
 // Told after a consent write lands, so a take waiting on consent drains without a relaunch.

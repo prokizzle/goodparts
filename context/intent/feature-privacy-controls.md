@@ -144,3 +144,10 @@ provides the consumer-health policy and a request channel for withdrawal, access
 and appeals. Account-wide withdrawal is an operator-handled request, not a local engine
 switch. Its enforcement must pass the [launch checklist](../../../goodparts-web/GOO-654-LAUNCH.md)
 before release. Optional ChatGPT sharing has its own authorization.
+
+### September 2026 self-service withdrawal (GOO-687)
+
+Signed account holders can withdraw or restore future collection and optional sharing in
+Settings. The server RPCs are authoritative across devices; local cloud consent is only a
+cache, and a failed authority read fails closed for cloud submission. Withdrawal preserves
+existing entries and subscriptions.

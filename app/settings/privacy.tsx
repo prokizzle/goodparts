@@ -1,5 +1,6 @@
-import React from 'react';
-import { Alert, Linking, TouchableOpacity, View, Text, StyleSheet } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, Linking, TouchableOpacity, View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { Spacing } from '../../src/design-tokens/spacing';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
@@ -7,6 +8,15 @@ import { GoodPartsIcon, type GoodPartsIconName } from '../../src/components/Good
 
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { HEALTH_PRIVACY_URL, PRIVACY_REQUEST_URL } from '../../src/services/cloudDisclosure';
+import { getAccount, type Account } from '../../src/services/accountAuth';
+import { useJournalStore } from '../../src/store/journalStore';
+import {
+  activeProcessingWithdrawal,
+  withdrawalActionLabel,
+  withdrawalScopeLabel,
+  type ProcessingWithdrawal,
+  type WithdrawalScope,
+} from '../../src/services/processingWithdrawalState';
 
 type PrivacyBlock = {
   icon: GoodPartsIconName;
@@ -39,6 +49,70 @@ const BLOCKS: PrivacyBlock[] = [
 
 export default function PrivacyScreen() {
   const { colors, type } = useTheme();
+  const router = useRouter();
+  const [account, setAccount] = useState<Account | null>(null);
+  const [withdrawals, setWithdrawals] = useState<ProcessingWithdrawal[]>([]);
+  const [loadingWithdrawals, setLoadingWithdrawals] = useState(true);
+  const [actionScope, setActionScope] = useState<WithdrawalScope | null>(null);
+  const [withdrawalError, setWithdrawalError] = useState<string | null>(null);
+
+  const refreshWithdrawals = async () => {
+    setLoadingWithdrawals(true);
+    setWithdrawalError(null);
+    try {
+      const nextAccount = await getAccount();
+      setAccount(nextAccount);
+      if (!nextAccount.signedIn) {
+        setWithdrawals([]);
+        return;
+      }
+      const { currentProcessingWithdrawals } = await import('../../src/supabase/journal');
+      setWithdrawals(await currentProcessingWithdrawals(useJournalStore.getState().uid));
+    } catch {
+      setWithdrawalError('We couldn’t load your account controls. Connect to the internet and try again.');
+    } finally {
+      setLoadingWithdrawals(false);
+    }
+  };
+
+  useEffect(() => {
+    void refreshWithdrawals();
+  }, []);
+
+  const changeWithdrawal = (scope: WithdrawalScope, active: boolean) => {
+    const action = active ? 'restore' : 'withdraw';
+    const expectedUid = account?.signedIn ? useJournalStore.getState().uid : null;
+    Alert.alert(
+      `${active ? 'Restore' : 'Withdraw'} ${withdrawalScopeLabel(scope)}?`,
+      active
+        ? `New ${scope === 'collection' ? 'entries' : 'optional shares'} can resume after you restore ${withdrawalScopeLabel(scope)}.`
+        : `This stops ${scope === 'collection' ? 'new collection and processing' : 'optional sharing'} for this account. Existing entries stay available; nothing is deleted and subscriptions are not cancelled.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: active ? 'Restore' : 'Withdraw',
+          style: active ? 'default' : 'destructive',
+          onPress: () => {
+            void (async () => {
+              if (!account?.signedIn || !expectedUid) return;
+              setActionScope(scope);
+              setWithdrawalError(null);
+              try {
+                const { reinstateAccountProcessing, withdrawAccountProcessing } = await import('../../src/supabase/journal');
+                if (action === 'restore') await reinstateAccountProcessing(scope, expectedUid);
+                else await withdrawAccountProcessing(scope, expectedUid);
+                await refreshWithdrawals();
+              } catch {
+                setWithdrawalError(`Couldn’t ${action} ${withdrawalScopeLabel(scope)}. Nothing was changed on this device.`);
+              } finally {
+                setActionScope(null);
+              }
+            })();
+          },
+        },
+      ],
+    );
+  };
 
   return (
     <SettingsScreen title="Privacy & data" subtitle="Your words stay yours">
@@ -53,6 +127,39 @@ export default function PrivacyScreen() {
             <Text style={[type.body, { color: colors.primary }]}>Consumer health data privacy policy</Text>
           </TouchableOpacity>
           <Text selectable style={[type.caption, { color: colors.textSecondary }]}>privacy@feelingmindful.com</Text>
+        </View>
+      </SettingsCard>
+      <SettingsCard>
+        <View style={styles.cardBody}>
+          <Text style={[type.headline, { color: colors.textPrimary }]}>Account-wide controls</Text>
+          <Text style={[type.body, { color: colors.textSecondary }]}>These controls are enforced by the server across your devices. Withdrawal stops future activity; it does not delete existing entries or cancel a subscription.</Text>
+          {loadingWithdrawals ? <ActivityIndicator color={colors.primary} style={styles.loader} /> : null}
+          {!loadingWithdrawals && !account?.signedIn ? (
+            <TouchableOpacity accessibilityRole="button" activeOpacity={ActiveOpacity} onPress={() => router.push('/settings/sign-in')} style={styles.actionButton}>
+              <Text style={[type.body, { color: colors.primary }]}>Sign in to manage account controls</Text>
+            </TouchableOpacity>
+          ) : null}
+          {!loadingWithdrawals && !withdrawalError && account?.signedIn ? (['collection'] as const).map((scope) => {
+            const active = activeProcessingWithdrawal(withdrawals, scope) !== null;
+            return (
+              <View key={scope} style={styles.controlRow}>
+                <View style={styles.controlCopy}>
+                  <Text style={[type.body, { color: colors.textPrimary }]}>{scope === 'collection' ? 'Future collection' : 'Optional sharing'}</Text>
+                  <Text style={[type.caption, { color: colors.textSecondary }]}>{active ? `Withdrawn: ${withdrawalScopeLabel(scope)}` : `Currently allowing ${withdrawalScopeLabel(scope)}`}</Text>
+                </View>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  activeOpacity={ActiveOpacity}
+                  disabled={actionScope !== null}
+                  onPress={() => changeWithdrawal(scope, active)}
+                  style={[styles.actionButton, { borderColor: colors.hairline }, actionScope !== null && styles.disabled]}
+                >
+                  <Text style={[type.caption, { color: colors.primary }]}>{withdrawalActionLabel(scope, active)}</Text>
+                </TouchableOpacity>
+              </View>
+            );
+          }) : null}
+          {withdrawalError ? <Text style={[type.caption, { color: colors.errorText }]}>{withdrawalError}</Text> : null}
         </View>
       </SettingsCard>
       {BLOCKS.map((block) => (
@@ -78,4 +185,9 @@ const styles = StyleSheet.create({
   cardBody: { padding: Spacing.xl },
   headingRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginBottom: Spacing.sm },
   heading: { flex: 1 },
+  loader: { marginTop: Spacing.lg },
+  controlRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingTop: Spacing.lg },
+  controlCopy: { flex: 1, gap: Spacing.xs },
+  actionButton: { paddingVertical: Spacing.md, paddingHorizontal: Spacing.lg, borderWidth: 1, borderRadius: 10 },
+  disabled: { opacity: 0.5 },
 });

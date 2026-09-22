@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-09-22 — Add account-wide privacy withdrawal controls (GOO-687)
+
+- Added signed-account controls in Settings to withdraw or restore future collection and optional sharing.
+- Reads and writes use the existing server RPCs; local cloud consent is treated as a cache and failed withdrawal checks fail closed.
+- Withdrawal preserves existing journal entries and subscriptions; no native or dependency changes.
+
 ## 2026-09-21 — Clarify iPhone-only App Store coverage (GOO-696)
 
 - GoodParts already sets `ios.supportsTablet` to `false`; the screenshot gate
