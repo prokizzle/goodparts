@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +13,7 @@ import {
   RECORDING_OPENING_MESSAGE,
   RECORDING_SHEET_PROMPT_LABEL,
   RECORDING_SHEET_INITIAL_INDEX,
+  RECORDING_SHEET_COLLAPSED_INDEX,
   isRecordingSheetExpanded,
   recordingSheetAccessibilityLabel,
   recordingSheetLayoutProps,
@@ -20,6 +21,8 @@ import {
 
 interface RecordingSheetProps {
   opening?: boolean;
+  /** Hide the waveform and expanded copy for eyes-closed entry points. */
+  minimal?: boolean;
   audioLevel: RefObject<RecordingLevel | null>;
   /** Elapsed time, pre-formatted by the caller (formatRecordingDuration). */
   durationLabel: string;
@@ -57,6 +60,7 @@ export function RecordingSheet({
   audioLevel,
   durationLabel,
   opening = false,
+  minimal = false,
   promptText,
   onStop,
 }: RecordingSheetProps) {
@@ -85,6 +89,10 @@ export function RecordingSheet({
     [occupiedHeight],
   );
 
+  useEffect(() => {
+    if (minimal) setExpanded(false);
+  }, [minimal]);
+
   const handleStop = useCallback(() => {
     onStop();
   }, [onStop]);
@@ -93,8 +101,14 @@ export function RecordingSheet({
     <BottomSheet
       ref={sheetRef}
       {...layoutProps}
+      snapPoints={minimal ? [layoutProps.snapPoints[RECORDING_SHEET_COLLAPSED_INDEX]] : layoutProps.snapPoints}
+      index={minimal ? RECORDING_SHEET_COLLAPSED_INDEX : layoutProps.index}
+      enableHandlePanningGesture={!minimal}
+      enableContentPanningGesture={!minimal}
       style={styles.detachedSheet}
-      onChange={(index) => setExpanded(isRecordingSheetExpanded(index))}
+      onChange={(index) => {
+        if (!minimal) setExpanded(isRecordingSheetExpanded(index));
+      }}
       backgroundStyle={styles.sheetBackground}
       handleIndicatorStyle={styles.handle}
     >
@@ -115,7 +129,7 @@ export function RecordingSheet({
             </View>
             <Text
               style={[type.title, styles.barTimer]}
-              accessibilityLabel={recordingSheetAccessibilityLabel(durationLabel, expanded, opening)}
+              accessibilityLabel={recordingSheetAccessibilityLabel(durationLabel, expanded || minimal, opening)}
             >
               {opening ? '…' : durationLabel}
             </Text>
@@ -144,8 +158,8 @@ export function RecordingSheet({
             src/services/recording.ts, which is the authority on this. What was left was a
             tall panel duplicating the bar. Expanded now adds only what the bar cannot
             show. */}
-        {expanded ? <RecordingWaveform audioLevel={audioLevel} /> : null}
-        {expanded ? (
+        {!minimal && expanded ? <RecordingWaveform audioLevel={audioLevel} /> : null}
+        {!minimal && expanded ? (
           <BottomSheetScrollView style={styles.expanded} contentContainerStyle={styles.expandedContent}>
             {promptText ? (
               <>

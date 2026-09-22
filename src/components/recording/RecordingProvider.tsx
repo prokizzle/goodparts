@@ -45,6 +45,8 @@ interface BeginRecordOptions {
    * the take outlives the modal that knew the subject (GOO-375).
    */
   subject?: ReflectSubjectRef | null;
+  /** Use the compact, non-waveform recording surface for eyes-closed entry points. */
+  hapticOnly?: boolean;
 }
 
 interface RecordingContextValue {
@@ -141,6 +143,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const [paywallVisible, setPaywallVisible] = useState(false);
   const [reflectSubject, setReflectSubject] = useState<ReflectSubject | null>(null);
   const [consentVisible, setConsentVisible] = useState(false);
+  const [hapticOnly, setHapticOnly] = useState(false);
   // Non-null means this modal is for saved audio, never a request to start the mic.
   const queuedConsentUidRef = useRef<string | null>(null);
   const reviewCloudConsent = useCallback(() => {
@@ -275,6 +278,10 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     if (!recording) setActivePromptText(undefined);
   }, [recording]);
 
+  useEffect(() => {
+    if (!recording && !startPending) setHapticOnly(false);
+  }, [recording, startPending]);
+
   const beginRecord = useCallback(
     (promptId: string | null, opts?: BeginRecordOptions): boolean => {
       if (recording) {
@@ -339,6 +346,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         return false;
       }
       setStartPending(true);
+      setHapticOnly(opts?.hapticOnly === true);
       // Always assign, never conditionally: a free take must CLEAR the prompt a previous
       // prompted take left behind, or the sheet would echo a prompt this take is not
       // answering.
@@ -393,6 +401,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     // Same arguments as the normal dispatch above, subject included: the held take is
     // resumed here, so anything read off `opts` there has to be read off it here too or
     // a reflection that happened to trip the consent gate would save unattributed.
+    setHapticOnly(opts?.hapticOnly === true);
     void handleMic(promptId, opts?.subject ?? null).finally(() => setStartPending(false));
   }, [handleMic]);
 
@@ -497,6 +506,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       {shouldShowRecordingSheet({ recording, opening: startPending, reflectModalOpen: !!reflectSubject }) ? (
         <RecordingSheet
           opening={startPending && !recording}
+          minimal={hapticOnly}
           audioLevel={audioLevel}
           durationLabel={formatRecordingDuration(duration)}
           promptText={activePromptText}

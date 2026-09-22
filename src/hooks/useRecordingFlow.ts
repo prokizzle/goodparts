@@ -8,6 +8,7 @@
 // `emptyFlowMessage`, `normalizeRecordingError`, and
 // `extractTranscription`. The hook itself is thin glue.
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import * as Haptics from 'expo-haptics';
 import type { RecordingLevel } from '../services/recordingLevel';
 
 import {
@@ -116,6 +117,7 @@ export function useRecordingFlow({
   currentUid,
 }: UseRecordingFlowOptions): RecordingFlow {
   const audioLevel = useRef<RecordingLevel | null>(null);
+  const hapticRecording = useRef(false);
   const [isRecording, setIsRecording] = useState(false);
   const [duration, setDuration] = useState(0);
   const [partialTranscript, setPartialTranscript] = useState('');
@@ -127,6 +129,13 @@ export function useRecordingFlow({
     if (s.audioLevel !== undefined) audioLevel.current = s.audioLevel;
     if (s.isRecording !== undefined) {
       audioLevel.current = null;
+      if (s.isRecording && !hapticRecording.current) {
+        hapticRecording.current = true;
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+      } else if (!s.isRecording && hapticRecording.current) {
+        hapticRecording.current = false;
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+      }
       setIsRecording(s.isRecording);
     }
     if (s.duration !== undefined) setDuration(s.duration);
