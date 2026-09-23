@@ -5,10 +5,13 @@ import { HitTarget } from '../../../design-tokens/spacing';
 import { confirmDestructive } from '../../primitives/confirmDestructive';
 import HistoryScreen from '../../../../app/history';
 import { useJournalStore } from '../../../store/journalStore';
+import type { PipelineJob } from '../../../data/pipeline';
 
 const mockBack = jest.fn();
 const mockPush = jest.fn();
 let mockOnline = true;
+// What usePipelineJobs() returns: the live pipeline jobs, joined to their entries by id.
+let mockJobs: Pick<PipelineJob, 'id' | 'state'>[] = [];
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, back: mockBack, navigate: jest.fn(), replace: jest.fn() }),
@@ -26,17 +29,20 @@ jest.mock('../../GoodPartsIcon', () => {
   return { GoodPartsIcon: ({ name }: { name: string }) => <View testID={`icon-${name}`} /> };
 });
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
-jest.mock('../../../hooks/usePipelineJobs', () => ({ usePipelineJobs: () => [] }));
+jest.mock('../../../hooks/usePipelineJobs', () => ({ usePipelineJobs: () => mockJobs }));
 jest.mock('../../../hooks/useNetworkStatus', () => ({ useNetworkStatus: () => mockOnline }));
 jest.mock('../../../store/journalStoreSelectors', () => ({
   selectDisplayEntries: (s: { entries: unknown[] }) => s.entries,
-  selectPartitionedJobs: () => ({ inFlight: [] }),
+  selectPartitionedJobs: jest.requireActual('../../../store/journalStoreSelectors').selectPartitionedJobs,
 }));
-// A marker per row, so which entries the feed shows is checkable.
+// A marker per row, so which entries the feed shows, and which of them are still in the
+// pipeline, is checkable.
 jest.mock('../JournalFeedRow', () => {
   const { Text } = jest.requireActual('react-native');
   return {
-    JournalFeedRow: ({ item }: { item: { value: { id: string } } }) => <Text testID="feed-row">{item.value.id}</Text>,
+    JournalFeedRow: ({ item }: { item: { value: { id: string }; job?: unknown } }) => (
+      <Text testID="feed-row">{`${item.value.id}${item.job ? ' (processing)' : ''}`}</Text>
+    ),
   };
 });
 
@@ -64,6 +70,7 @@ const feedList = () => screen.getByTestId('history-feed');
 beforeEach(() => {
   jest.clearAllMocks();
   mockOnline = true;
+  mockJobs = [];
   state = {};
   setState({
     entries: [managerEntry('e1'), managerEntry('e2')],
@@ -113,6 +120,20 @@ describe('HistoryScreen', () => {
     expect(screen.getByText(text)).toBeTruthy();
     expect(screen.queryByText(/panel up top/)).toBeNull();
     expectPromptGlyph(text, 'book');
+  });
+
+  // History is pushed on the root stack beside (tabs), so the jobs PipelineJobsProvider shares
+  // with the tab tree never reach it. Read from that context, they would be empty here, and an
+  // entry still in the pipeline would show as finished.
+  it('reads the pipeline jobs itself, so an entry still being analysed shows as one', async () => {
+    mockJobs = [
+      { id: 'e1', state: 'running' },
+      { id: 'e2', state: 'done' },
+    ];
+
+    await render(<HistoryScreen />);
+
+    expect(rowIds()).toEqual(['e1 (processing)', 'e2']);
   });
 
   it('heads the unfiltered feed "All", not "Recent", which is home\'s strip of the newest', async () => {

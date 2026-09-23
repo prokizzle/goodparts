@@ -6,6 +6,7 @@ import { confirmDestructive } from '../../primitives/confirmDestructive';
 import JournalTab from '../../../../app/(tabs)/journal';
 import { useJournalStore } from '../../../store/journalStore';
 import { hasSeenFirstCompletion, markFirstCompletionSeen } from '../../../services/firstCompletionSeen';
+import type { GeneratedPrompt } from '../promptGenerator';
 
 let mockMicGranted: boolean | null = true;
 const mockRefreshPermission = jest.fn();
@@ -131,7 +132,7 @@ jest.mock('../../../store/journalStoreSelectors', () => ({
   selectGeneratedPrompts: () => [],
 }));
 // The day's generated prompt. Null (the default) sends the screen to its generic open question.
-let mockDayPrompt: Record<string, unknown> | null = null;
+let mockDayPrompt: GeneratedPrompt | null = null;
 jest.mock('../promptGenerator', () => ({
   pickPrompt: () => mockDayPrompt,
   filterRecordAnswerablePrompts: (p: unknown[]) => p,
@@ -209,10 +210,6 @@ beforeEach(() => {
     parts: [],
     mentions: [],
     uid: 'u1',
-    hasMoreEntries: false,
-    isLoadingMore: false,
-    entriesPageError: null,
-    loadMoreEntries: jest.fn(),
     retireServerPrompt: jest.fn(),
     resolvePrompt: jest.fn().mockResolvedValue(undefined),
     initialize: jest.fn(),

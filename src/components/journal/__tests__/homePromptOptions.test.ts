@@ -1,5 +1,5 @@
 import { selectHomePromptOptions, promptOptionKey, findPromptOption, answersOnce, DEFAULT_DAILY_PROMPT } from '../homePromptOptions';
-import type { GeneratedPrompt } from '../promptGenerator';
+import type { GeneratedPrompt, PromptOption } from '../promptGenerator';
 
 const server = [
   { id: 's1', type: 'gap_fill', text: 'When the meeting replays at 2am…', targetKind: 'part', targetId: 'p1' },
@@ -21,6 +21,37 @@ describe('selectHomePromptOptions', () => {
   it('falls back to the default text when nothing was generated', () => {
     const out = selectHomePromptOptions({ serverPrompts: [], generated: [], localDay: 3, firstSession: null });
     expect(out).toEqual([{ id: null, text: DEFAULT_DAILY_PROMPT, subject: null }]);
+  });
+
+  // The first-session lead outranks priority (GOO-379), and the list keeps everything else in
+  // its order behind it (the #548 review).
+  describe('with a first-session lead', () => {
+    const ranked = [
+      { id: 's1', type: 'gap_fill', text: 'When the meeting replays at 2am…', targetKind: 'part', targetId: 'p1' },
+      { id: 's2', type: 'disambiguate', text: 'Same Sara?', targetKind: null, targetId: null },
+      { id: 's3', type: 'reflect', text: 'What stayed with you today?', targetKind: null, targetId: null },
+      { id: 's4', type: 'enrich', text: 'What is Sam like when things go well?', targetKind: 'person', targetId: 'm1' },
+    ];
+    const select = (firstSession: PromptOption) =>
+      selectHomePromptOptions({ serverPrompts: ranked, generated: [], localDay: 0, firstSession });
+
+    it('puts a lead about the entry first, then the server prompts in order, then the daily prompt', () => {
+      const lead: PromptOption = { id: null, text: 'What more is there to “A long day”?', subject: { kind: 'entry', id: 'e1' } };
+
+      expect(select(lead)).toEqual([
+        lead,
+        { id: 's1', text: ranked[0].text, subject: { kind: 'part', id: 'p1' } },
+        { id: 's3', text: ranked[2].text, subject: null },
+        { id: 's4', text: ranked[3].text, subject: { kind: 'mention', id: 'm1' } },
+        { id: null, text: DEFAULT_DAILY_PROMPT, subject: null },
+      ]);
+    });
+
+    it('moves a server prompt that leads to the front, without listing it twice', () => {
+      const lead: PromptOption = { id: 's4', text: ranked[3].text, subject: { kind: 'mention', id: 'm1' } };
+
+      expect(select(lead).map((o) => o.id)).toEqual(['s4', 's1', 's3', null]);
+    });
   });
 });
 
@@ -54,10 +85,11 @@ describe('findPromptOption', () => {
   });
 });
 
-// A local key names a slot (the day's pick), not a text. The prompt detail screen (GOO-722)
-// depends on this: it waits for the onboarding seed and keeps the local option it first
-// resolved, instead of resolving the key again on every render.
-describe('local prompt keys name the daily slot', () => {
+// A local key names a slot, not a text: `daily`, or the part or person the day's pick names.
+// When the pick moves, the key resolves to another text or to nothing. The prompt detail screen
+// depends on this: it keeps the option it first resolved for a key instead of resolving the key
+// again on every render.
+describe("the day's pick is keyed by its slot, not its text", () => {
   const generalPool: GeneratedPrompt[] = [0, 1, 2, 3].map((i) => ({
     id: `general:${i}`,
     text: `general ${i}`,

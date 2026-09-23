@@ -275,9 +275,9 @@ export function buildPromptOptions(
 
 /**
  * Prompt `type` values a *recording* answers — `reflect` / `gap_fill` / `enrich`.
- * The record-hero card must surface ONLY these. `disambiguate` (merge duplicate
+ * The home tab's prompt list must surface ONLY these. `disambiguate` (merge duplicate
  * parts) and `rename` (GOO-296) prompts are acted on from the Parts screen, not
- * by recording an entry, so they must never reach the card. An ALLOWLIST (rather
+ * by recording an entry, so they must never reach a prompt card. An ALLOWLIST (rather
  * than the old `!== 'disambiguate'` denylist) keeps any current or future
  * non-record-answerable type out even when its priority outranks a reflect prompt.
  */

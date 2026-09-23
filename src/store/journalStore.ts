@@ -917,8 +917,15 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       set((state) => ({ serverPrompts: state.serverPrompts.filter((p) => p.id !== promptId) }));
     });
   },
+  // A local filter, and usually a repeat: a take's stop, its queued pending card and every replay
+  // of that card each retire the same prompt. A prompt already gone returns the state itself, so
+  // zustand notifies no subscriber and nothing re-renders.
   retireServerPrompt: (promptId) =>
-    set((state) => ({ serverPrompts: state.serverPrompts.filter((p) => p.id !== promptId) })),
+    set((state) =>
+      state.serverPrompts.some((p) => p.id === promptId)
+        ? { serverPrompts: state.serverPrompts.filter((p) => p.id !== promptId) }
+        : state,
+    ),
   markInsightRead: (insightId) => {
     const target = get().insights.find((i) => i.id === insightId);
     // Already read, or gone — nothing to write and nothing to re-render. Guarding here

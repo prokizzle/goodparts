@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
 import type { StoreApi, UseBoundStore } from 'zustand';
 import { localDayNumber, msUntilNextLocalDay, useHomePromptOptions } from '../useHomePromptOptions';
+import { BASE_MS, DAY_MS, findDay, pinDay } from './localDayFixture';
 import { HomePromptOptionsProvider } from '../../components/journal/HomePromptOptionsProvider';
 import { useJournalStore } from '../../store/journalStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -39,26 +40,6 @@ type ProfileModule = typeof import('../../services/onboardingProfile');
 const { getOnboardingProfile: readStoredProfile } = jest.requireActual<ProfileModule>('../../services/onboardingProfile');
 // The module object the provider imports from, so a spy on it is the one the provider calls.
 const profileModule = jest.requireMock<ProfileModule>('../../services/onboardingProfile');
-
-const DAY_MS = 86_400_000;
-const BASE = Date.UTC(2026, 8, 1, 12);
-
-/** The first time from BASE, a day apart, whose local day number passes `ok`. */
-function findDay(ok: (day: number) => boolean): { now: number; day: number } {
-  for (let i = 0; i < 60; i += 1) {
-    const now = BASE + i * DAY_MS;
-    const day = localDayNumber(now);
-    if (ok(day)) return { now, day };
-  }
-  throw new Error('No day in range fits the fixture');
-}
-
-/** Pins the clock to the first day from BASE whose local day number passes `ok`. */
-function pinDay(ok: (day: number) => boolean): number {
-  const { now, day } = findDay(ok);
-  jest.spyOn(Date, 'now').mockReturnValue(now);
-  return day;
-}
 
 /** A promise the test settles by hand. */
 function deferred<T>() {
@@ -109,7 +90,7 @@ afterEach(() => {
 
 describe('localDayNumber', () => {
   it('turns at local midnight, not at UTC midnight', () => {
-    const now = BASE;
+    const now = BASE_MS;
     const offsetMs = new Date(now).getTimezoneOffset() * 60_000;
 
     expect(localDayNumber(now)).toBe(Math.floor((now - offsetMs) / DAY_MS));
@@ -117,10 +98,10 @@ describe('localDayNumber', () => {
 });
 
 describe('msUntilNextLocalDay', () => {
-  const firstMidnight = BASE + msUntilNextLocalDay(BASE);
+  const firstMidnight = BASE_MS + msUntilNextLocalDay(BASE_MS);
 
   it.each([
-    ['at noon UTC', BASE],
+    ['at noon UTC', BASE_MS],
     ['a minute before local midnight', firstMidnight - 60_000],
     ['exactly at local midnight', firstMidnight],
     ['a millisecond after local midnight', firstMidnight + 1],

@@ -203,3 +203,33 @@ describe('resolvePrompt', () => {
     expect(sbMock('resolvePrompt')).not.toHaveBeenCalled();
   });
 });
+
+// A take's stop and its queued pending card both retire the prompt it answered, and so does the
+// replay of that card (Retry, a relaunch, a consent resume), so a retire often finds the prompt
+// already gone.
+describe('retireServerPrompt', () => {
+  const p1 = { id: 'p1' } as sb.ServerPrompt;
+  const p2 = { id: 'p2' } as sb.ServerPrompt;
+
+  it('removes only the retired prompt', () => {
+    useJournalStore.setState({ serverPrompts: [p1, p2] });
+
+    store().retireServerPrompt('p1');
+
+    expect(store().serverPrompts).toEqual([p2]);
+  });
+
+  it('notifies no subscriber when the prompt is already gone', () => {
+    useJournalStore.setState({ serverPrompts: [p1, p2] });
+    store().retireServerPrompt('p1');
+    const before = store();
+    const listener = jest.fn();
+    const unsubscribe = useJournalStore.subscribe(listener);
+
+    store().retireServerPrompt('p1');
+    unsubscribe();
+
+    expect(listener).not.toHaveBeenCalled();
+    expect(store()).toBe(before);
+  });
+});

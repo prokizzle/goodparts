@@ -136,8 +136,10 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
     prompts: filterRecordAnswerablePrompts(serverPrompts),
   });
   // The daily fallback keeps its subject, so a take answering "What is the Critic trying to
-  // protect you from?" is stored against the Critic (GOO-716). A local prompt's key names the
-  // day's slot, not its text (see promptOptionKey).
+  // protect you from?" is stored against the Critic (GOO-716). Each option's key is stable across
+  // renders and names no text: a server prompt's id, the part, person or entry a local prompt is
+  // about (the day's pick, or a first-session lead about the entry), or `daily` for a subjectless
+  // pick (see promptOptionKey).
   const options = selectHomePromptOptions({ serverPrompts, generated, localDay, firstSession });
   return { options };
 }

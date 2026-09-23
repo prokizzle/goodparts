@@ -1,4 +1,4 @@
-import { promptOptionKey } from './homePromptOptions';
+import { findPromptOption } from './homePromptOptions';
 import type { PromptOption } from './promptGenerator';
 
 /**
@@ -35,7 +35,7 @@ export function recordStatusPlacement(
   if (lastTapKey === SPEAK_FREELY_KEY) return { at: 'speakFreely' };
   // A card that has left the list (retired, or answered from another screen) has nowhere to
   // hold the status, so it falls back to above the list.
-  if (lastTapKey !== null && options.some((o) => promptOptionKey(o) === lastTapKey)) {
+  if (lastTapKey !== null && findPromptOption(options, lastTapKey) !== null) {
     return { at: 'card', key: lastTapKey };
   }
   return { at: 'aboveList' };

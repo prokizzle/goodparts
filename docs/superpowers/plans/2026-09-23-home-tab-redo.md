@@ -26,9 +26,9 @@
 ## Review Focus
 
 1. **Short names matching inside other words.** A part named "Al" must not count as named by "always". The name match is on whole words (Task 3 pins this).
-2. **Opening a prompt that has since been answered or dismissed.** `/prompt/[key]` for a key no longer in the options shows "This prompt has been answered", not a crash or a blank screen (Task 7).
+2. **Opening a prompt that has since been answered or dismissed.** `/prompt/[key]` for a key no longer in the options shows "This question isn't open anymore" and points back to the home tab, not a crash or a blank screen (Task 7). The screen says "This prompt has been answered" only after a take for that prompt really recorded and stopped, from whichever screen started it (GOO-725).
 3. **Starting a take on the detail screen, then leaving the screen before stopping.** The prompt still retires when the take stops (Task 4).
-4. **The same prompt opened from two places.** The home card and the detail screen resolve the same key to the same option, including local prompts with `id: null` (Task 2 gives each option a stable key; Task 7 builds both screens' options with one `useHomePromptOptions()` hook).
+4. **The same prompt opened from two places.** The home card and the detail screen resolve the same key to the same option, including local prompts with `id: null` (Task 2 gives each option a stable key; both screens read their options from `useHomePromptOptions()`, which since GOO-725 returns the one app-wide instance that `HomePromptOptionsProvider` holds, mounted once in `app/_layout.tsx`).
 5. **No insight and no server prompts (a brand-new user).** The home tab shows the daily prompt card, Speak freely and an empty Recent section, with no empty insight gap. Task 5 tests the daily card, Speak freely and the missing insight. Task 6 tests the empty Recent section, because the Recent strip does not exist until Task 6 builds it.
 
 ---

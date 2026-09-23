@@ -12,6 +12,13 @@ export const RECORD_HIT_SLOP = hitSlopToReach(HitTarget, RECORD_BUTTON_HEIGHT);
 
 const HEADLINE_LINE_HEIGHT = 25;
 
+/** Record's fill: the accent at 14% alpha (0x24) under an accentText label. The prompt detail
+ *  screen's full-width Record wears it too, so the card's pill and that button read as one
+ *  control. */
+export function recordPillFill(accent: string): string {
+  return `${accent}24`;
+}
+
 /** Lifts the menu's HitTarget-tall trigger so its glyph centres on the headline's first line.
  *  The card's top padding is taller than the lift, so the trigger stays inside the card. */
 const MENU_TOP_NUDGE = -(HitTarget - HEADLINE_LINE_HEIGHT) / 2;
@@ -84,7 +91,7 @@ export const makeStyles = (
       gap: Spacing.xs,
       paddingHorizontal: Spacing.lg,
       borderRadius: Radius.pill,
-      backgroundColor: `${colors.accent}24`,
+      backgroundColor: recordPillFill(colors.accent),
     },
     recordButtonDisabled: {
       backgroundColor: colors.hairline,

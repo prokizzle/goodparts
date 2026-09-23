@@ -50,7 +50,8 @@ interface ContentMenuProps {
   shareHeading?: string | null;
   /** Describes the screen for assistive tech: "entry", "part", "person". */
   contentLabel: string;
-  /** Extra actions below the share row. Omitted on every existing caller. */
+  /** Extra actions below the share row. Home's server prompt cards pass "Stop asking this" here,
+   *  with no fields; every other caller passes none. */
   actions?: readonly ContentMenuAction[];
   /**
    * The trigger's accessible name, in place of "Options for this <contentLabel>". For a menu
@@ -60,15 +61,6 @@ interface ContentMenuProps {
   triggerLabel?: string;
   /** Dims the trigger and ignores taps, for a moment when the menu's actions must not run. */
   disabled?: boolean;
-  /**
-   * Fired when the sheet opens.
-   *
-   * Exists because opening the menu is the user taking over a surface that may be moving
-   * under them — the prompt carousel auto-rotates, and a host needs the chance to stop
-   * that before the sheet's action starts pointing at a different item than the one the
-   * user opened it on (GOO-392).
-   */
-  onOpen?: () => void;
 }
 
 export function ContentMenu({
@@ -78,7 +70,6 @@ export function ContentMenu({
   actions = [],
   triggerLabel,
   disabled = false,
-  onOpen,
 }: ContentMenuProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
@@ -86,10 +77,9 @@ export function ContentMenu({
   const [open, setOpen] = useState(false);
 
   // Nothing to offer: a menu whose only outcome is an empty sheet is worse than no menu.
-  // Happens on an entry that is still transcribing, and on a locally-generated prompt that
-  // has no server row to act on — which is exactly why this is a menu and not a gesture.
-  // A gesture on those would silently do nothing, which reads as broken; an absent button
-  // reads as nothing at all.
+  // Happens on an entry that is still transcribing, which has no fields yet (GOO-366). A
+  // trigger that opens nothing reads as broken; an absent one reads as nothing at all. (A
+  // local prompt card, with no server row to act on, renders no menu in the first place.)
   if (fields.length === 0 && actions.length === 0) return null;
 
   // Both handlers swallow their own failures. These call native modules — a clipboard
@@ -124,10 +114,7 @@ export function ContentMenu({
   return (
     <>
       <TouchableOpacity activeOpacity={ActiveOpacity}
-        onPress={() => {
-          onOpen?.();
-          setOpen(true);
-        }}
+        onPress={() => setOpen(true)}
         disabled={disabled}
         accessibilityState={{ disabled }}
         style={styles.trigger}

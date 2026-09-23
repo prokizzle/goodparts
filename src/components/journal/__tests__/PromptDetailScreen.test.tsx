@@ -5,7 +5,7 @@ import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import PromptDetail from '../../../../app/prompt/[key]';
 import { useJournalStore } from '../../../store/journalStore';
 import { getOnboardingProfile, type OnboardingProfile } from '../../../services/onboardingProfile';
-import { localDayNumber } from '../../../hooks/useHomePromptOptions';
+import { pinDay } from '../../../hooks/__tests__/localDayFixture';
 import { HomePromptOptionsProvider } from '../HomePromptOptionsProvider';
 import { findPromptOption, selectHomePromptOptions } from '../homePromptOptions';
 import { generatePrompts, type PromptOption, type PromptPart, type PromptSeed } from '../promptGenerator';
@@ -117,22 +117,6 @@ function homeOption(
     selectHomePromptOptions({ serverPrompts, generated: generatePrompts(parts, [], seed), localDay: day, firstSession: null }),
     key,
   );
-}
-
-const DAY_MS = 86_400_000;
-const BASE = Date.UTC(2026, 8, 1, 12);
-
-/** Pins the clock to the first day from BASE whose local day number passes `ok`. */
-function pinDay(ok: (day: number) => boolean): number {
-  for (let i = 0; i < 60; i += 1) {
-    const now = BASE + i * DAY_MS;
-    const day = localDayNumber(now);
-    if (ok(day)) {
-      jest.spyOn(Date, 'now').mockReturnValue(now);
-      return day;
-    }
-  }
-  throw new Error('No day in range fits the fixture');
 }
 
 /** Renders the screen under the app-wide options instance, as app/_layout.tsx mounts it. */

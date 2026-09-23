@@ -5,7 +5,8 @@ import type { StoreApi, UseBoundStore } from 'zustand';
 import PromptDetail from '../../../../app/prompt/[key]';
 import { useJournalStore } from '../../../store/journalStore';
 import { getOnboardingProfile, type OnboardingProfile } from '../../../services/onboardingProfile';
-import { localDayNumber, msUntilNextLocalDay, useHomePromptOptions } from '../../../hooks/useHomePromptOptions';
+import { msUntilNextLocalDay, useHomePromptOptions } from '../../../hooks/useHomePromptOptions';
+import { findDay } from '../../../hooks/__tests__/localDayFixture';
 import { HomePromptOptionsProvider } from '../HomePromptOptionsProvider';
 import { findPromptOption, promptOptionKey, selectHomePromptOptions } from '../homePromptOptions';
 import { generatePrompts, type PromptPart, type PromptSeed } from '../promptGenerator';
@@ -54,8 +55,6 @@ jest.mock('../../permissions/MicrophoneAccess', () => ({ MicrophoneAccess: () =>
 const store = useJournalStore as unknown as UseBoundStore<StoreApi<Record<string, unknown>>>;
 const mockGetProfile = getOnboardingProfile as jest.Mock;
 
-const DAY_MS = 86_400_000;
-const BASE = Date.UTC(2026, 8, 1, 12);
 const SEED: OnboardingProfile = { firstPart: 'Inner Critic', focus: 'stress', seededAt: null, capturedForUid: 'u1' };
 const PARTS: PromptPart[] = [
   { id: 'p1', name: 'The Critic', roleCategory: 'manager' },
@@ -68,15 +67,6 @@ const dailyText = (day: number, { parts = [], seed = null }: { parts?: PromptPar
     selectHomePromptOptions({ serverPrompts: [], generated: generatePrompts(parts, [], seed), localDay: day, firstSession: null }),
     'daily',
   )?.text;
-
-/** The first time from BASE, a day apart, whose local day passes `ok`. */
-function findDay(ok: (day: number) => boolean): { now: number; day: number } {
-  for (let i = 0; i < 60; i += 1) {
-    const now = BASE + i * DAY_MS;
-    if (ok(localDayNumber(now))) return { now, day: localDayNumber(now) };
-  }
-  throw new Error('No day in range fits the fixture');
-}
 
 /** Home's prompt cards, as the home tab lists them: each option's text, under its key. */
 function HomeCards() {

@@ -101,9 +101,10 @@ jest.mock('../TranscriptionConsentModal', () => ({
 }));
 
 function Controls() {
-  const { beginRecord } = useRecording();
+  const { beginRecord, takeInFlight } = useRecording();
   return (
     <>
+      <Text testID="take-in-flight">{String(takeInFlight)}</Text>
       <Button title="Answer s1" onPress={() => beginRecord('s1')} />
       <Button title="Answer s2" onPress={() => beginRecord('s2')} />
       <Button title="Speak freely" onPress={() => beginRecord(null)} />
@@ -158,9 +159,19 @@ it('retires the answered prompt once when its take stops', async () => {
 });
 
 it('retires nothing when a dispatched start never comes up', async () => {
+  // Held open past the tap, as a device's native start is. A start that settled inside the tap
+  // would never render as in flight, so a retirement keyed on the start ending could not fire
+  // here and the assertion below could not fail.
+  let failStart = () => {};
+  mockHandleMic.mockReturnValueOnce(new Promise<void>((resolve) => { failStart = resolve; }));
   await render(<RecordingProvider><Controls /></RecordingProvider>);
   await press('Answer s1');
-  // The native start failed: `recording` never flipped true, so the prompt is not consumed.
+  expect(screen.getByTestId('take-in-flight').props.children).toBe('true');
+
+  // The native start fails: it settles and `recording` never flipped true, so the prompt is not
+  // consumed.
+  await act(async () => failStart());
+  expect(screen.getByTestId('take-in-flight').props.children).toBe('false');
   expect(mockRetire).not.toHaveBeenCalled();
 
   await press('Speak freely');

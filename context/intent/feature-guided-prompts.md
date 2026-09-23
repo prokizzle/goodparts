@@ -15,9 +15,9 @@ each, and every card carries its own Record action.
    them.
 2. **A daily reflective prompt built on-device from your own parts and the people
    you have mentioned** ("What is *the Inner Critic* trying to protect you from?",
-   "What's alive in your relationship with *Sam* right now?"). This rotates once
-   per local day and is stable within the day, so the card does not shuffle every
-   time you open the app. It is always present as the last option, so there is
+   "What's alive in your relationship with *Sam* right now?"). This rotates at local
+   midnight and stays the same within the day, so the daily question does not change
+   each time you open the app. It is always present as the last option, so there is
    never a state with nothing to answer.
 
 **The first one back.** Once a user's very first recording has been analysed, the
@@ -33,11 +33,15 @@ nothing is held open waiting for it. Recording a second entry ends this for good
 
 **One card per prompt.** Every prompt on offer is its own card, in the order above,
 so none is hidden behind another. A card says where its prompt comes from, and its
-Record action records against that prompt. Tapping the card opens the prompt on its
-own screen with only as much context as its text already reveals: the part or
-person's profile when the prompt names them, only the user's own words when it is
-about someone it does not name, and a short line of encouragement when it is about
-no one in particular.
+Record action records against that prompt. Tapping the card's body — its question
+and the line saying where it comes from — opens the prompt on its own screen, the
+same question the card showed, with only as much context as its text already
+reveals: the part's or person's profile when the prompt names them; the user's own
+words about a part it does not name; the first entry's title and opening words for
+the question about that entry; and only a short line of encouragement for a person
+it does not name, or for a prompt about no one in particular. What the app has noted
+about a person is its own reading of them, not their words, so a question that does
+not name them shows none of it.
 
 **Only answerable prompts appear here.** Prompts the app raises that are *not*
 answered by speaking — "are these two parts the same?", "would you like to rename
@@ -50,7 +54,12 @@ records against that prompt: the entry is attributed to it, the prompt is marked
 answered so it stops being offered, and its card leaves the list when the take stops
 rather than repeating the question just answered. A prompt is only consumed when a
 recording genuinely started and stopped — a recording that failed to start leaves
-the prompt in the pool.
+the prompt in the pool. The prompt's own screen follows the take wherever it was
+started: once it has stopped, the screen says the prompt was answered and offers no
+second Record. A prompt that is no longer on offer — answered elsewhere, dismissed,
+or replaced by newer prompts — opens as "This question isn't open anymore", with
+the way back to the home tab. While a take is running, "Stop asking this" is not
+available, so the question being answered cannot be withdrawn under it.
 
 **Speaking freely instead.** Below the prompt cards, a quiet "Or just speak freely"
 row starts an unattributed entry. A prompt is a suggestion, never a gate.
@@ -91,8 +100,14 @@ homework.
   after the first-session lead and before the daily prompt.
 - There is always at least one prompt card on the home tab, whatever the account's age or history.
 - Each card shows where it comes from, a Record action, and (server prompts only) "Stop asking this".
-- A prompt's detail screen shows the part or person profile only when the prompt's text names it;
-  otherwise it shows the user's own quotes and never the part's name or role.
+  Tapping the card's body (its question and where it comes from) opens that prompt's own screen.
+- A prompt's own screen shows the part or person profile only when the prompt's text names it.
+  Otherwise it never shows the subject's name, role, description or summary: a part it does not
+  name shows the user's own quotes, and a person it does not name shows only a line of
+  encouragement.
+- A prompt's own screen says it was answered only after a take for it really recorded and
+  stopped, whichever screen started the take, and then offers no second Record. A prompt no
+  longer on offer opens as "This question isn't open anymore", never as a blank screen.
 - An answered prompt leaves the list when its take stops, whichever screen started it.
 - Recording without a prompt is always one tap from the home tab.
 - Generated prompts are ordered by priority, highest first, ahead of the daily

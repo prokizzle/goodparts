@@ -175,7 +175,7 @@ export default function JournalTab() {
   // entries in either state: still in the pipeline (job joined to its entry by id) and
   // finished. A take that is still transcribing has no row — it lives in the app top bar's
   // peek region, visible from every tab.
-  const recent = recentFeed(buildJournalFeed(entries, inFlight)).rows;
+  const recent = recentFeed(buildJournalFeed(entries, inFlight));
   // Split by status, not counted as one total: a failed take and a running one
   // need opposite messages. Same classification the top bar's panel uses.
   const pendingByStatus = pendingCounts(pendingTranscriptions);

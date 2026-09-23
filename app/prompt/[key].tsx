@@ -15,6 +15,7 @@ import {
   type PromptContextLevel,
 } from '../../src/components/journal/promptCardModel';
 import { detailQuotes, entryExcerpt } from '../../src/components/journal/promptDetailModel';
+import { recordPillFill } from '../../src/components/journal/promptCards/PromptCard.styles';
 import type { PromptOption } from '../../src/components/journal/promptGenerator';
 import { partRoleLabel } from '../../src/components/partRoleGlyph';
 import { mentionSubtypeLabel } from '../../src/components/mention/mentionLabel';
@@ -71,11 +72,13 @@ interface TakeState {
  * waits on either.
  *
  * Every option, local or server, is frozen at its first resolve for the current key, so the
- * headline and Record keep the question the user tapped. A local key names a slot (the day's
- * pick), not a text, and the pick moves when the pool changes or the day turns. A server
- * prompt's id can vanish without an answer: after every enriched entry the worker's
- * suggest-prompts replaces the whole open set with new ids. The state is set while rendering,
- * React's pattern for adjusting state when an input changes.
+ * headline and Record keep the question the user tapped. The day's pick is keyed by its slot
+ * (`daily`, or the part or person it names), not its text, and the pick moves when the pool
+ * changes or the day turns. The first-session lead about the entry is keyed by that entry, and it
+ * leaves the options once a second entry lands. A server prompt's id can vanish without an
+ * answer: after every enriched entry the worker's suggest-prompts replaces the whole open set
+ * with new ids. The state is set while rendering, React's pattern for adjusting state when an
+ * input changes.
  *
  * The frozen option belongs to the key it was resolved for. Expo Router can give this screen
  * instance a new `key` without remounting it (`router.setParams`, or a navigate that updates the
@@ -529,7 +532,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'center',
       gap: Spacing.sm,
       borderRadius: Radius.pill,
-      backgroundColor: `${colors.accent}24`,
+      backgroundColor: recordPillFill(colors.accent),
     },
     recordButtonDisabled: { backgroundColor: colors.hairline },
     recordLabel: { fontFamily: FontFamilies.sansBold, fontSize: 16, fontWeight: '600', color: colors.accentText },

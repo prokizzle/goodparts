@@ -1,7 +1,7 @@
 import { Colors, ColorsDark } from '../../../design-tokens/colors';
 import { HitTarget } from '../../../design-tokens/spacing';
 import { makeTypography } from '../../../design-tokens/typography';
-import { RECORD_BUTTON_HEIGHT, RECORD_HIT_SLOP, makeStyles } from '../promptCards/PromptCard.styles';
+import { RECORD_BUTTON_HEIGHT, RECORD_HIT_SLOP, makeStyles, recordPillFill } from '../promptCards/PromptCard.styles';
 
 const styles = makeStyles(Colors, makeTypography(Colors));
 
@@ -26,6 +26,12 @@ it('still lifts the menu so its glyph centres on the headline’s first line', (
 
 it('draws Record compact and reaches HitTarget through its hit slop', () => {
   expect(RECORD_BUTTON_HEIGHT + RECORD_HIT_SLOP.top + RECORD_HIT_SLOP.bottom).toBeGreaterThanOrEqual(HitTarget);
+});
+
+// The prompt screen's full-width Record wears the same fill, so the two read as one control.
+it('fills Record with the accent at 14% alpha (0x24)', () => {
+  expect(recordPillFill(Colors.accent)).toBe(`${Colors.accent}24`);
+  expect(styles.recordButton.backgroundColor).toBe(recordPillFill(Colors.accent));
 });
 
 it('builds against the dark palette too', () => {
