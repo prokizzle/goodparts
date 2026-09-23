@@ -36,6 +36,7 @@ export function registerReconnectDrain(): void {
   if (queueRuntime.reconnectSub) return; // already waiting for reconnect
   const Network = loadNetwork();
   if (!Network) return;
+  if (typeof Network.addNetworkStateListener !== 'function') return;
   queueRuntime.reconnectSub = Network.addNetworkStateListener((state) => {
     if (!isOnline(state)) return;
     if (queueRuntime.reconnectSub) {

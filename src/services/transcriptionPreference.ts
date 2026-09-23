@@ -131,19 +131,21 @@ export async function bindUnboundCloudConsent(uid: string): Promise<boolean> {
  * the cache, because the drain can reach a take on relaunch before the startup hydration has landed,
  * and an unhydrated cache reads as "no consent".
  */
-export async function hasCloudConsentForTake(take: TakeConsentOwner): Promise<boolean> {
+export async function hasCloudConsentForTake(take: TakeConsentOwner, onAuthorityFailure?: () => void): Promise<boolean> {
   const consented = takeHasCloudConsent(await loadTranscriptionPreference(), take);
   if (!consented) return false;
   if (process.env.EXPO_PUBLIC_USE_SUPABASE !== 'true') return true;
   try {
-    const { currentProcessingWithdrawals } = require('../supabase/journal') as typeof import('../supabase/journal');
-    const withdrawals = await currentProcessingWithdrawals(take.uid ?? null);
+    const { activeProcessingWithdrawals } = require('../supabase/journal') as typeof import('../supabase/journal');
+    const withdrawals = await activeProcessingWithdrawals(take.uid ?? null);
     return activeProcessingWithdrawal(withdrawals, 'collection') === null;
   } catch (error) {
+    onAuthorityFailure?.();
     Sentry.captureException(error, { tags: { flow: 'cloudConsentWithdrawalCheck' } });
     return false;
   }
 }
+
 
 // Tell the queue after any preference write lands, so parked work can be re-evaluated
 // when the engine changes as well as when consent is granted.

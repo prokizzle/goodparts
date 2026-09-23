@@ -12,6 +12,7 @@ const mockNetwork = jest.fn();
 const mockListen = jest.fn();
 const mockCapture = jest.fn();
 let mockNetworkMissing = false;
+let mockNetworkListenerMissing = false;
 jest.mock('expo-file-system/legacy', () => ({ documentDirectory: 'file:///docs/', FileSystemUploadType: { BINARY_CONTENT: 0 }, getInfoAsync: (...a: unknown[]) => mockInfo(...a), uploadAsync: (...a: unknown[]) => mockUpload(...a), deleteAsync: (...a: unknown[]) => mockDeleteWav(...a) }));
 jest.mock('@react-native-async-storage/async-storage', () => ({ setItem: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@sentry/react-native', () => ({ captureException: (...a: unknown[]) => mockCapture(...a), addBreadcrumb: jest.fn() }));
@@ -20,7 +21,10 @@ jest.mock('../transcriptionPreference', () => ({ hasCloudConsentForTake: (...a: 
 jest.mock('../transcription/cloudAssemblyAI', () => ({ TranscribeOwnershipMismatchError: class extends Error {} }));
 jest.mock('expo-network', () => {
   if (mockNetworkMissing) throw new Error('native module missing');
-  return { getNetworkStateAsync: (...a: unknown[]) => mockNetwork(...a), addNetworkStateListener: (...a: unknown[]) => mockListen(...a) };
+  return {
+    getNetworkStateAsync: (...a: unknown[]) => mockNetwork(...a),
+    ...(mockNetworkListenerMissing ? {} : { addNetworkStateListener: (...a: unknown[]) => mockListen(...a) }),
+  };
 });
 let drain: typeof import('../transcriptionDrain');
 let runtime: typeof import('../transcriptionQueueRuntime')['queueRuntime'];
@@ -38,6 +42,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.spyOn(console, 'error').mockImplementation(() => {});
   mockNetworkMissing = false;
+  mockNetworkListenerMissing = false;
   jest.resetModules();
   {
     runtime = require('../transcriptionQueueRuntime').queueRuntime;
@@ -62,6 +67,16 @@ beforeEach(() => {
 });
 afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });
 async function run() { drain.setActiveTranscriberResolver(() => engine); await drain.drainTranscriptions(); }
+
+it('does not register a reconnect drain when expo-network has no listener API', () => {
+  mockNetworkListenerMissing = true;
+  const { registerReconnectDrain } = require('../transcriptionDrain/network');
+
+  registerReconnectDrain();
+
+  expect(mockListen).not.toHaveBeenCalled();
+  expect(runtime.reconnectSub).toBeNull();
+});
 
 it('releases the lock when no transcriber is configured', async () => {
   queue();
@@ -248,6 +263,46 @@ it('defers if consent resolution loses the active session', async () => {
   await run();
   expect(engine.transcribe).not.toHaveBeenCalled();
   expect(runtime.queueState.queue).toHaveLength(1);
+});
+
+// A take refused because the WITHDRAWAL AUTHORITY could not be read is retryable; one refused
+// for want of consent is not. Parking the first out of queueState made the armed reconnect
+// listener useless — its drainTranscriptions() -> startNext() found nothing to re-check, so the
+// take stayed stuck after the listener had fired its single time.
+it('keeps a take the withdrawal authority could not answer re-checkable on reconnect', async () => {
+  queue();
+  mockConsent.mockImplementationOnce(async (_take: unknown, onAuthorityFailure: () => void) => {
+    onAuthorityFailure();
+    return false;
+  });
+
+  await run();
+
+  expect(engine.transcribe).not.toHaveBeenCalled();
+  expect(runtime.queueState.queue).toHaveLength(1); // deferred, not parked
+  expect(runtime.queueState.activeId).toBeNull();
+  expect(runtime.consentWaiting.has('1')).toBe(false); // no consent write unblocks this
+  expect(callbacks.onOffline).toHaveBeenCalledWith('1');
+  expect(mockListen).toHaveBeenCalledTimes(1);
+
+  mockListen.mock.calls[0][0]({ isConnected: true });
+  for (let i = 0; i < 50; i++) await Promise.resolve();
+  await jest.runAllTimersAsync();
+
+  expect(mockConsent).toHaveBeenCalledTimes(2);
+  expect(callbacks.onTranscribed).toHaveBeenCalledTimes(1);
+});
+
+it('still parks a take that simply has no consent, and arms no reconnect listener for it', async () => {
+  queue();
+  mockConsent.mockResolvedValue(false);
+
+  await run();
+
+  expect(runtime.queueState.queue).toHaveLength(0);
+  expect(runtime.consentWaiting.has('1')).toBe(true);
+  expect(callbacks.onPending).toHaveBeenCalledWith('1', 10, null, 100, 'consent');
+  expect(mockListen).not.toHaveBeenCalled();
 });
 
 it('never sends a take discarded while preparation was pending', async () => {

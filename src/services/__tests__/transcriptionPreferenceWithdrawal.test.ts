@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Sentry from '@sentry/react-native';
-import { currentProcessingWithdrawals } from '../../supabase/journal';
+import { activeProcessingWithdrawals } from '../../supabase/journal';
 import {
   CLOUD_CONSENT_VERSION,
   serializeTranscriptionPreference,
@@ -11,10 +11,10 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   setItem: jest.fn(),
 }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
-jest.mock('../../supabase/journal', () => ({ currentProcessingWithdrawals: jest.fn() }));
+jest.mock('../../supabase/journal', () => ({ activeProcessingWithdrawals: jest.fn() }));
 
 const getItem = AsyncStorage.getItem as jest.Mock;
-const withdrawalRows = currentProcessingWithdrawals as jest.Mock;
+const withdrawalRows = activeProcessingWithdrawals as jest.Mock;
 const captureException = Sentry.captureException as jest.Mock;
 
 describe('hasCloudConsentForTake with server withdrawal authority', () => {

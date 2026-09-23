@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Alert, Linking, TouchableOpacity, View, Text, StyleSheet, ActivityIndicator } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { Spacing } from '../../src/design-tokens/spacing';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
@@ -55,29 +55,33 @@ export default function PrivacyScreen() {
   const [loadingWithdrawals, setLoadingWithdrawals] = useState(true);
   const [actionScope, setActionScope] = useState<WithdrawalScope | null>(null);
   const [withdrawalError, setWithdrawalError] = useState<string | null>(null);
+  const refreshGeneration = useRef(0);
 
-  const refreshWithdrawals = async () => {
+  const refreshWithdrawals = useCallback(async () => {
+    const generation = ++refreshGeneration.current;
     setLoadingWithdrawals(true);
     setWithdrawalError(null);
     try {
       const nextAccount = await getAccount();
+      if (generation !== refreshGeneration.current) return;
       setAccount(nextAccount);
       if (!nextAccount.signedIn) {
         setWithdrawals([]);
         return;
       }
-      const { currentProcessingWithdrawals } = await import('../../src/supabase/journal');
-      setWithdrawals(await currentProcessingWithdrawals(useJournalStore.getState().uid));
+      const { activeProcessingWithdrawals } = await import('../../src/supabase/journal');
+      const nextWithdrawals = await activeProcessingWithdrawals(useJournalStore.getState().uid);
+      if (generation === refreshGeneration.current) setWithdrawals(nextWithdrawals);
     } catch {
-      setWithdrawalError('We couldn’t load your account controls. Connect to the internet and try again.');
+      if (generation === refreshGeneration.current) setWithdrawalError('We couldn’t load your account controls. Connect to the internet and try again.');
     } finally {
-      setLoadingWithdrawals(false);
+      if (generation === refreshGeneration.current) setLoadingWithdrawals(false);
     }
-  };
-
-  useEffect(() => {
-    void refreshWithdrawals();
   }, []);
+
+  useFocusEffect(useCallback(() => {
+    void refreshWithdrawals();
+  }, [refreshWithdrawals]));
 
   const changeWithdrawal = (scope: WithdrawalScope, active: boolean) => {
     const action = active ? 'restore' : 'withdraw';
@@ -139,7 +143,7 @@ export default function PrivacyScreen() {
               <Text style={[type.body, { color: colors.primary }]}>Sign in to manage account controls</Text>
             </TouchableOpacity>
           ) : null}
-          {!loadingWithdrawals && !withdrawalError && account?.signedIn ? (['collection'] as const).map((scope) => {
+          {!loadingWithdrawals && !withdrawalError && account?.signedIn ? (['collection', 'optional_sharing'] as const).map((scope) => {
             const active = activeProcessingWithdrawal(withdrawals, scope) !== null;
             return (
               <View key={scope} style={styles.controlRow}>

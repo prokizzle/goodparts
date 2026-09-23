@@ -13,12 +13,24 @@ import {
   type TranscriptionJob,
 } from '../transcriptionQueue';
 import { shouldQueueForLater } from '../transcriptionOfflineState';
+import { MAX_NETWORK_ATTEMPTS, retryDelayMs } from '../transcriptionRetryPolicy';
 import type { Transcriber } from '../transcription/types';
 import { activeUid } from './activeUid';
 import { drainStepForOwnership } from './ownership';
 import { notifyFailed, notifyOffline, notifyPending } from './notifications';
 import { isOnlineNow, registerReconnectDrain } from './network';
+import { scheduleTranscriptionRetry } from './workerControl';
 import type { DrainIteration } from './types';
+
+/**
+ * Consecutive drains that could not read the withdrawal authority, counted since the last time
+ * it answered at all. Sizes the wake below, and bounds it.
+ *
+ * Counted per OUTAGE rather than per take, because the authority is one backend read shared by
+ * every queued take: when it is down they all fail together, and a single readable answer means
+ * it is back for all of them. Module-local because nothing outside this gate reads it.
+ */
+let consentAuthorityFailures = 0;
 
 export function sessionGateForJob(job: TranscriptionJob): { uid: string } | DrainIteration {
   const uid = activeUid();
@@ -35,22 +47,70 @@ export function sessionGateForJob(job: TranscriptionJob): { uid: string } | Drai
 
 export async function cloudConsentGate(job: TranscriptionJob, transcriber: Transcriber): Promise<DrainIteration | 'proceed'> {
   if (transcriber.id !== 'cloudAssemblyAI') return 'proceed';
-  const consented = await hasCloudConsentForTake(job);
+  // hasCloudConsentForTake answers false for BOTH "this take has no consent" and "the
+  // withdrawal authority could not be read" (fail-closed). Only the second is retryable, and
+  // the two need different queue outcomes, so the reason is captured rather than inferred.
+  let authorityUnreadable = false;
+  const consented = await hasCloudConsentForTake(job, () => {
+    authorityUnreadable = true;
+  });
+  // Any answer at all — granted, or an honest "no consent" — means the outage is over, so the
+  // next one starts from a full wake budget.
+  if (!authorityUnreadable) consentAuthorityFailures = 0;
   const ownership = drainStepForOwnership(job);
   if (ownership !== 'proceed') return ownership;
-  if (!consented) {
+  if (consented) return 'proceed';
+
+  if (authorityUnreadable) {
+    // A take refused because the server could not be asked is waiting on the backend, not on
+    // the user — so it takes the same shape as cloudOfflineGate: DEFER (the job stays at the
+    // head of the runtime queue) and break, with a wake armed. Parking it here instead would
+    // drop it out of queueState, and a wake's drainTranscriptions() -> startNext() would then
+    // find nothing to re-check, leaving the take stuck once the wake had fired its one time. It
+    // is deliberately NOT added to consentWaiting either: nothing about a consent write unblocks
+    // it, and counting it there would report it to the user as waiting for a decision it is not
+    // waiting for.
     Sentry.addBreadcrumb({
       category: 'transcription',
       level: 'info',
-      message: 'take waiting for cloud consent',
+      message: 'take deferred: withdrawal authority unreadable',
       data: { jobId: job.jobId },
     });
-    notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid, 'consent');
-    queueRuntime.consentWaiting = new Set([...queueRuntime.consentWaiting, job.jobId]);
-    queueRuntime.queueState = parkJob(queueRuntime.queueState, job.jobId);
-    return 'continue';
+    notifyOffline(job.jobId, job.uid);
+    queueRuntime.queueState = deferJob(queueRuntime.queueState, job.jobId);
+    // BOTH wakes, for the reason handleTranscriptionFailure arms both: the listener fires only on
+    // a connectivity TRANSITION, and neither reachable shape of this failure produces one. The
+    // authority read is a Supabase call that fails with the device nominally online, and on a
+    // build whose ExpoNetwork native module is missing (GOODPARTS-IOS-P, see expoNetwork.ts)
+    // loadNetwork() returns null so registerReconnectDrain() arms nothing at all. The timer is
+    // the wake that does not depend on the radio; it shares queueRuntime.retryTimer, which
+    // scheduleTranscriptionRetry replaces rather than stacks.
+    registerReconnectDrain();
+    consentAuthorityFailures += 1;
+    // The wake re-runs this gate, it never skips it: an unreadable authority must be asked
+    // again, never assumed. Same budget as a network-shaped transcribe failure (two waits, 5s
+    // then 20s) because it is the same class of transient backend unavailability. Spending it
+    // resolves nothing — unlike that path this one never fails the take, it just stops polling
+    // and leaves it deferred, where a new recording, a Retry, a relaunch or a real reconnect
+    // still re-checks it.
+    if (consentAuthorityFailures < MAX_NETWORK_ATTEMPTS) {
+      scheduleTranscriptionRetry(retryDelayMs(consentAuthorityFailures));
+    }
+    return 'break';
   }
-  return 'proceed';
+
+  // Ordinary missing consent stays parked: only a consent write can unblock it, and
+  // resumeConsentWaitingTakes re-admits it from consentWaiting when one lands.
+  Sentry.addBreadcrumb({
+    category: 'transcription',
+    level: 'info',
+    message: 'take waiting for cloud consent',
+    data: { jobId: job.jobId },
+  });
+  notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid, 'consent');
+  queueRuntime.consentWaiting = new Set([...queueRuntime.consentWaiting, job.jobId]);
+  queueRuntime.queueState = parkJob(queueRuntime.queueState, job.jobId);
+  return 'continue';
 }
 
 export async function cloudOfflineGate(job: TranscriptionJob, transcriber: Transcriber): Promise<DrainIteration | 'proceed'> {

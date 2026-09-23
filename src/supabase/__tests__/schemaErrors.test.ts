@@ -1,6 +1,7 @@
 import {
   isMissingEmbedError,
   isMissingInsightDetailColumnError,
+  isMissingRpcError,
   PGRST_MISSING_RELATIONSHIP,
 } from '../schemaErrors';
 
@@ -66,5 +67,25 @@ describe('isMissingInsightDetailColumnError', () => {
     expect(isMissingInsightDetailColumnError({ code: '42703' })).toBe(false);
     expect(isMissingInsightDetailColumnError({ code: '42501', message: 'detail_body' })).toBe(false);
     expect(isMissingInsightDetailColumnError(null)).toBe(false);
+  });
+});
+
+describe('isMissingRpcError', () => {
+  it('recognises both ways a database without the function answers', () => {
+    // PostgREST's schema cache miss, and Postgres' own undefined_function for a request
+    // that gets past it. The web surface allowlists exactly these two.
+    expect(isMissingRpcError({ code: 'PGRST202', message: 'Could not find the function' })).toBe(true);
+    expect(isMissingRpcError({ code: '42883', message: 'function does not exist' })).toBe(true);
+  });
+
+  it('does not mistake any other failure for a missing migration', () => {
+    // Widening this set turns a real failure into a silent "no rows", which for the
+    // withdrawal gates means collecting for an account that asked us to stop.
+    expect(isMissingRpcError({ code: '42501', message: 'permission denied' })).toBe(false);
+    expect(isMissingRpcError({ code: 'PGRST301', message: 'JWT expired' })).toBe(false);
+    expect(isMissingRpcError({ message: 'no code at all' })).toBe(false);
+    expect(isMissingRpcError({ code: 42883 })).toBe(false);
+    expect(isMissingRpcError(null)).toBe(false);
+    expect(isMissingRpcError('PGRST202')).toBe(false);
   });
 });

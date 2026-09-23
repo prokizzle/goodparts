@@ -33,3 +33,28 @@ export function isMissingInsightDetailColumnError(error: unknown): boolean {
   const { code, message } = error as { code?: unknown; message?: unknown };
   return code === '42703' && typeof message === 'string' && message.includes('detail_body');
 }
+
+/**
+ * PostgREST's answer when a function is not in its schema cache, and Postgres' own
+ * undefined_function for a request that gets past it. Either one means this bundle is
+ * talking to a database that has not run the migration creating the function.
+ *
+ * Same allowlist as the web surface's `isMissingWithdrawalRpc`
+ * (apps/goodparts-web/src/lib/oauth.ts), deliberately: the two surfaces ask the same
+ * question of the same database and must not disagree about what "not deployed yet" looks
+ * like.
+ */
+const MISSING_FUNCTION_CODES = new Set(['PGRST202', '42883']);
+
+/**
+ * True only while the app is ahead of the migration that creates an RPC.
+ *
+ * As narrow as the two above for the same reason: a permission denial (42501), an expired
+ * JWT (PGRST301) or a raised `session_mismatch` must still surface. Only "there is no such
+ * function" is a deployment-order fact the caller can reason about.
+ */
+export function isMissingRpcError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' && MISSING_FUNCTION_CODES.has(code);
+}

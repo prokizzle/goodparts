@@ -22,7 +22,8 @@ export const SELF_FINDING_PROMPTS: readonly SelfFindingPrompt[] = [
 export function selectSelfFindingPrompts(offset: number, limit = SELF_FINDING_PROMPTS.length): readonly SelfFindingPrompt[] {
   if (limit <= 0) return [];
   const count = Math.min(limit, SELF_FINDING_PROMPTS.length);
-  const start = ((offset % SELF_FINDING_PROMPTS.length) + SELF_FINDING_PROMPTS.length)
+  const normalizedOffset = Number.isFinite(offset) ? Math.trunc(offset) : 0;
+  const start = ((normalizedOffset % SELF_FINDING_PROMPTS.length) + SELF_FINDING_PROMPTS.length)
     % SELF_FINDING_PROMPTS.length;
   return Array.from({ length: count }, (_, index) =>
     SELF_FINDING_PROMPTS[(start + index) % SELF_FINDING_PROMPTS.length]);

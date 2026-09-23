@@ -24,4 +24,10 @@ describe('Self-Finding prompt seed', () => {
     expect(selectSelfFindingPrompts(0, 99)).toHaveLength(SELF_FINDING_PROMPTS.length);
     expect(selectSelfFindingPrompts(0, 0)).toEqual([]);
   });
+
+  it('normalizes invalid and fractional offsets', () => {
+    expect(selectSelfFindingPrompts(1.9, 1)[0].id).toBe('breath-space');
+    expect(selectSelfFindingPrompts(Number.NaN, 1)[0].id).toBe('body-settle');
+    expect(selectSelfFindingPrompts(Number.POSITIVE_INFINITY, 1)[0].id).toBe('body-settle');
+  });
 });
