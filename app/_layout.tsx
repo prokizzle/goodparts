@@ -288,6 +288,10 @@ function RootLayout() {
                       name="history"
                       options={{ animation: "slide_from_right", title: "Your journal" }}
                     />
+                    <Stack.Screen
+                      name="prompt"
+                      options={{ animation: "slide_from_right" }}
+                    />
                     {/* Settings sub-screens are nested route names (no settings/_layout
                     or settings/index, which would collide with the (tabs)/settings
                     route that owns /settings). */}

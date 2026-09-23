@@ -1000,7 +1000,8 @@ git commit -m "feat: move journal history to its own screen with a Recent strip 
 >      pick has a subject.
 >
 >   So the hook also returns `seedSettled`. The screen resolves its key only once that is true,
->   freezes a local option (id null) at its first resolve, and keeps a server option live.
+>   and freezes the option at its first resolve. A server option is frozen too (see "Every
+>   option is frozen" below).
 > - **A frozen option belongs to its key:** Expo Router can give the screen a new `key` without
 >   remounting it (`router.setParams`, or a navigation that updates the route's parameters in
 >   place). The screen therefore stores the frozen option with the key it was resolved for, and
@@ -1035,18 +1036,44 @@ git commit -m "feat: move journal history to its own screen with a Recent strip 
 > - **Headline, then provenance:** the open state shows the prompt first and the provenance
 >   line under it. The spec lists this screen as "the prompt, the provenance line, a context
 >   section", and Task 5's card uses the same order.
+> - **Every option is frozen, and "answered" is claimed only when known:** after every enriched
+>   entry, suggest-prompts replaces the open server set with new ids, so a live server key would
+>   close while the user reads it. The screen freezes a server option at its first resolve, as it
+>   does a local one. It records the key a take started for through `beginRecord`'s
+>   `opts.onStart`, which runs on the direct dispatch and on the consent-held resume. It says
+>   "This prompt has been answered" only when a server prompt leaves the options after such a
+>   take, and "This question isn’t open anymore" for every other settled key with no option.
+>   Case (c) presses Record before the prompt retires, (c2) replaces the server set with no tap,
+>   and (d) steps through a key nothing resolves before it returns to `part:p9`.
+> - **An account switch closes the screen:** it can happen while the screen stays mounted
+>   ("See this part", then an appearance's entry, whose `router.push('/parts')` stacks Settings
+>   and sign-in on top). On a uid change the screen drops its frozen option and started-here key
+>   and shows the closed state, without resolving again. An `accountDataKey` change retries the
+>   appearance loads, as the part screen does.
+> - **The local day is read on resume:** home can stay mounted in the background overnight, and
+>   nothing re-renders it on a healthy resume, while a detail screen mounted after it reads
+>   today. `useHomePromptOptions` holds the day and re-reads it on AppState `'active'`.
+> - **A mention's appearance text is not a quote:** `entry_persons.context` is the model's note
+>   on how the person came up. At the `quotes` level a mention shows the encouragement line and
+>   loads nothing. In the profile its notes render under "Where they came up", without quotation
+>   marks. A `quotes`-level section with nothing quotable shows the encouragement line too.
+> - **The answered state keeps the take's status:** a failed stop or enqueue reports after the
+>   stop, when the prompt has already retired, so `RecordHeroFooter` renders there as well.
+> - **Root Stack registration:** `app/_layout.tsx` registers `prompt` with `slide_from_right`,
+>   as it does `entry`, `part`, `mention` and `insight`.
 
 **Files:**
 - Create: `app/prompt/[key].tsx`, `app/prompt/_layout.tsx` (copy `app/insight/_layout.tsx`)
 - Create: `src/hooks/useHomePromptOptions.ts`
 - Create: `src/components/journal/promptDetailModel.ts`
 - Modify: `app/(tabs)/journal.tsx` (read the options from `useHomePromptOptions()`; pass `onOpen` to `PromptCardList`)
+- Modify: `app/_layout.tsx` (register `prompt` in the root Stack with `animation: 'slide_from_right'`, as `entry`, `part`, `mention` and `insight` are, for the Android push transition)
 - Test: `src/components/journal/__tests__/promptDetailModel.test.ts`, `src/components/journal/__tests__/PromptDetailScreen.test.tsx`, `src/hooks/__tests__/useHomePromptOptions.test.ts`; update `JournalTabScreen.test.tsx`
 
 **Interfaces:**
-- Consumes: `selectHomePromptOptions`, `findPromptOption`, `promptOptionKey` (Task 2); `resolveSubjectInfo`, `promptContextLevel`, `promptProvenanceLabel` (Task 3); `useJournalStore().loadPartAppearances(partId, limit)` (existing, used by `app/part/[id].tsx`); `useRecording()`'s `beginRecord`, `recording`, `takeInFlight`, `error`, `hint`, `usePermissions()`, `MicrophoneAccess` and `RecordHeroFooter` (existing, rendered on home since Task 5); `getOnboardingProfile`, `onboardingSeedFor`, `selectGeneratedPrompts`, `selectDisplayEntries`, `firstSessionPrompt`, `filterRecordAnswerablePrompts` (existing, read by `journal.tsx` today and moved into the hook)
+- Consumes: `selectHomePromptOptions`, `findPromptOption`, `promptOptionKey` (Task 2); `resolveSubjectInfo`, `promptContextLevel`, `promptProvenanceLabel` (Task 3); `useJournalStore().loadPartAppearances(partId, limit)` and `loadMentionAppearances(mentionId, limit)` (existing, used by `app/part/[id].tsx` and `app/mention/[id].tsx`); `accountDataKey` and `useResetOnAccountChange` (existing, GOO-556); `useRecording()`'s `beginRecord` (with `opts.onStart`), `recording`, `takeInFlight`, `error`, `hint`, `usePermissions()`, `MicrophoneAccess` and `RecordHeroFooter` (existing, rendered on home since Task 5); `getOnboardingProfile`, `onboardingSeedFor`, `selectGeneratedPrompts`, `selectDisplayEntries`, `firstSessionPrompt`, `filterRecordAnswerablePrompts` (existing, read by `journal.tsx` today and moved into the hook)
 - Produces:
-  - `export function useHomePromptOptions(): { options: PromptOption[]; seedSettled: boolean }`. `seedSettled` starts false. It turns true when the hook's onboarding-profile read finishes, whether the read resolves or rejects. `journal.tsx` reads only `options`, so the home tab renders exactly as it did before the move.
+  - `export function useHomePromptOptions(): { options: PromptOption[]; seedSettled: boolean }`. `seedSettled` starts false. It turns true when the hook's onboarding-profile read finishes, whether the read resolves or rejects. `journal.tsx` reads only `options`. The home tab renders as it did before the move, except that the local day is read at mount and on each return to the foreground instead of on every render (Step 3).
   - `export const DETAIL_QUOTE_COUNT = 3; export function detailQuotes(appearances: readonly { quote: string | null; createdAt: string | null }[], count?: number): string[]`
 
 - [ ] **Step 1: Write the failing tests**
@@ -1070,9 +1097,13 @@ it('keeps the newest non-empty quotes', () => {
 `PromptDetailScreen.test.tsx` (mock `useLocalSearchParams` the way `InsightDetailScreen.test.tsx` does):
 - a local key naming a part in its text (`part:<id>`: choose parts so that the day's pick is a daily prompt that names the part) shows the part's description and a "See this part" link. Build this case from a local option only. Task 3 classes every server prompt about a part as `quotes`, so a server key would not reach the profile even if its text named the part;
 - a server prompt key with an unnamed part subject shows quotes and does **not** show the part name, description or role;
+- a server prompt key with an unnamed part whose appearances hold nothing quotable shows the `none` line and no quotes heading;
+- a server prompt key about a person its text does not name (`What do you wish your boss understood?` about "Sarah") shows the `none` line. It shows no name, summary or relationship, no appearance text under any heading, and it never calls `loadMentionAppearances`. A mention's appearance `context` is the model's note on how the person came up (detect-persons), not the user's words;
+- a server prompt key that names its person shows the person's profile, and the appearance notes under "Where they came up" as written: no quotation marks, and no "What you've said before" heading;
+- a first-session key (`entry:<id>`) shows the entry's title and excerpt, and the `none` line once the entry has left the store (the question stays frozen);
 - a subjectless key shows no context section;
-- an unknown key shows "This prompt has been answered" and a Back button;
-- Record calls `beginRecord` with the option's id, text and subject.
+- an unknown key shows "This question isn’t open anymore" and a Back button, and not "This prompt has been answered";
+- Record calls `beginRecord` with the option's id and `{ promptText, subject, onStart }`: the option's text and subject, and a callback that records the key a take started for on this screen. Later cases list only the text and subject.
 - An open key renders the headline before the provenance line. The spec lists this
   screen as "the prompt, the provenance line, a context section", and home's card uses the
   same order.
@@ -1083,15 +1114,32 @@ it('keeps the newest non-empty quotes', () => {
   does not call `beginRecord`, so this screen cannot stop the take.
 - Without mic access (`allGranted` false, not recording), `MicrophoneAccess` renders with
   `onGranted` set to `usePermissions().refresh`, Record is disabled, and no status renders.
+- A take's status still shows after its prompt retires (adv-3): press Record on a server key,
+  then, inside one `act`, retire the prompt and set the mock's `error` to `'Transcription failed'`.
+  The answered state renders with that error.
+
+Three cases cover an account change while the screen stays mounted. It is reachable: "See this
+part" opens the part screen, an appearance there opens an entry, and the entry's
+`router.push('/parts')` stacks a second `(tabs)` on the root stack, whose top bar leads to
+Settings and sign-in, all on top of this screen.
+- A uid change closes the screen. Render `daily`, then set the store's `uid` to another
+  account inside `act`. The closed copy renders, with no headline and no Record, although the
+  new account's options resolve `daily` too: the new account tapped no card.
+- A first uid after none is not a switch. Mount with `uid: null`, render `daily`, then set `uid`.
+  The question and an enabled Record stay.
+- An `accountDataGeneration` change under the same uid reloads the quotes (GOO-523). The loader
+  runs a second time, and the second answer's quote renders.
 
 The cases above need the mocked seed read to settle before they assert. Mock it to resolve to
 null by default, as `JournalTabScreen.test.tsx` does, and flush it (`await act(async () => {})`).
-Without the flush, the unknown-key case would see the pending state instead of the answered
-state.
+Without the flush, the unknown-key case would see the pending state instead of the closed
+state. The `useRecording` mock's `beginRecord` runs `opts.onStart` and returns true, as the
+provider's direct dispatch does.
 
-Four more cases pin the resolution rule. Within one visit to a key (a run of renders with the
-same `key`), a local key shows the first option it resolved to once the seed read settled, and a
-server key shows its live option:
+The cases below pin the resolution rule. Within one visit to a key (a run of renders with the
+same `key`), the screen shows the first option the key resolved to once the seed read settled,
+local or server. It says a prompt has been answered only for a server prompt that left the
+options after a take started on this screen:
 - **(a) The seed read is pending, then settles.**
   - Setup:
     - The store has no parts, mentions or server prompts.
@@ -1103,8 +1151,8 @@ server key shows its live option:
   - Build both expected texts with `generatePrompts` and `selectHomePromptOptions` for the
     same local day. As a precondition, assert that the two texts differ.
   - Render key `daily`.
-  - Before the read resolves: neither text is on screen, "This prompt has been answered" is
-    not either, and there is no Record button.
+  - Before the read resolves: neither text is on screen, neither the answered nor the closed
+    copy is either, and there is no Record button.
   - After it resolves: the seed pick's text is on screen, and the general pick's text has
     never rendered.
   - Record calls `beginRecord(null, { promptText: <seed pick>, subject: null })`.
@@ -1116,29 +1164,51 @@ server key shows its live option:
   - Record calls `beginRecord(null, { promptText: <p9 text>, subject: { kind: 'part', id: 'p9' } })`.
   - Repeat the test for a `daily` key. A pool change that moves the pick onto a part makes
     `daily` resolve to null.
-- **(c) A server key stays live.**
-  - Render a server prompt's key.
-  - Call the store's `retireServerPrompt(id)` inside `act`.
-  - The answered state renders. This guards the "never freeze a server option" half of the
-    rule: freezing every option would still pass (a) and (b).
+- **(c) A server prompt that retires after a take started here is answered.**
+  - Render a server prompt's key and press Record. The mock runs `opts.onStart`.
+  - Call the store's `retireServerPrompt(id)` inside `act`, as the provider does when the take
+    stops.
+  - The answered state renders, with no Record button.
+  - Repeat with a take the consent sheet holds: the mock returns false and keeps `opts`, and the
+    test runs `opts.onStart` inside `act` before retiring, as `handleConsentAccept` does. The
+    answered state renders. `beginRecord`'s false return on that path is why the screen marks a
+    start through `onStart` and not through the return.
+  - This guards the started-here half of the rule: freezing every option with no started-here
+    gate keeps the retired prompt on screen.
+- **(c2) A server prompt the worker replaced stays open.**
+  - Render a server prompt's key (`s1`). Do not press Record.
+  - Inside `act`, replace the store's `serverPrompts` with a set that lacks `s1`. After every
+    enriched entry, suggest-prompts deletes the open `enrich`/`gap_fill` rows and inserts new
+    ids, and the prompt sync reloads `serverPrompts`.
+  - `s1`'s text still renders, Record is enabled, and neither the answered nor the closed copy
+    renders.
+  - Record calls `beginRecord('s1', { promptText: <s1 text>, subject: <s1 subject> })`. That is
+    safe against a replaced id: `submit_entry` and `submit_audio_entry` mark a prompt answered
+    only `where status = 'open'` and set `entries.prompt_id` only `if found`, and the subject
+    still attaches.
+  - This guards the freeze: a live server option would close here. An answered state without
+    the started-here gate would claim an answer here.
 - **(d) A key change on the same screen drops the frozen option.**
   - Mock `useLocalSearchParams` with a mutable key (`() => ({ key: mockKey })`), the way
     `EntryDetailScreen.test.tsx` mocks `mockId`.
   - The store holds a server prompt `s1` and parts chosen so that the day's pick is part `p9`.
     Render `part:p9`, so its option is frozen.
-  - Set `mockKey` to `s1`, then `rerender` the same element. The screen instance is kept, which
-    is what a parameter update in place does.
-  - The `s1` text renders and the p9 text does not.
-  - Record calls `beginRecord('s1', { promptText: <s1 text>, subject: <s1 subject> })`.
+  - Set `mockKey` to `gone`, a key nothing resolves, then `rerender` the same element. The
+    screen instance is kept, which is what a parameter update in place does. The closed copy
+    renders and the p9 text does not.
   - Inside `act`, rename part `p9` in the store without moving it, so the day's pick stays on
     `p9` and only its text changes. As a precondition, assert that `findPromptOption` on the
     rebuilt options gives `part:p9` the new text.
   - Set `mockKey` back to `part:p9` and `rerender`. The new text renders and the first visit's
     text does not. Record then calls `beginRecord(null, { promptText: <new text>, subject: { kind: 'part', id: 'p9' } })`.
-  - This guards both halves of the key rule. A frozen option kept without its key passes (a),
-    (b) and (c), but at `s1` it would keep showing p9 and Record would send p9. A frozen option
-    kept with its key but never dropped passes the `s1` step, but back on `part:p9` it would show
-    the first visit's text again, which can be an earlier day's pick.
+  - Set `mockKey` to `s1` and `rerender`. The `s1` text renders and the p9 text does not.
+    Record calls `beginRecord('s1', { promptText: <s1 text>, subject: <s1 subject> })`.
+  - This guards both halves of the key rule. A frozen option kept without its key would still
+    show p9 at `gone`. A frozen option kept with its key but never dropped shows the closed copy
+    at `gone`, but back on `part:p9` it would show the first visit's text again, which can be an
+    earlier day's pick. The step through `gone` has to come straight after `part:p9`: since
+    every option is frozen, a key that resolves (like `s1`) replaces the frozen option and would
+    hide that mutant.
 
 `src/hooks/__tests__/useHomePromptOptions.test.ts` (`renderHook`) checks that, for a store with
 server prompts and parts, the hook returns what `selectHomePromptOptions` gives for the same
@@ -1147,6 +1217,11 @@ It also checks three things about `seedSettled`:
 - It is false until `getOnboardingProfile` settles.
 - It is true once the read resolves.
 - It is true once the read rejects, and the options then carry no seed.
+
+One case pins the local day (gap-1). Spy on `AppState.addEventListener` to capture the
+listener, and pin the clock to a day whose `daily` pick differs from the next day's. After the
+clock moves to the next day, a re-render and a `'background'` event keep the first day's
+options. An `'active'` event moves them to the next day, and unmount removes the listener.
 
 The threshold on `src/**/*.ts` is 100%, and the hook is not on the exclusion list, so the tests
 must cover the resolve path, the reject path, and the false side of each `active` check. A check
@@ -1194,7 +1269,8 @@ unchanged:
 - the onboarding-profile read, re-run when the store's `uid` changes, with its `active` guard;
 - `selectGeneratedPrompts` with `onboardingSeedFor(seed, uid)`, so another account never sees
   the seed;
-- the local day;
+- the local day, held in state: read at mount and again on AppState `'active'`, not on every
+  render (see below);
 - `firstSessionPrompt` over `selectDisplayEntries`, the pipeline statuses, parts, mentions and
   the record-answerable server prompts;
 - `selectHomePromptOptions`.
@@ -1202,8 +1278,16 @@ unchanged:
 The read has to set `seedSettled` on failure as well as on success. Today's `.catch(() => {})`
 only swallows the error, so a failed read would leave the detail screen pending forever.
 `seedSettled` reports this hook instance's first read, and a re-read on an account change does
-not need to reset it: by then any local option is already frozen, and a server key is live
-either way.
+not reset it: on a uid change the detail screen drops its frozen option and shows the closed
+state, and it never resolves its key again for the new account (see below).
+
+The local day moves out of the render (gap-1). Home can stay mounted in the background
+overnight, and nothing re-renders it on a healthy resume: the permission refresh sets equal
+values, and the prompt sync reloads only on a prompts-table change. A detail screen mounted
+after the resume would read today and resolve the tapped card's key to a different question,
+or to none. So the hook reads the day at mount and again when AppState turns `'active'`, and
+home re-renders to today on resume. `src/hooks` is under the 100% threshold, so the listener
+has a hook case (Step 1).
 
 In `journal.tsx`, replace that block with `const { options: promptOptions } = useHomePromptOptions();`.
 Keep its own `parts` and `mentions` selectors, which `PromptCardList` still takes. Pass
@@ -1215,43 +1299,63 @@ makes a card's headline open the detail screen.
 
 ```tsx
 const { options, seedSettled } = useHomePromptOptions();
+const uid = useJournalStore((s) => s.uid);
+const current = findPromptOption(options, key);
 // Until the onboarding-seed read settles, a seed user's pool is the general one, and `daily`
 // would name a different question from the card that was tapped.
-const live = seedSettled ? findPromptOption(options, key) : null;
-// A local option's key names a slot (the day's pick), not a text, and the pick moves when the
-// pool changes or the day turns. Freeze the option at its first resolve, so the headline and
-// Record keep the question the user tapped. The state is set while rendering, React's pattern
-// for adjusting state when an input changes. A server option is never frozen. It stays live,
-// so when a prompt retires while this screen is open (for example, Task 4 retires it once the
-// take started here ends), the screen switches to the answered state.
+const live = seedSettled ? current : null;
+// Every option, local or server, is frozen at its first resolve for the current key, so the
+// headline and Record keep the question the user tapped. A local key names a slot (the day's
+// pick), not a text, and the pick moves when the pool changes or the day turns. A server
+// prompt's id can vanish without an answer: after every enriched entry, suggest-prompts replaces
+// the open set with new ids. The state is set while rendering, React's pattern for adjusting
+// state when an input changes.
 // The frozen option belongs to the key it was resolved for. Expo Router can give this screen
 // instance a new `key` without remounting it (`router.setParams`, or a navigate that updates the
-// params in place), so when the key changes the old key's option is replaced: by the new key's
-// own local option, or by nothing for a server key or a key that does not resolve yet. Ignoring
-// a stale option, the way `app/entry/[id].tsx` ignores its per-entry flags while the id differs,
-// is not enough here: the option would come back with its key and show what the key resolved to
-// on an earlier visit, possibly an earlier day's pick, instead of resolving it again.
-const [frozen, setFrozen] = useState<{ key: string; option: PromptOption } | null>(null);
-const held = frozen?.key === key ? frozen.option : null;
-if (held === null) {
-  const next = live !== null && live.id === null ? { key, option: live } : null;
-  if (next !== null || frozen !== null) setFrozen(next);
+// params in place), so when the key changes the old key's option is dropped and the new key is
+// resolved as it stands. Ignoring a stale option, the way `app/entry/[id].tsx` ignores its
+// per-entry flags while the id differs, is not enough here: the option would come back with its
+// key and show what the key resolved to on an earlier visit, possibly an earlier day's pick.
+// `option: null` pins "nothing" for a key: the account-change close below.
+const [pinned, setPinned] = useState<{ key: string; option: PromptOption | null } | null>(null);
+// The key a take was started for on this screen. beginRecord's onStart runs on the direct
+// dispatch and on the consent-held resume; its boolean return is false on the consent path.
+const [startedFor, setStartedFor] = useState<string | null>(null);
+const [accountUid, setAccountUid] = useState(uid);
+const held = pinned?.key === key ? pinned : null;
+if (uid !== accountUid) {
+  // Another account: drop the frozen option and the started-here key, and close without
+  // resolving again. A first uid after none (the store hydrating) is not a switch.
+  setAccountUid(uid);
+  if (accountUid !== null) {
+    setPinned({ key, option: null });
+    setStartedFor(null);
+  }
+} else if (held === null) {
+  const next = live !== null ? { key, option: live } : null;
+  if (next !== null || pinned !== null) setPinned(next);
 }
-const option = held ?? live;
+const option = held ? held.option : live;
+// "Answered" only when it is known: a server prompt left the options after a take started here.
+const answered = option !== null && option.id !== null && startedFor === key && current === null;
 ```
 
-Render one of three states:
-- **Pending** (`option` is null and `seedSettled` is false): Back, plus a `Skeleton` block inside `LOADING_REGION_A11Y`, the way the `!isResolved` branch of `app/insight/[id].tsx` does it. No headline, no answered copy, and no Record button, so nothing can be recorded against a pick that is about to change.
-- **Answered** (`option` is null and `seedSettled` is true): the answered state.
+Render one of four states:
+- **Pending** (`option` is null and `seedSettled` is false): Back, plus a `Skeleton` block inside `LOADING_REGION_A11Y`, the way the `!isResolved` branch of `app/insight/[id].tsx` does it. No headline, no answered or closed copy, and no Record button, so nothing can be recorded against a pick that is about to change.
+- **Answered** (`answered`): Back, "This prompt has been answered", the body line, and `<RecordHeroFooter error={error} hint={hint} />`, which renders only while either is set. The take started here has stopped, but its status can still arrive: `finalizeRecording` reports the stop first and a failed stop or enqueue after it, and an auto-stop sets a hint (adv-3). No Record button.
+- **Closed** (`option` is null and `seedSettled` is true): Back, "This question isn’t open anymore", and the body line. This covers every settled key with no option: an unknown or stale key, a local pick that moved before its first resolve, and an account switch. The copy claims no answer. No Record button.
 - **Open** (otherwise): the prompt as a large headline, the provenance line under it, then context by `promptContextLevel`:
   - `profile` + part: name, `roleCategory` label via the existing role label helper, `summary ?? description`, `detailQuotes` from `loadPartAppearances(id, 20)`, link to `/part/[id]`;
-  - `profile` + mention: name, relationship, summary, link to `/mention/[id]`;
-  - `quotes`: heading "What you've said before" and `detailQuotes` only (for an entry subject, the entry's title and first 200 characters of transcript);
+  - `profile` + mention: name, relationship, summary, the newest `DETAIL_QUOTE_COUNT` appearance notes from `loadMentionAppearances(id, 20)` under "Where they came up", link to `/mention/[id]`. A note is `entry_persons.context`, which detect-persons asks the model to write as a "brief description of how they were mentioned". It is not the user's words, so it renders as written, upright and without quotation marks, never under "What you've said before";
+  - `quotes`: heading "What you've said before" and `detailQuotes` only (for an entry subject, the entry's title and first 200 characters of transcript). A mention at this level shows the `none` line and loads nothing: it has no words of the user's own, and its notes can name the person and read into them. A loaded section with nothing quotable, and an entry that has left the store, show the `none` line too, so the question never stands alone;
   - `none`: one line, "Say whatever comes. There's no wrong answer."
 
-Load appearances with `useKeyedLoad` as `app/part/[id].tsx` does, so a failed load shows Retry and not "no quotes". A fixed-bottom Record button calls `useRecording().beginRecord(option.id, { promptText: option.text, subject: option.subject })` with the resolved `option`, which for a local key is the one frozen for the current key. Task 4 guarantees retirement if the user leaves. Disable it (`disabled` and `accessibilityState.disabled`) when `!allGranted || takeInFlight`, and return early from its handler on the same condition, as home's `onRecordOption` does: during a take `beginRecord` is a stop toggle, and `RecordingSheet` owns stop. When `!allGranted && !recording`, render `<MicrophoneAccess onGranted={refresh} />` (from `usePermissions()`) above the button, as home does above its cards. Otherwise render one `<RecordHeroFooter error={error} hint={hint} />` directly under the button, so a blocked start (model not ready, consent save error, start failure, a denial mid-flow) shows next to the tap that raised it (gap-0).
+Load appearances with `useKeyedLoad` as `app/part/[id].tsx` does, so a failed load shows Retry and not "no quotes". Retry them when `accountDataKey(uid, accountDataGeneration)` changes (`useResetOnAccountChange`), as that screen does, so rows a merge claim moves into the account under the same uid reach the section. A uid change closes the screen first, so this reload serves the same account. A fixed-bottom Record button calls `useRecording().beginRecord(option.id, { promptText: option.text, subject: option.subject, onStart: () => setStartedFor(key) })` with the resolved `option`, which is the one frozen for the current key. Task 4 guarantees retirement if the user leaves. Disable it (`disabled` and `accessibilityState.disabled`) when `!allGranted || takeInFlight`, and return early from its handler on the same condition, as home's `onRecordOption` does: during a take `beginRecord` is a stop toggle, and `RecordingSheet` owns stop. When `!allGranted && !recording`, render `<MicrophoneAccess onGranted={refresh} />` (from `usePermissions()`) above the button, as home does above its cards. Otherwise render one `<RecordHeroFooter error={error} hint={hint} />` directly under the button, so a blocked start (model not ready, consent save error, start failure, a denial mid-flow) shows next to the tap that raised it (gap-0).
 
-A known residual that this task leaves alone: a tap on home before home's own seed read lands opens the pre-seed pick's key (`daily`), and this screen, which waits for the seed, then shows the seed pick. That window is the home tab's existing first-frame swap. Closing it would change how home renders, and Task 2 keeps home exactly as it was.
+Known residuals that this task leaves alone:
+- A tap on home before home's own seed read lands opens the pre-seed pick's key (`daily`), and this screen, which waits for the seed, then shows the seed pick. That window is the home tab's existing first-frame swap. Closing it would change how home renders, and Task 2 keeps home exactly as it was.
+- A local midnight that passes while the app stays in the foreground does not move home's day until the next resume or mount. A card tapped in that window opens today's pick for its key on this screen. Before this task, home also kept the old pick until something re-rendered it.
+- A take whose native start fails after dispatch has still run `onStart`. If the worker then replaces its server prompt while this screen is open, the screen says the prompt was answered.
 
 - [ ] **Step 4: Run the suite and typecheck**
 
@@ -1263,7 +1367,7 @@ pass with a branch of the hook untested.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/prompt src/components/journal src/hooks "app/(tabs)/journal.tsx"
+git add app/prompt src/components/journal src/hooks "app/(tabs)/journal.tsx" app/_layout.tsx
 git commit -m "feat: add prompt detail screen with context matched to the prompt"
 ```
 

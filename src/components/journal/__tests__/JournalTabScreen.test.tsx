@@ -303,13 +303,16 @@ describe('JournalTab', () => {
     expect(screen.queryByRole('button', { name: 'See all insights' })).toBeNull();
   });
 
-  // Ruling 4: /prompt/[key] does not exist until Task 7, and every merge ships over the air.
-  it('links no card anywhere yet', async () => {
+  // Ruling 4: the headline opens /prompt/[key] now that the route exists (GOO-722).
+  it("opens a card's prompt detail by its key when its text is pressed", async () => {
     await render(<JournalTab />);
 
-    expect(screen.getByText('Prompt a')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Prompt a' })).toBeNull();
-    expect(screen.queryByRole('button', { name: DEFAULT_DAILY })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Prompt a' }));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/prompt/[key]', params: { key: 'a' } });
+
+    await fireEvent.press(screen.getByRole('button', { name: DEFAULT_DAILY }));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/prompt/[key]', params: { key: 'daily' } });
+    expect(mockBeginRecord).not.toHaveBeenCalled();
   });
 });
 

@@ -1,0 +1,517 @@
+import { useCallback, useState, type ReactNode } from 'react';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
+import {
+  InlineError,
+  LOADING_REGION_A11Y,
+  SectionHead,
+  Skeleton,
+  SkeletonCards,
+  SurfaceCard,
+} from '../../src/components/primitives';
+import { MicrophoneAccess } from '../../src/components/permissions/MicrophoneAccess';
+import { useRecording } from '../../src/components/recording/RecordingProvider';
+import { RecordHeroFooter } from '../../src/components/journal/recordHero/RecordHeroFooter';
+import { findPromptOption } from '../../src/components/journal/homePromptOptions';
+import {
+  promptContextLevel,
+  promptProvenanceLabel,
+  resolveSubjectInfo,
+  type PromptContextLevel,
+} from '../../src/components/journal/promptCardModel';
+import { detailQuotes, entryExcerpt } from '../../src/components/journal/promptDetailModel';
+import type { PromptOption } from '../../src/components/journal/promptGenerator';
+import { partRoleLabel } from '../../src/components/partRoleGlyph';
+import { mentionSubtypeLabel } from '../../src/components/mention/mentionLabel';
+import { useHomePromptOptions } from '../../src/hooks/useHomePromptOptions';
+import { useKeyedLoad, type KeyedLoadView } from '../../src/hooks/useKeyedLoad';
+import { accountDataKey, useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
+import { usePermissions } from '../../src/hooks/usePermissions';
+import { useJournalStore } from '../../src/store/journalStore';
+import { useTheme } from '../../src/theme/ThemeContext';
+import { ActiveOpacity } from '../../src/design-tokens/interaction';
+import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
+import { FontFamilies, Typography } from '../../src/design-tokens/typography';
+
+/** How many appearances to load for the quotes (passed to the store's loaders as the limit). */
+const DETAIL_APPEARANCE_LIMIT = 20;
+const RECORD_BUTTON_HEIGHT = 52;
+
+const ANSWERED_TITLE = 'This prompt has been answered';
+const CLOSED_TITLE = 'This question isn’t open anymore';
+const QUOTES_TITLE = "What you've said before";
+const MENTION_NOTES_TITLE = 'Where they came up';
+const QUOTES_ERROR = 'Couldn’t load what you’ve said before.';
+const MENTION_NOTES_ERROR = 'Couldn’t load where this mention came up.';
+const NONE_LINE = "Say whatever comes. There's no wrong answer.";
+
+/** One appearance's text: a part's quote, or a mention's note on how it came up. */
+type QuoteSource = { quote: string | null; createdAt: string | null };
+type QuoteLoad = { view: KeyedLoadView<QuoteSource[]>; retry: () => void };
+type Styles = ReturnType<typeof makeStyles>;
+
+/** The option this screen has settled on for a key; `option: null` means it shows none. */
+type Resolution = { key: string; option: PromptOption | null };
+type PromptView =
+  | { kind: 'pending' }
+  | { kind: 'closed' }
+  | { kind: 'answered' }
+  | { kind: 'open'; option: PromptOption };
+const PENDING_VIEW: PromptView = { kind: 'pending' };
+const CLOSED_VIEW: PromptView = { kind: 'closed' };
+const ANSWERED_VIEW: PromptView = { kind: 'answered' };
+
+/**
+ * What the screen shows for `key`, plus `markStarted`, which records that a take started here
+ * for a key.
+ *
+ * Until the onboarding-seed read settles, a seed user's pool is the general one, and `daily`
+ * would name a different question from the card that was tapped, so nothing resolves yet.
+ *
+ * Every option, local or server, is frozen at its first resolve for the current key, so the
+ * headline and Record keep the question the user tapped. A local key names a slot (the day's
+ * pick), not a text, and the pick moves when the pool changes or the day turns. A server
+ * prompt's id can vanish without an answer: after every enriched entry the worker's
+ * suggest-prompts replaces the whole open set with new ids. The state is set while rendering,
+ * React's pattern for adjusting state when an input changes.
+ *
+ * The frozen option belongs to the key it was resolved for. Expo Router can give this screen
+ * instance a new `key` without remounting it (`router.setParams`, or a navigate that updates the
+ * params in place), so when the key changes the old key's option is dropped, and the new key is
+ * resolved as it stands. Ignoring a stale option, the way `app/entry/[id].tsx` ignores its
+ * per-entry flags while the id differs, is not enough here: the option would come back with its
+ * key and show what the key resolved to on an earlier visit, possibly an earlier day's pick.
+ *
+ * "Answered" is claimed only when it is known: the frozen option is a server prompt, a take was
+ * started for this key on this screen, and the prompt has left the options (the provider
+ * retires it when that take stops). Every other settled key with no option (an unknown or
+ * stale key, or a local pick that moved before its first resolve) is only closed, with copy
+ * that claims no answer.
+ *
+ * When the account changes under the screen, the frozen option and the started-here key are
+ * dropped and the key is closed, not resolved again. The old account's option would send its
+ * part or mention id, which the new account's submit rejects, and the new account tapped no
+ * card. A first uid after none (the store hydrating) is not a switch.
+ */
+function usePromptView(key: string): { view: PromptView; markStarted: (startedKey: string) => void } {
+  const { options, seedSettled } = useHomePromptOptions();
+  const uid = useJournalStore((s) => s.uid);
+  const current = findPromptOption(options, key);
+  const live = seedSettled ? current : null;
+  const [pinned, setPinned] = useState<Resolution | null>(null);
+  // The key a take was started for from this screen. beginRecord's onStart runs on the direct
+  // dispatch and on the consent-held resume alike, and its boolean return is false on the
+  // consent path, so the return cannot mark a start.
+  const [startedFor, setStartedFor] = useState<string | null>(null);
+  const [accountUid, setAccountUid] = useState(uid);
+  const held = pinned?.key === key ? pinned : null;
+  if (uid !== accountUid) {
+    setAccountUid(uid);
+    if (accountUid !== null) {
+      setPinned({ key, option: null });
+      setStartedFor(null);
+    }
+  } else if (held === null) {
+    const next = live !== null ? { key, option: live } : null;
+    if (next !== null || pinned !== null) setPinned(next);
+  }
+  const option = held ? held.option : live;
+  if (option === null) return { view: seedSettled ? CLOSED_VIEW : PENDING_VIEW, markStarted: setStartedFor };
+  const answered = option.id !== null && startedFor === key && current === null;
+  return { view: answered ? ANSWERED_VIEW : { kind: 'open', option }, markStarted: setStartedFor };
+}
+
+/**
+ * One prompt from the home tab, opened from its card: the question, where it comes from, as
+ * much context as the question itself reveals, and a Record button.
+ */
+export default function PromptDetail() {
+  const { key } = useLocalSearchParams<{ key: string }>();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors);
+  const { view, markStarted } = usePromptView(key);
+  const parts = useJournalStore((s) => s.parts);
+  const mentions = useJournalStore((s) => s.mentions);
+  const { allGranted, refresh: refreshPermission } = usePermissions();
+  const { recording, takeInFlight, error, hint, beginRecord } = useRecording();
+
+  const back = (
+    <TouchableOpacity
+      activeOpacity={ActiveOpacity}
+      onPress={() => router.back()}
+      style={styles.backButton}
+      accessibilityRole="button"
+      accessibilityLabel="Back"
+    >
+      <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
+      <Text style={styles.backText}>Back</Text>
+    </TouchableOpacity>
+  );
+
+  if (view.kind !== 'open') {
+    return (
+      <View style={[styles.missing, { paddingTop: insets.top + Spacing.sm }]}>
+        {back}
+        {view.kind === 'pending' ? (
+          // Nothing to read or record yet: the pick may be about to change.
+          <View {...LOADING_REGION_A11Y} style={styles.loader}>
+            <Skeleton width="85%" height={28} />
+            <Skeleton width="60%" height={28} />
+            <Skeleton width="35%" />
+          </View>
+        ) : (
+          <>
+            <Text style={[type.title2, styles.missingTitle]}>
+              {view.kind === 'answered' ? ANSWERED_TITLE : CLOSED_TITLE}
+            </Text>
+            <Text style={[type.subheadline, styles.missingBody]}>
+              The questions still waiting for you are on the home tab.
+            </Text>
+            {/* The take started here has stopped, but its status can still arrive: a failed
+                stop or enqueue reports after the stop, and an auto-stop sets a hint. Home's copy
+                of it sits behind this screen. */}
+            {view.kind === 'answered' ? <RecordHeroFooter error={error} hint={hint} /> : null}
+          </>
+        )}
+      </View>
+    );
+  }
+
+  const { option } = view;
+  const info = resolveSubjectInfo(option, parts, mentions);
+  // Home never stops a take from a prompt, and neither does this screen: beginRecord is a stop
+  // toggle during one, and RecordingSheet owns stop.
+  const recordDisabled = !allGranted || takeInFlight;
+  const showGrantRow = !allGranted && !recording;
+  const onRecord = () => {
+    if (recordDisabled) return;
+    beginRecord(option.id, { promptText: option.text, subject: option.subject, onStart: () => markStarted(key) });
+  };
+
+  return (
+    <View style={styles.screen}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={{ paddingTop: insets.top + Spacing.sm, paddingBottom: Spacing.xxxl }}
+      >
+        <View style={styles.header}>{back}</View>
+        <View style={styles.body}>
+          {/* The question leads and the provenance line sits under it, as on the home card. */}
+          <Text style={[type.title, styles.headline]} accessibilityRole="header">
+            {option.text}
+          </Text>
+          <Text style={[type.microWide, styles.provenance]}>{promptProvenanceLabel(option, info)}</Text>
+          <PromptContext option={option} level={promptContextLevel(option, info)} styles={styles} />
+        </View>
+      </ScrollView>
+      <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.md }]}>
+        {/* The grant row explains why Record is disabled. The flow's error and hint go directly
+            under Record: a start can fail without opening the RecordingSheet, and its status is
+            then the only feedback (gap-0). Home's copy of it sits behind this screen. */}
+        {showGrantRow ? <MicrophoneAccess onGranted={refreshPermission} /> : null}
+        <TouchableOpacity
+          onPress={onRecord}
+          disabled={recordDisabled}
+          accessibilityState={{ disabled: recordDisabled }}
+          accessibilityRole="button"
+          accessibilityLabel="Record"
+          accessibilityHint="Records your answer to this question"
+          activeOpacity={ActiveOpacity}
+          style={[styles.recordButton, recordDisabled && styles.recordButtonDisabled]}
+        >
+          <GoodPartsIcon name="micFill" size={17} color={recordDisabled ? colors.textMuted : colors.accentText} />
+          <Text style={[styles.recordLabel, recordDisabled && styles.recordLabelDisabled]}>Record</Text>
+        </TouchableOpacity>
+        {showGrantRow ? null : <RecordHeroFooter error={error} hint={hint} />}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * As much context as the prompt text already reveals (promptContextLevel). A prompt that does
+ * not name its part or person shows only the user's own words: server prompts avoid the name
+ * on purpose, so the answer is not steered by what the system believes about it.
+ */
+function PromptContext({ option, level, styles }: { option: PromptOption; level: PromptContextLevel; styles: Styles }) {
+  const subject = option.subject;
+  if (level === 'none' || subject === null) return <NoneLine styles={styles} />;
+  if (subject.kind === 'entry') return <EntryContext entryId={subject.id} styles={styles} />;
+  if (subject.kind === 'part') return <PartContext partId={subject.id} profile={level === 'profile'} styles={styles} />;
+  if (subject.kind === 'mention' && level === 'profile') return <MentionContext mentionId={subject.id} styles={styles} />;
+  // A mention's appearances hold the model's note on how it came up (detect-persons `context`),
+  // not the user's words, and the note can name the person and read into them. A question that
+  // does not name the person therefore has nothing of the user's own to show.
+  return <NoneLine styles={styles} />;
+}
+
+function NoneLine({ styles }: { styles: Styles }) {
+  const { type } = useTheme();
+  return <Text style={[type.body, styles.noneLine]}>{NONE_LINE}</Text>;
+}
+
+/**
+ * A subject's appearances, keyed by its id. Reloaded when the account's data may have changed
+ * under the same screen: a merge claim that lands later under the same uid (GOO-523), as the
+ * part screen does. A switch to another account closes this screen instead (usePromptView).
+ */
+function useAppearanceLoad(subjectId: string, load: (id: string) => Promise<QuoteSource[]>): QuoteLoad {
+  const appearances = useKeyedLoad(subjectId, load);
+  const accountKey = useJournalStore((s) => accountDataKey(s.uid, s.accountDataGeneration));
+  useResetOnAccountChange(accountKey, appearances.retry);
+  return appearances;
+}
+
+function PartContext({ partId, profile, styles }: { partId: string; profile: boolean; styles: Styles }) {
+  const router = useRouter();
+  const part = useJournalStore((s) => s.parts.find((p) => p.id === partId));
+  const loadPartAppearances = useJournalStore((s) => s.loadPartAppearances);
+  const load = useCallback(
+    (id: string): Promise<QuoteSource[]> => loadPartAppearances(id, DETAIL_APPEARANCE_LIMIT),
+    [loadPartAppearances],
+  );
+  const quotes = useAppearanceLoad(partId, load);
+  if (!profile || !part) {
+    // Nothing quotable yet: the encouragement line, so the question does not stand alone.
+    return <AppearanceSection load={quotes} title={QUOTES_TITLE} errorMessage={QUOTES_ERROR} quoted noneWhenEmpty styles={styles} />;
+  }
+  // `||`, not `??`, so an empty-string summary falls through to the description, as on the
+  // part screen.
+  return (
+    <ProfileContext
+      name={part.name}
+      label={partRoleLabel(part.roleCategory)}
+      about={part.summary || part.description}
+      linkLabel="See this part"
+      onOpen={() => router.push({ pathname: '/part/[id]', params: { id: partId } })}
+      styles={styles}
+    >
+      <AppearanceSection
+        load={quotes}
+        title={QUOTES_TITLE}
+        errorMessage={QUOTES_ERROR}
+        quoted
+        noneWhenEmpty={false}
+        styles={styles}
+      />
+    </ProfileContext>
+  );
+}
+
+/** Only for a prompt that names the person (see PromptContext). */
+function MentionContext({ mentionId, styles }: { mentionId: string; styles: Styles }) {
+  const router = useRouter();
+  const mention = useJournalStore((s) => s.mentions.find((m) => m.id === mentionId));
+  const loadMentionAppearances = useJournalStore((s) => s.loadMentionAppearances);
+  // `context` is the model's short description of how the mention came up in an entry, not a
+  // sentence the user said, so it is shown as a note under its own heading, never as a quote.
+  const load = useCallback(
+    async (id: string): Promise<QuoteSource[]> =>
+      (await loadMentionAppearances(id, DETAIL_APPEARANCE_LIMIT)).map((a) => ({ quote: a.context, createdAt: a.createdAt })),
+    [loadMentionAppearances],
+  );
+  const notes = useAppearanceLoad(mentionId, load);
+  if (!mention) return <NoneLine styles={styles} />;
+  return (
+    <ProfileContext
+      name={mention.name}
+      label={mentionSubtypeLabel(mention)}
+      about={mention.summary}
+      linkLabel="See this mention"
+      onOpen={() => router.push({ pathname: '/mention/[id]', params: { id: mentionId } })}
+      styles={styles}
+    >
+      <AppearanceSection
+        load={notes}
+        title={MENTION_NOTES_TITLE}
+        errorMessage={MENTION_NOTES_ERROR}
+        quoted={false}
+        noneWhenEmpty={false}
+        styles={styles}
+      />
+    </ProfileContext>
+  );
+}
+
+/** The first-session prompt is about the entry itself: its title and the start of what was said. */
+function EntryContext({ entryId, styles }: { entryId: string; styles: Styles }) {
+  const { type } = useTheme();
+  const entry = useJournalStore((s) => s.entries.find((e) => e.id === entryId));
+  const excerpt = entryExcerpt(entry?.transcript);
+  // The option is frozen, so the entry can leave the store while the question stays.
+  if (!entry || (!entry.title && !excerpt)) return <NoneLine styles={styles} />;
+  return (
+    <ContextSection title={QUOTES_TITLE} styles={styles}>
+      <SurfaceCard elevated={false} style={styles.card}>
+        {entry.title ? <Text style={[type.headline, styles.entryTitle]}>{entry.title}</Text> : null}
+        {excerpt ? <Text style={styles.quote}>{excerpt}</Text> : null}
+      </SurfaceCard>
+    </ContextSection>
+  );
+}
+
+interface ProfileContextProps {
+  name: string;
+  /** The part's role, or the person's relationship. */
+  label: string;
+  about: string | undefined;
+  /** The appearances section, between the profile card and the link. */
+  children: ReactNode;
+  linkLabel: string;
+  onOpen: () => void;
+  styles: Styles;
+}
+
+/** Shown only when the prompt text already names its part or person, so it reveals nothing
+ *  the question has not. */
+function ProfileContext({ name, label, about, children, linkLabel, onOpen, styles }: ProfileContextProps) {
+  const { colors, type } = useTheme();
+  return (
+    <>
+      <SurfaceCard style={[styles.card, styles.profile]}>
+        <Text style={type.title3}>{name}</Text>
+        <Text style={[type.captionLabel, styles.profileLabel]}>{label}</Text>
+        {about ? <Text style={[type.body, styles.profileAbout]}>{about}</Text> : null}
+      </SurfaceCard>
+      {children}
+      <TouchableOpacity
+        activeOpacity={ActiveOpacity}
+        onPress={onOpen}
+        accessibilityRole="link"
+        style={styles.link}
+      >
+        <Text style={[styles.linkText, { color: colors.accentText }]}>{linkLabel}</Text>
+        <GoodPartsIcon name="chevronRight" size={14} color={colors.accentText} />
+      </TouchableOpacity>
+    </>
+  );
+}
+
+interface AppearanceSectionProps {
+  load: QuoteLoad;
+  title: string;
+  errorMessage: string;
+  /** True for the user's own words (a part's quotes), shown in quotation marks. False for a
+   *  mention's notes, which the model wrote. */
+  quoted: boolean;
+  /** When nothing is left to show: the encouragement line, or nothing at all. */
+  noneWhenEmpty: boolean;
+  styles: Styles;
+}
+
+/** The newest appearances of the subject. A failed load offers Retry, never an empty answer. */
+function AppearanceSection({ load, title, errorMessage, quoted, noneWhenEmpty, styles }: AppearanceSectionProps) {
+  const { view, retry } = load;
+  if (view.status === 'loading') {
+    return (
+      <ContextSection title={title} styles={styles}>
+        <SkeletonCards count={2} lines={2} />
+      </ContextSection>
+    );
+  }
+  if (view.status === 'error') {
+    return (
+      <ContextSection title={title} styles={styles}>
+        <InlineError message={errorMessage} onRetry={retry} />
+      </ContextSection>
+    );
+  }
+  const texts = detailQuotes(view.value);
+  if (texts.length === 0) return noneWhenEmpty ? <NoneLine styles={styles} /> : null;
+  return (
+    <ContextSection title={title} styles={styles}>
+      {texts.map((text, i) => (
+        <SurfaceCard key={`${i}-${text}`} elevated={false} style={styles.card}>
+          <Text style={quoted ? styles.quote : styles.note}>{quoted ? `“${text}”` : text}</Text>
+        </SurfaceCard>
+      ))}
+    </ContextSection>
+  );
+}
+
+function ContextSection({ title, children, styles }: { title: string; children: ReactNode; styles: Styles }) {
+  return (
+    <View>
+      <SectionHead title={title} style={styles.sectionHead} />
+      <View style={styles.list}>{children}</View>
+    </View>
+  );
+}
+
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: colors.background },
+    scroll: { flex: 1 },
+    missing: { flex: 1, backgroundColor: colors.background, paddingHorizontal: Spacing.screenHorizontal },
+    loader: { marginTop: Spacing.xxl, gap: Spacing.md },
+    missingTitle: { marginTop: Spacing.xxl, color: colors.textPrimary },
+    missingBody: { marginTop: Spacing.sm, color: colors.textSecondary },
+    header: { paddingHorizontal: Spacing.screenHorizontal },
+    backButton: {
+      minHeight: HitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.xs,
+      justifyContent: 'center',
+      paddingRight: Spacing.md,
+      alignSelf: 'flex-start',
+    },
+    backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
+    body: { paddingHorizontal: Spacing.screenHorizontal, paddingTop: Spacing.md },
+    headline: { color: colors.textPrimary },
+    provenance: { marginTop: Spacing.md, color: colors.textSecondary },
+    noneLine: { marginTop: Spacing.xxl, color: colors.textSecondary },
+    sectionHead: { paddingHorizontal: 0, paddingTop: Spacing.xxl, paddingBottom: Spacing.sm },
+    list: { gap: Spacing.sm },
+    card: { padding: Spacing.cardPadding, borderRadius: Radius.lg },
+    profile: { marginTop: Spacing.xxl, gap: Spacing.xs },
+    profileLabel: { color: colors.textMuted },
+    profileAbout: { marginTop: Spacing.sm, color: colors.textSecondary },
+    entryTitle: { color: colors.textPrimary, marginBottom: Spacing.xs },
+    quote: {
+      fontFamily: Typography.body.fontFamily,
+      fontSize: 15,
+      lineHeight: 22,
+      fontStyle: 'italic',
+      color: colors.textSecondary,
+    },
+    // Upright, unlike a quote: the text is the model's, not the user's.
+    note: { fontFamily: Typography.body.fontFamily, fontSize: 15, lineHeight: 22, color: colors.textSecondary },
+    link: {
+      minHeight: HitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.xs,
+      alignSelf: 'flex-start',
+      marginTop: Spacing.lg,
+    },
+    // A bare fontWeight falls back to the system font; pair it with the loaded bold face
+    // (GOO-502).
+    linkText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '600' },
+    // Fixed under the scroll area, so Record stays one tap away however long the context runs.
+    footer: {
+      paddingHorizontal: Spacing.screenHorizontal,
+      paddingTop: Spacing.md,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+      backgroundColor: colors.background,
+    },
+    // The home card's tinted pill at full width: white on accentDeep is under AA for a text
+    // label in light mode (GOO-437).
+    recordButton: {
+      height: RECORD_BUTTON_HEIGHT,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: Spacing.sm,
+      borderRadius: Radius.pill,
+      backgroundColor: `${colors.accent}24`,
+    },
+    recordButtonDisabled: { backgroundColor: colors.hairline },
+    recordLabel: { fontFamily: FontFamilies.sansBold, fontSize: 16, fontWeight: '600', color: colors.accentText },
+    recordLabelDisabled: { color: colors.textMuted },
+  });

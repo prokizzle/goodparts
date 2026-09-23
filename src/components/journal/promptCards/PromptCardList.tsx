@@ -24,7 +24,7 @@ export interface PromptCardListProps {
   /** A take owns the mic. Record would be a stop toggle then, and home never stops a take. */
   takeInFlight: boolean;
   onRecord: (option: PromptOption) => void;
-  /** Optional until the prompt detail screen exists. Absent: each headline is plain text. */
+  /** Opens the prompt detail screen for a card's key. Absent: each headline is plain text. */
   onOpen?: (key: string) => void;
   onDismiss: (promptId: string) => void;
   /** Rendered under the Record of the card with this key, and in no other card. */

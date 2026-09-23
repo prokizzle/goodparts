@@ -16,8 +16,8 @@ export interface PromptCardProps {
   /** No mic access, or a take already owns the mic. */
   recordDisabled: boolean;
   onRecord: (option: PromptOption) => void;
-  /** Absent until the prompt detail screen exists: the headline is then plain text, so
-   *  nothing on the card points at a screen that is not there. */
+  /** Opens the prompt detail screen (`/prompt/[key]`) for this card's key. Absent: the
+   *  headline is plain text. */
   onOpen?: (key: string) => void;
   /** Retire a server prompt (GOO-392). Offered only for a prompt with a server row. */
   onDismiss: (promptId: string) => void;

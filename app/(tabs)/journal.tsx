@@ -36,14 +36,11 @@ import {
   selectTopInsight,
   selectLastEntryLabel,
   selectPartitionedJobs,
-  selectGeneratedPrompts,
 } from '../../src/store/journalStoreSelectors';
-import { filterRecordAnswerablePrompts, type PromptOption } from '../../src/components/journal/promptGenerator';
-import { promptOptionKey, selectHomePromptOptions } from '../../src/components/journal/homePromptOptions';
+import type { PromptOption } from '../../src/components/journal/promptGenerator';
+import { promptOptionKey } from '../../src/components/journal/homePromptOptions';
 import { SPEAK_FREELY_KEY, recordStatusPlacement } from '../../src/components/journal/recordStatusPlacement';
-import { firstSessionPrompt } from '../../src/components/journal/firstSessionPrompt';
-import { getOnboardingProfile, type OnboardingProfile } from '../../src/services/onboardingProfile';
-import { onboardingSeedFor } from '../../src/store/onboardingSeedGate';
+import { useHomePromptOptions } from '../../src/hooks/useHomePromptOptions';
 
 // Scroll clearance under the floating tab bar, shared by the tab screens' lists.
 const TAB_BAR_CLEARANCE = 120;
@@ -161,61 +158,14 @@ export default function JournalTab() {
   // filter live on History (/history), with the rest of the feed.
   const online = useNetworkStatus();
 
-  // Onboarding answers (archetype + focus) captured before any entry exists. They
-  // seed the daily fallback prompt so a brand-new user gets something personalized;
-  // generatePrompts ignores the seed as soon as a real part/mention lands, and
-  // server prompts still lead the pager options below — so the seed self-retires.
-  const [onboardingSeed, setOnboardingSeed] = useState<OnboardingProfile | null>(null);
-  // Re-read on an account change as well as on mount. The profile is one device-wide record,
-  // and `onboardingSeedFor` below withholds it from any account other than the one that gave
-  // the answers — so a stale read taken for the previous account must not linger (GOO-556).
-  const seedUid = useJournalStore((s) => s.uid);
-  useEffect(() => {
-    let active = true;
-    getOnboardingProfile()
-      .then((p) => { if (active) setOnboardingSeed(p); })
-      .catch(() => {});
-    return () => { active = false; };
-  }, [seedUid]);
-
-  // A prompt drawn from the user's own parts + people (or the onboarding seed when
-  // none exist yet), rotating once per day. Offset by the local timezone so the day
-  // boundary is local midnight, not UTC.
-  const prompts = useJournalStore((s) => selectGeneratedPrompts(s, onboardingSeedFor(onboardingSeed, s.uid)));
-  const localDay = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000);
-
-  // The top-ranked server prompt (gap_fill / enrich) wins over the daily
-  // reflective one. The server regenerates the set each entry, so an answered
-  // prompt drops off on its own — no client answer tracking.
-  const serverPrompts = useJournalStore((s) => s.serverPrompts);
+  // The home tab's prompt cards, one per option: the first-session lead (when there is one)
+  // + the record-answerable server prompts (priority order) + the daily reflective fallback.
+  // The prompt detail screen reads the same hook, so a card's key resolves to the same option
+  // there. Home renders every option as soon as it has one and ignores `seedSettled`.
+  const { options: promptOptions } = useHomePromptOptions();
+  // The cards' provenance lines name the subject from the store's own rows.
   const parts = useJournalStore((s) => s.parts);
   const mentions = useJournalStore((s) => s.mentions);
-  // The first-session hook (GOO-379): with exactly one entry, enriched, lead with a
-  // prompt naming a part or person found in it. Null in every other case — including
-  // the window before the post-enrichment prompt has arrived — and null renders
-  // nothing extra, so the card is untouched for everyone else. It reads only the
-  // record-answerable prompts: disambiguate (merge) and rename (GOO-296) prompts are
-  // acted on from the Parts screen, never by recording.
-  const firstSession = firstSessionPrompt({
-    entries,
-    liveStatuses: pipelineStatuses,
-    parts,
-    mentions,
-    prompts: filterRecordAnswerablePrompts(serverPrompts),
-  });
-  // The home tab's prompt cards, one per option: the first-session lead (when there is
-  // one) + the record-answerable server prompts (priority order) + the daily reflective
-  // fallback. The fallback keeps the daily prompt's subject, so a take answering "What is
-  // the Critic trying to protect you from?" is stored against the Critic (GOO-716). Built by
-  // the shared selector in homePromptOptions, so any screen given the same input builds the
-  // same options. A local prompt's key names the day's slot, not its text (see
-  // promptOptionKey).
-  const promptOptions = selectHomePromptOptions({
-    serverPrompts,
-    generated: prompts,
-    localDay,
-    firstSession,
-  });
 
   // The Recent strip: the newest rows of the same feed History shows, unfiltered. One list for
   // entries in either state: still in the pipeline (job joined to its entry by id) and
@@ -324,8 +274,6 @@ export default function JournalTab() {
             ? <MicrophoneAccess onGranted={refreshPermission} />
             : statusAt.at === 'aboveList' && recordStatus}
         </View>
-        {/* No onOpen until /prompt/[key] exists: every merge ships over the air, so a
-            card must not link to a screen that is not there yet. */}
         <PromptCardList
           options={promptOptions}
           parts={parts}
@@ -333,6 +281,7 @@ export default function JournalTab() {
           recordDisabled={!allGranted}
           takeInFlight={takeInFlight}
           onRecord={onRecordOption}
+          onOpen={(key) => router.push({ pathname: '/prompt/[key]', params: { key } })}
           onDismiss={onDismissPrompt}
           recordStatus={statusAt.at === 'card' ? { key: statusAt.key, node: recordStatus } : undefined}
         />
