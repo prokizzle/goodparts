@@ -30,7 +30,7 @@ export default function PartsTab() {
         <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>PARTS</Text>
         {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation
             (WCAG 1.4.3 decoration exemption). Do not "re-fix" to accentText. */}
-        <Text style={[type.display, styles.title]}>{countKnown ? `${parts.length} parts` : 'Parts'}<Text style={{ color: colors.accent }}>.</Text></Text>
+        <Text style={[type.display, styles.title]}>{countKnown ? `${parts.length} ${parts.length === 1 ? 'part' : 'parts'}` : 'Parts'}<Text style={{ color: colors.accent }}>.</Text></Text>
         <Text style={[type.subheadline, styles.subtitle, { color: colors.textSecondary }]}>Each carries something. Tap to explore.</Text>
       </View>
       {error && parts.length > 0 && <RefreshErrorBanner onRetry={retry} />}

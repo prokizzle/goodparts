@@ -86,7 +86,7 @@ describe('populated rows', () => {
     setStore({ mentions: [{ id: 'm1', name: 'Sam', type: 'person', frequency: 3 }] });
     await render(<MentionsTab />);
 
-    expect(flat(screen.getByText(/^1 mentions/).props.style).fontVariant).toEqual(['tabular-nums']);
+    expect(flat(screen.getByText(/^1 mention\./).props.style).fontVariant).toEqual(['tabular-nums']);
     expect(screen.getByText('Sam').props.numberOfLines).toBe(1);
     const meta = screen.getByText(/3 entries/);
     expect(meta.props.numberOfLines).toBe(1);
@@ -99,7 +99,7 @@ describe('populated rows', () => {
     setStore({ parts: [{ id: 'p1', name: 'The Critic', roleCategory: 'manager', color: '#445566', frequency: 2 }] });
     await render(<PartsTab />);
 
-    expect(flat(screen.getByText(/^1 parts/).props.style).fontVariant).toEqual(['tabular-nums']);
+    expect(flat(screen.getByText(/^1 part\./).props.style).fontVariant).toEqual(['tabular-nums']);
     expect(screen.getByText('The Critic').props.numberOfLines).toBe(1);
     expect(flat(screen.getByText(/2 entries/).props.style).fontVariant).toEqual(['tabular-nums']);
   });

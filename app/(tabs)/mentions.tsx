@@ -41,7 +41,7 @@ export default function MentionsTab() {
         <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>MENTIONS</Text>
         {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation
             (WCAG 1.4.3 decoration exemption). Do not "re-fix" to accentText. */}
-        <Text style={[type.display, styles.title]}>{countKnown ? `${mentions.length} mentions` : 'Mentions'}<Text style={{ color: colors.accent }}>.</Text></Text>
+        <Text style={[type.display, styles.title]}>{countKnown ? `${mentions.length} ${mentions.length === 1 ? 'mention' : 'mentions'}` : 'Mentions'}<Text style={{ color: colors.accent }}>.</Text></Text>
       </View>
       {/* "These two might be the same person — merge?" (GOO-330), surfaced here so
           it's actionable without opening a mention. */}

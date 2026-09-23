@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-09-22 — Pluralize Parts and Mentions counts (GOO-534)
+
+- Singular collections now show “1 part” and “1 mention”; all other counts retain plural labels.
+
 ## 2026-09-22 — Define Self-Finding provenance rows (GOO-705)
 
 - Added a pure mapper for completed `self_finding` practices with prompt provenance, timestamps,
