@@ -638,9 +638,10 @@ record-time prompt still asks). Pinned through the real queue harness in
 
 Consent is per account (GOO-654 review, Copilot): grants are keyed by uid, the record-time prompt
 and the drain each ask about the account concerned, and a merged anonymous account's grant carries
-to the takes it recorded (`mergedFrom`) but not to the destination's own. A current device-wide
-grant goes to the account signed in at the first launch after the update. The transcription
-engine choice stays device-wide. Fingerprint unchanged.
+to the takes it recorded (`mergedFrom`) but not to the destination's own. Only a grant given by
+this build while no account is signed in is held unbound and assigned to the first account later
+signed in; no pre-GOO-654 device-wide grant is migrated. Existing installs are re-prompted for
+the current disclosure. The transcription engine choice stays device-wide. Fingerprint unchanged.
 
 
 ## 2026-09-19 — Recording popup polish

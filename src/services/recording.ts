@@ -1,5 +1,5 @@
 import { pcm16Level, type RecordingLevel } from './recordingLevel';
-import { onCloudConsentGranted } from './transcriptionPreference';
+import { onTranscriptionPreferenceLanded } from './transcriptionPreference';
 import { setAudioModeAsync } from 'expo-audio';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
 import { AppState, type AppStateStatus } from 'react-native';
@@ -116,7 +116,7 @@ import {
  */
 export function configureTranscription(cb: TranscriptionCallbacks): void {
   queueRuntime.transcriptionCallbacks = cb;
-  queueRuntime.stopConsentListener ??= onCloudConsentGranted(() => void resumeConsentWaitingTakes());
+  queueRuntime.stopConsentListener ??= onTranscriptionPreferenceLanded(() => void resumeConsentWaitingTakes());
   void ensureTranscriptionStartup();
 }
 

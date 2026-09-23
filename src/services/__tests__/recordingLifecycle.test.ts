@@ -36,7 +36,7 @@ jest.mock('../sentry', () => ({ addAppBreadcrumb: (...a: unknown[]) => mockBread
 jest.mock('../audioFocus', () => ({ requestRecordingFocus: () => mockFocusRequest(), abandonRecordingFocus: jest.fn(), isDisplayInteractive: () => mockDisplayInteractive, subscribeAudioFocusChange: (cb: (event: string) => void) => { mockFocus = cb; return mockFocusRemove; } }));
 jest.mock('../whisperModel', () => ({ isWhisperModelDownloaded: jest.fn(), createWhisperTranscriber: () => ({ prepare: (...a: unknown[]) => mockWhisperPrepare(...a), release: () => mockRelease() }) }));
 jest.mock('../../supabase/journal', () => ({}));
-jest.mock('../transcriptionPreference', () => ({ hasCloudConsentForTake: async () => false, onCloudConsentGranted: (...a: unknown[]) => mockConsentSubscribe(...a) }));
+jest.mock('../transcriptionPreference', () => ({ hasCloudConsentForTake: async () => false, onTranscriptionPreferenceLanded: (...a: unknown[]) => mockConsentSubscribe(...a) }));
 jest.mock('../transcription/registry', () => ({ activeTranscriberId: () => mockEngine }));
 jest.mock('../transcription/cloudAssemblyAI', () => ({ cloudAssemblyAITranscriber: { id: 'cloudAssemblyAI', prepare: (...a: unknown[]) => mockPrepare(...a), release: () => mockRelease() } }));
 jest.mock('../eyesClosedMode', () => ({ isEyesClosedRecordingEnabled: () => mockEyesClosedRecordingEnabled }));

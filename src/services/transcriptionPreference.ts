@@ -90,7 +90,7 @@ async function persist(next: TranscriptionPreference): Promise<boolean> {
 
 /** Resolves true when the write landed, false when it failed (never rejects). */
 export async function saveTranscriptionChoice(choice: TranscriptionChoice): Promise<boolean> {
-  return persist(setChoice(cache, choice));
+  return announcePreferenceChange(await persist(setChoice(cache, choice)));
 }
 
 /**
@@ -99,7 +99,7 @@ export async function saveTranscriptionChoice(choice: TranscriptionChoice): Prom
  * Resolves true when the write landed, false when it failed (never rejects).
  */
 export async function saveCloudConsent(uid: string | null, at: number): Promise<boolean> {
-  return announceGrant(await persist(grantConsent(cache, uid, at)));
+  return announcePreferenceChange(await persist(grantConsent(cache, uid, at)));
 }
 
 /**
@@ -108,7 +108,7 @@ export async function saveCloudConsent(uid: string | null, at: number): Promise<
  * Resolves true when the write landed, false when it failed (never rejects).
  */
 export async function saveCloudChoiceWithConsent(uid: string | null, at: number): Promise<boolean> {
-  return announceGrant(await persist(grantConsent(setChoice(cache, 'cloud'), uid, at)));
+  return announcePreferenceChange(await persist(grantConsent(setChoice(cache, 'cloud'), uid, at)));
 }
 
 /**
@@ -122,7 +122,7 @@ export async function bindUnboundCloudConsent(uid: string): Promise<boolean> {
   await loadTranscriptionPreference();
   const next = bindUnboundConsent(cache, uid);
   if (next === cache) return true;
-  return announceGrant(await persist(next));
+  return announcePreferenceChange(await persist(next));
 }
 
 /**
@@ -145,25 +145,26 @@ export async function hasCloudConsentForTake(take: TakeConsentOwner): Promise<bo
   }
 }
 
-// Told after a consent write lands, so a take waiting on consent drains without a relaunch.
+// Tell the queue after any preference write lands, so parked work can be re-evaluated
+// when the engine changes as well as when consent is granted.
 // Replaced rather than mutated, so a listener that unsubscribes during the loop cannot skip another.
-let grantListeners: ReadonlyArray<() => void> = [];
+let preferenceListeners: ReadonlyArray<() => void> = [];
 
 /** Calls `listener` after every consent write that lands. Returns the unsubscribe. */
-export function onCloudConsentGranted(listener: () => void): () => void {
-  grantListeners = [...grantListeners, listener];
+export function onTranscriptionPreferenceLanded(listener: () => void): () => void {
+  preferenceListeners = [...preferenceListeners, listener];
   return () => {
-    grantListeners = grantListeners.filter((registered) => registered !== listener);
+    preferenceListeners = preferenceListeners.filter((registered) => registered !== listener);
   };
 }
 
-function announceGrant(landed: boolean): boolean {
+function announcePreferenceChange(landed: boolean): boolean {
   if (!landed) return false;
-  for (const listener of grantListeners) {
+  for (const listener of preferenceListeners) {
     try {
       listener();
     } catch (e) {
-      Sentry.captureException(e, { tags: { flow: 'cloudConsentGranted' } });
+      Sentry.captureException(e, { tags: { flow: 'transcriptionPreferenceLanded' } });
     }
   }
   return true;

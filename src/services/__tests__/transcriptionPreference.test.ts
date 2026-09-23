@@ -8,7 +8,7 @@ import {
   saveCloudChoiceWithConsent,
   bindUnboundCloudConsent,
   hasCloudConsentForTake,
-  onCloudConsentGranted,
+  onTranscriptionPreferenceLanded,
 } from '../transcriptionPreference';
 import {
   CLOUD_CONSENT_VERSION,
@@ -251,7 +251,7 @@ describe('bindUnboundCloudConsent', () => {
 
   it('tells grant listeners, so a take waiting on the migrated grant drains', async () => {
     const listener = jest.fn();
-    const stop = onCloudConsentGranted(listener);
+    const stop = onTranscriptionPreferenceLanded(listener);
     getItem.mockResolvedValueOnce(JSON.stringify({ cloudConsentGrantedAt: 42, cloudConsentVersion: CLOUD_CONSENT_VERSION }));
     await bindUnboundCloudConsent('u1');
     expect(listener).toHaveBeenCalledTimes(1);
@@ -286,24 +286,24 @@ describe('hasCloudConsentForTake', () => {
   });
 });
 
-describe('onCloudConsentGranted', () => {
-  it('tells listeners once a consent write lands, by either save', async () => {
+describe('preference landed listener', () => {
+  it('tells listeners when a choice or consent write lands', async () => {
     const listener = jest.fn();
-    const stop = onCloudConsentGranted(listener);
+    const stop = onTranscriptionPreferenceLanded(listener);
+    await saveTranscriptionChoice('onDevice');
     await saveCloudConsent('u1', 5);
     await saveCloudChoiceWithConsent('u1', 6);
-    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenCalledTimes(3);
     stop();
     await saveCloudConsent('u1', 7);
-    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenCalledTimes(3);
   });
 
-  it('says nothing for a failed consent write or a choice-only write', async () => {
+  it('says nothing for a failed write', async () => {
     const listener = jest.fn();
-    const stop = onCloudConsentGranted(listener);
+    const stop = onTranscriptionPreferenceLanded(listener);
     setItem.mockRejectedValueOnce(new Error('write boom'));
     await expect(saveCloudConsent('u1', 5)).resolves.toBe(false);
-    await saveTranscriptionChoice('cloud');
     expect(listener).not.toHaveBeenCalled();
     stop();
   });
@@ -311,13 +311,13 @@ describe('onCloudConsentGranted', () => {
   it('reports a listener that throws and still tells the others', async () => {
     const boom = new Error('listener boom');
     const other = jest.fn();
-    const stopA = onCloudConsentGranted(() => {
+    const stopA = onTranscriptionPreferenceLanded(() => {
       throw boom;
     });
-    const stopB = onCloudConsentGranted(other);
+    const stopB = onTranscriptionPreferenceLanded(other);
     await expect(saveCloudConsent('u1', 5)).resolves.toBe(true);
     expect(other).toHaveBeenCalledTimes(1);
-    expect(captureException).toHaveBeenCalledWith(boom, { tags: { flow: 'cloudConsentGranted' } });
+    expect(captureException).toHaveBeenCalledWith(boom, { tags: { flow: 'transcriptionPreferenceLanded' } });
     stopA();
     stopB();
   });

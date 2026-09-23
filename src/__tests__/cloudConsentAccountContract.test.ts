@@ -1,5 +1,7 @@
 import { readFileSync } from 'fs';
+import { createHash } from 'crypto';
 import { join } from 'path';
+import { CLOUD_CONSENT_VERSION } from '../services/transcriptionPreferenceState';
 
 /**
  * Cloud consent is bound to an account (GOO-654), asserted against the wiring's source.
@@ -31,6 +33,18 @@ describe('RecordingProvider cloud consent wiring', () => {
     const bind = effect.indexOf('void bindUnboundCloudConsent(uid);');
     expect(bind).toBeGreaterThan(-1);
     expect(effect.indexOf('void resumeTranscriptionForSession();')).toBeGreaterThan(bind);
+  });
+});
+
+describe('cloud disclosure version', () => {
+  it('requires a version change when disclosure copy changes', () => {
+    // Update this approved hash/version pair together when CLOUD_DISCLOSURE changes.
+    const approved = {
+      '2811b6c15b94590c4b27c8611d8f9013c4fa1a435943345bda656a326e698b88': '2026-09-19',
+    };
+    const disclosureSource = readFileSync(join(__dirname, '..', 'services/cloudDisclosure.ts'));
+    const hash = createHash('sha256').update(disclosureSource).digest('hex');
+    expect(approved[hash as keyof typeof approved]).toBe(CLOUD_CONSENT_VERSION);
   });
 });
 

@@ -78,7 +78,7 @@ jest.mock('../../supabase/journal', () => ({
 }));
 jest.mock('../transcriptionPreference', () => ({
   hasCloudConsentForTake: async () => true,
-  onCloudConsentGranted: () => () => {},
+  onTranscriptionPreferenceLanded: () => () => {},
 }));
 jest.mock('../transcription/registry', () => ({ activeTranscriberId: () => 'cloudAssemblyAI' }));
 jest.mock('../transcription/cloudAssemblyAI', () => {

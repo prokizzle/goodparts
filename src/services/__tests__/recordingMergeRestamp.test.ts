@@ -90,7 +90,7 @@ jest.mock('../../supabase/journal', () => ({
 // The cloud engine, so the drain never touches whisper's model download.
 jest.mock('../transcriptionPreference', () => ({
   hasCloudConsentForTake: async () => true,
-  onCloudConsentGranted: () => () => {},
+  onTranscriptionPreferenceLanded: () => () => {},
 }));
 jest.mock('../transcription/registry', () => ({ activeTranscriberId: () => 'cloudAssemblyAI' }));
 jest.mock('../transcription/cloudAssemblyAI', () => {

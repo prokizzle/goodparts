@@ -60,11 +60,13 @@ it('rolls back failed durable edits while retaining the runtime retry budget', a
   expect(runtime.queueState.queue[0].networkAttempts).toBe(2);
 });
 it('persists submit and retry markers before removing the durable job', async () => {
+  runtime.consentWaiting = new Set(['1', 'other']);
   await persistence.persistMarkSubmitted('1', 'entry');
   await persistence.persistNetworkAttempt('1', 1);
   expect(runtime.persistedJobs[0]).toMatchObject({ submittedEntryId: 'entry', networkAttempts: 1 });
   expect(await persistence.persistRemoveJob('1')).toBe(true);
   expect(runtime.persistedJobs).toEqual([]);
+  expect(runtime.consentWaiting).toEqual(new Set(['other']));
 });
 it('reports failed WAV deletion without claiming success', async () => {
   expect(await persistence.deleteWav(job.wavUri)).toBe(true);

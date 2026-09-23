@@ -41,7 +41,7 @@ jest.mock('../audioFocus', () => ({
   subscribeAudioFocusChange: (listener: (type: string) => void) => { mockFocus = listener; return () => {}; },
 }));
 jest.mock('../../supabase/journal', () => ({}));
-jest.mock('../transcriptionPreference', () => ({ onCloudConsentGranted: () => () => {} }));
+jest.mock('../transcriptionPreference', () => ({ onTranscriptionPreferenceLanded: () => () => {} }));
 jest.mock('../transcription/registry', () => ({ activeTranscriberId: () => 'cloudAssemblyAI' }));
 jest.mock('../transcription/cloudAssemblyAI', () => ({
   cloudAssemblyAITranscriber: { id: 'cloudAssemblyAI', prepare: async () => {} },

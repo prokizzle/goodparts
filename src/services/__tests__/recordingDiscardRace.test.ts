@@ -68,7 +68,7 @@ jest.mock('../../supabase/journal', () => ({
 // Consent for the current disclosure is held; recordingConsentWait.test.ts covers the take without it.
 jest.mock('../transcriptionPreference', () => ({
   hasCloudConsentForTake: async () => true,
-  onCloudConsentGranted: () => () => {},
+  onTranscriptionPreferenceLanded: () => () => {},
 }));
 jest.mock('../transcription/registry', () => ({ activeTranscriberId: () => 'cloudAssemblyAI' }));
 jest.mock('../transcription/cloudAssemblyAI', () => {
