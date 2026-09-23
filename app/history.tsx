@@ -14,9 +14,14 @@ import { JournalFeedRow } from '../src/components/journal/JournalFeedRow';
 import { JournalFilterRail } from '../src/components/journal/JournalFilterRail';
 import type { JournalFilter } from '../src/components/journal/types';
 import { buildJournalFeed } from '../src/components/journal/journalFeedItems';
-import { FeedFooter, OfflineBanner } from '../src/components/journal/FeedStatus';
+import { FeedFooter, HISTORY_OFFLINE_MESSAGE, OfflineBanner } from '../src/components/journal/FeedStatus';
 import { StartFreshControl } from '../src/components/journal/StartFreshControl';
-import { filterEntries, formatDayHeaderTitle, journalEmptyPrompt } from '../src/components/journal/journalSelectors';
+import {
+  emptyPromptIcon,
+  filterEntries,
+  formatDayHeaderTitle,
+  journalEmptyPrompt,
+} from '../src/components/journal/journalSelectors';
 import { makeJournalScreenStyles } from '../src/components/journal/journalScreenStyles';
 import { EmptyPrompt, SkeletonRows } from '../src/components/primitives';
 import { GoodPartsIcon } from '../src/components/GoodPartsIcon';
@@ -48,9 +53,11 @@ const localStyles = StyleSheet.create({
  * The whole journal, opened from "See all" under the home tab's Recent strip: the feed that
  * used to fill the home tab, with its filter rail, day header and infinite scroll.
  *
- * Its empty state offers no record action. Recording from here would need the microphone
- * request and a place to show a take that fails to start, and both stay on home, one step
- * back. The start-fresh control does move here, since it is not a recording.
+ * Its empty state offers no record action, and neither its copy nor its glyph promises one
+ * (the 'history' surface of journalEmptyPrompt and emptyPromptIcon). Recording from here would
+ * need the microphone request and a place to show a take that fails to start, and both stay on
+ * home, one step back, as does the top bar's panel for a pending take. The start-fresh control
+ * does move here, since it is not a recording.
  */
 export default function HistoryScreen() {
   const { colors, type } = useTheme();
@@ -90,6 +97,7 @@ export default function HistoryScreen() {
     isLoading,
     loadError,
     sessionUnreadable,
+    'history',
   );
 
   return (
@@ -138,7 +146,7 @@ export default function HistoryScreen() {
             <Text style={[type.display, styles.title]} accessibilityRole="header">
               Your journal
             </Text>
-            {!online && <OfflineBanner />}
+            {!online && <OfflineBanner message={HISTORY_OFFLINE_MESSAGE} />}
             <JournalFilterRail activeFilter={filter} onChange={setFilter} />
             {filtered.length > 0 && (
               <JournalDayHeader title={formatDayHeaderTitle(filter)} count={filtered.length} />
@@ -154,11 +162,10 @@ export default function HistoryScreen() {
             <>
               <EmptyPrompt
                 text={emptyPrompt.text}
-                // 'refresh' only for the retry state; every other state keeps the
-                // default mic.
-                icon={emptyPrompt.action === 'retry' ? 'refresh' : 'mic'}
+                // Never the mic: in this frame it is home's record prompt, and nothing here records.
+                icon={emptyPromptIcon(emptyPrompt.action, 'history')}
                 onPress={
-                  // 'record' stays plain text here: History has no record action (see above).
+                  // The 'history' surface never offers 'record': History has no record action.
                   emptyPrompt.action === 'clear-filter'
                     ? () => setFilter('all')
                     : emptyPrompt.action === 'retry'

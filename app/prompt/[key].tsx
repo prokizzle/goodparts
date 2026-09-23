@@ -20,6 +20,7 @@ import { partRoleLabel } from '../../src/components/partRoleGlyph';
 import { mentionSubtypeLabel } from '../../src/components/mention/mentionLabel';
 import { useHomePromptOptions } from '../../src/hooks/useHomePromptOptions';
 import { useKeyedLoad, type KeyedLoadView } from '../../src/hooks/useKeyedLoad';
+import { useBlockedStartAnnouncement } from '../../src/hooks/useBlockedStartAnnouncement';
 import { accountDataKey, useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
 import { usePermissions } from '../../src/hooks/usePermissions';
 import { useJournalStore } from '../../src/store/journalStore';
@@ -166,6 +167,8 @@ export default function PromptDetail() {
   const { allGranted, refresh: refreshPermission } = usePermissions();
   const { recording, takeInFlight, activePromptKey, error, hint, beginRecord } = useRecording();
   const view = usePromptView(key, { recording, takeInFlight, activePromptKey, error });
+  // Speaks a blocked start's status, which is otherwise only drawn under Record (GOO-726).
+  const noteRecordTap = useBlockedStartAnnouncement(error, hint, recording);
 
   const back = (
     <TouchableOpacity
@@ -205,7 +208,9 @@ export default function PromptDetail() {
   const showGrantRow = !allGranted && !recording;
   const onRecord = () => {
     if (recordDisabled) return;
-    beginRecord(option.id, { promptText: option.text, subject: option.subject, promptKey: key });
+    // onStart runs when the take is dispatched: on this tap, or later on the consent sheet's Accept.
+    const onStart = () => noteRecordTap('dispatched');
+    if (!beginRecord(option.id, { promptText: option.text, subject: option.subject, promptKey: key, onStart })) noteRecordTap('refused');
   };
 
   return (

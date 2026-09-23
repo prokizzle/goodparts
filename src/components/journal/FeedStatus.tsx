@@ -3,15 +3,20 @@ import { Radius, Spacing } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { InlineError } from '../primitives';
 
-/** Shown in the feed header while the device is offline — entries already loaded
- *  stay visible; infinite scroll pauses until the connection returns. */
-export function OfflineBanner() {
+/** History's offline line: entries already loaded stay visible, and its infinite scroll pauses
+ *  until the connection returns. */
+export const HISTORY_OFFLINE_MESSAGE = "You're offline. Reconnect to load more entries.";
+
+/** Home's offline line. Home shows a few entries and never pages, so there is nothing more to
+ *  load; what reconnecting brings is prompts reloading, held takes sending and entries finishing. */
+export const HOME_OFFLINE_MESSAGE = "You're offline. Your journal will catch up when you reconnect.";
+
+/** Shown while the device is offline, with what being offline means on this screen. */
+export function OfflineBanner({ message }: { message: string }) {
   const { colors } = useTheme();
   return (
     <View style={[styles.banner, { backgroundColor: colors.surfaceDeep }]}>
-      <Text style={[styles.bannerText, { color: colors.textSecondary }]}>
-        {"You're offline. Reconnect to load more entries."}
-      </Text>
+      <Text style={[styles.bannerText, { color: colors.textSecondary }]}>{message}</Text>
     </View>
   );
 }

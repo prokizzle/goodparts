@@ -16,6 +16,12 @@ const HEADLINE_LINE_HEIGHT = 25;
  *  The card's top padding is taller than the lift, so the trigger stays inside the card. */
 const MENU_TOP_NUDGE = -(HitTarget - HEADLINE_LINE_HEIGHT) / 2;
 
+/** Pulls the trigger's lower half back in by the same amount, so the menu's wrapper takes one
+ *  headline line of height in the row. The body is always taller than that, so the row is as
+ *  tall as the body on a server card and on a local card alike, and the two cards' provenance
+ *  lines and Record buttons sit at the same height. */
+const MENU_BOTTOM_TUCK = MENU_TOP_NUDGE;
+
 export const makeStyles = (
   colors: ReturnType<typeof useTheme>['colors'],
   type: ThemedTypography,
@@ -32,16 +38,20 @@ export const makeStyles = (
       marginHorizontal: Spacing.xl,
       padding: Spacing.lg,
     },
-    // The question, with the menu (server prompts only) at its trailing edge.
-    headlineRow: {
+    // The body (question and provenance), with the menu (server prompts only) at its trailing
+    // edge.
+    bodyRow: {
       flexDirection: 'row',
       alignItems: 'flex-start',
     },
-    headlineSlot: {
+    // The card's open target: the question and where it comes from, never under HitTarget.
+    body: {
       flex: 1,
+      minHeight: HitTarget,
     },
     menu: {
       marginTop: MENU_TOP_NUDGE,
+      marginBottom: MENU_BOTTOM_TUCK,
     },
     headline: {
       fontFamily: type.title2.fontFamily,
@@ -57,7 +67,7 @@ export const makeStyles = (
     },
     // A fill change rather than an opacity nudge, the same press language as the surfaces
     // (GOO-440).
-    headlinePressed: {
+    bodyPressed: {
       backgroundColor: colors.surfacePressed,
       borderRadius: Radius.sm,
     },

@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, useIsFocused } from 'expo-router';
@@ -23,12 +23,11 @@ import {
 } from '../../src/components/journal';
 import { buildJournalFeed } from '../../src/components/journal/journalFeedItems';
 import { RECENT_COUNT, recentFeed } from '../../src/components/journal/recentFeed';
-import { OfflineBanner } from '../../src/components/journal/FeedStatus';
+import { HOME_OFFLINE_MESSAGE, OfflineBanner } from '../../src/components/journal/FeedStatus';
 import { StartFreshControl } from '../../src/components/journal/StartFreshControl';
-import { EmptyPrompt, InlineError, SectionHead, SkeletonRows } from '../../src/components/primitives';
-import { HitTarget, Spacing } from '../../src/design-tokens/spacing';
-import { FontFamilies } from '../../src/design-tokens/typography';
-import { formatTodayLabel, journalEmptyPrompt } from '../../src/components/journal/journalSelectors';
+import { EmptyPrompt, InlineError, SectionHead, SectionLink, SkeletonRows } from '../../src/components/primitives';
+import { Spacing } from '../../src/design-tokens/spacing';
+import { emptyPromptIcon, formatTodayLabel, journalEmptyPrompt } from '../../src/components/journal/journalSelectors';
 import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
 import { makeJournalScreenStyles } from '../../src/components/journal/journalScreenStyles';
 import {
@@ -41,6 +40,7 @@ import type { PromptOption } from '../../src/components/journal/promptGenerator'
 import { promptOptionKey } from '../../src/components/journal/homePromptOptions';
 import { SPEAK_FREELY_KEY, recordStatusPlacement } from '../../src/components/journal/recordStatusPlacement';
 import { useHomePromptOptions } from '../../src/hooks/useHomePromptOptions';
+import { useBlockedStartAnnouncement } from '../../src/hooks/useBlockedStartAnnouncement';
 
 // Scroll clearance under the floating tab bar, shared by the tab screens' lists.
 const TAB_BAR_CLEARANCE = 120;
@@ -52,15 +52,9 @@ const localStyles = StyleSheet.create({
   insight: { marginTop: Spacing.xl },
   // The grant row, or the recording status when it has no control of its own to sit under.
   recordStatus: { marginHorizontal: Spacing.xl },
-  // "See all" as a quiet link under the insight card, now that it has no section head.
-  seeAllInsights: {
-    minHeight: HitTarget,
-    alignSelf: 'flex-end',
-    justifyContent: 'center',
-    marginRight: Spacing.xl,
-    paddingHorizontal: Spacing.sm,
-  },
-  seeAllInsightsText: { fontFamily: FontFamilies.sansBold, fontSize: 13, fontWeight: '700' },
+  // "See all" under the insight card, now that it has no section head: the section heads' own
+  // link, at the same trailing edge as Recent's.
+  seeAllInsights: { alignSelf: 'flex-end', marginRight: Spacing.screenHorizontal },
   skeletonRows: { marginHorizontal: Spacing.xl },
 });
 
@@ -89,6 +83,8 @@ export default function JournalTab() {
   // The single app-wide recording flow (owned by RecordingProvider). `takeInFlight` is the
   // condition the provider's own start guard uses, so home's controls cannot disagree with it.
   const { recording, takeInFlight, error, hint, beginRecord: beginRecordCtx } = useRecording();
+  // A blocked start's status is drawn under the control that raised it; this also speaks it.
+  const noteRecordTap = useBlockedStartAnnouncement(error, hint, recording);
 
   const jobs = usePipelineJobsContext();
   const { inFlight } = selectPartitionedJobs(jobs);
@@ -138,12 +134,20 @@ export default function JournalTab() {
     handoffFired.current = true;
     void (async () => {
       try {
+        // Read the flag again: the copy this screen read on mount goes stale while home stays
+        // mounted. Opening an enriched entry (the entry screen) or the foreground handoff burns
+        // it meanwhile, and pushing now would reopen an entry the user has already read.
+        if (await hasSeenFirstCompletion()) {
+          setSeenFirstCompletion(true);
+          return;
+        }
         await markFirstCompletionSeen();
       } catch {
         // Persist failed, so navigating now would show the moment again on the next mount,
         // when the flag reads unset. Skipping it entirely is the better failure: a one-time
         // event that fires repeatedly is worse than one that never fires. The latch stays
-        // SET so this does not retry in a loop within the current mount.
+        // SET so this does not retry in a loop within the current mount. A failed read skips
+        // it the same way.
         return;
       }
       setSeenFirstCompletion(true);
@@ -193,6 +197,8 @@ export default function JournalTab() {
   const showGrantRow = !allGranted && !recording;
   const statusAt = recordStatusPlacement(lastRecordTap, promptOptions, showGrantRow);
   const recordStatus = <RecordHeroFooter error={error} hint={hint} />;
+  // Under a card's Record pill, which sits at the card's leading edge rather than centred.
+  const cardRecordStatus = <RecordHeroFooter error={error} hint={hint} align="start" />;
 
   // Every record control on home: a prompt card's Record (its whole option) or Speak freely
   // (null). Hands off to the shared flow, which owns the trial gate, single-start guard and
@@ -207,7 +213,7 @@ export default function JournalTab() {
     // flight, and beginRecordCtx is a stop toggle while recording. RecordingSheet owns stop.
     if (!allGranted || takeInFlight) return;
     setLastRecordTap(option ? promptOptionKey(option) : SPEAK_FREELY_KEY);
-    beginRecordCtx(option?.id ?? null, {
+    const dispatched = beginRecordCtx(option?.id ?? null, {
       promptText: option?.text,
       // The card the take answers, so an open prompt screen for it treats the take as its own.
       promptKey: option ? promptOptionKey(option) : undefined,
@@ -215,7 +221,11 @@ export default function JournalTab() {
       // as subject_kind/subject_id. Distinct from the prompt id above, which only says which
       // question was answered and is deleted with the prompt row.
       subject: option?.subject ?? null,
+      // Runs when the take is dispatched: on this tap, or later on the consent sheet's Accept,
+      // whose start can fail as well.
+      onStart: () => noteRecordTap('dispatched'),
     });
+    if (!dispatched) noteRecordTap('refused');
   };
 
   // "Stop asking this". Retire locally first so the card leaves the list on the next
@@ -257,14 +267,12 @@ export default function JournalTab() {
               insight={insight}
               onPress={() => router.push({ pathname: '/insight/[id]', params: { id: insight.id } })}
             />
-            <Pressable
-              onPress={() => router.push('/insights')}
-              accessibilityRole="button"
+            <SectionLink
+              label="See all"
               accessibilityLabel="See all insights"
-              style={({ pressed }) => [styles.seeAllInsights, pressed && { opacity: 0.6 }]}
-            >
-              <Text style={[styles.seeAllInsightsText, { color: colors.accentText }]}>See all</Text>
-            </Pressable>
+              onPress={() => router.push('/insights')}
+              style={styles.seeAllInsights}
+            />
           </View>
         )}
         {/* The grant row goes above the cards, because it explains why their Record buttons
@@ -285,7 +293,7 @@ export default function JournalTab() {
           onRecord={onRecordOption}
           onOpen={(key) => router.push({ pathname: '/prompt/[key]', params: { key } })}
           onDismiss={onDismissPrompt}
-          recordStatus={statusAt.at === 'card' ? { key: statusAt.key, node: recordStatus } : undefined}
+          recordStatus={statusAt.at === 'card' ? { key: statusAt.key, node: cardRecordStatus } : undefined}
         />
         {dismissFailedId !== null && (
           <InlineError
@@ -296,12 +304,13 @@ export default function JournalTab() {
         )}
         <SpeakFreelyRow onRecord={onRecordOption} disabled={!allGranted || takeInFlight} />
         {statusAt.at === 'speakFreely' && <View style={styles.recordStatus}>{recordStatus}</View>}
-        {!online && <OfflineBanner />}
+        {!online && <OfflineBanner message={HOME_OFFLINE_MESSAGE} />}
         {/* "See all" only once there is an entry. With none, History would show the same empty
             prompt, and home keeps that prompt's controls, start fresh included. */}
         <SectionHead
           title="Recent"
           action={entries.length > 0 ? 'See all' : undefined}
+          actionLabel="See all entries"
           onAction={() => router.push('/history')}
         />
         {recent.length > 0 ? (
@@ -322,9 +331,7 @@ export default function JournalTab() {
               text={emptyPrompt.action === 'record' && !allGranted
                 ? 'Your entries will appear here. Microphone access is only needed to record.'
                 : emptyPrompt.text}
-              // 'refresh' only for the retry state; every other state keeps the
-              // default mic.
-              icon={emptyPrompt.action === 'retry' ? 'refresh' : 'mic'}
+              icon={emptyPromptIcon(emptyPrompt.action, 'home')}
               onPress={
                 // Not a button while a take is live either: it would be one more control
                 // that does nothing, since home never stops a take.

@@ -32,6 +32,11 @@ import { promptToRetire } from './promptRetirement';
 import { isEyesClosedRecordingEnabled } from '../../services/eyesClosedMode';
 
 interface BeginRecordOptions {
+  /** Run when a fresh start is dispatched — gate + single-start guard passed — on the tap or
+   *  later on the consent sheet's Accept (home and the prompt screen speak a start that then
+   *  fails). Not run for a stop, a blocked gate, or an in-flight start. The async native start
+   *  may still fail afterward. */
+  onStart?: () => void;
   /**
    * The key of the prompt card this take answers (`promptOptionKey`), published as
    * `activePromptKey` while the take is in flight. Omitted for a take that answers no listed
@@ -409,6 +414,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       activePromptIdRef.current = promptId;
       setActivePromptText(opts?.promptText);
       setActivePromptKey(opts?.promptKey ?? null);
+      opts?.onStart?.();
       // Release after native startup settles, even if it never became recording.
       void handleMic(promptId, opts?.subject ?? null).finally(() => setStartPending(false));
       return true;
@@ -457,6 +463,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     activePromptIdRef.current = promptId;
     setActivePromptText(opts?.promptText);
     setActivePromptKey(opts?.promptKey ?? null);
+    opts?.onStart?.();
     // Same arguments as the normal dispatch above, subject included: the held take is
     // resumed here, so anything read off `opts` there has to be read off it here too or
     // a reflection that happened to trip the consent gate would save unattributed.

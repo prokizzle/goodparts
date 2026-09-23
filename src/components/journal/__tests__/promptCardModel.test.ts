@@ -36,6 +36,45 @@ describe('textNames', () => {
     expect(textNames('anything', null)).toBe(false);
     expect(textNames('anything', '  ')).toBe(false);
   });
+
+  // Fails closed: only an allowlisted character ends a word. A script without letter case has
+  // no upper/lower pair to tell a letter from punctuation, so a case test read every CJK, Thai
+  // or Arabic neighbour as a boundary and revealed the subject of a prompt that never named it.
+  it('does not match a name inside a longer word of a script without letter case', () => {
+    expect(textNames('批評家たちは…', '批評家')).toBe(false);
+    expect(textNames('นักวิจารณ์ตัวน้อย', 'นักวิจารณ์')).toBe(false);
+    expect(textNames('الناقدون هنا', 'الناقد')).toBe(false);
+  });
+  it('counts a combining mark as part of the word it follows', () => {
+    expect(textNames('José called again', 'Jose')).toBe(false);
+    expect(textNames('What did José say?', 'José')).toBe(true);
+  });
+  it('treats a character off the allowlist as part of the word, emoji included', () => {
+    expect(textNames('the Critic🙂 again', 'the Critic')).toBe(false);
+    expect(textNames('🙂the Critic again', 'the Critic')).toBe(false);
+  });
+  it('ends a word at whitespace, ASCII punctuation and common Unicode punctuation', () => {
+    for (const [before, after] of [
+      ['\n', '\t'],
+      [' ', ' '],
+      ['(', ')'],
+      ['"', '"'],
+      ['‘', '’'],
+      ['“', '”'],
+      ['«', '»'],
+      ['–', '—'],
+      ['¿', '?'],
+      ['', '…'],
+      ['', '’s fear'],
+    ]) {
+      expect(textNames(`What is ${before}Danielle${after}`, 'Danielle')).toBe(true);
+    }
+  });
+  it('still matches a name that fills the whole text, or sits at either end', () => {
+    expect(textNames('Danielle', 'danielle')).toBe(true);
+    expect(textNames('Danielle, again', 'Danielle')).toBe(true);
+    expect(textNames('Again, Danielle', 'Danielle')).toBe(true);
+  });
 });
 
 describe('promptContextLevel', () => {

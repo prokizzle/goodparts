@@ -8,6 +8,7 @@ import {
   pickInsight,
   formatDayHeaderTitle,
   journalEmptyPrompt,
+  emptyPromptIcon,
   partitionJobs,
 } from '../journalSelectors';
 import { JournalEntry, Insight } from '../../../data/model';
@@ -301,8 +302,9 @@ describe('pickInsight', () => {
 // ---------------------------------------------------------------------------
 
 describe('formatDayHeaderTitle', () => {
-  it('returns "Recent" for "all"', () => {
-    expect(formatDayHeaderTitle('all')).toBe('Recent');
+  // History is the whole journal; "Recent" is home's strip of the newest three.
+  it('returns "All" for "all", not "Recent"', () => {
+    expect(formatDayHeaderTitle('all')).toBe('All');
   });
 
   it('returns the ROLE_LABELS label for a known role key', () => {
@@ -497,10 +499,66 @@ describe('journalEmptyPrompt', () => {
     expect(journalEmptyPrompt(0, 1, 1, false, 'boom').action).toBe('retry');
   });
 
+  // History has no record control and no top bar, so the panel a pending take lives in is not
+  // "up top" there. Its copy of the empty state keeps every state and action but points at neither.
+  describe("on History", () => {
+    it('does not invite a recording History cannot start', () => {
+      expect(journalEmptyPrompt(0, 0, 0, false, null, null, 'history')).toEqual({
+        text: 'Nothing here yet. Your entries will show up here.',
+        action: 'none',
+      });
+    });
+
+    it('does not point at a panel History does not have', () => {
+      expect(journalEmptyPrompt(0, 1, 0, false, null, null, 'history')).toEqual({
+        text: 'Your first entry is on its way.',
+        action: 'none',
+      });
+      expect(journalEmptyPrompt(0, 0, 1, false, null, null, 'history')).toEqual({
+        text: 'Your first entry needs you. Go back to the home tab to see it.',
+        action: 'none',
+      });
+      expect(journalEmptyPrompt(0, 1, 1, false, null, null, 'history').text).toBe(
+        'Your first entry needs you. Go back to the home tab to see it.',
+      );
+    });
+
+    it('keeps the filter, loading, error and unreadable-session states as they are', () => {
+      type HomeArgs = [number, number, number, boolean, string | null, { offerFreshStart: boolean } | null];
+      const cases: HomeArgs[] = [
+        [3, 0, 0, false, null, null],
+        [0, 0, 0, true, null, null],
+        [0, 0, 0, false, 'boom', null],
+        [0, 0, 0, false, 'SessionUnreadableError: x', { offerFreshStart: true }],
+      ];
+      for (const args of cases) {
+        expect(journalEmptyPrompt(...args, 'history')).toEqual(journalEmptyPrompt(...args));
+      }
+    });
+
+    it('leaves home as it was', () => {
+      expect(journalEmptyPrompt(0, 0, 0, false, null, null, 'home')).toEqual(journalEmptyPrompt(0, 0, 0, false, null));
+    });
+  });
+
   it('still blames the filter when entries exist, even mid-load or after an error', () => {
     // Entries exist, so the feed shows them — this prompt only renders because
     // the filter emptied the list, and that stays true through loads and errors.
     expect(journalEmptyPrompt(3, 0, 0, true, null).action).toBe('clear-filter');
     expect(journalEmptyPrompt(3, 0, 0, false, 'boom').action).toBe('clear-filter');
+  });
+});
+
+// GOO-726: the mic in the empty prompt's frame is the record control's glyph. History cannot
+// record, so there it would draw a control the screen does not have.
+describe('emptyPromptIcon', () => {
+  const ACTIONS = ['record', 'clear-filter', 'retry', 'none'] as const;
+
+  it('keeps the mic on home for every state but a retry', () => {
+    expect(ACTIONS.map((action) => emptyPromptIcon(action, 'home'))).toEqual(['mic', 'mic', 'refresh', 'mic']);
+  });
+
+  it('never shows the mic on History, which cannot record', () => {
+    expect(ACTIONS.map((action) => emptyPromptIcon(action, 'history'))).toEqual(['book', 'book', 'refresh', 'book']);
   });
 });

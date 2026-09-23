@@ -53,6 +53,14 @@ interface ContentMenuProps {
   /** Extra actions below the share row. Omitted on every existing caller. */
   actions?: readonly ContentMenuAction[];
   /**
+   * The trigger's accessible name, in place of "Options for this <contentLabel>". For a menu
+   * repeated down a list, where every trigger would otherwise share one name and none would
+   * say which item it belongs to (GOO-726).
+   */
+  triggerLabel?: string;
+  /** Dims the trigger and ignores taps, for a moment when the menu's actions must not run. */
+  disabled?: boolean;
+  /**
    * Fired when the sheet opens.
    *
    * Exists because opening the menu is the user taking over a surface that may be moving
@@ -63,7 +71,15 @@ interface ContentMenuProps {
   onOpen?: () => void;
 }
 
-export function ContentMenu({ fields, shareHeading = null, contentLabel, actions = [], onOpen }: ContentMenuProps) {
+export function ContentMenu({
+  fields,
+  shareHeading = null,
+  contentLabel,
+  actions = [],
+  triggerLabel,
+  disabled = false,
+  onOpen,
+}: ContentMenuProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
   const insets = useSafeAreaInsets();
@@ -112,10 +128,13 @@ export function ContentMenu({ fields, shareHeading = null, contentLabel, actions
           onOpen?.();
           setOpen(true);
         }}
+        disabled={disabled}
+        accessibilityState={{ disabled }}
         style={styles.trigger}
         accessibilityRole="button"
         accessibilityLabel={
-          fields.length > 0 ? `Copy or share this ${contentLabel}` : `Options for this ${contentLabel}`
+          triggerLabel ??
+          (fields.length > 0 ? `Copy or share this ${contentLabel}` : `Options for this ${contentLabel}`)
         }
         // Three dots read as "dot dot dot" without this. The hint has to match what the
         // sheet actually contains — promising copy and share to someone whose only option
@@ -124,7 +143,7 @@ export function ContentMenu({ fields, shareHeading = null, contentLabel, actions
           fields.length > 0 ? 'Opens a menu of things you can copy or share' : 'Opens a menu of actions'
         }
       >
-        <GoodPartsIcon name="more" size={18} color={colors.textSecondary} />
+        <GoodPartsIcon name="more" size={18} color={disabled ? colors.textMuted : colors.textSecondary} />
       </TouchableOpacity>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>

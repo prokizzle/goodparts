@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { HitTarget } from '../../../design-tokens/spacing';
 import { confirmDestructive } from '../../primitives/confirmDestructive';
 import HistoryScreen from '../../../../app/history';
@@ -20,7 +20,11 @@ jest.mock('../../../theme/ThemeContext', () => {
   return { useTheme: () => ({ colors: palette, roles: makeRoles(palette), type: makeTypography(palette) }) };
 });
 jest.mock('../../primitives/confirmDestructive', () => ({ confirmDestructive: jest.fn() }));
-jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
+// A marker per glyph, with no text, so which glyph the empty prompt wears is checkable.
+jest.mock('../../GoodPartsIcon', () => {
+  const { View } = jest.requireActual('react-native');
+  return { GoodPartsIcon: ({ name }: { name: string }) => <View testID={`icon-${name}`} /> };
+});
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
 jest.mock('../../../hooks/usePipelineJobs', () => ({ usePipelineJobs: () => [] }));
 jest.mock('../../../hooks/useNetworkStatus', () => ({ useNetworkStatus: () => mockOnline }));
@@ -46,6 +50,14 @@ function setState(patch: Record<string, unknown>) {
 }
 
 const managerEntry = (id: string) => ({ id, parts: [{ name: 'The Critic', roleCategory: 'manager' }] });
+/** The glyph inside the empty prompt that shows `text`. The mic is the record control's glyph, and
+ *  History cannot record (GOO-726). */
+const expectPromptGlyph = (text: string, glyph: string) => {
+  const frame = screen.getByText(text).parent;
+  if (!frame) throw new Error(`No frame holds "${text}"`);
+  expect(within(frame).getByTestId(`icon-${glyph}`)).toBeTruthy();
+  expect(within(frame).queryByTestId('icon-mic')).toBeNull();
+};
 const rowIds = () => screen.queryAllByTestId('feed-row').map((row) => String(row.props.children));
 const feedList = () => screen.getByTestId('history-feed');
 
@@ -78,13 +90,36 @@ describe('HistoryScreen', () => {
     expect(mockBack).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the empty prompt as text only, since History has no record action', async () => {
+  it('shows the empty prompt as text only, promising no record action it does not have', async () => {
     setState({ entries: [] });
     await render(<HistoryScreen />);
 
-    const text = "Nothing here yet. Speak when you're ready.";
+    const text = 'Nothing here yet. Your entries will show up here.';
     expect(screen.getByText(text)).toBeTruthy();
     expect(screen.queryByRole('button', { name: text })).toBeNull();
+    expect(screen.queryByText(/Speak when you/)).toBeNull();
+    // Nor a mic in the prompt's frame, which is how home draws its record prompt.
+    expectPromptGlyph(text, 'book');
+  });
+
+  // The pending take's panel lives in the tab tree's top bar, which History does not have.
+  it.each([
+    ['running', { status: 'transcribing' }, 'Your first entry is on its way.'],
+    ['failed', { status: 'failed' }, 'Your first entry needs you. Go back to the home tab to see it.'],
+  ])('does not point a %s first take at a panel up top', async (_state, take, text) => {
+    setState({ entries: [], pendingTranscriptions: [{ jobId: 'j1', durationSec: 3, createdAt: 1, ...take }] });
+    await render(<HistoryScreen />);
+
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.queryByText(/panel up top/)).toBeNull();
+    expectPromptGlyph(text, 'book');
+  });
+
+  it('heads the unfiltered feed "All", not "Recent", which is home\'s strip of the newest', async () => {
+    await render(<HistoryScreen />);
+
+    expect(screen.getByText('All')).toBeTruthy();
+    expect(screen.queryByText('Recent')).toBeNull();
   });
 
   it('shows skeleton rows while the first load is in flight', async () => {
@@ -99,6 +134,7 @@ describe('HistoryScreen', () => {
     setState({ entries: [], error: 'TypeError: Network request failed' });
     await render(<HistoryScreen />);
 
+    expectPromptGlyph("Couldn't reach your journal. Tap to try again.", 'refresh');
     await fireEvent.press(screen.getByRole('button', { name: "Couldn't reach your journal. Tap to try again." }));
 
     expect(state.initialize).toHaveBeenCalledTimes(1);
@@ -112,6 +148,7 @@ describe('HistoryScreen, filtering', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Exile' }));
 
     expect(rowIds()).toEqual([]);
+    expectPromptGlyph('No entries match this filter.', 'book');
     await fireEvent.press(screen.getByRole('button', { name: 'No entries match this filter.' }));
 
     expect(rowIds()).toEqual(['e1', 'e2']);

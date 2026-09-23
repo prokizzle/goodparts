@@ -15,9 +15,12 @@ export interface PromptCardProps {
   provenance: string;
   /** No mic access, or a take already owns the mic. */
   recordDisabled: boolean;
+  /** A take owns the mic. The menu is held back then, so the prompt a live take is answering
+   *  cannot be retired out from under it. */
+  takeInFlight: boolean;
   onRecord: (option: PromptOption) => void;
   /** Opens the prompt detail screen (`/prompt/[key]`) for this card's key. Absent: the
-   *  headline is plain text. */
+   *  headline and provenance are plain text. */
   onOpen?: (key: string) => void;
   /** Retire a server prompt (GOO-392). Offered only for a prompt with a server row. */
   onDismiss: (promptId: string) => void;
@@ -31,6 +34,7 @@ export function PromptCard({
   option,
   provenance,
   recordDisabled,
+  takeInFlight,
   onRecord,
   onOpen,
   onDismiss,
@@ -42,30 +46,46 @@ export function PromptCard({
   // gets no menu at all: an absent control reads as nothing, one that no-ops reads as broken.
   const serverId = option.id;
 
+  // The question leads and the provenance line sits under it (spec, "Prompt card").
+  const bodyText = (
+    <>
+      <Text style={styles.headline}>{option.text}</Text>
+      <Text style={styles.provenance} numberOfLines={2}>
+        {provenance}
+      </Text>
+    </>
+  );
+
   return (
-    // No onPress: the surface renders as a plain View, so the headline, the menu and Record
-    // are the card's only controls.
+    // No onPress: the surface renders as a plain View, so the body, the menu and Record are the
+    // card's controls, each one a screen reader reaches on its own. A pressable card would
+    // group Record and the menu into its own label.
     <PressableSurface style={styles.card}>
-      {/* The question leads and the provenance line sits under it (spec, "Prompt card"). The
-          menu shares the headline's first line, so no empty row sits above the question. */}
-      <View style={styles.headlineRow}>
+      {/* The menu shares the body's row at the headline's first line, so no empty row sits
+          above the question, and it takes no height there (PromptCard.styles). */}
+      <View style={styles.bodyRow}>
         {onOpen ? (
           <Pressable
             onPress={() => onOpen(promptOptionKey(option))}
             accessibilityRole="button"
+            accessibilityLabel={`${option.text}, ${provenance}`}
             accessibilityHint="Opens where this question comes from"
-            style={({ pressed }) => [styles.headlineSlot, pressed && styles.headlinePressed]}
+            style={({ pressed }) => [styles.body, pressed && styles.bodyPressed]}
           >
-            <Text style={styles.headline}>{option.text}</Text>
+            {bodyText}
           </Pressable>
         ) : (
-          <Text style={[styles.headline, styles.headlineSlot]}>{option.text}</Text>
+          <View style={styles.body}>{bodyText}</View>
         )}
         {serverId !== null && (
           <View style={styles.menu}>
             <ContentMenu
               fields={[]}
               contentLabel="prompt"
+              // Named after its prompt, as Record is: a list of cards would otherwise read as
+              // a run of identical "Options for this prompt" buttons.
+              triggerLabel={`Options: ${option.text}`}
+              disabled={takeInFlight}
               actions={[
                 {
                   id: 'dismiss',
@@ -86,9 +106,6 @@ export function PromptCard({
           </View>
         )}
       </View>
-      <Text style={styles.provenance} numberOfLines={2}>
-        {provenance}
-      </Text>
       <View style={styles.actions}>
         <TouchableOpacity
           onPress={() => onRecord(option)}

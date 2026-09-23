@@ -21,10 +21,11 @@ export interface PromptCardListProps {
   mentions: readonly FSMention[];
   /** No mic access: every Record button is disabled. */
   recordDisabled: boolean;
-  /** A take owns the mic. Record would be a stop toggle then, and home never stops a take. */
+  /** A take owns the mic. Record would be a stop toggle then, and home never stops a take; the
+   *  menu is held back too, so the prompt the take answers cannot be retired under it. */
   takeInFlight: boolean;
   onRecord: (option: PromptOption) => void;
-  /** Opens the prompt detail screen for a card's key. Absent: each headline is plain text. */
+  /** Opens the prompt detail screen for a card's key. Absent: each card's body is plain text. */
   onOpen?: (key: string) => void;
   onDismiss: (promptId: string) => void;
   /** Rendered under the Record of the card with this key, and in no other card. */
@@ -60,6 +61,7 @@ export function PromptCardList({
             option={option}
             provenance={promptProvenanceLabel(option, resolveSubjectInfo(option, parts, mentions))}
             recordDisabled={recordDisabled || takeInFlight}
+            takeInFlight={takeInFlight}
             onRecord={onRecord}
             onOpen={onOpen}
             onDismiss={onDismiss}

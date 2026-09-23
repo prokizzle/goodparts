@@ -1,4 +1,5 @@
 import React from 'react';
+import { AccessibilityInfo } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import PromptDetail from '../../../../app/prompt/[key]';
@@ -14,9 +15,14 @@ const mockBack = jest.fn();
 // Mutable, so a test can hand the same screen instance a new key, as a parameter update in
 // place does.
 let mockKey = 'daily';
-// A dispatched start. The take's own state (the key it answers, `recording`) is the provider's,
-// and each test plays it on mockRecordingStore.
-const dispatchStart = () => true;
+type BeginRecordOpts = { onStart?: () => void; promptText?: string; subject?: unknown; promptKey?: string };
+// A dispatched start. Like the provider, it runs opts.onStart, which is how the screen learns
+// that its tap dispatched. The take's own state (the key it answers, `recording`) is the
+// provider's, and each test plays it on mockRecordingStore.
+const dispatchStart = (_id: string | null, opts?: BeginRecordOpts) => {
+  opts?.onStart?.();
+  return true;
+};
 const mockBeginRecord = jest.fn(dispatchStart);
 const mockRefreshPermission = jest.fn();
 let mockMicGranted: boolean | null = true;
@@ -142,7 +148,7 @@ async function renderScreen() {
 const textsInOrder = () => screen.queryAllByText(/\S/).map((node) => String(node.props.children));
 const recordButton = () => screen.getByRole('button', { name: 'Record' });
 /** What Record hands beginRecord for a prompt: its text, its subject and its card key. */
-const recordOpts = (promptText: string, subject: unknown, promptKey: string) => ({ promptText, subject, promptKey });
+const recordOpts = (promptText: string, subject: unknown, promptKey: string) => ({ promptText, subject, promptKey, onStart: expect.any(Function) });
 
 /** The provider's side of a take: a start dispatched for `key` (null: a take for no card). */
 const takeOpens = (key: string | null) =>
@@ -433,6 +439,58 @@ describe('PromptDetail, recording', () => {
     expect(screen.getAllByText(hint)).toHaveLength(1);
     const texts = textsInOrder();
     expect(texts.indexOf(hint)).toBe(texts.indexOf('Record') + 1);
+  });
+
+  // GOO-726: drawn under Record is not enough for someone who cannot see it.
+  it('announces a blocked start to a screen reader, on every refused tap', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    const hint = 'Voice model is preparing';
+    mockBeginRecord.mockImplementation(() => {
+      mockRecordingStore.setState({ hint });
+      return false;
+    });
+    pinDay(() => true);
+    await renderScreen();
+
+    await fireEvent.press(recordButton());
+    await fireEvent.press(recordButton());
+
+    expect(announce).toHaveBeenCalledTimes(2);
+    expect(announce).toHaveBeenLastCalledWith(hint);
+  });
+
+  it('announces the error a dispatched start fails with', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    pinDay(() => true);
+    await renderScreen();
+
+    await fireEvent.press(recordButton());
+    expect(announce).not.toHaveBeenCalled();
+    await act(async () => mockRecordingStore.setState({ error: 'Could not start recording' }));
+
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenLastCalledWith('Could not start recording');
+  });
+
+  // The consent sheet holds the take, so the tap is refused with nothing to say yet; its Accept
+  // dispatches the take through opts.onStart, and a start that then fails is still spoken.
+  it('announces the error a take the consent sheet held fails with, after Accept', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    let held: BeginRecordOpts | undefined;
+    mockBeginRecord.mockImplementation((_id, opts) => {
+      held = opts;
+      return false;
+    });
+    pinDay(() => true);
+    await renderScreen();
+
+    await fireEvent.press(recordButton());
+    await act(async () => held?.onStart?.());
+    expect(announce).not.toHaveBeenCalled();
+    await act(async () => mockRecordingStore.setState({ error: 'Could not start recording' }));
+
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenLastCalledWith('Could not start recording');
   });
 
   it('cannot stop a live take: Record is disabled during one', async () => {

@@ -450,3 +450,96 @@ describe('with App Lock on, leaving the app unmounts the provider mid-take', () 
     expect(mockRetire).toHaveBeenCalledTimes(1);
   });
 });
+
+// beginRecord's onStart is how home and the prompt screen learn that a tap's take was dispatched,
+// on the tap itself or later on the consent sheet's Accept, so they can speak a start that then
+// fails (GOO-726). Every screen test mocks beginRecord and runs onStart itself, so only this file
+// sees the provider run it. Keep onStart and both of its calls when rebasing onto GOO-725, which
+// adds promptKey beside it (FU Ruling 5).
+describe('onStart runs exactly when a start is dispatched', () => {
+  const onStart = jest.fn();
+  let dispatched: boolean | undefined;
+
+  function StartControls() {
+    const { beginRecord } = useRecording();
+    return (
+      <>
+        <Button title="Answer s1" onPress={() => { dispatched = beginRecord('s1', { onStart }); }} />
+        <Button title="Speak freely" onPress={() => { dispatched = beginRecord(null, { onStart }); }} />
+        <Button title="Record without a callback" onPress={() => { dispatched = beginRecord(null); }} />
+      </>
+    );
+  }
+
+  beforeEach(() => {
+    dispatched = undefined;
+  });
+
+  it('runs once on the tap that dispatches, which beginRecord reports as true', async () => {
+    await render(<RecordingProvider><StartControls /></RecordingProvider>);
+
+    await press('Answer s1');
+
+    expect(dispatched).toBe(true);
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null);
+  });
+
+  it('does not run for a start the single-start guard refuses, or for a stop', async () => {
+    mockHandleMic.mockReturnValue(new Promise<void>(() => {})); // native start still settling
+    await render(<RecordingProvider><StartControls /></RecordingProvider>);
+    await press('Answer s1');
+
+    await press('Speak freely');
+    expect(dispatched).toBe(false);
+    expect(onStart).toHaveBeenCalledTimes(1);
+
+    await act(async () => mockSetRecording(true));
+    await press('Speak freely'); // a stop toggle while recording
+    expect(dispatched).toBe(false);
+    expect(mockHandleMic).toHaveBeenLastCalledWith(null);
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the trial paywall', () => { mockTrialBlocked = true; }],
+    ['a voice model that is not ready', () => { mockModelPhase = 'downloading'; }],
+  ])('does not run when %s blocks the start', async (_gate, block) => {
+    block();
+    await render(<RecordingProvider><StartControls /></RecordingProvider>);
+
+    await press('Answer s1');
+
+    expect(dispatched).toBe(false);
+    expect(mockHandleMic).not.toHaveBeenCalled();
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it('does not run while cloud consent holds the take, and runs once when Accept starts it', async () => {
+    mockEngine = 'cloudAssemblyAI';
+    await render(<RecordingProvider><StartControls /></RecordingProvider>);
+    await press('Answer s1');
+    expect(dispatched).toBe(false);
+    expect(onStart).not.toHaveBeenCalled();
+
+    await press('Accept');
+
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null);
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('never runs for a held take that is declined, even when the next take is accepted', async () => {
+    mockEngine = 'cloudAssemblyAI';
+    await render(<RecordingProvider><StartControls /></RecordingProvider>);
+    await press('Answer s1');
+    await press('Decline');
+    expect(onStart).not.toHaveBeenCalled();
+
+    // The next take asks again; its Accept must not run the declined take's callback.
+    await press('Record without a callback');
+    await press('Accept');
+
+    expect(mockHandleMic).toHaveBeenCalledWith(null, null);
+    expect(onStart).not.toHaveBeenCalled();
+  });
+});

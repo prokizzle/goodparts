@@ -3,6 +3,7 @@ import { JournalEntry, Insight } from '../../../data/model';
 import { PipelineJob } from '../../../data/pipeline';
 import { JournalFilter } from '../types';
 import { SESSION_UNREADABLE_ERROR_TEXT } from '../../../services/sessionUnreadableEscape';
+import type { GoodPartsIconName } from '../../iconGlyphs';
 
 /** Maps raw store entries to the display shape. Returns [] when the store is empty — the UI renders a real empty state, never demo data. */
 export function mapEntriesForDisplay(
@@ -63,9 +64,10 @@ export function pickInsight(storeInsights: Insight[]): Insight | undefined {
   return byPriority.find((i) => !i.isRead) ?? byPriority[0];
 }
 
-/** Section title for the day-header above the entry list. */
+/** Section title for the day-header above History's entry list. Not "Recent" for the whole
+ *  journal: that is home's strip of the newest entries. */
 export function formatDayHeaderTitle(filter: JournalFilter): string {
-  if (filter === 'all') return 'Recent';
+  if (filter === 'all') return 'All';
   // GOO-437: labels only, no colors — so this selector stays theme-free.
   // hasOwn (not `?? filter`) so a prototype-member key can't leak a function.
   return Object.hasOwn(ROLE_LABELS, filter) ? ROLE_LABELS[filter as RoleKey] : filter;
@@ -82,6 +84,25 @@ export interface JournalEmptyPrompt {
    */
   secondary?: 'start-fresh';
 }
+
+/** Where the empty prompt shows. Home has the record controls and the top bar's panel that a
+ *  pending take lives in; History, a screen pushed over the tabs, has neither. */
+export type EmptyPromptSurface = 'home' | 'history';
+
+/** The copy for the three states that point somewhere: at recording, or at the panel up top. */
+const POINTING_COPY: Record<EmptyPromptSurface, { failed: string; active: string; empty: JournalEmptyPrompt }> = {
+  home: {
+    failed: 'Your first entry needs you. See the panel up top.',
+    active: 'Your first entry is on its way. See the panel up top.',
+    empty: { text: "Nothing here yet. Speak when you're ready.", action: 'record' },
+  },
+  // One step back is home, where both the panel and the record controls are.
+  history: {
+    failed: 'Your first entry needs you. Go back to the home tab to see it.',
+    active: 'Your first entry is on its way.',
+    empty: { text: 'Nothing here yet. Your entries will show up here.', action: 'none' },
+  },
+};
 
 /**
  * The empty-feed message.
@@ -103,6 +124,9 @@ export interface JournalEmptyPrompt {
  * the first-run invitation was doing duty as loading state, error state, and
  * empty state at once, so a network failure was indistinguishable from an
  * empty account.
+ *
+ * `surface` words the pointing states for the screen they show on (GOO-726): History must
+ * not invite a recording it cannot start, or send the user to a panel it does not have.
  */
 export function journalEmptyPrompt(
   entryCount: number,
@@ -111,6 +135,7 @@ export function journalEmptyPrompt(
   isLoading: boolean,
   loadError: string | null,
   sessionUnreadable: { offerFreshStart: boolean } | null = null,
+  surface: EmptyPromptSurface = 'home',
 ): JournalEmptyPrompt {
   if (entryCount > 0) {
     // Entries exist but none match the active filter — don't imply the journal is
@@ -142,17 +167,29 @@ export function journalEmptyPrompt(
     // account — with a tap-to-retry so recovery doesn't require an app restart.
     return { text: "Couldn't reach your journal. Tap to try again.", action: 'retry' };
   }
+  const copy = POINTING_COPY[surface];
   if (pendingFailedCount > 0) {
     // Ranked above the running case for the same reason the peek ranks it there:
     // only this one is stuck, and only this one is asking for a decision.
-    return { text: 'Your first entry needs you. See the panel up top.', action: 'none' };
+    return { text: copy.failed, action: 'none' };
   }
   if (pendingActiveCount > 0) {
     // Deliberately not "transcribing": an offline take is saved and waiting for a
     // connection, not running. "On its way" is true of both.
-    return { text: "Your first entry is on its way. See the panel up top.", action: 'none' };
+    return { text: copy.active, action: 'none' };
   }
-  return { text: "Nothing here yet. Speak when you're ready.", action: 'record' };
+  return { ...copy.empty };
+}
+
+/**
+ * The glyph beside the empty prompt's text (GOO-726). The mic is the record control's glyph, so
+ * only home, where the prompt sits among record controls, wears it. History cannot record, and a
+ * mic in the prompt's frame there would look like a control the screen does not have, so it wears
+ * the journal's book. A retry wears refresh on both.
+ */
+export function emptyPromptIcon(action: JournalEmptyPrompt['action'], surface: EmptyPromptSurface): GoodPartsIconName {
+  if (action === 'retry') return 'refresh';
+  return surface === 'history' ? 'book' : 'mic';
 }
 
 export interface PartitionedJobs {

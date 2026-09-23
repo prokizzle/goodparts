@@ -8,10 +8,24 @@ export interface PromptSubjectInfo {
 
 export type PromptContextLevel = 'profile' | 'quotes' | 'none';
 
-/** A letter (any cased script) or digit. Not a regex: Hermes support for lookbehind and
- *  \p{…} escapes is not something to bet a render on. */
-const isWordChar = (ch: string | undefined): boolean =>
-  !!ch && (ch.toLowerCase() !== ch.toUpperCase() || (ch >= '0' && ch <= '9'));
+/** ASCII punctuation, and the Unicode punctuation prompts and names commonly carry: curly
+ *  quotes and apostrophes, guillemets, hyphens and dashes, the ellipsis, the middle dot and
+ *  the inverted marks. */
+const BOUNDARY_PUNCTUATION = new Set(
+  '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~' + '‘’‚‛“”„‟«»‹›‐‑‒–—―…·¡¿',
+);
+const WHITESPACE = /\s/;
+
+/**
+ * Whether `ch` ends a word: the start or end of the text, whitespace, or punctuation on the
+ * allowlist above. Everything else is part of a word, so the match fails closed. A script with
+ * no letter case (CJK, Thai, Arabic), a combining mark, an emoji or a surrogate half cannot be
+ * told apart from punctuation by a case test, and reading one as a boundary would find a name
+ * inside a longer word and reveal a subject the prompt never named. Not `\p{…}`: Hermes support
+ * for Unicode property escapes is not something to bet a render on.
+ */
+const isBoundary = (ch: string | undefined): boolean =>
+  ch === undefined || WHITESPACE.test(ch) || BOUNDARY_PUNCTUATION.has(ch);
 
 /** Whether the prompt text names the subject. Whole words only, so "Al" is not found in
  *  "always"; a name with punctuation like "(Mom)" still matches. */
@@ -20,7 +34,7 @@ export function textNames(text: string, name: string | null): boolean {
   if (!n) return false;
   const hay = text.toLowerCase();
   for (let i = hay.indexOf(n); i !== -1; i = hay.indexOf(n, i + 1)) {
-    if (!isWordChar(hay[i - 1]) && !isWordChar(hay[i + n.length])) return true;
+    if (isBoundary(hay[i - 1]) && isBoundary(hay[i + n.length])) return true;
   }
   return false;
 }

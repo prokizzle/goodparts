@@ -10,6 +10,7 @@ export {
   pickInsight,
   formatDayHeaderTitle,
   journalEmptyPrompt,
+  emptyPromptIcon,
   partitionJobs,
   type JournalEmptyPrompt,
   type PartitionedJobs,

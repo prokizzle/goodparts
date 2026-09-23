@@ -22,6 +22,7 @@ import { entryFields } from '../../src/services/contentActions';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { useKeyedLoad } from '../../src/hooks/useKeyedLoad';
 import { retryOutcome } from '../../src/services/reanalyzeGate';
+import { markFirstCompletionSeen } from '../../src/services/firstCompletionSeen';
 
 /** Shown when a retry failed for any reason other than the daily allowance. */
 const RETRY_GENERIC_MESSAGE = 'Couldn\u2019t restart the analysis. Check your connection and try again.';
@@ -79,6 +80,17 @@ export default function EntryDetail() {
     if (!id || !isProcessing) return;
     return watchPipeline(id);
   }, [id, isProcessing, watchPipeline]);
+
+  // Someone reading an enriched entry has seen what enrichment produces, which is all the
+  // one-time first-completion handoff (GOO-381) exists to show. Burning its flag here stops
+  // home pushing this entry again when they go back to it (GOO-726).
+  const readingEnriched = !!entry && isEnriched;
+  useEffect(() => {
+    if (!readingEnriched) return;
+    void markFirstCompletionSeen().catch((e: unknown) => {
+      Sentry.captureException(e, { tags: { flow: 'firstCompletionSeen' } });
+    });
+  }, [readingEnriched]);
 
   // Per-entry parts + people, once analysis is complete. Keyed by id, so quick
   // navigation can never show another entry's rows, and a failure is its own

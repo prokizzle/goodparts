@@ -1,5 +1,6 @@
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { HitTarget } from '../../../design-tokens/spacing';
 import type { FSPart } from '../../../store/journalStore';
 import { confirmDestructive } from '../../primitives/confirmDestructive';
 import { PromptCardList } from '../promptCards/PromptCardList';
@@ -48,6 +49,11 @@ const renderList = (over: Partial<ListProps> = {}) =>
 
 beforeEach(() => jest.clearAllMocks());
 
+const LOCAL_PROVENANCE = 'The Critic · came up 4 times';
+const SERVER_PROVENANCE = 'From your recent entries';
+/** A card's body: the one button that holds its headline and provenance and opens the prompt. */
+const bodyFor = (text: string, provenance: string) => screen.getByRole('button', { name: `${text}, ${provenance}` });
+
 /** Every rendered text, top to bottom. */
 const textsInOrder = () => screen.queryAllByText(/\S/).map((node) => String(node.props.children));
 
@@ -86,29 +92,63 @@ it('names each Record button after its prompt', async () => {
   expect(screen.getByRole('button', { name: `Record: ${options[1].text}` })).toBeTruthy();
 });
 
-it('announces the headline as a button that opens the prompt, when it can open', async () => {
-  await renderList();
-  const headline = screen.getByRole('button', { name: options[0].text });
-  expect(headline.props.accessibilityHint).toBe('Opens where this question comes from');
+// F3: the headline alone was the target, so a tap on the provenance line or beside a short
+// question did nothing.
+it('opens the prompt from the headline and the provenance line, as one button at least HitTarget tall', async () => {
+  const onOpen = jest.fn();
+  await renderList({ onOpen });
+  const body = bodyFor(options[1].text, LOCAL_PROVENANCE);
+  expect(body.props.accessibilityHint).toBe('Opens where this question comes from');
+  expect(StyleSheet.flatten(body.props.style).minHeight).toBeGreaterThanOrEqual(HitTarget);
+  expect(within(body).getByText(options[1].text)).toBeTruthy();
+  expect(within(body).getByText(LOCAL_PROVENANCE)).toBeTruthy();
+
+  await fireEvent.press(screen.getByText(LOCAL_PROVENANCE));
+  expect(onOpen).toHaveBeenCalledWith('part:p2');
 });
 
-it('shows the headline as plain text when there is nowhere to open yet', async () => {
+it('keeps Record and the menu out of the body, so a screen reader reaches each on its own', async () => {
+  await renderList();
+  for (const [text, provenance] of [[options[0].text, SERVER_PROVENANCE], [options[1].text, LOCAL_PROVENANCE]]) {
+    const body = bodyFor(text, provenance);
+    expect(within(body).queryByRole('button', { name: /^Record: / })).toBeNull();
+    expect(within(body).queryByRole('button', { name: /^Options: / })).toBeNull();
+  }
+  expect(screen.getByRole('button', { name: `Options: ${options[0].text}` })).toBeTruthy();
+});
+
+it('shows the headline and provenance as plain text when there is nowhere to open yet', async () => {
   await renderList({ onOpen: undefined });
   expect(screen.getByText(options[0].text)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: options[0].text })).toBeNull();
-  expect(screen.queryByRole('button', { name: options[1].text })).toBeNull();
+  expect(screen.getByText(SERVER_PROVENANCE)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: `${options[0].text}, ${SERVER_PROVENANCE}` })).toBeNull();
+  expect(screen.queryByRole('button', { name: `${options[1].text}, ${LOCAL_PROVENANCE}` })).toBeNull();
 });
 
 it('offers Stop asking this only on server prompts', async () => {
   await renderList();
-  // ContentMenu's own trigger label for an actions-only menu.
-  expect(screen.getAllByLabelText('Options for this prompt')).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: /^Options: / })).toHaveLength(1);
+});
+
+// Record reads "Record: <text>"; a menu named only "Options for this prompt" said nothing about
+// which card it sat on, and every card's menu had the same name.
+it('names each menu after its prompt, so no two controls on the list share a name', async () => {
+  const servers = [
+    { id: 's1', text: 'What would rest look like today?', subject: null },
+    { id: 's2', text: 'Who did you feel close to this week?', subject: null },
+  ];
+  await renderList({ options: servers });
+  expect(screen.getByRole('button', { name: `Options: ${servers[0].text}` })).toBeTruthy();
+  expect(screen.getByRole('button', { name: `Options: ${servers[1].text}` })).toBeTruthy();
+  const names = screen.getAllByRole('button').map((b) => b.props.accessibilityLabel);
+  expect(names).toHaveLength(6);
+  expect(new Set(names).size).toBe(names.length);
 });
 
 it('retires the server prompt only after the destructive confirm', async () => {
   const onDismiss = jest.fn();
   await renderList({ onDismiss });
-  await fireEvent.press(screen.getByLabelText('Options for this prompt'));
+  await fireEvent.press(screen.getByRole('button', { name: `Options: ${options[0].text}` }));
   await fireEvent.press(screen.getByLabelText('Stop asking this'));
 
   const mockConfirm = confirmDestructive as jest.Mock;
@@ -156,14 +196,31 @@ it('puts the headline first, then where it comes from, then Record', async () =>
   expect(provenance).toBeLessThan(texts.indexOf('Record'));
 });
 
-it('keeps the menu on the headline row of a server prompt, not above it', async () => {
+// The prompt a live take is answering must not be retired out from under it.
+it('holds the menu back while a take is in flight', async () => {
+  await renderList({ takeInFlight: true });
+  const menu = screen.getByRole('button', { name: `Options: ${options[0].text}` });
+  expect(menu).toBeDisabled();
+  await fireEvent.press(menu);
+  expect(screen.queryByLabelText('Stop asking this')).toBeNull();
+});
+
+it('keeps the menu without mic access, since retiring a prompt records nothing', async () => {
+  await renderList({ recordDisabled: true });
+  const menu = screen.getByRole('button', { name: `Options: ${options[0].text}` });
+  expect(menu).not.toBeDisabled();
+  await fireEvent.press(menu);
+  expect(screen.getByLabelText('Stop asking this')).toBeTruthy();
+});
+
+it('keeps the menu beside the body of a server prompt, and Record under both', async () => {
   await renderList();
-  const menu = screen.getByLabelText('Options for this prompt');
+  const menu = screen.getByRole('button', { name: `Options: ${options[0].text}` });
   let row = menu.parent;
   while (row && within(row).queryByText(options[0].text) === null) row = row.parent;
   expect(row).not.toBeNull();
-  // The row that holds the menu and the headline holds nothing else: no provenance, no Record.
-  expect(within(row!).queryByText('From your recent entries')).toBeNull();
+  // The row that holds the menu holds the body (headline and provenance) and nothing else.
+  expect(within(row!).getByText(SERVER_PROVENANCE)).toBeTruthy();
   expect(within(row!).queryByRole('button', { name: /^Record: / })).toBeNull();
 });
 

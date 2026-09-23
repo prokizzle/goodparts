@@ -1,14 +1,21 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { HitTarget } from '../../../design-tokens/spacing';
 import { confirmDestructive } from '../../primitives/confirmDestructive';
 import JournalTab from '../../../../app/(tabs)/journal';
 import { useJournalStore } from '../../../store/journalStore';
+import { hasSeenFirstCompletion, markFirstCompletionSeen } from '../../../services/firstCompletionSeen';
 
 let mockMicGranted: boolean | null = true;
 const mockRefreshPermission = jest.fn();
-const mockBeginRecord = jest.fn(() => false);
+type BeginRecordOpts = { onStart?: () => void; promptText?: string; subject?: unknown };
+const mockBeginRecord = jest.fn((_id: string | null, _opts?: BeginRecordOpts) => false);
+/** A start the provider dispatches: like the provider, it runs opts.onStart first. */
+const dispatchStart = (_id: string | null, opts?: BeginRecordOpts) => {
+  opts?.onStart?.();
+  return true;
+};
 // What useRecording() returns; each test starts from the idle state below.
 const IDLE_RECORDING = { recording: false, takeInFlight: false, error: null as string | null, hint: null as string | null };
 let mockRecordingState = { ...IDLE_RECORDING };
@@ -34,7 +41,11 @@ jest.mock('../../../theme/ThemeContext', () => {
   return { useTheme: () => ({ colors, type: makeTypography(colors) }) };
 });
 jest.mock('../../primitives/confirmDestructive', () => ({ confirmDestructive: jest.fn() }));
-jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
+// A marker per glyph, with no text, so which glyph the empty prompt wears is checkable.
+jest.mock('../../GoodPartsIcon', () => {
+  const { View } = jest.requireActual('react-native');
+  return { GoodPartsIcon: ({ name }: { name: string }) => <View testID={`icon-${name}`} /> };
+});
 // The real menu opens a sheet; the stand-in exposes each action as a button.
 jest.mock('../../ContentMenu', () => {
   const { TouchableOpacity: Touchable, Text: Label } = jest.requireActual('react-native');
@@ -48,9 +59,11 @@ jest.mock('../../ContentMenu', () => {
   };
 });
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
-jest.mock('../firstCompletionHandoff', () => ({ firstCompletionHandoff: () => null }));
+// The entry the one-time handoff would open, or null for none (its rules have their own tests).
+let mockHandoffTarget: string | null = null;
+jest.mock('../firstCompletionHandoff', () => ({ firstCompletionHandoff: () => mockHandoffTarget }));
 jest.mock('../../../services/firstCompletionSeen', () => ({
-  hasSeenFirstCompletion: jest.fn().mockResolvedValue(true),
+  hasSeenFirstCompletion: jest.fn(),
   markFirstCompletionSeen: jest.fn(),
 }));
 jest.mock('../../recording/RecordingProvider', () => ({
@@ -88,9 +101,10 @@ jest.mock('../index', () => {
     },
   };
 });
-jest.mock('../FeedStatus', () => ({ OfflineBanner: () => null }));
+
 jest.mock('../journalSelectors', () => ({
   formatTodayLabel: () => 'Sunday',
+  emptyPromptIcon: jest.requireActual('../selectors/entries').emptyPromptIcon,
   journalEmptyPrompt: (
     count: number,
     a: number,
@@ -107,7 +121,8 @@ jest.mock('../journalSelectors', () => ({
     return loading ? { text: 'Gathering your journal…', action: 'none' } : { text: 'Nothing here yet.', action: 'record' };
   },
 }));
-jest.mock('../../../hooks/useNetworkStatus', () => ({ useNetworkStatus: () => true }));
+let mockOnline = true;
+jest.mock('../../../hooks/useNetworkStatus', () => ({ useNetworkStatus: () => mockOnline }));
 jest.mock('../../../store/journalStoreSelectors', () => ({
   selectDisplayEntries: (s: { entries: unknown[] }) => s.entries,
   selectTopInsight: () => mockInsight,
@@ -154,6 +169,9 @@ const SPEAK_FREELY = 'Or just speak freely';
 
 /** Every prompt card's Record button, in list order. */
 const recordButtons = () => screen.getAllByRole('button', { name: /^Record: / });
+/** What a record control hands beginRecord: the option's text and subject, and the hook that
+ *  hears the start dispatch (on the tap, or later from the consent sheet's Accept). */
+const recordOpts = (promptText: string | undefined, subject: unknown) => ({ promptText, subject, onStart: expect.any(Function) });
 const speakFreely = () => screen.getByRole('button', { name: SPEAK_FREELY });
 /** Every rendered text, top to bottom, for asserting what comes before what on the screen. */
 const textsInOrder = () => screen.queryAllByText(/\S/).map((node) => String(node.props.children));
@@ -176,6 +194,10 @@ beforeEach(() => {
   mockInsight = null;
   mockIsFocused = true;
   mockDayPrompt = null;
+  mockOnline = true;
+  mockHandoffTarget = null;
+  (hasSeenFirstCompletion as jest.Mock).mockResolvedValue(true);
+  (markFirstCompletionSeen as jest.Mock).mockResolvedValue(undefined);
   state = {};
   setState({
     entries: [{ id: 'e1' }],
@@ -241,6 +263,20 @@ describe('JournalTab', () => {
     expect(screen.getByRole('button', { name: 'See all insights' })).toBeTruthy();
   });
 
+  // Two "See all" links on one screen: each is announced by where it goes, and they look alike.
+  it("draws the insight's See all like Recent's, and names each by its target", async () => {
+    mockInsight = { id: 'i1', title: 'The Critic softened this week' };
+    await render(<JournalTab />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'See all insights' }));
+    expect(mockPush).toHaveBeenLastCalledWith('/insights');
+    await fireEvent.press(screen.getByRole('button', { name: 'See all entries' }));
+    expect(mockPush).toHaveBeenLastCalledWith('/history');
+
+    const [insightLink, recentLink] = screen.getAllByText('See all');
+    expect(StyleSheet.flatten(insightLink.props.style)).toEqual(StyleSheet.flatten(recentLink.props.style));
+  });
+
   it('renders a card for each record-answerable prompt, in order, then Speak freely', async () => {
     setState({ serverPrompts: [prompt('a'), prompt('b')] });
     await render(<JournalTab />);
@@ -260,7 +296,7 @@ describe('JournalTab', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: 'Record: Prompt a' }));
 
-    expect(mockBeginRecord).toHaveBeenCalledWith('a', { promptText: 'Prompt a', subject: null, promptKey: 'a' });
+    expect(mockBeginRecord).toHaveBeenCalledWith('a', { ...recordOpts('Prompt a', null), promptKey: 'a' });
   });
 
   // GOO-716: the screen used to hand the fallback over as bare text, so a take answering
@@ -297,7 +333,7 @@ describe('JournalTab', () => {
     await fireEvent.press(speakFreely());
 
     expect(mockBeginRecord).toHaveBeenCalledTimes(1);
-    expect(mockBeginRecord).toHaveBeenCalledWith(null, { promptText: undefined, subject: null });
+    expect(mockBeginRecord).toHaveBeenCalledWith(null, recordOpts(undefined, null));
   });
 
   // Review Focus #5. Its empty Recent section is the Recent strip's own case (Ruling 5).
@@ -312,17 +348,63 @@ describe('JournalTab', () => {
     expect(screen.queryByRole('button', { name: 'See all insights' })).toBeNull();
   });
 
-  // Ruling 4: the headline opens /prompt/[key] now that the route exists (GOO-722).
-  it("opens a card's prompt detail by its key when its text is pressed", async () => {
+  // Ruling 4: the card body opens /prompt/[key] now that the route exists (GOO-722). The body is
+  // the headline with its provenance line (GOO-726).
+  it("opens a card's prompt detail by its key when its body is pressed", async () => {
     await render(<JournalTab />);
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Prompt a' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Prompt a, Something new to explore' }));
     expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/prompt/[key]', params: { key: 'a' } });
 
-    await fireEvent.press(screen.getByRole('button', { name: DEFAULT_DAILY }));
+    await fireEvent.press(screen.getByRole('button', { name: `${DEFAULT_DAILY}, Today's question` }));
     expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/prompt/[key]', params: { key: 'daily' } });
     expect(mockBeginRecord).not.toHaveBeenCalled();
   });
+});
+
+describe('JournalTab, the first-completion handoff', () => {
+  const entryPush = { pathname: '/entry/[id]', params: { id: 'e1' } };
+
+  it('opens the first finished entry once, and marks the moment seen first', async () => {
+    mockHandoffTarget = 'e1';
+    (hasSeenFirstCompletion as jest.Mock).mockResolvedValue(false);
+    await render(<JournalTab />);
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(entryPush));
+    expect(markFirstCompletionSeen).toHaveBeenCalledTimes(1);
+  });
+
+  // GOO-726: home read the flag once, on mount, and kept it. The user opened the entry
+  // themselves (the entry screen burns the flag), came back, and home pushed it again.
+  it('does not reopen an entry once the flag was burned elsewhere since home read it', async () => {
+    mockHandoffTarget = 'e1';
+    (hasSeenFirstCompletion as jest.Mock).mockResolvedValueOnce(false).mockResolvedValue(true);
+    await render(<JournalTab />);
+
+    await waitFor(() => expect(hasSeenFirstCompletion).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(mockPush).not.toHaveBeenCalledWith(entryPush);
+    expect(markFirstCompletionSeen).not.toHaveBeenCalled();
+  });
+
+  it('skips the moment when the flag cannot be read back at the handoff', async () => {
+    mockHandoffTarget = 'e1';
+    (hasSeenFirstCompletion as jest.Mock).mockResolvedValueOnce(false).mockRejectedValue(new Error('storage'));
+    await render(<JournalTab />);
+
+    await waitFor(() => expect(hasSeenFirstCompletion).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(mockPush).not.toHaveBeenCalledWith(entryPush);
+  });
+});
+
+// Home shows three entries and never pages, so offline there is not about loading more.
+it("tells home it is offline without promising more entries to load", async () => {
+  mockOnline = false;
+  await render(<JournalTab />);
+
+  expect(screen.getByText("You're offline. Your journal will catch up when you reconnect.")).toBeTruthy();
+  expect(screen.queryByText(/load more/)).toBeNull();
 });
 
 describe('JournalTab, the Recent strip', () => {
@@ -336,7 +418,7 @@ describe('JournalTab, the Recent strip', () => {
     expect(texts.indexOf('Recent')).toBeGreaterThan(texts.indexOf(SPEAK_FREELY));
     expect(rowIds()).toEqual(['e1', 'e2', 'e3']);
 
-    await fireEvent.press(screen.getByRole('button', { name: 'See all' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'See all entries' }));
 
     expect(mockPush).toHaveBeenCalledWith('/history');
   });
@@ -345,7 +427,7 @@ describe('JournalTab, the Recent strip', () => {
     await render(<JournalTab />);
 
     expect(rowIds()).toEqual(['e1']);
-    expect(screen.getByRole('button', { name: 'See all' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'See all entries' })).toBeTruthy();
   });
 
   // Review Focus #5's empty Recent section (Ruling 5): a new user, with no entries, no insight
@@ -357,7 +439,7 @@ describe('JournalTab, the Recent strip', () => {
     expect(screen.getByText('Recent')).toBeTruthy();
     expect(rowIds()).toEqual([]);
     expect(screen.getByText('Nothing here yet.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'See all' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'See all entries' })).toBeNull();
     expect(screen.queryByText('See all')).toBeNull();
     expect(screen.queryByLabelText(/Open insight/)).toBeNull();
     expect(recordButtons()).toHaveLength(1);
@@ -407,7 +489,7 @@ describe('JournalTab, microphone access and a live take', () => {
     expect(mockFooterProps.current).toEqual({ error: 'Could not start recording', hint: 'Voice model is preparing' });
     expect(speakFreely()).not.toBeDisabled();
     await fireEvent.press(speakFreely());
-    expect(mockBeginRecord).toHaveBeenCalledWith(null, { promptText: undefined, subject: null });
+    expect(mockBeginRecord).toHaveBeenCalledWith(null, recordOpts(undefined, null));
   });
 
   // beginRecord is a stop toggle during a take, so an enabled control here would end it.
@@ -463,6 +545,8 @@ describe('JournalTab, where a blocked start is reported', () => {
     const texts = textsInOrder();
     expect(texts.indexOf(STATUS)).toBeGreaterThan(texts.indexOf('Prompt b'));
     expect(texts.indexOf(STATUS)).toBeLessThan(texts.indexOf(DEFAULT_DAILY));
+    // The card's Record pill sits at its leading edge, so the status under it starts there too.
+    expect(mockFooterProps.current).toEqual({ error: null, hint: HINT, align: 'start' });
   });
 
   it('shows the hint directly under Speak freely after a free take', async () => {
@@ -474,6 +558,8 @@ describe('JournalTab, where a blocked start is reported', () => {
     expect(screen.getAllByTestId('record-status')).toHaveLength(1);
     const texts = textsInOrder();
     expect(texts.indexOf(STATUS)).toBe(texts.indexOf(SPEAK_FREELY) + 1);
+    // Speak freely's row is centred, and so is the status under it.
+    expect(mockFooterProps.current).toEqual({ error: null, hint: HINT });
   });
 
   it('shows the status above the list when nothing on home was tapped', async () => {
@@ -481,6 +567,7 @@ describe('JournalTab, where a blocked start is reported', () => {
     await render(<JournalTab />);
 
     expectAboveTheList();
+    expect(mockFooterProps.current).toEqual({ error: null, hint: HINT });
   });
 
   it('moves the status above the list once the pressed card has left it', async () => {
@@ -521,6 +608,72 @@ describe('JournalTab, where a blocked start is reported', () => {
 
     expect(mockMicAccessProps.current).toEqual({ onGranted: mockRefreshPermission });
     expect(screen.queryAllByTestId('record-status')).toHaveLength(0);
+  });
+});
+
+// GOO-726: the status under a Record is drawn text, which reaches no one who cannot see it.
+describe('JournalTab, a blocked start is announced', () => {
+  const HINT = 'Voice model is preparing';
+  let announce: jest.SpyInstance;
+  beforeEach(() => {
+    announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  });
+  afterEach(() => announce.mockRestore());
+
+  it('announces the hint a refused Record raises, on every refused tap', async () => {
+    mockBeginRecord.mockImplementation(() => {
+      mockRecordingState = { ...IDLE_RECORDING, hint: HINT };
+      return false;
+    });
+    await render(<JournalTab />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Record: Prompt a' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Record: Prompt a' }));
+
+    expect(announce).toHaveBeenCalledTimes(2);
+    expect(announce).toHaveBeenLastCalledWith(HINT);
+  });
+
+  it('announces the error a dispatched free take fails with, once it arrives', async () => {
+    mockBeginRecord.mockImplementation(dispatchStart);
+    await render(<JournalTab />);
+
+    await fireEvent.press(speakFreely());
+    expect(announce).not.toHaveBeenCalled();
+    mockRecordingState = { ...IDLE_RECORDING, error: 'Could not start recording' };
+    await screen.rerender(<JournalTab />);
+
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenLastCalledWith('Could not start recording');
+  });
+
+  // The consent sheet holds the take, so the tap itself is refused with nothing to say. The
+  // sheet's Accept dispatches it later through opts.onStart, and a start that then fails must
+  // still be spoken.
+  it('announces the error a take the consent sheet held fails with, after Accept', async () => {
+    let held: BeginRecordOpts | undefined;
+    mockBeginRecord.mockImplementation((_id, opts) => {
+      held = opts;
+      return false;
+    });
+    await render(<JournalTab />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Record: Prompt a' }));
+    await act(async () => held?.onStart?.());
+    expect(announce).not.toHaveBeenCalled();
+    mockRecordingState = { ...IDLE_RECORDING, error: 'Could not start recording' };
+    await screen.rerender(<JournalTab />);
+
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenLastCalledWith('Could not start recording');
+  });
+
+  it('announces nothing for a status no tap on home raised', async () => {
+    mockRecordingState = { ...IDLE_RECORDING, hint: HINT };
+    await render(<JournalTab />);
+
+    expect(screen.getByTestId('record-status')).toBeTruthy();
+    expect(announce).not.toHaveBeenCalled();
   });
 });
 
@@ -617,9 +770,11 @@ it('records a free take from the empty journal prompt once the mic is granted', 
   setState({ entries: [] });
   await render(<JournalTab />);
 
+  // Home's empty prompt is a record control, so it wears the mic (History's never does).
+  expect(within(screen.getByRole('button', { name: 'Nothing here yet.' })).getByTestId('icon-mic')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Nothing here yet.' }));
 
-  expect(mockBeginRecord).toHaveBeenCalledWith(null, { promptText: undefined, subject: null });
+  expect(mockBeginRecord).toHaveBeenCalledWith(null, recordOpts(undefined, null));
 });
 
 // The empty prompt starts the same free take as Speak freely, so its status goes to the same

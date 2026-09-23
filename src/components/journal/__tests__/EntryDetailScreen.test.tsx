@@ -5,6 +5,7 @@ import * as Sentry from '@sentry/react-native';
 import EntryDetail from '../../../../app/entry/[id]';
 import { useJournalStore } from '../../../store/journalStore';
 import { CRISIS_RESOURCES } from '../../../data/crisisResources';
+import { markFirstCompletionSeen } from '../../../services/firstCompletionSeen';
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -26,6 +27,7 @@ jest.mock('../../../theme/ThemeContext', () => {
 jest.mock('../../ContentMenu', () => ({ ContentMenu: () => null }));
 jest.mock('../../ReflectButton', () => ({ ReflectButton: () => null }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
+jest.mock('../../../services/firstCompletionSeen', () => ({ markFirstCompletionSeen: jest.fn() }));
 
 const mockStore = useJournalStore as unknown as jest.Mock;
 
@@ -56,9 +58,50 @@ function mountStore(overrides: Record<string, unknown> = {}) {
   return state;
 }
 
+const mockMarkSeen = markFirstCompletionSeen as jest.Mock;
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockId = 'entry-1';
+  mockMarkSeen.mockResolvedValue(undefined);
+});
+
+// GOO-726: someone who has read an enriched entry has seen what enrichment produces, so home's
+// one-time handoff must not push that entry (or any other) at them when they come back.
+describe('EntryDetail, the first-completion handoff', () => {
+  it('marks the handoff seen once an enriched entry is open', async () => {
+    mountStore();
+    await render(<EntryDetail />);
+    await waitFor(() => expect(mockMarkSeen).toHaveBeenCalledTimes(1));
+  });
+
+  it('leaves it unmarked while the entry is still in the pipeline, and marks it when it lands', async () => {
+    const state = mountStore({ entries: [entry('entry-1', 'analyzing')] });
+    const view = await render(<EntryDetail />);
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+
+    mountStore({ ...state, pipelineStatuses: { 'entry-1': { status: 'enriched' } } });
+    await view.rerender(<EntryDetail />);
+    await waitFor(() => expect(mockMarkSeen).toHaveBeenCalledTimes(1));
+  });
+
+  it('leaves it unmarked for a failed entry, which shows nothing enrichment produces', async () => {
+    mountStore({ entries: [entry('entry-1', 'failed')] });
+    await render(<EntryDetail />);
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed write and keeps the entry on screen', async () => {
+    const failure = new Error('storage full');
+    mockMarkSeen.mockRejectedValue(failure);
+    mountStore();
+    await render(<EntryDetail />);
+
+    await waitFor(() =>
+      expect(Sentry.captureException).toHaveBeenCalledWith(failure, { tags: { flow: 'firstCompletionSeen' } }),
+    );
+    expect(screen.getAllByText('Sunday').length).toBeGreaterThan(0);
+  });
 });
 
 describe('EntryDetail', () => {
