@@ -27,12 +27,8 @@ import {
   selectPartitionedJobs,
   selectGeneratedPrompts,
 } from '../../src/store/journalStoreSelectors';
-import {
-  pickPrompt,
-  buildPromptOptions,
-  filterRecordAnswerablePrompts,
-  type PromptOption,
-} from '../../src/components/journal/promptGenerator';
+import { filterRecordAnswerablePrompts, type PromptOption } from '../../src/components/journal/promptGenerator';
+import { selectHomePromptOptions } from '../../src/components/journal/homePromptOptions';
 import { firstSessionPrompt } from '../../src/components/journal/firstSessionPrompt';
 import { getOnboardingProfile, type OnboardingProfile } from '../../src/services/onboardingProfile';
 import type { JournalEntry } from '../../src/data/model';
@@ -185,7 +181,6 @@ export default function JournalTab() {
   // boundary is local midnight, not UTC.
   const prompts = useJournalStore((s) => selectGeneratedPrompts(s, onboardingSeedFor(onboardingSeed, s.uid)));
   const localDay = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000);
-  const dayPrompt = pickPrompt(prompts, localDay);
 
   // The top-ranked server prompt (gap_fill / enrich) wins over the daily
   // reflective one. The server regenerates the set each entry, so an answered
@@ -193,33 +188,32 @@ export default function JournalTab() {
   const serverPrompts = useJournalStore((s) => s.serverPrompts);
   const parts = useJournalStore((s) => s.parts);
   const mentions = useJournalStore((s) => s.mentions);
-  // Only prompts a recording answers (reflect / gap_fill / enrich) belong on the card —
-  // disambiguate (merge) and rename (GOO-296) prompts are acted on from the Parts
-  // screen, so allowlist the record-answerable types.
-  const recordAnswerable = filterRecordAnswerablePrompts(serverPrompts);
   // The first-session hook (GOO-379): with exactly one entry, enriched, lead with a
   // prompt naming a part or person found in it. Null in every other case — including
   // the window before the post-enrichment prompt has arrived — and null renders
-  // nothing extra, so the card is untouched for everyone else.
+  // nothing extra, so the card is untouched for everyone else. It reads only the
+  // record-answerable prompts: disambiguate (merge) and rename (GOO-296) prompts are
+  // acted on from the Parts screen, never by recording.
   const firstSession = firstSessionPrompt({
     entries,
     liveStatuses: pipelineStatuses,
     parts,
     mentions,
-    prompts: recordAnswerable,
+    prompts: filterRecordAnswerablePrompts(serverPrompts),
   });
   // The record card's swipeable prompt options: the first-session lead (when there is
   // one) + the record-answerable server prompts (priority order) + the daily
   // reflective fallback (GOO-316). The fallback keeps the daily prompt's subject, so a
   // take answering "What is the Critic trying to protect you from?" is stored against
-  // the Critic (GOO-716).
-  const promptOptions = buildPromptOptions(
-    recordAnswerable,
-    dayPrompt
-      ? { text: dayPrompt.text, subject: dayPrompt.subject }
-      : { text: "What's asking for your attention right now?", subject: null },
+  // the Critic (GOO-716). Built by the shared selector in homePromptOptions, so any
+  // screen given the same input builds the same options. A local prompt's key names the
+  // day's slot, not its text (see promptOptionKey).
+  const promptOptions = selectHomePromptOptions({
+    serverPrompts,
+    generated: prompts,
+    localDay,
     firstSession,
-  );
+  });
   // Which option is selected for recording. The derived clamp keeps the first
   // render valid; the effect then writes the clamp back into state so a later
   // regrow of the pool doesn't spring the pager back to a stale index (e.g. a
