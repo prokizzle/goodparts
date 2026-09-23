@@ -1,0 +1,346 @@
+import React from 'react';
+import { AppState, Button, type AppStateStatus } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import * as LocalAuthentication from 'expo-local-authentication';
+import { AppLockGate } from '../../AppLockGate';
+import type { PendingTranscription } from '../../../store/pendingTranscriptions';
+import { RecordingProvider, useRecording } from '../RecordingProvider';
+
+// The provider retires the answered server prompt when a take stops (GOO-318, moved here from
+// the journal tab in GOO-719), so a take started from any screen retires its prompt even after
+// that screen is gone. The id is recorded only when a start is actually dispatched: a blocked
+// start must never consume the prompt it was offered. A take that is queued retires its prompt
+// too, which covers the stops the provider never sees (App Lock unmounts it; a take auto-stopped
+// during startup never flips `recording`).
+
+const mockRetire = jest.fn();
+const mockAddPending = jest.fn();
+const mockHandleMic = jest.fn();
+const mockStore = {
+  uid: 'owner',
+  trialEntriesUsed: 0,
+  subscriptionStatus: undefined,
+  clearPendingTranscriptions: jest.fn(),
+  addPendingTranscription: mockAddPending,
+  retireServerPrompt: mockRetire,
+};
+let mockSetRecording: (recording: boolean) => void = () => {};
+// The options the provider last handed the flow. The real hook keeps them in a ref that the
+// module-level transcription callbacks read, so the last render's copy is the one that runs,
+// and it keeps running after the provider unmounts.
+let mockFlowOptions: { addPendingTranscription: (pending: PendingTranscription) => void } | null = null;
+let mockEngine = 'whisperOnDevice';
+let mockModelPhase = 'ready';
+let mockTrialBlocked = false;
+
+jest.mock('../../../store/journalStore', () => ({
+  useJournalStore: Object.assign((selector: (s: typeof mockStore) => unknown) => selector(mockStore), {
+    getState: () => mockStore,
+  }),
+}));
+// Real React state, so the test can flip `recording` the way the flow does when native
+// capture starts and when any surface (the sheet, an auto-stop) ends the take.
+jest.mock('../../../hooks/useRecordingFlow', () => ({
+  useRecordingFlow: (options: { addPendingTranscription: (pending: PendingTranscription) => void }) => {
+    const { useState } = jest.requireActual<typeof import('react')>('react');
+    const [isRecording, setIsRecording] = useState(false);
+    mockSetRecording = setIsRecording;
+    mockFlowOptions = options;
+    return { isRecording, duration: 0, error: null, hint: null, handleMic: mockHandleMic, stop: jest.fn() };
+  },
+}));
+// AppLockGate, for the case where locking the app unmounts the provider mid-take.
+jest.mock('expo-local-authentication', () => ({
+  hasHardwareAsync: jest.fn(async () => true),
+  isEnrolledAsync: jest.fn(async () => true),
+  authenticateAsync: jest.fn(async () => ({ success: true })),
+}));
+jest.mock('../../../services/appLockPreferences', () => ({
+  getAppLock: jest.fn(async () => ({ enabled: true })),
+}));
+jest.mock('../../../theme/ThemeContext', () => {
+  const { Colors } = jest.requireActual<typeof import('../../../design-tokens/colors')>(
+    '../../../design-tokens/colors',
+  );
+  const { makeTypography } = jest.requireActual<typeof import('../../../design-tokens/typography')>(
+    '../../../design-tokens/typography',
+  );
+  return { useTheme: () => ({ colors: Colors, type: makeTypography(Colors) }) };
+});
+jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
+jest.mock('../../../hooks/useWhisperModelPreparation', () => ({
+  useWhisperModelPreparation: () => ({ state: { phase: mockModelPhase }, retry: jest.fn() }),
+}));
+jest.mock('../../../data/trial', () => ({
+  shouldBlockRecordingForTrial: () => mockTrialBlocked,
+  isTrialExhaustedError: () => false,
+}));
+jest.mock('../../../services/recording', () => ({
+  resumeTranscriptionForSession: jest.fn(), markJobSubmitted: jest.fn(),
+}));
+jest.mock('../../../services/eyesClosedMode', () => ({ isEyesClosedRecordingEnabled: () => false }));
+jest.mock('../../../revenuecat/provider', () => ({ useRevenueCat: () => ({ isPro: true }) }));
+jest.mock('../../../services/transcription/registry', () => ({
+  activeTranscriberId: () => mockEngine, ON_DEVICE_TRANSCRIPTION_SELECTABLE: false,
+}));
+jest.mock('../../../services/transcriptionPreference', () => ({
+  bindUnboundCloudConsent: jest.fn(),
+  cachedTranscriptionPreference: () => ({ choice: null, cloudConsents: {} }),
+  saveCloudConsent: jest.fn(async () => true),
+}));
+jest.mock('../../PaywallView', () => ({ PaywallView: () => null }));
+jest.mock('../RecordModal', () => ({ RecordModal: () => null }));
+jest.mock('../RecordingSheet', () => ({ RecordingSheet: () => null }));
+jest.mock('../TranscriptionConsentModal', () => ({
+  TranscriptionConsentModal: ({ visible, onAccept, onDecline }: {
+    visible: boolean; onAccept: () => void; onDecline: () => void;
+  }) => {
+    const { Button, View } = require('react-native');
+    return visible ? <View><Button title="Accept" onPress={onAccept} /><Button title="Decline" onPress={onDecline} /></View> : null;
+  },
+}));
+
+function Controls() {
+  const { beginRecord } = useRecording();
+  return (
+    <>
+      <Button title="Answer s1" onPress={() => beginRecord('s1')} />
+      <Button title="Answer s2" onPress={() => beginRecord('s2')} />
+      <Button title="Speak freely" onPress={() => beginRecord(null)} />
+    </>
+  );
+}
+
+async function press(title: string) {
+  await fireEvent.press(screen.getByText(title));
+}
+
+/** Native capture comes up, then the take ends — from whatever surface stopped it. */
+async function recordThenStop() {
+  await act(async () => mockSetRecording(true));
+  await act(async () => mockSetRecording(false));
+}
+
+/** recording.ts has persisted the stopped take and queued it. Its module-level onPending reaches
+ *  the store through the options the provider last rendered, mounted or not. */
+async function queueTake(promptId: string | null) {
+  await act(async () =>
+    mockFlowOptions?.addPendingTranscription({
+      jobId: 'job-1', durationSec: 12, promptId, createdAt: 1_700_000_000_000, status: 'transcribing',
+    }),
+  );
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockFlowOptions = null;
+  mockHandleMic.mockResolvedValue(undefined);
+  mockEngine = 'whisperOnDevice';
+  mockModelPhase = 'ready';
+  mockTrialBlocked = false;
+});
+
+it('retires the answered prompt once when its take stops', async () => {
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+  await press('Answer s1');
+  expect(mockHandleMic).toHaveBeenCalledWith('s1', null);
+
+  await act(async () => mockSetRecording(true));
+  expect(mockRetire).not.toHaveBeenCalled();
+  await act(async () => mockSetRecording(false));
+  expect(mockRetire).toHaveBeenCalledTimes(1);
+  expect(mockRetire).toHaveBeenCalledWith('s1');
+
+  // A later free take answers nothing, so its stop retires nothing more.
+  await press('Speak freely');
+  await recordThenStop();
+  expect(mockRetire).toHaveBeenCalledTimes(1);
+});
+
+it('retires nothing when a dispatched start never comes up', async () => {
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+  await press('Answer s1');
+  // The native start failed: `recording` never flipped true, so the prompt is not consumed.
+  expect(mockRetire).not.toHaveBeenCalled();
+
+  await press('Speak freely');
+  await recordThenStop();
+  expect(mockRetire).not.toHaveBeenCalled();
+});
+
+it('retires the prompt of a take held for cloud consent and started on accept', async () => {
+  mockEngine = 'cloudAssemblyAI';
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+  await press('Answer s1');
+  expect(mockHandleMic).not.toHaveBeenCalled();
+
+  await press('Accept');
+  expect(mockHandleMic).toHaveBeenCalledWith('s1', null);
+  await recordThenStop();
+  expect(mockRetire).toHaveBeenCalledTimes(1);
+  expect(mockRetire).toHaveBeenCalledWith('s1');
+});
+
+it('keeps the dispatched take’s prompt when a second start hits the single-start guard', async () => {
+  mockHandleMic.mockReturnValue(new Promise<void>(() => {})); // native start still settling
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+  await press('Answer s1');
+  await press('Answer s2');
+  expect(mockHandleMic).toHaveBeenCalledTimes(1);
+
+  await recordThenStop();
+  expect(mockRetire).toHaveBeenCalledTimes(1);
+  expect(mockRetire).toHaveBeenCalledWith('s1');
+});
+
+describe('a blocked start does not consume its prompt, even when a later free take stops', () => {
+  it('by the trial paywall', async () => {
+    mockTrialBlocked = true;
+    await render(<RecordingProvider><Controls /></RecordingProvider>);
+    await press('Answer s1');
+    expect(mockHandleMic).not.toHaveBeenCalled();
+
+    mockTrialBlocked = false;
+    await press('Speak freely');
+    expect(mockHandleMic).toHaveBeenCalledWith(null, null);
+    await recordThenStop();
+    expect(mockRetire).not.toHaveBeenCalled();
+  });
+
+  it('by a voice model that is not ready', async () => {
+    mockModelPhase = 'downloading';
+    await render(<RecordingProvider><Controls /></RecordingProvider>);
+    await press('Answer s1');
+    expect(mockHandleMic).not.toHaveBeenCalled();
+
+    mockModelPhase = 'ready';
+    await screen.rerender(<RecordingProvider><Controls /></RecordingProvider>);
+    await press('Speak freely');
+    expect(mockHandleMic).toHaveBeenCalledWith(null, null);
+    await recordThenStop();
+    expect(mockRetire).not.toHaveBeenCalled();
+  });
+
+  it('by a declined cloud consent', async () => {
+    mockEngine = 'cloudAssemblyAI';
+    await render(<RecordingProvider><Controls /></RecordingProvider>);
+    await press('Answer s1');
+    await press('Decline'); // drops the held s1 take
+    expect(mockHandleMic).not.toHaveBeenCalled();
+
+    // The free take asks again, and is accepted.
+    await press('Speak freely');
+    await press('Accept');
+    expect(mockHandleMic).toHaveBeenCalledWith(null, null);
+    await recordThenStop();
+    expect(mockRetire).not.toHaveBeenCalled();
+  });
+});
+
+describe('a queued take retires the prompt it answered', () => {
+  it('retires a server prompt, and still shows the pending card', async () => {
+    await render(<RecordingProvider><Controls /></RecordingProvider>);
+    await queueTake('s1');
+    expect(mockAddPending).toHaveBeenCalledWith(expect.objectContaining({ jobId: 'job-1', promptId: 's1' }));
+    expect(mockRetire).toHaveBeenCalledTimes(1);
+    expect(mockRetire).toHaveBeenCalledWith('s1');
+  });
+
+  it('retires nothing for a free take or a local prompt', async () => {
+    await render(<RecordingProvider><Controls /></RecordingProvider>);
+    await queueTake(null);
+    expect(mockAddPending).toHaveBeenCalledWith(expect.objectContaining({ jobId: 'job-1', promptId: null }));
+    expect(mockRetire).not.toHaveBeenCalled();
+  });
+
+  it('retires the prompt of a take auto-stopped during startup, which never flipped `recording`', async () => {
+    // Audio focus lost while native capture was starting: recording.ts stops and queues the take
+    // without ever sending isRecording:true, so no true -> false transition reaches the provider.
+    await render(<RecordingProvider><Controls /></RecordingProvider>);
+    await press('Answer s1');
+    await queueTake('s1');
+    expect(mockRetire).toHaveBeenCalledTimes(1);
+    expect(mockRetire).toHaveBeenCalledWith('s1');
+  });
+});
+
+it('retires the prompt when the screen that started the take is gone before it stops', async () => {
+  // Review Focus 3: start on a detail screen, leave it, stop from the recording sheet.
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+  await press('Answer s1');
+  await act(async () => mockSetRecording(true));
+  await screen.rerender(<RecordingProvider>{null}</RecordingProvider>);
+  expect(screen.queryByText('Answer s1')).toBeNull();
+
+  await act(async () => mockSetRecording(false));
+  expect(mockRetire).toHaveBeenCalledTimes(1);
+  expect(mockRetire).toHaveBeenCalledWith('s1');
+
+  // The queued take retires it again, which is harmless: retiring is an idempotent local filter.
+  await queueTake('s1');
+  expect(new Set(mockRetire.mock.calls.map(([id]) => id))).toEqual(new Set(['s1']));
+});
+
+describe('with App Lock on, leaving the app unmounts the provider mid-take', () => {
+  const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
+  let appStateListeners: ((state: AppStateStatus) => void)[] = [];
+
+  beforeEach(() => {
+    appStateListeners = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+      appStateListeners.push(listener);
+      return { remove: jest.fn() } as never;
+    });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  function changeAppState(state: AppStateStatus) {
+    appStateListeners.forEach((listener) => listener(state));
+  }
+
+  async function renderUnlocked() {
+    await render(
+      <AppLockGate>
+        <RecordingProvider><Controls /></RecordingProvider>
+      </AppLockGate>,
+    );
+    // The gate locks on mount and prompts; the mocked prompt succeeds.
+    await waitFor(() => expect(auth.authenticateAsync).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByText('Answer s1')).toBeTruthy());
+  }
+
+  it.each([
+    [
+      'iOS: the lock and the stop come from the same AppState event',
+      async () => act(async () => {
+        changeAppState('inactive');
+        mockSetRecording(false);
+      }),
+    ],
+    [
+      'Android: the take stops after its grace, long after the lock',
+      async () => {
+        await act(async () => changeAppState('background'));
+        await act(async () => mockSetRecording(false));
+      },
+    ],
+  ])('%s', async (_platform, leaveApp) => {
+    await renderUnlocked();
+    await press('Answer s1');
+    await act(async () => mockSetRecording(true));
+
+    await leaveApp();
+    // The provider is gone, so no true -> false transition ever reaches it.
+    expect(screen.getByText('GoodParts is locked')).toBeTruthy();
+    expect(screen.queryByText('Answer s1')).toBeNull();
+
+    await queueTake('s1');
+    expect(mockRetire).toHaveBeenCalledTimes(1);
+    expect(mockRetire).toHaveBeenCalledWith('s1');
+
+    // Unlocking remounts the provider with fresh refs, and it retires nothing more.
+    await act(async () => changeAppState('active'));
+    await waitFor(() => expect(screen.getByText('Answer s1')).toBeTruthy());
+    expect(mockRetire).toHaveBeenCalledTimes(1);
+  });
+});

@@ -7,6 +7,7 @@ import { useRevenueCat } from '../../revenuecat/provider';
 import { PaywallView } from '../PaywallView';
 import { isTrialExhaustedError, shouldBlockRecordingForTrial } from '../../data/trial';
 import type { ReflectSubject, ReflectSubjectRef } from '../../data/reflectSubject';
+import type { PendingTranscription } from '../../store/pendingTranscriptions';
 import { useWhisperModelPreparation } from '../../hooks/useWhisperModelPreparation';
 import { recordModelStatus } from './recordModelStatus';
 import { RecordModal } from './RecordModal';
@@ -27,6 +28,7 @@ import {
   saveTranscriptionChoice,
 } from '../../services/transcriptionPreference';
 import { declineCloudConsent } from './consentDecline';
+import { promptToRetire } from './promptRetirement';
 import { isEyesClosedRecordingEnabled } from '../../services/eyesClosedMode';
 
 interface BeginRecordOptions {
@@ -57,7 +59,10 @@ interface RecordingContextValue {
   error: string | null;
   hint: string | null;
   /** Toggle the mic (start when idle / stop when recording), behind the trial gate
-   *  and the single-start guard. `promptId` attributes the take on save. Returns
+   *  and the single-start guard. `promptId` attributes the take on save, and the
+   *  provider retires that server prompt when the take stops and again when it is
+   *  queued (GOO-318), whichever screen started it and whether or not that screen,
+   *  or the provider itself, is still mounted. Returns
    *  true when a fresh start was DISPATCHED (passed the gate + single-start guard);
    *  the async native start may still fail. Returns false for a stop, a blocked
    *  gate, or a start already in flight — callers key per-take state off that. */
@@ -110,7 +115,7 @@ export function useRecording(): RecordingContextValue {
 export function RecordingProvider({ children }: { children: ReactNode }) {
   const addEntry = useJournalStore((s) => s.addEntry);
   const storeSubmitAudioEntry = useJournalStore((s) => s.submitAudioEntry);
-  const addPendingTranscription = useJournalStore((s) => s.addPendingTranscription);
+  const storeAddPendingTranscription = useJournalStore((s) => s.addPendingTranscription);
   const failPendingTranscription = useJournalStore((s) => s.failPendingTranscription);
   const markOfflineTranscription = useJournalStore((s) => s.markOfflineTranscription);
   const resolvePendingTranscription = useJournalStore((s) => s.resolvePendingTranscription);
@@ -176,6 +181,30 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // The prompt the in-flight take answers, held for the life of the take so the sheet can
   // echo it. State, not a ref: the sheet has to re-render when it is set.
   const [activePromptText, setActivePromptText] = useState<string | undefined>(undefined);
+  // The server prompt the in-flight take answers (null for a free take or a local prompt),
+  // retired when the take stops so no surface offers it again (GOO-318). Written only where
+  // a start is dispatched, so a blocked start never consumes the prompt it was offered.
+  // Lives here, not on the screen that started the take, because the take outlives that
+  // screen (GOO-719). A ref: nothing renders from it.
+  const activePromptIdRef = useRef<string | null>(null);
+  // The previous `recording`, so only a real stop (true → false) retires the prompt.
+  const wasRecordingRef = useRef(false);
+  const retireServerPrompt = useJournalStore((s) => s.retireServerPrompt);
+  // A queued take retires the prompt it answered as well. This is the durable path, beside the
+  // immediate one in the effect below, which needs this provider mounted to see the stop. It is
+  // not always mounted: with App Lock on, AppLockGate unmounts it as soon as the app leaves the
+  // foreground, and leaving the foreground is exactly what auto-stops a take. A take auto-stopped
+  // during startup never flips `recording` at all. recording.ts calls this through onPending, at
+  // module level and via the flow's latest wiring, once the take is persisted, so it runs in both
+  // cases. A blocked or failed start is never queued, so it still consumes nothing. Replays of the
+  // card (Retry, relaunch, a consent resume) retire again, which is harmless: it is a local filter.
+  const addPendingTranscription = useCallback(
+    (pending: PendingTranscription) => {
+      storeAddPendingTranscription(pending);
+      if (pending.promptId) retireServerPrompt(pending.promptId);
+    },
+    [storeAddPendingTranscription, retireServerPrompt],
+  );
 
   const subscribed = isPro || subscriptionStatus === 'active' || subscriptionStatus === 'inGracePeriod';
 
@@ -279,6 +308,17 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     if (!recording) setActivePromptText(undefined);
   }, [recording]);
 
+  // Retire the answered prompt the moment its take stops (GOO-318), without waiting for the WAV
+  // to be persisted and queued. Only while this provider is mounted; addPendingTranscription
+  // above covers the stops it never sees. Keyed on `recording` alone: a failed start never flips
+  // it true, so it cannot retire anything, and the next dispatch overwrites the id it left behind.
+  useEffect(() => {
+    const id = promptToRetire({ wasRecording: wasRecordingRef.current, promptId: activePromptIdRef.current }, recording);
+    if (id) retireServerPrompt(id);
+    if (!recording && wasRecordingRef.current) activePromptIdRef.current = null;
+    wasRecordingRef.current = recording;
+  }, [recording, retireServerPrompt]);
+
   useEffect(() => {
     if (!recording && !startPending) setHapticOnly(false);
   }, [recording, startPending]);
@@ -350,7 +390,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       setHapticOnly(opts?.hapticOnly ?? isEyesClosedRecordingEnabled());
       // Always assign, never conditionally: a free take must CLEAR the prompt a previous
       // prompted take left behind, or the sheet would echo a prompt this take is not
-      // answering.
+      // answering, and its stop would retire a prompt it never answered.
+      activePromptIdRef.current = promptId;
       setActivePromptText(opts?.promptText);
       opts?.onStart?.();
       // Release after native startup settles, even if it never became recording.
@@ -397,6 +438,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     pendingPromptIdRef.current = null;
     pendingOptsRef.current = null;
     setStartPending(true);
+    // The held take is dispatched here, so its prompt is recorded here, as beginRecord does.
+    activePromptIdRef.current = promptId;
     setActivePromptText(opts?.promptText);
     opts?.onStart?.();
     // Same arguments as the normal dispatch above, subject included: the held take is

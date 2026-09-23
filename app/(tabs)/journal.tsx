@@ -263,35 +263,11 @@ export default function JournalTab() {
   // that `recording` flipping true already triggers — so there's no second,
   // unbatched setState racing the recording flag.
   const recordingIsFreeRef = useRef(false);
-  // The server-prompt id the in-flight take is answering (null for a free take or
-  // the daily fallback). Retired from the pool when the take stops so the card
-  // advances to a fresh prompt instead of repeating it (GOO-318).
-  const activePromptIdRef = useRef<string | null>(null);
-  // Tracks the previous `recording` value so we retire the prompt only on a real
-  // stop (true→false), never on a failed start where recording never flipped true.
-  const wasRecordingRef = useRef(false);
-  // Retire the just-answered prompt when a take stops, so the card advances to a
-  // fresh prompt rather than repeating the one used (GOO-318).
-  useEffect(() => {
-    if (!recording) {
-      // Retire the answered prompt ONLY on a real stop (recording was active and
-      // just flipped false) so the card advances to a fresh prompt rather than
-      // repeating the one used (GOO-318). A failed start never flips recording
-      // true — the effect still fires on `error`, but wasRecordingRef gates it out,
-      // so the prompt isn't consumed (the next start overwrites the ref anyway).
-      // Null id (free take / daily fallback) leaves the pool untouched.
-      if (wasRecordingRef.current) {
-        if (activePromptIdRef.current) retireServerPrompt(activePromptIdRef.current);
-        activePromptIdRef.current = null;
-      }
-    }
-    wasRecordingRef.current = recording;
-  }, [recording, error, retireServerPrompt]);
 
-  // Journal-card start: remember this take's card-display state — free vs prompted
-  // (GOO-322) and the answered-prompt id (GOO-318) — then hand off to the shared
-  // flow, which owns the trial gate, single-start guard, and paywall. A tap while
-  // recording is a stop (promptId ignored on the toggle).
+  // Journal-card start: remember whether this take is free or prompted (GOO-322),
+  // then hand off to the shared flow, which owns the trial gate, single-start guard,
+  // and paywall, and retires the answered prompt when the take stops (GOO-318,
+  // GOO-719). A tap while recording is a stop (promptId ignored on the toggle).
   //
   // Takes the whole option rather than its pieces: the option now carries a SUBJECT as
   // well as an id and text (GOO-379), and passing three parallel arguments is how the
@@ -299,9 +275,9 @@ export default function JournalTab() {
   // of another is not a state any test here could catch. A free take passes null.
   const beginRecord = (option: PromptOption | null, onStart?: () => void) => {
     if (!recording && !allGranted) return;
-    // Set the card-display refs ONLY when a fresh start actually commits (the
+    // Set the card-display ref ONLY when a fresh start actually commits (the
     // shared flow owns the trial gate + single-start guard), so a blocked or
-    // double-tap start can't corrupt them.
+    // double-tap start can't corrupt it.
     if (
       beginRecordCtx(option?.id ?? null, {
         onStart,
@@ -313,7 +289,6 @@ export default function JournalTab() {
       })
     ) {
       recordingIsFreeRef.current = option === null;
-      activePromptIdRef.current = option?.id ?? null;
     }
   };
   const onRecord = () => beginRecord(null);
