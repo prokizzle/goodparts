@@ -25,6 +25,9 @@ const mockStore = {
   retireServerPrompt: mockRetire,
 };
 let mockSetRecording: (recording: boolean) => void = () => {};
+type FlowStatus = { error: string | null; hint: string | null };
+// The flow's own hint and error, which a take or a start leaves behind (an auto-stop, a failed save).
+let mockSetFlowStatus: (status: FlowStatus) => void = () => {};
 // The options the provider last handed the flow. The real hook keeps them in a ref that the
 // module-level transcription callbacks read, so the last render's copy is the one that runs,
 // and it keeps running after the provider unmounts.
@@ -39,14 +42,24 @@ jest.mock('../../../store/journalStore', () => ({
   }),
 }));
 // Real React state, so the test can flip `recording` the way the flow does when native
-// capture starts and when any surface (the sheet, an auto-stop) ends the take.
+// capture starts and when any surface (the sheet, an auto-stop) ends the take, and leave a status
+// behind as a take does.
 jest.mock('../../../hooks/useRecordingFlow', () => ({
   useRecordingFlow: (options: { addPendingTranscription: (pending: PendingTranscription) => void }) => {
     const { useState } = jest.requireActual<typeof import('react')>('react');
     const [isRecording, setIsRecording] = useState(false);
+    const [status, setStatus] = useState<FlowStatus>({ error: null, hint: null });
     mockSetRecording = setIsRecording;
+    mockSetFlowStatus = setStatus;
     mockFlowOptions = options;
-    return { isRecording, duration: 0, error: null, hint: null, handleMic: mockHandleMic, stop: jest.fn() };
+    return {
+      isRecording,
+      duration: 0,
+      ...status,
+      handleMic: mockHandleMic,
+      stop: jest.fn(),
+      clearStatus: () => setStatus({ error: null, hint: null }),
+    };
   },
 }));
 // AppLockGate, for the case where locking the app unmounts the provider mid-take.
@@ -552,5 +565,140 @@ describe('onStart runs exactly when a start is dispatched', () => {
 
     expect(mockHandleMic).toHaveBeenCalledWith(null, null);
     expect(onStart).not.toHaveBeenCalled();
+  });
+});
+
+// How a refused tap tells home and the prompt screen what to say (PR #554, Copilot): only the voice
+// model answers with a status. The paywall and the consent sheet are their own feedback, and a
+// status showing then is one an earlier take left.
+describe('onRefused says which gate refused the tap', () => {
+  const onRefused = jest.fn();
+  const onStart = jest.fn();
+
+  function RefusalControls() {
+    const { beginRecord } = useRecording();
+    return (
+      <>
+        <Button title="Answer s1" onPress={() => beginRecord('s1', { onStart, onRefused })} />
+        <Button title="Speak freely" onPress={() => beginRecord(null, { onStart, onRefused })} />
+      </>
+    );
+  }
+
+  it.each([
+    ['model', 'a voice model that is not ready', () => { mockModelPhase = 'checking'; }],
+    ['paywall', 'the trial paywall', () => { mockTrialBlocked = true; }],
+    ['consent', 'the cloud consent sheet', () => { mockEngine = 'cloudAssemblyAI'; }],
+  ])('runs once with %s when %s refuses the start', async (reason, _gate, block) => {
+    block();
+    await render(<RecordingProvider><RefusalControls /></RecordingProvider>);
+
+    await press('Answer s1');
+
+    expect(onRefused).toHaveBeenCalledTimes(1);
+    expect(onRefused).toHaveBeenCalledWith(reason);
+    expect(onStart).not.toHaveBeenCalled();
+    expect(mockHandleMic).not.toHaveBeenCalled();
+  });
+
+  it('does not run again when Accept starts the take the consent sheet held', async () => {
+    mockEngine = 'cloudAssemblyAI';
+    await render(<RecordingProvider><RefusalControls /></RecordingProvider>);
+    await press('Answer s1');
+
+    await press('Accept');
+
+    expect(onRefused).toHaveBeenCalledTimes(1);
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  // The take in flight answers a tap the single-start guard turns away, so a screen still
+  // listening for that take's outcome must not hear a refusal in its place.
+  it('does not run for a dispatched start, the single-start guard, or a stop', async () => {
+    mockHandleMic.mockReturnValue(new Promise<void>(() => {})); // native start still settling
+    await render(<RecordingProvider><RefusalControls /></RecordingProvider>);
+
+    await press('Answer s1');
+    await press('Speak freely');
+    await act(async () => mockSetRecording(true));
+    await press('Speak freely'); // a stop toggle while recording
+
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onRefused).not.toHaveBeenCalled();
+  });
+});
+
+// A take leaves its hint or error behind: an auto-stop says why it ended, a failed save says to
+// try again. That line is not the next attempt's, so the attempt starts from no status, and a
+// refusal that raises none shows none (PR #554, Copilot).
+describe('a new attempt starts from no status', () => {
+  const LEFTOVER: FlowStatus = { error: null, hint: 'Recording stopped because GoodParts was interrupted. Saving your entry…' };
+  const SAVE_FAILED: FlowStatus = { error: 'Could not save your recording. Try again.', hint: null };
+
+  function StatusControls() {
+    const { beginRecord, error, hint } = useRecording();
+    return (
+      <>
+        <Text testID="status">{error ?? hint ?? 'none'}</Text>
+        <Button title="Answer s1" onPress={() => beginRecord('s1')} />
+        <Button title="Answer s2" onPress={() => beginRecord('s2')} />
+      </>
+    );
+  }
+  const status = () => screen.getByTestId('status').props.children as string;
+
+  async function renderWith(leftover: FlowStatus) {
+    await render(<RecordingProvider><StatusControls /></RecordingProvider>);
+    await act(async () => mockSetFlowStatus(leftover));
+    expect(status()).toBe(leftover.error ?? leftover.hint);
+  }
+
+  it.each([
+    ['the trial paywall', LEFTOVER, () => { mockTrialBlocked = true; }],
+    ['the cloud consent sheet', SAVE_FAILED, () => { mockEngine = 'cloudAssemblyAI'; }],
+  ])('shows nothing once %s refuses the tap', async (_gate, leftover, block) => {
+    block();
+    await renderWith(leftover);
+
+    await press('Answer s1');
+
+    expect(mockHandleMic).not.toHaveBeenCalled();
+    expect(status()).toBe('none');
+  });
+
+  it('shows the voice model’s own status, not the line an earlier take left, when it refuses the tap', async () => {
+    mockModelPhase = 'checking';
+    await renderWith(LEFTOVER);
+
+    await press('Answer s1');
+
+    expect(status()).toBe('Getting your voice model ready…');
+  });
+
+  it('keeps the status of a take in flight when the single-start guard turns a tap away', async () => {
+    mockHandleMic.mockReturnValue(new Promise<void>(() => {})); // native start still settling
+    await render(<RecordingProvider><StatusControls /></RecordingProvider>);
+    await press('Answer s1');
+    await act(async () => mockSetFlowStatus(LEFTOVER));
+
+    await press('Answer s2');
+
+    expect(mockHandleMic).toHaveBeenCalledTimes(1);
+    expect(status()).toBe(LEFTOVER.hint);
+  });
+
+  it('keeps the live take’s hint when a tap stops it', async () => {
+    const limit: FlowStatus = { error: null, hint: 'Heads up: about 1 min until the 30 minute limit.' };
+    await render(<RecordingProvider><StatusControls /></RecordingProvider>);
+    await press('Answer s1');
+    await act(async () => {
+      mockSetRecording(true);
+      mockSetFlowStatus(limit);
+    });
+
+    await press('Answer s2'); // a stop toggle while recording
+
+    expect(mockHandleMic).toHaveBeenLastCalledWith(null);
+    expect(status()).toBe(limit.hint);
   });
 });

@@ -31,12 +31,27 @@ import { declineCloudConsent } from './consentDecline';
 import { promptToRetire } from './promptRetirement';
 import { isEyesClosedRecordingEnabled } from '../../services/eyesClosedMode';
 
+/**
+ * The gate that refused a record tap, as BeginRecordOptions.onRefused reports it:
+ * - `model`: the on-device voice model is not ready. The provider raises its status (preparing,
+ *   or a failed download) in the same render, and that status is the tap's only feedback.
+ * - `paywall`: the trial is used up, and the paywall opens.
+ * - `consent`: a cloud take has no consent yet, and the consent sheet opens holding the take.
+ * The paywall and the consent sheet are their own feedback: neither raises a status.
+ */
+export type RecordRefusal = 'model' | 'paywall' | 'consent';
+
 interface BeginRecordOptions {
   /** Run when a fresh start is dispatched — gate + single-start guard passed — on the tap or
    *  later on the consent sheet's Accept (home and the prompt screen speak a start that then
    *  fails). Not run for a stop, a blocked gate, or an in-flight start. The async native start
    *  may still fail afterward. */
   onStart?: () => void;
+  /** Run when a gate refuses the tap, with the gate (RecordRefusal), so home and the prompt
+   *  screen speak only a status the tap raised (PR #554). Not run for a stop, or for a start
+   *  already in flight: that take answers the tap. A take the consent sheet holds is refused
+   *  here on the tap, then reported through onStart if Accept starts it. */
+  onRefused?: (reason: RecordRefusal) => void;
   /**
    * The key of the prompt card this take answers (`promptOptionKey`), published as
    * `activePromptKey` while the take is in flight. Omitted for a take that answers no listed
@@ -72,7 +87,9 @@ interface RecordingContextValue {
    *  or the provider itself, is still mounted. Returns
    *  true when a fresh start was DISPATCHED (passed the gate + single-start guard);
    *  the async native start may still fail. Returns false for a stop, a blocked
-   *  gate, or a start already in flight — callers key per-take state off that. */
+   *  gate, or a start already in flight — callers key per-take state off that.
+   *  opts.onRefused says which gate blocked it. Every attempt past the single-start
+   *  guard first clears the hint and error the last take left. */
   beginRecord: (promptId: string | null, opts?: BeginRecordOptions) => boolean;
   /** Review consent for saved audio without starting a new recording. */
   reviewCloudConsent: () => void;
@@ -284,7 +301,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     [storeSubmitAudioEntry],
   );
 
-  const { isRecording: recording, duration, partialTranscript, error, hint, handleMic, stop, audioLevel } =
+  const { isRecording: recording, duration, partialTranscript, error, hint, handleMic, clearStatus, stop, audioLevel } =
     useRecordingFlow({
       saveEntry,
       submitAudioEntry,
@@ -350,7 +367,12 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         return false;
       }
       if (startPendingRef.current) return false; // a start is already in flight
-      // A new attempt replaces the line a failed consent decline left; it gets its own outcome.
+      // A new attempt starts from no status; it gets its own outcome. The hint or error the last
+      // take or start left (an auto-stop, the time-limit warning, a failed save) and the line a
+      // failed consent decline left are not this attempt's. Kept, they would be drawn under the
+      // control just tapped, and would hide the voice model's status behind them. The paywall
+      // and the consent sheet raise no status, so after them nothing shows (PR #554).
+      clearStatus();
       setConsentSaveError(null);
 
       // The cloud engine records without a local model; only the on-device engine
@@ -362,6 +384,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         // prep, retry the download. The rest of the app stays usable.
         setRecordBlockedByModel(true);
         if (model.error) retryModel();
+        opts?.onRefused?.('model');
         return false;
       }
 
@@ -381,6 +404,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         })
       ) {
         setPaywallVisible(true);
+        opts?.onRefused?.('paywall');
         return false;
       }
 
@@ -404,6 +428,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         pendingPromptIdRef.current = promptId;
         pendingOptsRef.current = opts ?? null;
         setConsentVisible(true);
+        opts?.onRefused?.('consent');
         return false;
       }
       setStartPending(true);
@@ -419,7 +444,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       void handleMic(promptId, opts?.subject ?? null).finally(() => setStartPending(false));
       return true;
     },
-    [recording, rcReady, rcError, productsUnavailable, trialEntriesUsed, subscribed, handleMic, model.ready, model.error, retryModel],
+    [recording, rcReady, rcError, productsUnavailable, trialEntriesUsed, subscribed, handleMic, clearStatus, model.ready, model.error, retryModel],
   );
 
   // Only one take at a time: don't open the reflect modal over an in-flight

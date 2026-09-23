@@ -84,7 +84,7 @@ export default function JournalTab() {
   // condition the provider's own start guard uses, so home's controls cannot disagree with it.
   const { recording, takeInFlight, error, hint, beginRecord: beginRecordCtx } = useRecording();
   // A blocked start's status is drawn under the control that raised it; this also speaks it.
-  const noteRecordTap = useBlockedStartAnnouncement(error, hint, recording);
+  const noteRecordTap = useBlockedStartAnnouncement({ error, hint, recording, takeInFlight });
 
   const jobs = usePipelineJobsContext();
   const { inFlight } = selectPartitionedJobs(jobs);
@@ -213,7 +213,7 @@ export default function JournalTab() {
     // flight, and beginRecordCtx is a stop toggle while recording. RecordingSheet owns stop.
     if (!allGranted || takeInFlight) return;
     setLastRecordTap(option ? promptOptionKey(option) : SPEAK_FREELY_KEY);
-    const dispatched = beginRecordCtx(option?.id ?? null, {
+    beginRecordCtx(option?.id ?? null, {
       promptText: option?.text,
       // The card the take answers, so an open prompt screen for it treats the take as its own.
       promptKey: option ? promptOptionKey(option) : undefined,
@@ -221,11 +221,11 @@ export default function JournalTab() {
       // as subject_kind/subject_id. Distinct from the prompt id above, which only says which
       // question was answered and is deleted with the prompt row.
       subject: option?.subject ?? null,
-      // Runs when the take is dispatched: on this tap, or later on the consent sheet's Accept,
-      // whose start can fail as well.
+      // How the tap went, so only a status it raised is spoken: dispatched on this tap, or later
+      // on the consent sheet's Accept, whose start can fail as well; or the gate that refused it.
       onStart: () => noteRecordTap('dispatched'),
+      onRefused: noteRecordTap,
     });
-    if (!dispatched) noteRecordTap('refused');
   };
 
   // "Stop asking this". Retire locally first so the card leaves the list on the next

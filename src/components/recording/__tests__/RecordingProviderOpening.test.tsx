@@ -14,7 +14,9 @@ jest.mock('../../../store/journalStore', () => ({
   }),
 }));
 jest.mock('../../../hooks/useRecordingFlow', () => ({
-  useRecordingFlow: () => ({ isRecording: false, duration: 0, error: null, hint: null, handleMic: mockStart, stop: mockStop }),
+  useRecordingFlow: () => ({
+    isRecording: false, duration: 0, error: null, hint: null, handleMic: mockStart, stop: mockStop, clearStatus: jest.fn(),
+  }),
 }));
 jest.mock('../../../hooks/useWhisperModelPreparation', () => ({
   useWhisperModelPreparation: () => ({ state: { phase: 'ready' }, retry: jest.fn() }),

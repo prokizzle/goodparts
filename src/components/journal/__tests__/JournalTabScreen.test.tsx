@@ -10,12 +10,19 @@ import type { GeneratedPrompt } from '../promptGenerator';
 
 let mockMicGranted: boolean | null = true;
 const mockRefreshPermission = jest.fn();
-type BeginRecordOpts = { onStart?: () => void; promptText?: string; subject?: unknown };
+type BeginRecordOpts = { onStart?: () => void; onRefused?: (reason: string) => void; promptText?: string; subject?: unknown };
 const mockBeginRecord = jest.fn((_id: string | null, _opts?: BeginRecordOpts) => false);
-/** A start the provider dispatches: like the provider, it runs opts.onStart first. */
+/** A start the provider dispatches: like the provider, the take is in flight from this render,
+ *  and it runs opts.onStart. */
 const dispatchStart = (_id: string | null, opts?: BeginRecordOpts) => {
+  mockRecordingState = { ...mockRecordingState, takeInFlight: true };
   opts?.onStart?.();
   return true;
+};
+/** A start a gate refuses: like the provider, it says which gate through opts.onRefused. */
+const refuseStart = (reason: string, opts?: BeginRecordOpts) => {
+  opts?.onRefused?.(reason);
+  return false;
 };
 // What useRecording() returns; each test starts from the idle state below.
 const IDLE_RECORDING = { recording: false, takeInFlight: false, error: null as string | null, hint: null as string | null };
@@ -170,9 +177,15 @@ const SPEAK_FREELY = 'Or just speak freely';
 
 /** Every prompt card's Record button, in list order. */
 const recordButtons = () => screen.getAllByRole('button', { name: /^Record: / });
-/** What a record control hands beginRecord: the option's text and subject, and the hook that
- *  hears the start dispatch (on the tap, or later from the consent sheet's Accept). */
-const recordOpts = (promptText: string | undefined, subject: unknown) => ({ promptText, subject, onStart: expect.any(Function) });
+/** What a record control hands beginRecord: the option's text and subject, and the hooks that
+ *  hear how the tap went (a dispatch, on the tap or later from the consent sheet's Accept, or the
+ *  gate that refused it). */
+const recordOpts = (promptText: string | undefined, subject: unknown) => ({
+  promptText,
+  subject,
+  onStart: expect.any(Function),
+  onRefused: expect.any(Function),
+});
 const speakFreely = () => screen.getByRole('button', { name: SPEAK_FREELY });
 /** Every rendered text, top to bottom, for asserting what comes before what on the screen. */
 const textsInOrder = () => screen.queryAllByText(/\S/).map((node) => String(node.props.children));
@@ -511,9 +524,9 @@ describe('JournalTab, where a blocked start is reported', () => {
   /** beginRecord blocks the start and surfaces the hint, as the provider does for a model
    *  that is not ready. */
   const blockStartsWithHint = () =>
-    mockBeginRecord.mockImplementation(() => {
+    mockBeginRecord.mockImplementation((_id, opts) => {
       mockRecordingState = { ...IDLE_RECORDING, hint: HINT };
-      return false;
+      return refuseStart('model', opts);
     });
   const expectAboveTheList = () => {
     expect(screen.getAllByTestId('record-status')).toHaveLength(1);
@@ -618,9 +631,9 @@ describe('JournalTab, a blocked start is announced', () => {
   afterEach(() => announce.mockRestore());
 
   it('announces the hint a refused Record raises, on every refused tap', async () => {
-    mockBeginRecord.mockImplementation(() => {
+    mockBeginRecord.mockImplementation((_id, opts) => {
       mockRecordingState = { ...IDLE_RECORDING, hint: HINT };
-      return false;
+      return refuseStart('model', opts);
     });
     await render(<JournalTab />);
 
@@ -651,12 +664,16 @@ describe('JournalTab, a blocked start is announced', () => {
     let held: BeginRecordOpts | undefined;
     mockBeginRecord.mockImplementation((_id, opts) => {
       held = opts;
-      return false;
+      return refuseStart('consent', opts);
     });
     await render(<JournalTab />);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Record: Prompt a' }));
-    await act(async () => held?.onStart?.());
+    // Accept dispatches the held take: in flight from this render, as on a tap.
+    await act(async () => {
+      mockRecordingState = { ...IDLE_RECORDING, takeInFlight: true };
+      held?.onStart?.();
+    });
     expect(announce).not.toHaveBeenCalled();
     mockRecordingState = { ...IDLE_RECORDING, error: 'Could not start recording' };
     await screen.rerender(<JournalTab />);
@@ -670,6 +687,38 @@ describe('JournalTab, a blocked start is announced', () => {
     await render(<JournalTab />);
 
     expect(screen.getByTestId('record-status')).toBeTruthy();
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  // PR #554 (Copilot): the paywall and the consent sheet raise no status, so the status in the
+  // render after the tap is whatever an earlier take left. Spoken, it answers a tap it is not
+  // about and talks over the sheet. (The provider now also clears it as the attempt begins; this
+  // mock keeps it, so the screen's own rule is what is tested.)
+  it.each([
+    ['the paywall', 'paywall', { hint: 'Recording stopped because GoodParts was interrupted. Saving your entry…' }],
+    ['the consent sheet', 'consent', { error: 'Could not save your recording. Try again.' }],
+  ])('announces nothing when %s refuses the tap, whatever an earlier take left', async (_by, reason, leftover) => {
+    mockRecordingState = { ...IDLE_RECORDING, ...leftover };
+    mockBeginRecord.mockImplementation((_id, opts) => refuseStart(reason, opts));
+    await render(<JournalTab />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Record: Prompt a' }));
+
+    expect(mockBeginRecord).toHaveBeenCalledTimes(1);
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  // A start cancelled while the mic opens settles with no status; a later one is not its answer.
+  it('announces nothing raised after a dispatched start settled with nothing to say', async () => {
+    mockBeginRecord.mockImplementation(dispatchStart);
+    await render(<JournalTab />);
+
+    await fireEvent.press(speakFreely());
+    mockRecordingState = { ...IDLE_RECORDING };
+    await screen.rerender(<JournalTab />);
+    mockRecordingState = { ...IDLE_RECORDING, hint: HINT };
+    await screen.rerender(<JournalTab />);
+
     expect(announce).not.toHaveBeenCalled();
   });
 });

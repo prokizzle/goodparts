@@ -95,6 +95,9 @@ interface RecordingFlow {
   /** Toggle the mic. On a fresh start, `promptId` and `subject` are stashed onto the
    *  take for save attribution. */
   handleMic: (promptId?: string | null, subject?: ReflectSubjectRef | null) => Promise<void>;
+  /** Drop the hint and error the last take or start left (an auto-stop, the time-limit
+   *  warning, a failed save), as a new attempt begins. A fresh start does this itself. */
+  clearStatus: () => void;
 }
 
 /**
@@ -214,6 +217,12 @@ export function useRecordingFlow({
     });
   }, []);
 
+  const clearStatus = useCallback(() => {
+    const reset = emptyFlowMessage();
+    setError(reset.error);
+    setHint(reset.hint);
+  }, []);
+
   const handleMic = useCallback(
     async (promptId: string | null = null, subject: ReflectSubjectRef | null = null) => {
       if (isRecording) {
@@ -224,9 +233,7 @@ export function useRecordingFlow({
         return;
       }
 
-      const reset = emptyFlowMessage();
-      setError(reset.error);
-      setHint(reset.hint);
+      clearStatus();
       setDuration(0);
 
       await startRecording(
@@ -248,9 +255,9 @@ export function useRecordingFlow({
         subject,
       );
     },
-    [isRecording, applyState],
+    [isRecording, applyState, clearStatus],
   );
 
   const stop = useCallback(() => stopRecording(applyState), [applyState]);
-  return { isRecording, duration, partialTranscript, hint, error, handleMic, stop, audioLevel };
+  return { isRecording, duration, partialTranscript, hint, error, handleMic, clearStatus, stop, audioLevel };
 }

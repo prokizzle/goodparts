@@ -15,13 +15,24 @@ const mockBack = jest.fn();
 // Mutable, so a test can hand the same screen instance a new key, as a parameter update in
 // place does.
 let mockKey = 'daily';
-type BeginRecordOpts = { onStart?: () => void; promptText?: string; subject?: unknown; promptKey?: string };
+type BeginRecordOpts = {
+  onStart?: () => void;
+  onRefused?: (reason: string) => void;
+  promptText?: string;
+  subject?: unknown;
+  promptKey?: string;
+};
 // A dispatched start. Like the provider, it runs opts.onStart, which is how the screen learns
 // that its tap dispatched. The take's own state (the key it answers, `recording`) is the
 // provider's, and each test plays it on mockRecordingStore.
 const dispatchStart = (_id: string | null, opts?: BeginRecordOpts) => {
   opts?.onStart?.();
   return true;
+};
+/** A start a gate refuses. Like the provider, it says which gate through opts.onRefused. */
+const refuseStart = (reason: string, opts?: BeginRecordOpts) => {
+  opts?.onRefused?.(reason);
+  return false;
 };
 const mockBeginRecord = jest.fn(dispatchStart);
 const mockRefreshPermission = jest.fn();
@@ -131,8 +142,15 @@ async function renderScreen() {
 /** Every rendered text, top to bottom, for asserting what comes before what on the screen. */
 const textsInOrder = () => screen.queryAllByText(/\S/).map((node) => String(node.props.children));
 const recordButton = () => screen.getByRole('button', { name: 'Record' });
-/** What Record hands beginRecord for a prompt: its text, its subject and its card key. */
-const recordOpts = (promptText: string, subject: unknown, promptKey: string) => ({ promptText, subject, promptKey, onStart: expect.any(Function) });
+/** What Record hands beginRecord for a prompt: its text, its subject and its card key, and the
+ *  hooks that hear how the tap went. */
+const recordOpts = (promptText: string, subject: unknown, promptKey: string) => ({
+  promptText,
+  subject,
+  promptKey,
+  onStart: expect.any(Function),
+  onRefused: expect.any(Function),
+});
 
 /** The provider's side of a take: a start dispatched for `key` (null: a take for no card). */
 const takeOpens = (key: string | null) =>
@@ -410,9 +428,9 @@ describe('PromptDetail, recording', () => {
 
   it('shows a blocked start once, directly under Record', async () => {
     const hint = 'Voice model is preparing';
-    mockBeginRecord.mockImplementation(() => {
+    mockBeginRecord.mockImplementation((_id, opts) => {
       mockRecordingStore.setState({ hint });
-      return false;
+      return refuseStart('model', opts);
     });
     pinDay(() => true);
     await renderScreen();
@@ -429,9 +447,9 @@ describe('PromptDetail, recording', () => {
   it('announces a blocked start to a screen reader, on every refused tap', async () => {
     const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
     const hint = 'Voice model is preparing';
-    mockBeginRecord.mockImplementation(() => {
+    mockBeginRecord.mockImplementation((_id, opts) => {
       mockRecordingStore.setState({ hint });
-      return false;
+      return refuseStart('model', opts);
     });
     pinDay(() => true);
     await renderScreen();
@@ -445,12 +463,19 @@ describe('PromptDetail, recording', () => {
 
   it('announces the error a dispatched start fails with', async () => {
     const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    // The take is in flight from the tap's render, as the provider dispatches it.
+    mockBeginRecord.mockImplementation((id, opts) => {
+      mockRecordingStore.setState({ takeInFlight: true, activePromptKey: 'daily' });
+      return dispatchStart(id, opts);
+    });
     pinDay(() => true);
     await renderScreen();
 
     await fireEvent.press(recordButton());
     expect(announce).not.toHaveBeenCalled();
-    await act(async () => mockRecordingStore.setState({ error: 'Could not start recording' }));
+    await act(async () =>
+      mockRecordingStore.setState({ error: 'Could not start recording', takeInFlight: false, activePromptKey: null }),
+    );
 
     expect(announce).toHaveBeenCalledTimes(1);
     expect(announce).toHaveBeenLastCalledWith('Could not start recording');
@@ -463,18 +488,44 @@ describe('PromptDetail, recording', () => {
     let held: BeginRecordOpts | undefined;
     mockBeginRecord.mockImplementation((_id, opts) => {
       held = opts;
-      return false;
+      return refuseStart('consent', opts);
     });
     pinDay(() => true);
     await renderScreen();
 
     await fireEvent.press(recordButton());
-    await act(async () => held?.onStart?.());
+    // Accept dispatches the held take: in flight from this render, as on a tap.
+    await act(async () => {
+      mockRecordingStore.setState({ takeInFlight: true, activePromptKey: 'daily' });
+      held?.onStart?.();
+    });
     expect(announce).not.toHaveBeenCalled();
-    await act(async () => mockRecordingStore.setState({ error: 'Could not start recording' }));
+    await act(async () =>
+      mockRecordingStore.setState({ error: 'Could not start recording', takeInFlight: false, activePromptKey: null }),
+    );
 
     expect(announce).toHaveBeenCalledTimes(1);
     expect(announce).toHaveBeenLastCalledWith('Could not start recording');
+  });
+
+  // PR #554 (Copilot): the paywall and the consent sheet raise no status, so what shows under
+  // Record in the render after the tap is what an earlier take left. It is not this tap's to
+  // speak. (The provider now also clears it as the attempt begins; this mock keeps it, so the
+  // screen's own rule is what is tested.)
+  it.each([
+    ['the paywall', 'paywall', { hint: 'Recording stopped because GoodParts was interrupted. Saving your entry…' }],
+    ['the consent sheet', 'consent', { error: SAVE_FAILED }],
+  ])('announces nothing when %s refuses the tap, whatever an earlier take left', async (_by, reason, leftover) => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    mockRecordingStore.setState(leftover);
+    mockBeginRecord.mockImplementation((_id, opts) => refuseStart(reason, opts));
+    pinDay(() => true);
+    await renderScreen();
+
+    await fireEvent.press(recordButton());
+
+    expect(mockBeginRecord).toHaveBeenCalledTimes(1);
+    expect(announce).not.toHaveBeenCalled();
   });
 
   it('cannot stop a live take: Record is disabled during one', async () => {
@@ -806,14 +857,14 @@ describe('PromptDetail, a take for this prompt', () => {
   });
 
   it.each([
-    ['the voice model is still preparing', { hint: 'Voice model is preparing' }],
-    ['the trial paywall opens', {}],
-    ['cloud consent is declined', {}],
-  ])('keeps Record when a tap never starts a take: %s', async (_why, status) => {
+    ['the voice model is still preparing', 'model', { hint: 'Voice model is preparing' }],
+    ['the trial paywall opens', 'paywall', {}],
+    ['cloud consent is declined', 'consent', {}],
+  ])('keeps Record when a tap never starts a take: %s', async (_why, reason, status) => {
     // Each gate refuses before dispatch, so the provider names no prompt and nothing records.
-    mockBeginRecord.mockImplementation(() => {
+    mockBeginRecord.mockImplementation((_id, opts) => {
       mockRecordingStore.setState(status);
-      return false;
+      return refuseStart(reason, opts);
     });
     await renderScreen();
 
@@ -881,6 +932,28 @@ describe('PromptDetail, a take for this prompt', () => {
     expect(screen.getByText(UNNAMED_PART_PROMPT.text)).toBeTruthy();
     expect(recordButton()).toBeEnabled();
   });
+
+  // The provider starts every attempt from no status, so a refused retry clears the failed save's
+  // error too. The take was still never saved, and the tap never started one.
+  it.each(['paywall', 'consent'])(
+    'claims no answer, and keeps Record, when the %s refuses a retry after a failed save',
+    async (reason) => {
+      await renderScreen();
+      await takeFailsToSave();
+      mockBeginRecord.mockImplementation((_id, opts) => {
+        mockRecordingStore.setState({ error: null, hint: null });
+        return refuseStart(reason, opts);
+      });
+
+      await fireEvent.press(recordButton());
+      await promptsReplaced();
+
+      expect(screen.queryByText(ANSWERED)).toBeNull();
+      expect(screen.queryByText(SAVE_FAILED)).toBeNull();
+      expect(screen.getByText(UNNAMED_PART_PROMPT.text)).toBeTruthy();
+      expect(recordButton()).toBeEnabled();
+    },
+  );
 
   it('says the prompt was answered once a retry after a failed save records and stops', async () => {
     await renderScreen();

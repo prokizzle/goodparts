@@ -53,6 +53,13 @@ type PromptView = { kind: 'closed' } | { kind: 'answered' } | { kind: 'open'; op
 const CLOSED_VIEW: PromptView = { kind: 'closed' };
 const ANSWERED_VIEW: PromptView = { kind: 'answered' };
 
+/** The view, and what this screen's Record calls before it asks for a take (see usePromptView). */
+interface PromptViewState {
+  view: PromptView;
+  /** Withdraw an earlier take's proof for the key, whatever the tap comes to. */
+  retake: () => void;
+}
+
 /** What the screen reads of the take in flight (useRecording). */
 interface TakeState {
   recording: boolean;
@@ -96,13 +103,17 @@ interface TakeState {
  *   and a failed or cancelled native start never records. A new start for this key withdraws
  *   an earlier take's proof until it records itself, so a retry that never records leaves
  *   Record.
- * - No take is in flight. Starting any take clears the flow's error, so while one runs the
- *   screen cannot know whether an earlier save failed; Record stays disabled meanwhile.
+ * - No take is in flight. Every attempt clears the flow's error (the provider starts each one
+ *   from no status), so while a take runs the screen cannot know whether an earlier save failed;
+ *   Record stays disabled meanwhile.
  * - The flow reports no error. A stop that failed to save the take reports one after the stop,
  *   so the claim is never latched: the question comes back with the error under Record, which
- *   answers it again. The error is the flow's, not this take's, and any later start clears it:
- *   after a failed save here, another take (for another prompt, or none) that stops cleanly
- *   lets the claim stand although this key's take was not saved.
+ *   answers it again. That Record withdraws the proof (`retake`), whatever the tap comes to: its
+ *   attempt clears the error, and a retry the paywall or the consent sheet refuses must still
+ *   leave the question with Record. The error is the flow's, not this take's, and any later
+ *   attempt clears it: after a failed save here, an attempt elsewhere (another prompt, none, a
+ *   reflection), even one a gate refuses, lets the claim stand although this key's take was not
+ *   saved.
  * It does not wait for the prompt to leave the options. The provider's retirement is only a
  * local filter, and every prompts reload (realtime, a resubscribe, loadAll) brings the prompt
  * back until the take's submit marks it answered; a reload in that window must not offer a
@@ -123,7 +134,7 @@ interface TakeState {
  * part or mention id, which the new account's submit rejects, and the new account tapped no
  * card. A first uid after none (the store hydrating) is not a switch.
  */
-function usePromptView(key: string, take: TakeState): PromptView {
+function usePromptView(key: string, take: TakeState): PromptViewState {
   const { options } = useHomePromptOptions();
   const uid = useJournalStore((s) => s.uid);
   const live = findPromptOption(options, key);
@@ -149,10 +160,11 @@ function usePromptView(key: string, take: TakeState): PromptView {
       if (recordedFor !== proven) setRecordedFor(proven);
     }
   }
+  const retake = useCallback(() => setRecordedFor(null), []);
   const option = held ? held.option : live;
-  if (option === null) return CLOSED_VIEW;
+  if (option === null) return { view: CLOSED_VIEW, retake };
   const answered = answersOnce(option) && recordedFor === key && !take.takeInFlight && take.error === null;
-  return answered ? ANSWERED_VIEW : { kind: 'open', option };
+  return { view: answered ? ANSWERED_VIEW : { kind: 'open', option }, retake };
 }
 
 /**
@@ -169,9 +181,9 @@ export default function PromptDetail() {
   const mentions = useJournalStore((s) => s.mentions);
   const { allGranted, refresh: refreshPermission } = usePermissions();
   const { recording, takeInFlight, activePromptKey, error, hint, beginRecord } = useRecording();
-  const view = usePromptView(key, { recording, takeInFlight, activePromptKey, error });
+  const { view, retake } = usePromptView(key, { recording, takeInFlight, activePromptKey, error });
   // Speaks a blocked start's status, which is otherwise only drawn under Record (GOO-726).
-  const noteRecordTap = useBlockedStartAnnouncement(error, hint, recording);
+  const noteRecordTap = useBlockedStartAnnouncement({ error, hint, recording, takeInFlight });
 
   const back = (
     <TouchableOpacity
@@ -211,9 +223,11 @@ export default function PromptDetail() {
   const showGrantRow = !allGranted && !recording;
   const onRecord = () => {
     if (recordDisabled) return;
-    // onStart runs when the take is dispatched: on this tap, or later on the consent sheet's Accept.
+    retake();
+    // How the tap went, so only a status it raised is spoken: onStart when the take is dispatched
+    // (on this tap, or later on the consent sheet's Accept), onRefused with the gate that refused it.
     const onStart = () => noteRecordTap('dispatched');
-    if (!beginRecord(option.id, { promptText: option.text, subject: option.subject, promptKey: key, onStart })) noteRecordTap('refused');
+    beginRecord(option.id, { promptText: option.text, subject: option.subject, promptKey: key, onStart, onRefused: noteRecordTap });
   };
 
   return (
