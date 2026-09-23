@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-09-23 — Reflect on selected trailhead phrases (GOO-662)
+
+- Read-only selection on entry transcripts and uncited insight prose opens the shared reflect recorder with the selected phrase.
+- Reflections remain linked to their parent entry or insight; cited entry links and source text are unchanged.
+
 ## 2026-09-22 — Pluralize Parts and Mentions counts (GOO-534)
 
 - Singular collections now show “1 part” and “1 mention”; all other counts retain plural labels.

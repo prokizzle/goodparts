@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ContentMenu } from '../../src/components/ContentMenu';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { ReflectButton } from '../../src/components/ReflectButton';
+import { SelectableReflectText } from '../../src/components/SelectableReflectText';
 import { evidenceCaption, evidenceLabel } from '../../src/components/journal/insightEvidenceSelectors';
 import { currentInsight, insightDetailParagraphs } from '../../src/components/journal/insightDetailSelectors';
 import { entryRefLabel, splitEntryRefs } from '../../src/components/journal/insightRefs';
@@ -139,28 +140,40 @@ export default function InsightDetail() {
             GOO-455: entry-citation tokens render as tappable links labeled from
             the cited entry (title, else date); legacy "(entry N)" prose falls
             through as plain text. */}
-        {insightDetailParagraphs(insight).map((paragraph, index) => (
-          <Text
-            key={index === 0 ? 'summary' : 'expanded'}
-            style={[type.body, styles.detail, index === 0 && styles.summaryLead]}
-          >
-            {splitEntryRefs(paragraph).map((segment, si) => {
-              if (segment.kind === 'text') return <Text key={si}>{segment.text}</Text>;
-              const label = entryRefLabel(segment.id, insight.evidence);
-              return (
-                <Text
-                  key={si}
-                  style={{ color: colors.accentText, textDecorationLine: 'underline' }}
-                  accessibilityRole="link"
-                  accessibilityLabel={`Open the entry: ${label}`}
-                  onPress={() => router.push({ pathname: '/entry/[id]', params: { id: segment.id } })}
-                >
-                  {label}
-                </Text>
-              );
-            })}
-          </Text>
-        ))}
+        {insightDetailParagraphs(insight).map((paragraph, index) => {
+          const paragraphStyle = [type.body, styles.detail, index === 0 && styles.summaryLead];
+          const segments = splitEntryRefs(paragraph);
+          if (segments.length === 1 && segments[0].kind === 'text') {
+            return (
+              <SelectableReflectText
+                key={index === 0 ? 'summary' : 'expanded'}
+                text={segments[0].text}
+                parent={{ kind: 'insight', id: insight.id }}
+                style={paragraphStyle}
+                accessibilityLabel={`Insight text, paragraph ${index + 1}. Select a phrase to reflect on it.`}
+              />
+            );
+          }
+          return (
+            <Text key={index === 0 ? 'summary' : 'expanded'} style={paragraphStyle}>
+              {segments.map((segment, si) => {
+                if (segment.kind === 'text') return <Text key={si}>{segment.text}</Text>;
+                const label = entryRefLabel(segment.id, insight.evidence);
+                return (
+                  <Text
+                    key={si}
+                    style={{ color: colors.accentText, textDecorationLine: 'underline' }}
+                    accessibilityRole="link"
+                    accessibilityLabel={`Open the entry: ${label}`}
+                    onPress={() => router.push({ pathname: '/entry/[id]', params: { id: segment.id } })}
+                  >
+                    {label}
+                  </Text>
+                );
+              })}
+            </Text>
+          );
+        })}
         <InsightPlayButton insight={insight} />
         <ReflectButton subject={insightSubject(insight)} style={styles.reflect} />
 

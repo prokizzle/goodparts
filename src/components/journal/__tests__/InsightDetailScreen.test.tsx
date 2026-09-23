@@ -59,7 +59,7 @@ describe('InsightDetail', () => {
 
     expect(markInsightRead).toHaveBeenCalledWith('insight-1');
     expect(loadInsight).not.toHaveBeenCalled();
-    expect(screen.getByText('A fuller explanation.')).toBeTruthy();
+    expect(screen.getByLabelText('Insight text, paragraph 2. Select a phrase to reflect on it.').props.value).toBe('A fuller explanation.');
     await fireEvent.press(screen.getByLabelText('Open the entry: Sunday'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/entry/[id]', params: { id: 'entry-1' } });
   });
@@ -75,7 +75,7 @@ describe('InsightDetail', () => {
 
     await render(<InsightDetail />);
 
-    await waitFor(() => expect(screen.getByText('A fuller explanation.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('Insight text, paragraph 2. Select a phrase to reflect on it.').props.value).toBe('A fuller explanation.'));
     expect(loadInsight).toHaveBeenCalledWith('insight-1');
     expect(markInsightRead).toHaveBeenCalledWith('insight-1');
   });
@@ -113,7 +113,7 @@ describe('InsightDetail', () => {
     expect(screen.queryByText('Insight no longer available')).toBeNull();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.getByText('A fuller explanation.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('Insight text, paragraph 2. Select a phrase to reflect on it.').props.value).toBe('A fuller explanation.'));
     expect(loadInsight).toHaveBeenCalledTimes(2);
     expect(markInsightRead).toHaveBeenCalledWith('insight-1');
   });
@@ -155,7 +155,7 @@ describe('InsightDetail', () => {
     state.uid = 'u2';
     await screen.rerender(<InsightDetail />);
 
-    await waitFor(() => expect(screen.getByText('A fuller explanation.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('Insight text, paragraph 2. Select a phrase to reflect on it.').props.value).toBe('A fuller explanation.'));
     expect(loadInsight).toHaveBeenCalledTimes(2);
   });
 
@@ -173,7 +173,7 @@ describe('InsightDetail', () => {
     state.accountDataGeneration = 1;
     await screen.rerender(<InsightDetail />);
 
-    await waitFor(() => expect(screen.getByText('A fuller explanation.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('Insight text, paragraph 2. Select a phrase to reflect on it.').props.value).toBe('A fuller explanation.'));
     expect(loadInsight).toHaveBeenCalledTimes(2);
   });
 

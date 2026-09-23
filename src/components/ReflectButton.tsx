@@ -23,8 +23,8 @@ interface ReflectButtonProps {
  * One component rather than a row per screen so the affordance is learned once: the
  * insight card taught "mic glyph + Reflect on this", and a user who finds it on a part
  * should not have to recognise a second shape somewhere else. It also keeps the
- * accessibility label derived from the subject in one place, so the four kinds cannot
- * drift into four phrasings.
+ * accessibility label derived from the subject in one place, so its kinds cannot drift
+ * into inconsistent phrasings.
  *
  * Not offered on the parts/mentions LIST screens, deliberately. Eight reflect buttons
  * down a list reads as a to-do list of parts to get through, which is the opposite of

@@ -7,6 +7,8 @@ import {
   reflectSubjectAccessibilityLabel,
   reflectSubjectPresentation,
   reflectSubjectRef,
+  selectedPhraseFromRange,
+  trailheadSubject,
 } from '../reflectSubject';
 import type { Insight, JournalEntry, Mention, Part } from '../model';
 
@@ -159,6 +161,50 @@ describe('reflectSubjectRef', () => {
 
   it('is null for no subject, so a free take sends both columns null', () => {
     expect(reflectSubjectRef(null)).toBeNull();
+  });
+
+  it('keeps a trailhead display subject anchored to its supported parent entity', () => {
+    const subject = trailheadSubject({ kind: 'entry', id: 'e1' }, '  this   phrase ');
+    expect(subject).toEqual({ kind: 'trailhead', parentKind: 'entry', parentId: 'e1', phrase: 'this phrase' });
+    expect(reflectSubjectPresentation(subject!)).toEqual({ eyebrow: 'TRAILHEAD', heading: 'this phrase', body: null });
+    expect(reflectSubjectAccessibilityLabel(subject!)).toBe('Reflect on “this phrase”');
+    expect(reflectSubjectRef(subject)).toEqual({ kind: 'entry', id: 'e1' });
+  });
+
+  it('keeps insight trailheads anchored to their insight', () => {
+    expect(reflectSubjectRef(trailheadSubject({ kind: 'insight', id: 'i1' }, 'phrase'))).toEqual({
+      kind: 'insight',
+      id: 'i1',
+    });
+  });
+
+  it('does not create a trailhead for blank selection text', () => {
+    expect(trailheadSubject({ kind: 'entry', id: 'e1' }, ' \n ')).toBeNull();
+  });
+});
+
+describe('selectedPhraseFromRange', () => {
+  it('extracts and normalizes the selected range', () => {
+    expect(selectedPhraseFromRange('first\n  selected words\tlast', 6, 22)).toBe('selected words');
+  });
+
+  it('uses JavaScript string offsets, including surrogate pairs', () => {
+    expect(selectedPhraseFromRange('a 🌱 b', 2, 6)).toBe('🌱 b');
+  });
+
+  it.each([
+    [-1, 2],
+    [2, 2],
+    [4, 2],
+    [0.5, 2],
+    [0, 2.5],
+    [0, 99],
+  ])('rejects an invalid range %j', (start, end) => {
+    expect(selectedPhraseFromRange('text', start, end)).toBeNull();
+  });
+
+  it('rejects a range containing only whitespace', () => {
+    expect(selectedPhraseFromRange('a   b', 1, 4)).toBeNull();
   });
 });
 

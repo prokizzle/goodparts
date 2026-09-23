@@ -16,6 +16,7 @@ import { isRunningStatus, stageLabelForStatus } from '../../src/data/pipelineUti
 import { formatEntryDate, statusBadge } from '../../src/components/journal/journalEntrySelectors';
 import { ContentMenu } from '../../src/components/ContentMenu';
 import { ReflectButton } from '../../src/components/ReflectButton';
+import { SelectableReflectText } from '../../src/components/SelectableReflectText';
 import { entrySubject } from '../../src/data/reflectSubject';
 import { entryFields } from '../../src/services/contentActions';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
@@ -326,9 +327,23 @@ export default function EntryDetail() {
             a real job on this screen, and a bare "Show transcript" row hides it. */}
         <SectionHead title="What you said" style={styles.section} />
         <SurfaceCard style={styles.card}>
-          <Text style={type.journalBody} numberOfLines={disclosure.numberOfLines}>
-            {entry.transcript || '—'}
-          </Text>
+          {entry.transcript ? (
+            disclosure.collapsible && !transcriptExpanded ? (
+              <Text style={type.journalBody} numberOfLines={disclosure.numberOfLines}>
+                {entry.transcript}
+              </Text>
+            ) : (
+              <SelectableReflectText
+                key={entry.id}
+                text={entry.transcript}
+                parent={{ kind: 'entry', id: entry.id }}
+                style={type.journalBody}
+                accessibilityLabel="Transcript. Select a phrase to reflect on it."
+              />
+            )
+          ) : (
+            <Text style={type.journalBody}>—</Text>
+          )}
           {disclosure.collapsible && (
             <TouchableOpacity activeOpacity={ActiveOpacity}
               onPress={() => setExpandedFor(transcriptExpanded ? null : id)}

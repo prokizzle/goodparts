@@ -5,11 +5,12 @@
  * `Insight | null` and `recordingSheetState` gated on "the insight modal owns the
  * screen". Everything the modal actually needs from an insight is an eyebrow, a
  * heading and a line of body — so the type it should take is that, not one of the
- * four entities that can supply it.
+ * four persisted entities that can supply it. A selected trailhead is a local display
+ * subject that persists against its containing entry or insight.
  *
  * A discriminated union rather than a pre-flattened `{ eyebrow, heading, body }`:
- * the modal needs the kind and the id anyway to attach the take to a subject
- * server-side, and flattening at the call site would leave four places deciding
+ * the modal needs the kind and id to attach the take to a subject server-side, and
+ * flattening at the call site would leave four places deciding
  * what a part's eyebrow says.
  *
  * Lives in `data/` beside `model.ts` rather than in `components/recording/`
@@ -28,10 +29,11 @@ export type ReflectSubject =
   | { kind: 'insight'; id: string; title: string; body: string; accentColor?: string; type: string }
   | { kind: 'part'; id: string; name: string; summary: string | null }
   | { kind: 'mention'; id: string; name: string; summary: string | null }
-  | { kind: 'entry'; id: string; title: string | null; excerpt: string };
+  | { kind: 'entry'; id: string; title: string | null; excerpt: string }
+  | { kind: 'trailhead'; parentKind: 'entry' | 'insight'; parentId: string; phrase: string };
 
 /** The four `subject_kind` values `submit_entry` accepts. */
-export type ReflectSubjectKind = ReflectSubject['kind'];
+export type ReflectSubjectKind = 'insight' | 'part' | 'mention' | 'entry';
 
 /**
  * How the modal renders a subject: an eyebrow, a heading, and a supporting line.
@@ -79,17 +81,20 @@ export function reflectSubjectPresentation(subject: ReflectSubject): ReflectSubj
         heading: subject.title || UNTITLED_ENTRY,
         body: subject.excerpt || null,
       };
+    case 'trailhead':
+      return { eyebrow: 'TRAILHEAD', heading: subject.phrase, body: null };
   }
 }
 
 /**
  * Accessibility label for a reflect control.
  *
- * One helper for all four entry points so the phrasing cannot drift between them —
+ * One helper for every subject so the phrasing cannot drift between entry points —
  * "Reflect on X" reads the same whether X is a part or an entry, and a screen-reader
- * user moving between the two tabs hears one control, not four.
+ * user moving between the two tabs hears one control, not a different label per entity.
  */
 export function reflectSubjectAccessibilityLabel(subject: ReflectSubject): string {
+  if (subject.kind === 'trailhead') return `Reflect on “${subject.phrase}”`;
   return `Reflect on ${reflectSubjectPresentation(subject).heading}`;
 }
 
@@ -105,7 +110,27 @@ export interface ReflectSubjectRef {
 }
 
 export function reflectSubjectRef(subject: ReflectSubject | null): ReflectSubjectRef | null {
-  return subject ? { kind: subject.kind, id: subject.id } : null;
+  if (!subject) return null;
+  if (subject.kind === 'trailhead') return { kind: subject.parentKind, id: subject.parentId };
+  return { kind: subject.kind, id: subject.id };
+}
+
+/** TextInput selection offsets are JavaScript string offsets (UTF-16 code units). */
+export function selectedPhraseFromRange(text: string, start: number, end: number): string | null {
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > text.length) {
+    return null;
+  }
+  const phrase = text.slice(start, end).replace(/\s+/gu, ' ').trim();
+  return phrase || null;
+}
+
+/** A trailhead is a local display subject; its persisted link stays on the parent entity. */
+export function trailheadSubject(
+  parent: { kind: 'entry' | 'insight'; id: string },
+  phrase: string,
+): Extract<ReflectSubject, { kind: 'trailhead' }> | null {
+  const normalized = phrase.replace(/\s+/gu, ' ').trim();
+  return normalized ? { kind: 'trailhead', parentKind: parent.kind, parentId: parent.id, phrase: normalized } : null;
 }
 
 /**
