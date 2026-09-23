@@ -103,8 +103,8 @@ interface RecordingFlow {
  * transcription worker's callbacks into the store: a take is captured,
  * written to disk, and enqueued on stop; the worker transcribes it later
  * and hands the text back through `onTranscribed` to be saved. The record
- * button returns to idle the instant capture stops — "transcribing" now
- * lives per-card in the feed, not on the hero.
+ * button returns to idle the instant capture stops — "transcribing" lives in
+ * the app top bar's peek region (ADR 014), not on any record control.
  */
 export function useRecordingFlow({
   saveEntry,
@@ -219,7 +219,7 @@ export function useRecordingFlow({
       if (isRecording) {
         // Fast stop: recording.ts writes the WAV, enqueues the job, and frees the
         // mic immediately. Transcription + save run in the background worker (wired
-        // above), so there is no result to persist here — the hero goes idle now.
+        // above), so there is no result to persist here — the record controls go idle now.
         await stopRecording(applyState);
         return;
       }

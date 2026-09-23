@@ -1,7 +1,7 @@
 /**
  * The first-session hook (GOO-379): once a user's very first recording comes back
- * enriched, lead the record card with a prompt that names something the pipeline found
- * in THAT entry — a part, or a person — and record the next take against it.
+ * enriched, lead the home tab's prompt list with a prompt that names something the
+ * pipeline found in THAT entry — a part, or a person — and record the next take against it.
  *
  * A first entry currently disappears into the feed as a row like any other. The user
  * spoke into a box, the box thought about it, and the only way to find out is to go
@@ -43,11 +43,11 @@
  *
  * ## Degrading
  *
- * Returns null far more often than not, and null means the card renders exactly as it does
- * today — no placeholder, no reserved space, no empty state. In particular it returns null
- * during the window where the entry has enriched, parts exist, and the prompt naming one
- * has not arrived yet: the right thing to show while waiting for a prompt is the carousel
- * that was already there.
+ * Returns null far more often than not, and null means the prompt list renders exactly as
+ * it would without a lead — no placeholder, no reserved space, no empty state. In
+ * particular it returns null during the window where the entry has enriched, parts exist,
+ * and the prompt naming one has not arrived yet: the right thing to show while waiting for
+ * a prompt is the list that was already there.
  */
 
 import { promptTargetSubject } from '../../data/reflectSubject';
@@ -78,8 +78,8 @@ export interface FirstSessionPromptInput {
  *
  * Far shorter than `reflectSubject`'s 160-character excerpt, and deliberately a separate
  * constant rather than a shared one: that excerpt is a subtitle on a modal with a line to
- * spare, this is quoted inside a question set in 19pt at the centre of the record card,
- * where a long quotation stops reading as a question at all.
+ * spare, this is quoted inside a question set in 19pt on a prompt card, where a long
+ * quotation stops reading as a question at all.
  */
 export const FIRST_SESSION_EXCERPT_CHARS = 60;
 
@@ -147,7 +147,8 @@ function entryGroundedPrompt(entry: FirstSessionEntry): PromptOption | null {
 }
 
 /**
- * The prompt to lead the record card with, or null to leave the card exactly as it is.
+ * The prompt to lead the home tab's prompt list with, or null to leave the list exactly as
+ * it is.
  *
  * Scans the priority-ordered prompts for the first whose target resolves to a part or a
  * mention the user actually has. Resolving rather than trusting the target matters: a

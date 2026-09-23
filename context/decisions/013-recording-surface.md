@@ -182,3 +182,15 @@ A timestamped ref carries the latest reading without rerendering the recording
 provider; only the waveform samples it at 10 Hz. Readings older than 500 ms become
 zero. Reduce Motion uses a text indicator refreshed once per second, with no moving
 bars. The meter is transient UI data, never stored or sent to telemetry.
+
+## Outcome — the journal hero is gone (GOO-723, 2026-09-23)
+
+The home tab redo deleted the journal hero this decision moved the live-take UI out of
+(`RecordHeroCard` and its prompt pager), so nothing on home collapses or yields while a
+take runs any more. Home lists one prompt card per prompt, each with its own Record, and
+an "Or just speak freely" row; a prompt's own screen (`app/prompt/[key].tsx`) offers
+Record too. None of them doubles as a stop: all are disabled while a take is in flight,
+on `takeInFlight`, the condition the provider's own start guard uses. The docked sheet
+stays the only stop control for those takes, and `RecordModal` still owns a reflection
+take's. The decision itself is unchanged. `RECORDING_SHEET_COLLAPSED_HEIGHT` no longer
+has a second user; it sizes only the sheet's collapsed snap point.

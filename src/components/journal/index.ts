@@ -6,7 +6,6 @@ export { JournalFeedRow } from './JournalFeedRow';
 export { JournalFilterRail } from './JournalFilterRail';
 export { JournalGreeting } from './JournalGreeting';
 export { PromptCardList } from './promptCards/PromptCardList';
-export { RecordHeroCard } from './RecordHeroCard';
 export { RecordHeroFooter } from './recordHero/RecordHeroFooter';
 export { MergeCandidateBanner } from './MergeCandidateBanner';
 export { SpeakFreelyRow } from './SpeakFreelyRow';

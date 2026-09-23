@@ -1,6 +1,6 @@
 # Home/Today screen — merge Prompt into the Record card
 
-**Date:** 2026-07-01 · **Status:** Approved
+**Date:** 2026-07-01 · **Status:** Superseded by docs/superpowers/specs/2026-09-23-home-tab-redo-design.md
 
 ## Why
 The three home cards (record, prompt, brief) grew apart from their behavior.

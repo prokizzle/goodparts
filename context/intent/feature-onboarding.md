@@ -35,8 +35,8 @@ control, and a skip control available throughout.
    myself, or habits and patterns. The screen states plainly that this tunes the
    very first prompts and that anything can be explored later.
 
-**The two answers are prompt seeds, nothing more.** They shape the first questions
-the record card asks so a brand-new account does not open on generic copy. The
+**The two answers are prompt seeds, nothing more.** They shape the first prompts
+the home tab offers so a brand-new account does not open on generic copy. The
 archetype picked in step 6 never becomes a real part in the catalogue, and the
 seed stops being used as soon as real parts, real mentions, or real generated
 prompts exist. Once the answers are saved, onboarding also starts the backend prompt seed

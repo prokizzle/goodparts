@@ -37,9 +37,9 @@ export function shouldShowRecordingSheet(input: RecordingSheetVisibilityInput): 
 /**
  * Height of the collapsed (docked) sheet — the live dot, timer and stop button row.
  *
- * Shared with the journal hero, which reserves exactly this much space while it yields
- * to the sheet, so the feed does not jump as a take starts and stops. Duplicating the
- * number in both files let them drift; one of them changing silently misaligns the other.
+ * It was shared with the journal hero, which reserved exactly this much space while it
+ * yielded to the sheet; the hero was removed with the home tab redo (GOO-723), so
+ * RECORDING_SHEET_SNAP_POINTS below is now its only user.
  */
 export const RECORDING_SHEET_COLLAPSED_HEIGHT = 96;
 

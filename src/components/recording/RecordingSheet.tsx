@@ -49,7 +49,8 @@ interface RecordingSheetProps {
  * This exists because the recorder is module-level (services/recording.ts) and in-app
  * navigation does not change AppState: before this, tabbing away from the journal left
  * the mic running with no indicator and no stop control anywhere, while the duration cap
- * kept counting. The journal hero now collapses while recording and this owns the UI.
+ * kept counting. This owns the live-take UI: the record controls on home and on the prompt
+ * screen are disabled while a take is in flight and never stop one.
  *
  * Expanded adds mic amplitude, the prompt this take answers, and the foreground-only warning. It used to embed RecordHeroRecording, which brought a
  * second timer, a second stop control, and a transcript box that never fills — see the

@@ -45,7 +45,7 @@ export function filterEntries(entries: JournalEntry[], filter: JournalFilter): J
 }
 
 /**
- * The insight for the journal's brief card, or undefined when there are none — the UI
+ * The insight for the card that leads the home tab, or undefined when there are none — the UI
  * hides the card rather than showing demo data.
  *
  * UNREAD first, then priority. Sorting on priority alone meant the card showed the same

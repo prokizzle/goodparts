@@ -32,14 +32,14 @@ import { promptToRetire } from './promptRetirement';
 import { isEyesClosedRecordingEnabled } from '../../services/eyesClosedMode';
 
 interface BeginRecordOptions {
-  /** Run when a fresh start is dispatched — gate + single-start guard passed (e.g.
-   *  scroll the record card up). Not run for a stop, a blocked gate, or an in-flight
-   *  start. The async native start may still fail afterward. */
+  /** Run when a fresh start is dispatched — gate + single-start guard passed (e.g. the
+   *  prompt screen noting which prompt it started a take for). Not run for a stop, a
+   *  blocked gate, or an in-flight start. The async native start may still fail afterward. */
   onStart?: () => void;
   /**
    * Text of the prompt this take answers, echoed on the recording sheet. Passed by the
-   * caller rather than resolved from the store by id: the journal card also offers local
-   * fallback prompts with no server id, and an id lookup would show nothing for those.
+   * caller rather than resolved from the store by id: the home tab's prompt cards also offer
+   * local prompts with no server id, and an id lookup would show nothing for those.
    */
   promptText?: string;
   /**
@@ -109,8 +109,9 @@ export function useRecording(): RecordingContextValue {
 /**
  * Owns the single `useRecordingFlow` (the background-transcription callbacks are
  * registered once at module level, so there must be exactly one instance), the
- * trial gate + start guard, the paywall, and the reflect-record modal. Both the
- * journal record card and the reflect modal drive this one flow.
+ * trial gate + start guard, the paywall, and the reflect-record modal. The home tab's
+ * prompt cards and Speak freely row, the prompt screen, and the reflect modal all drive
+ * this one flow.
  */
 export function RecordingProvider({ children }: { children: ReactNode }) {
   const addEntry = useJournalStore((s) => s.addEntry);

@@ -18,9 +18,9 @@ the expanded explanation and the entries and parts the analysis cited, with link
 those records. Before any analysis has produced one, the tab says so and points back at
 journaling rather than showing an empty list.
 
-**Today's brief.** The single highest-ranked insight also appears on the journal screen under
-"Today's brief", opening the same expanded detail — so an observation reaches the user
-where they already are rather than only in a tab they have to visit.
+**On the home tab.** The single highest-ranked insight leads the home tab, above the prompt
+cards, and opens the same expanded detail — so an observation reaches the user where they
+already are rather than only in a tab they have to visit.
 
 **Reflecting on one.** The expanded detail offers the shared reflection control, which opens
 a recording flow framed by that observation. The take is a normal journal entry and goes
@@ -44,9 +44,10 @@ insight about a week that has passed reads as the app not paying attention.
 
 ## Acceptance Criteria
 
-- The brief card and detail offer explicit Play/Stop controls for the reflection. Playback
-  never starts automatically and stops on navigation, backgrounding, account changes, or
-  microphone startup. Device speech reads plain text without citation ordinals or formatting.
+- The home tab's insight card and the detail offer explicit Play/Stop controls for the
+  reflection. Playback never starts automatically and stops on navigation, backgrounding,
+  account changes, or microphone startup. Device speech reads plain text without citation
+  ordinals or formatting.
 
 - Insights are produced by analysis of the user's entries; the user is never asked to write
   one.
@@ -60,8 +61,7 @@ insight about a week that has passed reads as the app not paying attention.
 - The Insights tab lists active insights newest first.
 - With no insights yet, the tab explains that patterns surface as entries are analyzed
   rather than showing an empty list.
-- The highest-ranked insight also appears on the journal as "Today's brief" and opens its
-  detail.
+- The highest-ranked insight leads the home tab, above the prompt cards, and opens its detail.
 - Opening an insight marks it read; a cold route fetches it directly, and a replaced or
   missing insight offers a route back to the current list.
 - The insight detail can open a recording framed by that insight.

@@ -98,7 +98,7 @@ describe('firstSessionPrompt — degrading to nothing', () => {
 
   it('is null while parts exist but the prompt naming one has not arrived yet', () => {
     // suggest-prompts runs AFTER the entry flips to enriched, so this window is normal and
-    // can last minutes. The card keeps showing exactly what it showed before — no
+    // can last minutes. The list keeps showing exactly what it showed before — no
     // placeholder standing in for a prompt that is on its way.
     expect(firstSessionPrompt(input({ prompts: [] }))).toBeNull();
   });

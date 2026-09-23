@@ -5,10 +5,12 @@
 The user speaks; the app turns it into a journal entry and sends it off to be analyzed. This
 is the only way entries are created — there is no typing path.
 
-**Starting a take.** The journal screen carries a record card. The user can speak freely, or
-speak against the prompt shown on the card (see
-[Guided Prompts](feature-guided-prompts.md)). Either way one tap starts, and a second tap
-stops. While the mic opens, the sheet and reflection modal ask the user to wait before
+**Starting a take.** The home tab lists the prompts on offer, one card each with its own
+Record action, and below them an "Or just speak freely" row; a prompt's own screen offers
+Record as well (see [Guided Prompts](feature-guided-prompts.md)). The user can speak against
+any listed prompt, or speak freely. Either way one tap starts, and Stop on the recording
+surface ends the take; while a take is in flight those start controls are disabled rather
+than doubling as a stop. While the mic opens, the sheet and reflection modal ask the user to wait before
 speaking. “Recording” and the timer appear only after the first retained audio buffer arrives;
 cancelling startup never announces a live take. An insight can also be opened as a recording, which starts a take framed by that
 observation (see [Insights](feature-insights.md)).
@@ -111,8 +113,8 @@ discarded. A background stop produces an entry.
   device Settings. Reflection recording errors offer the same recovery, and Settings always
   has a microphone row. Granting access enables capture without restarting the app.
 
-- A user can record an entry from the journal screen with a single tap, either free-form or
-  against the displayed prompt.
+- A user can record an entry from the home tab with a single tap, either free-form or
+  against any listed prompt.
 - With Eyes-closed mode enabled, Android takes survive screen lock/display-off and brief AppState
   pauses, while audio-focus loss still stops them; iOS retains its foreground-only lifecycle.
   Both use the existing whole-file submit path.

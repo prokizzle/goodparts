@@ -16,8 +16,8 @@ export const MERGE_FAILED_MESSAGE = 'We couldn’t merge these parts. Please try
 export const DISMISS_FAILED_MESSAGE = 'We couldn’t dismiss this suggestion. Please try again.';
 
 /** Surfaces the top "these two parts look like the same one" merge candidate on the
- *  journal, above the record card (GOO-305), so it's actionable without opening
- *  Parts management. Merge folds them (with a one-tap Undo); Dismiss retires the
+ *  home tab, above the insight and the prompt cards (GOO-305), so it's actionable
+ *  without opening Parts management. Merge folds them (with a one-tap Undo); Dismiss retires the
  *  prompt. Renders nothing when there are no candidates. A failure shows inline,
  *  directly above the two actions, instead of a system alert.
  */

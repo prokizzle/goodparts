@@ -2,8 +2,8 @@
 
 ## What
 
-The record card never shows a blank invitation. It shows a single gentle question,
-large and centred, with the microphone directly beneath it.
+The home tab never shows a blank invitation. It lists gentle questions, one card
+each, and every card carries its own Record action.
 
 **Where prompts come from.** Two sources, in priority order:
 
@@ -21,37 +21,39 @@ large and centred, with the microphone directly beneath it.
    never a state with nothing to answer.
 
 **The first one back.** Once a user's very first recording has been analysed, the
-card leads with a prompt that names something found in that entry — a part, or a
+list leads with a prompt that names something found in that entry — a part, or a
 person — ahead of everything else, because priority ranks prompts against each
 other and knows nothing about it being someone's first day. If that entry turned
-up no parts and no people, the card still leads with a question about the entry
+up no parts and no people, the list still leads with a question about the entry
 itself, quoting its own subject or the user's own words; the generic daily
 question is not good enough on the one occasion the app most needs to sound like
 it listened. Prompts about an entry arrive shortly after the analysis finishes
-rather than with it, so until one does the card looks exactly as it always does —
+rather than with it, so until one does the list looks exactly as it always does —
 nothing is held open waiting for it. Recording a second entry ends this for good.
 
-**Swiping between them.** When more than one prompt is available the card becomes
-a horizontal pager with page dots. Swiping moves between prompts; the one on
-screen is the one the microphone records against. When only one option exists the
-pager collapses to plain text — no dots, no swipe affordance implying more.
+**One card per prompt.** Every prompt on offer is its own card, in the order above,
+so none is hidden behind another. A card says where its prompt comes from, and its
+Record action records against that prompt. Tapping the card opens the prompt on its
+own screen with only as much context as its text already reveals: the part or
+person's profile when the prompt names them, only the user's own words when it is
+about someone it does not name, and a short line of encouragement when it is about
+no one in particular.
 
 **Only answerable prompts appear here.** Prompts the app raises that are *not*
 answered by speaking — "are these two parts the same?", "would you like to rename
-this part?" — never reach the record card. They are acted on where they belong,
+this part?" — never reach the prompt list. They are acted on where they belong,
 in the parts and mentions surfaces, as a banner with the actual choice attached.
-The record card is reserved for prompts a recording answers.
+The prompt list is reserved for prompts a recording answers.
 
-**Answering.** Tapping the microphone while a generated prompt is showing records
-against that prompt: the entry is attributed to it, the prompt is marked answered
-so it stops being offered, and the card advances to the next one rather than
-repeating the question just answered. A prompt is only consumed when a recording
-genuinely started and stopped — a recording that failed to start leaves the prompt
-in the pool.
+**Answering.** Recording from a generated prompt's card, or from its own screen,
+records against that prompt: the entry is attributed to it, the prompt is marked
+answered so it stops being offered, and its card leaves the list when the take stops
+rather than repeating the question just answered. A prompt is only consumed when a
+recording genuinely started and stopped — a recording that failed to start leaves
+the prompt in the pool.
 
-**Speaking freely instead.** Whenever a generated prompt is showing, a quiet
-secondary link — "or just speak freely" — starts an unattributed entry. The prompt
-is a suggestion, never a gate.
+**Speaking freely instead.** Below the prompt cards, a quiet "Or just speak freely"
+row starts an unattributed entry. A prompt is a suggestion, never a gate.
 
 **Before you have any history.** A brand-new user has no parts, no mentions, and no
 generated prompts. Two answers captured during onboarding — the part that shows up
@@ -85,29 +87,30 @@ homework.
 
 ## Acceptance Criteria
 
-- The record card always displays exactly one prompt, and there is always at least
-  one prompt available regardless of account age or history.
+- The home tab lists every record-answerable prompt as its own card, in priority order,
+  after the first-session lead and before the daily prompt.
+- There is always at least one prompt card on the home tab, whatever the account's age or history.
+- Each card shows where it comes from, a Record action, and (server prompts only) "Stop asking this".
+- A prompt's detail screen shows the part or person profile only when the prompt's text names it;
+  otherwise it shows the user's own quotes and never the part's name or role.
+- An answered prompt leaves the list when its take stops, whichever screen started it.
+- Recording without a prompt is always one tap from the home tab.
 - Generated prompts are ordered by priority, highest first, ahead of the daily
   reflective fallback. One exception, below: a first-session prompt is promoted to
   the front regardless of its priority, because the moment it answers is gone by
   the second entry.
 - A user with exactly one entry, once it has been analysed, is shown a prompt about
   something found in that entry first — and a prompt about the entry itself when it
-  yielded no parts or people. With nothing yet to say about it, the card is
+  yielded no parts or people. With nothing yet to say about it, the list is
   unchanged: no placeholder and no reserved space.
 - Recording against a prompt that names a part or a person stores the resulting
   entry against that part or person, not only against the prompt.
-- With more than one prompt available, the card can be swiped horizontally and
-  shows one page dot per prompt with the current one marked.
-- With exactly one prompt available, no dots and no pager are shown.
 - Recording against a generated prompt attributes the resulting entry to that
   prompt and marks it answered.
-- An answered prompt is removed from the card's rotation without waiting for a
-  reload; the card advances to the next prompt rather than repeating.
 - A recording that never actually starts does not consume the prompt on screen.
-- Prompts that ask the user to merge or rename something never appear on the
-  record card; they are surfaced on the parts or mentions surface with their
-  action attached.
+- Prompts that ask the user to merge or rename something never appear in the
+  home tab's prompt list; they are surfaced on the parts or mentions surface with
+  their action attached.
 - While a generated prompt is showing, a visible option to record a free entry
   instead is available, and using it produces an entry attributed to no prompt.
 - The daily reflective prompt is drawn from the user's own parts and mentioned
@@ -117,8 +120,6 @@ homework.
 - The onboarding answer used to seed prompts never appears in the parts catalogue.
 - Newly generated prompts become available while the app is open, without a
   relaunch.
-- If the prompt list shrinks while the user is partway through the pager, the
-  selection stays valid rather than pointing past the end.
 
 ## Related
 
@@ -131,7 +132,7 @@ homework.
 - [Pipeline visibility](./feature-pipeline-visibility.md) — prompts appear after processing
 - [ADR 004: Supabase over Firebase](../decisions/004-backend-supabase-over-firebase.md) — where generated prompts live and how they arrive live
 - [ADR 005: Zustand for state](../decisions/005-state-management-zustand.md) — how the prompt pool is held client-side
-- [ADR 013: Recording surface](../decisions/013-recording-surface.md) — the card the prompt sits on
+- [ADR 013: Recording surface](../decisions/013-recording-surface.md) — where a prompt's take runs
 - [Pattern: covered pure helper](../knowledge/patterns/covered-pure-helper.md) — prompt selection and filtering live in tested pure code
 
 ## Status

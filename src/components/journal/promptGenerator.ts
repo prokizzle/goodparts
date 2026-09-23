@@ -219,27 +219,6 @@ export interface PromptOption {
 }
 
 /**
- * Whether this option is a SPECIFIC invitation the user is answering, rather than the
- * generic open one.
- *
- * The record card used to test `id !== null` for this, which worked only while a null id
- * meant exactly one thing: the daily fallback. GOO-379 broke that proxy by adding a
- * specific, entry-grounded prompt that also has no server id — so on the very path that
- * ticket exists for, the card would have shown the generic eyebrow, offered "Start
- * recording" to a screen reader instead of naming the prompt, and hidden the
- * speak-freely escape hatch.
- *
- * Asking whether the option has an id or a subject says directly what the card means. The
- * daily fallback counts as specific when it names a part or person ("What is the Critic
- * trying to protect you from?"), which is correct: it is a specific invitation, and a take
- * answering it is stored against that part (GOO-716). Only a daily fallback that names
- * nothing (a general or seed prompt) is generic.
- */
-export function isSpecificPrompt(option: Pick<PromptOption, 'id' | 'subject'> | undefined): boolean {
-  return !!option && (option.id !== null || option.subject !== null);
-}
-
-/**
  * The fields of a server prompt this module reads. Structural rather than
  * `ServerPrompt` so `supabase/journal` (coverage-excluded, and the store's
  * dependency) is not pulled into a pure module — and so a caller can pass the three
@@ -254,10 +233,11 @@ export interface PromptOptionSource {
 }
 
 /**
- * The ordered prompt options for the record card's swipe pager (GOO-316): the
+ * The ordered prompt options for the home tab's prompt list, one card each (the
+ * order GOO-316 set for the swipe pager the list replaced): the
  * record-answerable server prompts (callers pass them priority-ordered) followed
  * by the daily reflective fallback. The fallback is always included, so there is
- * at least one option, and options[0] is the top-ranked prompt shown by default.
+ * at least one option, and options[0] is the top-ranked prompt, listed first.
  * The fallback arrives whole, text and subject together, because the daily prompt can
  * name a part or person and a take answering it belongs to that record (GOO-716).
  *
@@ -267,8 +247,8 @@ export interface PromptOptionSource {
  * the server prompts is moved rather than duplicated (matched by id); a
  * locally-built lead carries a null id, which no server prompt has, so nothing is
  * dropped in that case. Absent (the overwhelmingly common case, and every case after
- * the first entry) the result is exactly what it was before — the surface degrades to
- * today's carousel with no gap where a prompt would have been.
+ * the first entry) the result is exactly what it was before — the list simply starts
+ * with the top-ranked prompt, with no gap where a lead would have been.
  */
 export function buildPromptOptions(
   serverPrompts: readonly PromptOptionSource[],

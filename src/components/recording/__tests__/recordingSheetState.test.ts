@@ -185,10 +185,10 @@ describe('RECORDING_SHEET_PROMPT_LABEL', () => {
 });
 
 describe('sheet heights', () => {
-  // The hero reserves RECORDING_SHEET_COLLAPSED_HEIGHT while it yields, so these two
-  // must stay one value. They were literals in two files first, which is exactly the
-  // drift this constant exists to prevent.
-  it('collapsed height is a positive number the hero can reserve', () => {
+  // RECORDING_SHEET_COLLAPSED_HEIGHT is the collapsed snap point. It was once shared with
+  // the journal hero, which reserved that much space while it yielded; the hero is gone
+  // (GOO-723), and the snap points are now its only user.
+  it('collapsed height is a positive number the sheet can snap to', () => {
     expect(RECORDING_SHEET_COLLAPSED_HEIGHT).toBeGreaterThan(0);
   });
 

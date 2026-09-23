@@ -1,5 +1,4 @@
 import {
-  isSpecificPrompt,
   generatePrompts,
   pickPrompt,
   buildPromptOptions,
@@ -89,7 +88,7 @@ describe('buildPromptOptions', () => {
   describe('lead (GOO-379)', () => {
     const lead = { id: 'pr2', text: 'B', subject: { kind: 'part' as const, id: 'p1' } };
 
-    it('promotes the lead to options[0] — what the card shows by default', () => {
+    it('promotes the lead to options[0], the first card in the list', () => {
       const out = buildPromptOptions(
         [{ id: 'pr1', text: 'A' }, { id: 'pr2', text: 'B', targetKind: 'part', targetId: 'p1' }],
         { text: 'Daily reflection', subject: null },
@@ -122,7 +121,7 @@ describe('buildPromptOptions', () => {
       ]);
     });
 
-    // The degrade case, and the overwhelmingly common one: no lead means the card is
+    // The degrade case, and the overwhelmingly common one: no lead means the list is
     // byte-for-byte what it was before this feature existed. No placeholder, no gap.
     it('is identical to the un-led result when there is no lead', () => {
       const prompts = [{ id: 'pr1', text: 'A', targetKind: 'part', targetId: 'p1' }];
@@ -350,41 +349,5 @@ describe('generatePrompts — onboarding seed fallback', () => {
     const out = generatePrompts([], [], { firstPart: null, focus: 'bogus' as FocusKey });
     expect(out.some((p) => p.id.startsWith('seed:focus:'))).toBe(false);
     expect(out).toHaveLength(GENERAL_PROMPTS.length);
-  });
-});
-
-describe('isSpecificPrompt', () => {
-  /**
-   * GOO-379. The record card used to ask `id !== null` to decide whether the user is
-   * answering a specific invitation. That held only while a null id meant exactly one
-   * thing — the daily fallback. The entry-grounded first-session prompt also has no
-   * server id, so on the very path GOO-379 exists for the card would have shown the
-   * generic eyebrow and told a screen reader "Start recording" instead of naming it.
-   */
-  const entrySubject = { kind: 'entry' as const, id: 'e1' };
-
-  it('treats a server prompt as specific, with or without a target', () => {
-    expect(isSpecificPrompt({ id: 'p1', subject: null })).toBe(true);
-    expect(isSpecificPrompt({ id: 'p1', subject: { kind: 'part', id: 'x' } })).toBe(true);
-  });
-
-  it('treats the entry-grounded prompt as specific despite having no server id', () => {
-    expect(isSpecificPrompt({ id: null, subject: entrySubject })).toBe(true);
-  });
-
-  it('treats only a daily fallback that names nothing — no id and no subject — as generic', () => {
-    expect(isSpecificPrompt({ id: null, subject: null })).toBe(false);
-  });
-
-  it('treats a daily fallback that names a part as specific (GOO-716)', () => {
-    const [daily] = buildPromptOptions([], {
-      text: 'What is the Critic trying to protect you from?',
-      subject: { kind: 'part', id: 'p1' },
-    });
-    expect(isSpecificPrompt(daily)).toBe(true);
-  });
-
-  it('is safe on a missing option, which the card can hit before options load', () => {
-    expect(isSpecificPrompt(undefined)).toBe(false);
   });
 });

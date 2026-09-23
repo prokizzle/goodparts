@@ -100,7 +100,7 @@ covered, notices nothing arrives, and concludes the app is broken.
 - [Onboarding](./feature-onboarding.md) — where the optional notification permission is requested
 - [Voice journaling](./feature-voice-journaling.md) — what the reminder invites
 - [Privacy controls](./feature-privacy-controls.md) — the other on-device, opt-in preferences
-- [Guided prompts](./feature-guided-prompts.md) — what waits on the record card when the user arrives
+- [Guided prompts](./feature-guided-prompts.md) — what waits on the home tab when the user arrives
 - [ADR 001: Tech stack](../decisions/001-tech-stack.md) — the notification and storage capabilities relied on
 - [ADR 010: Sentry for error monitoring](../decisions/010-error-monitoring-sentry.md) — how quiet scheduling failures are still reported
 - [ADR 011: Testing strategy](../decisions/011-testing-strategy.md) — why the schedule rules are expressed as tested pure logic
