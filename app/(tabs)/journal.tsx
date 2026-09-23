@@ -1,4 +1,4 @@
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, useIsFocused } from 'expo-router';
@@ -14,22 +14,21 @@ import { usePermissions } from '../../src/hooks/usePermissions';
 import { MicrophoneAccess } from '../../src/components/permissions/MicrophoneAccess';
 import {
   InsightBriefCard,
-  JournalDayHeader,
   JournalFeedRow,
-  JournalFilterRail,
   JournalGreeting,
   MergeCandidateBanner,
   PromptCardList,
   RecordHeroFooter,
   SpeakFreelyRow,
-  type JournalFilter,
 } from '../../src/components/journal';
 import { buildJournalFeed } from '../../src/components/journal/journalFeedItems';
-import { FeedFooter, OfflineBanner } from '../../src/components/journal/FeedStatus';
-import { EmptyPrompt, InlineError, SectionHead, SkeletonRows, confirmDestructive } from '../../src/components/primitives';
+import { RECENT_COUNT, recentFeed } from '../../src/components/journal/recentFeed';
+import { OfflineBanner } from '../../src/components/journal/FeedStatus';
+import { StartFreshControl } from '../../src/components/journal/StartFreshControl';
+import { EmptyPrompt, InlineError, SectionHead, SkeletonRows } from '../../src/components/primitives';
 import { HitTarget, Spacing } from '../../src/design-tokens/spacing';
 import { FontFamilies } from '../../src/design-tokens/typography';
-import { filterEntries, formatDayHeaderTitle, formatTodayLabel, journalEmptyPrompt } from '../../src/components/journal/journalSelectors';
+import { formatTodayLabel, journalEmptyPrompt } from '../../src/components/journal/journalSelectors';
 import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
 import { makeJournalScreenStyles } from '../../src/components/journal/journalScreenStyles';
 import {
@@ -45,12 +44,6 @@ import { SPEAK_FREELY_KEY, recordStatusPlacement } from '../../src/components/jo
 import { firstSessionPrompt } from '../../src/components/journal/firstSessionPrompt';
 import { getOnboardingProfile, type OnboardingProfile } from '../../src/services/onboardingProfile';
 import { onboardingSeedFor } from '../../src/store/onboardingSeedGate';
-import {
-  FRESH_START_ACTION_LABEL,
-  FRESH_START_CONFIRM_BODY,
-  FRESH_START_CONFIRM_BUTTON,
-  FRESH_START_CONFIRM_TITLE,
-} from '../../src/services/sessionUnreadableEscape';
 
 // Scroll clearance under the floating tab bar, shared by the tab screens' lists.
 const TAB_BAR_CLEARANCE = 120;
@@ -72,16 +65,6 @@ const localStyles = StyleSheet.create({
   },
   seeAllInsightsText: { fontFamily: FontFamilies.sansBold, fontSize: 13, fontWeight: '700' },
   skeletonRows: { marginHorizontal: Spacing.xl },
-  // A quiet text control under the empty prompt: the destructive weight lives in the
-  // confirmation it opens, not in the resting state.
-  freshStart: {
-    minHeight: HitTarget,
-    alignSelf: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.lg,
-    marginTop: Spacing.sm,
-  },
-  freshStartText: { fontSize: 13.5, lineHeight: 19, textDecorationLine: 'underline' },
 });
 
 export default function JournalTab() {
@@ -109,7 +92,6 @@ export default function JournalTab() {
   // The single app-wide recording flow (owned by RecordingProvider). `takeInFlight` is the
   // condition the provider's own start guard uses, so home's controls cannot disagree with it.
   const { recording, takeInFlight, error, hint, beginRecord: beginRecordCtx } = useRecording();
-  const [filter, setFilter] = useState<JournalFilter>('all');
 
   const jobs = usePipelineJobsContext();
   const { inFlight } = selectPartitionedJobs(jobs);
@@ -175,14 +157,9 @@ export default function JournalTab() {
   const insight = useJournalStore(selectTopInsight);
   const lastEntryLabel = useJournalStore(selectLastEntryLabel);
 
-  // Feed pagination (infinite scroll) + live network state. Filters stay
-  // client-side over the loaded set; onEndReached pulls the next page when online.
-  const loadMoreEntries = useJournalStore((s) => s.loadMoreEntries);
-  const hasMoreEntries = useJournalStore((s) => s.hasMoreEntries);
-  const isLoadingMore = useJournalStore((s) => s.isLoadingMore);
-  const entriesPageError = useJournalStore((s) => s.entriesPageError);
+  // Live network state, for the offline banner under the prompt list. Pagination and the
+  // filter live on History (/history), with the rest of the feed.
   const online = useNetworkStatus();
-  const filtered = filterEntries(entries, filter);
 
   // Onboarding answers (archetype + focus) captured before any entry exists. They
   // seed the daily fallback prompt so a brand-new user gets something personalized;
@@ -240,10 +217,11 @@ export default function JournalTab() {
     firstSession,
   });
 
-  // One list for entries in either state: still in the pipeline (job joined to its
-  // entry by id) and finished. A take that is still transcribing has no row — it
-  // lives in the app top bar's peek region, visible from every tab.
-  const feed = buildJournalFeed(filtered, inFlight);
+  // The Recent strip: the newest rows of the same feed History shows, unfiltered. One list for
+  // entries in either state: still in the pipeline (job joined to its entry by id) and
+  // finished. A take that is still transcribing has no row — it lives in the app top bar's
+  // peek region, visible from every tab.
+  const recent = recentFeed(buildJournalFeed(entries, inFlight)).rows;
   // Split by status, not counted as one total: a failed take and a running one
   // need opposite messages. Same classification the top bar's panel uses.
   const pendingByStatus = pendingCounts(pendingTranscriptions);
@@ -255,15 +233,6 @@ export default function JournalTab() {
     loadError,
     sessionUnreadable,
   );
-  // Confirmed through the shared destructive primitive: this discards a session the device can
-  // no longer decrypt, and the copy says plainly what that costs (GOO-535).
-  const onStartFresh = () =>
-    confirmDestructive({
-      title: FRESH_START_CONFIRM_TITLE,
-      message: FRESH_START_CONFIRM_BODY,
-      confirmLabel: FRESH_START_CONFIRM_BUTTON,
-      onConfirm: () => void useJournalStore.getState().startFresh(),
-    });
   // The key of home's last record tap, so the flow's error and hint show under the control that
   // raised them (recordStatusPlacement). Cleared when home loses focus: a take started on
   // another screen is not this tap's, so its status goes above the list.
@@ -315,157 +284,115 @@ export default function JournalTab() {
 
   return (
     <View style={styles.screen}>
-      <FlatList
-        data={feed}
-        keyExtractor={(item) => item.key}
-        renderItem={({ item }) => (
-          <JournalFeedRow
-            item={item}
-            onOpenEntry={(id) => router.push({ pathname: '/entry/[id]', params: { id } })}
-          />
-        )}
+      <ScrollView
         showsVerticalScrollIndicator={false}
-        // flex: 1 so the list fills the space below the app top bar, without it
-        // a FlatList nested in a flex column can collapse to zero height.
+        // flex: 1 so the scroll view fills the space below the app top bar.
         style={{ flex: 1, backgroundColor: colors.background }}
         contentContainerStyle={{ paddingTop: topOffset + Spacing.sm, paddingBottom: TAB_BAR_CLEARANCE }}
-        onEndReachedThreshold={0.5}
-        onEndReached={() => {
-          // Only auto-paginate the UNFILTERED feed. Filters are client-side over
-          // the loaded set; under an active filter, auto-loading every page to
-          // hunt for sparse matches would spam the network (and FlatList fires
-          // onEndReached on a short/empty filtered list) — clearing the filter
-          // resumes infinite scroll. Also paused offline / after a page error
-          // (the footer Retry drives it then).
-          if (filter === 'all' && online && hasMoreEntries && !isLoadingMore && !entriesPageError) {
-            void loadMoreEntries();
-          }
-        }}
-        ListHeaderComponent={
-          <>
-            <JournalGreeting
-              todayLabel={formatTodayLabel()}
-              lastEntryLabel={lastEntryLabel}
+      >
+        <JournalGreeting
+          todayLabel={formatTodayLabel()}
+          lastEntryLabel={lastEntryLabel}
+        />
+        {/* Surfaces a "these parts might be the same" merge candidate here so it's
+            actionable without opening Parts management (GOO-305). */}
+        <MergeCandidateBanner />
+        {/* The insight leads: it is the proof the app listened. Nothing renders in its
+            place when there is none yet, so the prompt cards move up. */}
+        {insight && (
+          <View style={styles.insight}>
+            <InsightBriefCard
+              insight={insight}
+              onPress={() => router.push({ pathname: '/insight/[id]', params: { id: insight.id } })}
             />
-            {/* Surfaces a "these parts might be the same" merge candidate here so it's
-                actionable without opening Parts management (GOO-305). */}
-            <MergeCandidateBanner />
-            {/* The insight leads: it is the proof the app listened. Nothing renders in its
-                place when there is none yet, so the prompt cards move up. */}
-            {insight && (
-              <View style={styles.insight}>
-                <InsightBriefCard
-                  insight={insight}
-                  onPress={() => router.push({ pathname: '/insight/[id]', params: { id: insight.id } })}
-                />
-                <Pressable
-                  onPress={() => router.push('/insights')}
-                  accessibilityRole="button"
-                  accessibilityLabel="See all insights"
-                  style={({ pressed }) => [styles.seeAllInsights, pressed && { opacity: 0.6 }]}
-                >
-                  <Text style={[styles.seeAllInsightsText, { color: colors.accentText }]}>See all</Text>
-                </Pressable>
-              </View>
-            )}
-            {/* The grant row goes above the cards, because it explains why their Record buttons
-                are disabled. RecordingSheet shows a live take on every screen but neither this
-                request nor the flow's error and hint, so both stay on home. The status goes here
-                only when no control on home raised it. */}
-            <View style={styles.recordStatus}>
-              {showGrantRow
-                ? <MicrophoneAccess onGranted={refreshPermission} />
-                : statusAt.at === 'aboveList' && recordStatus}
-            </View>
-            {/* No onOpen until /prompt/[key] exists: every merge ships over the air, so a
-                card must not link to a screen that is not there yet. */}
-            <PromptCardList
-              options={promptOptions}
-              parts={parts}
-              mentions={mentions}
-              recordDisabled={!allGranted}
-              takeInFlight={takeInFlight}
-              onRecord={onRecordOption}
-              onDismiss={onDismissPrompt}
-              recordStatus={statusAt.at === 'card' ? { key: statusAt.key, node: recordStatus } : undefined}
+            <Pressable
+              onPress={() => router.push('/insights')}
+              accessibilityRole="button"
+              accessibilityLabel="See all insights"
+              style={({ pressed }) => [styles.seeAllInsights, pressed && { opacity: 0.6 }]}
+            >
+              <Text style={[styles.seeAllInsightsText, { color: colors.accentText }]}>See all</Text>
+            </Pressable>
+          </View>
+        )}
+        {/* The grant row goes above the cards, because it explains why their Record buttons
+            are disabled. RecordingSheet shows a live take on every screen but neither this
+            request nor the flow's error and hint, so both stay on home. The status goes here
+            only when no control on home raised it. */}
+        <View style={styles.recordStatus}>
+          {showGrantRow
+            ? <MicrophoneAccess onGranted={refreshPermission} />
+            : statusAt.at === 'aboveList' && recordStatus}
+        </View>
+        {/* No onOpen until /prompt/[key] exists: every merge ships over the air, so a
+            card must not link to a screen that is not there yet. */}
+        <PromptCardList
+          options={promptOptions}
+          parts={parts}
+          mentions={mentions}
+          recordDisabled={!allGranted}
+          takeInFlight={takeInFlight}
+          onRecord={onRecordOption}
+          onDismiss={onDismissPrompt}
+          recordStatus={statusAt.at === 'card' ? { key: statusAt.key, node: recordStatus } : undefined}
+        />
+        {dismissFailedId !== null && (
+          <InlineError
+            message="Couldn’t save that. The prompt may come back."
+            onRetry={() => persistDismiss(dismissFailedId)}
+            style={styles.inlineError}
+          />
+        )}
+        <SpeakFreelyRow onRecord={onRecordOption} disabled={!allGranted || takeInFlight} />
+        {statusAt.at === 'speakFreely' && <View style={styles.recordStatus}>{recordStatus}</View>}
+        {!online && <OfflineBanner />}
+        {/* "See all" only once there is an entry. With none, History would show the same empty
+            prompt, and home keeps that prompt's controls, start fresh included. */}
+        <SectionHead
+          title="Recent"
+          action={entries.length > 0 ? 'See all' : undefined}
+          onAction={() => router.push('/history')}
+        />
+        {recent.length > 0 ? (
+          recent.map((item) => (
+            <JournalFeedRow
+              key={item.key}
+              item={item}
+              onOpenEntry={(id) => router.push({ pathname: '/entry/[id]', params: { id } })}
             />
-            {dismissFailedId !== null && (
-              <InlineError
-                message="Couldn’t save that. The prompt may come back."
-                onRetry={() => persistDismiss(dismissFailedId)}
-                style={styles.inlineError}
-              />
-            )}
-            <SpeakFreelyRow onRecord={onRecordOption} disabled={!allGranted || takeInFlight} />
-            {statusAt.at === 'speakFreely' && <View style={styles.recordStatus}>{recordStatus}</View>}
-            {!online && <OfflineBanner />}
-            <SectionHead title="Your journal" />
-            <JournalFilterRail activeFilter={filter} onChange={setFilter} />
-            {filtered.length > 0 && (
-              <JournalDayHeader title={formatDayHeaderTitle(filter)} count={filtered.length} />
-            )}
-          </>
-        }
-        ListEmptyComponent={
+          ))
+        ) : isLoading ? (
           // First load (entries empty + load in flight, the selector's loading case):
-          // skeleton rows in the shape the feed is about to take, not a bare spinner.
-          entries.length === 0 && isLoading ? (
-            <SkeletonRows count={4} style={styles.skeletonRows} />
-          ) : (
-            <>
-              <EmptyPrompt
-                text={emptyPrompt.action === 'record' && !allGranted
-                  ? 'Your entries will appear here. Microphone access is only needed to record.'
-                  : emptyPrompt.text}
-                // 'refresh' only for the retry state; every other state keeps the
-                // default mic.
-                icon={emptyPrompt.action === 'retry' ? 'refresh' : 'mic'}
-                onPress={
-                  // Not a button while a take is live either: it would be one more control
-                  // that does nothing, since home never stops a take.
-                  emptyPrompt.action === 'record'
-                    ? (allGranted && !takeInFlight ? () => onRecordOption(null) : undefined)
-                    : emptyPrompt.action === 'clear-filter'
-                      ? () => setFilter('all')
-                      : emptyPrompt.action === 'retry'
-                        // initialize(), not loadAll(): when auth itself failed the store
-                        // holds error with uid still null, and loadAll's `if (!uid) return`
-                        // guard makes the tap a silent no-op. initialize re-runs auth and
-                        // then loads — the same retry the other three tabs use.
-                        ? () => void useJournalStore.getState().initialize()
-                        : undefined
-                }
-              />
-              {emptyPrompt.secondary === 'start-fresh' && (
-                <Pressable
-                  onPress={onStartFresh}
-                  accessibilityRole="button"
-                  accessibilityLabel={FRESH_START_ACTION_LABEL}
-                  style={({ pressed }) => [styles.freshStart, pressed && { opacity: 0.6 }]}
-                >
-                  <Text style={[styles.freshStartText, { color: colors.textSecondary }]}>
-                    {FRESH_START_ACTION_LABEL}
-                  </Text>
-                </Pressable>
-              )}
-            </>
-          )
-        }
-        ListFooterComponent={
+          // skeleton rows in the shape the strip is about to take, not a bare spinner.
+          <SkeletonRows count={RECENT_COUNT} style={styles.skeletonRows} />
+        ) : (
           <>
-            <FeedFooter
-              loading={isLoadingMore}
-              error={entriesPageError}
-              // Retry is a no-op while offline (infinite scroll is paused too);
-              // the offline banner already explains the state.
-              onRetry={() => {
-                if (online) void loadMoreEntries();
-              }}
+            <EmptyPrompt
+              text={emptyPrompt.action === 'record' && !allGranted
+                ? 'Your entries will appear here. Microphone access is only needed to record.'
+                : emptyPrompt.text}
+              // 'refresh' only for the retry state; every other state keeps the
+              // default mic.
+              icon={emptyPrompt.action === 'retry' ? 'refresh' : 'mic'}
+              onPress={
+                // Not a button while a take is live either: it would be one more control
+                // that does nothing, since home never stops a take.
+                emptyPrompt.action === 'record'
+                  ? (allGranted && !takeInFlight ? () => onRecordOption(null) : undefined)
+                  : emptyPrompt.action === 'retry'
+                    // initialize(), not loadAll(): when auth itself failed the store
+                    // holds error with uid still null, and loadAll's `if (!uid) return`
+                    // guard makes the tap a silent no-op. initialize re-runs auth and
+                    // then loads — the same retry the other three tabs use.
+                    ? () => void useJournalStore.getState().initialize()
+                    : undefined
+              }
             />
-            <View style={styles.bottomSpacer} />
+            {emptyPrompt.secondary === 'start-fresh' && <StartFreshControl />}
           </>
-        }
-      />
+        )}
+        <View style={styles.bottomSpacer} />
+      </ScrollView>
     </View>
   );
 }

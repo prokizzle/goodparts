@@ -17,10 +17,11 @@ const mockMicAccessProps: { current: Record<string, unknown> | null } = { curren
 const mockFooterProps: { current: Record<string, unknown> | null } = { current: null };
 let mockInsight: { id: string; title: string } | null = null;
 let mockIsFocused = true;
+const mockPush = jest.fn();
 
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn(), navigate: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ push: mockPush, navigate: jest.fn(), replace: jest.fn() }),
   useIsFocused: () => mockIsFocused,
 }));
 jest.mock('../../../theme/ThemeContext', () => {
@@ -73,9 +74,8 @@ jest.mock('../index', () => {
     InsightBriefCard: ({ insight }: { insight: { title: string } }) => (
       <Text accessibilityLabel={`Open insight: ${insight.title}`}>{insight.title}</Text>
     ),
-    JournalDayHeader: () => null,
-    JournalFeedRow: () => null,
-    JournalFilterRail: () => null,
+    // A marker per row, so which entries the Recent strip shows is checkable.
+    JournalFeedRow: ({ item }: { item: { value: { id: string } } }) => <Text testID="feed-row">{item.value.id}</Text>,
     JournalGreeting: () => null,
     MergeCandidateBanner: () => null,
     // The real list and row: their Record buttons are what this screen enables and disables.
@@ -88,11 +88,8 @@ jest.mock('../index', () => {
     },
   };
 });
-jest.mock('../journalFeedItems', () => ({ buildJournalFeed: () => [] }));
-jest.mock('../FeedStatus', () => ({ FeedFooter: () => null, OfflineBanner: () => null }));
+jest.mock('../FeedStatus', () => ({ OfflineBanner: () => null }));
 jest.mock('../journalSelectors', () => ({
-  filterEntries: (entries: unknown[]) => entries,
-  formatDayHeaderTitle: () => 'Today',
   formatTodayLabel: () => 'Sunday',
   journalEmptyPrompt: (
     count: number,
@@ -294,7 +291,7 @@ describe('JournalTab', () => {
     expect(mockBeginRecord).toHaveBeenCalledWith(null, { promptText: undefined, subject: null });
   });
 
-  // Review Focus #5, minus the Recent section, which Task 6 builds and tests (Ruling 5).
+  // Review Focus #5. Its empty Recent section is the Recent strip's own case (Ruling 5).
   it('shows a new user the daily prompt card and Speak freely, with no insight container', async () => {
     setState({ serverPrompts: [] });
     await render(<JournalTab />);
@@ -313,6 +310,46 @@ describe('JournalTab', () => {
     expect(screen.getByText('Prompt a')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Prompt a' })).toBeNull();
     expect(screen.queryByRole('button', { name: DEFAULT_DAILY })).toBeNull();
+  });
+});
+
+describe('JournalTab, the Recent strip', () => {
+  const rowIds = () => screen.queryAllByTestId('feed-row').map((row) => String(row.props.children));
+
+  it('shows the 3 newest entries under Recent, and See all opens History', async () => {
+    setState({ entries: ['e1', 'e2', 'e3', 'e4', 'e5'].map((id) => ({ id })) });
+    await render(<JournalTab />);
+
+    const texts = textsInOrder();
+    expect(texts.indexOf('Recent')).toBeGreaterThan(texts.indexOf(SPEAK_FREELY));
+    expect(rowIds()).toEqual(['e1', 'e2', 'e3']);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'See all' }));
+
+    expect(mockPush).toHaveBeenCalledWith('/history');
+  });
+
+  it('offers See all with a single entry, since History also holds filters and older pages', async () => {
+    await render(<JournalTab />);
+
+    expect(rowIds()).toEqual(['e1']);
+    expect(screen.getByRole('button', { name: 'See all' })).toBeTruthy();
+  });
+
+  // Review Focus #5's empty Recent section (Ruling 5): a new user, with no entries, no insight
+  // and no server prompts, sees the section and its empty prompt but nothing leading to History.
+  it('shows a new user an empty Recent section with no See all', async () => {
+    setState({ entries: [], serverPrompts: [] });
+    await render(<JournalTab />);
+
+    expect(screen.getByText('Recent')).toBeTruthy();
+    expect(rowIds()).toEqual([]);
+    expect(screen.getByText('Nothing here yet.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'See all' })).toBeNull();
+    expect(screen.queryByText('See all')).toBeNull();
+    expect(screen.queryByLabelText(/Open insight/)).toBeNull();
+    expect(recordButtons()).toHaveLength(1);
+    expect(speakFreely()).toBeTruthy();
   });
 });
 

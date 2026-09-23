@@ -281,6 +281,13 @@ function RootLayout() {
                       name="insight"
                       options={{ animation: "slide_from_right" }}
                     />
+                    {/* The whole journal, from "See all" under home's Recent strip. The screen
+                    draws its own header, like every screen here; the title names it to the
+                    navigator (the back menu, the web tab). */}
+                    <Stack.Screen
+                      name="history"
+                      options={{ animation: "slide_from_right", title: "Your journal" }}
+                    />
                     {/* Settings sub-screens are nested route names (no settings/_layout
                     or settings/index, which would collide with the (tabs)/settings
                     route that owns /settings). */}
