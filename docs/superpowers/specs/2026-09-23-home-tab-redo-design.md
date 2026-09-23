@@ -57,7 +57,11 @@ showing the profile costs nothing.
 ### History (`/history`)
 
 The current feed (filter rail, day header, infinite scroll, empty and error states) moves
-unchanged from the home tab to its own screen.
+unchanged from the home tab to its own screen, with two exceptions. The home tab keeps its own
+empty and error states for the Recent section, "Start fresh on this device" included: that
+control appears only when there are no entries, and then home shows no "See all" to open
+History. History's copy of the empty state offers no record action, because the microphone
+prompt and the status of a take that fails to start both stay on the home tab.
 
 ### Recording from any screen
 

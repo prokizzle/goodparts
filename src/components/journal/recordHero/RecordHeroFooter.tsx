@@ -8,8 +8,8 @@ interface RecordHeroFooterProps {
   hint?: string | null;
 }
 
-/** Sits directly under the mic, so a recording error is shown next to the action
- *  that raised it. Announced as an alert when it appears. */
+/** Sits under the control that raised it, so a recording error or hint is shown next to
+ *  the action that raised it. The error is announced as an alert when it appears. */
 export function RecordHeroFooter({ error, hint }: RecordHeroFooterProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);

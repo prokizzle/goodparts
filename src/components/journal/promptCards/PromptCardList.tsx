@@ -1,0 +1,72 @@
+import type { ReactNode } from 'react';
+import { View } from 'react-native';
+import type { FSMention, FSPart } from '../../../store/journalStore';
+import { useTheme } from '../../../theme/ThemeContext';
+import { promptOptionKey } from '../homePromptOptions';
+import { promptProvenanceLabel, resolveSubjectInfo } from '../promptCardModel';
+import type { PromptOption } from '../promptGenerator';
+import { PromptCard } from './PromptCard';
+import { makeStyles } from './PromptCard.styles';
+
+/** The recording flow's status and the key of the card whose Record raised it. */
+export interface PromptCardRecordStatus {
+  key: string;
+  node: ReactNode;
+}
+
+export interface PromptCardListProps {
+  options: readonly PromptOption[];
+  // The store's rows, exactly as journal.tsx reads them (not model Part/Mention: TS2322).
+  parts: readonly FSPart[];
+  mentions: readonly FSMention[];
+  /** No mic access: every Record button is disabled. */
+  recordDisabled: boolean;
+  /** A take owns the mic. Record would be a stop toggle then, and home never stops a take. */
+  takeInFlight: boolean;
+  onRecord: (option: PromptOption) => void;
+  /** Optional until the prompt detail screen exists. Absent: each headline is plain text. */
+  onOpen?: (key: string) => void;
+  onDismiss: (promptId: string) => void;
+  /** Rendered under the Record of the card with this key, and in no other card. */
+  recordStatus?: PromptCardRecordStatus;
+}
+
+/**
+ * Every record-answerable prompt as its own card, in the order selectHomePromptOptions
+ * gives them (first-session lead, server prompts by priority, then the daily prompt).
+ */
+export function PromptCardList({
+  options,
+  parts,
+  mentions,
+  recordDisabled,
+  takeInFlight,
+  onRecord,
+  onOpen,
+  onDismiss,
+  recordStatus,
+}: PromptCardListProps) {
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
+  return (
+    <View style={styles.list}>
+      {options.map((option) => {
+        const key = promptOptionKey(option);
+        return (
+          <PromptCard
+            // Keyed by the option's stable key, not its index, so a prompt retiring does not
+            // hand one card's mounted state to the card after it.
+            key={key}
+            option={option}
+            provenance={promptProvenanceLabel(option, resolveSubjectInfo(option, parts, mentions))}
+            recordDisabled={recordDisabled || takeInFlight}
+            onRecord={onRecord}
+            onOpen={onOpen}
+            onDismiss={onDismiss}
+            recordStatus={recordStatus?.key === key ? recordStatus.node : undefined}
+          />
+        );
+      })}
+    </View>
+  );
+}

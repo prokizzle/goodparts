@@ -1,7 +1,7 @@
 import { StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget, Spacing } from '../../design-tokens/spacing';
-import { FontFamilies, type ThemedTypography } from '../../design-tokens/typography';
+import { FontFamilies, Typography, type ThemedTypography } from '../../design-tokens/typography';
 
 export const makeStyles = (
   colors: ReturnType<typeof useTheme>['colors'],
@@ -25,10 +25,12 @@ export const makeStyles = (
       alignItems: 'center',
       justifyContent: 'center',
     },
+    // The title step of the scale, the one for a screen's primary item: the insight leads
+    // home. Fixed at any text scale, as before, so it stays under the 36pt greeting.
     insightTitle: {
-      fontFamily: type.title2.fontFamily,
-      fontSize: 21,
-      lineHeight: 25,
+      fontFamily: type.title.fontFamily,
+      fontSize: Typography.title.fontSize,
+      lineHeight: Typography.title.lineHeight,
       color: colors.textPrimary,
     },
     insightBody: {

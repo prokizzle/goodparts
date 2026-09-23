@@ -7,16 +7,28 @@ import { useJournalStore } from '../../src/store/journalStore';
 import { firstCompletionHandoff } from '../../src/components/journal/firstCompletionHandoff';
 import { hasSeenFirstCompletion, markFirstCompletionSeen } from '../../src/services/firstCompletionSeen';
 import { useRecording } from '../../src/components/recording/RecordingProvider';
-import { formatRecordingDuration } from '../../src/services/recordingFlowMessages';
 import { usePipelineJobsContext } from '../../src/components/navigation/PipelineJobsProvider';
 import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
 import { pendingCounts } from '../../src/components/navigation/peekSurfaceState';
 import { usePermissions } from '../../src/hooks/usePermissions';
-import { InsightBriefCard, JournalDayHeader, JournalFeedRow, JournalFilterRail, JournalGreeting, MergeCandidateBanner, RecordHeroCard, type JournalFilter } from '../../src/components/journal';
-import { buildJournalFeed, type JournalFeedItem } from '../../src/components/journal/journalFeedItems';
+import { MicrophoneAccess } from '../../src/components/permissions/MicrophoneAccess';
+import {
+  InsightBriefCard,
+  JournalDayHeader,
+  JournalFeedRow,
+  JournalFilterRail,
+  JournalGreeting,
+  MergeCandidateBanner,
+  PromptCardList,
+  RecordHeroFooter,
+  SpeakFreelyRow,
+  type JournalFilter,
+} from '../../src/components/journal';
+import { buildJournalFeed } from '../../src/components/journal/journalFeedItems';
 import { FeedFooter, OfflineBanner } from '../../src/components/journal/FeedStatus';
 import { EmptyPrompt, InlineError, SectionHead, SkeletonRows, confirmDestructive } from '../../src/components/primitives';
 import { HitTarget, Spacing } from '../../src/design-tokens/spacing';
+import { FontFamilies } from '../../src/design-tokens/typography';
 import { filterEntries, formatDayHeaderTitle, formatTodayLabel, journalEmptyPrompt } from '../../src/components/journal/journalSelectors';
 import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
 import { makeJournalScreenStyles } from '../../src/components/journal/journalScreenStyles';
@@ -28,10 +40,10 @@ import {
   selectGeneratedPrompts,
 } from '../../src/store/journalStoreSelectors';
 import { filterRecordAnswerablePrompts, type PromptOption } from '../../src/components/journal/promptGenerator';
-import { selectHomePromptOptions } from '../../src/components/journal/homePromptOptions';
+import { promptOptionKey, selectHomePromptOptions } from '../../src/components/journal/homePromptOptions';
+import { SPEAK_FREELY_KEY, recordStatusPlacement } from '../../src/components/journal/recordStatusPlacement';
 import { firstSessionPrompt } from '../../src/components/journal/firstSessionPrompt';
 import { getOnboardingProfile, type OnboardingProfile } from '../../src/services/onboardingProfile';
-import type { JournalEntry } from '../../src/data/model';
 import { onboardingSeedFor } from '../../src/store/onboardingSeedGate';
 import {
   FRESH_START_ACTION_LABEL,
@@ -46,6 +58,19 @@ const TAB_BAR_CLEARANCE = 120;
 const localStyles = StyleSheet.create({
   // Spacing.xl matches the journal cards' horizontal margin (was 18, now 20).
   inlineError: { marginHorizontal: Spacing.xl, marginTop: Spacing.sm },
+  // The spacing the section head used to give the insight, now that it leads the screen.
+  insight: { marginTop: Spacing.xl },
+  // The grant row, or the recording status when it has no control of its own to sit under.
+  recordStatus: { marginHorizontal: Spacing.xl },
+  // "See all" as a quiet link under the insight card, now that it has no section head.
+  seeAllInsights: {
+    minHeight: HitTarget,
+    alignSelf: 'flex-end',
+    justifyContent: 'center',
+    marginRight: Spacing.xl,
+    paddingHorizontal: Spacing.sm,
+  },
+  seeAllInsightsText: { fontFamily: FontFamilies.sansBold, fontSize: 13, fontWeight: '700' },
   skeletonRows: { marginHorizontal: Spacing.xl },
   // A quiet text control under the empty prompt: the destructive weight lives in the
   // confirmation it opens, not in the resting state.
@@ -81,9 +106,9 @@ export default function JournalTab() {
   // Set only when the bootstrap could not read the persisted session (GOO-535).
   const sessionUnreadable = useJournalStore((s) => s.sessionUnreadable);
   const { allGranted, refresh: refreshPermission } = usePermissions();
-  // The single app-wide recording flow (owned by RecordingProvider).
-  const { recording, duration, partialTranscript, error, hint, beginRecord: beginRecordCtx } =
-    useRecording();
+  // The single app-wide recording flow (owned by RecordingProvider). `takeInFlight` is the
+  // condition the provider's own start guard uses, so home's controls cannot disagree with it.
+  const { recording, takeInFlight, error, hint, beginRecord: beginRecordCtx } = useRecording();
   const [filter, setFilter] = useState<JournalFilter>('all');
 
   const jobs = usePipelineJobsContext();
@@ -201,33 +226,20 @@ export default function JournalTab() {
     mentions,
     prompts: filterRecordAnswerablePrompts(serverPrompts),
   });
-  // The record card's swipeable prompt options: the first-session lead (when there is
-  // one) + the record-answerable server prompts (priority order) + the daily
-  // reflective fallback (GOO-316). The fallback keeps the daily prompt's subject, so a
-  // take answering "What is the Critic trying to protect you from?" is stored against
-  // the Critic (GOO-716). Built by the shared selector in homePromptOptions, so any
-  // screen given the same input builds the same options. A local prompt's key names the
-  // day's slot, not its text (see promptOptionKey).
+  // The home tab's prompt cards, one per option: the first-session lead (when there is
+  // one) + the record-answerable server prompts (priority order) + the daily reflective
+  // fallback. The fallback keeps the daily prompt's subject, so a take answering "What is
+  // the Critic trying to protect you from?" is stored against the Critic (GOO-716). Built by
+  // the shared selector in homePromptOptions, so any screen given the same input builds the
+  // same options. A local prompt's key names the day's slot, not its text (see
+  // promptOptionKey).
   const promptOptions = selectHomePromptOptions({
     serverPrompts,
     generated: prompts,
     localDay,
     firstSession,
   });
-  // Which option is selected for recording. The derived clamp keeps the first
-  // render valid; the effect then writes the clamp back into state so a later
-  // regrow of the pool doesn't spring the pager back to a stale index (e.g. a
-  // prompt retires and the selection was past its new end, GOO-318).
-  const [promptIndex, setPromptIndex] = useState(0);
-  const selectedIndex = Math.max(0, Math.min(promptIndex, promptOptions.length - 1));
-  const cardPrompt = promptOptions[selectedIndex];
-  // Write the clamp back during render (React's "adjust state while rendering"
-  // pattern), not in an effect: an effect committed one frame at the stale index
-  // first. Persisting it keeps a later regrow of the pool from springing the pager
-  // back to a stale index (a prompt retires past the new end, GOO-318).
-  if (promptIndex !== selectedIndex) setPromptIndex(selectedIndex);
 
-  const listRef = useRef<FlatList<JournalFeedItem<JournalEntry>>>(null);
   // One list for entries in either state: still in the pipeline (job joined to its
   // entry by id) and finished. A take that is still transcribing has no row — it
   // lives in the app top bar's peek region, visible from every tab.
@@ -252,57 +264,42 @@ export default function JournalTab() {
       confirmLabel: FRESH_START_CONFIRM_BUTTON,
       onConfirm: () => void useJournalStore.getState().startFresh(),
     });
-  // Whether the in-flight take was started via "Just speak freely" (no prompt). A
-  // ref, not state: it's set synchronously at record-start and read on the render
-  // that `recording` flipping true already triggers — so there's no second,
-  // unbatched setState racing the recording flag.
-  const recordingIsFreeRef = useRef(false);
+  // The key of home's last record tap, so the flow's error and hint show under the control that
+  // raised them (recordStatusPlacement). Cleared when home loses focus: a take started on
+  // another screen is not this tap's, so its status goes above the list.
+  const [lastRecordTap, setLastRecordTap] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isFocused) setLastRecordTap(null);
+  }, [isFocused]);
+  const showGrantRow = !allGranted && !recording;
+  const statusAt = recordStatusPlacement(lastRecordTap, promptOptions, showGrantRow);
+  const recordStatus = <RecordHeroFooter error={error} hint={hint} />;
 
-  // Journal-card start: remember whether this take is free or prompted (GOO-322),
-  // then hand off to the shared flow, which owns the trial gate, single-start guard,
-  // and paywall, and retires the answered prompt when the take stops (GOO-318,
-  // GOO-719). A tap while recording is a stop (promptId ignored on the toggle).
+  // Every record control on home: a prompt card's Record (its whole option) or Speak freely
+  // (null). Hands off to the shared flow, which owns the trial gate, single-start guard and
+  // paywall, and retires the answered prompt when the take stops (GOO-318, GOO-719).
   //
-  // Takes the whole option rather than its pieces: the option now carries a SUBJECT as
-  // well as an id and text (GOO-379), and passing three parallel arguments is how the
-  // three drift apart — a take saved against the prompt id of one option and the subject
-  // of another is not a state any test here could catch. A free take passes null.
-  const beginRecord = (option: PromptOption | null, onStart?: () => void) => {
-    if (!recording && !allGranted) return;
-    // Set the card-display ref ONLY when a fresh start actually commits (the
-    // shared flow owns the trial gate + single-start guard), so a blocked or
-    // double-tap start can't corrupt it.
-    if (
-      beginRecordCtx(option?.id ?? null, {
-        onStart,
-        promptText: option?.text,
-        // What the take is ABOUT — the part or person the prompt named — stored on the
-        // entry as subject_kind/subject_id. Distinct from the prompt id above, which only
-        // says which question was answered and is deleted with the prompt row.
-        subject: option?.subject ?? null,
-      })
-    ) {
-      recordingIsFreeRef.current = option === null;
-    }
+  // Takes the whole option rather than its pieces: the option carries a SUBJECT as well as
+  // an id and text (GOO-379), and passing three parallel arguments is how the three drift
+  // apart — a take saved against the prompt id of one option and the subject of another is
+  // not a state any test here could catch.
+  const onRecordOption = (option: PromptOption | null) => {
+    // Home never stops a take: every control that calls this is disabled while one is in
+    // flight, and beginRecordCtx is a stop toggle while recording. RecordingSheet owns stop.
+    if (!allGranted || takeInFlight) return;
+    setLastRecordTap(option ? promptOptionKey(option) : SPEAK_FREELY_KEY);
+    beginRecordCtx(option?.id ?? null, {
+      promptText: option?.text,
+      // What the take is ABOUT — the part or person the prompt named — stored on the entry
+      // as subject_kind/subject_id. Distinct from the prompt id above, which only says which
+      // question was answered and is deleted with the prompt row.
+      subject: option?.subject ?? null,
+    });
   };
-  const onRecord = () => beginRecord(null);
-  // The record card sits above the prompt card — scroll it into view (only when recording
-  // actually begins) so the take's own card is what the user is looking at, rather than
-  // the prompt list they just left. Nothing streams into it: transcription runs on the
-  // whole WAV after stop (see the "Transcription model" comment in
-  // src/services/recording.ts), so the card shows elapsed time, not words.
-  // cardPrompt itself, not a store lookup by id: the card also offers local fallback
-  // prompts whose id is null, and those would echo nothing under an id-based lookup.
-  const onRecordPrompt = () =>
-    beginRecord(cardPrompt, () =>
-      listRef.current?.scrollToOffset({ offset: 0, animated: true }),
-    );
 
-  // "Stop asking this". Retire locally first so the pager moves on the next render —
-  // selectedIndex is already clamped against promptOptions.length, so dropping the shown
-  // prompt needs no index juggling. The server write follows; if it fails the prompt
-  // would come back on the next sync, so say so next to the card and offer a retry
-  // rather than only telling Sentry.
+  // "Stop asking this". Retire locally first so the card leaves the list on the next
+  // render. The server write follows; if it fails the prompt would come back on the next
+  // sync, so say so under the cards and offer a retry rather than only telling Sentry.
   const [dismissFailedId, setDismissFailedId] = useState<string | null>(null);
   const persistDismiss = (promptId: string) => {
     setDismissFailedId(null);
@@ -319,7 +316,6 @@ export default function JournalTab() {
   return (
     <View style={styles.screen}>
       <FlatList
-        ref={listRef}
         data={feed}
         keyExtractor={(item) => item.key}
         renderItem={({ item }) => (
@@ -354,18 +350,44 @@ export default function JournalTab() {
             {/* Surfaces a "these parts might be the same" merge candidate here so it's
                 actionable without opening Parts management (GOO-305). */}
             <MergeCandidateBanner />
-            <RecordHeroCard
-              recording={recording}
+            {/* The insight leads: it is the proof the app listened. Nothing renders in its
+                place when there is none yet, so the prompt cards move up. */}
+            {insight && (
+              <View style={styles.insight}>
+                <InsightBriefCard
+                  insight={insight}
+                  onPress={() => router.push({ pathname: '/insight/[id]', params: { id: insight.id } })}
+                />
+                <Pressable
+                  onPress={() => router.push('/insights')}
+                  accessibilityRole="button"
+                  accessibilityLabel="See all insights"
+                  style={({ pressed }) => [styles.seeAllInsights, pressed && { opacity: 0.6 }]}
+                >
+                  <Text style={[styles.seeAllInsightsText, { color: colors.accentText }]}>See all</Text>
+                </Pressable>
+              </View>
+            )}
+            {/* The grant row goes above the cards, because it explains why their Record buttons
+                are disabled. RecordingSheet shows a live take on every screen but neither this
+                request nor the flow's error and hint, so both stay on home. The status goes here
+                only when no control on home raised it. */}
+            <View style={styles.recordStatus}>
+              {showGrantRow
+                ? <MicrophoneAccess onGranted={refreshPermission} />
+                : statusAt.at === 'aboveList' && recordStatus}
+            </View>
+            {/* No onOpen until /prompt/[key] exists: every merge ships over the air, so a
+                card must not link to a screen that is not there yet. */}
+            <PromptCardList
+              options={promptOptions}
+              parts={parts}
+              mentions={mentions}
               recordDisabled={!allGranted}
-              onPermissionGranted={refreshPermission}
-              error={error}
-              hint={hint}
-              promptOptions={promptOptions}
-              promptIndex={selectedIndex}
-              onPromptIndexChange={setPromptIndex}
-              onPress={onRecordPrompt}
-              onRecordFree={onRecord}
-              onDismissPrompt={onDismissPrompt}
+              takeInFlight={takeInFlight}
+              onRecord={onRecordOption}
+              onDismiss={onDismissPrompt}
+              recordStatus={statusAt.at === 'card' ? { key: statusAt.key, node: recordStatus } : undefined}
             />
             {dismissFailedId !== null && (
               <InlineError
@@ -374,15 +396,8 @@ export default function JournalTab() {
                 style={styles.inlineError}
               />
             )}
-            {insight && (
-              <>
-                <SectionHead title="Today's brief" action="See all" onAction={() => router.push('/insights')} />
-                <InsightBriefCard
-                  insight={insight}
-                  onPress={() => router.push({ pathname: '/insight/[id]', params: { id: insight.id } })}
-                />
-              </>
-            )}
+            <SpeakFreelyRow onRecord={onRecordOption} disabled={!allGranted || takeInFlight} />
+            {statusAt.at === 'speakFreely' && <View style={styles.recordStatus}>{recordStatus}</View>}
             {!online && <OfflineBanner />}
             <SectionHead title="Your journal" />
             <JournalFilterRail activeFilter={filter} onChange={setFilter} />
@@ -406,8 +421,10 @@ export default function JournalTab() {
                 // default mic.
                 icon={emptyPrompt.action === 'retry' ? 'refresh' : 'mic'}
                 onPress={
+                  // Not a button while a take is live either: it would be one more control
+                  // that does nothing, since home never stops a take.
                   emptyPrompt.action === 'record'
-                    ? (allGranted ? onRecord : undefined)
+                    ? (allGranted && !takeInFlight ? () => onRecordOption(null) : undefined)
                     : emptyPrompt.action === 'clear-filter'
                       ? () => setFilter('all')
                       : emptyPrompt.action === 'retry'

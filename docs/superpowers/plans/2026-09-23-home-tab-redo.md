@@ -4,7 +4,7 @@
 
 **Goal:** Make the GoodParts home tab lead with the insight and a list of prompt cards (each with Record, a provenance line and a detail screen), and move journal history to its own screen.
 
-**Architecture:** Prompt selection moves out of `app/(tabs)/journal.tsx` into one pure function, so the home list and the detail screen always see the same options. Card copy and context depth come from pure `.ts` helpers (covered at 100%). Retiring an answered prompt moves into `RecordingProvider`, so any screen can start a prompted take. The existing feed moves unchanged to `app/history.tsx`.
+**Architecture:** Prompt selection moves out of `app/(tabs)/journal.tsx` into one pure function, so the home list and the detail screen always see the same options. Card copy and context depth come from pure `.ts` helpers (covered at 100%). Retiring an answered prompt moves into `RecordingProvider`, so any screen can start a prompted take. The existing feed moves to `app/history.tsx` unchanged, except that home keeps its own empty and error states and History's empty state offers no record action (Task 6).
 
 **Tech Stack:** Expo SDK 57, expo-router, React Native, Zustand (`useJournalStore`), Jest + RNTL v14 (`render()` is async).
 
@@ -642,21 +642,45 @@ git commit -m "refactor: retire answered prompts in RecordingProvider"
 >   but the Recent strip does not exist until Task 6 builds it. Step 5 tests the rest of that
 >   state (the daily card, Speak freely, no insight), and Task 6 tests the empty Recent section.
 
+> **Amended after the Task 5 review (GOO-720).** The text below already carries these changes.
+> - **Card order:** the headline comes first, with the `•••` menu at the trailing edge of its
+>   row, then the provenance line, then Record. The spec's "Prompt card" says "Prompt text as
+>   the headline. A provenance line under it".
+> - **The status sits under the control that raised it:** a start can fail without opening the
+>   RecordingSheet (the voice model still preparing, a consent save error, a start failure). The
+>   error or hint is then the only feedback. One slot above the list would be off screen when
+>   the user presses a lower card's Record. `MicrophoneAccess` stays alone above the list. One
+>   `RecordHeroFooter` renders, in one of three places: in the tapped card, under Speak freely,
+>   or above the list (`recordStatusPlacement.ts`).
+> - **The insight is larger:** the spec shows it "larger and first". `InsightBriefCard` gets a
+>   28/32 title, 3 title lines and 5 body lines, and the label "Open insight: …", since the
+>   "Today's brief" heading is gone.
+
 **Files:**
 - Create: `src/components/journal/promptCards/PromptCard.tsx`
 - Create: `src/components/journal/promptCards/PromptCardList.tsx`
 - Create: `src/components/journal/promptCards/PromptCard.styles.ts`
 - Create: `src/components/journal/SpeakFreelyRow.tsx`
+- Create: `src/components/journal/recordStatusPlacement.ts`
 - Modify: `app/(tabs)/journal.tsx` (list header order; drop `RecordHeroCard` pager props)
+- Modify: `src/components/journal/InsightBriefCard.tsx` and `InsightBriefCard.styles.ts` (larger title, longer clamps, "Open insight" label)
+- Modify: `src/components/journal/recordHero/RecordHeroFooter.tsx` (doc comment only)
 - Modify: `src/components/journal/index.ts` (exports)
-- Test: `src/components/journal/__tests__/PromptCardList.test.tsx`, update `JournalTabScreen.test.tsx`
+- Test: `src/components/journal/__tests__/PromptCardList.test.tsx`, `src/components/journal/__tests__/recordStatusPlacement.test.ts`, `src/components/journal/__tests__/InsightBriefCard.test.tsx`; update `JournalTabScreen.test.tsx` and `InsightBriefCard.styles.test.ts`
 
 **Interfaces:**
 - Consumes: `selectHomePromptOptions`, `promptOptionKey` (Task 2); `resolveSubjectInfo`, `promptProvenanceLabel` (Task 3); `ContentMenu` (existing, for "Stop asking this"); `MicrophoneAccess` (existing, `src/components/permissions/MicrophoneAccess.tsx`) and `RecordHeroFooter` (existing, `src/components/journal/recordHero/RecordHeroFooter.tsx`), both moved onto home from `RecordHeroCard`
 - Produces:
 
 ```tsx
+import type { ReactNode } from 'react';
 import type { FSMention, FSPart } from '../../../store/journalStore';
+
+/** The recording flow's status and the key of the card whose Record raised it. */
+interface PromptCardRecordStatus {
+  key: string;
+  node: ReactNode;
+}
 
 interface PromptCardListProps {
   options: readonly PromptOption[];
@@ -669,7 +693,24 @@ interface PromptCardListProps {
   // Optional until Task 7 adds /prompt/[key]. Absent: the headline is plain text.
   onOpen?: (key: string) => void;
   onDismiss: (promptId: string) => void;
+  // Rendered under the Record of the card with this key, and in no other card.
+  recordStatus?: PromptCardRecordStatus;
 }
+```
+
+```ts
+// src/components/journal/recordStatusPlacement.ts
+export const SPEAK_FREELY_KEY = 'speak-freely';
+export type RecordStatusPlacement =
+  | { at: 'hidden' }
+  | { at: 'aboveList' }
+  | { at: 'speakFreely' }
+  | { at: 'card'; key: string };
+export function recordStatusPlacement(
+  lastTapKey: string | null,
+  options: readonly PromptOption[],
+  grantRowShown: boolean,
+): RecordStatusPlacement;
 ```
 
 - [ ] **Step 1: Write the failing component test**
@@ -721,50 +762,103 @@ it('offers Stop asking this only on server prompts', async () => {
 
 Match the `More options` label to the one `ContentMenu` already uses (check `src/components/ContentMenu.tsx` and use its exact label).
 
+Add these cases as well:
+- `PromptCardList.test.tsx`: a card's headline renders before its provenance line, which renders before its Record. The spec's "Prompt card" gives that order: "Prompt text as the headline. A provenance line under it". A server prompt's menu sits in the headline's row, not in a row above it. A `recordStatus` that names the second card's key renders once, inside that card after its Record, and in no other card. A `recordStatus` whose key no card holds renders nowhere.
+- `recordStatusPlacement.test.ts` covers five cases:
+  - Before any home tap, the status goes above the list.
+  - After a tap, it goes into the card with that key, for a server key and for a `part:` key, while that card is in `options`.
+  - After `SPEAK_FREELY_KEY`, it goes under Speak freely.
+  - Once the tapped card has left `options`, it goes back above the list.
+  - While the grant row shows, it is hidden, whatever the last tap was.
+- `InsightBriefCard.test.tsx`: the card's button is named `Open insight: <title>` and opens the insight, and nothing is named after "today's brief". The title clamps at 3 lines and the body at 5. `InsightBriefCard.styles.test.ts` pins the title at `Typography.title`'s 28/32, including at text scale 1.3.
+
 - [ ] **Step 2: Run and confirm it fails**
 
-Run: `npx jest src/components/journal/__tests__/PromptCardList.test.tsx`
+Run: `npx jest src/components/journal/__tests__/PromptCardList.test.tsx src/components/journal/__tests__/recordStatusPlacement.test.ts`
 Expected: FAIL, module not found.
 
 - [ ] **Step 3: Implement the cards**
 
-`PromptCard.tsx` renders, inside a `PressableSurface`: a row with the provenance line (`type.microWide`, `colors.textSecondary`) and, for `option.id !== null`, the `ContentMenu` with one action "Stop asking this" calling `onDismiss(option.id)`. Below it, the prompt text as the headline. When `onOpen` is given, the headline is a `Pressable` (`accessibilityRole="button"`, `accessibilityHint="Opens where this question comes from"`) calling `onOpen(promptOptionKey(option))`. When `onOpen` is absent, the headline is the same text as a plain `Text`, with no role and no hint, so nothing on the card points at a screen that does not exist yet. Give the `PressableSurface` no `onPress` in either case: it then renders a plain `View`, and the Record button and the menu stay the card's only other controls. Below that, a compact Record button (`accessibilityLabel={`Record: ${option.text}`}`), disabled when `recordDisabled || takeInFlight`. Put spacing and colour choices in `PromptCard.styles.ts` using `makeStyles(colors, type)`, the same pattern as `InsightBriefCard.styles.ts`.
+`PromptCard.tsx` renders its rows inside a `PressableSurface` with ordinary padding (no empty row above the question), in this order:
+1. **The headline row.** The prompt text is the headline. For `option.id !== null`, the `ContentMenu` sits at the row's trailing edge, top-aligned so the `•••` sits on the headline's first line. It has one action, "Stop asking this", which calls `onDismiss(option.id)`. When `onOpen` is given, the headline is a `Pressable` (`accessibilityRole="button"`, `accessibilityHint="Opens where this question comes from"`) that calls `onOpen(promptOptionKey(option))`. When `onOpen` is absent, the headline is the same text as a plain `Text`, with no role and no hint, so nothing on the card points at a screen that does not exist yet. A server prompt's card and a local prompt's card start their questions at the same height.
+2. **The provenance line** (`type.microWide`, `colors.textSecondary`), under the headline, as the spec orders them.
+3. **A compact Record button** (`accessibilityLabel={`Record: ${option.text}`}`), disabled when `recordDisabled || takeInFlight`. The optional `recordStatus` node renders under it.
 
-`PromptCardList.tsx` maps options to `PromptCard`, computing `resolveSubjectInfo(option, parts, mentions)` and `promptProvenanceLabel(option, info)` for each, keyed by `promptOptionKey(option)`.
+Give the `PressableSurface` no `onPress` in either case: it then renders a plain `View`, and the headline, the menu and Record stay the card's only controls. Put spacing and colour choices in `PromptCard.styles.ts` using `makeStyles(colors, type)`, the same pattern as `InsightBriefCard.styles.ts`.
+
+`PromptCardList.tsx` maps options to `PromptCard`, computing `resolveSubjectInfo(option, parts, mentions)` and `promptProvenanceLabel(option, info)` for each, keyed by `promptOptionKey(option)`. It passes `recordStatus.node` only to the card whose `promptOptionKey` equals `recordStatus.key`.
+
+`recordStatusPlacement.ts` says where home shows the recording flow's error and hint:
+- `hidden` while the grant row shows;
+- `speakFreely` after a tap with `SPEAK_FREELY_KEY`;
+- `card` with the key, while a card with that key is in `options`;
+- `aboveList` otherwise: there has been no home tap, or the tapped card has left the list.
+
+`SPEAK_FREELY_KEY` is `'speak-freely'`. No option key can equal it: a server id is a uuid, and a local key is `daily` or `<kind>:<id>`.
 
 `SpeakFreelyRow.tsx`: a single row "Or just speak freely" with a mic glyph, calling `onRecord(null)`. It takes a `disabled` prop, which it passes to its `Pressable` (that also sets `accessibilityState.disabled`). journal.tsx passes it `!allGranted || takeInFlight`, so it stays disabled until the mic is granted and while a take is live. During a take `beginRecord` is a stop toggle, so an enabled row would end the take; `RecordingSheet` owns stop.
 
+`InsightBriefCard`: the spec shows the insight "larger and first", and larger means larger than the card shows today. Home is the card's only user, so change it directly, with no variant:
+- The title takes `Typography.title`'s metrics (28/32, the `title` serif), replacing the off-scale 21/25. Like the old size, it stays fixed at any text scale, so it stays under the greeting's 36pt.
+- The title clamps at 3 lines instead of 2, and the body at 5 instead of 3.
+- `accessibilityLabel` becomes `Open insight: ${insight.title}`, because this task removes the "Today's brief" heading that the old label named.
+
+Nothing else in the card changes.
+
 - [ ] **Step 4: Rewire `journal.tsx`'s list header**
 
-Order: `JournalGreeting`, `MergeCandidateBanner`, insight (`InsightBriefCard`, no "Today's brief" section head; keep "See all" as a small link under it), `PromptCardList`, dismiss `InlineError`, `SpeakFreelyRow`, `OfflineBanner`. The recording state (elapsed time, stop) no longer lives in a home card: `RecordingSheet` already shows a live take on every screen, so remove `RecordHeroCard` from the home tab. Remove the `listRef.scrollToOffset` on start. Read `takeInFlight` from `useRecording()` alongside `recording`. `beginRecord` becomes:
+Order: `JournalGreeting`, `MergeCandidateBanner`, insight (`InsightBriefCard`, no "Today's brief" section head; keep "See all" as a small link under it), the grant row (or the status when it falls back above the list, below), `PromptCardList`, dismiss `InlineError`, `SpeakFreelyRow` (with the status under it after a free take), `OfflineBanner`. The recording state (elapsed time, stop) no longer lives in a home card: `RecordingSheet` already shows a live take on every screen, so remove `RecordHeroCard` from the home tab. Remove the `listRef.scrollToOffset` on start. Read `takeInFlight` from `useRecording()` alongside `recording`. `beginRecord` becomes:
 
 ```ts
 const onRecordOption = (option: PromptOption | null) => {
   // Home never stops a take: every control that calls this is disabled while one is in
   // flight, and beginRecordCtx is a stop toggle while recording. RecordingSheet owns stop.
   if (!allGranted || takeInFlight) return;
+  setLastRecordTap(option ? promptOptionKey(option) : SPEAK_FREELY_KEY);
   beginRecordCtx(option?.id ?? null, { promptText: option?.text, subject: option?.subject ?? null });
 };
 ```
 
+The empty journal's own record prompt starts a free take through `onRecordOption(null)` too. It is a button only when `allGranted && !takeInFlight`. Otherwise it is plain text, since home never stops a take.
+
 Render `PromptCardList` with no `onOpen`, since every merge ships over the air and the route does not exist yet. Task 7 passes `onOpen` when it creates `/prompt/[key]`.
 
-Keep the permission prompt and the recording status on home. `RecordHeroCard` held the tab's only mic-permission request and the only place `useRecording()`'s `error` and `hint` were shown, and `RecordingSheet` shows neither. Move that switch as it is (`RecordHeroCard.tsx`, the `recordDisabled && !recording` branch) into one record-status slot, rendered directly above `PromptCardList` (below the insight):
+Keep the permission prompt and the recording status on home. `RecordHeroCard` held the tab's only mic-permission request and the only place `useRecording()`'s `error` and `hint` were shown, and `RecordingSheet` shows neither. A start can fail without opening the sheet: the voice model is still preparing, a consent save fails, or the start itself fails. The status is then the only feedback, so it goes under the control that raised it. One slot above the list would not work, because the cards can push it off screen. Split `RecordHeroCard`'s switch (its `recordDisabled && !recording` branch) like this:
 
 ```tsx
-{!allGranted && !recording
+// The key of home's last record tap. Cleared when home loses focus: a take started on
+// another screen is not this tap's.
+const [lastRecordTap, setLastRecordTap] = useState<string | null>(null);
+useEffect(() => {
+  if (!isFocused) setLastRecordTap(null);
+}, [isFocused]);
+const showGrantRow = !allGranted && !recording;
+const statusAt = recordStatusPlacement(lastRecordTap, promptOptions, showGrantRow);
+const recordStatus = <RecordHeroFooter error={error} hint={hint} />;
+
+// Directly above PromptCardList (below the insight):
+{showGrantRow
   ? <MicrophoneAccess onGranted={refreshPermission} />
-  : <RecordHeroFooter error={error} hint={hint} />}
+  : statusAt.at === 'aboveList' && recordStatus}
+// On PromptCardList:
+recordStatus={statusAt.at === 'card' ? { key: statusAt.key, node: recordStatus } : undefined}
+// Directly under SpeakFreelyRow:
+{statusAt.at === 'speakFreely' && recordStatus}
 ```
 
 - `MicrophoneAccess` calls `AudioModule.requestRecordingPermissionsAsync()`, or `Linking.openSettings()` once the OS stops asking. It renders nothing while `allGranted` is `null` (still checking), and it calls `onGranted` when access arrives.
-- Put the slot above the list because the grant row explains why the Record buttons below it are disabled, so it has to come before them. `RecordHeroFooter` announces its error as an alert (`accessibilityLiveRegion`), and a denial mid-flow (`error === 'Microphone permission denied'`) shows `MicrophoneAccess` again through the footer.
+- The grant row goes above the list on its own. It explains why the Record buttons below it are disabled, so it has to come before them. While it shows, no status renders anywhere. It stands in for the status, as it did in the old record card.
+- Otherwise exactly one `RecordHeroFooter` renders, in one of three places:
+  - inside the tapped card, under its Record;
+  - directly under `SpeakFreelyRow`, after a free take from Speak freely or the empty-journal prompt;
+  - above the list, when there has been no home tap since home was last focused, or when the tapped card has left the list (retired, or answered from another screen).
+- The footer announces its error as an alert (`accessibilityLiveRegion`). A denial mid-flow (`error === 'Microphone permission denied'`) shows `MicrophoneAccess` again through the footer, wherever the footer is.
 - Pass `recordDisabled={!allGranted}` and `takeInFlight={takeInFlight}` to `PromptCardList`, and `disabled={!allGranted || takeInFlight}` to `SpeakFreelyRow`. Keep the `if (!allGranted || takeInFlight) return;` guard in `onRecordOption` as a backstop that matches those disabled states.
-- `RecordHeroFooter` stays in use after this task. Task 8's `grep -rn "recordHero\|RecordHeroCard" src app` will find this import, so it deletes the pager files but keeps `recordHero/RecordHeroFooter.tsx`.
+- `RecordHeroFooter` stays in use after this task. Its doc comment now says it sits under the control that raised it. Task 8 deletes the pager files and keeps `recordHero/RecordHeroFooter.tsx`.
 
 - [ ] **Step 5: Update `JournalTabScreen.test.tsx`**
 
-Replace pager assertions (page dots, swipe) with: the insight renders before the first prompt card; each record-answerable prompt renders a card; "Or just speak freely" starts a take with `promptId` null. Add the Review Focus case: with no insight and no server prompts, the screen shows the daily prompt card and Speak freely, and no insight container (`queryByLabelText(/Open today's brief/)` is null). Do not assert anything about a Recent section here: it does not exist yet, and Task 6 tests the empty one.
+Replace pager assertions (page dots, swipe) with: the insight renders before the first prompt card; each record-answerable prompt renders a card; "Or just speak freely" starts a take with `promptId` null. Add the Review Focus case: with no insight and no server prompts, the screen shows the daily prompt card and Speak freely, and no insight container (`queryByLabelText(/Open insight/)` is null). Do not assert anything about a Recent section here: it does not exist yet, and Task 6 tests the empty one.
 
 Replace the `RecordHeroCard`-based mic cases ("keeps the journal mounted with capture disabled when mic access is %s") with a no-permission case. Mock `MicrophoneAccess` with a stub that records its props, and add `PromptCardList`, `SpeakFreelyRow` and `RecordHeroFooter` to the `jest.mock('../index', …)` stubs if journal.tsx imports them through `src/components/journal/index.ts`.
 - **`allGranted === false`, not recording:** `MicrophoneAccess` renders and its `onGranted` is `mockRefreshPermission`. Every prompt card's Record button and Speak freely are disabled, pressing them does not call `beginRecord`, and `RecordHeroFooter` is not rendered.
@@ -772,6 +866,14 @@ Replace the `RecordHeroCard`-based mic cases ("keeps the journal mounted with ca
 - **After a rerender with `allGranted === true`:** `MicrophoneAccess` is gone, `RecordHeroFooter` receives `error` and `hint` from `useRecording()`, and Speak freely starts a take with `promptId` null.
 - **During a take (`allGranted === true`, the `useRecording` mock returning `recording: true, takeInFlight: true`):** Speak freely and every prompt card's Record button are disabled, and pressing Speak freely does not call `beginRecord`, so home cannot stop the take by accident.
 - **No card links anywhere yet:** the prompt text renders, and no button is named after it (`queryByRole('button', { name: <prompt text> })` is null).
+
+Add the cases for where a blocked start is reported. Give the screen an insight and two server prompts. Have the `useRecording` mock's `beginRecord` return false and then return a `hint`, as the provider does when the voice model is not ready. Each case checks that exactly one `RecordHeroFooter` renders:
+- After pressing the second card's Record, the hint renders inside that card, after its Record, and nowhere else.
+- After Speak freely, it renders directly under Speak freely. The same holds after the empty-journal prompt.
+- With no home tap, it renders above the list, after the insight and before the first card.
+- Once the pressed card leaves the list, it falls back to above the list.
+- After home loses focus and regains it, it renders above the list.
+- While the grant row shows, no status renders anywhere.
 
 Keep the existing empty-journal case ("does not offer an inert record button in the empty journal without mic access"). With `MicrophoneAccess` now on home, its `queryByRole('button')` assertion needs the stub to render no button, or it needs to be narrowed to the feed's empty prompt.
 
@@ -784,7 +886,17 @@ pass with part of `PromptCard.styles.ts`, which is inside the coverage scope, un
 
 - [ ] **Step 7: Check it on a device**
 
-Run the dev client (not Expo Go, see `apps/goodparts/CLAUDE.md`), open the home tab in light and dark mode, and confirm: the insight is first, all prompts are visible without swiping, Record starts a take with the sheet showing, Speak freely and the Record buttons are disabled until the sheet stops the take, tapping a card's text does nothing yet (Task 7 adds the detail screen), and the menu appears only on server prompts. Also turn the microphone off for GoodParts in system Settings and reopen the tab. The grant row should show above the cards, Record and Speak freely should be disabled, and allowing access from the row should enable them.
+Run the dev client (not Expo Go, see `apps/goodparts/CLAUDE.md`), open the home tab in light and dark mode, and confirm:
+- The insight is first and larger than before.
+- All prompts are visible without swiping.
+- Each card shows its question first, the provenance line under it, then Record. On a server prompt the `•••` sits on the question's first line.
+- Record starts a take with the sheet showing.
+- Speak freely and the Record buttons are disabled until the sheet stops the take.
+- Tapping a card's text does nothing yet (Task 7 adds the detail screen).
+- The menu appears only on server prompts.
+- While the voice model is still preparing, pressing a lower card's Record shows the hint inside that card.
+
+Also turn the microphone off for GoodParts in system Settings and reopen the tab. The grant row should show above the cards, Record and Speak freely should be disabled, and allowing access from the row should enable them.
 
 - [ ] **Step 8: Commit**
 
@@ -798,11 +910,11 @@ git commit -m "feat: lead the home tab with the insight and a list of prompt car
 ### Task 6 (GOO-721): Move the feed to History, keep a Recent strip
 
 **Files:**
-- Create: `app/history.tsx` (the current `FlatList`, filter rail, day header, pagination, empty and error states, moved from `journal.tsx` unchanged)
+- Create: `app/history.tsx` (the current `FlatList`, filter rail, day header, pagination, empty and error states, moved from `journal.tsx` unchanged, except that the empty state offers no record action: see Step 4)
 - Create: `src/components/journal/recentFeed.ts`
 - Modify: `app/(tabs)/journal.tsx` (becomes a `ScrollView` with header content + Recent)
 - Modify: `app/_layout.tsx` (register `history` in the stack with title "Your journal")
-- Test: `src/components/journal/__tests__/recentFeed.test.ts`; move feed-related cases from `JournalTabScreen.test.tsx` into a new `HistoryScreen.test.tsx`
+- Test: `src/components/journal/__tests__/recentFeed.test.ts`; a new `HistoryScreen.test.tsx` (see Step 5)
 
 **Interfaces:**
 - Consumes: `buildJournalFeed` (journalFeedItems.ts), `JournalFeedRow`
@@ -840,11 +952,13 @@ export function recentFeed<T>(feed: readonly T[], count: number = RECENT_COUNT):
 
 - [ ] **Step 4: Move the feed**
 
-Cut the `FlatList` (with `onEndReached`, `ListEmptyComponent`, `ListFooterComponent`, the filter state and the `emptyPrompt`/`onStartFresh` logic) into `app/history.tsx` as `export default function HistoryScreen()`. On the home tab, render a `SectionHead title="Recent"` with `action="See all"` → `router.push('/history')` when there is at least one entry, then `recentFeed(buildJournalFeed(entries, inFlight)).rows` as `JournalFeedRow`s. Keep the first-load skeleton and the empty/error `EmptyPrompt` on the home tab for the Recent section (entries empty is the new-user case), and keep the first-completion handoff effect on the home tab, since it must fire where the user records.
+Cut the `FlatList` (with `onEndReached`, `ListEmptyComponent`, `ListFooterComponent` and the filter state) into `app/history.tsx` as `export default function HistoryScreen()`, and give History its own `emptyPrompt`/`onStartFresh` logic. On the home tab, render a `SectionHead title="Recent"` with `action="See all"` → `router.push('/history')` when there is at least one entry, then `recentFeed(buildJournalFeed(entries, inFlight)).rows` as `JournalFeedRow`s. Keep the first-load skeleton, the empty/error `EmptyPrompt` and its start-fresh control on the home tab for the Recent section (entries empty is the new-user case), and keep the first-completion handoff effect on the home tab, since it must fire where the user records. Carry Task 5's record-status wiring into the `ScrollView` unchanged: `lastRecordTap` (set in `onRecordOption`), the effect that clears it when home loses focus, `recordStatusPlacement(lastRecordTap, promptOptions, showGrantRow)`, and its three render sites (the grant row or status slot directly above `PromptCardList`, `PromptCardList`'s `recordStatus` prop, and the status directly under `SpeakFreelyRow`). Home's `EmptyPrompt` still starts a free take through `onRecordOption(null)`. Its record action is a button only when `allGranted && !takeInFlight`, and its retry action stays a button whatever the mic or take state, because a reload neither records nor stops a take. The start-fresh control has to stay on home: `journalEmptyPrompt` offers it only when there are no entries, and then home shows no "See all", so nothing on home leads to History.
+
+History's copy of the empty state offers no record action. It reaches the `record` state only when there are no entries, which "See all" never leads to, though entries can drop to 0 while History is open. It renders that state's `emptyPrompt.text` as plain text, with no `onPress`. A record control on History would need a grant row and a place to show a blocked start, and History has neither: both stay on home (Task 5), one step back. With no record action, History needs neither `usePermissions` nor `useRecording`. Its clear-filter and retry actions and its start-fresh control move unchanged.
 
 - [ ] **Step 5: Tests**
 
-`HistoryScreen.test.tsx` gets the filter, pagination, offline-footer and start-fresh cases moved from `JournalTabScreen.test.tsx` (same assertions, rendering `<HistoryScreen />`). `JournalTabScreen.test.tsx` adds: with 5 entries, 3 rows render and "See all" pushes `/history`; with 0 entries, no "See all". The 0-entries case is Review Focus #5's empty Recent section. Task 5 already tested the rest of that state, so give this case no insight and no server prompts as well.
+`HistoryScreen.test.tsx` (rendering `<HistoryScreen />`) gets a copy of the start-fresh cases from `JournalTabScreen.test.tsx`, since both screens keep that control, and one new case: with 0 entries, the empty prompt's text renders and no button is named after it. `JournalTabScreen.test.tsx` has no filter, pagination or offline-footer cases to move, because it stubs `FeedFooter` and never asserts on `loadMoreEntries`, so write them for History: a filter with no matches shows the clear-filter prompt, and pressing it clears the filter; `onEndReached` loads the next page only when the feed is unfiltered, online, has more entries, is not already loading one and has no page error; offline, the retry in the footer does nothing. `JournalTabScreen.test.tsx` adds: with 5 entries, 3 rows render and "See all" pushes `/history`; with 0 entries, no "See all". The 0-entries case is Review Focus #5's empty Recent section. Task 5 already tested the rest of that state, so give this case no insight and no server prompts as well. The home tab's record cases are not feed cases, so they stay in `JournalTabScreen.test.tsx` and pass unchanged: the mic-access and live-take cases, the six "where a blocked start is reported" cases, and the empty-journal prompt's record and retry cases. The start-fresh cases stay there too.
 
 - [ ] **Step 6: Run the suite and typecheck**
 
@@ -905,6 +1019,21 @@ git commit -m "feat: move journal history to its own screen with a Recent strip 
 >   is false only for a read that settles after the hook unmounted or the store's `uid` changed,
 >   so Step 1 names one of each. Step 4 runs the suite with coverage (`npm run test:ci`), because
 >   plain `npm test` would pass with those branches untested.
+> - **Record reports a blocked start here:** a start can fail without opening the RecordingSheet
+>   (the voice model not ready, a consent save error, a start failure, a denial mid-flow), and
+>   home's `RecordHeroFooter` sits behind the stack. So this screen's Record is disabled while
+>   `takeInFlight` or without mic access, `MicrophoneAccess` shows when
+>   `!allGranted && !recording`, and one `RecordHeroFooter` renders directly under Record.
+>   During a take `beginRecord` is a stop toggle, and `RecordingSheet` owns stop.
+> - **Home's status wiring survives the hook move:** since Task 5, home keeps the key of its
+>   last record tap and renders one `RecordHeroFooter` in the tapped card, under Speak freely,
+>   or above the list (`recordStatusPlacement.ts`). It clears the tap when home loses focus.
+>   Moving the option building into `useHomePromptOptions()` keeps that wiring
+>   (`lastRecordTap`, the `isFocused` reset, `recordStatusPlacement(...)` and its three render
+>   sites) and its JournalTabScreen cases.
+> - **Headline, then provenance:** the open state shows the prompt first and the provenance
+>   line under it. The spec lists this screen as "the prompt, the provenance line, a context
+>   section", and Task 5's card uses the same order.
 
 **Files:**
 - Create: `app/prompt/[key].tsx`, `app/prompt/_layout.tsx` (copy `app/insight/_layout.tsx`)
@@ -914,7 +1043,7 @@ git commit -m "feat: move journal history to its own screen with a Recent strip 
 - Test: `src/components/journal/__tests__/promptDetailModel.test.ts`, `src/components/journal/__tests__/PromptDetailScreen.test.tsx`, `src/hooks/__tests__/useHomePromptOptions.test.ts`; update `JournalTabScreen.test.tsx`
 
 **Interfaces:**
-- Consumes: `selectHomePromptOptions`, `findPromptOption`, `promptOptionKey` (Task 2); `resolveSubjectInfo`, `promptContextLevel`, `promptProvenanceLabel` (Task 3); `useJournalStore().loadPartAppearances(partId, limit)` (existing, used by `app/part/[id].tsx`); `getOnboardingProfile`, `onboardingSeedFor`, `selectGeneratedPrompts`, `selectDisplayEntries`, `firstSessionPrompt`, `filterRecordAnswerablePrompts` (existing, read by `journal.tsx` today and moved into the hook)
+- Consumes: `selectHomePromptOptions`, `findPromptOption`, `promptOptionKey` (Task 2); `resolveSubjectInfo`, `promptContextLevel`, `promptProvenanceLabel` (Task 3); `useJournalStore().loadPartAppearances(partId, limit)` (existing, used by `app/part/[id].tsx`); `useRecording()`'s `beginRecord`, `recording`, `takeInFlight`, `error`, `hint`, `usePermissions()`, `MicrophoneAccess` and `RecordHeroFooter` (existing, rendered on home since Task 5); `getOnboardingProfile`, `onboardingSeedFor`, `selectGeneratedPrompts`, `selectDisplayEntries`, `firstSessionPrompt`, `filterRecordAnswerablePrompts` (existing, read by `journal.tsx` today and moved into the hook)
 - Produces:
   - `export function useHomePromptOptions(): { options: PromptOption[]; seedSettled: boolean }`. `seedSettled` starts false. It turns true when the hook's onboarding-profile read finishes, whether the read resolves or rejects. `journal.tsx` reads only `options`, so the home tab renders exactly as it did before the move.
   - `export const DETAIL_QUOTE_COUNT = 3; export function detailQuotes(appearances: readonly { quote: string | null; createdAt: string | null }[], count?: number): string[]`
@@ -943,6 +1072,16 @@ it('keeps the newest non-empty quotes', () => {
 - a subjectless key shows no context section;
 - an unknown key shows "This prompt has been answered" and a Back button;
 - Record calls `beginRecord` with the option's id, text and subject.
+- An open key renders the headline before the provenance line. The spec lists this
+  screen as "the prompt, the provenance line, a context section", and home's card uses the
+  same order.
+- A blocked start shows its status under Record (gap-0): the `useRecording` mock's
+  `beginRecord` returns false and the mock then returns `hint: 'Voice model is preparing'`.
+  After pressing Record, that hint renders once, directly under the Record button.
+- During a take (`recording: true, takeInFlight: true`), Record is disabled, and pressing it
+  does not call `beginRecord`, so this screen cannot stop the take.
+- Without mic access (`allGranted` false, not recording), `MicrophoneAccess` renders with
+  `onGranted` set to `usePermissions().refresh`, Record is disabled, and no status renders.
 
 The cases above need the mocked seed read to settle before they assert. Mock it to resolve to
 null by default, as `JournalTabScreen.test.tsx` does, and flush it (`await act(async () => {})`).
@@ -1103,13 +1242,13 @@ const option = held ?? live;
 Render one of three states:
 - **Pending** (`option` is null and `seedSettled` is false): Back, plus a `Skeleton` block inside `LOADING_REGION_A11Y`, the way the `!isResolved` branch of `app/insight/[id].tsx` does it. No headline, no answered copy, and no Record button, so nothing can be recorded against a pick that is about to change.
 - **Answered** (`option` is null and `seedSettled` is true): the answered state.
-- **Open** (otherwise): the provenance line, the prompt as a large headline, then context by `promptContextLevel`:
+- **Open** (otherwise): the prompt as a large headline, the provenance line under it, then context by `promptContextLevel`:
   - `profile` + part: name, `roleCategory` label via the existing role label helper, `summary ?? description`, `detailQuotes` from `loadPartAppearances(id, 20)`, link to `/part/[id]`;
   - `profile` + mention: name, relationship, summary, link to `/mention/[id]`;
   - `quotes`: heading "What you've said before" and `detailQuotes` only (for an entry subject, the entry's title and first 200 characters of transcript);
   - `none`: one line, "Say whatever comes. There's no wrong answer."
 
-Load appearances with `useKeyedLoad` as `app/part/[id].tsx` does, so a failed load shows Retry and not "no quotes". A fixed-bottom Record button calls `useRecording().beginRecord(option.id, { promptText: option.text, subject: option.subject })` with the resolved `option`, which for a local key is the one frozen for the current key. Task 4 guarantees retirement if the user leaves.
+Load appearances with `useKeyedLoad` as `app/part/[id].tsx` does, so a failed load shows Retry and not "no quotes". A fixed-bottom Record button calls `useRecording().beginRecord(option.id, { promptText: option.text, subject: option.subject })` with the resolved `option`, which for a local key is the one frozen for the current key. Task 4 guarantees retirement if the user leaves. Disable it (`disabled` and `accessibilityState.disabled`) when `!allGranted || takeInFlight`, and return early from its handler on the same condition, as home's `onRecordOption` does: during a take `beginRecord` is a stop toggle, and `RecordingSheet` owns stop. When `!allGranted && !recording`, render `<MicrophoneAccess onGranted={refresh} />` (from `usePermissions()`) above the button, as home does above its cards. Otherwise render one `<RecordHeroFooter error={error} hint={hint} />` directly under the button, so a blocked start (model not ready, consent save error, start failure, a denial mid-flow) shows next to the tap that raised it (gap-0).
 
 A known residual that this task leaves alone: a tap on home before home's own seed read lands opens the pre-seed pick's key (`daily`), and this screen, which waits for the seed, then shows the seed pick. That window is the home tab's existing first-frame swap. Closing it would change how home renders, and Task 2 keeps home exactly as it was.
 
@@ -1131,14 +1270,38 @@ git commit -m "feat: add prompt detail screen with context matched to the prompt
 
 ### Task 8 (GOO-723): Remove the pager and update the docs
 
+> **Amended after the Task 5 review (GOO-720).** The text below already carries these changes.
+> - **An exact delete list:** the old list was written for the import graph before Task 5. It
+>   pruned "pager code in `RecordHeroIdle.tsx`" and offered "`recordHero/` entirely". Either
+>   could leave a dead `RecordHeroIdle.tsx` behind, with its own second "Stop asking this"
+>   confirm flow. Coverage would not see it, because the threshold covers `src/**/*.ts` and
+>   that file is `.tsx`. The imports after Task 5:
+>   - `RecordHeroIdle.tsx` and `yieldedContent.ts`: only `RecordHeroCard.tsx`.
+>   - `promptPagerState.ts`: only `RecordHeroIdle.tsx`.
+>   - `RecordHeroCard`: only `index.ts`.
+>   - `RecordHeroFooter.tsx`: home, through `index.ts`, and `MicrophoneAccess.test.tsx`.
+>   - `RecordHeroRecording.tsx`: `RecordModal.tsx`.
+>
+>   So four files and three tests go, two files stay, and `recordHero/` stays.
+> - **The insights intent doc:** Task 5 removed home's "Today's brief" heading and renamed the
+>   insight card's label to "Open insight: …". `context/intent/feature-insights.md` still says
+>   the insight appears on the journal under "Today's brief", so it joins this task's docs
+>   scope as Step 2b.
+
 **Files:**
-- Delete: `src/components/journal/recordHero/promptPagerState.ts` and its test, and pager code in `RecordHeroIdle.tsx`; delete `RecordHeroCard.tsx` and `recordHero/` entirely if nothing imports them (check with `grep -rn "recordHero\|RecordHeroCard" src app`)
+- Delete: `src/components/journal/RecordHeroCard.tsx`
+- Delete: `src/components/journal/recordHero/RecordHeroIdle.tsx` and `recordHero/__tests__/RecordHeroIdle.test.tsx`
+- Delete: `src/components/journal/recordHero/promptPagerState.ts` and `recordHero/__tests__/promptPagerState.test.ts`
+- Delete: `src/components/journal/recordHero/yieldedContent.ts` and `recordHero/__tests__/yieldedContent.test.ts`
+- Modify: `src/components/journal/index.ts` (drop the `RecordHeroCard` export; keep `RecordHeroFooter`)
+- Keep: `src/components/journal/recordHero/RecordHeroFooter.tsx` (home renders it under the control that raised a status; `MicrophoneAccess.test.tsx` imports it) and `recordHero/RecordHeroRecording.tsx` (`RecordModal.tsx` imports it)
 - Modify: `context/intent/feature-guided-prompts.md` (Acceptance Criteria)
+- Modify: `context/intent/feature-insights.md` ("Today's brief" paragraph and acceptance criterion)
 - Modify: `docs/plans/2026-07-01-home-card-layout-design.md` (status line)
 
 - [ ] **Step 1: Delete dead code**
 
-Remove the files above and their exports from `src/components/journal/index.ts`. Keep `yieldedContent.ts` if anything still imports it.
+Remove the files above and the `RecordHeroCard` export from `src/components/journal/index.ts`. Then confirm nothing dangles: `git grep -n "RecordHeroCard\|RecordHeroIdle\|promptPagerState\|yieldedContent" -- src app` prints nothing (comments included; reword any comment that still names a deleted file), and `git grep -n "recordHero/" -- src app` lists only `RecordHeroFooter` and `RecordHeroRecording` imports. If a later task added an importer of a file on the delete list, stop and report it rather than keeping the file.
 
 - [ ] **Step 2: Update the intent doc**
 
@@ -1153,6 +1316,15 @@ Replace the card-and-pager criteria ("The record card always displays exactly on
 - An answered prompt leaves the list when its take stops, whichever screen started it.
 - Recording without a prompt is always one tap from the home tab.
 ```
+
+- [ ] **Step 2b: Update the insights intent doc**
+
+In `context/intent/feature-insights.md`, replace the **Today's brief.** paragraph with one that
+says the single highest-ranked insight leads the home tab, above the prompt cards, and opens the
+same expanded detail (keep its reason: an observation reaches the user where they already are).
+Replace the acceptance criterion "The highest-ranked insight also appears on the journal as
+"Today's brief" and opens its detail." with "The highest-ranked insight leads the home tab, above
+the prompt cards, and opens its detail." No "Today's brief" wording is left in the file.
 
 - [ ] **Step 3: Mark the old design superseded**
 
