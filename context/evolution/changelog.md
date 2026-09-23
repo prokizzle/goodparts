@@ -20,6 +20,11 @@
 - Abandoned drafts and malformed or part-shaped reads fail closed; no write is produced for an
   incomplete practice.
 
+## 2026-09-22 — Consolidate cloud-consent record validation
+
+- Reused one covered current-disclosure parser for account-bound and unbound consent records;
+  storage compatibility and per-account consent behavior are unchanged.
+
 ## 2026-09-22 — Seed Self-Finding Visit prompts (GOO-704)
 
 - Added seven typed, non-clinical prompts covering body settling, curiosity, noticing, and

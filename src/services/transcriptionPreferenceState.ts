@@ -58,22 +58,20 @@ function currentGrant(at: unknown, version: unknown): CloudConsentGrant | null {
   return { at, version };
 }
 
-function parseConsents(raw: unknown): Record<string, CloudConsentGrant> {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
-  const entries = Object.entries(raw as Record<string, unknown>).flatMap(([uid, value]) => {
-    if (!isUid(uid) || typeof value !== 'object' || value === null) return [];
-    const { at, version } = value as { at?: unknown; version?: unknown };
-    const grant = currentGrant(at, version);
-    return grant ? [[uid, grant] as const] : [];
-  });
-  return Object.fromEntries(entries);
-}
-
-/** A grant nested under its own key, e.g. `{ at, version }` under `unboundCloudConsent`. */
-function nestedGrant(raw: unknown): CloudConsentGrant | null {
+/** Read a current grant from one stored object, rejecting malformed or stale records. */
+function currentGrantFromRecord(raw: unknown): CloudConsentGrant | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const { at, version } = raw as { at?: unknown; version?: unknown };
   return currentGrant(at, version);
+}
+
+function parseConsents(raw: unknown): Record<string, CloudConsentGrant> {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
+  const entries = Object.entries(raw as Record<string, unknown>).flatMap(([uid, value]) => {
+    const grant = isUid(uid) ? currentGrantFromRecord(value) : null;
+    return grant ? [[uid, grant] as const] : [];
+  });
+  return Object.fromEntries(entries);
 }
 
 /**
@@ -94,7 +92,7 @@ export function parseTranscriptionPreference(raw: unknown): TranscriptionPrefere
     choice: isChoice(obj.choice) ? obj.choice : null,
     cloudConsents: parseConsents(obj.cloudConsents),
     unboundCloudConsent:
-      nestedGrant(obj.unboundCloudConsent) ?? currentGrant(obj.cloudConsentGrantedAt, obj.cloudConsentVersion),
+      currentGrantFromRecord(obj.unboundCloudConsent) ?? currentGrant(obj.cloudConsentGrantedAt, obj.cloudConsentVersion),
   };
 }
 

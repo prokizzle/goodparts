@@ -70,6 +70,23 @@ describe('parseTranscriptionPreference', () => {
     ).toEqual({ choice: 'cloud', cloudConsents: {}, unboundCloudConsent: current(42) });
   });
 
+  it('prefers a valid nested grant, but falls back to the legacy stamp when that record is stale', () => {
+    expect(
+      parseTranscriptionPreference({
+        unboundCloudConsent: current(9),
+        cloudConsentGrantedAt: 42,
+        cloudConsentVersion: CLOUD_CONSENT_VERSION,
+      }).unboundCloudConsent,
+    ).toEqual(current(9));
+    expect(
+      parseTranscriptionPreference({
+        unboundCloudConsent: { at: 9, version: 'old' },
+        cloudConsentGrantedAt: 42,
+        cloudConsentVersion: CLOUD_CONSENT_VERSION,
+      }).unboundCloudConsent,
+    ).toEqual(current(42));
+  });
+
   it('drops an outdated or invalid device-wide grant: it is simply outdated', () => {
     for (const cloudConsentGrantedAt of [123, NaN, Infinity, -1, 0]) {
       expect(parseTranscriptionPreference({ cloudConsentGrantedAt }).unboundCloudConsent).toBeNull();
@@ -253,4 +270,3 @@ describe('shouldPromptCloudConsent', () => {
     expect(shouldPromptCloudConsent({ engine: 'whisperOnDevice', consentGrantedAt: null })).toBe(false);
   });
 });
-
