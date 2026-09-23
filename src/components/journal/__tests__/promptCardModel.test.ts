@@ -1,0 +1,116 @@
+import type { FSMention, FSPart } from '../../../store/journalStore';
+import { textNames, promptContextLevel, promptProvenanceLabel, resolveSubjectInfo } from '../promptCardModel';
+
+const part = { kind: 'part' as const, name: 'the Critic', frequency: 4 };
+
+// The worker's own GOOD example (suggest-prompts SYSTEM) reuses a descriptive phrase that a
+// part can also be called. The worker never names the part, so the match is coincidence.
+const watchfulPart = { kind: 'part' as const, name: 'Watchful Voice', frequency: 3 };
+const watchfulServerPrompt = {
+  id: 's1',
+  text: 'What might soften if that watchful voice took a quiet break?',
+  subject: { kind: 'part' as const, id: 'p1' },
+};
+const danielle = { kind: 'mention' as const, name: 'Danielle', frequency: 2 };
+const danielleServerPrompt = {
+  id: 's2',
+  text: 'What is alive with Danielle this week?',
+  subject: { kind: 'mention' as const, id: 'm1' },
+};
+
+describe('textNames', () => {
+  it('matches the name as whole words, ignoring case', () => {
+    expect(textNames('What is The Critic protecting?', 'the Critic')).toBe(true);
+  });
+  it('does not match a short name inside another word', () => {
+    expect(textNames('You always hold back', 'Al')).toBe(false);
+    expect(textNames('Part2 spoke up', 'Part')).toBe(false);
+  });
+  it('finds a later whole-word match after a partial one', () => {
+    expect(textNames('Always, Al comes back', 'Al')).toBe(true);
+  });
+  it('treats regex characters in names literally', () => {
+    expect(textNames('What does (Mom) want?', '(Mom)')).toBe(true);
+  });
+  it('is false for a missing or blank name', () => {
+    expect(textNames('anything', null)).toBe(false);
+    expect(textNames('anything', '  ')).toBe(false);
+  });
+});
+
+describe('promptContextLevel', () => {
+  it('is profile when the text names the subject', () => {
+    expect(promptContextLevel({ id: null, text: 'What is the Critic protecting?', subject: { kind: 'part', id: 'p1' } }, part)).toBe('profile');
+  });
+  it('is quotes when the subject is not named (server prompts avoid the name)', () => {
+    expect(promptContextLevel({ id: 's1', text: 'When the meeting replays at 2am…', subject: { kind: 'part', id: 'p1' } }, part)).toBe('quotes');
+  });
+  it('is quotes for a server prompt about a part, even when its words match the part name', () => {
+    expect(textNames(watchfulServerPrompt.text, watchfulPart.name)).toBe(true);
+    expect(promptContextLevel(watchfulServerPrompt, watchfulPart)).toBe('quotes');
+  });
+  it('keeps the text rule for a server prompt about a person, whom the worker may name', () => {
+    expect(promptContextLevel(danielleServerPrompt, danielle)).toBe('profile');
+  });
+  it('is quotes for an entry subject', () => {
+    expect(promptContextLevel({ id: null, text: 'What more is there?', subject: { kind: 'entry', id: 'e1' } }, { kind: 'entry', name: null, frequency: null })).toBe('quotes');
+  });
+  it('is none with no subject', () => {
+    expect(promptContextLevel({ id: null, text: 'Daily', subject: null }, null)).toBe('none');
+  });
+});
+
+describe('promptProvenanceLabel', () => {
+  it('names a named part with its count', () => {
+    expect(promptProvenanceLabel({ id: null, text: 'What is the Critic protecting?', subject: { kind: 'part', id: 'p1' } }, part)).toBe('The Critic · came up 4 times');
+  });
+  it('never names a part the text does not name', () => {
+    expect(promptProvenanceLabel({ id: 's1', text: 'When the meeting replays…', subject: { kind: 'part', id: 'p1' } }, part)).toBe('From your recent entries');
+  });
+  it('never names a server prompt’s part, even when its words match the name', () => {
+    expect(promptProvenanceLabel(watchfulServerPrompt, watchfulPart)).toBe('From your recent entries');
+  });
+  it('labels a server prompt that names its person', () => {
+    expect(promptProvenanceLabel(danielleServerPrompt, danielle)).toBe('About Danielle');
+  });
+  it('labels a named person', () => {
+    expect(promptProvenanceLabel({ id: null, text: 'What is alive with Danielle?', subject: { kind: 'mention', id: 'm1' } }, { kind: 'mention', name: 'Danielle', frequency: 2 })).toBe('About Danielle');
+  });
+  it('labels the first-session entry prompt', () => {
+    expect(promptProvenanceLabel({ id: null, text: 'What more is there?', subject: { kind: 'entry', id: 'e1' } }, { kind: 'entry', name: null, frequency: null })).toBe('From your first entry');
+  });
+  it('labels a subjectless server prompt and the daily prompt', () => {
+    expect(promptProvenanceLabel({ id: 's9', text: 'x', subject: null }, null)).toBe('Something new to explore');
+    expect(promptProvenanceLabel({ id: null, text: 'x', subject: null }, null)).toBe("Today's question");
+  });
+  it('drops the count when it is unknown or 1', () => {
+    expect(promptProvenanceLabel({ id: null, text: 'the Critic?', subject: { kind: 'part', id: 'p1' } }, { ...part, frequency: 1 })).toBe('The Critic');
+    expect(promptProvenanceLabel({ id: null, text: 'the Critic?', subject: { kind: 'part', id: 'p1' } }, { ...part, frequency: null })).toBe('The Critic');
+  });
+});
+
+describe('resolveSubjectInfo', () => {
+  it('looks the subject up by kind', () => {
+    const opt = { id: null, text: 'x', subject: { kind: 'part' as const, id: 'p1' } };
+    expect(resolveSubjectInfo(opt, [{ id: 'p1', name: 'the Critic', frequency: 4 }], [])).toEqual(part);
+  });
+  it('returns name null when the record is not loaded, and null with no subject', () => {
+    expect(resolveSubjectInfo({ id: null, text: 'x', subject: { kind: 'mention', id: 'm9' } }, [], [])).toEqual({ kind: 'mention', name: null, frequency: null });
+    expect(resolveSubjectInfo({ id: null, text: 'x', subject: null }, [], [])).toBeNull();
+  });
+  it('returns frequency null for a loaded mention that has no count', () => {
+    const opt = { id: null, text: 'x', subject: { kind: 'mention' as const, id: 'm1' } };
+    expect(resolveSubjectInfo(opt, [], [{ id: 'm1', name: 'Danielle' }])).toEqual({ kind: 'mention', name: 'Danielle', frequency: null });
+  });
+  it('takes the store rows as they are, and a loaded part with no count resolves to frequency null', () => {
+    // FSPart and FSMention are what useJournalStore holds; both declare frequency optional.
+    const parts: FSPart[] = [{ id: 'p1', name: 'the Critic', canonicalName: 'the critic', roleCategory: 'manager' }];
+    const mentions: FSMention[] = [];
+    const opt = { id: null, text: 'x', subject: { kind: 'part' as const, id: 'p1' } };
+    expect(resolveSubjectInfo(opt, parts, mentions)).toEqual({ kind: 'part', name: 'the Critic', frequency: null });
+  });
+  it('describes an entry subject without looking anything up', () => {
+    const opt = { id: null, text: 'x', subject: { kind: 'entry' as const, id: 'e1' } };
+    expect(resolveSubjectInfo(opt, [{ id: 'e1', name: 'not an entry', frequency: 9 }], [])).toEqual({ kind: 'entry', name: null, frequency: null });
+  });
+});

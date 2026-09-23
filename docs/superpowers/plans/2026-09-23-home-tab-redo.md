@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- Run everything from `apps/goodparts`: `npm test`, `npm run typecheck`. Jest enforces 100% coverage on `src/**/*.ts`.
+- Run everything from `apps/goodparts`. Jest enforces 100% coverage on `src/**/*.ts` only when it collects coverage. `npm run test:ci` (`jest --forceExit --coverage`, the command the required `ci` job runs) collects it, and plain `npm test` does not. Iterate with `npm test` or a focused `npx jest`, and run `npm run test:ci && npm run typecheck` before a task's commit.
 - `react-test-renderer` is banned in `src/`. Use RNTL v14 and `await render(...)`.
 - Style math and copy logic go in pure `.ts` helpers, not in `.tsx`.
 - Do not add npm scripts or dependencies. `package.json` feeds the Expo fingerprint, and a change there cuts over-the-air updates to shipped builds.
@@ -28,8 +28,8 @@
 1. **Short names matching inside other words.** A part named "Al" must not count as named by "always". The name match is on whole words (Task 3 pins this).
 2. **Opening a prompt that has since been answered or dismissed.** `/prompt/[key]` for a key no longer in the options shows "This prompt has been answered", not a crash or a blank screen (Task 7).
 3. **Starting a take on the detail screen, then leaving the screen before stopping.** The prompt still retires when the take stops (Task 4).
-4. **The same prompt opened from two places.** The home card and the detail screen resolve the same key to the same option, including local prompts with `id: null` (Task 2).
-5. **No insight and no server prompts (a brand-new user).** The home tab shows the daily prompt card, Speak freely and an empty Recent section, with no empty insight gap (Task 5).
+4. **The same prompt opened from two places.** The home card and the detail screen resolve the same key to the same option, including local prompts with `id: null` (Task 2 gives each option a stable key; Task 7 builds both screens' options with one `useHomePromptOptions()` hook).
+5. **No insight and no server prompts (a brand-new user).** The home tab shows the daily prompt card, Speak freely and an empty Recent section, with no empty insight gap. Task 5 tests the daily card, Speak freely and the missing insight. Task 6 tests the empty Recent section, because the Recent strip does not exist until Task 6 builds it.
 
 ---
 
@@ -271,7 +271,7 @@ Check that `pickPrompt` is exported from `promptGenerator.ts` (it is used by `jo
 
 - [ ] **Step 4: Run tests and typecheck**
 
-Run: `npx jest src/components/journal && npm run typecheck`
+Run: `npx jest src/components/journal --coverage --collectCoverageFrom=src/components/journal/homePromptOptions.ts && npm run typecheck`
 Expected: PASS, with `homePromptOptions.ts` at 100% coverage.
 
 - [ ] **Step 5: Commit**
@@ -284,6 +284,19 @@ git commit -m "refactor: extract home prompt options behind a stable key"
 ---
 
 ### Task 3 (GOO-718): Card copy: provenance line and context level
+
+> **Amended after the Task 3 review (GOO-718).** The interface, tests and Step 3 below match the
+> shipped code.
+> - `resolveSubjectInfo`'s `parts` element takes `frequency?: number`, like `mentions`. The store
+>   holds `FSPart`/`FSMention` rows, whose `frequency` is optional, and the earlier
+>   `frequency: number` failed typecheck (TS2345) for the callers in Tasks 5 and 7. A missing
+>   count resolves to `frequency: null`.
+> - `promptContextLevel` returns `quotes` for a server prompt (`id !== null`) about a part,
+>   whatever its text says. The worker never names the part, but its own example "that watchful
+>   voice" would match a part called "Watchful Voice". A server prompt about a person keeps the
+>   text rule, since the worker may use a name.
+> - Step 1 adds tests for both, plus the `entry` branch of `resolveSubjectInfo` and a loaded
+>   mention with no count, so Step 4 reaches 100% coverage.
 
 **Files:**
 - Create: `src/components/journal/promptCardModel.ts`
@@ -299,15 +312,31 @@ export type PromptContextLevel = 'profile' | 'quotes' | 'none';
 export function textNames(text: string, name: string | null): boolean;
 export function promptContextLevel(option: PromptOption, info: PromptSubjectInfo | null): PromptContextLevel;
 export function promptProvenanceLabel(option: PromptOption, info: PromptSubjectInfo | null): string;
-export function resolveSubjectInfo(option: PromptOption, parts: readonly { id: string; name: string; frequency: number }[], mentions: readonly { id: string; name: string; frequency?: number }[]): PromptSubjectInfo | null;
+export function resolveSubjectInfo(option: PromptOption, parts: readonly { id: string; name: string; frequency?: number }[], mentions: readonly { id: string; name: string; frequency?: number }[]): PromptSubjectInfo | null;
 ```
 
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
+import type { FSMention, FSPart } from '../../../store/journalStore';
 import { textNames, promptContextLevel, promptProvenanceLabel, resolveSubjectInfo } from '../promptCardModel';
 
 const part = { kind: 'part' as const, name: 'the Critic', frequency: 4 };
+
+// The worker's own GOOD example (suggest-prompts SYSTEM) reuses a descriptive phrase that a
+// part can also be called. The worker never names the part, so the match is coincidence.
+const watchfulPart = { kind: 'part' as const, name: 'Watchful Voice', frequency: 3 };
+const watchfulServerPrompt = {
+  id: 's1',
+  text: 'What might soften if that watchful voice took a quiet break?',
+  subject: { kind: 'part' as const, id: 'p1' },
+};
+const danielle = { kind: 'mention' as const, name: 'Danielle', frequency: 2 };
+const danielleServerPrompt = {
+  id: 's2',
+  text: 'What is alive with Danielle this week?',
+  subject: { kind: 'mention' as const, id: 'm1' },
+};
 
 describe('textNames', () => {
   it('matches the name as whole words, ignoring case', () => {
@@ -336,6 +365,13 @@ describe('promptContextLevel', () => {
   it('is quotes when the subject is not named (server prompts avoid the name)', () => {
     expect(promptContextLevel({ id: 's1', text: 'When the meeting replays at 2am…', subject: { kind: 'part', id: 'p1' } }, part)).toBe('quotes');
   });
+  it('is quotes for a server prompt about a part, even when its words match the part name', () => {
+    expect(textNames(watchfulServerPrompt.text, watchfulPart.name)).toBe(true);
+    expect(promptContextLevel(watchfulServerPrompt, watchfulPart)).toBe('quotes');
+  });
+  it('keeps the text rule for a server prompt about a person, whom the worker may name', () => {
+    expect(promptContextLevel(danielleServerPrompt, danielle)).toBe('profile');
+  });
   it('is quotes for an entry subject', () => {
     expect(promptContextLevel({ id: null, text: 'What more is there?', subject: { kind: 'entry', id: 'e1' } }, { kind: 'entry', name: null, frequency: null })).toBe('quotes');
   });
@@ -351,6 +387,12 @@ describe('promptProvenanceLabel', () => {
   it('never names a part the text does not name', () => {
     expect(promptProvenanceLabel({ id: 's1', text: 'When the meeting replays…', subject: { kind: 'part', id: 'p1' } }, part)).toBe('From your recent entries');
   });
+  it('never names a server prompt’s part, even when its words match the name', () => {
+    expect(promptProvenanceLabel(watchfulServerPrompt, watchfulPart)).toBe('From your recent entries');
+  });
+  it('labels a server prompt that names its person', () => {
+    expect(promptProvenanceLabel(danielleServerPrompt, danielle)).toBe('About Danielle');
+  });
   it('labels a named person', () => {
     expect(promptProvenanceLabel({ id: null, text: 'What is alive with Danielle?', subject: { kind: 'mention', id: 'm1' } }, { kind: 'mention', name: 'Danielle', frequency: 2 })).toBe('About Danielle');
   });
@@ -363,6 +405,7 @@ describe('promptProvenanceLabel', () => {
   });
   it('drops the count when it is unknown or 1', () => {
     expect(promptProvenanceLabel({ id: null, text: 'the Critic?', subject: { kind: 'part', id: 'p1' } }, { ...part, frequency: 1 })).toBe('The Critic');
+    expect(promptProvenanceLabel({ id: null, text: 'the Critic?', subject: { kind: 'part', id: 'p1' } }, { ...part, frequency: null })).toBe('The Critic');
   });
 });
 
@@ -374,6 +417,21 @@ describe('resolveSubjectInfo', () => {
   it('returns name null when the record is not loaded, and null with no subject', () => {
     expect(resolveSubjectInfo({ id: null, text: 'x', subject: { kind: 'mention', id: 'm9' } }, [], [])).toEqual({ kind: 'mention', name: null, frequency: null });
     expect(resolveSubjectInfo({ id: null, text: 'x', subject: null }, [], [])).toBeNull();
+  });
+  it('returns frequency null for a loaded mention that has no count', () => {
+    const opt = { id: null, text: 'x', subject: { kind: 'mention' as const, id: 'm1' } };
+    expect(resolveSubjectInfo(opt, [], [{ id: 'm1', name: 'Danielle' }])).toEqual({ kind: 'mention', name: 'Danielle', frequency: null });
+  });
+  it('takes the store rows as they are, and a loaded part with no count resolves to frequency null', () => {
+    // FSPart and FSMention are what useJournalStore holds; both declare frequency optional.
+    const parts: FSPart[] = [{ id: 'p1', name: 'the Critic', canonicalName: 'the critic', roleCategory: 'manager' }];
+    const mentions: FSMention[] = [];
+    const opt = { id: null, text: 'x', subject: { kind: 'part' as const, id: 'p1' } };
+    expect(resolveSubjectInfo(opt, parts, mentions)).toEqual({ kind: 'part', name: 'the Critic', frequency: null });
+  });
+  it('describes an entry subject without looking anything up', () => {
+    const opt = { id: null, text: 'x', subject: { kind: 'entry' as const, id: 'e1' } };
+    expect(resolveSubjectInfo(opt, [{ id: 'e1', name: 'not an entry', frequency: 9 }], [])).toEqual({ kind: 'entry', name: null, frequency: null });
   });
 });
 ```
@@ -415,15 +473,24 @@ export function textNames(text: string, name: string | null): boolean {
 
 /** How much context the detail screen may show. A prompt the text does not name must not
  *  show the part's profile: server prompts avoid the name on purpose so the answer is not
- *  steered by what the system already believes (worker suggest-prompts SYSTEM). */
+ *  steered by what the system already believes (worker suggest-prompts SYSTEM).
+ *
+ *  A server prompt (`id !== null`) about a part is therefore always `quotes`. The worker
+ *  never names the part, but it does anchor the question in the part's felt quality, and
+ *  part names come from the same words: its own example "that watchful voice" would match a
+ *  part called "Watchful Voice". Such a match is coincidence, not the prompt naming the part.
+ *  A server prompt about a person keeps the text rule, because the worker may use the name. */
 export function promptContextLevel(option: PromptOption, info: PromptSubjectInfo | null): PromptContextLevel {
   if (!option.subject) return 'none';
+  if (option.subject.kind === 'part' && option.id !== null) return 'quotes';
   if (option.subject.kind !== 'entry' && info && textNames(option.text, info.name)) return 'profile';
   return 'quotes';
 }
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** The line under a prompt card's headline saying where the prompt comes from. It names
+ *  the subject only when the prompt text already does (see promptContextLevel). */
 export function promptProvenanceLabel(option: PromptOption, info: PromptSubjectInfo | null): string {
   if (!option.subject) return option.id ? 'Something new to explore' : "Today's question";
   if (option.subject.kind === 'entry') return 'From your first entry';
@@ -433,9 +500,14 @@ export function promptProvenanceLabel(option: PromptOption, info: PromptSubjectI
   return info.frequency && info.frequency > 1 ? `${name} · came up ${info.frequency} times` : name;
 }
 
+/** The loaded name and count for a prompt's subject. A record that is not loaded yields
+ *  `name: null`, which labels the card generically. An `insight` subject (never on a
+ *  prompt option) is looked up among mentions, finds nothing, and falls back the same way.
+ *  `frequency` is optional on both lists because the store's rows (FSPart, FSMention)
+ *  declare it so; a missing count resolves to `null`. */
 export function resolveSubjectInfo(
   option: PromptOption,
-  parts: readonly { id: string; name: string; frequency: number }[],
+  parts: readonly { id: string; name: string; frequency?: number }[],
   mentions: readonly { id: string; name: string; frequency?: number }[],
 ): PromptSubjectInfo | null {
   const s = option.subject;
@@ -546,6 +618,30 @@ git commit -m "refactor: retire answered prompts in RecordingProvider"
 
 ### Task 5 (GOO-720): Home layout: insight first, prompt card list, Speak freely
 
+> **Amended after the Task 3 review (GOO-718).** The text below already carries these changes.
+> - **Store rows:** `PromptCardListProps.parts`/`mentions` are the store's rows (`FSPart`,
+>   `FSMention`), not model `Part`/`Mention`. `useJournalStore((s) => s.parts)` is `FSPart[]`
+>   with an optional `frequency`, and passing it to a `Part[]` prop is TS2322. Task 3 widened
+>   `resolveSubjectInfo` to accept it, and the test fixture no longer hides this behind `as never`.
+> - **Mic permission:** removing `RecordHeroCard` also removes the home tab's only
+>   `MicrophoneAccess`, the one control that requests mic permission
+>   (`usePermissions().refresh` only re-reads the status), and the `RecordHeroFooter` that shows
+>   `useRecording()`'s `error`/`hint`. Step 4 renders both on home, Speak freely gets a
+>   `disabled` prop, and Step 5 tests the no-permission state. The earlier line "the first
+>   card's Record button calls `refreshPermission` the way `RecordHeroCard` did" is withdrawn:
+>   `RecordHeroCard` never did that, and a disabled button cannot run a handler.
+> - **No detail links yet:** `onOpen` is optional and `journal.tsx` passes none, so a card's
+>   headline is plain text until Task 7 creates `/prompt/[key]` and wires `onOpen`. Every merge
+>   ships over the air, so no merged state may link to a missing route.
+> - **Speak freely during a take:** Speak freely is also disabled while `takeInFlight`, and the
+>   `onRecordOption` guard returns during a take. While recording, `beginRecord` is a stop
+>   toggle (`RecordingProvider.tsx`, `if (recording) { void handleMic(null); … }`), so an
+>   enabled Speak freely would end the take. The old home hid it while
+>   `recording || takeInFlight` (`RecordHeroCard.tsx:55`). `RecordingSheet` owns stop.
+> - **No Recent section yet:** Review Focus #5's new-user case includes an empty Recent section,
+>   but the Recent strip does not exist until Task 6 builds it. Step 5 tests the rest of that
+>   state (the daily card, Speak freely, no insight), and Task 6 tests the empty Recent section.
+
 **Files:**
 - Create: `src/components/journal/promptCards/PromptCard.tsx`
 - Create: `src/components/journal/promptCards/PromptCardList.tsx`
@@ -556,18 +652,22 @@ git commit -m "refactor: retire answered prompts in RecordingProvider"
 - Test: `src/components/journal/__tests__/PromptCardList.test.tsx`, update `JournalTabScreen.test.tsx`
 
 **Interfaces:**
-- Consumes: `selectHomePromptOptions`, `promptOptionKey` (Task 2); `resolveSubjectInfo`, `promptProvenanceLabel` (Task 3); `ContentMenu` (existing, for "Stop asking this")
+- Consumes: `selectHomePromptOptions`, `promptOptionKey` (Task 2); `resolveSubjectInfo`, `promptProvenanceLabel` (Task 3); `ContentMenu` (existing, for "Stop asking this"); `MicrophoneAccess` (existing, `src/components/permissions/MicrophoneAccess.tsx`) and `RecordHeroFooter` (existing, `src/components/journal/recordHero/RecordHeroFooter.tsx`), both moved onto home from `RecordHeroCard`
 - Produces:
 
 ```tsx
+import type { FSMention, FSPart } from '../../../store/journalStore';
+
 interface PromptCardListProps {
   options: readonly PromptOption[];
-  parts: readonly Part[];
-  mentions: readonly Mention[];
+  // The store's rows, exactly as journal.tsx reads them (not model Part/Mention: TS2322).
+  parts: readonly FSPart[];
+  mentions: readonly FSMention[];
   recordDisabled: boolean;
   takeInFlight: boolean;
   onRecord: (option: PromptOption) => void;
-  onOpen: (key: string) => void;
+  // Optional until Task 7 adds /prompt/[key]. Absent: the headline is plain text.
+  onOpen?: (key: string) => void;
   onDismiss: (promptId: string) => void;
 }
 ```
@@ -576,16 +676,19 @@ interface PromptCardListProps {
 
 ```tsx
 import { render, screen, fireEvent } from '@testing-library/react-native';
+import type { FSPart } from '../../../store/journalStore';
 import { PromptCardList } from '../promptCards/PromptCardList';
 
 const options = [
   { id: 's1', text: 'When the meeting replays at 2am, what does that voice say?', subject: { kind: 'part' as const, id: 'p1' } },
   { id: null, text: 'What is the Critic trying to protect you from?', subject: { kind: 'part' as const, id: 'p2' } },
 ];
-const parts = [
-  { id: 'p1', name: 'the Worrier', frequency: 3 },
-  { id: 'p2', name: 'the Critic', frequency: 4 },
-] as never;
+// Typed as the store's rows with no cast, so `npm run typecheck` checks the prop against
+// what journal.tsx actually passes.
+const parts: FSPart[] = [
+  { id: 'p1', name: 'the Worrier', canonicalName: 'the worrier', roleCategory: 'manager', frequency: 3 },
+  { id: 'p2', name: 'the Critic', canonicalName: 'the critic', roleCategory: 'manager', frequency: 4 },
+];
 
 it('renders one card per prompt with provenance, and never names an unnamed part', async () => {
   await render(<PromptCardList options={options} parts={parts} mentions={[]} recordDisabled={false} takeInFlight={false} onRecord={jest.fn()} onOpen={jest.fn()} onDismiss={jest.fn()} />);
@@ -604,6 +707,12 @@ it('records against the tapped card and opens detail by key', async () => {
   expect(onOpen).toHaveBeenCalledWith('s1');
 });
 
+it('shows the headline as plain text when there is nowhere to open yet', async () => {
+  await render(<PromptCardList options={options} parts={parts} mentions={[]} recordDisabled={false} takeInFlight={false} onRecord={jest.fn()} onDismiss={jest.fn()} />);
+  expect(screen.getByText(options[0].text)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: options[0].text })).toBeNull();
+});
+
 it('offers Stop asking this only on server prompts', async () => {
   await render(<PromptCardList options={options} parts={parts} mentions={[]} recordDisabled={false} takeInFlight={false} onRecord={jest.fn()} onOpen={jest.fn()} onDismiss={jest.fn()} />);
   expect(screen.getAllByLabelText('More options')).toHaveLength(1);
@@ -619,37 +728,63 @@ Expected: FAIL, module not found.
 
 - [ ] **Step 3: Implement the cards**
 
-`PromptCard.tsx` renders, inside a `PressableSurface`: a row with the provenance line (`type.microWide`, `colors.textSecondary`) and, for `option.id !== null`, the `ContentMenu` with one action "Stop asking this" calling `onDismiss(option.id)`. Below it, the prompt text as a `Pressable` headline (`accessibilityRole="button"`, `accessibilityHint="Opens where this question comes from"`) calling `onOpen(promptOptionKey(option))`. Below that, a compact Record button (`accessibilityLabel={`Record: ${option.text}`}`), disabled when `recordDisabled || takeInFlight`. Put spacing and colour choices in `PromptCard.styles.ts` using `makeStyles(colors, type)`, the same pattern as `InsightBriefCard.styles.ts`.
+`PromptCard.tsx` renders, inside a `PressableSurface`: a row with the provenance line (`type.microWide`, `colors.textSecondary`) and, for `option.id !== null`, the `ContentMenu` with one action "Stop asking this" calling `onDismiss(option.id)`. Below it, the prompt text as the headline. When `onOpen` is given, the headline is a `Pressable` (`accessibilityRole="button"`, `accessibilityHint="Opens where this question comes from"`) calling `onOpen(promptOptionKey(option))`. When `onOpen` is absent, the headline is the same text as a plain `Text`, with no role and no hint, so nothing on the card points at a screen that does not exist yet. Give the `PressableSurface` no `onPress` in either case: it then renders a plain `View`, and the Record button and the menu stay the card's only other controls. Below that, a compact Record button (`accessibilityLabel={`Record: ${option.text}`}`), disabled when `recordDisabled || takeInFlight`. Put spacing and colour choices in `PromptCard.styles.ts` using `makeStyles(colors, type)`, the same pattern as `InsightBriefCard.styles.ts`.
 
 `PromptCardList.tsx` maps options to `PromptCard`, computing `resolveSubjectInfo(option, parts, mentions)` and `promptProvenanceLabel(option, info)` for each, keyed by `promptOptionKey(option)`.
 
-`SpeakFreelyRow.tsx`: a single row "Or just speak freely" with a mic glyph, calling `onRecord(null)`.
+`SpeakFreelyRow.tsx`: a single row "Or just speak freely" with a mic glyph, calling `onRecord(null)`. It takes a `disabled` prop, which it passes to its `Pressable` (that also sets `accessibilityState.disabled`). journal.tsx passes it `!allGranted || takeInFlight`, so it stays disabled until the mic is granted and while a take is live. During a take `beginRecord` is a stop toggle, so an enabled row would end the take; `RecordingSheet` owns stop.
 
 - [ ] **Step 4: Rewire `journal.tsx`'s list header**
 
-Order: `JournalGreeting`, `MergeCandidateBanner`, insight (`InsightBriefCard`, no "Today's brief" section head; keep "See all" as a small link under it), `PromptCardList`, dismiss `InlineError`, `SpeakFreelyRow`, `OfflineBanner`. The recording state (elapsed time, stop) no longer lives in a home card: `RecordingSheet` already shows a live take on every screen, so remove `RecordHeroCard` from the home tab. Remove the `listRef.scrollToOffset` on start. `beginRecord` becomes:
+Order: `JournalGreeting`, `MergeCandidateBanner`, insight (`InsightBriefCard`, no "Today's brief" section head; keep "See all" as a small link under it), `PromptCardList`, dismiss `InlineError`, `SpeakFreelyRow`, `OfflineBanner`. The recording state (elapsed time, stop) no longer lives in a home card: `RecordingSheet` already shows a live take on every screen, so remove `RecordHeroCard` from the home tab. Remove the `listRef.scrollToOffset` on start. Read `takeInFlight` from `useRecording()` alongside `recording`. `beginRecord` becomes:
 
 ```ts
 const onRecordOption = (option: PromptOption | null) => {
-  if (!recording && !allGranted) return;
+  // Home never stops a take: every control that calls this is disabled while one is in
+  // flight, and beginRecordCtx is a stop toggle while recording. RecordingSheet owns stop.
+  if (!allGranted || takeInFlight) return;
   beginRecordCtx(option?.id ?? null, { promptText: option?.text, subject: option?.subject ?? null });
 };
 ```
 
-Keep the permission prompt behaviour: when `!allGranted`, the first card's Record button calls `refreshPermission` the way `RecordHeroCard` did (copy that handler).
+Render `PromptCardList` with no `onOpen`, since every merge ships over the air and the route does not exist yet. Task 7 passes `onOpen` when it creates `/prompt/[key]`.
+
+Keep the permission prompt and the recording status on home. `RecordHeroCard` held the tab's only mic-permission request and the only place `useRecording()`'s `error` and `hint` were shown, and `RecordingSheet` shows neither. Move that switch as it is (`RecordHeroCard.tsx`, the `recordDisabled && !recording` branch) into one record-status slot, rendered directly above `PromptCardList` (below the insight):
+
+```tsx
+{!allGranted && !recording
+  ? <MicrophoneAccess onGranted={refreshPermission} />
+  : <RecordHeroFooter error={error} hint={hint} />}
+```
+
+- `MicrophoneAccess` calls `AudioModule.requestRecordingPermissionsAsync()`, or `Linking.openSettings()` once the OS stops asking. It renders nothing while `allGranted` is `null` (still checking), and it calls `onGranted` when access arrives.
+- Put the slot above the list because the grant row explains why the Record buttons below it are disabled, so it has to come before them. `RecordHeroFooter` announces its error as an alert (`accessibilityLiveRegion`), and a denial mid-flow (`error === 'Microphone permission denied'`) shows `MicrophoneAccess` again through the footer.
+- Pass `recordDisabled={!allGranted}` and `takeInFlight={takeInFlight}` to `PromptCardList`, and `disabled={!allGranted || takeInFlight}` to `SpeakFreelyRow`. Keep the `if (!allGranted || takeInFlight) return;` guard in `onRecordOption` as a backstop that matches those disabled states.
+- `RecordHeroFooter` stays in use after this task. Task 8's `grep -rn "recordHero\|RecordHeroCard" src app` will find this import, so it deletes the pager files but keeps `recordHero/RecordHeroFooter.tsx`.
 
 - [ ] **Step 5: Update `JournalTabScreen.test.tsx`**
 
-Replace pager assertions (page dots, swipe) with: the insight renders before the first prompt card; each record-answerable prompt renders a card; "Or just speak freely" starts a take with `promptId` null. Add the Review Focus case: with no insight and no server prompts, the screen shows the daily prompt card and Speak freely, and no insight container (`queryByLabelText(/Open today's brief/)` is null).
+Replace pager assertions (page dots, swipe) with: the insight renders before the first prompt card; each record-answerable prompt renders a card; "Or just speak freely" starts a take with `promptId` null. Add the Review Focus case: with no insight and no server prompts, the screen shows the daily prompt card and Speak freely, and no insight container (`queryByLabelText(/Open today's brief/)` is null). Do not assert anything about a Recent section here: it does not exist yet, and Task 6 tests the empty one.
+
+Replace the `RecordHeroCard`-based mic cases ("keeps the journal mounted with capture disabled when mic access is %s") with a no-permission case. Mock `MicrophoneAccess` with a stub that records its props, and add `PromptCardList`, `SpeakFreelyRow` and `RecordHeroFooter` to the `jest.mock('../index', …)` stubs if journal.tsx imports them through `src/components/journal/index.ts`.
+- **`allGranted === false`, not recording:** `MicrophoneAccess` renders and its `onGranted` is `mockRefreshPermission`. Every prompt card's Record button and Speak freely are disabled, pressing them does not call `beginRecord`, and `RecordHeroFooter` is not rendered.
+- **`allGranted === null`:** the same buttons are disabled. `MicrophoneAccess`'s own guard keeps it blank, so only assert that it received `onGranted`.
+- **After a rerender with `allGranted === true`:** `MicrophoneAccess` is gone, `RecordHeroFooter` receives `error` and `hint` from `useRecording()`, and Speak freely starts a take with `promptId` null.
+- **During a take (`allGranted === true`, the `useRecording` mock returning `recording: true, takeInFlight: true`):** Speak freely and every prompt card's Record button are disabled, and pressing Speak freely does not call `beginRecord`, so home cannot stop the take by accident.
+- **No card links anywhere yet:** the prompt text renders, and no button is named after it (`queryByRole('button', { name: <prompt text> })` is null).
+
+Keep the existing empty-journal case ("does not offer an inert record button in the empty journal without mic access"). With `MicrophoneAccess` now on home, its `queryByRole('button')` assertion needs the stub to render no button, or it needs to be narrowed to the feed's empty prompt.
 
 - [ ] **Step 6: Run the app suite and typecheck**
 
-Run: `npm test && npm run typecheck`
-Expected: PASS at the 100% threshold.
+Run: `npm run test:ci && npm run typecheck`
+Expected: PASS, with no coverage threshold failure. `test:ci` is `jest --forceExit --coverage`,
+the command the required `ci` job runs. Plain `npm test` does not collect coverage, so it would
+pass with part of `PromptCard.styles.ts`, which is inside the coverage scope, untested.
 
 - [ ] **Step 7: Check it on a device**
 
-Run the dev client (not Expo Go, see `apps/goodparts/CLAUDE.md`), open the home tab in light and dark mode, and confirm: the insight is first, all prompts are visible without swiping, Record starts a take with the sheet showing, and the menu appears only on server prompts.
+Run the dev client (not Expo Go, see `apps/goodparts/CLAUDE.md`), open the home tab in light and dark mode, and confirm: the insight is first, all prompts are visible without swiping, Record starts a take with the sheet showing, Speak freely and the Record buttons are disabled until the sheet stops the take, tapping a card's text does nothing yet (Task 7 adds the detail screen), and the menu appears only on server prompts. Also turn the microphone off for GoodParts in system Settings and reopen the tab. The grant row should show above the cards, Record and Speak freely should be disabled, and allowing access from the row should enable them.
 
 - [ ] **Step 8: Commit**
 
@@ -709,12 +844,14 @@ Cut the `FlatList` (with `onEndReached`, `ListEmptyComponent`, `ListFooterCompon
 
 - [ ] **Step 5: Tests**
 
-`HistoryScreen.test.tsx` gets the filter, pagination, offline-footer and start-fresh cases moved from `JournalTabScreen.test.tsx` (same assertions, rendering `<HistoryScreen />`). `JournalTabScreen.test.tsx` adds: with 5 entries, 3 rows render and "See all" pushes `/history`; with 0 entries, no "See all".
+`HistoryScreen.test.tsx` gets the filter, pagination, offline-footer and start-fresh cases moved from `JournalTabScreen.test.tsx` (same assertions, rendering `<HistoryScreen />`). `JournalTabScreen.test.tsx` adds: with 5 entries, 3 rows render and "See all" pushes `/history`; with 0 entries, no "See all". The 0-entries case is Review Focus #5's empty Recent section. Task 5 already tested the rest of that state, so give this case no insight and no server prompts as well.
 
 - [ ] **Step 6: Run the suite and typecheck**
 
-Run: `npm test && npm run typecheck`
-Expected: PASS.
+Run: `npm run test:ci && npm run typecheck`
+Expected: PASS, with no coverage threshold failure. `test:ci` is `jest --forceExit --coverage`,
+the command the required `ci` job runs. Plain `npm test` does not collect coverage, so it would
+pass with part of `recentFeed.ts`, which is inside the coverage scope, untested.
 
 - [ ] **Step 7: Commit**
 
@@ -727,14 +864,60 @@ git commit -m "feat: move journal history to its own screen with a Recent strip 
 
 ### Task 7 (GOO-722): Prompt detail screen
 
+> **Amended after the Task 2 and Task 3 reviews (GOO-717, GOO-718).** The text below already carries these changes.
+> - **One options hook:** the home tab builds its options from the onboarding seed, the
+>   generated prompts, the server prompts, the first-session lead and the local day. A second
+>   copy of that on the detail screen would drift from the first, and Review Focus #4 needs both
+>   screens to resolve a key to the same option. This task moves the building into
+>   `useHomePromptOptions()` in `src/hooks/`, and both `journal.tsx` and the detail screen read it.
+> - **A local key names a slot, not a text:** `promptOptionKey` gives `daily` to whichever
+>   subjectless prompt the day's pick lands on, and `part:<id>`/`mention:<id>` to a pick with a
+>   subject. `pickPrompt` takes index `localDay % pool.length`, so the pick moves when the pool's
+>   length or order changes (the onboarding seed arriving, a part or mention reload, a merge)
+>   and at local midnight. Resolving the key on every render would fail in two ways:
+>   1. **Onboarding-seed users** (no named parts or mentions). The seed is read asynchronously,
+>      so the screen's first render builds the 4-prompt general pool instead of the seed pool of
+>      up to 7. `daily` shows a different question from the card that was tapped, then swaps
+>      when the read lands, and a Record tap in between stores the other text.
+>   2. **Everyone.** A pool change or midnight while the screen is open re-picks. A subject key
+>      then resolves to null, and the screen says "This prompt has been answered" when nothing
+>      was answered. A `daily` key shows a different question, or resolves to null when the new
+>      pick has a subject.
+>
+>   So the hook also returns `seedSettled`. The screen resolves its key only once that is true,
+>   freezes a local option (id null) at its first resolve, and keeps a server option live.
+> - **A frozen option belongs to its key:** Expo Router can give the screen a new `key` without
+>   remounting it (`router.setParams`, or a navigation that updates the route's parameters in
+>   place). The screen therefore stores the frozen option with the key it was resolved for, and
+>   drops it when the key changes. Ignoring it only while the key differs is not enough: back on
+>   that key, the screen would show what the key resolved to on the earlier visit, possibly an
+>   earlier day's pick, instead of resolving it again. Case (d) pins both halves. Home's
+>   `router.push` mounts a fresh screen, so this is hardening, not a live bug. A `key={key}`
+>   remount would also work, but it would restart the seed read and flash the pending state.
+> - **Only a local key reaches a part's profile:** Task 3 classes every server prompt about a
+>   part as `quotes`, whatever its text says. The part-profile test therefore uses a local key
+>   (`part:<id>`, a daily prompt whose text names the part). Built from a server prompt whose
+>   text names the part, the same test would fail, and the fix would be the test, not the rule.
+> - **Card links:** Task 5 leaves `PromptCardList`'s `onOpen` out, so no merged state links to a
+>   route that does not exist yet. This task wires it, and flips Task 5's "no card links" test.
+> - **The hook's `active` check is a covered branch:** the seed read moves out of `journal.tsx`,
+>   which is outside the coverage scope, into a hook under the 100% threshold. Its `active` check
+>   is false only for a read that settles after the hook unmounted or the store's `uid` changed,
+>   so Step 1 names one of each. Step 4 runs the suite with coverage (`npm run test:ci`), because
+>   plain `npm test` would pass with those branches untested.
+
 **Files:**
 - Create: `app/prompt/[key].tsx`, `app/prompt/_layout.tsx` (copy `app/insight/_layout.tsx`)
+- Create: `src/hooks/useHomePromptOptions.ts`
 - Create: `src/components/journal/promptDetailModel.ts`
-- Test: `src/components/journal/__tests__/promptDetailModel.test.ts`, `src/components/journal/__tests__/PromptDetailScreen.test.tsx`
+- Modify: `app/(tabs)/journal.tsx` (read the options from `useHomePromptOptions()`; pass `onOpen` to `PromptCardList`)
+- Test: `src/components/journal/__tests__/promptDetailModel.test.ts`, `src/components/journal/__tests__/PromptDetailScreen.test.tsx`, `src/hooks/__tests__/useHomePromptOptions.test.ts`; update `JournalTabScreen.test.tsx`
 
 **Interfaces:**
-- Consumes: `selectHomePromptOptions`, `findPromptOption` (Task 2); `resolveSubjectInfo`, `promptContextLevel`, `promptProvenanceLabel` (Task 3); `useJournalStore().loadPartAppearances(partId, limit)` (existing, used by `app/part/[id].tsx`)
-- Produces: `export const DETAIL_QUOTE_COUNT = 3; export function detailQuotes(appearances: readonly { quote: string | null; createdAt: string | null }[], count?: number): string[]`
+- Consumes: `selectHomePromptOptions`, `findPromptOption`, `promptOptionKey` (Task 2); `resolveSubjectInfo`, `promptContextLevel`, `promptProvenanceLabel` (Task 3); `useJournalStore().loadPartAppearances(partId, limit)` (existing, used by `app/part/[id].tsx`); `getOnboardingProfile`, `onboardingSeedFor`, `selectGeneratedPrompts`, `selectDisplayEntries`, `firstSessionPrompt`, `filterRecordAnswerablePrompts` (existing, read by `journal.tsx` today and moved into the hook)
+- Produces:
+  - `export function useHomePromptOptions(): { options: PromptOption[]; seedSettled: boolean }`. `seedSettled` starts false. It turns true when the hook's onboarding-profile read finishes, whether the read resolves or rejects. `journal.tsx` reads only `options`, so the home tab renders exactly as it did before the move.
+  - `export const DETAIL_QUOTE_COUNT = 3; export function detailQuotes(appearances: readonly { quote: string | null; createdAt: string | null }[], count?: number): string[]`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -755,15 +938,95 @@ it('keeps the newest non-empty quotes', () => {
 ```
 
 `PromptDetailScreen.test.tsx` (mock `useLocalSearchParams` the way `InsightDetailScreen.test.tsx` does):
-- a key naming a part in its text shows the part's description and a "See this part" link;
+- a local key naming a part in its text (`part:<id>`: choose parts so that the day's pick is a daily prompt that names the part) shows the part's description and a "See this part" link. Build this case from a local option only. Task 3 classes every server prompt about a part as `quotes`, so a server key would not reach the profile even if its text named the part;
 - a server prompt key with an unnamed part subject shows quotes and does **not** show the part name, description or role;
 - a subjectless key shows no context section;
 - an unknown key shows "This prompt has been answered" and a Back button;
 - Record calls `beginRecord` with the option's id, text and subject.
 
+The cases above need the mocked seed read to settle before they assert. Mock it to resolve to
+null by default, as `JournalTabScreen.test.tsx` does, and flush it (`await act(async () => {})`).
+Without the flush, the unknown-key case would see the pending state instead of the answered
+state.
+
+Four more cases pin the resolution rule. Within one visit to a key (a run of renders with the
+same `key`), a local key shows the first option it resolved to once the seed read settled, and a
+server key shows its live option:
+- **(a) The seed read is pending, then settles.**
+  - Setup:
+    - The store has no parts, mentions or server prompts.
+    - `getOnboardingProfile` returns a promise that the test resolves by hand. It resolves
+      to a profile with `firstPart` and `focus` that `onboardingSeedFor` accepts for the
+      store's `uid`.
+    - The clock is pinned to a day on which the seed pool's pick differs from the general
+      pool's.
+  - Build both expected texts with `generatePrompts` and `selectHomePromptOptions` for the
+    same local day. As a precondition, assert that the two texts differ.
+  - Render key `daily`.
+  - Before the read resolves: neither text is on screen, "This prompt has been answered" is
+    not either, and there is no Record button.
+  - After it resolves: the seed pick's text is on screen, and the general pick's text has
+    never rendered.
+  - Record calls `beginRecord(null, { promptText: <seed pick>, subject: null })`.
+- **(b) A pool change keeps a frozen local option.**
+  - Choose parts so that the day's pick is part `p9`, then render `part:p9`.
+  - Inside `act`, set the store's `parts` so that the pick moves. As a precondition, assert
+    that `findPromptOption` on the rebuilt options no longer returns the p9 text.
+  - The p9 text still renders, and "This prompt has been answered" does not.
+  - Record calls `beginRecord(null, { promptText: <p9 text>, subject: { kind: 'part', id: 'p9' } })`.
+  - Repeat the test for a `daily` key. A pool change that moves the pick onto a part makes
+    `daily` resolve to null.
+- **(c) A server key stays live.**
+  - Render a server prompt's key.
+  - Call the store's `retireServerPrompt(id)` inside `act`.
+  - The answered state renders. This guards the "never freeze a server option" half of the
+    rule: freezing every option would still pass (a) and (b).
+- **(d) A key change on the same screen drops the frozen option.**
+  - Mock `useLocalSearchParams` with a mutable key (`() => ({ key: mockKey })`), the way
+    `EntryDetailScreen.test.tsx` mocks `mockId`.
+  - The store holds a server prompt `s1` and parts chosen so that the day's pick is part `p9`.
+    Render `part:p9`, so its option is frozen.
+  - Set `mockKey` to `s1`, then `rerender` the same element. The screen instance is kept, which
+    is what a parameter update in place does.
+  - The `s1` text renders and the p9 text does not.
+  - Record calls `beginRecord('s1', { promptText: <s1 text>, subject: <s1 subject> })`.
+  - Inside `act`, rename part `p9` in the store without moving it, so the day's pick stays on
+    `p9` and only its text changes. As a precondition, assert that `findPromptOption` on the
+    rebuilt options gives `part:p9` the new text.
+  - Set `mockKey` back to `part:p9` and `rerender`. The new text renders and the first visit's
+    text does not. Record then calls `beginRecord(null, { promptText: <new text>, subject: { kind: 'part', id: 'p9' } })`.
+  - This guards both halves of the key rule. A frozen option kept without its key passes (a),
+    (b) and (c), but at `s1` it would keep showing p9 and Record would send p9. A frozen option
+    kept with its key but never dropped passes the `s1` step, but back on `part:p9` it would show
+    the first visit's text again, which can be an earlier day's pick.
+
+`src/hooks/__tests__/useHomePromptOptions.test.ts` (`renderHook`) checks that, for a store with
+server prompts and parts, the hook returns what `selectHomePromptOptions` gives for the same
+inputs (the server prompts, the generated prompts, the local day and the first-session lead).
+It also checks three things about `seedSettled`:
+- It is false until `getOnboardingProfile` settles.
+- It is true once the read resolves.
+- It is true once the read rejects, and the options then carry no seed.
+
+The threshold on `src/**/*.ts` is 100%, and the hook is not on the exclusion list, so the tests
+must cover the resolve path, the reject path, and the false side of each `active` check. A check
+is false only for a read that settles after the hook unmounted or the store's `uid` changed. Two
+more cases reach that side, one on each path. They are the same pair as `useKeyedLoad.test.ts`'s
+`ignores an answer that settles after the key changed` and
+`ignores a failure that settles after unmount`:
+- A read that resolves after the store's `uid` changed is ignored. Let the new account's read
+  settle first. Then resolve the old read with a profile that `onboardingSeedFor` accepts for the
+  new `uid`, so that only the `active` check keeps it out. The options still carry no seed.
+- A read that rejects after the hook unmounted is ignored.
+
+`JournalTabScreen.test.tsx`: Task 5's "no card links anywhere yet" case asserts that no button is
+named after a prompt's text. This task makes the headline a button, so replace that case:
+pressing a card's text calls `router.push({ pathname: '/prompt/[key]', params: { key } })` with
+that card's `promptOptionKey`.
+
 - [ ] **Step 2: Run and confirm they fail**
 
-Run: `npx jest src/components/journal/__tests__/promptDetailModel.test.ts src/components/journal/__tests__/PromptDetailScreen.test.tsx`
+Run: `npx jest src/components/journal/__tests__/promptDetailModel.test.ts src/components/journal/__tests__/PromptDetailScreen.test.tsx src/hooks/__tests__/useHomePromptOptions.test.ts`
 Expected: FAIL.
 
 - [ ] **Step 3: Implement**
@@ -786,23 +1049,81 @@ export function detailQuotes(
 }
 ```
 
-`app/prompt/[key].tsx`: read `key` from `useLocalSearchParams`, build options exactly as the home tab does (same store selectors and `selectHomePromptOptions`), and `findPromptOption`. If it is null, render the answered state. Otherwise render the provenance line, the prompt as a large headline, then by `promptContextLevel`:
-- `profile` + part: name, `roleCategory` label via the existing role label helper, `summary ?? description`, `detailQuotes` from `loadPartAppearances(id, 20)`, link to `/part/[id]`;
-- `profile` + mention: name, relationship, summary, link to `/mention/[id]`;
-- `quotes`: heading "What you've said before" and `detailQuotes` only (for an entry subject, the entry's title and first 200 characters of transcript);
-- `none`: one line, "Say whatever comes. There's no wrong answer."
+`src/hooks/useHomePromptOptions.ts`: move `journal.tsx`'s option building into the hook
+unchanged:
+- the onboarding-profile read, re-run when the store's `uid` changes, with its `active` guard;
+- `selectGeneratedPrompts` with `onboardingSeedFor(seed, uid)`, so another account never sees
+  the seed;
+- the local day;
+- `firstSessionPrompt` over `selectDisplayEntries`, the pipeline statuses, parts, mentions and
+  the record-answerable server prompts;
+- `selectHomePromptOptions`.
 
-Load appearances with `useKeyedLoad` as `app/part/[id].tsx` does, so a failed load shows Retry and not "no quotes". A fixed-bottom Record button calls `useRecording().beginRecord(option.id, { promptText: option.text, subject: option.subject })`; Task 4 guarantees retirement if the user leaves.
+The read has to set `seedSettled` on failure as well as on success. Today's `.catch(() => {})`
+only swallows the error, so a failed read would leave the detail screen pending forever.
+`seedSettled` reports this hook instance's first read, and a re-read on an account change does
+not need to reset it: by then any local option is already frozen, and a server key is live
+either way.
+
+In `journal.tsx`, replace that block with `const { options: promptOptions } = useHomePromptOptions();`.
+Keep its own `parts` and `mentions` selectors, which `PromptCardList` still takes. Pass
+`onOpen={(key) => router.push({ pathname: '/prompt/[key]', params: { key } })}` to
+`PromptCardList`. Task 5 left `onOpen` out until this route existed, so this is the change that
+makes a card's headline open the detail screen.
+
+`app/prompt/[key].tsx`: read `key` from `useLocalSearchParams`. Take `{ options, seedSettled }` from `useHomePromptOptions()`, so the options are built exactly as the home tab builds them. Then resolve the key:
+
+```tsx
+const { options, seedSettled } = useHomePromptOptions();
+// Until the onboarding-seed read settles, a seed user's pool is the general one, and `daily`
+// would name a different question from the card that was tapped.
+const live = seedSettled ? findPromptOption(options, key) : null;
+// A local option's key names a slot (the day's pick), not a text, and the pick moves when the
+// pool changes or the day turns. Freeze the option at its first resolve, so the headline and
+// Record keep the question the user tapped. The state is set while rendering, React's pattern
+// for adjusting state when an input changes. A server option is never frozen. It stays live,
+// so when a prompt retires while this screen is open (for example, Task 4 retires it once the
+// take started here ends), the screen switches to the answered state.
+// The frozen option belongs to the key it was resolved for. Expo Router can give this screen
+// instance a new `key` without remounting it (`router.setParams`, or a navigate that updates the
+// params in place), so when the key changes the old key's option is replaced: by the new key's
+// own local option, or by nothing for a server key or a key that does not resolve yet. Ignoring
+// a stale option, the way `app/entry/[id].tsx` ignores its per-entry flags while the id differs,
+// is not enough here: the option would come back with its key and show what the key resolved to
+// on an earlier visit, possibly an earlier day's pick, instead of resolving it again.
+const [frozen, setFrozen] = useState<{ key: string; option: PromptOption } | null>(null);
+const held = frozen?.key === key ? frozen.option : null;
+if (held === null) {
+  const next = live !== null && live.id === null ? { key, option: live } : null;
+  if (next !== null || frozen !== null) setFrozen(next);
+}
+const option = held ?? live;
+```
+
+Render one of three states:
+- **Pending** (`option` is null and `seedSettled` is false): Back, plus a `Skeleton` block inside `LOADING_REGION_A11Y`, the way the `!isResolved` branch of `app/insight/[id].tsx` does it. No headline, no answered copy, and no Record button, so nothing can be recorded against a pick that is about to change.
+- **Answered** (`option` is null and `seedSettled` is true): the answered state.
+- **Open** (otherwise): the provenance line, the prompt as a large headline, then context by `promptContextLevel`:
+  - `profile` + part: name, `roleCategory` label via the existing role label helper, `summary ?? description`, `detailQuotes` from `loadPartAppearances(id, 20)`, link to `/part/[id]`;
+  - `profile` + mention: name, relationship, summary, link to `/mention/[id]`;
+  - `quotes`: heading "What you've said before" and `detailQuotes` only (for an entry subject, the entry's title and first 200 characters of transcript);
+  - `none`: one line, "Say whatever comes. There's no wrong answer."
+
+Load appearances with `useKeyedLoad` as `app/part/[id].tsx` does, so a failed load shows Retry and not "no quotes". A fixed-bottom Record button calls `useRecording().beginRecord(option.id, { promptText: option.text, subject: option.subject })` with the resolved `option`, which for a local key is the one frozen for the current key. Task 4 guarantees retirement if the user leaves.
+
+A known residual that this task leaves alone: a tap on home before home's own seed read lands opens the pre-seed pick's key (`daily`), and this screen, which waits for the seed, then shows the seed pick. That window is the home tab's existing first-frame swap. Closing it would change how home renders, and Task 2 keeps home exactly as it was.
 
 - [ ] **Step 4: Run the suite and typecheck**
 
-Run: `npm test && npm run typecheck`
-Expected: PASS.
+Run: `npm run test:ci && npm run typecheck`
+Expected: PASS, with no coverage threshold failure. `test:ci` is `jest --forceExit --coverage`,
+the command the required `ci` job runs. Plain `npm test` does not collect coverage, so it would
+pass with a branch of the hook untested.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/prompt src/components/journal
+git add app/prompt src/components/journal src/hooks "app/(tabs)/journal.tsx"
 git commit -m "feat: add prompt detail screen with context matched to the prompt"
 ```
 
@@ -839,8 +1160,11 @@ Change the status line of `2026-07-01-home-card-layout-design.md` to `**Status:*
 
 - [ ] **Step 4: Run the full suite and typecheck**
 
-Run: `npm test && npm run typecheck`
-Expected: PASS at 100%, no unused exports flagged.
+Run: `npm run test:ci && npm run typecheck`
+Expected: PASS, with no coverage threshold failure and no unused exports flagged. `test:ci` is
+`jest --forceExit --coverage`, the command the required `ci` job runs. Plain `npm test` does not
+collect coverage, so it would still pass if a deleted test was the only one that reached a line of
+a kept `.ts` file.
 
 - [ ] **Step 5: Commit**
 
