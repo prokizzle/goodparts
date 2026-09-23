@@ -84,10 +84,16 @@ jest.mock('../../../store/journalStoreSelectors', () => ({
   selectPartitionedJobs: () => ({ inFlight: [] }),
   selectGeneratedPrompts: () => [],
 }));
+// The day's generated prompt. Null (the default) sends the screen to its generic open question.
+let mockDayPrompt: Record<string, unknown> | null = null;
 jest.mock('../promptGenerator', () => ({
-  pickPrompt: () => null,
+  pickPrompt: () => mockDayPrompt,
   filterRecordAnswerablePrompts: (p: unknown[]) => p,
-  buildPromptOptions: (server: { id: string; text: string }[]) => [...server, { id: null, text: 'Fallback' }],
+  // Mirrors the real contract: the fallback arrives whole (text and subject) and is appended last.
+  buildPromptOptions: (server: { id: string; text: string }[], fallback: Record<string, unknown>) => [
+    ...server,
+    { id: null, ...fallback },
+  ],
 }));
 jest.mock('../firstSessionPrompt', () => ({ firstSessionPrompt: () => null }));
 jest.mock('../../../services/onboardingProfile', () => ({ getOnboardingProfile: jest.fn().mockResolvedValue(null) }));
@@ -108,6 +114,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockMicGranted = true;
   mockHeroProps.current = {};
+  mockDayPrompt = null;
   state = {};
   setState({
     entries: [{ id: 'e1' }],
@@ -175,6 +182,34 @@ describe('JournalTab', () => {
     setState({ serverPrompts: [prompt('a'), prompt('b'), prompt('c')] });
     await screen.rerender(<JournalTab />);
     expect(mockHeroProps.current.promptIndex).toBe(1);
+  });
+
+  // GOO-716: the screen used to hand the fallback over as bare text, so a take answering
+  // the daily prompt that names a part was saved with no subject.
+  it('records the daily prompt against the part it names', async () => {
+    const text = 'What is the Critic trying to protect you from?';
+    mockDayPrompt = { id: 'part:p1', text, source: 'part', subject: { kind: 'part', id: 'p1' } };
+    setState({ serverPrompts: [] });
+    await render(<JournalTab />);
+
+    await act(async () => mockHeroProps.current.onPress());
+
+    expect(mockBeginRecord).toHaveBeenCalledWith(
+      null,
+      expect.objectContaining({ promptText: text, subject: { kind: 'part', id: 'p1' } }),
+    );
+  });
+
+  it('records the generic open question with no subject when there is no daily prompt', async () => {
+    setState({ serverPrompts: [] });
+    await render(<JournalTab />);
+
+    await act(async () => mockHeroProps.current.onPress());
+
+    expect(mockBeginRecord).toHaveBeenCalledWith(
+      null,
+      expect.objectContaining({ promptText: "What's asking for your attention right now?", subject: null }),
+    );
   });
 });
 

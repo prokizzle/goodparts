@@ -33,7 +33,7 @@ describe('buildPromptOptions', () => {
     expect(
       buildPromptOptions(
         [{ id: 'pr1', text: 'A' }, { id: 'pr2', text: 'B' }],
-        'Daily reflection',
+        { text: 'Daily reflection', subject: null },
       ),
     ).toEqual([
       { id: 'pr1', text: 'A', subject: null },
@@ -43,7 +43,7 @@ describe('buildPromptOptions', () => {
   });
 
   it('returns just the fallback (one option) when there are no server prompts', () => {
-    expect(buildPromptOptions([], 'Daily reflection')).toEqual([
+    expect(buildPromptOptions([], { text: 'Daily reflection', subject: null })).toEqual([
       { id: null, text: 'Daily reflection', subject: null },
     ]);
   });
@@ -59,7 +59,7 @@ describe('buildPromptOptions', () => {
           { id: 'pr2', text: 'B', targetKind: 'person', targetId: 'm1' },
           { id: 'pr3', text: 'C', targetKind: null, targetId: null },
         ],
-        'Daily reflection',
+        { text: 'Daily reflection', subject: null },
       ),
     ).toEqual([
       { id: 'pr1', text: 'A', subject: { kind: 'part', id: 'p1' } },
@@ -69,13 +69,30 @@ describe('buildPromptOptions', () => {
     ]);
   });
 
+  // GOO-716: the fallback used to arrive as bare text, so the daily prompt that names a
+  // part ("What is the Critic trying to protect you from?") always saved with no subject.
+  it('keeps the daily fallback’s subject so a take is stored against the part it names', () => {
+    expect(
+      buildPromptOptions([], {
+        text: 'What is the Critic trying to protect you from?',
+        subject: { kind: 'part', id: 'p1' },
+      }),
+    ).toEqual([
+      {
+        id: null,
+        text: 'What is the Critic trying to protect you from?',
+        subject: { kind: 'part', id: 'p1' },
+      },
+    ]);
+  });
+
   describe('lead (GOO-379)', () => {
     const lead = { id: 'pr2', text: 'B', subject: { kind: 'part' as const, id: 'p1' } };
 
     it('promotes the lead to options[0] — what the card shows by default', () => {
       const out = buildPromptOptions(
         [{ id: 'pr1', text: 'A' }, { id: 'pr2', text: 'B', targetKind: 'part', targetId: 'p1' }],
-        'Daily reflection',
+        { text: 'Daily reflection', subject: null },
         lead,
       );
       expect(out[0]).toEqual(lead);
@@ -84,7 +101,7 @@ describe('buildPromptOptions', () => {
     it('moves the lead rather than duplicating it when it is one of the server prompts', () => {
       const out = buildPromptOptions(
         [{ id: 'pr1', text: 'A' }, { id: 'pr2', text: 'B', targetKind: 'part', targetId: 'p1' }],
-        'Daily reflection',
+        { text: 'Daily reflection', subject: null },
         lead,
       );
       expect(out.map((o) => o.id)).toEqual(['pr2', 'pr1', null]);
@@ -92,7 +109,11 @@ describe('buildPromptOptions', () => {
 
     it('keeps every server prompt when the lead was built locally (null id)', () => {
       const local = { id: null, text: 'About your first entry', subject: null };
-      const out = buildPromptOptions([{ id: 'pr1', text: 'A' }], 'Daily reflection', local);
+      const out = buildPromptOptions(
+        [{ id: 'pr1', text: 'A' }],
+        { text: 'Daily reflection', subject: null },
+        local,
+      );
       // Two null-id options now coexist: the local lead and the daily fallback.
       expect(out).toEqual([
         local,
@@ -105,9 +126,9 @@ describe('buildPromptOptions', () => {
     // byte-for-byte what it was before this feature existed. No placeholder, no gap.
     it('is identical to the un-led result when there is no lead', () => {
       const prompts = [{ id: 'pr1', text: 'A', targetKind: 'part', targetId: 'p1' }];
-      const plain = buildPromptOptions(prompts, 'Daily reflection');
-      expect(buildPromptOptions(prompts, 'Daily reflection', null)).toEqual(plain);
-      expect(buildPromptOptions(prompts, 'Daily reflection', undefined)).toEqual(plain);
+      const plain = buildPromptOptions(prompts, { text: 'Daily reflection', subject: null });
+      expect(buildPromptOptions(prompts, { text: 'Daily reflection', subject: null }, null)).toEqual(plain);
+      expect(buildPromptOptions(prompts, { text: 'Daily reflection', subject: null }, undefined)).toEqual(plain);
     });
   });
 });
@@ -197,11 +218,27 @@ describe('generatePrompts', () => {
   });
 });
 
+describe('generatePrompts subjects', () => {
+  it('attaches the part or person a templated prompt names', () => {
+    const out = generatePrompts(
+      [{ id: 'p1', name: 'the Critic' }],
+      [{ id: 'm1', name: 'Danielle' }],
+    );
+    expect(out.find((p) => p.id === 'part:p1')?.subject).toEqual({ kind: 'part', id: 'p1' });
+    expect(out.find((p) => p.id === 'person:m1')?.subject).toEqual({ kind: 'mention', id: 'm1' });
+  });
+
+  it('gives seed and general prompts no subject (the seed names an archetype, not a part)', () => {
+    const out = generatePrompts([], [], { firstPart: 'The Planner', focus: 'stress' });
+    expect(out.every((p) => p.subject === null)).toBe(true);
+  });
+});
+
 describe('pickPrompt', () => {
   const prompts: GeneratedPrompt[] = [
-    { id: 'a', text: 'A', source: 'general' },
-    { id: 'b', text: 'B', source: 'general' },
-    { id: 'c', text: 'C', source: 'general' },
+    { id: 'a', text: 'A', source: 'general', subject: null },
+    { id: 'b', text: 'B', source: 'general', subject: null },
+    { id: 'c', text: 'C', source: 'general', subject: null },
   ];
 
   it('returns undefined for an empty list', () => {
@@ -335,8 +372,16 @@ describe('isSpecificPrompt', () => {
     expect(isSpecificPrompt({ id: null, subject: entrySubject })).toBe(true);
   });
 
-  it('treats only the daily fallback — no id and no subject — as generic', () => {
+  it('treats only a daily fallback that names nothing — no id and no subject — as generic', () => {
     expect(isSpecificPrompt({ id: null, subject: null })).toBe(false);
+  });
+
+  it('treats a daily fallback that names a part as specific (GOO-716)', () => {
+    const [daily] = buildPromptOptions([], {
+      text: 'What is the Critic trying to protect you from?',
+      subject: { kind: 'part', id: 'p1' },
+    });
+    expect(isSpecificPrompt(daily)).toBe(true);
   });
 
   it('is safe on a missing option, which the card can hit before options load', () => {

@@ -210,10 +210,14 @@ export default function JournalTab() {
   });
   // The record card's swipeable prompt options: the first-session lead (when there is
   // one) + the record-answerable server prompts (priority order) + the daily
-  // reflective fallback (GOO-316).
+  // reflective fallback (GOO-316). The fallback keeps the daily prompt's subject, so a
+  // take answering "What is the Critic trying to protect you from?" is stored against
+  // the Critic (GOO-716).
   const promptOptions = buildPromptOptions(
     recordAnswerable,
-    dayPrompt?.text ?? "What's asking for your attention right now?",
+    dayPrompt
+      ? { text: dayPrompt.text, subject: dayPrompt.subject }
+      : { text: "What's asking for your attention right now?", subject: null },
     firstSession,
   );
   // Which option is selected for recording. The derived clamp keeps the first

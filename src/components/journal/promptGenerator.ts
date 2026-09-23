@@ -9,6 +9,10 @@ export interface GeneratedPrompt {
   id: string;
   text: string;
   source: 'part' | 'person' | 'general';
+  /** The part or person this prompt names, so a take answering it is stored against that
+   *  record. Null for seed and general prompts: the seed names an onboarding archetype,
+   *  which is never a real part. */
+  subject: ReflectSubjectRef | null;
 }
 
 export interface PromptPart {
@@ -130,14 +134,24 @@ export function generatePrompts(
     const name = (p.name ?? '').trim();
     if (!name) return;
     const tpl = PART_TEMPLATES[i % PART_TEMPLATES.length];
-    out.push({ id: `part:${p.id}`, text: tpl(name), source: 'part' });
+    out.push({
+      id: `part:${p.id}`,
+      text: tpl(name),
+      source: 'part',
+      subject: { kind: 'part', id: p.id },
+    });
   });
 
   people.forEach((m, i) => {
     const name = (m.name ?? '').trim();
     if (!name) return;
     const tpl = PERSON_TEMPLATES[i % PERSON_TEMPLATES.length];
-    out.push({ id: `person:${m.id}`, text: tpl(name), source: 'person' });
+    out.push({
+      id: `person:${m.id}`,
+      text: tpl(name),
+      source: 'person',
+      subject: { kind: 'mention', id: m.id },
+    });
   });
 
   // Onboarding seed fallback — only when the real parts→people templating above
@@ -148,7 +162,7 @@ export function generatePrompts(
   if (out.length === 0 && seed) {
     const firstPart = (seed.firstPart ?? '').trim();
     if (firstPart) {
-      out.push({ id: 'seed:part', text: PART_TEMPLATES[0](firstPart), source: 'part' });
+      out.push({ id: 'seed:part', text: PART_TEMPLATES[0](firstPart), source: 'part', subject: null });
     }
     // Look the templates up defensively rather than indexing inline: a persisted
     // focus value that isn't a known key (external AsyncStorage corruption, or a
@@ -159,13 +173,13 @@ export function generatePrompts(
     const focusTemplates = seed.focus ? FOCUS_TEMPLATES[seed.focus] : undefined;
     if (focusTemplates) {
       focusTemplates.forEach((text, i) => {
-        out.push({ id: `seed:focus:${i}`, text, source: 'general' });
+        out.push({ id: `seed:focus:${i}`, text, source: 'general', subject: null });
       });
     }
   }
 
   GENERAL_PROMPTS.forEach((text, i) => {
-    out.push({ id: `general:${i}`, text, source: 'general' });
+    out.push({ id: `general:${i}`, text, source: 'general', subject: null });
   });
 
   return out;
@@ -199,7 +213,7 @@ export interface PromptOption {
    * things the answer is about. They are not the same fact and neither implies the
    * other: a prompt row is deleted once answered, while the part it named is the
    * thing every later surface groups the entry under. Null when the prompt names
-   * nothing — the daily fallback, or a server prompt with no target.
+   * nothing — a general or seed daily fallback, or a server prompt with no target.
    */
   subject: ReflectSubjectRef | null;
 }
@@ -215,8 +229,11 @@ export interface PromptOption {
  * recording" to a screen reader instead of naming the prompt, and hidden the
  * speak-freely escape hatch.
  *
- * The daily fallback is the only option with neither an id nor a subject, so asking that
- * directly says what the card actually means.
+ * Asking whether the option has an id or a subject says directly what the card means. The
+ * daily fallback counts as specific when it names a part or person ("What is the Critic
+ * trying to protect you from?"), which is correct: it is a specific invitation, and a take
+ * answering it is stored against that part (GOO-716). Only a daily fallback that names
+ * nothing (a general or seed prompt) is generic.
  */
 export function isSpecificPrompt(option: Pick<PromptOption, 'id' | 'subject'> | undefined): boolean {
   return !!option && (option.id !== null || option.subject !== null);
@@ -241,6 +258,8 @@ export interface PromptOptionSource {
  * record-answerable server prompts (callers pass them priority-ordered) followed
  * by the daily reflective fallback. The fallback is always included, so there is
  * at least one option, and options[0] is the top-ranked prompt shown by default.
+ * The fallback arrives whole, text and subject together, because the daily prompt can
+ * name a part or person and a take answering it belongs to that record (GOO-716).
  *
  * `lead`, when present, is promoted to options[0] — the first-session prompt of
  * GOO-379, which has to outrank priority because priority ranks prompts against each
@@ -253,7 +272,7 @@ export interface PromptOptionSource {
  */
 export function buildPromptOptions(
   serverPrompts: readonly PromptOptionSource[],
-  fallbackText: string,
+  fallback: { text: string; subject: ReflectSubjectRef | null },
   lead?: PromptOption | null,
 ): PromptOption[] {
   const rest = serverPrompts
@@ -270,7 +289,7 @@ export function buildPromptOptions(
   return [
     ...(lead ? [lead] : []),
     ...rest,
-    { id: null, text: fallbackText, subject: null },
+    { id: null, text: fallback.text, subject: fallback.subject },
   ];
 }
 
