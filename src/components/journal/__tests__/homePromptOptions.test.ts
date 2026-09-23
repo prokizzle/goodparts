@@ -1,4 +1,4 @@
-import { selectHomePromptOptions, promptOptionKey, findPromptOption, DEFAULT_DAILY_PROMPT } from '../homePromptOptions';
+import { selectHomePromptOptions, promptOptionKey, findPromptOption, answersOnce, DEFAULT_DAILY_PROMPT } from '../homePromptOptions';
 import type { GeneratedPrompt } from '../promptGenerator';
 
 const server = [
@@ -29,6 +29,20 @@ describe('promptOptionKey', () => {
     expect(promptOptionKey({ id: 's1', text: 'x', subject: null })).toBe('s1');
     expect(promptOptionKey({ id: null, text: 'x', subject: { kind: 'entry', id: 'e1' } })).toBe('entry:e1');
     expect(promptOptionKey({ id: null, text: 'x', subject: null })).toBe('daily');
+  });
+});
+
+describe('answersOnce', () => {
+  it('holds for a server prompt and the first-session lead about the entry', () => {
+    expect(answersOnce({ id: 's1', text: 'x', subject: null })).toBe(true);
+    expect(answersOnce({ id: 's1', text: 'x', subject: { kind: 'part', id: 'p1' } })).toBe(true);
+    expect(answersOnce({ id: null, text: 'x', subject: { kind: 'entry', id: 'e1' } })).toBe(true);
+  });
+
+  it('does not hold for a daily slot home keeps offering', () => {
+    expect(answersOnce({ id: null, text: 'x', subject: null })).toBe(false);
+    expect(answersOnce({ id: null, text: 'x', subject: { kind: 'part', id: 'p1' } })).toBe(false);
+    expect(answersOnce({ id: null, text: 'x', subject: { kind: 'mention', id: 'm1' } })).toBe(false);
   });
 });
 

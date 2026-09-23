@@ -55,6 +55,17 @@ export function promptOptionKey(option: PromptOption): string {
   return 'daily';
 }
 
+/**
+ * True when one take answers `option` for good, so the prompt screen can say it was answered.
+ * That covers a server prompt, which the take's submit marks answered, and the first-session
+ * lead about the entry itself, which leaves home once the take's entry lands (it needs exactly
+ * one entry). Home keeps offering every other local option (the day's pick, with or without a
+ * part or mention), so a take never closes those.
+ */
+export function answersOnce(option: PromptOption): boolean {
+  return option.id !== null || option.subject?.kind === 'entry';
+}
+
 /** The option a key names in `options`, or null: a server prompt that has retired, or a local
  *  slot these options no longer hold. */
 export function findPromptOption(options: readonly PromptOption[], key: string): PromptOption | null {

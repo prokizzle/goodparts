@@ -127,7 +127,16 @@ jest.mock('../promptGenerator', () => ({
   ],
 }));
 jest.mock('../firstSessionPrompt', () => ({ firstSessionPrompt: () => null }));
-jest.mock('../../../services/onboardingProfile', () => ({ getOnboardingProfile: jest.fn().mockResolvedValue(null) }));
+// The app reads one options instance from HomePromptOptionsProvider (app/_layout.tsx). Here
+// home builds it itself, from the mocked store, as the provider would.
+jest.mock('../../../hooks/useHomePromptOptions', () => {
+  const actual = jest.requireActual('../../../hooks/useHomePromptOptions');
+  return { ...actual, useHomePromptOptions: actual.useHomePromptOptionsSource };
+});
+jest.mock('../../../services/onboardingProfile', () => ({
+  getOnboardingProfile: jest.fn().mockResolvedValue(null),
+  subscribeOnboardingProfile: () => () => {},
+}));
 jest.mock('../../../store/onboardingSeedGate', () => ({ onboardingSeedFor: () => null }));
 
 const mockStore = useJournalStore as unknown as jest.Mock & { getState: jest.Mock };
@@ -246,12 +255,12 @@ describe('JournalTab', () => {
     expect(texts.indexOf(DEFAULT_DAILY)).toBeLessThan(texts.indexOf(SPEAK_FREELY));
   });
 
-  it('records a server prompt against its id', async () => {
+  it('records a server prompt against its id, naming its card', async () => {
     await render(<JournalTab />);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Record: Prompt a' }));
 
-    expect(mockBeginRecord).toHaveBeenCalledWith('a', { promptText: 'Prompt a', subject: null });
+    expect(mockBeginRecord).toHaveBeenCalledWith('a', { promptText: 'Prompt a', subject: null, promptKey: 'a' });
   });
 
   // GOO-716: the screen used to hand the fallback over as bare text, so a take answering
@@ -266,7 +275,7 @@ describe('JournalTab', () => {
 
     expect(mockBeginRecord).toHaveBeenCalledWith(
       null,
-      expect.objectContaining({ promptText: text, subject: { kind: 'part', id: 'p1' } }),
+      expect.objectContaining({ promptText: text, subject: { kind: 'part', id: 'p1' }, promptKey: 'part:p1' }),
     );
   });
 
@@ -278,7 +287,7 @@ describe('JournalTab', () => {
 
     expect(mockBeginRecord).toHaveBeenCalledWith(
       null,
-      expect.objectContaining({ promptText: DEFAULT_DAILY, subject: null }),
+      expect.objectContaining({ promptText: DEFAULT_DAILY, subject: null, promptKey: 'daily' }),
     );
   });
 

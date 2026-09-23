@@ -5,6 +5,7 @@ import PromptDetail from '../../../../app/prompt/[key]';
 import { useJournalStore } from '../../../store/journalStore';
 import { getOnboardingProfile, type OnboardingProfile } from '../../../services/onboardingProfile';
 import { localDayNumber } from '../../../hooks/useHomePromptOptions';
+import { HomePromptOptionsProvider } from '../HomePromptOptionsProvider';
 import { findPromptOption, selectHomePromptOptions } from '../homePromptOptions';
 import { generatePrompts, type PromptOption, type PromptPart, type PromptSeed } from '../promptGenerator';
 
@@ -13,19 +14,21 @@ const mockBack = jest.fn();
 // Mutable, so a test can hand the same screen instance a new key, as a parameter update in
 // place does.
 let mockKey = 'daily';
-type BeginRecordOpts = { onStart?: () => void; promptText?: string; subject?: unknown };
-// Like the provider, a dispatched start runs opts.onStart, which is how the screen learns that
-// a take started here.
-const dispatchStart = (_id: string | null, opts?: BeginRecordOpts) => {
-  opts?.onStart?.();
-  return true;
-};
+// A dispatched start. The take's own state (the key it answers, `recording`) is the provider's,
+// and each test plays it on mockRecordingStore.
+const dispatchStart = () => true;
 const mockBeginRecord = jest.fn(dispatchStart);
 const mockRefreshPermission = jest.fn();
 let mockMicGranted: boolean | null = true;
 // Props of the last MicrophoneAccess render, or null when it has not rendered since the reset.
 const mockMicAccessProps: { current: Record<string, unknown> | null } = { current: null };
-const IDLE_RECORDING = { recording: false, takeInFlight: false, error: null as string | null, hint: null as string | null };
+const IDLE_RECORDING = {
+  recording: false,
+  takeInFlight: false,
+  activePromptKey: null as string | null,
+  error: null as string | null,
+  hint: null as string | null,
+};
 // useRecording() reads this store, so a hint the flow raises re-renders the screen as the
 // provider's context does.
 const mockRecordingStore = create(() => ({ ...IDLE_RECORDING }));
@@ -47,7 +50,10 @@ jest.mock('../../../store/journalStore', () => {
   const { create: createStore } = jest.requireActual('zustand');
   return { useJournalStore: createStore(() => ({})) };
 });
-jest.mock('../../../services/onboardingProfile', () => ({ getOnboardingProfile: jest.fn() }));
+jest.mock('../../../services/onboardingProfile', () => ({
+  getOnboardingProfile: jest.fn(),
+  subscribeOnboardingProfile: () => () => {},
+}));
 jest.mock('../../recording/RecordingProvider', () => ({
   useRecording: () => ({ ...mockRecordingStore(), beginRecord: mockBeginRecord }),
 }));
@@ -123,19 +129,38 @@ function pinDay(ok: (day: number) => boolean): number {
   throw new Error('No day in range fits the fixture');
 }
 
+/** Renders the screen under the app-wide options instance, as app/_layout.tsx mounts it. */
+const renderUnsettled = () => render(<PromptDetail />, { wrapper: HomePromptOptionsProvider });
+
 /** Renders the screen and lets the onboarding-seed read settle. */
 async function renderScreen() {
-  await render(<PromptDetail />);
+  await renderUnsettled();
   await act(async () => {});
 }
 
 /** Every rendered text, top to bottom, for asserting what comes before what on the screen. */
 const textsInOrder = () => screen.queryAllByText(/\S/).map((node) => String(node.props.children));
 const recordButton = () => screen.getByRole('button', { name: 'Record' });
-/** What Record hands beginRecord for a prompt: its text and subject, and the started-here hook. */
-const recordOpts = (promptText: string, subject: unknown) => ({ promptText, subject, onStart: expect.any(Function) });
+/** What Record hands beginRecord for a prompt: its text, its subject and its card key. */
+const recordOpts = (promptText: string, subject: unknown, promptKey: string) => ({ promptText, subject, promptKey });
+
+/** The provider's side of a take: a start dispatched for `key` (null: a take for no card). */
+const takeOpens = (key: string | null) =>
+  act(async () => mockRecordingStore.setState({ activePromptKey: key, takeInFlight: true }));
+/** Native capture comes up. */
+const takeRecords = () => act(async () => mockRecordingStore.setState({ recording: true }));
+/** A take that really started stops. The provider retires the server prompt it answered in the
+ *  same render, and `status` is what the flow reports about the stop (a hint, or an error). */
+const takeStops = (retiredId: string | null, status: { error?: string; hint?: string } = {}) =>
+  act(async () => {
+    mockRecordingStore.setState({ recording: false, takeInFlight: false, activePromptKey: null, ...status });
+    if (retiredId) (store.getState().retireServerPrompt as (id: string) => void)(retiredId);
+  });
+/** suggest-prompts replaces the whole open set after every enriched entry, answered or not. */
+const promptsReplaced = (serverPrompts: ServerPromptFixture[] = []) => act(async () => store.setState({ serverPrompts }));
 
 const ANSWERED = 'This prompt has been answered';
+const SAVE_FAILED = 'Could not save your recording. Try again.';
 const CLOSED = 'This question isn’t open anymore';
 const NONE_LINE = "Say whatever comes. There's no wrong answer.";
 const QUOTES_HEAD = "What you've said before";
@@ -345,31 +370,52 @@ describe('PromptDetail, context matched to the prompt', () => {
 });
 
 describe('PromptDetail, recording', () => {
-  it('keeps a stopped take’s status on screen after its prompt retires', async () => {
+  it('keeps a stopped take’s hint on screen with the answered state', async () => {
     mountStore({ serverPrompts: [UNNAMED_PART_PROMPT], parts: [CRITIC] });
     mockKey = 's1';
     await renderScreen();
     await fireEvent.press(recordButton());
+    await takeOpens('s1');
+    await takeRecords();
 
-    // finalizeRecording reports the stop first and a failed enqueue after it; the provider has
-    // retired the prompt by then.
-    await act(async () => {
-      (store.getState().retireServerPrompt as (id: string) => void)('s1');
-      mockRecordingStore.setState({ error: 'Transcription failed' });
-    });
+    // An auto-stop queues the take like a manual stop and says why it ended.
+    await takeStops('s1', { hint: 'Recording stopped at the time limit.' });
 
     expect(screen.getByText(ANSWERED)).toBeTruthy();
-    expect(screen.getByText('Transcription failed')).toBeTruthy();
+    expect(screen.getByText('Recording stopped at the time limit.')).toBeTruthy();
   });
 
-  it('records against the option’s id, text and subject', async () => {
+  it('shows a failed transcription under Record, and does not say the prompt was answered', async () => {
+    mountStore({ serverPrompts: [UNNAMED_PART_PROMPT], parts: [CRITIC] });
+    mockKey = 's1';
+    await renderScreen();
+    await fireEvent.press(recordButton());
+    await takeOpens('s1');
+    await takeRecords();
+
+    // finalizeRecording reports the stop, then the failed save of the take. The provider has
+    // retired the prompt by then, but nothing answered it.
+    await takeStops('s1', { error: 'Transcription failed' });
+
+    expect(screen.queryByText(ANSWERED)).toBeNull();
+    expect(screen.getByText(UNNAMED_PART_PROMPT.text)).toBeTruthy();
+    const texts = textsInOrder();
+    expect(texts.indexOf('Transcription failed')).toBe(texts.indexOf('Record') + 1);
+    // Record is the way back: it answers the same question again.
+    expect(recordButton()).toBeEnabled();
+    mockBeginRecord.mockClear();
+    await fireEvent.press(recordButton());
+    expect(mockBeginRecord).toHaveBeenCalledWith('s1', recordOpts(UNNAMED_PART_PROMPT.text, { kind: 'part', id: 'p1' }, 's1'));
+  });
+
+  it('records against the option’s id, text, subject and card key', async () => {
     mountStore({ serverPrompts: [UNNAMED_PART_PROMPT], parts: [CRITIC] });
     mockKey = 's1';
     await renderScreen();
 
     await fireEvent.press(recordButton());
 
-    expect(mockBeginRecord).toHaveBeenCalledWith('s1', recordOpts(UNNAMED_PART_PROMPT.text, { kind: 'part', id: 'p1' }));
+    expect(mockBeginRecord).toHaveBeenCalledWith('s1', recordOpts(UNNAMED_PART_PROMPT.text, { kind: 'part', id: 'p1' }, 's1'));
   });
 
   it('shows a blocked start once, directly under Record', async () => {
@@ -416,7 +462,8 @@ describe('PromptDetail, recording', () => {
 
 // Within one visit to a key (a run of renders with the same key), the screen shows the first
 // option the key resolved to once the seed read settled, local or server. It says a prompt has
-// been answered only for a server prompt that retired after a take started here.
+// been answered only after a take for it really recorded and stopped (see "a take for this
+// prompt" below).
 describe('PromptDetail, account changes', () => {
   it('closes, without resolving again, when the account changes under the screen', async () => {
     pinDay(() => true);
@@ -469,7 +516,7 @@ describe('PromptDetail, account changes', () => {
 });
 
 describe('PromptDetail, resolving the key', () => {
-  it('(a) waits for the onboarding seed before resolving a local key', async () => {
+  it('(a) resolves a local key before the onboarding seed arrives, to the pick home shows, and keeps it', async () => {
     const seed: OnboardingProfile = { firstPart: 'Inner Critic', focus: 'stress', seededAt: null, capturedForUid: 'u1' };
     const day = pinDay((d) => homeOption(d, 'daily', { seed })?.text !== homeOption(d, 'daily')?.text);
     const seedText = homeOption(day, 'daily', { seed })!.text;
@@ -478,22 +525,31 @@ describe('PromptDetail, resolving the key', () => {
     let resolveSeed: (p: OnboardingProfile) => void = () => {};
     mockGetProfile.mockReturnValue(new Promise<OnboardingProfile>((r) => { resolveSeed = r; }));
 
-    await render(<PromptDetail />);
+    await renderUnsettled();
 
-    expect(screen.queryByText(seedText)).toBeNull();
-    expect(screen.queryByText(generalText)).toBeNull();
-    expect(screen.queryByText(ANSWERED)).toBeNull();
-    expect(screen.queryByText(CLOSED)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
-    expect(screen.getByLabelText('Loading')).toBeTruthy();
+    // Home lists the general pick until the seed read settles, from the same instance, so the
+    // card tapped is the question shown, with no loading state in between.
+    expect(screen.getByRole('header').props.children).toBe(generalText);
+    expect(screen.queryByLabelText('Loading')).toBeNull();
 
     await act(async () => resolveSeed(seed));
 
-    // Had the general pick rendered in between, it would have been frozen and would still show.
-    expect(screen.getByText(seedText)).toBeTruthy();
-    expect(screen.queryByText(generalText)).toBeNull();
+    expect(screen.getByRole('header').props.children).toBe(generalText);
+    expect(screen.queryByText(seedText)).toBeNull();
     await fireEvent.press(recordButton());
-    expect(mockBeginRecord).toHaveBeenCalledWith(null, recordOpts(seedText, null));
+    expect(mockBeginRecord).toHaveBeenCalledWith(null, recordOpts(generalText, null, 'daily'));
+  });
+
+  it('(a) opens a server prompt at once, before the onboarding read settles', async () => {
+    mockGetProfile.mockReturnValue(new Promise<OnboardingProfile>(() => {}));
+    mountStore({ serverPrompts: [UNNAMED_PART_PROMPT], parts: [CRITIC] });
+    mockKey = 's1';
+
+    await renderUnsettled();
+
+    expect(screen.getByRole('header').props.children).toBe(UNNAMED_PART_PROMPT.text);
+    expect(screen.queryByLabelText('Loading')).toBeNull();
+    expect(recordButton()).toBeEnabled();
   });
 
   it('(b) keeps a local part option when the pool changes under it', async () => {
@@ -512,7 +568,7 @@ describe('PromptDetail, resolving the key', () => {
     expect(screen.getByText(p9Text)).toBeTruthy();
     expect(screen.queryByText(ANSWERED)).toBeNull();
     await fireEvent.press(recordButton());
-    expect(mockBeginRecord).toHaveBeenCalledWith(null, recordOpts(p9Text, { kind: 'part', id: 'p9' }));
+    expect(mockBeginRecord).toHaveBeenCalledWith(null, recordOpts(p9Text, { kind: 'part', id: 'p9' }, 'part:p9'));
   });
 
   it('(b) keeps the daily option when the pool change moves the pick onto a part', async () => {
@@ -530,7 +586,7 @@ describe('PromptDetail, resolving the key', () => {
     expect(screen.getByText(dailyText)).toBeTruthy();
     expect(screen.queryByText(ANSWERED)).toBeNull();
     await fireEvent.press(recordButton());
-    expect(mockBeginRecord).toHaveBeenCalledWith(null, recordOpts(dailyText, null));
+    expect(mockBeginRecord).toHaveBeenCalledWith(null, recordOpts(dailyText, null, 'daily'));
   });
 
   it('(c) says a server prompt was answered once it retires after a take started here', async () => {
@@ -539,8 +595,10 @@ describe('PromptDetail, resolving the key', () => {
     await renderScreen();
     expect(screen.getByText(UNNAMED_PART_PROMPT.text)).toBeTruthy();
     await fireEvent.press(recordButton());
+    await takeOpens('s1');
+    await takeRecords();
 
-    await act(async () => (store.getState().retireServerPrompt as (id: string) => void)('s1'));
+    await takeStops('s1');
 
     expect(screen.getByText(ANSWERED)).toBeTruthy();
     expect(screen.queryByText(CLOSED)).toBeNull();
@@ -548,24 +606,47 @@ describe('PromptDetail, resolving the key', () => {
     expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
   });
 
-  it('(c) counts a take the consent sheet held and then started', async () => {
-    // The provider holds the take for the consent sheet and returns false; accepting starts it
-    // and runs the same onStart.
-    let resumeHeldTake = () => {};
-    mockBeginRecord.mockImplementation((_id, opts) => {
-      resumeHeldTake = () => opts?.onStart?.();
-      return false;
-    });
+  it('(c) stays answered when a prompts reload brings the prompt back before its take is submitted', async () => {
     mountStore({ serverPrompts: [UNNAMED_PART_PROMPT], parts: [CRITIC] });
     mockKey = 's1';
     await renderScreen();
     await fireEvent.press(recordButton());
+    await takeOpens('s1');
+    await takeRecords();
+    await takeStops('s1');
+    expect(screen.getByText(ANSWERED)).toBeTruthy();
 
-    await act(async () => resumeHeldTake());
-    await act(async () => (store.getState().retireServerPrompt as (id: string) => void)('s1'));
+    // The retirement is only a local filter. The server keeps s1 open until the take's submit
+    // runs, so a realtime reload, a resubscribe or a loadAll in that window brings it back.
+    await promptsReplaced([UNNAMED_PART_PROMPT]);
 
     expect(screen.getByText(ANSWERED)).toBeTruthy();
-    expect(screen.queryByText(CLOSED)).toBeNull();
+    expect(screen.queryByText(UNNAMED_PART_PROMPT.text)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
+  });
+
+  it('(c) stays answered, with no Record, when the take fails in the background after its stop', async () => {
+    mountStore({ serverPrompts: [UNNAMED_PART_PROMPT], parts: [CRITIC], pendingTranscriptions: [] });
+    mockKey = 's1';
+    await renderScreen();
+    await fireEvent.press(recordButton());
+    await takeOpens('s1');
+    await takeRecords();
+    await takeStops('s1');
+
+    // The worker's onFailed fails the take's pending card and sets no flow error. The take is kept
+    // with s1's id for Retry in home's peek, and the server keeps s1 open, so a reload returns it.
+    await act(async () =>
+      store.setState({
+        pendingTranscriptions: [{ jobId: 'j1', durationSec: 12, promptId: 's1', createdAt: 1, status: 'failed', error: 'Transcription failed' }],
+      }),
+    );
+    await promptsReplaced([UNNAMED_PART_PROMPT]);
+
+    // A failed transcription is a retry, not a re-record: Record here would be a second answer.
+    expect(screen.getByText(ANSWERED)).toBeTruthy();
+    expect(screen.queryByText(UNNAMED_PART_PROMPT.text)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
   });
 
   it('(c2) keeps a server prompt the worker replaced, with Record, when no take started here', async () => {
@@ -585,7 +666,7 @@ describe('PromptDetail, resolving the key', () => {
     // Safe against a replaced id: the RPCs mark a prompt answered only while it is open, and the
     // subject still attaches.
     await fireEvent.press(recordButton());
-    expect(mockBeginRecord).toHaveBeenCalledWith('s1', recordOpts(UNNAMED_PART_PROMPT.text, { kind: 'part', id: 'p1' }));
+    expect(mockBeginRecord).toHaveBeenCalledWith('s1', recordOpts(UNNAMED_PART_PROMPT.text, { kind: 'part', id: 'p1' }, 's1'));
   });
 
   it('(d) drops the frozen option when the same screen is given another key', async () => {
@@ -616,7 +697,7 @@ describe('PromptDetail, resolving the key', () => {
     expect(screen.getByText(renamedText!)).toBeTruthy();
     expect(screen.queryByText(firstText)).toBeNull();
     await fireEvent.press(recordButton());
-    expect(mockBeginRecord).toHaveBeenLastCalledWith(null, recordOpts(renamedText!, { kind: 'part', id: 'p9' }));
+    expect(mockBeginRecord).toHaveBeenLastCalledWith(null, recordOpts(renamedText!, { kind: 'part', id: 'p9' }, 'part:p9'));
 
     mockKey = 's1';
     await screen.rerender(<PromptDetail />);
@@ -624,6 +705,185 @@ describe('PromptDetail, resolving the key', () => {
     expect(screen.getByText(UNNAMED_PART_PROMPT.text)).toBeTruthy();
     expect(screen.queryByText(renamedText!)).toBeNull();
     await fireEvent.press(recordButton());
-    expect(mockBeginRecord).toHaveBeenLastCalledWith('s1', recordOpts(UNNAMED_PART_PROMPT.text, { kind: 'part', id: 'p1' }));
+    expect(mockBeginRecord).toHaveBeenLastCalledWith('s1', recordOpts(UNNAMED_PART_PROMPT.text, { kind: 'part', id: 'p1' }, 's1'));
+  });
+});
+
+// A take for this screen's key is this screen's take, whichever screen started it: Record is
+// disabled while it runs (the recording sheet owns stop), and once it has really recorded and
+// stopped, its server prompt (or the first-session lead) is answered, with no Record left to
+// answer it twice. A tap that never becomes a take leaves the question open with Record.
+describe('PromptDetail, a take for this prompt', () => {
+  beforeEach(() => {
+    mountStore({ serverPrompts: [UNNAMED_PART_PROMPT], parts: [CRITIC] });
+    mockKey = 's1';
+  });
+
+  it('counts a take started from home while this screen is open', async () => {
+    // The screen stays mounted under a second (tabs) stacked on the root stack, whose home card
+    // for s1 starts the take.
+    await renderScreen();
+
+    await takeOpens('s1');
+    await takeRecords();
+    expect(recordButton()).toBeDisabled();
+    await takeStops('s1');
+
+    expect(screen.getByText(ANSWERED)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
+    expect(mockBeginRecord).not.toHaveBeenCalled();
+  });
+
+  it('counts a take started from home when this screen opens during it', async () => {
+    mockRecordingStore.setState({ activePromptKey: 's1', takeInFlight: true, recording: true });
+
+    await renderScreen();
+
+    expect(screen.getByText(UNNAMED_PART_PROMPT.text)).toBeTruthy();
+    expect(recordButton()).toBeDisabled();
+    await takeStops('s1');
+    expect(screen.getByText(ANSWERED)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
+  });
+
+  it('does not count a take for another prompt, or for none', async () => {
+    await renderScreen();
+
+    for (const other of ['s2', null]) {
+      await takeOpens(other);
+      await takeRecords();
+      expect(recordButton()).toBeDisabled();
+      await takeStops(null);
+    }
+    // The worker then replaces the open set, s1 included.
+    await promptsReplaced();
+
+    expect(screen.queryByText(ANSWERED)).toBeNull();
+    expect(screen.getByText(UNNAMED_PART_PROMPT.text)).toBeTruthy();
+    expect(recordButton()).toBeEnabled();
+  });
+
+  it.each([
+    ['the voice model is still preparing', { hint: 'Voice model is preparing' }],
+    ['the trial paywall opens', {}],
+    ['cloud consent is declined', {}],
+  ])('keeps Record when a tap never starts a take: %s', async (_why, status) => {
+    // Each gate refuses before dispatch, so the provider names no prompt and nothing records.
+    mockBeginRecord.mockImplementation(() => {
+      mockRecordingStore.setState(status);
+      return false;
+    });
+    await renderScreen();
+
+    await fireEvent.press(recordButton());
+    await promptsReplaced();
+
+    expect(screen.queryByText(ANSWERED)).toBeNull();
+    expect(screen.getByText(UNNAMED_PART_PROMPT.text)).toBeTruthy();
+    expect(recordButton()).toBeEnabled();
+  });
+
+  it.each([
+    ['fails', { error: 'Failed to start recording' }],
+    // Cancelling while the mic opens reports nothing: only `recording` tells it from a take.
+    ['is cancelled while the mic opens', {}],
+  ])('keeps Record when the native start %s', async (_how, status: { error?: string }) => {
+    await renderScreen();
+    await fireEvent.press(recordButton());
+    await takeOpens('s1');
+    // The mic is opening: Record waits, as everywhere else.
+    expect(recordButton()).toBeDisabled();
+
+    // The start settles without ever recording.
+    await act(async () => mockRecordingStore.setState({ takeInFlight: false, activePromptKey: null, ...status }));
+    await promptsReplaced();
+
+    expect(screen.queryByText(ANSWERED)).toBeNull();
+    expect(screen.getByText(UNNAMED_PART_PROMPT.text)).toBeTruthy();
+    if (status.error) expect(screen.getByText(status.error)).toBeTruthy();
+    expect(recordButton()).toBeEnabled();
+  });
+
+  /** A take for s1 records and stops, and the save fails: the flow reports it after the stop. */
+  async function takeFailsToSave() {
+    await fireEvent.press(recordButton());
+    await takeOpens('s1');
+    await takeRecords();
+    await takeStops('s1', { error: SAVE_FAILED });
+    expect(screen.getByText(SAVE_FAILED)).toBeTruthy();
+    expect(screen.queryByText(ANSWERED)).toBeNull();
+  }
+  /** Record dispatches a retry for s1. Starting it clears the failed save's error in the same
+   *  render (useRecordingFlow's handleMic), before anything has recorded. */
+  const retryDispatches = () =>
+    mockBeginRecord.mockImplementation(() => {
+      mockRecordingStore.setState({ takeInFlight: true, activePromptKey: 's1', recording: false, error: null });
+      return true;
+    });
+
+  it('claims no answer at a retry’s tap after a failed save, and keeps Record when the retry never records', async () => {
+    await renderScreen();
+    await takeFailsToSave();
+    retryDispatches();
+
+    await fireEvent.press(recordButton());
+
+    expect(screen.queryByText(ANSWERED)).toBeNull();
+    expect(screen.getByText(UNNAMED_PART_PROMPT.text)).toBeTruthy();
+    expect(recordButton()).toBeDisabled();
+
+    // The user stops the sheet while the mic opens. That cancel reports nothing.
+    await act(async () => mockRecordingStore.setState({ takeInFlight: false, activePromptKey: null }));
+
+    expect(screen.queryByText(ANSWERED)).toBeNull();
+    expect(screen.getByText(UNNAMED_PART_PROMPT.text)).toBeTruthy();
+    expect(recordButton()).toBeEnabled();
+  });
+
+  it('says the prompt was answered once a retry after a failed save records and stops', async () => {
+    await renderScreen();
+    await takeFailsToSave();
+    retryDispatches();
+
+    await fireEvent.press(recordButton());
+    await takeRecords();
+    await takeStops('s1');
+
+    expect(screen.getByText(ANSWERED)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
+  });
+
+  it('says the first-session lead about the entry was answered once its take stops', async () => {
+    mountStore({ entries: [{ id: 'e1', title: 'The long meeting', transcript: 'It ran long.', status: 'enriched' }] });
+    pinDay(() => true);
+    mockKey = 'entry:e1';
+    await renderScreen();
+    expect(screen.getByText('What more is there to “The long meeting”?')).toBeTruthy();
+
+    await fireEvent.press(recordButton());
+    await takeOpens('entry:e1');
+    await takeRecords();
+    await takeStops(null);
+
+    // Home drops the lead once the take's entry lands, so this is its only answer.
+    expect(screen.getByText(ANSWERED)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
+  });
+
+  it('keeps a local prompt open after its take, as home keeps its card', async () => {
+    mountStore();
+    mockKey = 'daily';
+    pinDay(() => true);
+    await renderScreen();
+    const dailyText = screen.getByRole('header').props.children as string;
+
+    await fireEvent.press(recordButton());
+    await takeOpens('daily');
+    await takeRecords();
+    await takeStops(null);
+
+    expect(screen.queryByText(ANSWERED)).toBeNull();
+    expect(screen.getByRole('header').props.children).toBe(dailyText);
+    expect(recordButton()).toBeEnabled();
   });
 });

@@ -32,10 +32,12 @@ import { promptToRetire } from './promptRetirement';
 import { isEyesClosedRecordingEnabled } from '../../services/eyesClosedMode';
 
 interface BeginRecordOptions {
-  /** Run when a fresh start is dispatched — gate + single-start guard passed (e.g. the
-   *  prompt screen noting which prompt it started a take for). Not run for a stop, a
-   *  blocked gate, or an in-flight start. The async native start may still fail afterward. */
-  onStart?: () => void;
+  /**
+   * The key of the prompt card this take answers (`promptOptionKey`), published as
+   * `activePromptKey` while the take is in flight. Omitted for a take that answers no listed
+   * prompt: Speak freely, or a reflection.
+   */
+  promptKey?: string;
   /**
    * Text of the prompt this take answers, echoed on the recording sheet. Passed by the
    * caller rather than resolved from the store by id: the home tab's prompt cards also offer
@@ -93,6 +95,14 @@ interface RecordingContextValue {
    * them, so a live read can drift onto a different prompt mid-recording (GOO-370).
    */
   activePromptText: string | undefined;
+  /**
+   * The key of the prompt card the take in flight answers (see BeginRecordOptions.promptKey),
+   * whichever screen started it. Null when no take is in flight, and for a take that answers no
+   * card. Set only when a start is dispatched, so a blocked start never names a prompt; a
+   * dispatched start that fails never flips `recording`, which is how a screen tells a take
+   * that really started from one that only opened.
+   */
+  activePromptKey: string | null;
   /** Keep global completion UI behind the live mic and recording-owned modals. */
   handoffBlocked: boolean;
 }
@@ -176,7 +186,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     setStartPendingState(v);
   }, []);
   // The take (promptId + begin options) held while the cloud-consent modal is open, so
-  // the consent handlers can start it exactly as a normal dispatch would (incl. onStart).
+  // the consent handlers can start it exactly as a normal dispatch would (incl. promptKey).
   const pendingPromptIdRef = useRef<string | null>(null);
   const pendingOptsRef = useRef<BeginRecordOptions | null>(null);
   // The prompt the in-flight take answers, held for the life of the take so the sheet can
@@ -188,6 +198,10 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // Lives here, not on the screen that started the take, because the take outlives that
   // screen (GOO-719). A ref: nothing renders from it.
   const activePromptIdRef = useRef<string | null>(null);
+  // The card key of the prompt the take answers, written beside activePromptIdRef. State, not a
+  // ref: the prompt screen renders from it. Published only while a take is in flight (below), so
+  // the value a take leaves behind is never read.
+  const [activePromptKey, setActivePromptKey] = useState<string | null>(null);
   // The previous `recording`, so only a real stop (true → false) retires the prompt.
   const wasRecordingRef = useRef(false);
   const retireServerPrompt = useJournalStore((s) => s.retireServerPrompt);
@@ -368,7 +382,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       // Just-in-time consent safety net: a cloud upload with no recorded consent
       // (residual case — onboarding/Settings are the primary consent surfaces). Hold the
       // take (promptId + opts) until the user answers the modal; the consent handlers
-      // start it, running opts.onStart just like a normal dispatch.
+      // start it, recording its prompt just like a normal dispatch.
       if (
         cloud &&
         shouldPromptCloudConsent({
@@ -394,7 +408,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       // answering, and its stop would retire a prompt it never answered.
       activePromptIdRef.current = promptId;
       setActivePromptText(opts?.promptText);
-      opts?.onStart?.();
+      setActivePromptKey(opts?.promptKey ?? null);
       // Release after native startup settles, even if it never became recording.
       void handleMic(promptId, opts?.subject ?? null).finally(() => setStartPending(false));
       return true;
@@ -442,7 +456,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     // The held take is dispatched here, so its prompt is recorded here, as beginRecord does.
     activePromptIdRef.current = promptId;
     setActivePromptText(opts?.promptText);
-    opts?.onStart?.();
+    setActivePromptKey(opts?.promptKey ?? null);
     // Same arguments as the normal dispatch above, subject included: the held take is
     // resumed here, so anything read off `opts` there has to be read off it here too or
     // a reflection that happened to trip the consent gate would save unattributed.
@@ -501,6 +515,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const mergedError = error ?? consentSaveError ?? (showModelStatus ? model.error : null);
   const mergedHint = hint ?? (showModelStatus ? model.hint : null);
 
+  const takeInFlight = recording || startPending;
   const value = useMemo(
     () => ({
       recording,
@@ -511,13 +526,14 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       beginRecord,
       reviewCloudConsent,
       openReflectRecord,
-      takeInFlight: recording || startPending,
+      takeInFlight,
       showPaywall,
       activePromptText,
+      activePromptKey: takeInFlight ? activePromptKey : null,
       handoffBlocked:
-        recording || startPending || paywallVisible || !!reflectSubject || consentVisible,
+        takeInFlight || paywallVisible || !!reflectSubject || consentVisible,
     }),
-    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, reviewCloudConsent, openReflectRecord, startPending, showPaywall, activePromptText, paywallVisible, reflectSubject, consentVisible],
+    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, reviewCloudConsent, openReflectRecord, takeInFlight, showPaywall, activePromptText, activePromptKey, paywallVisible, reflectSubject, consentVisible],
   );
 
   return (

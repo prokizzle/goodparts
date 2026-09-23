@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useReducer, useState } from 'react';
 import { AppState } from 'react-native';
 import { useJournalStore } from '../store/journalStore';
 import { selectDisplayEntries, selectGeneratedPrompts } from '../store/journalStoreSelectors';
 import { onboardingSeedFor } from '../store/onboardingSeedGate';
-import { getOnboardingProfile, type OnboardingProfile } from '../services/onboardingProfile';
+import { getOnboardingProfile, subscribeOnboardingProfile, type OnboardingProfile } from '../services/onboardingProfile';
 import { filterRecordAnswerablePrompts, type PromptOption } from '../components/journal/promptGenerator';
 import { selectHomePromptOptions } from '../components/journal/homePromptOptions';
 import { firstSessionPrompt } from '../components/journal/firstSessionPrompt';
@@ -17,63 +17,107 @@ export function localDayNumber(nowMs: number): number {
   return Math.floor((nowMs - new Date(nowMs).getTimezoneOffset() * MINUTE_MS) / DAY_MS);
 }
 
+/** How long from `nowMs` until the next local midnight, where `localDayNumber` turns. From the
+ *  calendar rather than a fixed day length, so a daylight-saving change is counted. */
+export function msUntilNextLocalDay(nowMs: number): number {
+  const now = new Date(nowMs);
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - nowMs;
+}
+
+export interface HomePromptOptions {
+  /** One per home card, in the card order (see useHomePromptOptionsSource). */
+  options: PromptOption[];
+}
+
+/** The one app-wide instance, provided by HomePromptOptionsProvider. */
+export const HomePromptOptionsContext = createContext<HomePromptOptions | null>(null);
+
 /**
- * The home tab's prompt options, one per card: the first-session lead (when there is one),
- * the record-answerable server prompts in priority order, and the daily reflective fallback.
- * The home tab and the prompt detail screen both read them here, so a key resolves to the
- * same option on both screens.
- *
- * `seedSettled` turns true once this hook's onboarding-profile read has finished, whether it
- * resolved or failed. Until then a brand-new user's daily prompt comes from the general pool,
- * not the seed pool, so a screen that resolves a local key waits for it. A re-read on an
- * account change does not reset it: the detail screen closes on a switch rather than resolve
- * its key again.
- *
- * The local day is read at mount and again each time the app returns to the foreground, not on
- * every render. Home can stay mounted overnight in the background, and a detail screen mounted
- * after the resume reads today: re-reading on resume moves home to today too, so a card still
- * opens the question it shows.
+ * The home tab's prompt options, from the one instance the whole app shares. Home and the prompt
+ * detail screen both read it, so a key resolves to the same option on both screens at the same
+ * moment: before the onboarding-seed read settles, while the first load is in flight, and across
+ * local midnight. Must be inside HomePromptOptionsProvider, which app/_layout.tsx mounts once
+ * around the whole stack.
  */
-export function useHomePromptOptions(): { options: PromptOption[]; seedSettled: boolean } {
+export function useHomePromptOptions(): HomePromptOptions {
+  const ctx = useContext(HomePromptOptionsContext);
+  if (!ctx) throw new Error('useHomePromptOptions must be used within a HomePromptOptionsProvider');
+  return ctx;
+}
+
+/**
+ * The local day for the daily pick. It turns at local midnight while the app is in the
+ * foreground, and on every return to the foreground, because a suspended app runs no timer.
+ * Read here, once for the app, and never per render: a screen that read the clock itself could
+ * be a day ahead of the card it was opened from.
+ */
+function useLocalDay(): number {
+  const [localDay, setLocalDay] = useState(() => localDayNumber(Date.now()));
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = (nowMs: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(turn, msUntilNextLocalDay(nowMs));
+    };
+    function turn() {
+      const nowMs = Date.now();
+      setLocalDay(localDayNumber(nowMs));
+      schedule(nowMs);
+    }
+    schedule(Date.now());
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') turn();
+    });
+    return () => {
+      clearTimeout(timer);
+      sub.remove();
+    };
+  }, []);
+  return localDay;
+}
+
+/**
+ * Builds the home tab's prompt options, one per card: the first-session lead (when there is
+ * one), the record-answerable server prompts in priority order, and the daily reflective
+ * fallback. Call it once, in HomePromptOptionsProvider; every screen reads the result through
+ * useHomePromptOptions.
+ */
+export function useHomePromptOptionsSource(): HomePromptOptions {
   // Onboarding answers (archetype + focus) captured before any entry exists. They seed the
   // daily fallback prompt so a brand-new user gets something personalized; generatePrompts
   // ignores the seed as soon as a real part/mention lands, and server prompts still lead the
-  // options below, so the seed self-retires.
+  // options below, so the seed self-retires. Until the read resolves, the daily pick comes from
+  // the general pool, and every screen sees that same pick.
   const [onboardingSeed, setOnboardingSeed] = useState<OnboardingProfile | null>(null);
-  const [seedSettled, setSeedSettled] = useState(false);
   // Re-read on an account change as well as on mount. The profile is one device-wide record,
   // and `onboardingSeedFor` below withholds it from any account other than the one that gave
   // the answers, so a stale read taken for the previous account must not linger (GOO-556).
   const seedUid = useJournalStore((s) => s.uid);
+  // And on every profile write. This instance mounts with the app, before onboarding saves the
+  // answers, so without it a brand-new user's whole first session would get the general pool.
+  const [profileWrites, countProfileWrite] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => subscribeOnboardingProfile(countProfileWrite), []);
+  // A newer read supersedes an older one, whatever started it: `active` drops the older result.
   useEffect(() => {
     let active = true;
     void getOnboardingProfile().then(
       (profile) => {
-        if (!active) return;
-        setOnboardingSeed(profile);
-        setSeedSettled(true);
+        if (active) setOnboardingSeed(profile);
       },
-      // A failed read still settles: the options then carry no seed, and a screen waiting on
-      // the seed would otherwise wait forever.
+      // A failed read carries no seed. The options are complete without one.
       () => {
-        if (active) setSeedSettled(true);
+        if (active) setOnboardingSeed(null);
       },
     );
     return () => {
       active = false;
     };
-  }, [seedUid]);
+  }, [seedUid, profileWrites]);
 
   // A prompt drawn from the user's own parts + people (or the onboarding seed when none
   // exist yet), rotating once per local day.
   const generated = useJournalStore((s) => selectGeneratedPrompts(s, onboardingSeedFor(onboardingSeed, s.uid)));
-  const [localDay, setLocalDay] = useState(() => localDayNumber(Date.now()));
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') setLocalDay(localDayNumber(Date.now()));
-    });
-    return () => sub.remove();
-  }, []);
+  const localDay = useLocalDay();
 
   const entries = useJournalStore(selectDisplayEntries);
   const pipelineStatuses = useJournalStore((s) => s.pipelineStatuses);
@@ -95,5 +139,5 @@ export function useHomePromptOptions(): { options: PromptOption[]; seedSettled: 
   // protect you from?" is stored against the Critic (GOO-716). A local prompt's key names the
   // day's slot, not its text (see promptOptionKey).
   const options = selectHomePromptOptions({ serverPrompts, generated, localDay, firstSession });
-  return { options, seedSettled };
+  return { options };
 }

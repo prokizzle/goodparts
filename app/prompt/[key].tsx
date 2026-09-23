@@ -3,18 +3,11 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-nati
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
-import {
-  InlineError,
-  LOADING_REGION_A11Y,
-  SectionHead,
-  Skeleton,
-  SkeletonCards,
-  SurfaceCard,
-} from '../../src/components/primitives';
+import { InlineError, SectionHead, SkeletonCards, SurfaceCard } from '../../src/components/primitives';
 import { MicrophoneAccess } from '../../src/components/permissions/MicrophoneAccess';
 import { useRecording } from '../../src/components/recording/RecordingProvider';
 import { RecordHeroFooter } from '../../src/components/journal/recordHero/RecordHeroFooter';
-import { findPromptOption } from '../../src/components/journal/homePromptOptions';
+import { answersOnce, findPromptOption } from '../../src/components/journal/homePromptOptions';
 import {
   promptContextLevel,
   promptProvenanceLabel,
@@ -54,21 +47,27 @@ type Styles = ReturnType<typeof makeStyles>;
 
 /** The option this screen has settled on for a key; `option: null` means it shows none. */
 type Resolution = { key: string; option: PromptOption | null };
-type PromptView =
-  | { kind: 'pending' }
-  | { kind: 'closed' }
-  | { kind: 'answered' }
-  | { kind: 'open'; option: PromptOption };
-const PENDING_VIEW: PromptView = { kind: 'pending' };
+type PromptView = { kind: 'closed' } | { kind: 'answered' } | { kind: 'open'; option: PromptOption };
 const CLOSED_VIEW: PromptView = { kind: 'closed' };
 const ANSWERED_VIEW: PromptView = { kind: 'answered' };
 
+/** What the screen reads of the take in flight (useRecording). */
+interface TakeState {
+  recording: boolean;
+  /** A start is dispatched or a take is recording, for any prompt or none. */
+  takeInFlight: boolean;
+  /** The card key of the prompt the take in flight answers, whichever screen started it. */
+  activePromptKey: string | null;
+  error: string | null;
+}
+
 /**
- * What the screen shows for `key`, plus `markStarted`, which records that a take started here
- * for a key.
+ * What the screen shows for `key`.
  *
- * Until the onboarding-seed read settles, a seed user's pool is the general one, and `daily`
- * would name a different question from the card that was tapped, so nothing resolves yet.
+ * The options are the one app-wide instance home reads (HomePromptOptionsProvider), so the key
+ * resolves here to the option its card showed when it was tapped: before the onboarding-seed
+ * read settles, while the first load is in flight, and across local midnight alike. Nothing
+ * waits on either.
  *
  * Every option, local or server, is frozen at its first resolve for the current key, so the
  * headline and Record keep the question the user tapped. A local key names a slot (the day's
@@ -84,43 +83,72 @@ const ANSWERED_VIEW: PromptView = { kind: 'answered' };
  * per-entry flags while the id differs, is not enough here: the option would come back with its
  * key and show what the key resolved to on an earlier visit, possibly an earlier day's pick.
  *
- * "Answered" is claimed only when it is known: the frozen option is a server prompt, a take was
- * started for this key on this screen, and the prompt has left the options (the provider
- * retires it when that take stops). Every other settled key with no option (an unknown or
- * stale key, or a local pick that moved before its first resolve) is only closed, with copy
- * that claims no answer.
+ * A take for this key is this screen's take, whichever screen started it (the provider names the
+ * prompt the take in flight answers). "Answered" is claimed only when it is known:
+ * - One take answers the frozen option for good (answersOnce: a server prompt, or the
+ *   first-session lead about the entry). Home keeps offering every other local prompt, so it is
+ *   never answered here.
+ * - A take for this key really recorded. A tap is not enough: a blocked start names no prompt,
+ *   and a failed or cancelled native start never records. A new start for this key withdraws
+ *   an earlier take's proof until it records itself, so a retry that never records leaves
+ *   Record.
+ * - No take is in flight. Starting any take clears the flow's error, so while one runs the
+ *   screen cannot know whether an earlier save failed; Record stays disabled meanwhile.
+ * - The flow reports no error. A stop that failed to save the take reports one after the stop,
+ *   so the claim is never latched: the question comes back with the error under Record, which
+ *   answers it again. The error is the flow's, not this take's, and any later start clears it:
+ *   after a failed save here, another take (for another prompt, or none) that stops cleanly
+ *   lets the claim stand although this key's take was not saved.
+ * It does not wait for the prompt to leave the options. The provider's retirement is only a
+ * local filter, and every prompts reload (realtime, a resubscribe, loadAll) brings the prompt
+ * back until the take's submit marks it answered; a reload in that window must not offer a
+ * second answer.
  *
- * When the account changes under the screen, the frozen option and the started-here key are
+ * So a take that fails in the background, after a clean stop, leaves "answered" standing while
+ * this screen is mounted. A transcription or submit failure there sets no flow error: it fails
+ * the take's pending card, whose Retry on home submits the kept take with this prompt's id (a
+ * failed transcription is a retry, not a re-record), so Record is not offered here. If that
+ * take is discarded instead, the server keeps the prompt open and home offers it again after a
+ * reload, while this screen still says it was answered until it closes.
+ *
+ * Every other settled key with no option (an unknown or stale key, or a local pick that moved
+ * before its first resolve) is only closed, with copy that claims no answer.
+ *
+ * When the account changes under the screen, the frozen option and the recorded key are
  * dropped and the key is closed, not resolved again. The old account's option would send its
  * part or mention id, which the new account's submit rejects, and the new account tapped no
  * card. A first uid after none (the store hydrating) is not a switch.
  */
-function usePromptView(key: string): { view: PromptView; markStarted: (startedKey: string) => void } {
-  const { options, seedSettled } = useHomePromptOptions();
+function usePromptView(key: string, take: TakeState): PromptView {
+  const { options } = useHomePromptOptions();
   const uid = useJournalStore((s) => s.uid);
-  const current = findPromptOption(options, key);
-  const live = seedSettled ? current : null;
+  const live = findPromptOption(options, key);
   const [pinned, setPinned] = useState<Resolution | null>(null);
-  // The key a take was started for from this screen. beginRecord's onStart runs on the direct
-  // dispatch and on the consent-held resume alike, and its boolean return is false on the
-  // consent path, so the return cannot mark a start.
-  const [startedFor, setStartedFor] = useState<string | null>(null);
+  // The key a take was seen recording for, from any screen. Kept after the take stops, which is
+  // when the answer is claimed, and dropped when a new start for the key has not recorded yet.
+  const [recordedFor, setRecordedFor] = useState<string | null>(null);
   const [accountUid, setAccountUid] = useState(uid);
   const held = pinned?.key === key ? pinned : null;
   if (uid !== accountUid) {
     setAccountUid(uid);
     if (accountUid !== null) {
       setPinned({ key, option: null });
-      setStartedFor(null);
+      setRecordedFor(null);
     }
-  } else if (held === null) {
-    const next = live !== null ? { key, option: live } : null;
-    if (next !== null || pinned !== null) setPinned(next);
+  } else {
+    if (held === null) {
+      const next = live !== null ? { key, option: live } : null;
+      if (next !== null || pinned !== null) setPinned(next);
+    }
+    if (take.activePromptKey === key) {
+      const proven = take.recording ? key : null;
+      if (recordedFor !== proven) setRecordedFor(proven);
+    }
   }
   const option = held ? held.option : live;
-  if (option === null) return { view: seedSettled ? CLOSED_VIEW : PENDING_VIEW, markStarted: setStartedFor };
-  const answered = option.id !== null && startedFor === key && current === null;
-  return { view: answered ? ANSWERED_VIEW : { kind: 'open', option }, markStarted: setStartedFor };
+  if (option === null) return CLOSED_VIEW;
+  const answered = answersOnce(option) && recordedFor === key && !take.takeInFlight && take.error === null;
+  return answered ? ANSWERED_VIEW : { kind: 'open', option };
 }
 
 /**
@@ -133,11 +161,11 @@ export default function PromptDetail() {
   const insets = useSafeAreaInsets();
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
-  const { view, markStarted } = usePromptView(key);
   const parts = useJournalStore((s) => s.parts);
   const mentions = useJournalStore((s) => s.mentions);
   const { allGranted, refresh: refreshPermission } = usePermissions();
-  const { recording, takeInFlight, error, hint, beginRecord } = useRecording();
+  const { recording, takeInFlight, activePromptKey, error, hint, beginRecord } = useRecording();
+  const view = usePromptView(key, { recording, takeInFlight, activePromptKey, error });
 
   const back = (
     <TouchableOpacity
@@ -156,27 +184,15 @@ export default function PromptDetail() {
     return (
       <View style={[styles.missing, { paddingTop: insets.top + Spacing.sm }]}>
         {back}
-        {view.kind === 'pending' ? (
-          // Nothing to read or record yet: the pick may be about to change.
-          <View {...LOADING_REGION_A11Y} style={styles.loader}>
-            <Skeleton width="85%" height={28} />
-            <Skeleton width="60%" height={28} />
-            <Skeleton width="35%" />
-          </View>
-        ) : (
-          <>
-            <Text style={[type.title2, styles.missingTitle]}>
-              {view.kind === 'answered' ? ANSWERED_TITLE : CLOSED_TITLE}
-            </Text>
-            <Text style={[type.subheadline, styles.missingBody]}>
-              The questions still waiting for you are on the home tab.
-            </Text>
-            {/* The take started here has stopped, but its status can still arrive: a failed
-                stop or enqueue reports after the stop, and an auto-stop sets a hint. Home's copy
-                of it sits behind this screen. */}
-            {view.kind === 'answered' ? <RecordHeroFooter error={error} hint={hint} /> : null}
-          </>
-        )}
+        <Text style={[type.title2, styles.missingTitle]}>
+          {view.kind === 'answered' ? ANSWERED_TITLE : CLOSED_TITLE}
+        </Text>
+        <Text style={[type.subheadline, styles.missingBody]}>
+          The questions still waiting for you are on the home tab.
+        </Text>
+        {/* An auto-stop says why the take ended. A failed stop or enqueue reports after the
+            stop, and takes the screen back to the question, with its error under Record. */}
+        {view.kind === 'answered' ? <RecordHeroFooter hint={hint} /> : null}
       </View>
     );
   }
@@ -189,7 +205,7 @@ export default function PromptDetail() {
   const showGrantRow = !allGranted && !recording;
   const onRecord = () => {
     if (recordDisabled) return;
-    beginRecord(option.id, { promptText: option.text, subject: option.subject, onStart: () => markStarted(key) });
+    beginRecord(option.id, { promptText: option.text, subject: option.subject, promptKey: key });
   };
 
   return (
@@ -447,7 +463,6 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     screen: { flex: 1, backgroundColor: colors.background },
     scroll: { flex: 1 },
     missing: { flex: 1, backgroundColor: colors.background, paddingHorizontal: Spacing.screenHorizontal },
-    loader: { marginTop: Spacing.xxl, gap: Spacing.md },
     missingTitle: { marginTop: Spacing.xxl, color: colors.textPrimary },
     missingBody: { marginTop: Spacing.sm, color: colors.textSecondary },
     header: { paddingHorizontal: Spacing.screenHorizontal },

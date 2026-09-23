@@ -1,9 +1,11 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
 import type { StoreApi, UseBoundStore } from 'zustand';
-import { localDayNumber, useHomePromptOptions } from '../useHomePromptOptions';
+import { localDayNumber, msUntilNextLocalDay, useHomePromptOptions } from '../useHomePromptOptions';
+import { HomePromptOptionsProvider } from '../../components/journal/HomePromptOptionsProvider';
 import { useJournalStore } from '../../store/journalStore';
-import { getOnboardingProfile, type OnboardingProfile } from '../../services/onboardingProfile';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getOnboardingProfile, saveOnboardingProfile, type OnboardingProfile } from '../../services/onboardingProfile';
 import { findPromptOption, selectHomePromptOptions } from '../../components/journal/homePromptOptions';
 import { firstSessionPrompt } from '../../components/journal/firstSessionPrompt';
 import { filterRecordAnswerablePrompts, generatePrompts, type PromptSeed } from '../../components/journal/promptGenerator';
@@ -14,25 +16,48 @@ jest.mock('../../store/journalStore', () => {
   const { create } = jest.requireActual('zustand');
   return { useJournalStore: create(() => ({})) };
 });
-jest.mock('../../services/onboardingProfile', () => ({ getOnboardingProfile: jest.fn() }));
+// Device storage in memory, so a real profile write is there for the real read after it.
+jest.mock('@react-native-async-storage/async-storage', () => {
+  const stored = new Map<string, string>();
+  return {
+    getItem: async (key: string) => stored.get(key) ?? null,
+    setItem: async (key: string, value: string) => {
+      stored.set(key, value);
+    },
+    clear: async () => stored.clear(),
+  };
+});
+// The real write and its announcement. Only the read is mocked, so a test can hold it open.
+jest.mock('../../services/onboardingProfile', () => ({
+  ...jest.requireActual('../../services/onboardingProfile'),
+  getOnboardingProfile: jest.fn(),
+}));
 
 const store = useJournalStore as unknown as UseBoundStore<StoreApi<Record<string, unknown>>>;
 const mockGetProfile = getOnboardingProfile as jest.Mock;
+type ProfileModule = typeof import('../../services/onboardingProfile');
+const { getOnboardingProfile: readStoredProfile } = jest.requireActual<ProfileModule>('../../services/onboardingProfile');
+// The module object the provider imports from, so a spy on it is the one the provider calls.
+const profileModule = jest.requireMock<ProfileModule>('../../services/onboardingProfile');
 
 const DAY_MS = 86_400_000;
 const BASE = Date.UTC(2026, 8, 1, 12);
 
-/** Pins the clock to the first day from BASE whose local day number passes `ok`. */
-function pinDay(ok: (day: number) => boolean): number {
+/** The first time from BASE, a day apart, whose local day number passes `ok`. */
+function findDay(ok: (day: number) => boolean): { now: number; day: number } {
   for (let i = 0; i < 60; i += 1) {
     const now = BASE + i * DAY_MS;
     const day = localDayNumber(now);
-    if (ok(day)) {
-      jest.spyOn(Date, 'now').mockReturnValue(now);
-      return day;
-    }
+    if (ok(day)) return { now, day };
   }
   throw new Error('No day in range fits the fixture');
+}
+
+/** Pins the clock to the first day from BASE whose local day number passes `ok`. */
+function pinDay(ok: (day: number) => boolean): number {
+  const { now, day } = findDay(ok);
+  jest.spyOn(Date, 'now').mockReturnValue(now);
+  return day;
 }
 
 /** A promise the test settles by hand. */
@@ -57,22 +82,29 @@ const seedFor = (uid: string): OnboardingProfile => ({
 const emptyStoreOptions = (day: number, seed: PromptSeed | null) =>
   selectHomePromptOptions({ serverPrompts: [], generated: generatePrompts([], [], seed), localDay: day, firstSession: null });
 
-/** A day on which the seed changes the daily pick, so "carries the seed" is observable. */
-const pinSeedDay = () =>
-  pinDay(
-    (day) =>
-      findPromptOption(emptyStoreOptions(day, seedFor('u1')), 'daily')?.text !==
-      findPromptOption(emptyStoreOptions(day, null), 'daily')?.text,
-  );
+const dailyText = (day: number, seed: PromptSeed | null = null) => findPromptOption(emptyStoreOptions(day, seed), 'daily')?.text;
 
-beforeEach(() => {
+/** A day on which the seed changes the daily pick, so "carries the seed" is observable. */
+const seedChangesPick = (uid: string) => (day: number) => dailyText(day, seedFor(uid)) !== dailyText(day);
+/** A day whose daily pick differs from the next day's, so a day turning is observable. */
+const pickTurnsNextDay = (day: number) => dailyText(day) !== dailyText(day + 1);
+
+/** Reads the options the way every screen does: from the one app-wide provider. */
+const renderOptions = () => renderHook(() => useHomePromptOptions(), { wrapper: HomePromptOptionsProvider });
+
+beforeEach(async () => {
   jest.restoreAllMocks();
+  await AsyncStorage.clear();
   mockGetProfile.mockReset();
   mockGetProfile.mockResolvedValue(null);
   store.setState(
     { uid: 'u1', parts: [], mentions: [], serverPrompts: [], entries: [], pipelineStatuses: {} },
     true,
   );
+});
+
+afterEach(() => {
+  jest.useRealTimers();
 });
 
 describe('localDayNumber', () => {
@@ -84,7 +116,33 @@ describe('localDayNumber', () => {
   });
 });
 
+describe('msUntilNextLocalDay', () => {
+  const firstMidnight = BASE + msUntilNextLocalDay(BASE);
+
+  it.each([
+    ['at noon UTC', BASE],
+    ['a minute before local midnight', firstMidnight - 60_000],
+    ['exactly at local midnight', firstMidnight],
+    ['a millisecond after local midnight', firstMidnight + 1],
+  ])('is the time left until the local day turns, %s', (_when, now) => {
+    const ms = msUntilNextLocalDay(now);
+
+    expect(ms).toBeGreaterThan(0);
+    expect(localDayNumber(now + ms - 1)).toBe(localDayNumber(now));
+    expect(localDayNumber(now + ms)).toBe(localDayNumber(now) + 1);
+  });
+});
+
 describe('useHomePromptOptions', () => {
+  it('refuses to build its own options outside the app-wide provider', async () => {
+    // React reports the render error before the rejection reaches the test.
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(renderHook(() => useHomePromptOptions())).rejects.toThrow(
+      'useHomePromptOptions must be used within a HomePromptOptionsProvider',
+    );
+  });
+
   it('builds the options the home tab builds from the store', async () => {
     const serverPrompts = [
       { id: 's1', type: 'gap_fill', text: 'When that watchful voice speaks, what does it want?', targetKind: 'part', targetId: 'p1' },
@@ -110,7 +168,7 @@ describe('useHomePromptOptions', () => {
     // and a daily pick from the user's own parts and people.
     expect(firstSession?.id).toBe('s1');
 
-    const { result } = await renderHook(() => useHomePromptOptions());
+    const { result } = await renderOptions();
 
     expect(result.current.options).toEqual(
       selectHomePromptOptions({ serverPrompts, generated: generatePrompts(parts, mentions), localDay: day, firstSession }),
@@ -118,46 +176,51 @@ describe('useHomePromptOptions', () => {
     expect(result.current.options.map((o) => o.id)).toEqual(['s1', 's3', null]);
   });
 
-  it('is unsettled until the seed read resolves, then carries the seed', async () => {
-    const day = pinSeedDay();
+  it('gives every screen the same options from one onboarding read', async () => {
+    pinDay(() => true);
+
+    // Home and the prompt detail screen, both reading at once.
+    const { result } = await renderHook(() => [useHomePromptOptions(), useHomePromptOptions()], {
+      wrapper: HomePromptOptionsProvider,
+    });
+    await act(async () => {});
+
+    const [home, detail] = result.current;
+    expect(detail.options).toBe(home.options);
+    expect(mockGetProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries no seed until the seed read resolves, then carries it', async () => {
+    const day = pinDay(seedChangesPick('u1'));
     const read = deferred<OnboardingProfile | null>();
     mockGetProfile.mockReturnValue(read.promise);
 
-    const { result } = await renderHook(() => useHomePromptOptions());
+    const { result } = await renderOptions();
 
-    expect(result.current.seedSettled).toBe(false);
     expect(result.current.options).toEqual(emptyStoreOptions(day, null));
 
     await act(async () => read.resolve(seedFor('u1')));
 
-    expect(result.current.seedSettled).toBe(true);
     expect(result.current.options).toEqual(emptyStoreOptions(day, seedFor('u1')));
   });
 
-  it('settles when the seed read rejects, with no seed in the options', async () => {
-    const day = pinSeedDay();
+  it('carries no seed when the seed read rejects', async () => {
+    const day = pinDay(seedChangesPick('u1'));
     const read = deferred<OnboardingProfile | null>();
     mockGetProfile.mockReturnValue(read.promise);
-
-    const { result } = await renderHook(() => useHomePromptOptions());
-    expect(result.current.seedSettled).toBe(false);
+    const { result } = await renderOptions();
 
     await act(async () => read.reject(new Error('storage unavailable')));
 
-    expect(result.current.seedSettled).toBe(true);
     expect(result.current.options).toEqual(emptyStoreOptions(day, null));
   });
 
   it('ignores a seed read that resolves after the account changed', async () => {
-    const day = pinDay(
-      (d) =>
-        findPromptOption(emptyStoreOptions(d, seedFor('u2')), 'daily')?.text !==
-        findPromptOption(emptyStoreOptions(d, null), 'daily')?.text,
-    );
+    const day = pinDay(seedChangesPick('u2'));
     const oldRead = deferred<OnboardingProfile | null>();
     const newRead = deferred<OnboardingProfile | null>();
     mockGetProfile.mockReturnValueOnce(oldRead.promise).mockReturnValueOnce(newRead.promise);
-    const { result } = await renderHook(() => useHomePromptOptions());
+    const { result } = await renderOptions();
 
     await act(async () => store.setState({ uid: 'u2' }));
     expect(mockGetProfile).toHaveBeenCalledTimes(2);
@@ -165,48 +228,121 @@ describe('useHomePromptOptions', () => {
     // A profile the new account would accept, so only the stale-read guard can keep it out.
     await act(async () => oldRead.resolve(seedFor('u2')));
 
-    expect(result.current.seedSettled).toBe(true);
     expect(result.current.options).toEqual(emptyStoreOptions(day, null));
   });
 
-  it('holds the local day until the app comes back to the foreground', async () => {
-    // Captures the hook's AppState listener, so the test can play a resume.
+  it('ignores a seed read that rejects after the account changed', async () => {
+    const day = pinDay(seedChangesPick('u2'));
+    const oldRead = deferred<OnboardingProfile | null>();
+    mockGetProfile.mockReturnValueOnce(oldRead.promise).mockResolvedValueOnce(seedFor('u2'));
+    const { result } = await renderOptions();
+
+    await act(async () => store.setState({ uid: 'u2' }));
+    expect(result.current.options).toEqual(emptyStoreOptions(day, seedFor('u2')));
+    // The earlier account's read failing must not take the new account's seed with it.
+    await act(async () => oldRead.reject(new Error('late')));
+
+    expect(result.current.options).toEqual(emptyStoreOptions(day, seedFor('u2')));
+  });
+
+  it('carries the seed onboarding saves after the options were first built', async () => {
+    // The provider mounts with the app, so a brand-new user's first read runs before
+    // onboarding saves the answers, and home opens after the save.
+    const day = pinDay(seedChangesPick('u1'));
+    mockGetProfile.mockImplementation(readStoredProfile);
+    const { result } = await renderOptions();
+    await act(async () => {});
+    expect(mockGetProfile).toHaveBeenCalledTimes(1);
+    expect(result.current.options).toEqual(emptyStoreOptions(day, null));
+
+    await act(async () => saveOnboardingProfile(seedFor('u1')));
+
+    expect(result.current.options).toEqual(emptyStoreOptions(day, seedFor('u1')));
+  });
+
+  it('ignores a read begun before a profile write when it lands after the re-read', async () => {
+    const day = pinDay(seedChangesPick('u1'));
+    const launchRead = deferred<OnboardingProfile | null>();
+    mockGetProfile.mockReturnValueOnce(launchRead.promise).mockResolvedValueOnce(seedFor('u1'));
+    const { result } = await renderOptions();
+
+    await act(async () => saveOnboardingProfile(seedFor('u1')));
+    expect(result.current.options).toEqual(emptyStoreOptions(day, seedFor('u1')));
+    // The launch read, which saw no answers yet, resolves last.
+    await act(async () => launchRead.resolve(null));
+
+    expect(result.current.options).toEqual(emptyStoreOptions(day, seedFor('u1')));
+  });
+
+  it('stops listening for profile writes when the provider unmounts', async () => {
+    const stopped = jest.fn();
+    const subscribe = profileModule.subscribeOnboardingProfile;
+    jest.spyOn(profileModule, 'subscribeOnboardingProfile').mockImplementation((listener) => {
+      const stop = subscribe(listener);
+      return () => {
+        stopped();
+        stop();
+      };
+    });
+    const { unmount } = await renderOptions();
+    await act(async () => {});
+    expect(stopped).not.toHaveBeenCalled();
+
+    await unmount();
+
+    expect(stopped).toHaveBeenCalledTimes(1);
+  });
+
+  it('turns the day at local midnight while the app stays in the foreground', async () => {
+    const { now, day } = findDay(pickTurnsNextDay);
+    jest.useFakeTimers({ now });
+    const { result } = await renderOptions();
+    await act(async () => {});
+    expect(result.current.options).toEqual(emptyStoreOptions(day, null));
+
+    await act(async () => {
+      jest.advanceTimersByTime(msUntilNextLocalDay(now) - 1);
+    });
+    expect(result.current.options).toEqual(emptyStoreOptions(day, null));
+
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(result.current.options).toEqual(emptyStoreOptions(day + 1, null));
+
+    // And again the night after: each turn schedules the next.
+    await act(async () => {
+      jest.advanceTimersByTime(msUntilNextLocalDay(Date.now()));
+    });
+    expect(result.current.options).toEqual(emptyStoreOptions(day + 2, null));
+  });
+
+  it('turns the day on return to the foreground, when no timer ran while the app was away', async () => {
+    // Captures the provider's AppState listener, so the test can play a resume.
     const listeners: ((state: AppStateStatus) => void)[] = [];
     const remove = jest.fn();
     jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
       listeners.push(listener as (state: AppStateStatus) => void);
       return { remove } as never;
     });
-    const day = pinDay((d) => findPromptOption(emptyStoreOptions(d, null), 'daily')?.text !== findPromptOption(emptyStoreOptions(d + 1, null), 'daily')?.text);
+    const day = pinDay(pickTurnsNextDay);
     const nextDayNow = Date.now() + DAY_MS;
     expect(localDayNumber(nextDayNow)).toBe(day + 1);
-    const { result, unmount } = await renderHook(() => useHomePromptOptions());
+    const { result, unmount } = await renderOptions();
     expect(result.current.options).toEqual(emptyStoreOptions(day, null));
 
-    // Midnight passes. A re-render alone, or leaving the foreground, keeps the day the
-    // screen was showing, so a card on it still opens the question it shows.
+    // Midnight passes while the app is suspended, so the midnight timer has not fired. A
+    // re-render alone, or leaving the foreground, keeps the day every screen is showing.
     jest.spyOn(Date, 'now').mockReturnValue(nextDayNow);
     await act(async () => store.setState({ pipelineStatuses: {} }));
     await act(async () => listeners.forEach((l) => l('background')));
     expect(result.current.options).toEqual(emptyStoreOptions(day, null));
 
-    // Back in the foreground, the hook moves to today, as a screen mounted now would.
+    // Back in the foreground, the one instance moves every screen to today at once.
     await act(async () => listeners.forEach((l) => l('active')));
     expect(result.current.options).toEqual(emptyStoreOptions(day + 1, null));
 
     await unmount();
     expect(remove).toHaveBeenCalledTimes(1);
-  });
-
-  it('ignores a seed read that rejects after unmount', async () => {
-    const read = deferred<OnboardingProfile | null>();
-    mockGetProfile.mockReturnValue(read.promise);
-    const { result, unmount } = await renderHook(() => useHomePromptOptions());
-
-    await unmount();
-    await act(async () => read.reject(new Error('late')));
-
-    expect(result.current.seedSettled).toBe(false);
-    expect(mockGetProfile).toHaveBeenCalledTimes(1);
   });
 });

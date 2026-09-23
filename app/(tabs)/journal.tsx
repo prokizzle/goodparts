@@ -160,8 +160,8 @@ export default function JournalTab() {
 
   // The home tab's prompt cards, one per option: the first-session lead (when there is one)
   // + the record-answerable server prompts (priority order) + the daily reflective fallback.
-  // The prompt detail screen reads the same hook, so a card's key resolves to the same option
-  // there. Home renders every option as soon as it has one and ignores `seedSettled`.
+  // One app-wide instance (HomePromptOptionsProvider) that the prompt detail screen reads too,
+  // so a card's key resolves to the same option there.
   const { options: promptOptions } = useHomePromptOptions();
   // The cards' provenance lines name the subject from the store's own rows.
   const parts = useJournalStore((s) => s.parts);
@@ -209,6 +209,8 @@ export default function JournalTab() {
     setLastRecordTap(option ? promptOptionKey(option) : SPEAK_FREELY_KEY);
     beginRecordCtx(option?.id ?? null, {
       promptText: option?.text,
+      // The card the take answers, so an open prompt screen for it treats the take as its own.
+      promptKey: option ? promptOptionKey(option) : undefined,
       // What the take is ABOUT — the part or person the prompt named — stored on the entry
       // as subject_kind/subject_id. Distinct from the prompt id above, which only says which
       // question was answered and is deleted with the prompt row.

@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppState, Button, type AppStateStatus } from 'react-native';
+import { AppState, Button, Text, type AppStateStatus } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { AppLockGate } from '../../AppLockGate';
@@ -279,6 +279,112 @@ it('retires the prompt when the screen that started the take is gone before it s
   // The queued take retires it again, which is harmless: retiring is an idempotent local filter.
   await queueTake('s1');
   expect(new Set(mockRetire.mock.calls.map(([id]) => id))).toEqual(new Set(['s1']));
+});
+
+// Any screen can ask which prompt the take in flight answers, so the prompt detail screen can
+// treat a take started from home as its own (GOO-725). The key is set where a start is
+// dispatched, as the retirement id is, and the provider publishes it only while the take is in
+// flight.
+describe('the prompt the take in flight answers', () => {
+  function KeyedControls() {
+    const { beginRecord, activePromptKey } = useRecording();
+    return (
+      <>
+        <Text testID="active-key">{activePromptKey ?? 'none'}</Text>
+        <Button title="Answer s1" onPress={() => beginRecord('s1', { promptKey: 's1' })} />
+        <Button title="Answer daily" onPress={() => beginRecord(null, { promptKey: 'daily' })} />
+        <Button title="Speak freely" onPress={() => beginRecord(null)} />
+      </>
+    );
+  }
+
+  const activeKey = () => screen.getByTestId('active-key').props.children as string;
+
+  /** A native start that settles when the test says so. */
+  function holdNativeStart() {
+    let settle = () => {};
+    mockHandleMic.mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; }));
+    return () => settle();
+  }
+
+  it('is the dispatched take’s key from the tap until the take stops', async () => {
+    const settleStart = holdNativeStart();
+    await render(<RecordingProvider><KeyedControls /></RecordingProvider>);
+    expect(activeKey()).toBe('none');
+
+    await press('Answer s1');
+    // Dispatched, native start still opening.
+    expect(activeKey()).toBe('s1');
+    await act(async () => {
+      mockSetRecording(true);
+      settleStart();
+    });
+    expect(activeKey()).toBe('s1');
+
+    await act(async () => mockSetRecording(false));
+    expect(activeKey()).toBe('none');
+  });
+
+  it('names a local prompt by its key, and a later free take by none', async () => {
+    await render(<RecordingProvider><KeyedControls /></RecordingProvider>);
+    await press('Answer daily');
+    await act(async () => mockSetRecording(true));
+    expect(activeKey()).toBe('daily');
+    await act(async () => mockSetRecording(false));
+
+    await press('Speak freely');
+    await act(async () => mockSetRecording(true));
+    expect(activeKey()).toBe('none');
+  });
+
+  it('is none after a dispatched start that never comes up', async () => {
+    const failStart = holdNativeStart();
+    await render(<RecordingProvider><KeyedControls /></RecordingProvider>);
+    await press('Answer s1');
+    expect(activeKey()).toBe('s1');
+
+    // The native start settles without ever recording.
+    await act(async () => failStart());
+
+    expect(activeKey()).toBe('none');
+  });
+
+  it.each([
+    ['the trial paywall', () => { mockTrialBlocked = true; }],
+    ['a voice model that is not ready', () => { mockModelPhase = 'downloading'; }],
+  ])('is none when %s blocks the start', async (_gate, block) => {
+    block();
+    await render(<RecordingProvider><KeyedControls /></RecordingProvider>);
+
+    await press('Answer s1');
+
+    expect(mockHandleMic).not.toHaveBeenCalled();
+    expect(activeKey()).toBe('none');
+  });
+
+  it('is none while cloud consent holds the take, and the take’s key once Accept starts it', async () => {
+    mockEngine = 'cloudAssemblyAI';
+    holdNativeStart();
+    await render(<RecordingProvider><KeyedControls /></RecordingProvider>);
+    await press('Answer s1');
+    expect(activeKey()).toBe('none');
+
+    await press('Accept');
+
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null);
+    expect(activeKey()).toBe('s1');
+  });
+
+  it('is none when the held take is declined', async () => {
+    mockEngine = 'cloudAssemblyAI';
+    await render(<RecordingProvider><KeyedControls /></RecordingProvider>);
+    await press('Answer s1');
+
+    await press('Decline');
+
+    expect(mockHandleMic).not.toHaveBeenCalled();
+    expect(activeKey()).toBe('none');
+  });
 });
 
 describe('with App Lock on, leaving the app unmounts the provider mid-take', () => {

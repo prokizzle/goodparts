@@ -15,6 +15,7 @@ import { RevenueCatProvider } from "../src/revenuecat/provider";
 import { ThemeProvider } from "../src/theme/ThemeContext";
 import { ThemedStatusBar } from "../src/theme/ThemedStatusBar";
 import { RecordingProvider } from "../src/components/recording/RecordingProvider";
+import { HomePromptOptionsProvider } from "../src/components/journal/HomePromptOptionsProvider";
 import { useJournalStore } from "../src/store/journalStore";
 import {
   observeEntryNotificationResponses,
@@ -258,6 +259,11 @@ function RootLayout() {
                   initialise behind a locked app, and inside RevenueCat/SafeArea/Theme
                   because it consumes all three. */}
                   <RecordingProvider>
+                    {/* Home's prompt options, built once for the app (GOO-725). Around the whole
+                    stack, like RecordingProvider, because `prompt` is a root-level screen: home
+                    and the prompt screen must read one instance, or a card can open a question
+                    other than the one it showed. */}
+                    <HomePromptOptionsProvider>
                     <Stack screenOptions={{ headerShown: false }}>
                     <Stack.Screen name="(tabs)" />
                     <Stack.Screen name="onboarding" />
@@ -340,6 +346,7 @@ function RootLayout() {
                       options={{ presentation: "modal" }}
                     />
                     </Stack>
+                    </HomePromptOptionsProvider>
                     <ForegroundHandoffPresenter />
                     <PendingMergeFailurePresenter />
                   </RecordingProvider>

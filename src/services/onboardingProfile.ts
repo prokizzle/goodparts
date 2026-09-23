@@ -61,6 +61,27 @@ export async function getOnboardingProfile(): Promise<OnboardingProfile> {
   }
 }
 
+type ProfileWriteListener = () => void;
+// Replaced, never mutated, so a listener that unsubscribes while a write is being announced
+// cannot make the announcement skip the listener after it.
+let profileWriteListeners: readonly ProfileWriteListener[] = [];
+
+/**
+ * Calls `listener` after every profile write lands, until the returned function is called. For
+ * a reader that outlives the write: the app-wide prompt options read the profile when the app
+ * launches, before onboarding saves the answers, and read it again on this. A listener must not
+ * throw, because it runs inside saveOnboardingProfile and its callers take a rejection for a
+ * failed write.
+ */
+export function subscribeOnboardingProfile(listener: ProfileWriteListener): () => void {
+  profileWriteListeners = [...profileWriteListeners, listener];
+  return () => {
+    profileWriteListeners = profileWriteListeners.filter((l) => l !== listener);
+  };
+}
+
 export async function saveOnboardingProfile(profile: OnboardingProfile): Promise<void> {
   await AsyncStorage.setItem(ONBOARDING_PROFILE_KEY, JSON.stringify(profile));
+  // Only once the write has landed, so a listener that reads again reads what was saved.
+  profileWriteListeners.forEach((listener) => listener());
 }

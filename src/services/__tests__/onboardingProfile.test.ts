@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getOnboardingProfile,
   saveOnboardingProfile,
+  subscribeOnboardingProfile,
   EMPTY_ONBOARDING_PROFILE,
   type OnboardingProfile,
 } from '../onboardingProfile';
@@ -131,5 +132,46 @@ describe('saveOnboardingProfile', () => {
     };
     await saveOnboardingProfile(profile);
     expect(setItem).toHaveBeenCalledWith('goodparts:onboarding-profile', JSON.stringify(profile));
+  });
+});
+
+describe('subscribeOnboardingProfile', () => {
+  it('announces a write to every subscriber once it has landed, until each unsubscribes', async () => {
+    let landWrite: () => void = () => {};
+    setItem.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        landWrite = resolve;
+      }),
+    );
+    const first = jest.fn();
+    const second = jest.fn();
+    const stopFirst = subscribeOnboardingProfile(first);
+    const stopSecond = subscribeOnboardingProfile(second);
+
+    const saving = saveOnboardingProfile(EMPTY_ONBOARDING_PROFILE);
+    await Promise.resolve();
+    // Not before the write lands: a subscriber re-reads, and must read what was saved.
+    expect(first).not.toHaveBeenCalled();
+    landWrite();
+    await saving;
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+
+    stopFirst();
+    await saveOnboardingProfile(EMPTY_ONBOARDING_PROFILE);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(2);
+    stopSecond();
+  });
+
+  it('announces nothing when the write fails', async () => {
+    setItem.mockRejectedValueOnce(new Error('quota exceeded'));
+    const listener = jest.fn();
+    const stop = subscribeOnboardingProfile(listener);
+
+    await expect(saveOnboardingProfile(EMPTY_ONBOARDING_PROFILE)).rejects.toThrow('quota exceeded');
+
+    expect(listener).not.toHaveBeenCalled();
+    stop();
   });
 });
