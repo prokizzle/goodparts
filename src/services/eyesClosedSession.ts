@@ -422,18 +422,7 @@ function handleResumedState(
 ): { state: SessionState; actions: SessionAction[] } {
   // Resumed immediately transitions back to recording on audio flow or duration tick
   if (event.type === 'AUDIO_CHUNK' || event.type === 'TICK_DURATION') {
-    const activeState: SessionState = {
-      ...state,
-      phase: 'recording',
-    };
-    const result = handleRecordingState(activeState, event, config);
-    if (result.actions.some((action) => action.type === 'notify_state_change')) {
-      return result;
-    }
-    return {
-      state: result.state,
-      actions: [...result.actions, { type: 'notify_state_change', state: result.state }],
-    };
+    return continueRecordingFromResumed(state, event, config, true);
   }
 
   if (event.type === 'USER_STOP') {
@@ -451,14 +440,31 @@ function handleResumedState(
     event.type === 'SCREEN_LOCK'
   ) {
     // Treat as interruption from active
-    const activeState: SessionState = {
-      ...state,
-      phase: 'recording',
-    };
-    return handleRecordingState(activeState, event, config);
+    return continueRecordingFromResumed(state, event, config, false);
   }
 
   return { state, actions: [] };
+}
+
+/**
+ * A resumed session delegates its next recording event to the active-state rules.
+ * Audio and ticks visibly leave `resumed`; interruption events already notify when
+ * they cause a state change, so only the former need the extra notification.
+ */
+function continueRecordingFromResumed(
+  state: SessionState,
+  event: SessionEvent,
+  config: SessionConfig,
+  notifyWhenUnchanged: boolean
+): { state: SessionState; actions: SessionAction[] } {
+  const result = handleRecordingState({ ...state, phase: 'recording' }, event, config);
+  if (!notifyWhenUnchanged || result.actions.some((action) => action.type === 'notify_state_change')) {
+    return result;
+  }
+  return {
+    state: result.state,
+    actions: [...result.actions, { type: 'notify_state_change', state: result.state }],
+  };
 }
 
 function handleStoppedState(
