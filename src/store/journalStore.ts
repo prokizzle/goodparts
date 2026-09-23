@@ -866,10 +866,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     await sb.deletePart(partId);
     await get().loadAll();
   },
-  mergeParts: async (primaryId, secondaryId, name) => {
+  mergeParts: async (primaryId, secondaryId, name, expectedUid) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
-    await sb.mergeParts(primaryId, secondaryId, name ?? null);
-    await get().loadAll();
+    const session = captureSession(() => get().sessionIdentity());
+    if (expectedUid !== undefined && session.uid !== expectedUid) throw new Error('session_mismatch');
+    await sb.mergeParts(primaryId, secondaryId, name ?? null, null, expectedUid ?? session.uid);
+    if (session.isCurrent()) await get().loadAll();
   },
   renamePerson: async (personId, name) => {
     if (!USE_SUPABASE) throw new Error('Mentions management requires the Supabase backend');
@@ -884,10 +886,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     await sb.updatePersonRelationship(personId, relationship);
     await get().loadAll();
   },
-  mergePersons: async (primaryId, secondaryId) => {
+  mergePersons: async (primaryId, secondaryId, expectedUid) => {
     if (!USE_SUPABASE) throw new Error('Merging people requires the Supabase backend');
-    await sb.mergePersons(primaryId, secondaryId);
-    await get().loadAll();
+    const session = captureSession(() => get().sessionIdentity());
+    if (expectedUid !== undefined && session.uid !== expectedUid) throw new Error('session_mismatch');
+    await sb.mergePersons(primaryId, secondaryId, expectedUid ?? session.uid);
+    if (session.isCurrent()) await get().loadAll();
   },
   getUndoableMerge: async (primaryId) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
@@ -903,13 +907,15 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     await sb.undoMerge(mergeId);
     await get().loadAll();
   },
-  resolvePrompt: async (promptId, status) => {
+  resolvePrompt: async (promptId, status, expectedUid) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
-    await sb.resolvePrompt(promptId, status);
-    // Drop the retired prompt locally so the suggestion clears immediately,
-    // without waiting for the next loadAll. Functional set so a concurrent
-    // loadAll() finishing during the await can't clobber the filtered list.
-    set((state) => ({ serverPrompts: state.serverPrompts.filter((p) => p.id !== promptId) }));
+    const session = captureSession(() => get().sessionIdentity());
+    if (expectedUid !== undefined && session.uid !== expectedUid) throw new Error('session_mismatch');
+    await sb.resolvePrompt(promptId, status, expectedUid ?? session.uid);
+    // Both the RPC and local removal belong only to the session that started them.
+    session.write(() => {
+      set((state) => ({ serverPrompts: state.serverPrompts.filter((p) => p.id !== promptId) }));
+    });
   },
   retireServerPrompt: (promptId) =>
     set((state) => ({ serverPrompts: state.serverPrompts.filter((p) => p.id !== promptId) })),

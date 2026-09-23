@@ -120,8 +120,8 @@ describe('PersonMergeCandidateBanner', () => {
     await render(<PersonMergeCandidateBanner />);
     await press('Merge Mom and my mother');
     await answerConfirm(1);
-    expect(state.mergePersons).toHaveBeenCalledWith('a', 'b');
-    expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'answered');
+    expect(state.mergePersons).toHaveBeenCalledWith('a', 'b', 'u1');
+    expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'answered', 'u1');
   });
 
   it('does not merge when the confirmation is cancelled', async () => {
@@ -175,7 +175,7 @@ describe('PersonMergeCandidateBanner', () => {
   it('dismisses by retiring the prompt, without asking', async () => {
     await render(<PersonMergeCandidateBanner />);
     await press('Dismiss this suggestion');
-    expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'dismissed');
+    expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'dismissed', 'u1');
     expect(state.mergePersons).not.toHaveBeenCalled();
     expect(alertSpy).not.toHaveBeenCalled();
   });

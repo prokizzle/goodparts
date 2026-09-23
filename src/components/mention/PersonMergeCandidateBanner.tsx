@@ -1,15 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import * as Sentry from '@sentry/react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
 import { useJournalStore } from '../../store/journalStore';
 import { GoodPartsIcon } from '../GoodPartsIcon';
-import { confirmDestructive } from '../primitives/confirmDestructive';
 import { InlineError } from '../primitives/InlineError';
 import { selectMergeCandidates } from '../part/mergeCandidates';
-import { captureSession, type SessionScope } from '../../store/sessionScope';
+import { useMergeCandidateActions } from '../part/useMergeCandidateActions';
 
 export const MERGE_FAILED = 'We couldn’t merge these people. Please try again.';
 export const DISMISS_FAILED = 'Something went wrong. Please try again.';
@@ -25,58 +23,29 @@ export function PersonMergeCandidateBanner() {
   const mentions = useJournalStore((s) => s.mentions);
   const serverPrompts = useJournalStore((s) => s.serverPrompts);
   const mergePersons = useJournalStore((s) => s.mergePersons);
-  const resolvePrompt = useJournalStore((s) => s.resolvePrompt);
-  const [busy, setBusy] = useState<'merge' | 'dismiss' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
   const candidate = useMemo(
     () => selectMergeCandidates(serverPrompts, mentions, 'person')[0] ?? null,
     [serverPrompts, mentions],
   );
+  const actions = useMergeCandidateActions(
+    candidate
+      ? {
+          promptId: candidate.prompt.id,
+          confirmTitle: 'Merge these people?',
+          confirmMessage: `${candidate.secondary.name} will be folded into ${candidate.primary.name}. This can’t be undone.`,
+          merge: (expectedUid) => mergePersons(candidate.primary.id, candidate.secondary.id, expectedUid),
+          afterMerge: () => undefined,
+          mergeFailedMessage: MERGE_FAILED,
+          dismissFailedMessage: DISMISS_FAILED,
+          reportMergeFailure: () => undefined,
+          reportDismissFailure: () => undefined,
+        }
+      : null,
+  );
   if (!candidate) return null;
 
-  const { prompt, primary, secondary } = candidate;
-
-  const merge = async (offeredIn: SessionScope) => {
-    // The confirm can be answered after an account switch; these ids belong to the account
-    // that was current when it opened, so never send them through another account's writes.
-    if (!offeredIn.isCurrent()) return;
-    setBusy('merge');
-    setError(null);
-    try {
-      await mergePersons(primary.id, secondary.id);
-      if (!offeredIn.isCurrent()) return;
-      await resolvePrompt(prompt.id, 'answered').catch((e) => Sentry.captureException(e));
-    } catch {
-      if (offeredIn.isCurrent()) setError(MERGE_FAILED);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const onMerge = () => {
-    if (busy) return;
-    const offeredIn = captureSession(() => useJournalStore.getState().sessionIdentity());
-    confirmDestructive({
-      title: 'Merge these people?',
-      message: `${secondary.name} will be folded into ${primary.name}. This can’t be undone.`,
-      confirmLabel: 'Merge',
-      onConfirm: () => void merge(offeredIn),
-    });
-  };
-
-  const onDismiss = async () => {
-    if (busy) return;
-    setBusy('dismiss');
-    setError(null);
-    try {
-      await resolvePrompt(prompt.id, 'dismissed');
-    } catch {
-      setError(DISMISS_FAILED);
-    } finally {
-      setBusy(null);
-    }
-  };
+  const { primary, secondary } = candidate;
+  const { busy, error, onMerge, onDismiss } = actions;
 
   return (
     <View style={styles.banner}>

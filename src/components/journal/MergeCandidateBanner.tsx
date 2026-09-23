@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
@@ -8,10 +8,9 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useJournalStore } from '../../store/journalStore';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { InlineError } from '../primitives/InlineError';
-import { confirmDestructive } from '../primitives/confirmDestructive';
-import { captureSession, type SessionScope } from '../../store/sessionScope';
 import { selectMergeCandidates, mergeCandidateName } from '../part/mergeCandidates';
 import { offerMergeUndo } from '../part/mergeUndo';
+import { useMergeCandidateActions } from '../part/useMergeCandidateActions';
 
 export const MERGE_FAILED_MESSAGE = 'We couldn’t merge these parts. Please try again.';
 export const DISMISS_FAILED_MESSAGE = 'We couldn’t dismiss this suggestion. Please try again.';
@@ -28,67 +27,34 @@ export function MergeCandidateBanner() {
   const parts = useJournalStore((s) => s.parts);
   const serverPrompts = useJournalStore((s) => s.serverPrompts);
   const mergeParts = useJournalStore((s) => s.mergeParts);
-  const resolvePrompt = useJournalStore((s) => s.resolvePrompt);
   const getUndoableMerge = useJournalStore((s) => s.getUndoableMerge);
   const undoMerge = useJournalStore((s) => s.undoMerge);
-  const [busy, setBusy] = useState<'merge' | 'dismiss' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
   const candidate = useMemo(
     () => selectMergeCandidates(serverPrompts, parts)[0] ?? null,
     [serverPrompts, parts],
   );
-  if (!candidate) return null;
-
-  const { prompt, primary, secondary } = candidate;
-  const mergedName = mergeCandidateName(candidate);
-
-  const runMerge = async (offeredIn: SessionScope) => {
-    // The confirm can be answered after an account switch; these ids belong to the account
-    // that was current when it opened, so never send them through another account's writes.
-    if (!offeredIn.isCurrent()) return;
-    setBusy('merge');
-    setError(null);
-    try {
-      await mergeParts(primary.id, secondary.id, mergedName);
-      if (!offeredIn.isCurrent()) return;
-      // Retiring the prompt is best-effort cleanup, not part of the merge's success.
-      await resolvePrompt(prompt.id, 'answered').catch((e) => Sentry.captureException(e));
-      void offerMergeUndo(primary.id, { getUndoableMerge, undoMerge });
-    } catch (e) {
-      Sentry.captureException(e);
-      if (offeredIn.isCurrent()) setError(MERGE_FAILED_MESSAGE);
-    } finally {
-      setBusy(null);
-    }
-  };
-
   // Merging permanently folds two parts, and the Undo offered afterwards is a lookup that
   // can come back empty — so confirm first, like every other merge surface.
-  const onMerge = () => {
-    if (busy) return;
-    const offeredIn = captureSession(() => useJournalStore.getState().sessionIdentity());
-    confirmDestructive({
-      title: 'Merge parts?',
-      message: `Keep “${mergedName}” and move every entry from “${primary.name}” and “${secondary.name}” onto it.`,
-      confirmLabel: 'Merge',
-      onConfirm: () => void runMerge(offeredIn),
-    });
-  };
+  const actions = useMergeCandidateActions(
+    candidate
+      ? {
+          promptId: candidate.prompt.id,
+          confirmTitle: 'Merge parts?',
+          confirmMessage: `Keep “${mergeCandidateName(candidate)}” and move every entry from “${candidate.primary.name}” and “${candidate.secondary.name}” onto it.`,
+          merge: (expectedUid) =>
+            mergeParts(candidate.primary.id, candidate.secondary.id, mergeCandidateName(candidate), expectedUid),
+          afterMerge: () => void offerMergeUndo(candidate.primary.id, { getUndoableMerge, undoMerge }),
+          mergeFailedMessage: MERGE_FAILED_MESSAGE,
+          dismissFailedMessage: DISMISS_FAILED_MESSAGE,
+          reportMergeFailure: Sentry.captureException,
+          reportDismissFailure: Sentry.captureException,
+        }
+      : null,
+  );
+  if (!candidate) return null;
 
-  const onDismiss = async () => {
-    if (busy) return;
-    setBusy('dismiss');
-    setError(null);
-    try {
-      await resolvePrompt(prompt.id, 'dismissed');
-    } catch (e) {
-      Sentry.captureException(e);
-      setError(DISMISS_FAILED_MESSAGE);
-    } finally {
-      setBusy(null);
-    }
-  };
+  const { primary, secondary } = candidate;
+  const { busy, error, onMerge, onDismiss } = actions;
 
   return (
     <View style={styles.banner}>

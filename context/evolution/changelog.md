@@ -9,6 +9,10 @@
 
 - Singular collections now show “1 part” and “1 mention”; all other counts retain plural labels.
 
+## 2026-09-22 — Scope merge-candidate prompt retirement to its starting session
+
+- Prompt resolution now carries the expected account to the RPC and only removes the local prompt if that session is still current.
+
 ## 2026-09-22 — Define Self-Finding provenance rows (GOO-705)
 
 - Added a pure mapper for completed `self_finding` practices with prompt provenance, timestamps,

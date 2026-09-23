@@ -343,12 +343,14 @@ export async function loadPrompts(limit = 20): Promise<ServerPrompt[]> {
 export async function resolvePrompt(
   promptId: string,
   status: 'answered' | 'dismissed',
+  expectedUid?: string | null,
 ): Promise<void> {
   await requireSupabaseSession();
-  const { error } = await supabase.rpc('resolve_prompt', {
+  // A delayed prompt action must not be applied using a replacement account's session.
+  const { error } = await withExpectedCaller(supabase.rpc('resolve_prompt', {
     p_prompt_id: promptId,
     p_status: status,
-  });
+  }), expectedUid);
   if (error) throw fromPostgrestError(error);
 }
 
@@ -886,14 +888,15 @@ export async function mergeParts(
   secondaryId: string,
   name?: string | null,
   description?: string | null,
+  expectedUid?: string | null,
 ): Promise<string> {
   await requireSupabaseSession();
-  const { data, error } = await supabase.rpc('merge_parts', {
+  const { data, error } = await withExpectedCaller(supabase.rpc('merge_parts', {
     p_primary_part_id: primaryId,
     p_secondary_part_id: secondaryId,
     p_name: name ?? null,
     p_description: description ?? null,
-  });
+  }), expectedUid);
   if (error) throw fromPostgrestError(error);
   if (typeof data !== 'string' || data.length === 0) {
     throw new Error('merge_parts returned an unexpected response');
@@ -964,12 +967,12 @@ export async function updatePersonRelationship(
     setBy: typeof row.relationship_set_by === 'string' ? row.relationship_set_by : 'model',
   };
 }
-export async function mergePersons(primaryId: string, secondaryId: string): Promise<string> {
+export async function mergePersons(primaryId: string, secondaryId: string, expectedUid?: string | null): Promise<string> {
   await requireSupabaseSession();
-  const { data, error } = await supabase.rpc('merge_persons', {
+  const { data, error } = await withExpectedCaller(supabase.rpc('merge_persons', {
     p_primary_person_id: primaryId,
     p_secondary_person_id: secondaryId,
-  });
+  }), expectedUid);
   if (error) throw fromPostgrestError(error);
   if (typeof data !== 'string' || data.length === 0) {
     throw new Error('merge_persons returned an unexpected response');

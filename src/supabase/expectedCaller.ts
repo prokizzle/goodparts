@@ -39,9 +39,9 @@ export function withExpectedCaller<T extends HeaderSettable<T>>(
 
 /** Whether an RPC error is the server refusing a call for an unexpected account. */
 export function isSessionMismatch(e: unknown): boolean {
-  return (
-    typeof e === 'object' &&
-    e !== null &&
-    (e as { message?: unknown }).message === SESSION_MISMATCH
-  );
+  if (typeof e !== 'object' || e === null) return false;
+  const message = (e as { message?: unknown }).message;
+  // fromPostgrestError appends diagnostic fields after the original server message.
+  return typeof message === 'string' &&
+    (message === SESSION_MISMATCH || message.startsWith(`${SESSION_MISMATCH} [`));
 }

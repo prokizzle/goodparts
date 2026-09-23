@@ -45,10 +45,12 @@ describe('withExpectedCaller', () => {
 describe('isSessionMismatch', () => {
   it('recognises the server refusing a call for an unexpected account', () => {
     expect(isSessionMismatch({ message: SESSION_MISMATCH, code: '28000' })).toBe(true);
+    expect(isSessionMismatch(new Error(`${SESSION_MISMATCH} [code=28000]`))).toBe(true);
   });
 
   it('does not mistake other rejections for it', () => {
     expect(isSessionMismatch({ message: 'not_authenticated', code: '28000' })).toBe(false);
+    expect(isSessionMismatch({ code: '28000' })).toBe(false);
     expect(isSessionMismatch(new Error('session mismatch'))).toBe(false);
     expect(isSessionMismatch(null)).toBe(false);
     expect(isSessionMismatch('session_mismatch')).toBe(false);

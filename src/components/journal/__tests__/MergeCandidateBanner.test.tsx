@@ -123,8 +123,8 @@ describe('MergeCandidateBanner', () => {
     await render(<MergeCandidateBanner />);
     await press(MERGE);
     await answerConfirm(1);
-    expect(state.mergeParts).toHaveBeenCalledWith('a', 'b', 'The Critic');
-    expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'answered');
+    expect(state.mergeParts).toHaveBeenCalledWith('a', 'b', 'The Critic', 'u1');
+    expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'answered', 'u1');
   });
 
   it('does not merge when the confirmation is cancelled', async () => {
@@ -176,6 +176,15 @@ describe('MergeCandidateBanner', () => {
     expect(state.resolvePrompt).not.toHaveBeenCalled();
   });
 
+  it('silently ignores an expected session mismatch from a merge', async () => {
+    setState({ mergeParts: jest.fn().mockRejectedValue(new Error('session_mismatch [code=28000]')) });
+    await render(<MergeCandidateBanner />);
+    await press(MERGE);
+    await answerConfirm(1);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+    expect(screen.queryByText(MERGE_FAILED_MESSAGE)).toBeNull();
+  });
+
   it('shows a failed dismiss inline and clears it when the user tries again', async () => {
     const resolvePrompt = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
     setState({ resolvePrompt });
@@ -186,5 +195,28 @@ describe('MergeCandidateBanner', () => {
     await press(DISMISS);
     expect(screen.queryByText(DISMISS_FAILED_MESSAGE)).toBeNull();
     expect(resolvePrompt).toHaveBeenCalledTimes(2);
+  });
+
+  it('binds dismissal to the account that offered the prompt', async () => {
+    const failure = new Error('offline');
+    const resolvePrompt = jest.fn().mockImplementation(async () => {
+      identity = { uid: 'u2', epoch: 2 };
+      throw failure;
+    });
+    setState({ resolvePrompt });
+    await render(<MergeCandidateBanner />);
+
+    await press(DISMISS);
+
+    expect(resolvePrompt).toHaveBeenCalledWith('dp1', 'dismissed', 'u1');
+    expect(screen.queryByText(DISMISS_FAILED_MESSAGE)).toBeNull();
+  });
+
+  it('silently ignores an expected session mismatch from dismissal', async () => {
+    setState({ resolvePrompt: jest.fn().mockRejectedValue(new Error('session_mismatch')) });
+    await render(<MergeCandidateBanner />);
+    await press(DISMISS);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+    expect(screen.queryByText(DISMISS_FAILED_MESSAGE)).toBeNull();
   });
 });

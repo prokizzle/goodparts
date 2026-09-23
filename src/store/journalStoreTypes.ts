@@ -180,13 +180,13 @@ export interface JournalState {
   renamePart: (partId: string, name: string) => Promise<sb.RenamePartResult>;
   suggestPartNames: (partId: string, limit?: number) => Promise<sb.PartNameSuggestions>;
   deletePart: (partId: string) => Promise<void>;
-  mergeParts: (primaryId: string, secondaryId: string, name?: string | null) => Promise<void>;
+  mergeParts: (primaryId: string, secondaryId: string, name?: string | null, expectedUid?: string | null) => Promise<void>;
   renamePerson: (personId: string, name: string) => Promise<sb.RenamePersonResult>;
   updatePersonRelationship: (personId: string, relationship: string | null) => Promise<void>;
-  mergePersons: (primaryId: string, secondaryId: string) => Promise<void>;
+  mergePersons: (primaryId: string, secondaryId: string, expectedUid?: string | null) => Promise<void>;
   getUndoableMerge: (primaryId: string) => Promise<sb.UndoableMerge | null>;
   undoMerge: (mergeId: string) => Promise<void>;
-  resolvePrompt: (promptId: string, status: 'answered' | 'dismissed') => Promise<void>;
+  resolvePrompt: (promptId: string, status: 'answered' | 'dismissed', expectedUid?: string | null) => Promise<void>;
   retireServerPrompt: (promptId: string) => void;
   markInsightRead: (insightId: string) => void;
   loadInsight: (insightId: string) => Promise<FSInsight | null>;

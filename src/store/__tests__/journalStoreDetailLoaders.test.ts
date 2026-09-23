@@ -39,6 +39,7 @@ jest.mock('../../supabase/journal', () => ({
   loadRelatedParts: jest.fn(),
   loadPart: jest.fn(),
   loadMention: jest.fn(),
+  resolvePrompt: jest.fn(),
 }));
 jest.mock('../../services/onboardingProfile', () => ({
   getOnboardingProfile: jest.fn(),
@@ -182,5 +183,23 @@ describe('loadInsight', () => {
     });
     await expect(store().loadInsight('i1')).resolves.toBeNull();
     expect(store().insights).toEqual([]);
+  });
+});
+
+describe('resolvePrompt', () => {
+  it('does not remove the old session prompt when the request completes after a session change', async () => {
+    const prompt = { id: 'p1' } as sb.ServerPrompt;
+    useJournalStore.setState({ serverPrompts: [prompt] });
+    sbMock('resolvePrompt').mockImplementationOnce(async () => { moveSession(); });
+
+    await store().resolvePrompt('p1', 'dismissed');
+
+    expect(sbMock('resolvePrompt')).toHaveBeenCalledWith('p1', 'dismissed', 'u1');
+    expect(store().serverPrompts).toEqual([prompt]);
+  });
+
+  it('refuses a prompt action captured for a different account', async () => {
+    await expect(store().resolvePrompt('p1', 'dismissed', 'u0')).rejects.toThrow('session_mismatch');
+    expect(sbMock('resolvePrompt')).not.toHaveBeenCalled();
   });
 });
