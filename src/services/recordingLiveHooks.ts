@@ -25,7 +25,8 @@ export interface LiveHookDeps {
     onStateChange: (state: Partial<RecordingState>) => void,
     state: Partial<RecordingState>,
   ) => void;
-  callbacks: StartRecordingCallbacks;
+  /** Always both present: recording.ts forwards them through the take's swappable UI box. */
+  callbacks: Required<StartRecordingCallbacks>;
   triggerAutoStop: (reason: AutoStopReason) => void;
   bumpDuration: () => number;
   getDuration: () => number;
@@ -70,12 +71,10 @@ export function startDurationTimer(deps: LiveHookDeps): ReturnType<typeof setInt
     const phase = classifyRecordingDuration(duration);
     if (phase === 'warning' && !deps.getWarnFired()) {
       deps.setWarnFired(true);
-      if (deps.callbacks.onApproachingLimit) {
-        try {
-          deps.callbacks.onApproachingLimit(RECORDING_MAX_DURATION_SEC - duration);
-        } catch (e) {
-          Sentry.captureException(e, { tags: { flow: 'approachingLimitCallback' } });
-        }
+      try {
+        deps.callbacks.onApproachingLimit(RECORDING_MAX_DURATION_SEC - duration);
+      } catch (e) {
+        Sentry.captureException(e, { tags: { flow: 'approachingLimitCallback' } });
       }
     } else if (phase === 'capped') {
       deps.triggerAutoStop('capped');

@@ -833,6 +833,19 @@ let activeSubject: ReflectSubjectRef | null = null;
  */
 let activeOwnerUid: string | null = null;
 
+/**
+ * Where a take reports UI state. A per-take box rather than the callbacks themselves: the take's
+ * timer, auto-stop and audio-focus hooks read through it when they fire, so
+ * {@link adoptLiveRecording} can hand the take to a UI that mounted after it started (GOO-729).
+ * Each start gets its own box, so a superseded take's late emits still reach only its own UI.
+ */
+interface TakeUi {
+  onStateChange: (state: Partial<RecordingState>) => void;
+  callbacks: StartRecordingCallbacks;
+}
+/** The box of the most recent start; only meaningful while {@link isRecordingActive}. */
+let latestTakeUi: TakeUi | null = null;
+
 const AUDIO_SESSION_TIMEOUT_MS = 10_000;
 const CAPTURE_START_TIMEOUT_MS = 15_000;
 
@@ -890,7 +903,7 @@ function liveHookDeps(
   active: ActiveCapture,
   myGen: number,
   onStateChange: (state: Partial<RecordingState>) => void,
-  callbacks: StartRecordingCallbacks,
+  callbacks: Required<StartRecordingCallbacks>,
   mode: TakeMode,
 ): Parameters<typeof wireAudioFocus>[0] {
   return {
@@ -1093,7 +1106,7 @@ function detachRunningCapture(): {
 async function triggerAutoStop(
   reason: AutoStopReason,
   onStateChange: (state: Partial<RecordingState>) => void,
-  onAutoStop?: (result: RecordingResult | null, reason: AutoStopReason) => void
+  onAutoStop: (result: RecordingResult | null, reason: AutoStopReason) => void
 ): Promise<void> {
   if (autoStopInFlight) return;
   const detached = detachRunningCapture();
@@ -1120,18 +1133,35 @@ async function triggerAutoStop(
   // The entry is saved by the background worker (onTranscribed), not here — the
   // auto-stop finalize only enqueues. onAutoStop fires with `null` so the caller
   // can surface a "recording saved, transcribing…" hint without a result.
-  if (onAutoStop) {
-    try {
-      onAutoStop(null, reason);
-    } catch (e) {
-      Sentry.captureException(e, { tags: { flow: 'autoStopCallback' } });
-    }
+  try {
+    onAutoStop(null, reason);
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'autoStopCallback' } });
   }
 }
 
 /** Synchronous guard also covers native startup before React receives recording state. */
 export function isRecordingActive(): boolean {
   return startInFlight || capture !== null;
+}
+
+/**
+ * Hand the live (or still-starting) take to a UI that mounted after it began, and return the
+ * state that UI should show now; null when no take is live or starting. App Lock unmounts
+ * RecordingProvider the moment the app leaves the foreground, but an Android take keeps
+ * capturing through its auto-stop grace (and an Eyes-closed take through a screen-off), so the
+ * remounted flow would otherwise sit idle with no stop control while the mic runs, and a
+ * second record tap would replace the take without saving it (GOO-729).
+ */
+export function adoptLiveRecording(
+  onStateChange: (state: Partial<RecordingState>) => void,
+  callbacks: StartRecordingCallbacks = {},
+): Partial<RecordingState> | null {
+  const ui = latestTakeUi;
+  if (!ui || !isRecordingActive()) return null;
+  ui.onStateChange = onStateChange;
+  ui.callbacks = callbacks;
+  return capture ? { isRecording: true, duration: trackedDuration } : { isRecording: false, duration: 0 };
 }
 
 export async function startRecording(
@@ -1154,6 +1184,15 @@ export async function startRecording(
   }
   if (startInFlight) return;
   startInFlight = true;
+  // Every emit from here on — including the take's timer, auto-stop and focus hooks — goes
+  // through this take's UI box, so adoptLiveRecording can hand it to a remounted UI.
+  const ui: TakeUi = { onStateChange, callbacks };
+  latestTakeUi = ui;
+  const emit = (state: Partial<RecordingState>) => ui.onStateChange(state);
+  const uiCallbacks: Required<StartRecordingCallbacks> = {
+    onApproachingLimit: (secondsRemaining) => ui.callbacks.onApproachingLimit?.(secondsRemaining),
+    onAutoStop: (result, reason) => ui.callbacks.onAutoStop?.(result, reason),
+  };
   // Read before the first await, with the start guard: the account the user was in when they
   // tapped record. Everything below awaits permission, model preparation and the native start,
   // and a switch landing in there must not re-attribute the take (GOO-557).
@@ -1206,14 +1245,14 @@ export async function startRecording(
       // emitted isTranscribing:true and skipped its own reset (it no longer owns
       // the session), so this new start is now the UI owner and must land a
       // terminal state — otherwise the UI stays stuck "transcribing".
-      safeNotify(onStateChange, { error: 'Microphone permission denied', isRecording: false, isTranscribing: false });
+      safeNotify(emit, { error: 'Microphone permission denied', isRecording: false, isTranscribing: false });
       return;
     }
 
     active = createPcmCapture((level) => {
       // Ignore startup, draining buffers, and callbacks from a superseded take.
       if (capture === active && myGen === recordingGeneration) {
-        safeNotify(onStateChange, { audioLevel: { level, at: Date.now() } });
+        safeNotify(emit, { audioLevel: { level, at: Date.now() } });
       }
     });
     startingCapture = active;
@@ -1233,7 +1272,7 @@ export async function startRecording(
     // from its very first buffer). Every failure/teardown path below runs
     // releaseAudioFocus(), so a failed start cannot leak the focus.
     pendingFocusInterrupt = null;
-    const hooks = liveHookDeps(active, myGen, onStateChange, callbacks, takeMode);
+    const hooks = liveHookDeps(active, myGen, emit, uiCallbacks, takeMode);
     audioFocusUnsub = wireAudioFocus(hooks);
 
     // Bounded like the other native awaits — a wedged start() must not latch
@@ -1258,7 +1297,7 @@ export async function startRecording(
       await active.stop().catch(() => { /* best effort */ });
       resetRecorderState();
       await restoreAudioSession();
-      safeNotify(onStateChange, { isRecording: false, isTranscribing: false, partialTranscript: '' });
+      safeNotify(emit, { isRecording: false, isTranscribing: false, partialTranscript: '' });
       return;
     }
 
@@ -1282,10 +1321,10 @@ export async function startRecording(
       const type = pendingFocusInterrupt;
       pendingFocusInterrupt = null;
       addAppBreadcrumb('recording', 'Recording interrupted by audio focus loss', { type });
-      void triggerAutoStop('interrupted', onStateChange, callbacks.onAutoStop);
+      void triggerAutoStop('interrupted', emit, uiCallbacks.onAutoStop);
       return;
     }
-    safeNotify(onStateChange, { isRecording: true, isTranscribing: false, duration: 0, partialTranscript: '', error: null });
+    safeNotify(emit, { isRecording: true, isTranscribing: false, duration: 0, partialTranscript: '', error: null });
     addAppBreadcrumb('recording', 'Recording started');
 
   } catch (e) {
@@ -1307,10 +1346,10 @@ export async function startRecording(
     // resolves cleanly.
     if (stopRequested) {
       stopRequested = false;
-      safeNotify(onStateChange, { isRecording: false, isTranscribing: false, partialTranscript: '' });
+      safeNotify(emit, { isRecording: false, isTranscribing: false, partialTranscript: '' });
     } else {
       // Land a terminal state even when capture failed before becoming live.
-      safeNotify(onStateChange, {
+      safeNotify(emit, {
         error: normalizeRecordingError(e, 'Failed to start recording'),
         isRecording: false,
         isTranscribing: false,

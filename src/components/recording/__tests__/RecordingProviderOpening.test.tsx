@@ -21,7 +21,11 @@ jest.mock('../../../hooks/useRecordingFlow', () => ({
 jest.mock('../../../hooks/useWhisperModelPreparation', () => ({
   useWhisperModelPreparation: () => ({ state: { phase: 'ready' }, retry: jest.fn() }),
 }));
-jest.mock('../../../services/recording', () => ({ resumeTranscriptionForSession: jest.fn() }));
+let mockRecordingActive = false;
+jest.mock('../../../services/recording', () => ({
+  resumeTranscriptionForSession: jest.fn(),
+  isRecordingActive: () => mockRecordingActive,
+}));
 jest.mock('../../../services/eyesClosedMode', () => ({
   isEyesClosedRecordingEnabled: jest.fn(() => false),
 }));
@@ -46,7 +50,24 @@ function Controls() {
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  mockRecordingActive = false;
   mockStart.mockImplementation(() => new Promise<void>((resolve) => { mockFinishStart = resolve; }));
+});
+
+it('refuses a start while a take this mount did not begin is still starting (GOO-729 remount window)', async () => {
+  // App Lock remounted the provider mid-start: its own startPending is false, but the service
+  // still has a start in flight. A tap must not claim the prompt refs for a take it is not.
+  mockRecordingActive = true;
+  let started: boolean | undefined;
+  function Probe() {
+    const { beginRecord } = useRecording();
+    return <Button title="Record prompt" onPress={() => { started = beginRecord('prompt-2', { promptText: 'Other prompt' }); }} />;
+  }
+  await render(<RecordingProvider><Probe /></RecordingProvider>);
+  await fireEvent.press(screen.getByText('Record prompt'));
+  expect(started).toBe(false);
+  expect(mockStart).not.toHaveBeenCalled();
+  expect(mockRecordingSheet).not.toHaveBeenCalled();
 });
 
 it('uses the persisted Eyes-closed mode for normal recording starts', async () => {

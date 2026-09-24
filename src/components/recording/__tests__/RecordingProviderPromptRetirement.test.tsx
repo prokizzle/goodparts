@@ -89,7 +89,7 @@ jest.mock('../../../data/trial', () => ({
   isTrialExhaustedError: () => false,
 }));
 jest.mock('../../../services/recording', () => ({
-  resumeTranscriptionForSession: jest.fn(), markJobSubmitted: jest.fn(),
+  resumeTranscriptionForSession: jest.fn(), markJobSubmitted: jest.fn(), isRecordingActive: () => false,
 }));
 jest.mock('../../../services/eyesClosedMode', () => ({ isEyesClosedRecordingEnabled: () => false }));
 jest.mock('../../../revenuecat/provider', () => ({ useRevenueCat: () => ({ isPro: true }) }));

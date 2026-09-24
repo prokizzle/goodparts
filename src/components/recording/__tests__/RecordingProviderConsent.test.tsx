@@ -18,7 +18,7 @@ jest.mock('../../../hooks/useWhisperModelPreparation', () => ({
   useWhisperModelPreparation: () => ({ state: { phase: 'ready' }, retry: jest.fn() }),
 }));
 jest.mock('../../../services/recording', () => ({
-  resumeTranscriptionForSession: jest.fn(), markJobSubmitted: jest.fn(),
+  resumeTranscriptionForSession: jest.fn(), markJobSubmitted: jest.fn(), isRecordingActive: () => false,
 }));
 jest.mock('../../../revenuecat/provider', () => ({ useRevenueCat: () => ({ isPro: true }) }));
 jest.mock('../../../services/transcription/registry', () => ({

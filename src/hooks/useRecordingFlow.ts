@@ -1,22 +1,23 @@
 // Why this hook is excluded from coverage (see `package.json`
 // `collectCoverageFrom` list): it composes `useState` + native-touching
 // services (`startRecording`/`stopRecording`) + AppState side effects.
-// Testing it would require @testing-library/react-native, which we
-// removed intentionally (see PR #1 history). Every branch decision the
-// hook makes is delegated to pure helpers that ARE covered:
-// `messageForAutoStop`, `formatApproachingLimitMessage`,
-// `emptyFlowMessage`, `normalizeRecordingError`, and
-// `extractTranscription`. The hook itself is thin glue.
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+// Every branch decision the hook makes is delegated to pure helpers that
+// ARE covered: `messageForAutoStop`, `formatApproachingLimitMessage`,
+// `emptyFlowMessage`, `normalizeRecordingError`, and `extractTranscription`.
+// The hook itself is thin glue; `__tests__/useRecordingFlow.test.ts` covers
+// adopting a take across a remount (GOO-729).
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import * as Haptics from 'expo-haptics';
 import type { RecordingLevel } from '../services/recordingLevel';
 
 import {
+  adoptLiveRecording,
   configureTranscription,
   startRecording,
   stopRecording,
   type RecordingResult,
   type RecordingState,
+  type StartRecordingCallbacks,
 } from '../services/recording';
 import {
   emptyFlowMessage,
@@ -223,6 +224,34 @@ export function useRecordingFlow({
     setHint(reset.hint);
   }, []);
 
+  // A take's hints, shared by a fresh start and by adopting a take a previous mount started.
+  const takeCallbacks = useMemo<StartRecordingCallbacks>(() => ({
+    onAutoStop: (_result, reason) => {
+      // Cap/background auto-stop now enqueues the take like a manual stop and
+      // saves it via onTranscribed, so surface a soft hint about WHY recording
+      // ended (not a failure — the entry is queued and its pending card shows
+      // the live transcribing state).
+      setError(null);
+      setHint(messageForAutoStop(reason, true).hint);
+    },
+    onApproachingLimit: (secondsRemaining) => {
+      setHint(formatApproachingLimitMessage(secondsRemaining));
+    },
+  }), []);
+
+  // App Lock unmounts this flow's provider as the app leaves the foreground, yet an Android take
+  // keeps capturing through its auto-stop grace (an Eyes-closed take through a screen-off).
+  // Remounting idle would hide the sheet and its stop control while the mic runs, and a record
+  // tap would then replace the take without saving it — so take over any take still live
+  // (GOO-729). A layout effect, so the sheet is there on the first painted frame after unlock.
+  useLayoutEffect(() => {
+    const live = adoptLiveRecording(applyState, takeCallbacks);
+    if (!live) return;
+    // Its start already buzzed on the mount that began it.
+    if (live.isRecording) hapticRecording.current = true;
+    applyState(live);
+  }, [applyState, takeCallbacks]);
+
   const handleMic = useCallback(
     async (promptId: string | null = null, subject: ReflectSubjectRef | null = null) => {
       if (isRecording) {
@@ -236,26 +265,9 @@ export function useRecordingFlow({
       clearStatus();
       setDuration(0);
 
-      await startRecording(
-        applyState,
-        {
-          onAutoStop: (_result, reason) => {
-            // Cap/background auto-stop now enqueues the take like a manual stop and
-            // saves it via onTranscribed, so surface a soft hint about WHY recording
-            // ended (not a failure — the entry is queued and its pending card shows
-            // the live transcribing state).
-            setError(null);
-            setHint(messageForAutoStop(reason, true).hint);
-          },
-          onApproachingLimit: (secondsRemaining) => {
-            setHint(formatApproachingLimitMessage(secondsRemaining));
-          },
-        },
-        promptId,
-        subject,
-      );
+      await startRecording(applyState, takeCallbacks, promptId, subject);
     },
-    [isRecording, applyState, clearStatus],
+    [isRecording, applyState, clearStatus, takeCallbacks],
   );
 
   const stop = useCallback(() => stopRecording(applyState), [applyState]);

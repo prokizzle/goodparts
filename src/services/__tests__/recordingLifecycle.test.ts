@@ -186,6 +186,48 @@ it('keeps an Eyes-closed Android take through display-off without keep-awake', a
   expect(mockStop).toHaveBeenCalledTimes(1);
   expect(mockDeactivate).not.toHaveBeenCalled();
 });
+describe('adoptLiveRecording (GOO-729: App Lock remounts RecordingProvider mid-take)', () => {
+  it('returns null when no take is live or starting, including after a take has stopped', async () => {
+    expect(rec.adoptLiveRecording(jest.fn())).toBeNull();
+    await rec.startRecording(notify); mockPcm('AAE='); await stop();
+    expect(rec.adoptLiveRecording(jest.fn())).toBeNull();
+  });
+  it('hands a live take to the remounted UI: ticks, the limit warning and the auto-stop reach it, not the unmounted one', async () => {
+    // iOS: backgrounding stops at once, so the auto-stop lands before the 1800 s cap.
+    const staleWarn = jest.fn(), staleAuto = jest.fn();
+    await rec.startRecording(notify, { onApproachingLimit: staleWarn, onAutoStop: staleAuto }); mockPcm('AAE=');
+    await jest.advanceTimersByTimeAsync(2000);
+    const adopted: Partial<RecordingState>[] = []; const warn = jest.fn(); const auto = jest.fn();
+    expect(rec.adoptLiveRecording(s => { adopted.push(s); }, { onApproachingLimit: warn, onAutoStop: auto }))
+      .toEqual({ isRecording: true, duration: 2 });
+    states = [];
+    await jest.advanceTimersByTimeAsync(1797000);
+    expect(adopted).toContainEqual({ duration: 3 }); expect(states).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1); expect(staleWarn).not.toHaveBeenCalled();
+    mockAppState('background'); await jest.advanceTimersByTimeAsync(5000); await flush();
+    expect(auto).toHaveBeenCalledWith(null, 'backgrounded'); expect(staleAuto).not.toHaveBeenCalled();
+    expect(adopted.at(-1)).toMatchObject({ isRecording: false });
+    expect(runtime.persistedJobs).toHaveLength(1);
+  });
+  it('lets the remounted UI stop the take it adopted, keeping the audio', async () => {
+    await rec.startRecording(notify); mockPcm('AAE=');
+    const adopted: Partial<RecordingState>[] = []; const remounted = (s: Partial<RecordingState>) => { adopted.push(s); };
+    rec.adoptLiveRecording(remounted);
+    const p = rec.stopRecording(remounted); await jest.advanceTimersByTimeAsync(500); await p;
+    expect(adopted.at(-1)).toMatchObject({ isRecording: false });
+    expect(runtime.persistedJobs).toHaveLength(1);
+  });
+  it('adopts a take that is still starting, so the remounted UI learns when it goes live', async () => {
+    const init = deferred<void>(); mockInit.mockReturnValueOnce(init.promise);
+    const p = rec.startRecording(notify); await flush();
+    const adopted: Partial<RecordingState>[] = [];
+    expect(rec.adoptLiveRecording(s => { adopted.push(s); })).toEqual({ isRecording: false, duration: 0 });
+    init.resolve(); await p;
+    expect(adopted).toContainEqual(expect.objectContaining({ isRecording: true }));
+    expect(states.some(s => s.isRecording === true)).toBe(false);
+    await stop();
+  });
+});
 it('ignores focus gain but stops on focus loss, including a denied focus request', async () => {
   mockFocusRequest.mockReturnValue('denied'); await rec.startRecording(notify); mockPcm('AAE=');
   mockFocus('gain'); expect(mockStop).not.toHaveBeenCalled(); mockFocus('loss'); await flush();

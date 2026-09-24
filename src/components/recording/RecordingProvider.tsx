@@ -14,7 +14,7 @@ import { RecordModal } from './RecordModal';
 import { RecordingSheet } from './RecordingSheet';
 import { shouldShowRecordingSheet } from './recordingSheetState';
 import { formatRecordingDuration } from '../../services/recordingFlowMessages';
-import { markJobSubmitted } from '../../services/recording';
+import { isRecordingActive, markJobSubmitted } from '../../services/recording';
 import { TranscriptionConsentModal } from './TranscriptionConsentModal';
 import {
   activeTranscriberId,
@@ -367,6 +367,10 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         return false;
       }
       if (startPendingRef.current) return false; // a start is already in flight
+      // A start a previous mount dispatched can still be in flight after App Lock remounts this
+      // provider (startPending starts false here). Claiming the prompt refs for this tap would
+      // echo — and on stop retire — a prompt that take never answered (GOO-729).
+      if (isRecordingActive()) return false;
       // A new attempt starts from no status; it gets its own outcome. The hint or error the last
       // take or start left (an auto-stop, the time-limit warning, a failed save) and the line a
       // failed consent decline left are not this attempt's. Kept, they would be drawn under the
