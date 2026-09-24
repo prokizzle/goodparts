@@ -143,6 +143,7 @@ let mockDayPrompt: GeneratedPrompt | null = null;
 jest.mock('../promptGenerator', () => ({
   pickPrompt: () => mockDayPrompt,
   filterRecordAnswerablePrompts: (p: unknown[]) => p,
+  withoutPendingTakePrompts: jest.requireActual('../promptGenerator').withoutPendingTakePrompts,
   // Mirrors the real contract: the fallback arrives whole (text and subject) and is appended last.
   buildPromptOptions: (server: { id: string; text: string }[], fallback: Record<string, unknown>) => [
     ...server,

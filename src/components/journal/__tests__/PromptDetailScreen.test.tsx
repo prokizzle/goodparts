@@ -105,6 +105,7 @@ function mountStore(patch: Record<string, unknown> = {}) {
       parts: [],
       mentions: [],
       serverPrompts: [],
+      pendingTranscriptions: [],
       entries: [],
       pipelineStatuses: {},
       accountDataGeneration: 0,

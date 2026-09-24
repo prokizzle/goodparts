@@ -4,7 +4,7 @@ import { useJournalStore } from '../store/journalStore';
 import { selectDisplayEntries, selectGeneratedPrompts } from '../store/journalStoreSelectors';
 import { onboardingSeedFor } from '../store/onboardingSeedGate';
 import { getOnboardingProfile, subscribeOnboardingProfile, type OnboardingProfile } from '../services/onboardingProfile';
-import { filterRecordAnswerablePrompts, type PromptOption } from '../components/journal/promptGenerator';
+import { filterRecordAnswerablePrompts, withoutPendingTakePrompts, type PromptOption } from '../components/journal/promptGenerator';
 import { selectHomePromptOptions } from '../components/journal/homePromptOptions';
 import { firstSessionPrompt } from '../components/journal/firstSessionPrompt';
 
@@ -121,7 +121,11 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
 
   const entries = useJournalStore(selectDisplayEntries);
   const pipelineStatuses = useJournalStore((s) => s.pipelineStatuses);
-  const serverPrompts = useJournalStore((s) => s.serverPrompts);
+  const storedPrompts = useJournalStore((s) => s.serverPrompts);
+  const pendingTakes = useJournalStore((s) => s.pendingTranscriptions);
+  // Derived here, where every offer is read, rather than at each serverPrompts write: it covers
+  // every writer, and a discarded take's prompt comes back at once (GOO-730).
+  const serverPrompts = withoutPendingTakePrompts(storedPrompts, pendingTakes);
   const parts = useJournalStore((s) => s.parts);
   const mentions = useJournalStore((s) => s.mentions);
   // The first-session hook (GOO-379): with exactly one entry, enriched, lead with a prompt

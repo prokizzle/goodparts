@@ -120,6 +120,7 @@ beforeEach(() => {
       parts: [],
       mentions: [],
       serverPrompts: [],
+      pendingTranscriptions: [],
       entries: [],
       pipelineStatuses: {},
       accountDataGeneration: 0,

@@ -3,6 +3,7 @@ import {
   pickPrompt,
   buildPromptOptions,
   filterRecordAnswerablePrompts,
+  withoutPendingTakePrompts,
   RECORD_ANSWERABLE_PROMPT_TYPES,
   GENERAL_PROMPTS,
   FOCUS_OPTIONS,
@@ -349,5 +350,15 @@ describe('generatePrompts — onboarding seed fallback', () => {
     const out = generatePrompts([], [], { firstPart: null, focus: 'bogus' as FocusKey });
     expect(out.some((p) => p.id.startsWith('seed:focus:'))).toBe(false);
     expect(out).toHaveLength(GENERAL_PROMPTS.length);
+  });
+});
+
+describe('withoutPendingTakePrompts (GOO-730)', () => {
+  const s1 = { id: 's1' }, s2 = { id: 's2' };
+  it('drops a prompt any pending take answers, keeping order, and ignores free takes', () => {
+    expect(withoutPendingTakePrompts([s1, s2], [{ promptId: null }, { promptId: 's1' }])).toEqual([s2]);
+  });
+  it('keeps every prompt when no pending take answers one', () => {
+    expect(withoutPendingTakePrompts([s1, s2], [])).toEqual([s1, s2]);
   });
 });

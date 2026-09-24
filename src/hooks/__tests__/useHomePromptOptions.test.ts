@@ -79,7 +79,7 @@ beforeEach(async () => {
   mockGetProfile.mockReset();
   mockGetProfile.mockResolvedValue(null);
   store.setState(
-    { uid: 'u1', parts: [], mentions: [], serverPrompts: [], entries: [], pipelineStatuses: {} },
+    { uid: 'u1', parts: [], mentions: [], serverPrompts: [], entries: [], pipelineStatuses: {}, pendingTranscriptions: [] },
     true,
   );
 });
@@ -122,6 +122,26 @@ describe('useHomePromptOptions', () => {
     await expect(renderHook(() => useHomePromptOptions())).rejects.toThrow(
       'useHomePromptOptions must be used within a HomePromptOptionsProvider',
     );
+  });
+
+  // GOO-730: the server keeps an answered prompt open until its take is submitted, after the take's
+  // background transcription or upload, so every prompts reload still returns it.
+  it('does not offer a prompt a pending take answers, and offers it again once the card is gone', async () => {
+    const s1 = { id: 's1', type: 'reflect', text: 'What stayed with you today?', targetKind: null, targetId: null };
+    const s2 = { id: 's2', type: 'reflect', text: 'What surprised you?', targetKind: null, targetId: null };
+    const card = (jobId: string) => ({ jobId, durationSec: 3, promptId: 's1', createdAt: 1, status: 'transcribing' });
+    store.setState({ serverPrompts: [s1, s2], pendingTranscriptions: [card('j1'), card('j2')] });
+    const { result } = await renderOptions();
+    expect(findPromptOption(result.current.options, 's1')).toBeNull();
+    expect(findPromptOption(result.current.options, 's2')).not.toBeNull();
+
+    // Another take on the same prompt still answers it.
+    await act(async () => { store.setState({ pendingTranscriptions: [card('j2')] }); });
+    expect(findPromptOption(result.current.options, 's1')).toBeNull();
+
+    // Discarded (or saved): the prompt returns at once, with no reload of serverPrompts.
+    await act(async () => { store.setState({ pendingTranscriptions: [] }); });
+    expect(findPromptOption(result.current.options, 's1')?.text).toBe(s1.text);
   });
 
   it('builds the options the home tab builds from the store', async () => {

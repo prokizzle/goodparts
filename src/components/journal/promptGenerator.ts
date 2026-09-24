@@ -295,3 +295,19 @@ export function filterRecordAnswerablePrompts<T extends { type: string }>(
 ): T[] {
   return prompts.filter((p) => RECORD_ANSWERABLE_SET.has(p.type));
 }
+
+/**
+ * Drop the prompts a pending take has answered. The server keeps a prompt open until
+ * submit_entry or submit_audio_entry runs, after the take's background transcription or upload,
+ * so every prompts reload in that window still returns it, and offering it would invite a second
+ * Record and a duplicate answer (GOO-730). Keyed to the pending cards: a card lives exactly as
+ * long as its take is unsubmitted and is replayed on relaunch, and removing it (saved, discarded,
+ * dismissed) is what offers the prompt again.
+ */
+export function withoutPendingTakePrompts<T extends { id: string }>(
+  prompts: readonly T[],
+  pending: readonly { promptId: string | null }[],
+): T[] {
+  const answered = new Set(pending.map((p) => p.promptId));
+  return prompts.filter((p) => !answered.has(p.id));
+}
