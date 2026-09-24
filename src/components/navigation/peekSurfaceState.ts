@@ -107,7 +107,7 @@ export function thinTakePurge(take: PendingTranscription): ThinTakePurge | null 
 
 /** A take the user has to act on before it can go anywhere. */
 function isBlocked(take: PendingTranscription): boolean {
-  return take.status === 'failed' || take.status === 'consent';
+  return take.status === 'failed' || take.status === 'consent' || take.status === 'stranded';
 }
 
 /**
@@ -163,6 +163,15 @@ export function pendingPeekContent(
       detail: 'Your recording is saved. Review cloud transcription to continue.',
       indeterminate: false,
       controls: 'consent-discard',
+    };
+  }
+  if (take.status === 'stranded') {
+    return {
+      ...base,
+      label: 'Recording saved on this device',
+      detail: 'This recording is unavailable to the current account. Switch accounts or discard it.',
+      indeterminate: false,
+      controls: 'discard-only',
     };
   }
   if (take.status === 'offline') {

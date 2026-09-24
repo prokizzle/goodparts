@@ -289,12 +289,22 @@ export function survivorJobIdsForOrphanCleanup(
   return wavListingUnreadable ? [...persistedJobIds] : [...hydratedSurvivorIds];
 }
 
-/** Whether {@link pendingTakeCount} can answer confidently (not fail-closed to null). */
+/**
+ * Whether {@link pendingTakeCount} can answer confidently (not fail-closed to null).
+ *
+ * The merged-owner list is evidence too, not just the two startup reads. The count filters the
+ * durable set by owner and resolves each take through that list, so a list that could not be read
+ * is held EMPTY in memory while the queue itself reads fine — and a take a proven merge already
+ * moved into the account signing in then looks like another account's and drops out of the count.
+ * "No merges happened" and "we could not find out" are the same empty list; only one of them is
+ * safe to answer 0 from.
+ */
 export function pendingTakesKnowable(
   persistedJobsUnreadable: boolean,
   wavListingUnreadable: boolean,
+  mergedOwnersUnreadable: boolean,
 ): boolean {
-  return !persistedJobsUnreadable && !wavListingUnreadable;
+  return !persistedJobsUnreadable && !wavListingUnreadable && !mergedOwnersUnreadable;
 }
 
 /**
@@ -334,16 +344,53 @@ export function planOrphanWavDeletions(
 }
 
 /**
- * Pending-take count for auth gating. Returns null (unknown) when either startup read
- * failed — never 0, which would let account linking proceed while takes may exist.
+ * Pending-take count for auth gating. Returns null (unknown) when any of the reads the count
+ * rests on failed — never 0, which would let account linking proceed while takes may exist.
  */
 export function resolvedPendingTakeCount(
   persistedJobCount: number,
   persistedJobsUnreadable: boolean,
   wavListingUnreadable: boolean,
+  mergedOwnersUnreadable: boolean,
 ): number | null {
-  if (!pendingTakesKnowable(persistedJobsUnreadable, wavListingUnreadable)) return null;
+  if (!pendingTakesKnowable(persistedJobsUnreadable, wavListingUnreadable, mergedOwnersUnreadable)) {
+    return null;
+  }
   return persistedJobCount;
+}
+
+/**
+ * Whether this take's `uid` names an owner at all.
+ *
+ * A take can be ownerless in three spellings: the field is absent (persisted by a build from
+ * before it existed), explicitly null, or an empty string. Every rule that asks the question has
+ * to give the same answer, or a take is ownerless to one and foreign to another — which is how
+ * the sign-in safety count came to skip the very legacy takes {@link adoptOwnerlessJobs} then
+ * adopts into whichever account just signed in (GOO-591).
+ */
+export function hasTakeOwner(uid: TranscriptionJob['uid']): uid is string {
+  return typeof uid === 'string' && uid.length > 0;
+}
+
+/**
+ * Count only takes this session would strand by switching to another account.
+ *
+ * With no active account there is no owner to filter by, so every durable job counts: nothing
+ * here is provably someone else's, and the conservative answer is all of them.
+ *
+ * An ownerless take counts in every spelling (see {@link hasTakeOwner}). It is exactly the take
+ * {@link adoptOwnerlessJobs} would hand to whichever account signs in next, so letting it drop
+ * out of the count would let the sign-in skip the guard and then adopt the recording.
+ */
+export function pendingTakeCountForOwner(
+  jobs: readonly TranscriptionJob[],
+  uid: string | null,
+  mergedOwners: readonly MergedTakeOwner[],
+): number {
+  return uid === null
+    ? jobs.length
+    : jobs.filter((job) => !hasTakeOwner(job.uid) || ownerAfterMerge(job.uid, mergedOwners) === uid)
+        .length;
 }
 
 /**
@@ -528,7 +575,7 @@ export function subjectForJob(job: Pick<TranscriptionJob, 'subject'>): ReflectSu
 
 /** Only a proven merged take may lose an unavailable part/person link (GOO-593). */
 export function shouldRecoverMergedSubject(job: TranscriptionJob, error: unknown): boolean {
-  if (typeof job.uid !== 'string' || !job.uid || typeof job.mergedFrom !== 'string'
+  if (!hasTakeOwner(job.uid) || typeof job.mergedFrom !== 'string'
     || !job.mergedFrom || job.mergedFrom === job.uid || isAlreadySubmitted(job)) return false;
   if (job.subject?.kind !== 'part' && job.subject?.kind !== 'mention') return false;
   if (typeof error !== 'object' || error === null) return false;
@@ -561,7 +608,7 @@ export function isDrainableBy(
   currentUid: string | null,
 ): boolean {
   if (!currentUid) return false;
-  if (typeof job.uid !== 'string' || job.uid.length === 0) return false;
+  if (!hasTakeOwner(job.uid)) return false;
   return job.uid === currentUid;
 }
 
@@ -610,10 +657,8 @@ export function adoptOwnerlessJobs(
   currentUid: string | null,
 ): TranscriptionJob[] {
   if (!currentUid) return jobs;
-  if (!jobs.some((job) => typeof job.uid !== 'string' || job.uid.length === 0)) return jobs;
-  return jobs.map((job) =>
-    typeof job.uid === 'string' && job.uid.length > 0 ? job : { ...job, uid: currentUid },
-  );
+  if (!jobs.some((job) => !hasTakeOwner(job.uid))) return jobs;
+  return jobs.map((job) => (hasTakeOwner(job.uid) ? job : { ...job, uid: currentUid }));
 }
 
 /**
@@ -685,7 +730,7 @@ export function restampMergedJobs(
 ): TranscriptionJob[] {
   if (!jobs.some((job) => ownerAfterMerge(job.uid, owners) !== job.uid)) return jobs;
   return jobs.map((job) => {
-    if (typeof job.uid !== 'string') return job;
+    if (!hasTakeOwner(job.uid)) return job;
     const uid = ownerAfterMerge(job.uid, owners);
     return uid === job.uid ? job : { ...job, uid, mergedFrom: job.uid };
   });
@@ -727,6 +772,15 @@ export function resumeCardCandidates(
   discarding: Pick<ReadonlyMap<string, unknown>, 'has'>,
 ): TranscriptionJob[] {
   return persisted.filter((job) => isDrainableBy(job, uid) && !discarding.has(job.jobId));
+}
+
+/** Foreign takes stay recoverable by their owner, but remain discardable on this device. */
+export function strandedCardCandidates(
+  persisted: readonly TranscriptionJob[],
+  uid: string,
+  discarding: Pick<ReadonlyMap<string, unknown>, 'has'>,
+): TranscriptionJob[] {
+  return persisted.filter((job) => !isDrainableBy(job, uid) && !discarding.has(job.jobId));
 }
 
 /**

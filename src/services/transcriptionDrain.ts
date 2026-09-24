@@ -5,6 +5,7 @@ export {
   loadNetwork,
   notifyFailed,
   notifyPending,
+  notifyStranded,
   resumeConsentWaitingTakes,
   setActiveTranscriberResolver,
   workerReleased,

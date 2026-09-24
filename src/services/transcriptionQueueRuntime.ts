@@ -62,6 +62,11 @@ export const queueRuntime = {
   persistedJobsUnreadable: false,
   persistedJobsLoaded: false,
   wavListingUnreadable: false,
+  // Set by the startup load of the merged-owner list: true when the stored value could not be
+  // read or was not a list at all. The list is then EMPTY in memory while the queue still reads
+  // fine, so the sign-in safety count cannot tell a proven-merged take from a foreign one and
+  // must answer "unknown" rather than filter it away (GOO-591).
+  mergedOwnersUnreadable: false,
   reconnectSub: null as { remove: () => void } | null,
   retryTimer: null as ReturnType<typeof setTimeout> | null,
   workerJob: null as {

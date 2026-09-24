@@ -24,12 +24,15 @@ import {
   planStartupPersistedRewrite,
   queueAfterPersistAdd,
   resolvedPendingTakeCount,
+  pendingTakeCountForOwner,
+  hasTakeOwner,
   adoptOwnerlessJobs,
   restampMergedJobs,
   restampMergedSnapshots,
   liveConsentWaitingIds,
   resumeCandidates,
   resumeCardCandidates,
+  strandedCardCandidates,
   type DiscardOutcome,
   type RetryOutcome,
 } from './transcriptionQueue';
@@ -74,6 +77,7 @@ import {
   drainTranscriptions,
   activeUid,
   notifyPending,
+  notifyStranded,
   abortWorkerJob,
   workerReleased,
   resumeConsentWaitingTakes,
@@ -157,7 +161,7 @@ export interface TranscriptionCallbacks {
     durationSec: number,
     promptId: string | null,
     createdAt: number,
-    status?: 'transcribing' | 'consent',
+    status?: 'transcribing' | 'consent' | 'stranded',
   ) => void;
   /**
    * Fired when a job transcribes to non-empty text. RETURNS A PROMISE: the
@@ -334,9 +338,9 @@ async function enqueueTranscription(
  * than one that does: the WAV is on disk and the job carries the uid that recorded
  * it, so a session switch leaves `isDrainableBy` rejecting it forever.
  *
- * Counts EVERY persisted job rather than filtering to the current uid. An
- * over-count only makes the guard more cautious, which is the safe direction; an
- * under-count loses a recording.
+ * Only counts takes owned by this session (including proven merged owners). Other
+ * accounts' parked takes remain on disk and get a discard-only card, but must not
+ * force an unrelated sign-in to merge or refuse.
  */
 export async function pendingTakeCount(): Promise<number | null> {
   // Await the startup sweep first. `queueRuntime.persistedJobs` is empty until it hydrates from
@@ -348,10 +352,15 @@ export async function pendingTakeCount(): Promise<number | null> {
   // leaves `queueRuntime.persistedJobs` empty, which is indistinguishable from a device with no
   // takes — and answering 0 there waves through the exact session switch this count
   // exists to stop.
+  const uid = activeUid();
   return resolvedPendingTakeCount(
-    queueRuntime.persistedJobs.length,
+    pendingTakeCountForOwner(queueRuntime.persistedJobs, uid, queueRuntime.mergedOwners),
     queueRuntime.persistedJobsUnreadable,
     queueRuntime.wavListingUnreadable,
+    // The owner filter above resolves through the merged-owner list, so an unreadable list is a
+    // hole in this count exactly like an unreadable queue: it hides a take a proven merge already
+    // made this account's, and the 0 that leaves is the answer that lets the switch through.
+    queueRuntime.mergedOwnersUnreadable,
   );
 }
 
@@ -441,7 +450,7 @@ export function discardTranscription(jobId: string): Promise<DiscardOutcome> {
 function referencedTakeUids(): ReadonlySet<string> | null {
   if (!queueRuntime.persistedJobsLoaded || queueRuntime.persistedJobsUnreadable) return null;
   const uids = [...queueRuntime.persistedJobs, ...queueRuntime.queueState.queue].map((job) => job.uid);
-  return new Set(uids.filter((uid): uid is string => typeof uid === 'string' && uid.length > 0));
+  return new Set(uids.filter(hasTakeOwner));
 }
 
 function reportUnreadableMergedOwners(): void {
@@ -461,9 +470,15 @@ async function loadMergedOwners(): Promise<void> {
     const { owners, corrupt } = parseMergedTakeOwners(
       await AsyncStorage.getItem(MERGED_TAKE_OWNERS_KEY),
     );
+    // `corrupt` covers a value that would not parse AND one that parsed but lost an entry; either
+    // way the list in memory is missing pairs it cannot recover, and the pending-take count reads
+    // that list to decide which takes are this account's. Recorded so the count can answer
+    // "unknown" instead of quietly treating the gap as "no merges happened" (GOO-591).
+    queueRuntime.mergedOwnersUnreadable = corrupt;
     if (corrupt) reportUnreadableMergedOwners();
     queueRuntime.mergedOwners = unionMergedTakeOwners(queueRuntime.mergedOwners, owners, null);
   } catch (e) {
+    queueRuntime.mergedOwnersUnreadable = true;
     Sentry.captureException(e, { tags: { flow: 'readMergedOwners' } });
   }
 }
@@ -475,8 +490,9 @@ async function loadMergedOwners(): Promise<void> {
  * when it is not; never rejects.
  *
  * A failed read writes nothing: the stored list may hold pairs this process never loaded, and a write
- * from memory alone would drop them. A stored value that is not a list at all is reported and
- * replaced, since nothing in it can be recovered and keeping it would block every later merge.
+ * from memory alone would drop them. A stored value the parser could not take back whole — not a
+ * list at all, or a list an entry fell out of — is reported and replaced by what it did yield,
+ * since what fell out cannot be recovered and keeping it would block every later merge.
  */
 function persistMergedOwners(): Promise<boolean> {
   const run = queueRuntime.mergedOwnersChain.then(writeMergedOwners, writeMergedOwners);
@@ -642,6 +658,9 @@ export async function resumeTranscriptionForSession(): Promise<void> {
     }
     for (const job of resumeCardCandidates(queueRuntime.persistedJobs, uid, queueRuntime.discardsInFlight)) {
       notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid);
+    }
+    for (const job of strandedCardCandidates(queueRuntime.persistedJobs, uid, queueRuntime.discardsInFlight)) {
+      notifyStranded(job.jobId, job.createdAt);
     }
 
     void drainTranscriptions();

@@ -106,6 +106,14 @@ describe('pendingPeekContent', () => {
     expect(content.controls).toBe('none');
   });
 
+  it('shows a foreign take without account details and only offers discard', () => {
+    const content = pendingPeekContent(take({ status: 'stranded' }), 0);
+    expect(content.label).toBe('Recording saved on this device');
+    expect(content.detail).toContain('unavailable to the current account');
+    expect(content.controls).toBe('discard-only');
+    expect(content.indeterminate).toBe(false);
+  });
+
   it('offers retry and discard on a failure, the only path back from a failed take', () => {
     const content = pendingPeekContent(take({ status: 'failed', error: 'Model missing' }), 0);
     expect(content.label).toBe("Couldn't finish this entry");

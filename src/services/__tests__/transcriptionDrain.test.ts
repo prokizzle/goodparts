@@ -104,6 +104,23 @@ it('contains callback failures and never notifies a missing or different session
   expect(callbacks.onPending).toHaveBeenCalledTimes(1);
   expect(callbacks.onFailed).toHaveBeenCalledTimes(1);
 });
+it('shows stranded takes without exposing their metadata and captures callback failures', () => {
+  drain.notifyStranded('foreign', 123);
+  expect(callbacks.onPending).toHaveBeenCalledWith('foreign', 0, null, 123, 'stranded');
+
+  callbacks.onPending.mockImplementation(() => { throw new Error('pending'); });
+  drain.notifyStranded('foreign', 123);
+  expect(mockCapture).toHaveBeenCalledWith(expect.any(Error), { tags: { flow: 'onStranded' } });
+});
+it('does not show stranded cards without an active account or wired callbacks', () => {
+  uid = null;
+  drain.notifyStranded('foreign', 123);
+  expect(callbacks.onPending).not.toHaveBeenCalled();
+
+  runtime.transcriptionCallbacks = null;
+  drain.notifyStranded('foreign', 123);
+  expect(callbacks.onPending).not.toHaveBeenCalled();
+});
 it.each([false, true])('cleans already-submitted work without submitting twice, callback throws=%s', async throws => {
   queue({ submittedEntryId: 'entry' });
   if (throws) callbacks.onAlreadySubmitted.mockRejectedValue(new Error('reload'));

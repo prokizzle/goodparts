@@ -44,10 +44,25 @@ function isUid(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
+function ownerFields(value: unknown): { from?: unknown; to?: unknown } {
+  return typeof value === 'object' && value !== null
+    ? (value as { from?: unknown; to?: unknown })
+    : {};
+}
+
 function isOwner(value: unknown): value is MergedTakeOwner {
-  if (typeof value !== 'object' || value === null) return false;
-  const { from, to } = value as { from?: unknown; to?: unknown };
+  const { from, to } = ownerFields(value);
   return isUid(from) && isUid(to) && from !== to;
+}
+
+/**
+ * Whether `entry` names the mapping `kept` already carries, whatever else it holds. Extra fields
+ * are ignored on purpose: a newer bundle may write a field this one does not read, and the pair it
+ * names still resolves here. The key is versioned (see {@link MERGED_TAKE_OWNERS_KEY}), so a shape
+ * change that cannot be read one pair at a time gets its own key rather than sharing this one.
+ */
+function namesOwner(entry: unknown, kept: MergedTakeOwner): boolean {
+  return isOwner(entry) && entry.from === kept.from && entry.to === kept.to;
 }
 
 /**
@@ -82,10 +97,23 @@ function capped(
 }
 
 /**
- * Reads the stored list. `corrupt` is true only for a value that is not a JSON array; entries that
- * break a rule (not two different non-empty uids, a second destination for one source, or either
- * half of a chain) are dropped one by one, and the rest kept, newest first, up to
- * {@link MAX_MERGED_TAKE_OWNERS}.
+ * Reads the stored list, newest first, up to {@link MAX_MERGED_TAKE_OWNERS}. Entries that break a
+ * rule (not two different non-empty uids, a second destination for one source, either half of a
+ * chain) are dropped one by one and the rest kept, so one bad entry never costs the whole list.
+ *
+ * `corrupt` is true for a value that is not a JSON array AND for a value that lost an entry to any
+ * of those rules — it means "this list may be missing a mapping", not "the value was unparseable".
+ * A dropped entry is exactly as dangerous as an unreadable value, one level down: the survivors
+ * look like a complete list, so the count answers confidently with a merge pair missing, a take a
+ * proven merge already moved into the account signing in looks foreign, and the 0 that leaves
+ * waves the switch through. Nothing in the entry says which mapping it was, so the reader cannot
+ * tell a truncated `{from}` from a pair that never named a destination (GOO-591).
+ *
+ * A drop is silent only when the surviving list means the same thing, which is provable for one
+ * shape: an entry naming a mapping already kept (see {@link namesOwner}), including one a newer
+ * bundle wrote extra fields onto. Everything else — a self-pair, a second destination for a
+ * source, either half of a chain, an entry past the cap — costs a mapping this list cannot get
+ * back, so the count must not answer from it.
  */
 export function parseMergedTakeOwners(raw: string | null): {
   owners: MergedTakeOwner[];
@@ -104,9 +132,20 @@ export function parseMergedTakeOwners(raw: string | null): {
     .filter((owner) => !sources.has(owner.to) && !destinations.has(owner.from))
     .filter((owner, index, list) => list.findIndex((kept) => kept.from === owner.from) === index)
     .slice(0, MAX_MERGED_TAKE_OWNERS);
-  return { owners, corrupt: false };
+  const corrupt = parsed.some((entry) => !owners.some((kept) => namesOwner(entry, kept)));
+  return { owners, corrupt };
 }
 
+/**
+ * Every pair, as two uids each. Not capped: a list this long is durable data, and trimming it on
+ * the way to disk would destroy pairs `capped` deliberately kept (a source a queued take still
+ * references is never evicted, and nothing is evicted at all while the queue is unreadable).
+ *
+ * So this is a round trip only up to {@link MAX_MERGED_TAKE_OWNERS}. A longer list — reachable, if
+ * barely — comes back from `parseMergedTakeOwners` short and `corrupt`, which stops the count
+ * answering from a list it could not read whole. The write side keeps the pairs; the read side
+ * refuses to pretend it has them.
+ */
 export function serializeMergedTakeOwners(list: readonly MergedTakeOwner[]): string {
   return JSON.stringify(list.map(({ from, to }) => ({ from, to })));
 }

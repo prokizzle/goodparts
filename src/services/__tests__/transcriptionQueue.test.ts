@@ -22,12 +22,14 @@ import {
   planStartupPersistedRewrite,
   queueAfterPersistAdd,
   resolvedPendingTakeCount,
+  pendingTakeCountForOwner,
   shouldDeleteOrphanWavs,
   shouldPurgeJobsMissingWav,
   survivorJobIdsForOrphanCleanup,
   storageObjectKey,
   isAlreadySubmitted,
   isDrainableBy,
+  hasTakeOwner,
   jobOwnershipAction,
   adoptOwnerlessJobs,
   liveConsentWaitingIds,
@@ -38,6 +40,7 @@ import {
   restampMergedSnapshots,
   resumeCandidates,
   resumeCardCandidates,
+  strandedCardCandidates,
   revertJobPatch,
   subjectForJob,
   shouldRecoverMergedSubject,
@@ -332,10 +335,13 @@ describe('survivorJobIdsForOrphanCleanup', () => {
 });
 
 describe('pendingTakesKnowable', () => {
-  it('is true only when both queue read and WAV listing succeeded', () => {
-    expect(pendingTakesKnowable(false, false)).toBe(true);
-    expect(pendingTakesKnowable(true, false)).toBe(false);
-    expect(pendingTakesKnowable(false, true)).toBe(false);
+  it('is true only when the queue read, the WAV listing and the merge list all succeeded', () => {
+    expect(pendingTakesKnowable(false, false, false)).toBe(true);
+    expect(pendingTakesKnowable(true, false, false)).toBe(false);
+    expect(pendingTakesKnowable(false, true, false)).toBe(false);
+    // An unreadable merge list reads as "no merges happened", which makes a proven-merged take
+    // look foreign and drops it from the count. Unknown, not zero.
+    expect(pendingTakesKnowable(false, false, true)).toBe(false);
   });
 });
 
@@ -381,16 +387,68 @@ describe('planOrphanWavDeletions', () => {
 
 describe('resolvedPendingTakeCount', () => {
   it('returns the persisted count when startup evidence is complete', () => {
-    expect(resolvedPendingTakeCount(2, false, false)).toBe(2);
-    expect(resolvedPendingTakeCount(0, false, false)).toBe(0);
+    expect(resolvedPendingTakeCount(2, false, false, false)).toBe(2);
+    expect(resolvedPendingTakeCount(0, false, false, false)).toBe(0);
   });
 
   it('returns null when the durable queue could not be read', () => {
-    expect(resolvedPendingTakeCount(0, true, false)).toBeNull();
+    expect(resolvedPendingTakeCount(0, true, false, false)).toBeNull();
   });
 
   it('returns null when WAV listing failed', () => {
-    expect(resolvedPendingTakeCount(3, false, true)).toBeNull();
+    expect(resolvedPendingTakeCount(3, false, true, false)).toBeNull();
+  });
+
+  // The count filters by owner through the merged-owner list, so a list that could not be read
+  // makes the filter itself untrustworthy: a proven-merged take reads as another account's and
+  // the answer comes back 0, which is exactly the answer that waves the sign-in through.
+  it('returns null when the merged-owner list could not be read', () => {
+    expect(resolvedPendingTakeCount(0, false, false, true)).toBeNull();
+  });
+});
+
+describe('pendingTakeCountForOwner (GOO-591)', () => {
+  const jobs = [
+    makeJob('1', { uid: 'current' }),
+    makeJob('2', { uid: 'foreign' }),
+    makeJob('3', { uid: 'merged-source' }),
+    makeJob('4', { uid: null }),
+  ];
+
+  it('counts only current and proven-merged owners', () => {
+    expect(pendingTakeCountForOwner(jobs, 'current', [{ from: 'merged-source', to: 'current' }])).toBe(3);
+  });
+
+  // Every job in the durable set, not the three an owner filter would keep: with no active
+  // account there is no owner to filter by, so nothing here is provably someone else's.
+  it('fails conservatively without a current account', () => {
+    expect(pendingTakeCountForOwner(jobs, null, [])).toBe(4);
+  });
+
+  // Jobs persisted before the `uid` field carry no owner at all, and adoptOwnerlessJobs treats
+  // an empty stamp the same way. Counting only an exact null let a sign-in skip the merge guard
+  // and then adopt those very takes into the account it had just switched to.
+  it('counts an ownerless take however its missing uid is spelled', () => {
+    const unowned = [
+      makeJob('1', { uid: 'current' }),
+      makeJob('2'),
+      makeJob('3', { uid: undefined }),
+      makeJob('4', { uid: '' }),
+      makeJob('5', { uid: null }),
+    ];
+
+    expect(pendingTakeCountForOwner(unowned, 'current', [])).toBe(5);
+  });
+});
+
+describe('hasTakeOwner', () => {
+  // The one spelling of the ownerless question, shared by the count, the drain gate and the
+  // adoption migration so a take cannot be ownerless for one rule and foreign to another.
+  it('is true only for a non-empty uid string', () => {
+    expect(hasTakeOwner('alice')).toBe(true);
+    expect(hasTakeOwner('')).toBe(false);
+    expect(hasTakeOwner(null)).toBe(false);
+    expect(hasTakeOwner(undefined)).toBe(false);
   });
 });
 
@@ -884,6 +942,13 @@ describe('resumeCandidates and resumeCardCandidates (GOO-526)', () => {
 
   it('offers no cards when no account is named', () => {
     expect(resumeCardCandidates(persisted, '', new Map())).toStrictEqual([]);
+  });
+});
+
+describe('strandedCardCandidates (GOO-591)', () => {
+  it('surfaces foreign takes for discard, but omits current and discarding takes', () => {
+    const jobs = [makeJob('1', { uid: 'current' }), makeJob('2', { uid: 'foreign' }), makeJob('3', { uid: null })];
+    expect(strandedCardCandidates(jobs, 'current', new Map([['3', Promise.resolve()]]))).toStrictEqual([jobs[1]]);
   });
 });
 

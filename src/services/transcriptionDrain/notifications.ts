@@ -3,7 +3,7 @@ import type { ReflectSubjectRef } from '../../data/reflectSubject';
 import { queueRuntime } from '../transcriptionQueueRuntime';
 import type { TranscriptionJob } from '../transcriptionQueue';
 import { TRANSCRIPTION_HANDLER_UNCONFIGURED } from '../audioCleanupPolicy';
-import { cardBelongsToActiveSession } from './activeUid';
+import { activeUid, cardBelongsToActiveSession } from './activeUid';
 
 export function notifyPending(
   jobId: string,
@@ -11,7 +11,7 @@ export function notifyPending(
   promptId: string | null,
   createdAt: number,
   ownerUid: TranscriptionJob['uid'],
-  status: 'transcribing' | 'consent' = 'transcribing',
+  status: 'transcribing' | 'consent' | 'stranded' = 'transcribing',
 ): void {
   const cb = queueRuntime.transcriptionCallbacks;
   if (!cb || !cardBelongsToActiveSession(ownerUid)) return;
@@ -19,6 +19,17 @@ export function notifyPending(
     cb.onPending(jobId, durationSec, promptId, createdAt, status);
   } catch (e) {
     Sentry.captureException(e, { tags: { flow: 'onPending' } });
+  }
+}
+
+/** Surface only a generic discard option for a take owned by another account. */
+export function notifyStranded(jobId: string, createdAt: number): void {
+  const cb = queueRuntime.transcriptionCallbacks;
+  if (!cb || !activeUid()) return;
+  try {
+    cb.onPending(jobId, 0, null, createdAt, 'stranded');
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'onStranded' } });
   }
 }
 

@@ -281,14 +281,17 @@ describe('a queued take after a proven merge', () => {
     live = 'perm-b';
     const { rec, cb } = launch();
     await settleAll();
-    // Before the merge is known the take is another account's: no card, no drain.
-    expect(cb.onPending).not.toHaveBeenCalled();
+    // Before the merge is known, only a generic discard card is shown; no drain.
+    expect(cb.onPending.mock.calls).toEqual([['1', 0, null, 1000, 'stranded']]);
     expect(mockTranscribe).not.toHaveBeenCalled();
 
     await expect(rec.adoptMergedTakes(MERGE)).resolves.toBe(true);
     await until(() => mockDeleteAsync.mock.calls.length === 1);
 
-    expect(cb.onPending.mock.calls).toEqual([['1', 5, null, 1000, 'transcribing']]);
+    expect(cb.onPending.mock.calls).toEqual([
+      ['1', 0, null, 1000, 'stranded'],
+      ['1', 5, null, 1000, 'transcribing'],
+    ]);
     expect(savedAs(cb)).toEqual([['1', 'perm-b']]);
     expect(cb.onFailed).not.toHaveBeenCalled();
     expect(mockDeleteAsync).toHaveBeenCalledWith(wavFor('1'), { idempotent: true });
@@ -296,18 +299,23 @@ describe('a queued take after a proven merge', () => {
     expect(stored(MERGED_OWNERS_KEY)).toEqual([MERGE]);
   });
 
-  it('moves only the merged account: takes of other accounts stay parked and unseen', async () => {
+  it('moves only the merged account and gives other accounts discard-only cards', async () => {
     seed([take('1', 'anon-a'), take('2', 'other-c'), take('3', 'anon-z')]);
     live = 'perm-b';
     const { rec, cb } = launch();
     await settleAll();
 
+    cb.onPending.mockClear();
     await rec.adoptMergedTakes(MERGE);
     await until(() => cb.onTranscribed.mock.calls.length === 1);
     await settleAll();
 
     expect(mockTranscribe.mock.calls.map(([uri]) => uri)).toEqual([wavFor('1')]);
-    expect(cb.onPending.mock.calls.map(([jobId]) => jobId)).toEqual(['1']);
+    expect(cb.onPending.mock.calls).toEqual(expect.arrayContaining([
+      ['1', 5, null, 1000, 'transcribing'],
+      ['2', 0, null, 1000, 'stranded'],
+      ['3', 0, null, 1000, 'stranded'],
+    ]));
     expect(stored()).toEqual([take('2', 'other-c'), take('3', 'anon-z')]);
   });
 
@@ -414,6 +422,57 @@ describe('a queued take after a proven merge', () => {
     expect(savedAs(cb)).toEqual([['1', 'perm-b']]);
     // Once for the startup load, once for the read inside the write.
     expect(unreadableReports()).toBe(2);
+  });
+
+  // The sign-in safety count filters the durable queue by owner, resolving each take through the
+  // merged-owner list. A launch that could not read that list holds an EMPTY one while the queue
+  // itself reads fine, so a take already re-owned to the account signing in looks foreign, the
+  // count comes back 0, and the switch that would strand it is waved through (GOO-591).
+  it('cannot answer the pending-take count when the merge list could not be read', async () => {
+    seed([take('1', 'anon-a')], [MERGE]);
+    mockGetItem.mockImplementation(async (key: string) => {
+      if (key === MERGED_OWNERS_KEY) throw new Error('storage unavailable');
+      return mockStore.get(key) ?? null;
+    });
+    live = 'perm-b';
+    const { rec } = launch();
+    await settleAll();
+
+    // Unknown, not zero: this device holds a take the recorded merge would have proven is ours.
+    await expect(rec.pendingTakeCount()).resolves.toBeNull();
+  });
+
+  // One level down from the test above, and the hole the unreadable-list fix left open. The stored
+  // value IS a JSON array, so nothing about it reads as corrupt; the single entry in it is missing
+  // its `to` and is dropped. The list in memory then looks complete and empty, the take stamped
+  // `anon-a` looks like another account's, and the count answers 0 — the same wave-through, from a
+  // value the reader called readable (GOO-591).
+  it('cannot answer the pending-take count when an entry of the merge list was dropped', async () => {
+    seed([take('1', 'anon-a')]);
+    mockStore.set(MERGED_OWNERS_KEY, JSON.stringify([{ from: MERGE.from }]));
+    live = 'perm-b';
+    const { rec } = launch();
+    await settleAll();
+
+    await expect(rec.pendingTakeCount()).resolves.toBeNull();
+    expect(unreadableReports()).toBe(1);
+  });
+
+  // The same launch with the list readable: the merge resolves, the take is counted as this
+  // account's, and the answer is a number — so the null above is the unreadable list itself.
+  it('counts a proven-merged take once the merge list reads', async () => {
+    seed([take('1', 'anon-a')], [MERGE]);
+    live = 'perm-b';
+    const order: string[] = [];
+    const transcribe = held<string>(order, 'transcribe');
+    mockTranscribe.mockImplementationOnce(() => transcribe.run());
+    const { rec } = launch();
+    await until(() => order.includes('transcribe'));
+
+    await expect(rec.pendingTakeCount()).resolves.toBe(1);
+
+    transcribe.settle('I feel sad today, again');
+    await until(() => mockDeleteAsync.mock.calls.length === 1);
   });
 
   // The bootstrap redeem runs early: a merge can be proven before the sweep has read the queue,
@@ -586,9 +645,13 @@ describe('queue writes around a merge', () => {
     expect(stored()).toEqual([take('1', 'anon-a'), take('2', 'other-c')]);
 
     live = 'perm-b';
+    cb.onPending.mockClear();
     await rec.resumeTranscriptionForSession();
     await settleAll();
-    expect(cb.onPending).not.toHaveBeenCalled();
+    expect(cb.onPending.mock.calls).toEqual([
+      ['1', 0, null, 1000, 'stranded'],
+      ['2', 0, null, 1000, 'stranded'],
+    ]);
     expect(mockTranscribe).not.toHaveBeenCalled();
     expect(stored()).toEqual([take('1', 'anon-a'), take('2', 'other-c')]);
   });

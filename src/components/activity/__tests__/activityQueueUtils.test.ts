@@ -51,6 +51,7 @@ describe('buildActivityQueueItems', () => {
     ['transcribing', 'running'],
     ['offline', 'paused'],
     ['failed', 'failed'],
+    ['stranded', 'failed'],
   ] as const)('maps a %s take into the %s queue state', (status, state) => {
     const [item] = buildActivityQueueItems([], [makePending({ status })]);
     expect(item).toMatchObject({ kind: 'pending', state });

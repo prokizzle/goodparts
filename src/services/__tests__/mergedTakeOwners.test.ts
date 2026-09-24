@@ -40,7 +40,7 @@ describe('parseMergedTakeOwners', () => {
     },
   );
 
-  it('drops entries that do not name two different non-empty uids', () => {
+  it('drops entries that do not name two different non-empty uids, and says the list is short', () => {
     const raw = JSON.stringify([
       null,
       5,
@@ -54,7 +54,17 @@ describe('parseMergedTakeOwners', () => {
       aToB,
     ]);
 
-    expect(parseMergedTakeOwners(raw)).toStrictEqual({ owners: [aToB], corrupt: false });
+    expect(parseMergedTakeOwners(raw)).toStrictEqual({ owners: [aToB], corrupt: true });
+  });
+
+  // The hole the unreadable-value fix left open: the value parses, the survivors look like the
+  // whole list, and a mapping the count needs is simply gone. Nothing in `{from}` says whether its
+  // destination was never written or was lost, so the reader cannot rule out the second (GOO-591).
+  it('reports a value that lost its only entry, rather than reading it as no merges', () => {
+    expect(parseMergedTakeOwners(JSON.stringify([{ from: 'anon-a' }]))).toStrictEqual({
+      owners: [],
+      corrupt: true,
+    });
   });
 
   it('drops both halves of a chain, so no uid resolves two hops', () => {
@@ -63,7 +73,7 @@ describe('parseMergedTakeOwners', () => {
       { from: 'anon-x', to: 'perm-c' },
     ]);
 
-    expect(parseMergedTakeOwners(raw).owners).toStrictEqual([]);
+    expect(parseMergedTakeOwners(raw)).toStrictEqual({ owners: [], corrupt: true });
   });
 
   it('drops a chain whose second hop names a permanent account as a source', () => {
@@ -71,27 +81,36 @@ describe('parseMergedTakeOwners', () => {
     // take of perm-b, an account nothing in this list proves a merge for, into perm-c.
     const raw = JSON.stringify([aToB, { from: 'perm-b', to: 'perm-c' }]);
 
-    expect(parseMergedTakeOwners(raw).owners).toStrictEqual([]);
+    expect(parseMergedTakeOwners(raw)).toStrictEqual({ owners: [], corrupt: true });
   });
 
-  it('keeps the first entry for a source listed twice', () => {
+  it('keeps the first entry for a source listed twice, and reports the destination it lost', () => {
     const raw = JSON.stringify([aToB, { from: 'anon-a', to: 'perm-c' }]);
 
-    expect(parseMergedTakeOwners(raw).owners).toStrictEqual([aToB]);
+    expect(parseMergedTakeOwners(raw)).toStrictEqual({ owners: [aToB], corrupt: true });
   });
 
-  it('keeps only the two uids of each entry', () => {
+  it('keeps only the two uids of each entry, and a field it does not read is not a loss', () => {
+    // An older bundle reading what a newer one wrote. The pair still resolves, so the count may
+    // answer from it; a shape this one cannot read pair-by-pair belongs under a new storage key.
     const raw = JSON.stringify([{ ...aToB, note: 'extra' }]);
 
-    expect(parseMergedTakeOwners(raw).owners).toStrictEqual([aToB]);
+    expect(parseMergedTakeOwners(raw)).toStrictEqual({ owners: [aToB], corrupt: false });
   });
 
-  it('caps the list at the newest entries', () => {
+  it('reads a pair listed twice as the one mapping it is, with nothing lost', () => {
+    const raw = JSON.stringify([aToB, { ...aToB }]);
+
+    expect(parseMergedTakeOwners(raw)).toStrictEqual({ owners: [aToB], corrupt: false });
+  });
+
+  it('caps the list at the newest entries, and cannot vouch for the ones past the cap', () => {
     const stored = pairs(MAX_MERGED_TAKE_OWNERS + 4);
 
-    expect(parseMergedTakeOwners(JSON.stringify(stored)).owners).toStrictEqual(
-      stored.slice(0, MAX_MERGED_TAKE_OWNERS),
-    );
+    expect(parseMergedTakeOwners(JSON.stringify(stored))).toStrictEqual({
+      owners: stored.slice(0, MAX_MERGED_TAKE_OWNERS),
+      corrupt: true,
+    });
   });
 
   it('round-trips a serialized list', () => {
@@ -100,6 +119,19 @@ describe('parseMergedTakeOwners', () => {
     expect(parseMergedTakeOwners(serializeMergedTakeOwners(list))).toStrictEqual({
       owners: list,
       corrupt: false,
+    });
+  });
+
+  // The one value the writer can produce that its own reader will not take back whole. `capped`
+  // evicts nothing while the queue is unreadable, so memory — and then the stored value — can pass
+  // the cap. Short and `corrupt` beats short and confident: the count then refuses to answer.
+  it('reports a list the writer grew past the cap, rather than reading it short and clean', () => {
+    const grown = withMergedTakeOwner(pairs(MAX_MERGED_TAKE_OWNERS), aToB, null);
+
+    expect(grown).toHaveLength(MAX_MERGED_TAKE_OWNERS + 1);
+    expect(parseMergedTakeOwners(serializeMergedTakeOwners(grown))).toStrictEqual({
+      owners: grown.slice(0, MAX_MERGED_TAKE_OWNERS),
+      corrupt: true,
     });
   });
 });
