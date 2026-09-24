@@ -11,7 +11,13 @@ import type { RevenueCatErrorDetails } from '../errors';
 jest.mock('@sentry/react-native', () => ({ captureMessage: jest.fn(), captureException: jest.fn() }));
 jest.mock('react-native-purchases', () => ({
   __esModule: true,
-  default: { getCustomerInfo: jest.fn(), getStorefront: jest.fn() },
+  default: {
+    getCustomerInfo: jest.fn(),
+    getStorefront: jest.fn(),
+    purchasePackage: jest.fn(),
+    purchaseStoreProduct: jest.fn(),
+    restorePurchases: jest.fn(),
+  },
 }));
 jest.mock('../config', () => ({
   ENTITLEMENT_ID: 'GoodParts Pro',
@@ -32,7 +38,13 @@ jest.mock('../../store/journalStore', () => ({
 }));
 
 const mockLoad = loadPaywallProducts as jest.Mock;
-const mockPurchases = Purchases as unknown as { getCustomerInfo: jest.Mock; getStorefront: jest.Mock };
+const mockPurchases = Purchases as unknown as {
+  getCustomerInfo: jest.Mock;
+  getStorefront: jest.Mock;
+  purchasePackage: jest.Mock;
+  purchaseStoreProduct: jest.Mock;
+  restorePurchases: jest.Mock;
+};
 const EXHAUST_MS = PRODUCT_RETRY_DELAYS_MS.reduce((sum, ms) => sum + ms, 0);
 
 const configError: RevenueCatErrorDetails = {
@@ -380,5 +392,74 @@ describe('RevenueCatProvider product loading', () => {
     expect(lastSeen.productsUnavailable).toBe(false);
     expect(errorSpy).not.toHaveBeenCalled();
     errorSpy.mockRestore();
+  });
+});
+
+describe('RevenueCatProvider purchase failures', () => {
+  const storeProblem = Object.assign(new Error('There was a problem with the App Store.'), {
+    code: '2',
+    userInfo: {
+      readableErrorCode: 'STORE_PROBLEM',
+      NSUnderlyingError: {
+        code: 0,
+        domain: 'SKErrorDomain',
+        userInfo: { NSLocalizedDescription: 'Cannot connect to iTunes Store' },
+      },
+    },
+  });
+  const annual = { identifier: '$rc_annual', product: { identifier: 'com.feelingmindful.goodparts.annual' } };
+
+  beforeEach(() => mockLoad.mockResolvedValue(sellable));
+
+  it('reports a failed package purchase with the StoreKit cause and the package it was buying', async () => {
+    mockPurchases.purchasePackage.mockRejectedValue(storeProblem);
+    await mount();
+    await expect(current().purchasePackage(annual as never)).rejects.toBe(storeProblem);
+    expect(Sentry.captureException).toHaveBeenCalledWith(storeProblem, {
+      tags: expect.objectContaining({
+        operation: 'purchase_package',
+        flow: 'purchasePackage',
+        readable_error_code: 'STORE_PROBLEM',
+        underlying_domain: 'SKErrorDomain',
+        underlying_code: '0',
+      }),
+      extra: expect.objectContaining({
+        underlying_error_message: 'Cannot connect to iTunes Store',
+        product_id: 'com.feelingmindful.goodparts.annual',
+        package_identifier: '$rc_annual',
+      }),
+    });
+  });
+
+  it('reports a failed product purchase with the product it was buying', async () => {
+    mockPurchases.purchaseStoreProduct.mockRejectedValue(storeProblem);
+    await mount();
+    const monthly = { identifier: 'com.feelingmindful.goodparts.monthly' };
+    await expect(current().purchaseProduct(monthly as never)).rejects.toBe(storeProblem);
+    expect(Sentry.captureException).toHaveBeenCalledWith(storeProblem, {
+      tags: expect.objectContaining({ operation: 'purchase_product', flow: 'purchaseProduct' }),
+      extra: expect.objectContaining({ product_id: 'com.feelingmindful.goodparts.monthly', package_identifier: null }),
+    });
+  });
+
+  it('reports a failed restore with the SDK codes and no product', async () => {
+    mockPurchases.restorePurchases.mockRejectedValue(storeProblem);
+    await mount();
+    await expect(current().restorePurchases()).rejects.toBe(storeProblem);
+    expect(Sentry.captureException).toHaveBeenCalledWith(storeProblem, {
+      tags: expect.objectContaining({
+        phase: 'restore',
+        operation: 'restore_purchases',
+        rc_error_code: '2',
+      }),
+      extra: expect.objectContaining({ product_id: null }),
+    });
+  });
+
+  it('still leaves a cancelled purchase unreported', async () => {
+    mockPurchases.purchasePackage.mockRejectedValue({ userCancelled: true });
+    await mount();
+    await expect(current().purchasePackage(annual as never)).rejects.toEqual({ userCancelled: true });
+    expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 });

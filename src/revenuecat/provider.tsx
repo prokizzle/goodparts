@@ -20,6 +20,7 @@ import {
   readStorefrontCountry,
   ProductsUnavailableReason,
 } from './productLoadReport';
+import { buildPurchaseFailureContext } from './purchaseFailureReport';
 import { useJournalStore } from '../store/journalStore';
 
 interface RCContextValue {
@@ -312,14 +313,10 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
       // Skip Sentry for user cancellations and for the expected "unavailable"
       // error when bootstrap already failed (avoids low-signal noise per attempt).
       if (!isPurchaseUserCancelled(e) && !error) {
-        Sentry.captureException(e, {
-          tags: {
-            module: 'revenuecat',
-            phase: 'purchase',
-            operation: 'purchase_package',
-            flow: 'purchasePackage',
-          },
-        });
+        Sentry.captureException(e, buildPurchaseFailureContext(e, 'purchase_package', {
+          productId: pkg.product.identifier,
+          packageIdentifier: pkg.identifier,
+        }));
       }
       throw e;
     }
@@ -332,14 +329,9 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
       setCustomerInfo(info); return info;
     } catch (e) {
       if (!isPurchaseUserCancelled(e) && !error) {
-        Sentry.captureException(e, {
-          tags: {
-            module: 'revenuecat',
-            phase: 'purchase',
-            operation: 'purchase_product',
-            flow: 'purchaseProduct',
-          },
-        });
+        Sentry.captureException(e, buildPurchaseFailureContext(e, 'purchase_product', {
+          productId: product.identifier,
+        }));
       }
       throw e;
     }
@@ -355,14 +347,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
       const info = await Purchases.restorePurchases();
       setCustomerInfo(info); return info;
     } catch (e) {
-      Sentry.captureException(e, {
-        tags: {
-          module: 'revenuecat',
-          phase: 'restore',
-          operation: 'restore_purchases',
-          flow: 'restorePurchasesRevenueCat',
-        },
-      });
+      Sentry.captureException(e, buildPurchaseFailureContext(e, 'restore_purchases'));
       throw e;
     }
   }, [error]);
