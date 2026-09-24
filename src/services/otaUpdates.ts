@@ -4,7 +4,19 @@
 // next cold start. We never call reloadAsync mid-session — this is a
 // journaling app, and an unexpected reload could interrupt an active
 // recording or lose an in-progress entry.
+//
+// The native module already checks on every cold start (app.json sets only an
+// update `url`, so checkOnLaunch is ALWAYS), so JS checks only on a return to
+// the foreground. Failures from both reach Sentry through the native state
+// machine; see otaFailureReport.ts (GOO-533).
+import * as Sentry from '@sentry/react-native';
 import * as Updates from 'expo-updates';
+import { AppState } from 'react-native';
+import { loadExpoNetwork } from './expoNetwork';
+import { isOnline } from './network';
+import { buildOtaFailureCapture, createOtaFailureTracker } from './otaFailureReport';
+import type { OtaBuildInfo, OtaErrorContext, OtaFailure } from './otaFailureReport';
+import { addAppBreadcrumb } from './sentry';
 
 export const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 
@@ -36,8 +48,10 @@ export function shouldThrottleCheck(
 
 /**
  * Check for an OTA update and download it if one is available.
- * Errors (offline, server unreachable) are swallowed by design — the app
- * simply keeps running the current bundle.
+ * Errors (offline, server unreachable) never reach the caller — the app
+ * simply keeps running the current bundle. The native state machine records
+ * the failure, and startOtaMonitoring reports it; the breadcrumb here keeps
+ * JS-level rejections that never reach that machine on the trail.
  */
 export async function checkAndFetchUpdate(isDev: boolean = __DEV__): Promise<OTACheckResult> {
   if (!isOTAEnabled(isDev)) return 'disabled';
@@ -46,7 +60,8 @@ export async function checkAndFetchUpdate(isDev: boolean = __DEV__): Promise<OTA
     if (!check.isAvailable) return 'no-update';
     await Updates.fetchUpdateAsync();
     return 'fetched';
-  } catch {
+  } catch (e) {
+    addAppBreadcrumb('ota', 'OTA check or fetch failed', { error: e instanceof Error ? e.message : String(e) }, 'warning');
     return 'error';
   }
 }
@@ -71,5 +86,79 @@ export function createUpdateCheckRunner(
       lastCheckAt = now;
       return checkAndFetchUpdate(isDev);
     },
+  };
+}
+
+/** Set by the first startOtaMonitoring in this process, whose cold start the native launch check covered. */
+let startedInProcess = false;
+
+/**
+ * False only when the device is known to be offline. Unknown counts as online, so an outage
+ * of the update server is never mistaken for a phone without signal.
+ */
+async function isDeviceOnline(): Promise<boolean> {
+  try {
+    const network = loadExpoNetwork();
+    return network ? isOnline(await network.getNetworkStateAsync()) : true;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * A new failure becomes an event only while the device is online. An offline phone failing to
+ * reach the update server is expected, and every offline cold start would otherwise send one.
+ */
+async function reportNewFailure(failure: OtaFailure, build: OtaBuildInfo): Promise<void> {
+  if (await isDeviceOnline()) {
+    const { message, context } = buildOtaFailureCapture(failure, build);
+    Sentry.captureMessage(message, context);
+    return;
+  }
+  addAppBreadcrumb('ota', 'OTA update failed while offline', { phase: failure.phase, error: failure.message }, 'warning');
+}
+
+/**
+ * Runs for the life of the root layout: checks when the app returns to the
+ * foreground (throttled), and reports update failures from the native launch
+ * check and from those foreground checks alike. Returns the cleanup.
+ *
+ * The first start in a process does not check: the native launch check has
+ * just done one, and a JS check racing it only repeats the request. A later
+ * start is the root layout remounting in a process that is still alive
+ * (Android 7-11 relaunched after Back, or an activity recreated by a locale or
+ * font-size change), where nothing has checked, so it checks right away.
+ */
+export function startOtaMonitoring(isDev: boolean = __DEV__): () => void {
+  if (!isOTAEnabled(isDev)) return () => {};
+
+  const runner = createUpdateCheckRunner(UPDATE_CHECK_INTERVAL_MS, isDev);
+  if (startedInProcess) void runner.run();
+  startedInProcess = true;
+
+  const appStateSub = AppState.addEventListener('change', (state) => {
+    if (state === 'active') void runner.run();
+  });
+
+  const build: OtaBuildInfo = {
+    channel: Updates.channel,
+    runtimeVersion: Updates.runtimeVersion,
+    updateId: Updates.updateId,
+  };
+  const track = createOtaFailureTracker();
+  const onContext = (context: OtaErrorContext) => {
+    const { appeared, reworded } = track(context);
+    for (const failure of appeared) void reportNewFailure(failure, build);
+    for (const failure of reworded) {
+      addAppBreadcrumb('ota', 'OTA update failure reworded', { phase: failure.phase, error: failure.message }, 'warning');
+    }
+  };
+  // A launch check that failed before this listener attached is already on the context.
+  onContext(Updates.latestContext);
+  const stateSub = Updates.addUpdatesStateChangeListener((event) => onContext(event.context));
+
+  return () => {
+    appStateSub.remove();
+    stateSub.remove();
   };
 }

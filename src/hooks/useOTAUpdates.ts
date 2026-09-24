@@ -1,19 +1,11 @@
 import { useEffect } from 'react';
-import { AppState } from 'react-native';
-import { createUpdateCheckRunner } from '../services/otaUpdates';
+import { startOtaMonitoring } from '../services/otaUpdates';
 
 /**
- * Checks for OTA updates on mount and whenever the app returns to the
- * foreground. Throttling, timestamps, and fetch policy all live in the
- * tested createUpdateCheckRunner service — this hook is pure AppState wiring.
+ * Checks for OTA updates whenever the app returns to the foreground, and reports
+ * update failures. All of it lives in the tested startOtaMonitoring service —
+ * this hook only ties it to the root layout's lifetime.
  */
 export function useOTAUpdates(): void {
-  useEffect(() => {
-    const runner = createUpdateCheckRunner();
-    runner.run().catch(() => {});
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') runner.run().catch(() => {});
-    });
-    return () => sub.remove();
-  }, []);
+  useEffect(() => startOtaMonitoring(), []);
 }
