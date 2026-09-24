@@ -34,8 +34,8 @@ Use `eas build --profile development` for a dev client build. **Expo Go is not s
 ## Testing Instructions
 
 ```bash
-npm test              # All tests (jest-expo preset)
-npm run test:ci       # CI mode with --forceExit --coverage
+npm test              # All tests (jest-expo preset), no coverage check
+npm run test:ci       # CI mode with --forceExit --coverage; the only run that checks the coverage threshold
 npx jest path/to/test # Single test file
 ```
 
@@ -101,7 +101,7 @@ Production builds require these EAS environment variables:
 ## PR Instructions
 
 - Title format: `<type>: <description>` (feat, fix, refactor, docs, test, chore, perf, ci)
-- Run `npm run typecheck` and `npm test` before pushing.
+- Run `npm run typecheck` and `npm run test:ci` before pushing.
 - Keep PRs small and focused.
 
 ## Security
@@ -136,7 +136,7 @@ Production builds require these EAS environment variables:
 - [ ] Code follows documented patterns
 - [ ] Documented decisions respected
 - [ ] `npm run typecheck` clean
-- [ ] `npm test` passing, coverage threshold met
+- [ ] `npm run test:ci` passing, coverage threshold met
 - [ ] Context updated to reflect the change
 - [ ] Changelog updated
 

@@ -21,8 +21,9 @@ eas build --profile production   # Production build
 eas submit --profile production   # Submit to App Store; Android: draft on the production track (docs/android-play-release-runbook.md)
 ```
 
-Tests live in `__tests__/**/*.test.ts` or `__tests__/**/*.test.tsx`. Coverage threshold: 100% on
-`src/**/*.ts` — **minus the `collectCoverageFrom` exclusion list** in package.json, including
+Tests live in `__tests__/**/*.test.ts` or `__tests__/**/*.test.tsx`. Coverage threshold, checked
+only by `npm run test:ci` (plain `npm test` never collects coverage): 100% on `src/**/*.ts` —
+**minus the `collectCoverageFrom` exclusion list** in package.json, including
 `supabase/secureStorage.ts`, `store/journalStore.ts`, and effectful hooks. `services/recording.ts`
 is covered at 100% by native-edge lifecycle and queue harnesses.
 
