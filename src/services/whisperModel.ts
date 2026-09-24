@@ -50,10 +50,27 @@ interface WhisperContext {
      */
     stop?: () => void | Promise<void>;
   };
+  /**
+   * whisper.rn's native teardown — frees the ~148MB in-memory model. Optional/
+   * defensively typed: older whisper.rn builds, and this file's own test mocks,
+   * may not expose it.
+   */
+  release?: () => Promise<void>;
 }
 
 let context: WhisperContext | null = null;
 let contextInFlight: Promise<WhisperContext> | null = null;
+// Tracks a fire-and-forget native teardown (releaseWhisperContext) still in
+// flight, so a re-init started right after (e.g. backgrounding immediately
+// followed by foregrounding) waits for the OLD native context to actually
+// free before initWhisper() starts a new one — two live native whisper.rn
+// contexts is not a state the single-flight design was built to survive.
+let releaseInFlight: Promise<void> | null = null;
+// Bound the wait on a pending native release: it should already resolve fast
+// (releaseInFlight's own .catch/.finally clear it on any outcome), but a
+// stuck native call must not hang ensureContext() forever — the caller
+// waiting on it may be a foreground return the user is staring at.
+const RELEASE_WAIT_TIMEOUT_MS = 10_000;
 let lastDownloadProgress = 0;
 const downloadProgressListeners = new Set<(fraction: number) => void>();
 
@@ -433,6 +450,21 @@ export async function ensureContext(
 
   contextInFlight = (async () => {
     try {
+      if (releaseInFlight) {
+        try {
+          await withTimeout(releaseInFlight, RELEASE_WAIT_TIMEOUT_MS, 'Whisper release wait timed out');
+        } catch (waitError) {
+          // releaseInFlight itself never rejects (its own .catch swallows the
+          // native error), so the only way to land here is withTimeout's own
+          // timeout rejection — always an Error. Proceed anyway: `context` was
+          // already dropped by releaseWhisperContext(), so a new init is the
+          // only path forward regardless of whether the OLD native teardown
+          // ever actually finishes.
+          Sentry.captureException(waitError as Error, {
+            tags: { flow: 'ensureContext', operation: 'awaitReleaseInFlight' },
+          });
+        }
+      }
       const filePath = await ensureModelDownloaded(onDownloadProgress);
       // Size validation above owns corrupt-file cleanup. Native init errors are
       // opaque (including memory pressure), not evidence that validated bytes are bad.
@@ -467,6 +499,17 @@ export async function ensureContext(
   })();
 
   return contextInFlight;
+}
+
+/**
+ * True while a native context is being downloaded/initialized, from ANY
+ * caller — this hook's own warm-up, onboarding, or Settings all funnel
+ * through the same module-level ensureContext()/contextInFlight. A caller
+ * deciding whether it is safe to release the context must check this rather
+ * than its own local "am I preparing" flag, which only reflects calls IT made.
+ */
+export function isContextInitializing(): boolean {
+  return contextInFlight !== null;
 }
 
 // Bound the background transcribe so a wedged native call can't latch the
@@ -523,7 +566,34 @@ async function transcribeWithWhisper(
 }
 
 export function releaseWhisperContext(): void {
+  const ctx = context;
   context = null;
+  if (!ctx || typeof ctx.release !== 'function') return;
+  // Fire-and-forget from the caller's perspective (an app backgrounding must
+  // not block on native teardown) — but ensureContext() awaits this via
+  // releaseInFlight before starting a new initWhisper(), so a fast
+  // background-then-foreground can't run two native contexts at once.
+  try {
+    const thisRelease: Promise<void> = ctx.release()
+      .catch((error: unknown) => {
+        Sentry.captureException(error instanceof Error ? error : new Error(String(error)), {
+          tags: { flow: 'releaseWhisperContext' },
+        });
+      })
+      .finally(() => {
+        // Only clear the shared slot if it's still THIS release — a slower
+        // earlier release settling after a newer one started must not null
+        // out the newer one's still-pending reference out from under it.
+        if (releaseInFlight === thisRelease) releaseInFlight = null;
+      });
+    releaseInFlight = thisRelease;
+  } catch (error) {
+    // Defensively typed release() — a build whose binding throws synchronously
+    // instead of rejecting must not crash the caller (an AppState listener).
+    Sentry.captureException(error instanceof Error ? error : new Error(String(error)), {
+      tags: { flow: 'releaseWhisperContext', operation: 'syncThrow' },
+    });
+  }
 }
 
 export function createWhisperTranscriber(): Transcriber {

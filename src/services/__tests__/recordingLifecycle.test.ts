@@ -222,6 +222,12 @@ it('stopping an idle recorder is safe and engine preparation/release follow the 
   expect(mockWhisperPrepare).toHaveBeenCalled();
   mockEngine = 'unknown'; await rec.prefetchWhisperModel();
 });
+it('reports transcription in-flight state from the queue runtime', () => {
+  expect(rec.isTranscriptionInFlight()).toBe(false);
+  runtime.transcribeInFlight = true;
+  expect(rec.isTranscriptionInFlight()).toBe(true);
+  runtime.transcribeInFlight = false;
+});
 
 it('deduplicates discards and reports a retry whose durable record is missing', async () => {
   await flush();

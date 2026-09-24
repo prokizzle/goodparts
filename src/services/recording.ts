@@ -52,10 +52,10 @@ import type { Transcriber } from './transcription/types';
 import { activeTranscriberId } from './transcription/registry';
 import { cloudAssemblyAITranscriber } from './transcription/cloudAssemblyAI';
 import { withTimeout } from './recordingAsync';
-import { createWhisperTranscriber, isWhisperModelDownloaded } from './whisperModel';
+import { createWhisperTranscriber, isWhisperModelDownloaded, isContextInitializing } from './whisperModel';
 import { isEyesClosedRecordingEnabled } from './eyesClosedMode';
 import type { TakeMode } from './eyesClosedSession';
-export { isWhisperModelDownloaded };
+export { isWhisperModelDownloaded, isContextInitializing };
 import { whisperCacheDir, wavPathForJob } from './recordingPaths';
 import {
   CONTEXT_READY_TIMEOUT_MS,
@@ -1384,4 +1384,9 @@ export async function stopRecording(
 
 export function releaseWhisper(): void {
   getActiveTranscriber().release();
+}
+
+/** True while the single-flight worker is actively transcribing a job. */
+export function isTranscriptionInFlight(): boolean {
+  return queueRuntime.transcribeInFlight;
 }

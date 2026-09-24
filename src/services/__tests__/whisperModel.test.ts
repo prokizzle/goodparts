@@ -99,6 +99,160 @@ it('validates cache size, shares preparation, releases and reinitializes', async
   expect(mockInit).toHaveBeenCalledTimes(2);
 });
 
+it('frees the native context on release and reports a failed teardown to Sentry without throwing', async () => {
+  files.set(PATH, { exists: true, size: SIZE });
+  const nativeRelease = jest.fn().mockRejectedValue(new Error('native release failed'));
+  mockInit.mockResolvedValueOnce({ transcribe, release: nativeRelease });
+  await model.ensureContext();
+  expect(() => model.releaseWhisperContext()).not.toThrow();
+  expect(nativeRelease).toHaveBeenCalledTimes(1);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(Sentry.captureException).toHaveBeenCalledWith(
+    expect.any(Error),
+    expect.objectContaining({ tags: expect.objectContaining({ flow: 'releaseWhisperContext' }) }),
+  );
+});
+
+it('tolerates a context with no native release (older whisper.rn / not yet initialized)', () => {
+  expect(() => model.releaseWhisperContext()).not.toThrow();
+});
+
+it('waits for a pending native release before starting a new native init, so no two contexts are ever live', async () => {
+  files.set(PATH, { exists: true, size: SIZE });
+  let resolveRelease!: () => void;
+  const nativeRelease = jest.fn(() => new Promise<void>(resolve => { resolveRelease = resolve; }));
+  mockInit.mockResolvedValueOnce({ transcribe, release: nativeRelease });
+  await model.ensureContext();
+  expect(mockInit).toHaveBeenCalledTimes(1);
+  model.releaseWhisperContext();
+  mockInit.mockResolvedValueOnce({ transcribe });
+  let settled = false;
+  const ensurePromise = model.ensureContext().then(ctx => { settled = true; return ctx; });
+  // Flush microtasks without resolving the native release; ensureContext must
+  // still be waiting on it, so a second initWhisper() has not fired yet.
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  expect(settled).toBe(false);
+  expect(mockInit).toHaveBeenCalledTimes(1);
+  resolveRelease();
+  await ensurePromise;
+  expect(settled).toBe(true);
+  expect(mockInit).toHaveBeenCalledTimes(2);
+});
+
+it('proceeds with a new init after RELEASE_WAIT_TIMEOUT_MS if the native release never resolves', async () => {
+  files.set(PATH, { exists: true, size: SIZE });
+  const nativeRelease = jest.fn(() => new Promise<void>(() => {})); // never settles
+  mockInit.mockResolvedValueOnce({ transcribe, release: nativeRelease });
+  await model.ensureContext();
+  model.releaseWhisperContext();
+  mockInit.mockResolvedValueOnce({ transcribe });
+  let settled = false;
+  const ensurePromise = model.ensureContext().then(ctx => { settled = true; return ctx; });
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  expect(settled).toBe(false);
+  await jest.advanceTimersByTimeAsync(10_000); // RELEASE_WAIT_TIMEOUT_MS
+  await ensurePromise;
+  expect(settled).toBe(true);
+  expect(mockInit).toHaveBeenCalledTimes(2);
+  expect(Sentry.captureException).toHaveBeenCalledWith(
+    expect.any(Error),
+    expect.objectContaining({ tags: expect.objectContaining({ operation: 'awaitReleaseInFlight' }) }),
+  );
+});
+
+it('does not let a stale, still-pending release null out a NEWER release that is genuinely in flight', async () => {
+  files.set(PATH, { exists: true, size: SIZE });
+  let resolveRelease1!: () => void;
+  const nativeRelease1 = jest.fn(() => new Promise<void>(resolve => { resolveRelease1 = resolve; }));
+  mockInit.mockResolvedValueOnce({ transcribe, release: nativeRelease1 });
+  await model.ensureContext(); // ctx1
+  model.releaseWhisperContext(); // releaseInFlight = P1 (ctx1's release, pending forever until resolved)
+
+  let resolveRelease2!: () => void;
+  const nativeRelease2 = jest.fn(() => new Promise<void>(resolve => { resolveRelease2 = resolve; }));
+  mockInit.mockResolvedValueOnce({ transcribe, release: nativeRelease2 });
+  // P1 never resolves in time — ensureContext() times out waiting on it and proceeds to ctx2.
+  const secondEnsure = model.ensureContext();
+  await jest.advanceTimersByTimeAsync(10_000); // RELEASE_WAIT_TIMEOUT_MS
+  await secondEnsure; // ctx2
+  expect(mockInit).toHaveBeenCalledTimes(2);
+
+  model.releaseWhisperContext(); // releaseInFlight = P2 (ctx2's release, still genuinely pending)
+  resolveRelease1(); // the stale P1 finally resolves — must NOT clear releaseInFlight (it now holds P2)
+  // Let P1's .catch/.finally actually run (not just get scheduled) BEFORE
+  // starting the next ensureContext() call, so it reads whatever releaseInFlight
+  // was left as — the bug this guards is exposed only from a FRESH read after
+  // the stale finally has already (wrongly) cleared it.
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+
+  mockInit.mockResolvedValueOnce({ transcribe });
+  let thirdSettled = false;
+  const thirdEnsure = model.ensureContext().then(ctx => { thirdSettled = true; return ctx; });
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  // If P1's finally had wrongly nulled releaseInFlight, this would already be
+  // waiting on nothing and call initWhisper() a third time immediately —
+  // while ctx2's real native teardown (P2) is still in flight.
+  expect(thirdSettled).toBe(false);
+  expect(mockInit).toHaveBeenCalledTimes(2);
+
+  resolveRelease2(); // now P2 (the genuinely current release) resolves
+  await thirdEnsure;
+  expect(thirdSettled).toBe(true);
+  expect(mockInit).toHaveBeenCalledTimes(3);
+});
+
+it('reports a native release() that throws synchronously instead of rejecting', async () => {
+  files.set(PATH, { exists: true, size: SIZE });
+  const nativeRelease = jest.fn(() => { throw new Error('sync release failure'); });
+  mockInit.mockResolvedValueOnce({ transcribe, release: nativeRelease });
+  await model.ensureContext();
+  expect(() => model.releaseWhisperContext()).not.toThrow();
+  expect(Sentry.captureException).toHaveBeenCalledWith(
+    expect.any(Error),
+    expect.objectContaining({ tags: expect.objectContaining({ operation: 'syncThrow' }) }),
+  );
+});
+
+it('normalizes a non-Error synchronous throw from a native release()', async () => {
+  files.set(PATH, { exists: true, size: SIZE });
+  const nativeRelease = jest.fn(() => { throw 'sync release failure'; });
+  mockInit.mockResolvedValueOnce({ transcribe, release: nativeRelease });
+  await model.ensureContext();
+  expect(() => model.releaseWhisperContext()).not.toThrow();
+  expect(Sentry.captureException).toHaveBeenCalledWith(
+    expect.any(Error),
+    expect.objectContaining({ tags: expect.objectContaining({ operation: 'syncThrow' }) }),
+  );
+});
+
+it('reports whether a context is being downloaded/initialized', async () => {
+  files.set(PATH, { exists: true, size: SIZE });
+  expect(model.isContextInitializing()).toBe(false);
+  let resolveInit!: (ctx: unknown) => void;
+  mockInit.mockImplementationOnce(() => new Promise(resolve => { resolveInit = resolve; }));
+  const ensurePromise = model.ensureContext();
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  expect(model.isContextInitializing()).toBe(true);
+  resolveInit({ transcribe });
+  await ensurePromise;
+  expect(model.isContextInitializing()).toBe(false);
+});
+
+it('normalizes a non-Error native teardown rejection before reporting it', async () => {
+  files.set(PATH, { exists: true, size: SIZE });
+  const nativeRelease = jest.fn().mockRejectedValue('native release failed');
+  mockInit.mockResolvedValueOnce({ transcribe, release: nativeRelease });
+  await model.ensureContext();
+  model.releaseWhisperContext();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(Sentry.captureException).toHaveBeenCalledWith(
+    expect.any(Error),
+    expect.objectContaining({ tags: expect.objectContaining({ flow: 'releaseWhisperContext' }) }),
+  );
+});
+
 it('downloads, reports bounded progress, and only purges obsolete model files', async () => {
   fs.readDirectoryAsync.mockResolvedValue(['ggml-old.bin', WHISPER_MODEL_FILENAME, 'recording-1.wav']);
   const progress = jest.fn();
