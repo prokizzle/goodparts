@@ -31,7 +31,10 @@ let mockSetFlowStatus: (status: FlowStatus) => void = () => {};
 // The options the provider last handed the flow. The real hook keeps them in a ref that the
 // module-level transcription callbacks read, so the last render's copy is the one that runs,
 // and it keeps running after the provider unmounts.
-let mockFlowOptions: { addPendingTranscription: (pending: PendingTranscription) => void } | null = null;
+let mockFlowOptions: {
+  addPendingTranscription: (pending: PendingTranscription) => void;
+  onTakeSettled: (takeKey: string | null, saved: boolean) => void;
+} | null = null;
 let mockEngine = 'whisperOnDevice';
 let mockModelPhase = 'ready';
 let mockTrialBlocked = false;
@@ -45,7 +48,7 @@ jest.mock('../../../store/journalStore', () => ({
 // capture starts and when any surface (the sheet, an auto-stop) ends the take, and leave a status
 // behind as a take does.
 jest.mock('../../../hooks/useRecordingFlow', () => ({
-  useRecordingFlow: (options: { addPendingTranscription: (pending: PendingTranscription) => void }) => {
+  useRecordingFlow: (options: NonNullable<typeof mockFlowOptions>) => {
     const { useState } = jest.requireActual<typeof import('react')>('react');
     const [isRecording, setIsRecording] = useState(false);
     const [status, setStatus] = useState<FlowStatus>({ error: null, hint: null });
@@ -147,6 +150,7 @@ async function queueTake(promptId: string | null) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockStore.uid = 'owner';
   mockFlowOptions = null;
   mockHandleMic.mockResolvedValue(undefined);
   mockEngine = 'whisperOnDevice';
@@ -157,7 +161,7 @@ beforeEach(() => {
 it('retires the answered prompt once when its take stops', async () => {
   await render(<RecordingProvider><Controls /></RecordingProvider>);
   await press('Answer s1');
-  expect(mockHandleMic).toHaveBeenCalledWith('s1', null);
+  expect(mockHandleMic).toHaveBeenCalledWith('s1', null, null);
 
   await act(async () => mockSetRecording(true));
   expect(mockRetire).not.toHaveBeenCalled();
@@ -199,7 +203,7 @@ it('retires the prompt of a take held for cloud consent and started on accept', 
   expect(mockHandleMic).not.toHaveBeenCalled();
 
   await press('Accept');
-  expect(mockHandleMic).toHaveBeenCalledWith('s1', null);
+  expect(mockHandleMic).toHaveBeenCalledWith('s1', null, null);
   await recordThenStop();
   expect(mockRetire).toHaveBeenCalledTimes(1);
   expect(mockRetire).toHaveBeenCalledWith('s1');
@@ -226,7 +230,7 @@ describe('a blocked start does not consume its prompt, even when a later free ta
 
     mockTrialBlocked = false;
     await press('Speak freely');
-    expect(mockHandleMic).toHaveBeenCalledWith(null, null);
+    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null);
     await recordThenStop();
     expect(mockRetire).not.toHaveBeenCalled();
   });
@@ -240,7 +244,7 @@ describe('a blocked start does not consume its prompt, even when a later free ta
     mockModelPhase = 'ready';
     await screen.rerender(<RecordingProvider><Controls /></RecordingProvider>);
     await press('Speak freely');
-    expect(mockHandleMic).toHaveBeenCalledWith(null, null);
+    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null);
     await recordThenStop();
     expect(mockRetire).not.toHaveBeenCalled();
   });
@@ -255,7 +259,7 @@ describe('a blocked start does not consume its prompt, even when a later free ta
     // The free take asks again, and is accepted.
     await press('Speak freely');
     await press('Accept');
-    expect(mockHandleMic).toHaveBeenCalledWith(null, null);
+    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null);
     await recordThenStop();
     expect(mockRetire).not.toHaveBeenCalled();
   });
@@ -395,7 +399,7 @@ describe('the prompt the take in flight answers', () => {
 
     await press('Accept');
 
-    expect(mockHandleMic).toHaveBeenCalledWith('s1', null);
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, 's1');
     expect(activeKey()).toBe('s1');
   });
 
@@ -506,7 +510,7 @@ describe('onStart runs exactly when a start is dispatched', () => {
 
     expect(dispatched).toBe(true);
     expect(onStart).toHaveBeenCalledTimes(1);
-    expect(mockHandleMic).toHaveBeenCalledWith('s1', null);
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, null);
   });
 
   it('does not run for a start the single-start guard refuses, or for a stop', async () => {
@@ -548,7 +552,7 @@ describe('onStart runs exactly when a start is dispatched', () => {
 
     await press('Accept');
 
-    expect(mockHandleMic).toHaveBeenCalledWith('s1', null);
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, null);
     expect(onStart).toHaveBeenCalledTimes(1);
   });
 
@@ -563,7 +567,7 @@ describe('onStart runs exactly when a start is dispatched', () => {
     await press('Record without a callback');
     await press('Accept');
 
-    expect(mockHandleMic).toHaveBeenCalledWith(null, null);
+    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null);
     expect(onStart).not.toHaveBeenCalled();
   });
 });
@@ -700,5 +704,66 @@ describe('a new attempt starts from no status', () => {
 
     expect(mockHandleMic).toHaveBeenLastCalledWith(null);
     expect(status()).toBe(limit.hint);
+  });
+});
+
+// GOO-731: the prompt screen claims a key's take was answered from these outcomes, not from the
+// app-wide error that any later start clears.
+describe('takeOutcomes', () => {
+  function OutcomeControls() {
+    const { beginRecord, takeOutcomes } = useRecording();
+    return (
+      <>
+        <Text testID="outcomes">{JSON.stringify(takeOutcomes)}</Text>
+        <Button title="Card s1" onPress={() => beginRecord('s1', { promptKey: 's1' })} />
+      </>
+    );
+  }
+  const outcomes = () => JSON.parse(screen.getByTestId('outcomes').props.children as string);
+  const settle = (key: string | null, saved: boolean) => act(async () => mockFlowOptions?.onTakeSettled(key, saved));
+
+  it('records each take\'s save under its own card key: a clean stop, a failed save', async () => {
+    await render(<RecordingProvider><OutcomeControls /></RecordingProvider>);
+    await press('Card s1');
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, 's1');
+    await settle('s1', false);
+    expect(outcomes()).toEqual({ s1: 'failed' });
+    // A clean stop for another prompt, or a free take, leaves s1's failure standing.
+    await settle('s2', true);
+    await settle(null, true);
+    expect(outcomes()).toEqual({ s1: 'failed', s2: 'saved' });
+  });
+
+  it('forgets a key only when a new start for it is dispatched, never on a refused tap', async () => {
+    mockModelPhase = 'checking'; // the voice model gate refuses the tap
+    const view = await render(<RecordingProvider><OutcomeControls /></RecordingProvider>);
+    await settle('s1', false);
+    await press('Card s1');
+    expect(mockHandleMic).not.toHaveBeenCalled();
+    expect(outcomes()).toEqual({ s1: 'failed' });
+    mockModelPhase = 'ready';
+    await view.rerender(<RecordingProvider><OutcomeControls /></RecordingProvider>);
+    await press('Card s1');
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, 's1');
+    expect(outcomes()).toEqual({});
+  });
+
+  it('forgets a key when the consent sheet dispatches the held start for it', async () => {
+    mockEngine = 'cloudAssemblyAI';
+    await render(<RecordingProvider><OutcomeControls /></RecordingProvider>);
+    await settle('s1', false);
+    await press('Card s1'); // held behind the consent sheet: not a dispatch
+    expect(outcomes()).toEqual({ s1: 'failed' });
+    await press('Accept');
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, 's1');
+    expect(outcomes()).toEqual({});
+  });
+
+  it('clears every outcome when the account changes', async () => {
+    const view = await render(<RecordingProvider><OutcomeControls /></RecordingProvider>);
+    await settle('s1', false);
+    mockStore.uid = 'someone-else';
+    await view.rerender(<RecordingProvider><OutcomeControls /></RecordingProvider>);
+    expect(outcomes()).toEqual({});
   });
 });

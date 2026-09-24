@@ -95,5 +95,5 @@ it('still starts a new take after reviewing a queued take', async () => {
   await fireEvent.press(screen.getByText('Decline'));
   await fireEvent.press(screen.getByText('Record'));
   await fireEvent.press(screen.getByText('Accept'));
-  expect(mockHandleMic).toHaveBeenCalledWith(null, null);
+  expect(mockHandleMic).toHaveBeenCalledWith(null, null, null);
 });

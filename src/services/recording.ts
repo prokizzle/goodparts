@@ -250,7 +250,7 @@ async function enqueueTranscription(
   owns: () => boolean,
   /** The account captured when this take STARTED; see activeOwnerUid. */
   ownerUid: string | null,
-): Promise<void> {
+): Promise<boolean> {
   // Only a capture that retained its first non-empty PCM buffer can be finalized.
   const wavChunks = wavFileChunks(chunks, PCM_SAMPLE_RATE)!;
 
@@ -310,10 +310,11 @@ async function enqueueTranscription(
         isTranscribing: false,
       });
     }
-    return;
+    return false;
   }
   notifyPending(jobId, durationSec, promptId, createdAt, queued.uid);
   void drainTranscriptions();
+  return true;
 }
 
 /**
@@ -748,8 +749,18 @@ export interface StartRecordingCallbacks {
    * persisting the result via this callback — there is no return-value path
    * for non-user-initiated stops.
    */
-  onAutoStop?: (result: RecordingResult | null, reason: AutoStopReason) => void;
+  onAutoStop?: (result: RecordingResult | null, reason: AutoStopReason, saved: boolean) => void;
+  /**
+   * Fired once per stopped take, after its WAV write and queue persist settle: `saved` is true
+   * only when the take was queued. Carries the `takeKey` passed at start. Reported whether or not
+   * the take still owns the live session — unlike the app-wide error, which a newer take's start
+   * clears and a superseded stop never emits — so a UI can tell THIS take's outcome (GOO-731).
+   */
+  onSaveSettled?: (takeKey: string | null, saved: boolean) => void;
 }
+
+/** The callbacks a live take's timer, auto-stop and focus hooks call; always present. */
+export type LiveTakeCallbacks = Required<Pick<StartRecordingCallbacks, 'onApproachingLimit' | 'onAutoStop'>>;
 
 let capture: ActiveCapture | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -842,6 +853,8 @@ let activeOwnerUid: string | null = null;
 interface TakeUi {
   onStateChange: (state: Partial<RecordingState>) => void;
   callbacks: StartRecordingCallbacks;
+  /** The UI's own name for the take (a prompt card key), given at start and kept through adoption. */
+  readonly takeKey: string | null;
 }
 /** The box of the most recent start; only meaningful while {@link isRecordingActive}. */
 let latestTakeUi: TakeUi | null = null;
@@ -903,7 +916,7 @@ function liveHookDeps(
   active: ActiveCapture,
   myGen: number,
   onStateChange: (state: Partial<RecordingState>) => void,
-  callbacks: Required<StartRecordingCallbacks>,
+  callbacks: LiveTakeCallbacks,
   mode: TakeMode,
 ): Parameters<typeof wireAudioFocus>[0] {
   return {
@@ -1039,8 +1052,10 @@ async function finalizeRecording(
   onStateChange: (state: Partial<RecordingState>) => void,
   gen: number,
   ownerUid: string | null,
-): Promise<void> {
+  ui: TakeUi,
+): Promise<boolean> {
   finalizationsInFlight += 1;
+  let saved = false;
   // Fresh check (not a snapshot): a newer recording may claim the live session
   // during the capture.stop() await. Keyed on audioSessionGeneration = "who holds
   // the live session right now".
@@ -1054,7 +1069,7 @@ async function finalizeRecording(
     // new live recording). The transcription enqueue below proceeds regardless.
     if (owns()) await restoreAudioSession();
 
-    await enqueueTranscription(chunks, capturedDuration, promptId, subject, onStateChange, owns, ownerUid);
+    saved = await enqueueTranscription(chunks, capturedDuration, promptId, subject, onStateChange, owns, ownerUid);
   } catch (e) {
     const err = e as { message?: string; code?: string };
     if (__DEV__) {
@@ -1078,6 +1093,13 @@ async function finalizeRecording(
     finalizationsInFlight -= 1;
     isProcessingStop = false;
   }
+  // Not gated on owns(): the take's outcome is its own, whoever holds the session now.
+  try {
+    ui.callbacks.onSaveSettled?.(ui.takeKey, saved);
+  } catch (e) {
+    Sentry.captureException(e, { tags: { flow: 'saveSettledCallback' } });
+  }
+  return saved;
 }
 
 function detachRunningCapture(): {
@@ -1087,6 +1109,7 @@ function detachRunningCapture(): {
   promptId: string | null;
   subject: ReflectSubjectRef | null;
   ownerUid: string | null;
+  ui: TakeUi;
 } | null {
   if (!capture) return null;
   const detached = {
@@ -1096,6 +1119,9 @@ function detachRunningCapture(): {
     promptId: activePromptId,
     subject: activeSubject,
     ownerUid: activeOwnerUid,
+    // A live capture was committed by the start that set this box, and a newer start replaces
+    // the capture synchronously with its own box, so the box here is always this take's.
+    ui: latestTakeUi as TakeUi,
   };
   capture = null;
   isProcessingStop = true;
@@ -1106,7 +1132,7 @@ function detachRunningCapture(): {
 async function triggerAutoStop(
   reason: AutoStopReason,
   onStateChange: (state: Partial<RecordingState>) => void,
-  onAutoStop: (result: RecordingResult | null, reason: AutoStopReason) => void
+  onAutoStop: (result: RecordingResult | null, reason: AutoStopReason, saved: boolean) => void
 ): Promise<void> {
   if (autoStopInFlight) return;
   const detached = detachRunningCapture();
@@ -1117,6 +1143,7 @@ async function triggerAutoStop(
     reason,
   });
 
+  let saved = false;
   autoStopInFlight = finalizeRecording(
     detached.activeCapture,
     detached.capturedDuration,
@@ -1125,7 +1152,10 @@ async function triggerAutoStop(
     onStateChange,
     detached.gen,
     detached.ownerUid,
-  ).finally(() => {
+    detached.ui,
+  ).then((settled) => {
+    saved = settled;
+  }).finally(() => {
     autoStopInFlight = null;
   });
 
@@ -1134,7 +1164,7 @@ async function triggerAutoStop(
   // auto-stop finalize only enqueues. onAutoStop fires with `null` so the caller
   // can surface a "recording saved, transcribing…" hint without a result.
   try {
-    onAutoStop(null, reason);
+    onAutoStop(null, reason, saved);
   } catch (e) {
     Sentry.captureException(e, { tags: { flow: 'autoStopCallback' } });
   }
@@ -1168,7 +1198,8 @@ export async function startRecording(
   onStateChange: (state: Partial<RecordingState>) => void,
   callbacks: StartRecordingCallbacks = {},
   promptId: string | null = null,
-  subject: ReflectSubjectRef | null = null
+  subject: ReflectSubjectRef | null = null,
+  takeKey: string | null = null,
 ): Promise<void> {
   // Single-flight: bail synchronously (BEFORE the first await) if a start is
   // already running. The UI's isRecording guard can't catch a fast double-tap
@@ -1186,12 +1217,12 @@ export async function startRecording(
   startInFlight = true;
   // Every emit from here on — including the take's timer, auto-stop and focus hooks — goes
   // through this take's UI box, so adoptLiveRecording can hand it to a remounted UI.
-  const ui: TakeUi = { onStateChange, callbacks };
+  const ui: TakeUi = { onStateChange, callbacks, takeKey };
   latestTakeUi = ui;
   const emit = (state: Partial<RecordingState>) => ui.onStateChange(state);
-  const uiCallbacks: Required<StartRecordingCallbacks> = {
+  const uiCallbacks: LiveTakeCallbacks = {
     onApproachingLimit: (secondsRemaining) => ui.callbacks.onApproachingLimit?.(secondsRemaining),
-    onAutoStop: (result, reason) => ui.callbacks.onAutoStop?.(result, reason),
+    onAutoStop: (result, reason, saved) => ui.callbacks.onAutoStop?.(result, reason, saved),
   };
   // Read before the first await, with the start guard: the account the user was in when they
   // tapped record. Everything below awaits permission, model preparation and the native start,
@@ -1417,6 +1448,7 @@ export async function stopRecording(
     onStateChange,
     detached.gen,
     detached.ownerUid,
+    detached.ui,
   );
   return null;
 }

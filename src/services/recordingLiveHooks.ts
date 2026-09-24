@@ -7,7 +7,7 @@ import {
   subscribeAudioFocusChange,
 } from './audioFocus';
 import type { AutoStopReason } from './recordingFlowMessages';
-import type { RecordingState, StartRecordingCallbacks } from './recording';
+import type { LiveTakeCallbacks, RecordingState } from './recording';
 import type { TakeMode } from './eyesClosedSession';
 import {
   RECORDING_MAX_DURATION_SEC,
@@ -26,7 +26,7 @@ export interface LiveHookDeps {
     state: Partial<RecordingState>,
   ) => void;
   /** Always both present: recording.ts forwards them through the take's swappable UI box. */
-  callbacks: Required<StartRecordingCallbacks>;
+  callbacks: LiveTakeCallbacks;
   triggerAutoStop: (reason: AutoStopReason) => void;
   bumpDuration: () => number;
   getDuration: () => number;

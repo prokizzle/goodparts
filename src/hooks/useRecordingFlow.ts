@@ -82,6 +82,12 @@ interface UseRecordingFlowOptions {
    * put it into local `entries`, and the card must not be dropped before it is there.
    */
   reloadEntries: () => Promise<void>;
+  /**
+   * A stopped take's save settled: `saved` is false when its WAV write or queue persist failed.
+   * `takeKey` is the key handleMic was given for that take, so the outcome is this take's even
+   * when a newer take has started since (GOO-731).
+   */
+  onTakeSettled: (takeKey: string | null, saved: boolean) => void;
 }
 
 interface RecordingFlow {
@@ -94,8 +100,8 @@ interface RecordingFlow {
   hint: string | null;
   error: string | null;
   /** Toggle the mic. On a fresh start, `promptId` and `subject` are stashed onto the
-   *  take for save attribution. */
-  handleMic: (promptId?: string | null, subject?: ReflectSubjectRef | null) => Promise<void>;
+   *  take for save attribution, and `takeKey` names it in onTakeSettled. */
+  handleMic: (promptId?: string | null, subject?: ReflectSubjectRef | null, takeKey?: string | null) => Promise<void>;
   /** Drop the hint and error the last take or start left (an auto-stop, the time-limit
    *  warning, a failed save), as a new attempt begins. A fresh start does this itself. */
   clearStatus: () => void;
@@ -119,6 +125,7 @@ export function useRecordingFlow({
   resolvePendingTranscription,
   reloadEntries,
   currentUid,
+  onTakeSettled,
 }: UseRecordingFlowOptions): RecordingFlow {
   const audioLevel = useRef<RecordingLevel | null>(null);
   const hapticRecording = useRef(false);
@@ -161,6 +168,7 @@ export function useRecordingFlow({
     resolvePendingTranscription,
     reloadEntries,
     currentUid,
+    onTakeSettled,
   });
   wiring.current = {
     saveEntry,
@@ -171,6 +179,7 @@ export function useRecordingFlow({
     resolvePendingTranscription,
     reloadEntries,
     currentUid,
+    onTakeSettled,
   };
 
   useEffect(() => {
@@ -226,7 +235,10 @@ export function useRecordingFlow({
 
   // A take's hints, shared by a fresh start and by adopting a take a previous mount started.
   const takeCallbacks = useMemo<StartRecordingCallbacks>(() => ({
-    onAutoStop: (_result, reason) => {
+    onAutoStop: (_result, reason, saved) => {
+      // A failed save keeps the error its stop reported: a "saving your entry" hint over a take
+      // that was just lost would tell the user nothing needs redoing (GOO-731).
+      if (!saved) return;
       // Cap/background auto-stop now enqueues the take like a manual stop and
       // saves it via onTranscribed, so surface a soft hint about WHY recording
       // ended (not a failure — the entry is queued and its pending card shows
@@ -237,6 +249,7 @@ export function useRecordingFlow({
     onApproachingLimit: (secondsRemaining) => {
       setHint(formatApproachingLimitMessage(secondsRemaining));
     },
+    onSaveSettled: (takeKey, saved) => wiring.current.onTakeSettled(takeKey, saved),
   }), []);
 
   // App Lock unmounts this flow's provider as the app leaves the foreground, yet an Android take
@@ -253,7 +266,7 @@ export function useRecordingFlow({
   }, [applyState, takeCallbacks]);
 
   const handleMic = useCallback(
-    async (promptId: string | null = null, subject: ReflectSubjectRef | null = null) => {
+    async (promptId: string | null = null, subject: ReflectSubjectRef | null = null, takeKey: string | null = null) => {
       if (isRecording) {
         // Fast stop: recording.ts writes the WAV, enqueues the job, and frees the
         // mic immediately. Transcription + save run in the background worker (wired
@@ -265,7 +278,7 @@ export function useRecordingFlow({
       clearStatus();
       setDuration(0);
 
-      await startRecording(applyState, takeCallbacks, promptId, subject);
+      await startRecording(applyState, takeCallbacks, promptId, subject, takeKey);
     },
     [isRecording, applyState, clearStatus, takeCallbacks],
   );

@@ -32,6 +32,7 @@ const options = {
   resolvePendingTranscription: jest.fn(),
   reloadEntries: jest.fn(),
   currentUid: () => 'u1',
+  onTakeSettled: jest.fn(),
 };
 type Emit = (state: Partial<RecordingState>) => void;
 
@@ -80,8 +81,29 @@ it('surfaces the auto-stop hint on the adopting mount', async () => {
   adopt.mockReturnValue({ isRecording: true, duration: 5 });
   const { result } = await renderHook(() => useRecordingFlow(options));
   const [adoptedWith, callbacks] = adopt.mock.calls[0] as [Emit, Required<StartRecordingCallbacks>];
-  await act(async () => { adoptedWith({ isRecording: false }); callbacks.onAutoStop(null, 'backgrounded'); });
+  await act(async () => { adoptedWith({ isRecording: false }); callbacks.onAutoStop(null, 'backgrounded', true); });
   expect(result.current.isRecording).toBe(false);
   expect(result.current.hint).toBeTruthy();
   expect(result.current.error).toBeNull();
+});
+
+it('starts a take under its card key and reports that take\'s save outcome under it (GOO-731)', async () => {
+  const { result } = await renderHook(() => useRecordingFlow(options));
+  await act(async () => { await result.current.handleMic('prompt-1', null, 's1'); });
+  expect(start).toHaveBeenCalledWith(expect.any(Function), expect.any(Object), 'prompt-1', null, 's1');
+  const callbacks = start.mock.calls[0][1] as Required<StartRecordingCallbacks>;
+  callbacks.onSaveSettled('s1', false);
+  expect(options.onTakeSettled).toHaveBeenCalledWith('s1', false);
+});
+
+it('keeps a failed auto-stopped save\'s error rather than hinting that it is saving (GOO-731)', async () => {
+  adopt.mockReturnValue({ isRecording: true, duration: 5 });
+  const { result } = await renderHook(() => useRecordingFlow(options));
+  const [adoptedWith, callbacks] = adopt.mock.calls[0] as [Emit, Required<StartRecordingCallbacks>];
+  await act(async () => {
+    adoptedWith({ isRecording: false, error: 'Could not save your recording. Try again.' });
+    callbacks.onAutoStop(null, 'capped', false);
+  });
+  expect(result.current.error).toBe('Could not save your recording. Try again.');
+  expect(result.current.hint).toBeNull();
 });

@@ -29,6 +29,8 @@ import {
 } from '../../services/transcriptionPreference';
 import { declineCloudConsent } from './consentDecline';
 import { promptToRetire } from './promptRetirement';
+import { forgetTakeOutcome, settleTakeOutcome, type TakeOutcomes } from './takeOutcomes';
+import { useResetOnAccountChange } from '../../hooks/useResetOnAccountChange';
 import { isEyesClosedRecordingEnabled } from '../../services/eyesClosedMode';
 
 /**
@@ -127,6 +129,13 @@ interface RecordingContextValue {
   activePromptKey: string | null;
   /** Keep global completion UI behind the live mic and recording-owned modals. */
   handoffBlocked: boolean;
+  /**
+   * Per prompt card key, whether the last take stopped for it was saved (see takeOutcomes).
+   * Absent until that take's save settles, and forgotten when a new start for the key is
+   * dispatched. The prompt screen reads this rather than the app-wide `error`, which any later
+   * start clears and a superseded or auto-stopped take never shows (GOO-731).
+   */
+  takeOutcomes: TakeOutcomes;
 }
 
 const RecordingContext = createContext<RecordingContextValue | null>(null);
@@ -224,6 +233,16 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // ref: the prompt screen renders from it. Published only while a take is in flight (below), so
   // the value a take leaves behind is never read.
   const [activePromptKey, setActivePromptKey] = useState<string | null>(null);
+  // See RecordingContextValue.takeOutcomes. Written by each take's own save outcome, which
+  // recording.ts reports under the key that take was started with, never read off the live
+  // activePromptKey: a newer start can replace that before an older take's save settles.
+  const [takeOutcomes, setTakeOutcomes] = useState<TakeOutcomes>({});
+  const onTakeSettled = useCallback(
+    (key: string | null, saved: boolean) => setTakeOutcomes((o) => settleTakeOutcome(o, key, saved)),
+    [],
+  );
+  const clearTakeOutcomes = useCallback(() => setTakeOutcomes({}), []);
+  useResetOnAccountChange(uid, clearTakeOutcomes);
   // The previous `recording`, so only a real stop (true → false) retires the prompt.
   const wasRecordingRef = useRef(false);
   const retireServerPrompt = useJournalStore((s) => s.retireServerPrompt);
@@ -313,6 +332,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       // getState(), not a subscribed selector: read when a job is stamped or drained,
       // which can happen long after the render that wired it.
       currentUid: () => useJournalStore.getState().uid,
+      onTakeSettled,
     });
 
   // The on-device voice model warms here (non-blocking) and gates recording. Until it
@@ -443,9 +463,12 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       activePromptIdRef.current = promptId;
       setActivePromptText(opts?.promptText);
       setActivePromptKey(opts?.promptKey ?? null);
+      // Here, where the start is dispatched, never beside clearStatus above: a tap the gates
+      // refuse must leave the last take's failed save standing (GOO-731).
+      setTakeOutcomes((o) => forgetTakeOutcome(o, opts?.promptKey ?? null));
       opts?.onStart?.();
       // Release after native startup settles, even if it never became recording.
-      void handleMic(promptId, opts?.subject ?? null).finally(() => setStartPending(false));
+      void handleMic(promptId, opts?.subject ?? null, opts?.promptKey ?? null).finally(() => setStartPending(false));
       return true;
     },
     [recording, rcReady, rcError, productsUnavailable, trialEntriesUsed, subscribed, handleMic, clearStatus, model.ready, model.error, retryModel],
@@ -492,12 +515,13 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     activePromptIdRef.current = promptId;
     setActivePromptText(opts?.promptText);
     setActivePromptKey(opts?.promptKey ?? null);
+    setTakeOutcomes((o) => forgetTakeOutcome(o, opts?.promptKey ?? null));
     opts?.onStart?.();
     // Same arguments as the normal dispatch above, subject included: the held take is
     // resumed here, so anything read off `opts` there has to be read off it here too or
     // a reflection that happened to trip the consent gate would save unattributed.
     setHapticOnly(opts?.hapticOnly ?? isEyesClosedRecordingEnabled());
-    void handleMic(promptId, opts?.subject ?? null).finally(() => setStartPending(false));
+    void handleMic(promptId, opts?.subject ?? null, opts?.promptKey ?? null).finally(() => setStartPending(false));
   }, [handleMic]);
 
   const handleConsentDecline = useCallback(() => {
@@ -568,8 +592,9 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       activePromptKey: takeInFlight ? activePromptKey : null,
       handoffBlocked:
         takeInFlight || paywallVisible || !!reflectSubject || consentVisible,
+      takeOutcomes,
     }),
-    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, reviewCloudConsent, openReflectRecord, takeInFlight, showPaywall, activePromptText, activePromptKey, paywallVisible, reflectSubject, consentVisible],
+    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, reviewCloudConsent, openReflectRecord, takeInFlight, showPaywall, activePromptText, activePromptKey, paywallVisible, reflectSubject, consentVisible, takeOutcomes],
   );
 
   return (

@@ -22,6 +22,8 @@ import { mentionSubtypeLabel } from '../../src/components/mention/mentionLabel';
 import { useHomePromptOptions } from '../../src/hooks/useHomePromptOptions';
 import { useKeyedLoad, type KeyedLoadView } from '../../src/hooks/useKeyedLoad';
 import { useBlockedStartAnnouncement } from '../../src/hooks/useBlockedStartAnnouncement';
+import { useAnnounceOnEnter } from '../../src/hooks/useAnnounceOnEnter';
+import type { TakeOutcomes } from '../../src/components/recording/takeOutcomes';
 import { accountDataKey, useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
 import { usePermissions } from '../../src/hooks/usePermissions';
 import { useJournalStore } from '../../src/store/journalStore';
@@ -58,6 +60,12 @@ interface PromptViewState {
   view: PromptView;
   /** Withdraw an earlier take's proof for the key, whatever the tap comes to. */
   retake: () => void;
+  /**
+   * This key's answer is proven and its save confirmed. Unlike the answered view, it does not
+   * blink off while a later take (for any prompt) is in flight, so it marks the moment of the
+   * answer once, and a screen reader hears it once (GOO-731).
+   */
+  answerSaved: boolean;
 }
 
 /** What the screen reads of the take in flight (useRecording). */
@@ -67,7 +75,8 @@ interface TakeState {
   takeInFlight: boolean;
   /** The card key of the prompt the take in flight answers, whichever screen started it. */
   activePromptKey: string | null;
-  error: string | null;
+  /** Per card key, whether the last take stopped for it was saved (RecordingContextValue). */
+  takeOutcomes: TakeOutcomes;
 }
 
 /**
@@ -103,17 +112,20 @@ interface TakeState {
  *   and a failed or cancelled native start never records. A new start for this key withdraws
  *   an earlier take's proof until it records itself, so a retry that never records leaves
  *   Record.
- * - No take is in flight. Every attempt clears the flow's error (the provider starts each one
- *   from no status), so while a take runs the screen cannot know whether an earlier save failed;
- *   Record stays disabled meanwhile.
- * - The flow reports no error. A stop that failed to save the take reports one after the stop,
- *   so the claim is never latched: the question comes back with the error under Record, which
- *   answers it again. That Record withdraws the proof (`retake`), whatever the tap comes to: its
- *   attempt clears the error, and a retry the paywall or the consent sheet refuses must still
- *   leave the question with Record. The error is the flow's, not this take's, and any later
- *   attempt clears it: after a failed save here, an attempt elsewhere (another prompt, none, a
- *   reflection), even one a gate refuses, lets the claim stand although this key's take was not
- *   saved.
+ * - No take is in flight. While this key's own take records, its proof is already set and its
+ *   save outcome is not known yet; Record stays disabled meanwhile, as it does for any take.
+ * - This key's last stopped take did not fail to save. recording.ts reports each take's outcome
+ *   under the key it was started with, and the provider forgets a key's outcome only when a new
+ *   start for it is dispatched (takeOutcomes). The outcome lands after the stop, so the claim is
+ *   never latched: until it lands the screen reads answered, and a failed save takes it back to
+ *   the question with Record, and with the save's error under it when the take still held the
+ *   live session (a take a newer start superseded reports no error). That Record withdraws the
+ *   proof (`retake`), whatever
+ *   the tap comes to, so a retry the paywall or the consent sheet refuses still leaves the
+ *   question with Record. The outcome is this take's own, not the flow's app-wide error: an
+ *   attempt elsewhere (another prompt, none, a reflection) cannot vouch for this key's failed
+ *   save by clearing that error, and a model refusal or a consent write elsewhere cannot undo a
+ *   saved answer by raising one (GOO-731).
  * It does not wait for the prompt to leave the options. The provider's retirement is only a
  * local filter, and every prompts reload (realtime, a resubscribe, loadAll) brings the prompt
  * back until the take's submit marks it answered; a reload in that window must not offer a
@@ -162,9 +174,10 @@ function usePromptView(key: string, take: TakeState): PromptViewState {
   }
   const retake = useCallback(() => setRecordedFor(null), []);
   const option = held ? held.option : live;
-  if (option === null) return { view: CLOSED_VIEW, retake };
-  const answered = answersOnce(option) && recordedFor === key && !take.takeInFlight && take.error === null;
-  return { view: answered ? ANSWERED_VIEW : { kind: 'open', option }, retake };
+  if (option === null) return { view: CLOSED_VIEW, retake, answerSaved: false };
+  const answered = answersOnce(option) && recordedFor === key && !take.takeInFlight && take.takeOutcomes[key] !== 'failed';
+  const answerSaved = answersOnce(option) && recordedFor === key && take.takeOutcomes[key] === 'saved';
+  return { view: answered ? ANSWERED_VIEW : { kind: 'open', option }, retake, answerSaved };
 }
 
 /**
@@ -180,10 +193,13 @@ export default function PromptDetail() {
   const parts = useJournalStore((s) => s.parts);
   const mentions = useJournalStore((s) => s.mentions);
   const { allGranted, refresh: refreshPermission } = usePermissions();
-  const { recording, takeInFlight, activePromptKey, error, hint, beginRecord } = useRecording();
-  const { view, retake } = usePromptView(key, { recording, takeInFlight, activePromptKey, error });
+  const { recording, takeInFlight, activePromptKey, error, hint, beginRecord, takeOutcomes } = useRecording();
+  const { view, retake, answerSaved } = usePromptView(key, { recording, takeInFlight, activePromptKey, takeOutcomes });
   // Speaks a blocked start's status, which is otherwise only drawn under Record (GOO-726).
   const noteRecordTap = useBlockedStartAnnouncement({ error, hint, recording, takeInFlight });
+  // Spoken when the save that proves the answer lands, not at the stop, which precedes it: a
+  // save that then fails would otherwise be announced as answered first (GOO-731).
+  useAnnounceOnEnter(answerSaved, ANSWERED_TITLE);
 
   const back = (
     <TouchableOpacity
@@ -208,8 +224,8 @@ export default function PromptDetail() {
         <Text style={[type.subheadline, styles.missingBody]}>
           The questions still waiting for you are on the home tab.
         </Text>
-        {/* An auto-stop says why the take ended. A failed stop or enqueue reports after the
-            stop, and takes the screen back to the question, with its error under Record. */}
+        {/* An auto-stop that saved says why the take ended. A failed save reports after the
+            stop and takes the screen back to the question, where Record answers it again. */}
         {view.kind === 'answered' ? <RecordHeroFooter hint={hint} /> : null}
       </View>
     );

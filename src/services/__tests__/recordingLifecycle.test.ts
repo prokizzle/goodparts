@@ -159,7 +159,7 @@ it.each([true, false])('warns once then stops at the cap, optional callbacks=%s'
   await rec.startRecording(notify, present ? { onApproachingLimit: warning, onAutoStop: auto } : {});
   mockPcm('AAE='); await jest.advanceTimersByTimeAsync(1801000); await flush();
   expect(mockStop).toHaveBeenCalledTimes(1);
-  if (present) { expect(warning).toHaveBeenCalledTimes(1); expect(auto).toHaveBeenCalledWith(null, 'capped'); }
+  if (present) { expect(warning).toHaveBeenCalledTimes(1); expect(auto).toHaveBeenCalledWith(null, 'capped', true); }
   expect(runtime.persistedJobs[0].durationSec).toBe(1800);
 });
 it('stops on iOS backgrounding and joins an in-flight automatic stop', async () => {
@@ -167,7 +167,7 @@ it('stops on iOS backgrounding and joins an in-flight automatic stop', async () 
   const auto = jest.fn(); await rec.startRecording(notify, { onAutoStop: auto }); mockPcm('AAE=');
   mockAppState('active'); mockAppState('background');
   const manual = rec.stopRecording(notify); ending.resolve(); await manual; await flush();
-  expect(auto).toHaveBeenCalledWith(null, 'backgrounded'); expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(auto).toHaveBeenCalledWith(null, 'backgrounded', true); expect(mockStop).toHaveBeenCalledTimes(1);
 });
 it('keeps Android brief pauses and stops after a sustained background transition', async () => {
   mockOs = 'android'; await rec.startRecording(notify); mockPcm('AAE=');
@@ -185,6 +185,61 @@ it('keeps an Eyes-closed Android take through display-off without keep-awake', a
   await jest.advanceTimersByTimeAsync(5000);
   expect(mockStop).toHaveBeenCalledTimes(1);
   expect(mockDeactivate).not.toHaveBeenCalled();
+});
+describe('onSaveSettled (GOO-731: a take reports its own save outcome, under its own key)', () => {
+  it('reports saved for a clean stop', async () => {
+    const settled = jest.fn();
+    await rec.startRecording(notify, { onSaveSettled: settled }, 'p1', null, 'card-1'); mockPcm('AAE=');
+    await stop();
+    expect(settled).toHaveBeenCalledTimes(1);
+    expect(settled).toHaveBeenCalledWith('card-1', true);
+  });
+  it('reports failed when the job cannot be persisted', async () => {
+    const settled = jest.fn();
+    await rec.startRecording(notify, { onSaveSettled: settled }, 'p1', null, 'card-1'); mockPcm('AAE=');
+    mockSetItem.mockRejectedValue(new Error('full')); await stop();
+    expect(settled).toHaveBeenCalledWith('card-1', false);
+  });
+  it('reports failed when the stop path throws', async () => {
+    const settled = jest.fn();
+    await rec.startRecording(notify, { onSaveSettled: settled }, null, null, 'daily'); mockPcm('AAE=');
+    mockWrite.mockImplementation(() => { throw new Error('write'); }); await stop();
+    expect(settled).toHaveBeenCalledWith('daily', false);
+  });
+  it('reports a failed save even after a newer take owns the session, where no error is shown', async () => {
+    const settledA = jest.fn();
+    await rec.startRecording(notify, { onSaveSettled: settledA }, 'p1', null, 'card-a'); mockPcm('AAE=');
+    let failPersist!: (e: Error) => void;
+    mockSetItem.mockReturnValueOnce(new Promise<void>((_resolve, reject) => { failPersist = reject; }));
+    const stoppingA = rec.stopRecording(notify); await flush();
+    expect(mockSetItem).toHaveBeenCalled(); // A's persist is in flight
+    await rec.startRecording(notify, {}, 'p2', null, 'card-b'); // claims the audio session
+    states = [];
+    failPersist(new Error('full')); await jest.advanceTimersByTimeAsync(500); await stoppingA; await flush();
+    expect(settledA).toHaveBeenCalledWith('card-a', false);
+    expect(states.some(s => s.error)).toBe(false);
+    await stop();
+  });
+  it('reports the outcome of an auto-stopped take, and keeps the key through adoption', async () => {
+    await rec.startRecording(notify, { onSaveSettled: jest.fn() }, 'p1', null, 'card-1'); mockPcm('AAE=');
+    const adopted = jest.fn();
+    rec.adoptLiveRecording(notify, { onSaveSettled: adopted });
+    mockAppState('background'); await flush();
+    expect(adopted).toHaveBeenCalledWith('card-1', true);
+  });
+  it('tells an auto-stop whether its take was saved', async () => {
+    const auto = jest.fn();
+    await rec.startRecording(notify, { onAutoStop: auto }, 'p1', null, 'card-1'); mockPcm('AAE=');
+    mockSetItem.mockRejectedValue(new Error('full'));
+    mockAppState('background'); await flush();
+    expect(auto).toHaveBeenCalledWith(null, 'backgrounded', false);
+    expect(states.some(s => s.error === 'Could not save your recording. Try again.')).toBe(true);
+  });
+  it('reports a throwing outcome callback instead of breaking the stop', async () => {
+    await rec.startRecording(notify, { onSaveSettled: () => { throw new Error('UI'); } }, 'p1', null, 'card-1'); mockPcm('AAE=');
+    await expect(stop()).resolves.toBeNull();
+    expect(mockCapture).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ tags: { flow: 'saveSettledCallback' } }));
+  });
 });
 describe('adoptLiveRecording (GOO-729: App Lock remounts RecordingProvider mid-take)', () => {
   it('returns null when no take is live or starting, including after a take has stopped', async () => {
@@ -205,7 +260,7 @@ describe('adoptLiveRecording (GOO-729: App Lock remounts RecordingProvider mid-t
     expect(adopted).toContainEqual({ duration: 3 }); expect(states).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(1); expect(staleWarn).not.toHaveBeenCalled();
     mockAppState('background'); await jest.advanceTimersByTimeAsync(5000); await flush();
-    expect(auto).toHaveBeenCalledWith(null, 'backgrounded'); expect(staleAuto).not.toHaveBeenCalled();
+    expect(auto).toHaveBeenCalledWith(null, 'backgrounded', true); expect(staleAuto).not.toHaveBeenCalled();
     expect(adopted.at(-1)).toMatchObject({ isRecording: false });
     expect(runtime.persistedJobs).toHaveLength(1);
   });

@@ -45,6 +45,7 @@ const IDLE_RECORDING = {
   activePromptKey: null as string | null,
   error: null as string | null,
   hint: null as string | null,
+  takeOutcomes: {} as Record<string, 'saved' | 'failed'>,
 };
 // useRecording() reads this store, so a hint the flow raises re-renders the screen as the
 // provider's context does.
@@ -153,18 +154,41 @@ const recordOpts = (promptText: string, subject: unknown, promptKey: string) => 
   onRefused: expect.any(Function),
 });
 
-/** The provider's side of a take: a start dispatched for `key` (null: a take for no card). */
+/** Drops `key` from the provider's outcomes, as a start dispatched for it does. */
+const forgetOutcome = (outcomes: Record<string, 'saved' | 'failed'>, key: string | null) =>
+  Object.fromEntries(Object.entries(outcomes).filter(([k]) => k !== key));
+/** The provider's side of a take: a start dispatched for `key` (null: a take for no card). Like the
+ *  provider, the attempt starts from no status and forgets the key's last save outcome. */
 const takeOpens = (key: string | null) =>
-  act(async () => mockRecordingStore.setState({ activePromptKey: key, takeInFlight: true }));
+  act(async () =>
+    mockRecordingStore.setState((s) => ({
+      activePromptKey: key, takeInFlight: true, error: null, hint: null, takeOutcomes: forgetOutcome(s.takeOutcomes, key),
+    })));
 /** Native capture comes up. */
 const takeRecords = () => act(async () => mockRecordingStore.setState({ recording: true }));
 /** A take that really started stops. The provider retires the server prompt it answered in the
- *  same render, and `status` is what the flow reports about the stop (a hint, or an error). */
-const takeStops = (retiredId: string | null, status: { error?: string; hint?: string } = {}) =>
+ *  same render, and `status` is what the flow reports about the stop (a hint, or an error). Unless
+ *  `settled` is false, the take's save outcome lands in the same render: failed when the stop
+ *  reports an error, saved otherwise (in the app it lands a render or more later; see takeSettles). */
+const takeStops = (
+  retiredId: string | null,
+  status: { error?: string; hint?: string } = {},
+  { settled = true }: { settled?: boolean } = {},
+) =>
   act(async () => {
-    mockRecordingStore.setState({ recording: false, takeInFlight: false, activePromptKey: null, ...status });
+    mockRecordingStore.setState((s) => {
+      const key = s.activePromptKey;
+      const takeOutcomes = settled && key !== null
+        ? { ...s.takeOutcomes, [key]: status.error ? 'failed' as const : 'saved' as const }
+        : s.takeOutcomes;
+      return { recording: false, takeInFlight: false, activePromptKey: null, ...status, takeOutcomes };
+    });
     if (retiredId) (store.getState().retireServerPrompt as (id: string) => void)(retiredId);
   });
+/** recording.ts reports a stopped take's save outcome, under the key it was started with. */
+const takeSettles = (key: string, saved: boolean, status: { error?: string } = {}) =>
+  act(async () =>
+    mockRecordingStore.setState((s) => ({ ...status, takeOutcomes: { ...s.takeOutcomes, [key]: saved ? 'saved' : 'failed' } })));
 /** suggest-prompts replaces the whole open set after every enriched entry, answered or not. */
 const promptsReplaced = (serverPrompts: ServerPromptFixture[] = []) => act(async () => store.setState({ serverPrompts }));
 
@@ -911,7 +935,9 @@ describe('PromptDetail, a take for this prompt', () => {
    *  render (useRecordingFlow's handleMic), before anything has recorded. */
   const retryDispatches = () =>
     mockBeginRecord.mockImplementation(() => {
-      mockRecordingStore.setState({ takeInFlight: true, activePromptKey: 's1', recording: false, error: null });
+      mockRecordingStore.setState((s) => ({
+        takeInFlight: true, activePromptKey: 's1', recording: false, error: null, takeOutcomes: forgetOutcome(s.takeOutcomes, 's1'),
+      }));
       return true;
     });
 
@@ -1002,4 +1028,87 @@ describe('PromptDetail, a take for this prompt', () => {
     expect(screen.getByRole('header').props.children).toBe(dailyText);
     expect(recordButton()).toBeEnabled();
   });
+});
+
+// GOO-731: "answered" rests on THIS key's last take's save outcome, not on the flow's app-wide
+// error, which any later attempt clears and a superseded or auto-stopped take never shows.
+describe('PromptDetail, the saved outcome of this prompt\'s own take', () => {
+  let announce: jest.SpyInstance;
+  beforeEach(() => {
+    mountStore({ serverPrompts: [UNNAMED_PART_PROMPT], parts: [CRITIC] });
+    mockKey = 's1';
+    announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  });
+  afterEach(() => { announce.mockRestore(); });
+
+  async function answerS1(settled = true) {
+    await fireEvent.press(recordButton());
+    await takeOpens('s1');
+    await takeRecords();
+    await takeStops('s1', {}, { settled });
+  }
+
+  it.each([['another prompt', 's2'], ['no prompt', null]])(
+    'keeps the question and Record after a failed save, when a take for %s then records and stops cleanly',
+    async (_label, otherKey) => {
+      await renderScreen();
+      await fireEvent.press(recordButton());
+      await takeOpens('s1');
+      await takeRecords();
+      await takeStops('s1', { error: SAVE_FAILED });
+      // Another screen's take: its start clears the flow's error, and its stop saves.
+      await takeOpens(otherKey);
+      await takeRecords();
+      await takeStops(null);
+
+      expect(screen.queryByText(ANSWERED)).toBeNull();
+      expect(screen.getByText(UNNAMED_PART_PROMPT.text)).toBeTruthy();
+      expect(recordButton()).toBeEnabled();
+    },
+  );
+
+  it('reads answered once a retry for this prompt records and stops', async () => {
+    await renderScreen();
+    await fireEvent.press(recordButton());
+    await takeOpens('s1');
+    await takeRecords();
+    await takeStops('s1', { error: SAVE_FAILED });
+    await answerS1();
+    expect(screen.getByText(ANSWERED)).toBeTruthy();
+  });
+
+  it('stays answered when an unrelated error lands afterwards (a model refusal, a consent write, another start)', async () => {
+    await renderScreen();
+    await answerS1();
+    await act(async () => mockRecordingStore.setState({ error: 'The voice model isn’t ready yet.' }));
+    expect(screen.getByText(ANSWERED)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
+  });
+
+  it('announces the answer when its save is confirmed, not at the stop, and once', async () => {
+    await renderScreen();
+    await answerS1(false);
+    expect(announce).not.toHaveBeenCalledWith(ANSWERED);
+    await takeSettles('s1', true);
+    expect(announce).toHaveBeenCalledWith(ANSWERED);
+    await promptsReplaced([UNNAMED_PART_PROMPT]);
+    // A later take for another prompt hides the answer while it is in flight, and must not
+    // announce it again when it ends.
+    await takeOpens('s2');
+    await takeRecords();
+    await takeStops(null);
+    expect(screen.getByText(ANSWERED)).toBeTruthy();
+    expect(announce.mock.calls.filter(([message]) => message === ANSWERED)).toHaveLength(1);
+  });
+
+  it('never announces an answer for a take whose save fails, and takes the question back', async () => {
+    await renderScreen();
+    await answerS1(false);
+    await takeSettles('s1', false, { error: SAVE_FAILED });
+    expect(announce).not.toHaveBeenCalledWith(ANSWERED);
+    expect(screen.queryByText(ANSWERED)).toBeNull();
+    expect(screen.getByText(SAVE_FAILED)).toBeTruthy();
+    expect(recordButton()).toBeEnabled();
+  });
+
 });

@@ -44,6 +44,7 @@ jest.mock('../../recording/RecordingProvider', () => ({
     recording: false,
     takeInFlight: false,
     activePromptKey: null,
+    takeOutcomes: {},
     error: null,
     hint: null,
     beginRecord: mockBeginRecord,
