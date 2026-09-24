@@ -6,6 +6,7 @@ import { HitTarget, Radius, Spacing } from '../design-tokens/spacing';
 import { useTheme } from '../theme/ThemeContext';
 import { GoodPartsIcon } from './GoodPartsIcon';
 import { InlineError } from './primitives/InlineError';
+import { LockScreenRecording } from './recording/LockScreenRecording';
 
 const CANCELLED_MESSAGE = 'Unlock was cancelled. Tap Unlock when you are ready.';
 const FAILED_MESSAGE = "Couldn't unlock. Try again.";
@@ -21,17 +22,27 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
   // A failed or cancelled prompt used to leave the lock screen unchanged, so the
   // user could not tell a dismissed prompt from one that never appeared.
   const [authError, setAuthError] = useState<string | null>(null);
+  // A take stopped from the lock screen is still saving (GOO-738). Its failure is shown only on
+  // the lock screen, so no unlock (tapped or prompted on return) may unmount it until it settles.
+  const [recordingSaving, setRecordingSavingState] = useState(false);
   const enabledRef = useRef(false);
   const lockedRef = useRef(false); // mirrors `locked` for use inside stable listeners
   const authingRef = useRef(false); // guards against overlapping prompts (race)
+  const recordingSavingRef = useRef(false); // mirrors `recordingSaving` for the stable prompt
 
   const setLocked = useCallback((v: boolean) => {
     lockedRef.current = v;
     setLockedState(v);
   }, []);
 
+  const setRecordingSaving = useCallback((saving: boolean) => {
+    recordingSavingRef.current = saving;
+    setRecordingSavingState(saving);
+  }, []);
+
   const authenticate = useCallback(async () => {
     if (authingRef.current) return; // a prompt is already in flight — don't stack another
+    if (recordingSavingRef.current) return;
     authingRef.current = true;
     setAuthing(true);
     setAuthError(null);
@@ -112,18 +123,21 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
         Unlock to continue your practice.
       </Text>
       <TouchableOpacity
-        style={[styles.button, { backgroundColor: colors.primary }]}
+        style={[styles.button, { backgroundColor: colors.primary }, recordingSaving && styles.buttonHeld]}
         onPress={authenticate}
-        disabled={authing}
+        disabled={authing || recordingSaving}
         activeOpacity={0.8}
         accessibilityRole="button"
-        accessibilityState={{ busy: authing, disabled: authing }}
+        accessibilityState={{ busy: authing, disabled: authing || recordingSaving }}
       >
         <Text style={[type.headline, { color: colors.textOnPrimary }]}>
           {authing ? 'Unlocking…' : 'Unlock'}
         </Text>
       </TouchableOpacity>
       {authError ? <InlineError message={authError} style={styles.error} /> : null}
+      {/* Its own child, not a hook here: see useLockScreenTake on why the adoption must not
+          run in this component. */}
+      <LockScreenRecording onSavingChange={setRecordingSaving} />
     </View>
   );
 }
@@ -141,5 +155,6 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.md,
     borderRadius: Radius.pill,
   },
+  buttonHeld: { opacity: 0.6 },
   error: { marginTop: Spacing.md },
 });

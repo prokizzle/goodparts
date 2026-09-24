@@ -256,8 +256,9 @@ function RootLayout() {
                   lost its sheet the moment the user pushed a detail screen on top — no
                   timer, and no stop control anywhere, which is the exact failure the sheet
                   was built to prevent. Inside AppLockGate so the mic flow does not
-                  initialise behind a locked app, and inside RevenueCat/SafeArea/Theme
-                  because it consumes all three. */}
+                  initialise behind a locked app (a take still running when the app locks
+                  gets its stop control on the lock screen instead, GOO-738), and inside
+                  RevenueCat/SafeArea/Theme because it consumes all three. */}
                   <RecordingProvider>
                     {/* Home's prompt options, built once for the app (GOO-725). Around the whole
                     stack, like RecordingProvider, because `prompt` is a root-level screen: home

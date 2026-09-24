@@ -67,7 +67,7 @@ export type BiometricAppLockResult =
  *
  * Never throws. Both callers invoke this from an unawaited `onPress` /
  * `onValueChange` handler, so a rejection would surface as an unhandled promise
- * rejection rather than a failed enable — and `AppLockGate.tsx:30-42` already
+ * rejection rather than a failed enable — and AppLockGate's `authenticate` already
  * demonstrates that these calls reject on real device conditions.
  *
  * Note the write is inside the guarded region deliberately: authentication

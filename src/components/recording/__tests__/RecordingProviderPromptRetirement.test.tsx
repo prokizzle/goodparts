@@ -93,6 +93,8 @@ jest.mock('../../../data/trial', () => ({
 }));
 jest.mock('../../../services/recording', () => ({
   resumeTranscriptionForSession: jest.fn(), markJobSubmitted: jest.fn(), isRecordingActive: () => false,
+  // The App Lock screen takes over a take still running behind it (GOO-738); none is, here.
+  adoptLiveRecording: () => null, stopRecording: jest.fn(),
 }));
 jest.mock('../../../services/eyesClosedMode', () => ({ isEyesClosedRecordingEnabled: () => false }));
 jest.mock('../../../revenuecat/provider', () => ({ useRevenueCat: () => ({ isPro: true }) }));

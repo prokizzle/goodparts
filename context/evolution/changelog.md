@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-09-24 — Stop a take from the App Lock screen (GOO-738)
+
+- A take still running when App Lock locks (an Android return inside the auto-stop grace, or an
+  Eyes-closed take through a screen-off) now shows on the lock screen. The lock screen shows the
+  take's status, its elapsed time, and Stop and save, or Cancel while the mic is still opening.
+  It never shows the prompt or any journal content.
+- A lock-screen stop saves through the normal queue. Unlock waits until the save settles, because
+  a failed save is shown only there. A successful unlock hands a live take back to the recording
+  sheet.
+
 ## 2026-09-23 — Reflect on selected trailhead phrases (GOO-662)
 
 - Read-only selection on entry transcripts and uncited insight prose opens the shared reflect recorder with the selected phrase.

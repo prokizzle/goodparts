@@ -1181,7 +1181,12 @@ export function isRecordingActive(): boolean {
  * RecordingProvider the moment the app leaves the foreground, but an Android take keeps
  * capturing through its auto-stop grace (and an Eyes-closed take through a screen-off), so the
  * remounted flow would otherwise sit idle with no stop control while the mic runs, and a
- * second record tap would replace the take without saving it (GOO-729).
+ * second record tap would replace the take without saving it (GOO-729). While the app stays
+ * locked, the lock screen holds the take instead, so it can still be stopped (GOO-738).
+ *
+ * The last caller wins and there is no way to hand the take back, so each UI adopts once, in a
+ * layout effect on mount, and never from a cleanup or a promise continuation: that keeps the
+ * provider's adoption on unlock the final one (see useLockScreenTake).
  */
 export function adoptLiveRecording(
   onStateChange: (state: Partial<RecordingState>) => void,

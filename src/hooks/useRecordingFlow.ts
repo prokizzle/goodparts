@@ -256,7 +256,9 @@ export function useRecordingFlow({
   // keeps capturing through its auto-stop grace (an Eyes-closed take through a screen-off).
   // Remounting idle would hide the sheet and its stop control while the mic runs, and a record
   // tap would then replace the take without saving it — so take over any take still live
-  // (GOO-729). A layout effect, so the sheet is there on the first painted frame after unlock.
+  // (GOO-729), from the lock screen that held it while locked (GOO-738). A layout effect, so the
+  // sheet is there on the first painted frame after unlock, and so this adoption lands after
+  // the lock screen's last one.
   useLayoutEffect(() => {
     const live = adoptLiveRecording(applyState, takeCallbacks);
     if (!live) return;
