@@ -1,5 +1,7 @@
 import * as Sentry from '@sentry/react-native';
 import { doc, onSnapshot } from 'firebase/firestore';
+import { AppState } from 'react-native';
+import type { AppStateStatus } from 'react-native';
 import { db } from '../firebase/config';
 import { USE_SUPABASE } from '../supabase/config';
 import * as sb from '../supabase/journal';
@@ -10,6 +12,7 @@ import {
   computePipelineSnapshotUpdate,
   isTerminalPipelineStatus,
 } from './pipelineStatusUpdate';
+import { shouldRereadOnResume } from './pipelineResume';
 import type { SessionScope } from './sessionScope';
 
 const POLL_INTERVAL_MS = 4_000;
@@ -96,7 +99,19 @@ function createSupabasePipelineWatcher(
     }
   };
 
+  // The terminal status this watcher has applied. computePipelineSnapshotUpdate does not
+  // dedupe, so without this a late Realtime row repeating what a resume re-read already applied
+  // would reload the journal a second time (GOO-541). Only an exact repeat is dropped: a
+  // different status, or any row after giveUp, still applies as before.
+  let appliedTerminal: string | null = null;
+  // Rows applied so far. A direct read (seed, poll tick, resume re-read) compares it across its
+  // await and drops its result if any other row landed meanwhile: that row is at least as fresh,
+  // and three reads can now be out at once, so an older response could roll the card back.
+  let revision = 0;
+
   const feed = (row: { status: string; updated_at: string | null; analysis_error: string | null }) => {
+    if (row.status === appliedTerminal) return;
+    revision += 1;
     try {
       apply(
         row.status || 'unknown',
@@ -104,6 +119,7 @@ function createSupabasePipelineWatcher(
         row.analysis_error,
       );
       if (isTerminalPipelineStatus(row.status)) {
+        appliedTerminal = row.status;
         done = true;
         stopPolling();
       }
@@ -137,8 +153,9 @@ function createSupabasePipelineWatcher(
     polling = true;
     try {
       pollCount += 1;
+      const before = revision;
       const row = await sb.getEntryStatus(entryId);
-      if (cancelled || pollTimer === null) return;
+      if (cancelled || pollTimer === null || revision !== before) return;
       if (!row) {
         done = true;
         stopPolling();
@@ -169,6 +186,10 @@ function createSupabasePipelineWatcher(
       entryId,
       (row) => {
         gotRealtime = true;
+        // A row proves the channel is alive. POLL_MAX bounds polling while nothing is heard
+        // from Realtime, so its budget starts over here; otherwise polls that resumes start
+        // during slow stages would add up and give up on a healthy watcher (GOO-541).
+        pollCount = 0;
         stopPolling();
         feed(row);
       },
@@ -181,8 +202,9 @@ function createSupabasePipelineWatcher(
       }
       unsub = u;
       try {
+        const before = revision;
         const row = await sb.getEntryStatus(entryId);
-        if (row && !cancelled && !gotRealtime && session.isCurrent()) feed(row);
+        if (row && !cancelled && !gotRealtime && revision === before && session.isCurrent()) feed(row);
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'pipelineSeed', entryId } });
       }
@@ -193,9 +215,49 @@ function createSupabasePipelineWatcher(
       startPolling();
     });
 
+  // Re-read on a return to the foreground (GOO-541, see pipelineResume.ts).
+  let rereading = false;
+  let appState: AppStateStatus = AppState.currentState;
+
+  const reread = async () => {
+    rereading = true;
+    const before = revision;
+    try {
+      const row = await sb.getEntryStatus(entryId);
+      if (cancelled || done || !session.isCurrent()) return;
+      // Another row landed while the read was out. It is at least as fresh, and it came from
+      // Realtime, which proves the socket survived, or from a poll that is already running.
+      if (revision !== before) return;
+      if (!row) {
+        done = true;
+        stopPolling();
+        return;
+      }
+      feed(row);
+      // Still in flight. The socket may have died while the app was suspended, and nothing
+      // says so until the next missed heartbeat, so poll until Realtime delivers a row: that
+      // is the proof it survived, and it already stops the poll.
+      startPolling();
+    } catch (e) {
+      Sentry.captureException(toError(e), { tags: { flow: 'pipelineResume', entryId } });
+      if (revision === before) startPolling();
+    } finally {
+      rereading = false;
+    }
+  };
+
+  const appStateSub = AppState.addEventListener('change', (next) => {
+    const prev = appState;
+    appState = next;
+    if (shouldRereadOnResume(prev, next, { cancelled, done, sessionCurrent: session.isCurrent(), rereading })) {
+      void reread();
+    }
+  });
+
   return () => {
     cancelled = true;
     stopPolling();
+    appStateSub.remove();
     unsub?.();
   };
 }
