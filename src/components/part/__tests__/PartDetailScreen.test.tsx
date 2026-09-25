@@ -22,6 +22,7 @@ jest.mock('../../ContentMenu', () => ({ ContentMenu: () => null }));
 jest.mock('../../ReflectButton', () => ({ ReflectButton: () => null }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../SuggestNameCard', () => ({ SuggestNameCard: () => null }));
+jest.mock('../DepthConsentRow', () => ({ DepthConsentRow: () => null }));
 
 const mockStore = useJournalStore as unknown as jest.Mock;
 const part = {

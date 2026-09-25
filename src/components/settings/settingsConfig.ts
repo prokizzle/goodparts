@@ -1,4 +1,5 @@
 import type { GoodPartsIconName } from '../iconGlyphs';
+import { APP_STANCE_NOTE } from '../../data/appStance';
 
 /** Semantic icon tints, resolved against the active theme in SettingsRow.
  *  GOO-438: 'accentText' replaced 'accent' — the tint paints a 15px glyph next
@@ -71,6 +72,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   },
   {
     title: 'Support',
+    // The app's standing statement of what it is and is not (GOO-711).
+    footer: APP_STANCE_NOTE,
     rows: [
       { key: 'feedback', icon: 'feather', title: 'Contact support' },
       { key: 'help', icon: 'book', title: 'Help & guides' },

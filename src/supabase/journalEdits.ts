@@ -2,6 +2,7 @@
 import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
 import { fromPostgrestError } from '../utils/errors';
+import { parseDepthConsentStatus, type DepthConsentStatus } from '../data/depthConsent';
 
 /** Result of rename_part. `collision` = the new name maps to a DIFFERENT existing
  *  part; the client should offer to merge into `collisionPartId` instead of a
@@ -225,4 +226,30 @@ export async function undoMerge(mergeId: string): Promise<string> {
     throw new Error('undo_merge returned an unexpected response');
   }
   return data;
+}
+
+/** A part's go-deeper consent (GOO-745). 'not_yet' where nothing was ever recorded. */
+export async function getPartDepthConsent(partId: string): Promise<DepthConsentStatus> {
+  await requireSupabaseSession();
+  const { data, error } = await supabase.rpc('get_part_depth_consent', { p_part_id: partId });
+  if (error) throw fromPostgrestError(error);
+  const status = parseDepthConsentStatus(data);
+  if (!status) throw new Error('get_part_depth_consent returned an unexpected response');
+  return status;
+}
+
+/** Grant or revoke go-deeper consent for one part (GOO-745). Pinned to `expectedUid`, like the other
+ *  account-scoped writes: if the session moved to another account, the server refuses with
+ *  session_mismatch instead of applying the tap to the account now signed in. */
+export async function setPartDepthConsent(
+  partId: string,
+  status: DepthConsentStatus,
+  expectedUid: string | null,
+): Promise<void> {
+  await requireSupabaseSession();
+  const { error } = await withExpectedCaller(
+    supabase.rpc('set_part_depth_consent', { p_part_id: partId, p_status: status }),
+    expectedUid,
+  );
+  if (error) throw fromPostgrestError(error);
 }

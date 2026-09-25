@@ -19,6 +19,7 @@ import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph } from '../../src/components/partRoleGlyph';
 import { partStanceLabel } from '../../src/components/partStanceLabel';
 import { SuggestNameCard } from '../../src/components/part/SuggestNameCard';
+import { DepthConsentRow } from '../../src/components/part/DepthConsentRow';
 import { useJournalStore, type FSPart } from '../../src/store/journalStore';
 import { formatEntryDate } from '../../src/components/journal/journalEntrySelectors';
 import { ContentMenu } from '../../src/components/ContentMenu';
@@ -187,6 +188,9 @@ export default function PartDetail() {
         </View>
 
         <SuggestNameCard partId={part.id} partName={part.name} entryCount={part.frequency} />
+
+        {/* Go-deeper consent (GOO-745); hidden whenever DEPTH_CONSENT_COPY_REVIEWED is false (GOO-711). */}
+        <DepthConsentRow partId={part.id} />
 
         {(part.summary || part.description) ? (
           <SurfaceCard style={styles.card}>

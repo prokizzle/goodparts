@@ -23,6 +23,20 @@
   read before the stop can arrive after it. Ending there could drop the true last buffer, the
   tail GOO-483 keeps.
 
+## 2026-09-25 — Per-part "go deeper" control, shown after the GOO-711 owner review (GOO-745)
+
+- `DepthConsentRow` on the part screen shows a part's go-deeper consent, grants it, and revokes
+  it at any time through `set_part_depth_consent`. A failed save says so and keeps the previous
+  state; a failed read offers nothing to tap. The state logic is in `src/data/depthConsent.ts`.
+- Shown after the GOO-711 review under the owner path (2026-09-25): the owner accepted the residual
+  clinical-tone risk in writing, and the App Store / wellness-claims review passed. It was not a
+  licensed clinical review, and must never be called one. The revoke action reads "Stop going
+  deeper". `DEPTH_CONSENT_COPY_REVIEWED = false` hides the control again.
+- The app now states its stance: "GoodParts is for journaling and self-reflection. It is not
+  therapy, not a therapist, and not a crisis service." (`src/data/appStance.ts`, the website's
+  wording). It is the Settings Support footer, and it sits under the go-deeper control. Before
+  this, nothing in the app said so outside the crisis card.
+
 ## 2026-09-25 — An empty anonymous session is claimed on sign-in; an unread trial count stays unknown (GOO-547)
 
 - Signing in to an existing account from an anonymous session with nothing on it now mints and

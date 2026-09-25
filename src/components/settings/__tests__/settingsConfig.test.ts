@@ -1,4 +1,5 @@
 import { accountBackupStatus, SETTINGS_SECTIONS } from '../settingsConfig';
+import { APP_STANCE_NOTE } from '../../../data/appStance';
 
 describe('SETTINGS_SECTIONS', () => {
   it('has the expected section titles in order', () => {
@@ -67,4 +68,10 @@ it.each([
   const status = accountBackupStatus({ signedIn }, uid, false);
   expect(status.value).toBe('—');
   expect(status.notice).toBeNull();
+});
+
+describe('the app\'s standing statement (GOO-711)', () => {
+  it('closes the Support section with the stance note', () => {
+    expect(SETTINGS_SECTIONS.find((s) => s.title === 'Support')?.footer).toBe(APP_STANCE_NOTE);
+  });
 });

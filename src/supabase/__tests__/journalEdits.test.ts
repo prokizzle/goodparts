@@ -16,11 +16,13 @@ jest.mock('../config', () => ({
 
 import {
   deletePart,
+  getPartDepthConsent,
   getUndoableMerge,
   mergeParts,
   mergePersons,
   renamePart,
   renamePerson,
+  setPartDepthConsent,
   suggestPartNames,
   undoMerge,
   updatePersonRelationship,
@@ -51,6 +53,8 @@ describe('every edit needs a session', () => {
     ['mergePersons', () => mergePersons('m1', 'm2')],
     ['getUndoableMerge', () => getUndoableMerge('p1')],
     ['undoMerge', () => undoMerge('g1')],
+    ['getPartDepthConsent', () => getPartDepthConsent('p1')],
+    ['setPartDepthConsent', () => setPartDepthConsent('p1', 'granted', 'u1')],
   ])('%s sends nothing when signed out', async (_name, run) => {
     mockFake.failSession(new Error('Not signed in'));
 
@@ -70,6 +74,8 @@ describe('every edit surfaces the server error with its diagnostics', () => {
     ['mergePersons', rpc('merge_persons'), () => mergePersons('m1', 'm2')],
     ['getUndoableMerge', rpc('get_undoable_merge'), () => getUndoableMerge('p1')],
     ['undoMerge', rpc('undo_merge'), () => undoMerge('g1')],
+    ['getPartDepthConsent', rpc('get_part_depth_consent'), () => getPartDepthConsent('p1')],
+    ['setPartDepthConsent', rpc('set_part_depth_consent'), () => setPartDepthConsent('p1', 'granted', 'u1')],
   ])('%s throws rather than reporting an edit that did not happen', async (_name, match, run) => {
     mockFake.on(match, { error: DENIED });
 
@@ -399,5 +405,25 @@ describe('undoMerge', () => {
     mockFake.on(rpc('undo_merge'), { data });
 
     await expect(undoMerge('g1')).rejects.toThrow('undo_merge returned an unexpected response');
+  });
+});
+
+describe('go-deeper consent (GOO-745)', () => {
+  it('reads a part\'s consent', async () => {
+    mockFake.on(rpc('get_part_depth_consent'), { data: 'granted', error: null });
+    await expect(getPartDepthConsent('p1')).resolves.toBe('granted');
+    expect(onlyCall(rpc('get_part_depth_consent')).args).toEqual([{ p_part_id: 'p1' }]);
+  });
+
+  it('refuses a status it does not know rather than guessing one', async () => {
+    mockFake.on(rpc('get_part_depth_consent'), { data: 'maybe', error: null });
+    await expect(getPartDepthConsent('p1')).rejects.toThrow('unexpected response');
+  });
+
+  it('grants or revokes for one part, pinned to the expected account', async () => {
+    await expect(setPartDepthConsent('p1', 'revoked', 'u1')).resolves.toBeUndefined();
+    const call = onlyCall(rpc('set_part_depth_consent'));
+    expect(call.args).toEqual([{ p_part_id: 'p1', p_status: 'revoked' }]);
+    expect(callerHeader(call)).toBe('u1');
   });
 });
