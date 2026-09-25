@@ -102,7 +102,6 @@
       "!src/firebase/config.ts",
       "!src/supabase/config.ts",
       "!src/supabase/secureStorage.ts",
-      "!src/supabase/journal.ts",
       "!src/hooks/usePipelineJobs.ts",
       "!src/hooks/usePermissions.ts",
       "!src/hooks/useRecordingFlow.ts",

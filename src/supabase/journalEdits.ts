@@ -1,0 +1,228 @@
+/** Editing the library: renaming, deleting and merging parts and people, and undoing a merge. Split out of journal.ts (GOO-743); import from './journal'. */
+import { supabase, requireSupabaseSession } from './config';
+import { withExpectedCaller } from './expectedCaller';
+import { fromPostgrestError } from '../utils/errors';
+
+/** Result of rename_part. `collision` = the new name maps to a DIFFERENT existing
+ *  part; the client should offer to merge into `collisionPartId` instead of a
+ *  failed rename. When false, the rename applied. */
+export interface RenamePartResult {
+  id: string;
+  canonicalName: string;
+  collision: boolean;
+  collisionPartId: string | null;
+}
+
+/** One AI-suggested name for a part (GOO-315). */
+export interface PartNameSuggestion {
+  name: string;
+  confidence?: number;
+  reason?: string;
+}
+
+/** Response of the suggest-part-names edge function. `source: 'insufficient'`
+ *  means the part has nothing to ground a name in yet (no quotes/description) —
+ *  the UI shows a "journal more entries" state rather than empty suggestions. */
+export interface PartNameSuggestions {
+  suggestions: PartNameSuggestion[];
+  source: 'ai' | 'insufficient';
+}
+
+/** Ask the backend for on-demand name ideas for a part (GOO-315). Unlike the other
+ *  part mutations this calls a Supabase edge function (the LLM work runs there).
+ *  The response is untrusted, so normalize every field defensively. */
+export async function suggestPartNames(
+  partId: string,
+  limit?: number,
+): Promise<PartNameSuggestions> {
+  await requireSupabaseSession();
+  const { data, error } = await supabase.functions.invoke('suggest-part-names', {
+    body: { partId, ...(limit != null ? { limit } : {}) },
+  });
+  if (error) throw fromPostgrestError(error);
+  // A malformed payload (not an object, or missing the suggestions array when the
+  // source isn't the deliberate "insufficient" signal) is a real failure — throw so
+  // the caller shows an error/retry, not a misleading empty state.
+  if (typeof data !== 'object' || data === null) {
+    throw new Error('suggest-part-names returned a malformed response');
+  }
+  const d = data as { suggestions?: unknown; source?: unknown };
+  const source = d.source === 'insufficient' ? 'insufficient' : 'ai';
+  if (source !== 'insufficient' && !Array.isArray(d.suggestions)) {
+    throw new Error('suggest-part-names returned no suggestions array');
+  }
+  const suggestions = Array.isArray(d.suggestions)
+    ? d.suggestions
+        .filter((s): s is Record<string, unknown> => typeof s === 'object' && s !== null)
+        .map((s) => ({
+          name: typeof s.name === 'string' ? s.name.trim() : '',
+          // Reject NaN/Infinity (both typeof 'number') and clamp into [0, 1].
+          confidence:
+            typeof s.confidence === 'number' && Number.isFinite(s.confidence)
+              ? Math.max(0, Math.min(1, s.confidence))
+              : undefined,
+          reason: typeof s.reason === 'string' ? s.reason : undefined,
+        }))
+        .filter((s) => s.name.length > 0)
+    : [];
+  return { suggestions, source };
+}
+
+/** Rename a part (server recomputes canonical_name). On a canonical collision the
+ *  RPC does NOT mutate and returns collision info so the UI can offer a merge. */
+export async function renamePart(partId: string, name: string): Promise<RenamePartResult> {
+  await requireSupabaseSession();
+  const { data, error } = await supabase.rpc('rename_part', { p_part_id: partId, p_name: name });
+  if (error) throw fromPostgrestError(error);
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { id: string; canonical_name: string; collision: boolean; collision_part_id: string | null }
+    | undefined;
+  if (!row || typeof row.id !== 'string') {
+    throw new Error('rename_part returned an unexpected response');
+  }
+  return {
+    id: row.id,
+    canonicalName: row.canonical_name,
+    collision: row.collision,
+    collisionPartId: row.collision_part_id,
+  };
+}
+
+/** Delete a part. entry_parts history survives (FK SET NULL); relationships cascade. */
+export async function deletePart(partId: string): Promise<void> {
+  await requireSupabaseSession();
+  const { error } = await supabase.rpc('delete_part', { p_part_id: partId });
+  if (error) throw fromPostgrestError(error);
+}
+
+/** Fold `secondaryId` into `primaryId` (the survivor). Optional merged name/desc.
+ *  Returns the surviving primary id. */
+export async function mergeParts(
+  primaryId: string,
+  secondaryId: string,
+  name?: string | null,
+  description?: string | null,
+  expectedUid?: string | null,
+): Promise<string> {
+  await requireSupabaseSession();
+  const { data, error } = await withExpectedCaller(supabase.rpc('merge_parts', {
+    p_primary_part_id: primaryId,
+    p_secondary_part_id: secondaryId,
+    p_name: name ?? null,
+    p_description: description ?? null,
+  }), expectedUid);
+  if (error) throw fromPostgrestError(error);
+  if (typeof data !== 'string' || data.length === 0) {
+    throw new Error('merge_parts returned an unexpected response');
+  }
+  return data;
+}
+
+/** Result of rename_person. `collision` = the new name maps to a DIFFERENT existing
+ *  mention; the client should offer to merge into `collisionPersonId` instead of a
+ *  failed rename. When false, the rename applied. Mirrors RenamePartResult — the two
+ *  RPCs share a shape deliberately, so the screens can share a flow. */
+export interface RenamePersonResult {
+  id: string;
+  canonicalName: string;
+  collision: boolean;
+  collisionPersonId: string | null;
+}
+
+/** Rename a mention (server recomputes canonical_name). On a canonical collision the
+ *  RPC does NOT mutate and returns collision info so the UI can offer a merge.
+ *
+ *  The rename also records the previous spelling in `name_aliases`, which is what makes
+ *  it survive re-detection: a later entry still using the old name resolves back to this
+ *  row instead of minting a duplicate (GOO-346). */
+export async function renamePerson(personId: string, name: string): Promise<RenamePersonResult> {
+  await requireSupabaseSession();
+  const { data, error } = await supabase.rpc('rename_person', { p_person_id: personId, p_name: name });
+  if (error) throw fromPostgrestError(error);
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { id: string; canonical_name: string; collision: boolean; collision_person_id: string | null }
+    | undefined;
+  if (!row || typeof row.id !== 'string') {
+    throw new Error('rename_person returned an unexpected response');
+  }
+  return {
+    id: row.id,
+    canonicalName: row.canonical_name,
+    collision: row.collision,
+    collisionPersonId: row.collision_person_id ?? null,
+  };
+}
+
+/** Fold `secondaryId` person into `primaryId` (the survivor keeps its name). Used to
+ *  resolve a person disambiguation prompt (GOO-330). Returns the surviving id. */
+
+/** GOO-457: set or clear a person's relationship. Setting hands the field to
+ *  the user (detection can no longer overwrite it); clearing returns it to
+ *  model control. No collision branch — relationship is not an identity key. */
+export async function updatePersonRelationship(
+  personId: string,
+  relationship: string | null,
+): Promise<{ id: string; relationship: string | null; setBy: string }> {
+  await requireSupabaseSession();
+  const { data, error } = await supabase.rpc('update_person_relationship', {
+    p_person_id: personId,
+    p_relationship: relationship,
+  });
+  if (error) throw fromPostgrestError(error);
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { id?: unknown; relationship?: unknown; relationship_set_by?: unknown }
+    | undefined;
+  if (!row || typeof row.id !== 'string') {
+    throw new Error('update_person_relationship returned an unexpected response');
+  }
+  return {
+    id: row.id,
+    relationship: typeof row.relationship === 'string' ? row.relationship : null,
+    setBy: typeof row.relationship_set_by === 'string' ? row.relationship_set_by : 'model',
+  };
+}
+export async function mergePersons(primaryId: string, secondaryId: string, expectedUid?: string | null): Promise<string> {
+  await requireSupabaseSession();
+  const { data, error } = await withExpectedCaller(supabase.rpc('merge_persons', {
+    p_primary_person_id: primaryId,
+    p_secondary_person_id: secondaryId,
+  }), expectedUid);
+  if (error) throw fromPostgrestError(error);
+  if (typeof data !== 'string' || data.length === 0) {
+    throw new Error('merge_persons returned an unexpected response');
+  }
+  return data;
+}
+
+/** The most recent still-undoable merge whose survivor is `primaryId`, or null.
+ *  Lets the UI offer an Undo affordance right after a merge (GOO-312). */
+export interface UndoableMerge {
+  mergeId: string;
+  secondaryName: string;
+}
+
+export async function getUndoableMerge(primaryId: string): Promise<UndoableMerge | null> {
+  await requireSupabaseSession();
+  const { data, error } = await supabase.rpc('get_undoable_merge', { p_primary_part_id: primaryId });
+  if (error) throw fromPostgrestError(error);
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { merge_id?: unknown; secondary_name?: unknown }
+    | undefined;
+  if (!row || typeof row.merge_id !== 'string') return null;
+  return {
+    mergeId: row.merge_id,
+    secondaryName: typeof row.secondary_name === 'string' ? row.secondary_name : '',
+  };
+}
+
+/** Reverse a merge (GOO-312): restores both parts to their pre-merge state.
+ *  Returns the restored secondary part id. */
+export async function undoMerge(mergeId: string): Promise<string> {
+  await requireSupabaseSession();
+  const { data, error } = await supabase.rpc('undo_merge', { p_merge_id: mergeId });
+  if (error) throw fromPostgrestError(error);
+  if (typeof data !== 'string' || data.length === 0) {
+    throw new Error('undo_merge returned an unexpected response');
+  }
+  return data;
+}
