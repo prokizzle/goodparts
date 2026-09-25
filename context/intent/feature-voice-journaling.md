@@ -33,6 +33,9 @@ written up after they stop.
 that limit the app says so, and at the limit it stops the take on its own — the entry is
 still captured and saved rather than discarded. Normal recording is foreground-only: leaving
 the app stops the take, and again the audio already captured is kept and turned into an entry.
+On Android a dialog over the app (a share sheet, a permission prompt) does not count as
+leaving unless it stays up for 10 seconds, and a take that does end this way is cut where the
+app was left, so the time away is not part of the entry.
 The Android Eyes-closed mode is the explicit screen-lock/display-off exception; audio-focus
 loss still stops it.
 An interruption during microphone startup also stops the take and its elapsed-time updates.

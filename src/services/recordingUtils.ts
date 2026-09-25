@@ -361,10 +361,17 @@ export function shouldStopRecordingOnAppState(
  * Billing purchase sheet, the share sheet — and Android never emits 'inactive'. A
  * paused-but-visible app is still capturing, so stopping on the first 'background'
  * ended takes that were never left (the Play pre-launch crawler hit this three
- * times at 17–20 s). 1.5 s outlasts a dialog round-trip but is short enough that a
- * real departure still flushes well inside the OS's own mic cut-off (GOO-482).
+ * times at 17–20 s; GOO-482).
+ *
+ * 10 s is long enough to answer a dialog (the owner's call, GOO-742). A dialog left up
+ * longer ends the take like leaving does: AppState cannot tell the two apart. A real
+ * departure may end sooner on Android 10+, where the platform silences the mic of an app
+ * the user can no longer see and the 'silenced' focus event stops the take (per the
+ * platform docs; not yet confirmed on a device). The same `onHostPause` also pauses JS
+ * timers (RN 0.86 source), so this window is measured on the PCM stream's clock, not by
+ * a timer (see {@link liveTakeDeadline}).
  */
-export const ANDROID_AUTO_STOP_GRACE_MS = 1500;
+export const ANDROID_AUTO_STOP_GRACE_MS = 10_000;
 
 /**
  * Grace window for the auto-stop on a given OS. Only Android gets one: iOS
@@ -380,27 +387,57 @@ export type AutoStopAction = 'none' | 'stop' | 'arm' | 'cancel';
 
 /**
  * What the AppState listener should do on a transition, given whether a deferred
- * stop is already armed and how long the grace window is.
+ * stop is already armed, how long the grace window is, and how long the app has been
+ * away since that stop was armed.
  *
- * - `stop`   — end the take now (no grace window).
- * - `arm`    — start the grace timer; the take ends only if 'background' persists.
- * - `cancel` — the app came straight back to 'active': drop the armed timer.
- * - `none`   — nothing to do (not recording, no-op repeat, or a timer is already armed).
+ * - `stop`   — end the take now: no grace window, or the app is back only after the
+ *              whole window passed. Android pauses JS timers while the app is away, so
+ *              the armed timer never fired and the return is the first chance to act.
+ * - `arm`    — mark the departure; the take ends if the app stays away for the window.
+ * - `cancel` — the app came back inside the window: forget the departure.
+ * - `none`   — nothing to do (not recording, no-op repeat, or a departure is already armed).
  *
- * Kept pure so the debounce is covered by tests rather than only by a device
- * (the service owns the actual timer).
+ * Kept pure so the debounce is covered by tests rather than only by a device.
  */
 export function appStateAutoStopAction(
   prev: AppStateLike,
   next: AppStateLike,
   isRecording: boolean,
   hasPendingStop: boolean,
-  graceMs: number
+  graceMs: number,
+  awayMs: number,
 ): AutoStopAction {
-  if (hasPendingStop && next === 'active') return 'cancel';
+  if (hasPendingStop && next === 'active') return awayMs >= graceMs ? 'stop' : 'cancel';
   if (!shouldStopRecordingOnAppState(prev, next, isRecording)) return 'none';
   if (graceMs <= 0) return 'stop';
   return hasPendingStop ? 'none' : 'arm';
+}
+
+/** Whole seconds between two wall-clock times; 0 if the clock was set backwards. */
+export function elapsedSeconds(fromMs: number, toMs: number): number {
+  return Math.max(0, Math.floor((toMs - fromMs) / 1000));
+}
+
+export type LiveTakeDeadline = 'none' | 'departed' | 'capped';
+
+/**
+ * Whether a live take has outlasted its departure grace or its duration cap, by the wall
+ * clock. Checked on every PCM chunk: when Android pauses JS timers (the app is away, or an
+ * Eyes-closed take's screen is off), the stream keeps delivering, so it is the clock that
+ * still runs and the grace and the cap stay enforced (GOO-742). Whichever deadline falls first
+ * is the reason; a take ended either way is still cut where the app was left, if it was.
+ */
+export function liveTakeDeadline(
+  nowMs: number,
+  startedAtMs: number,
+  departedAtMs: number | null,
+  graceMs: number,
+): LiveTakeDeadline {
+  const capDue = startedAtMs + RECORDING_MAX_DURATION_SEC * 1000;
+  // A clock set backwards only delays this; it never counts as time away.
+  const departureDue = departedAtMs === null ? Infinity : departedAtMs + graceMs;
+  if (nowMs < Math.min(capDue, departureDue)) return 'none';
+  return departureDue <= capDue ? 'departed' : 'capped';
 }
 
 /**

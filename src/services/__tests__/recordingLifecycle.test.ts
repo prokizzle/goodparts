@@ -169,22 +169,154 @@ it('stops on iOS backgrounding and joins an in-flight automatic stop', async () 
   const manual = rec.stopRecording(notify); ending.resolve(); await manual; await flush();
   expect(auto).toHaveBeenCalledWith(null, 'backgrounded', true); expect(mockStop).toHaveBeenCalledTimes(1);
 });
-it('keeps Android brief pauses and stops after a sustained background transition', async () => {
+it('keeps Android brief pauses, and the grace timer still ends a sustained one where timers run', async () => {
   mockOs = 'android'; await rec.startRecording(notify); mockPcm('AAE=');
   mockAppState('background'); mockAppState('background'); mockAppState('active');
-  await jest.advanceTimersByTimeAsync(3000); expect(mockStop).not.toHaveBeenCalled();
-  mockAppState('background'); await jest.advanceTimersByTimeAsync(5000); expect(mockStop).toHaveBeenCalledTimes(1);
+  // Past the whole window: the return must have cleared the armed timer, not just outrun it.
+  await jest.advanceTimersByTimeAsync(15_000); expect(mockStop).not.toHaveBeenCalled();
+  // A headless task (a background push) can un-pause Android's JS timers while the app is away.
+  mockAppState('background'); await jest.advanceTimersByTimeAsync(10_000); expect(mockStop).toHaveBeenCalledTimes(1);
 });
 it('keeps an Eyes-closed Android take through display-off without keep-awake', async () => {
   mockOs = 'android'; mockEyesClosedRecordingEnabled = true;
   await rec.startRecording(notify); mockPcm('AAE=');
   expect(mockActivate).not.toHaveBeenCalled();
   mockDisplayInteractive = false; mockAppState('background'); await jest.advanceTimersByTimeAsync(60_000);
+  mockPcm('AAE='); await flush();
   expect(mockStop).not.toHaveBeenCalled();
   mockDisplayInteractive = true; mockAppState('active'); mockAppState('background');
-  await jest.advanceTimersByTimeAsync(5000);
+  await jest.advanceTimersByTimeAsync(10_000);
   expect(mockStop).toHaveBeenCalledTimes(1);
   expect(mockDeactivate).not.toHaveBeenCalled();
+});
+describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM stream does not)', () => {
+  // setSystemTime moves Date.now() without firing any timer, which is what Android does to a
+  // take while its app is away. PCM events are not timers, so they keep arriving.
+  const away = (ms: number) => jest.setSystemTime(Date.now() + ms);
+  const PRE = new Uint8Array([0, 1, 2, 3]), AWAY = new Uint8Array([4, 5, 6, 7]);
+  const written = () => mockWrite.mock.calls.map(([bytes]) => Array.from(bytes as Uint8Array));
+  async function leaveMidTake(auto = jest.fn()) {
+    mockOs = 'android';
+    await rec.startRecording(notify, { onAutoStop: auto }); mockPcm('AAECAw==');
+    await jest.advanceTimersByTimeAsync(3000);
+    mockAppState('background'); mockPcm('BAUGBw==');
+    return auto;
+  }
+
+  it('ends the take on the return when the app was away past the grace, cut where it left', async () => {
+    const auto = await leaveMidTake();
+    away(60_000); mockAppState('active'); await flush();
+    expect(auto).toHaveBeenCalledWith(null, 'backgrounded', true);
+    expect(written()).toContainEqual(Array.from(PRE));
+    expect(written()).not.toContainEqual(Array.from(AWAY));
+    expect(runtime.persistedJobs[0].durationSec).toBe(3);
+  });
+
+  it('ends the take while the app is still away, on the PCM stream clock, without waiting for a timer', async () => {
+    const auto = await leaveMidTake();
+    away(10_000); mockPcm('CAkKCw=='); await flush();
+    expect(mockStop).toHaveBeenCalledTimes(1);
+    expect(auto).toHaveBeenCalledWith(null, 'backgrounded', true);
+    expect(written()).not.toContainEqual(Array.from(AWAY));
+    expect(runtime.persistedJobs).toHaveLength(1);
+    expect(mockBreadcrumb).toHaveBeenCalledWith('recording', 'Recording auto-stopped', { durationSec: 3, reason: 'backgrounded' });
+  });
+
+  it('keeps a take through a pause shorter than the grace, with the pause in its audio and duration', async () => {
+    await leaveMidTake();
+    away(9_000); mockPcm('CAkKCw=='); mockAppState('active'); await flush();
+    expect(mockStop).not.toHaveBeenCalled();
+    expect(mockBreadcrumb).toHaveBeenCalledWith('recording', 'Recording kept through brief pause', expect.any(Object));
+    await stop();
+    expect(written()).toContainEqual(Array.from(AWAY));
+    expect(runtime.persistedJobs[0].durationSec).toBe(12);
+  });
+
+  it('reports a mic the OS silenced while away as leaving the app, and cuts the take there', async () => {
+    const auto = await leaveMidTake();
+    mockFocus('silenced'); await flush();
+    expect(auto).toHaveBeenCalledWith(null, 'backgrounded', true);
+    expect(written()).not.toContainEqual(Array.from(AWAY));
+  });
+
+  it('still reports another app taking focus while away as an interruption, cut where the app left', async () => {
+    // Only 'silenced' means the user left; a call or another app's focus loss is an interruption.
+    const auto = await leaveMidTake();
+    mockFocus('transient-loss'); await flush();
+    expect(auto).toHaveBeenCalledWith(null, 'interrupted', true);
+    expect(written()).not.toContainEqual(Array.from(AWAY));
+  });
+
+  it('still reports a focus loss in the foreground as an interruption', async () => {
+    mockOs = 'android'; const auto = jest.fn();
+    await rec.startRecording(notify, { onAutoStop: auto }); mockPcm('AAE=');
+    // Not a departure, so the stop keeps Android's usual drain for the in-flight buffer.
+    mockFocus('loss'); await jest.advanceTimersByTimeAsync(500);
+    expect(auto).toHaveBeenCalledWith(null, 'interrupted', true);
+  });
+
+  it('caps an Eyes-closed take by the clock while its screen is off and timers are paused', async () => {
+    mockOs = 'android'; mockEyesClosedRecordingEnabled = true; const auto = jest.fn();
+    await rec.startRecording(notify, { onAutoStop: auto }); mockPcm('AAE=');
+    mockDisplayInteractive = false; mockAppState('background');
+    away(30 * 60 * 1000); mockPcm('AAE='); await flush();
+    expect(auto).toHaveBeenCalledWith(null, 'capped', true);
+    expect(runtime.persistedJobs[0].durationSec).toBe(1800);
+  });
+
+  it('measures the grace from the latest departure after a return inside the window', async () => {
+    const auto = await leaveMidTake();
+    away(5_000); mockAppState('active');
+    away(1_000); mockAppState('background');
+    // 12 s since the first departure, but only 6 s since this one.
+    away(6_000); mockPcm('AAE='); await flush();
+    expect(mockStop).not.toHaveBeenCalled();
+    away(4_000); mockPcm('AAE='); await flush();
+    expect(auto).toHaveBeenCalledWith(null, 'backgrounded', true);
+  });
+
+  it('lets the released mic settle before an immediate next take, as the skipped drain did', async () => {
+    await leaveMidTake();
+    away(60_000); mockAppState('active'); await flush();
+    mockInit.mockClear();
+    const next = rec.startRecording(notify); await flush();
+    // The departure cut skipped the 300 ms drain that let the native AudioRecord release.
+    expect(mockInit).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(300);
+    expect(mockInit).toHaveBeenCalledTimes(1);
+    await next; await stop();
+  });
+
+  it('never opens the mic for a take cancelled while it waits for the released one', async () => {
+    await leaveMidTake();
+    away(60_000); mockAppState('active'); await flush();
+    mockInit.mockClear();
+    const next = rec.startRecording(notify); await flush();
+    const cancel = rec.stopRecording(notify);
+    await jest.advanceTimersByTimeAsync(500); await Promise.all([cancel, next]);
+    expect(mockInit).not.toHaveBeenCalled();
+    expect(states.at(-1)?.isRecording).toBe(false);
+  });
+
+  describe("Android's drain for the buffer in flight at a stop (GOO-483)", () => {
+    const LATE = new Uint8Array([8, 9, 10, 11]);
+    // The recording thread emits its last read after the native stop resolves.
+    const emitAfterStop = () => mockStop.mockImplementation(async () => { setTimeout(() => mockPcm('CAkKCw=='), 100); });
+
+    it('keeps it on a stop in the foreground', async () => {
+      mockOs = 'android'; await rec.startRecording(notify); mockPcm('AAECAw==');
+      emitAfterStop(); await stop();
+      expect(written()).toContainEqual(Array.from(LATE));
+    });
+
+    it('skips it for a take cut at a departure, so the save needs no timer', async () => {
+      await leaveMidTake(); emitAfterStop();
+      away(60_000); mockAppState('active'); await flush();
+      expect(runtime.persistedJobs).toHaveLength(1);
+      await jest.advanceTimersByTimeAsync(500);
+      expect(written()).not.toContainEqual(Array.from(LATE));
+    });
+  });
 });
 describe('onSaveSettled (GOO-731: a take reports its own save outcome, under its own key)', () => {
   it('reports saved for a clean stop', async () => {
@@ -441,8 +573,10 @@ it.each(['replace', 'cancel', 'failure'])('contains rejected best-effort capture
 });
 it('ignores a background callback already queued when manual stop clears its timer', async () => {
   mockOs = 'android'; const timers = jest.spyOn(global, 'setTimeout');
-  await rec.startRecording(notify); mockAppState('background');
-  const timer = timers.mock.calls.find(([, delay]) => delay === 1500)![0] as () => void;
+  await rec.startRecording(notify);
+  // The grace shares its 10 s with the audio-session bound, so take the timer 'background' armed.
+  const before = timers.mock.calls.length; mockAppState('background');
+  const timer = timers.mock.calls.slice(before).find(([, delay]) => delay === 10_000)![0] as () => void;
   await stop(); timer(); await flush(); expect(mockStop).toHaveBeenCalledTimes(1);
 });
 it('ignores already-queued cap callbacks after teardown begins or finishes', async () => {

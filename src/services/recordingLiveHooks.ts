@@ -15,6 +15,7 @@ import {
   appStateAutoStopAction,
   appStateAutoStopGraceMs,
   audioFocusStopAction,
+  liveTakeDeadline,
 } from './recordingUtils';
 
 export interface LiveHookDeps {
@@ -28,8 +29,14 @@ export interface LiveHookDeps {
   /** Always both present: recording.ts forwards them through the take's swappable UI box. */
   callbacks: LiveTakeCallbacks;
   triggerAutoStop: (reason: AutoStopReason) => void;
-  bumpDuration: () => number;
-  getDuration: () => number;
+  /** Re-reads the take's elapsed seconds from the wall clock and returns them. */
+  refreshDuration: () => number;
+  /** Wall-clock time the take went live. */
+  getTakeStartedAt: () => number;
+  /** When the app left while this take was live (Android's grace window), or null. */
+  getDeparture: () => { readonly at: number } | null;
+  /** Record that the app left now, and where the capture had reached, to cut the take there. */
+  markDeparture: () => void;
   getWarnFired: () => boolean;
   setWarnFired: (fired: boolean) => void;
   getAppStateLast: () => AppStateStatus;
@@ -50,7 +57,10 @@ export function wireAudioFocus(deps: LiveHookDeps): () => void {
     if (audioFocusStopAction(type) !== 'stop') return;
     if (deps.isLiveCapture()) {
       addAppBreadcrumb('recording', 'Recording interrupted by audio focus loss', { type });
-      deps.triggerAutoStop('interrupted');
+      // Android 10+ silences the mic of an app the user left, so a 'silenced' while a departure
+      // is marked is the user leaving. A call or another app's focus loss stays an interruption,
+      // departed or not (GOO-742).
+      deps.triggerAutoStop(type === 'silenced' && deps.getDeparture() ? 'backgrounded' : 'interrupted');
     } else {
       // `capture` is committed only after start() resolves, and the native
       // 'silenced' event is edge-triggered — it never re-fires. Dropping an
@@ -62,10 +72,14 @@ export function wireAudioFocus(deps: LiveHookDeps): () => void {
   });
 }
 
-/** Tick duration, fire soft-warn callback, and auto-stop at the hard cap. */
+/**
+ * Refresh the shown duration, fire the soft-warn callback, and auto-stop at the hard cap.
+ * The duration is read from the wall clock, so a tick that Android delayed (JS timers pause
+ * while the app is away) still shows the real elapsed time.
+ */
 export function startDurationTimer(deps: LiveHookDeps): ReturnType<typeof setInterval> {
   return setInterval(() => {
-    const duration = deps.bumpDuration();
+    const duration = deps.refreshDuration();
     deps.safeNotify(deps.onStateChange, { duration });
 
     const phase = classifyRecordingDuration(duration);
@@ -82,7 +96,17 @@ export function startDurationTimer(deps: LiveHookDeps): ReturnType<typeof setInt
   }, 1000);
 }
 
-/** Auto-stop on background with a grace window for transient pauses (GOO-482). */
+/**
+ * Auto-stop on background, with a grace window on Android for dialogs that pause the
+ * Activity without the user leaving (GOO-482).
+ *
+ * Android pauses JS timers for the same `onHostPause` that reports 'background', so the
+ * armed timer below cannot end a take while the app is away (GOO-742). It stays as the
+ * backstop for when timers do run (a headless task can un-pause them). What actually ends
+ * the take: {@link enforceLiveDeadlines} on the next PCM chunk once the window has passed,
+ * the 'silenced' focus event, or, if neither ran, this listener on the return to 'active'.
+ * Whichever ends it, the take is cut where the app left.
+ */
 export function subscribeAppStateAutoStop(deps: LiveHookDeps): { remove: () => void } {
   const autoStopGraceMs = appStateAutoStopGraceMs(Platform.OS);
   return AppState.addEventListener('change', (next) => {
@@ -92,21 +116,24 @@ export function subscribeAppStateAutoStop(deps: LiveHookDeps): { remove: () => v
     // leaving the app. Keep screen-off alive; normal AppState policy handles an
     // app switch when the display is still interactive.
     if (Platform.OS === 'android' && deps.mode === 'eyes-closed' && !isDisplayInteractive()) return;
+    const departure = deps.getDeparture();
     const action = appStateAutoStopAction(
       prev,
       next,
       deps.isLiveCapture(),
       deps.getArmedAutoStopTimer() !== null,
       autoStopGraceMs,
+      departure ? Date.now() - departure.at : 0,
     );
     if (action === 'cancel') {
       deps.clearArmedAutoStop();
       addAppBreadcrumb('recording', 'Recording kept through brief pause', {
-        durationSec: deps.getDuration(),
+        durationSec: deps.refreshDuration(),
       });
     } else if (action === 'stop') {
       deps.triggerAutoStop('backgrounded');
     } else if (action === 'arm') {
+      deps.markDeparture();
       deps.setArmedAutoStopTimer(setTimeout(() => {
         deps.setArmedAutoStopTimer(null);
         // Re-check: a manual stop or a newer take may have torn this down
@@ -117,4 +144,23 @@ export function subscribeAppStateAutoStop(deps: LiveHookDeps): { remove: () => v
       }, autoStopGraceMs));
     }
   });
+}
+
+/**
+ * Run on every PCM chunk of the live take: end it once it has been away for the whole
+ * grace window, or has reached the duration cap, by the wall clock. The stream keeps
+ * delivering while Android has JS timers paused, so this is what keeps both limits
+ * enforced, and the mic from running on, while the app is away or an Eyes-closed take's
+ * screen is off (GOO-742).
+ */
+export function enforceLiveDeadlines(deps: LiveHookDeps): void {
+  const departure = deps.getDeparture();
+  const deadline = liveTakeDeadline(
+    Date.now(),
+    deps.getTakeStartedAt(),
+    departure ? departure.at : null,
+    appStateAutoStopGraceMs(Platform.OS),
+  );
+  if (deadline === 'departed') deps.triggerAutoStop('backgrounded');
+  else if (deadline === 'capped') deps.triggerAutoStop('capped');
 }

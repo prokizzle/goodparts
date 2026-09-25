@@ -93,7 +93,9 @@ only when expanded so a second off-screen Stop button never enters the tree.
   `enableBackgroundRecording: false` on the `expo-audio` plugin so it stops emitting
   `FOREGROUND_SERVICE*` permissions and the `AudioControlsService` that trip Google
   Play's undeclared-foreground-service warning, and
-  `shouldStopRecordingOnAppState()` stops the take on `background` **and** `inactive`. A
+  `shouldStopRecordingOnAppState()` stops the take on `background` **and** `inactive`
+  (on Android after a 10 s grace, measured on the PCM stream because JS timers pause while
+  the app is away; GOO-482, GOO-742). A
   persistent, app-wide recording surface implies durability the architecture does not
   have — the more prominent it is, the more surprising the OS-driven stop becomes — so
   the sheet states it rather than letting the user infer otherwise.

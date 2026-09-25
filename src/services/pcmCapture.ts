@@ -15,16 +15,39 @@ import {
 // input). Ignored on iOS, which has no equivalent AudioSource selector.
 const ANDROID_AUDIO_SOURCE_VOICE_RECOGNITION = 6;
 
+/** A cut point in a capture: chunks are pushed whole, in order, and never changed. */
+export interface CaptureMark {
+  readonly chunkCount: number;
+}
+
 /** A live mic capture: `start()` opens the PCM stream, `stop()` closes it and
  *  returns the accumulated PCM byte chunks (ready to assemble into a WAV). */
 export interface ActiveCapture {
   start: () => Promise<void>;
-  stop: () => Promise<Uint8Array[]>;
+  /**
+   * `drain: false` skips Android's post-stop drain. Only for a take cut at an earlier mark:
+   * the drained buffer lies past the cut, and the drain's timer would not fire while Android
+   * has JS timers paused, so the save would wait for the app to come back (GOO-742). Only
+   * the first call's option counts; later calls replay its result.
+   */
+  stop: (options?: { drain?: boolean }) => Promise<Uint8Array[]>;
+  /** Where the capture has reached; O(1). */
+  mark: () => CaptureMark;
+}
+
+/** The chunks captured up to `mark`. Copies references only, never PCM bytes. */
+export function chunksUpTo(chunks: readonly Uint8Array[], mark: CaptureMark): Uint8Array[] {
+  return chunks.slice(0, mark.chunkCount);
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+// When the last capture stopped without its drain (a take cut at a departure). The drain also
+// gave the native AudioRecord time to release before a new init(), so the next start waits out
+// what remains of it instead; by then the app is in front and its timers run (GOO-742).
+let undrainedStopAt = -Infinity;
 
 /** Open a 16 kHz mono 16-bit PCM stream from the mic and buffer its chunks. */
 export function createPcmCapture(onLevel: (level: number) => void): ActiveCapture {
@@ -58,6 +81,9 @@ export function createPcmCapture(onLevel: (level: number) => void): ActiveCaptur
       // speech". Rethrown with user-facing copy; the native error rides along as
       // `cause` so the single Sentry capture in startRecording keeps it. (iOS
       // init() returns nothing — awaiting undefined is a no-op there.)
+      const settle = undrainedStopAt + tuning.stopDrainMs - Date.now();
+      if (settle > 0) await sleep(settle);
+      if (stopping) return;
       try {
         await LiveAudioStream.init({
           sampleRate: PCM_SAMPLE_RATE,
@@ -87,7 +113,8 @@ export function createPcmCapture(onLevel: (level: number) => void): ActiveCaptur
       });
       resolveStartWait = null;
     },
-    async stop() {
+    mark: () => ({ chunkCount: chunks.length }),
+    async stop({ drain = true } = {}) {
       if (stopPromise) return stopPromise;
       stopPromise = (async () => {
         stopping = true;
@@ -111,7 +138,8 @@ export function createPcmCapture(onLevel: (level: number) => void): ActiveCaptur
         // its blocking read; that read's buffer is emitted afterwards, and the
         // thread's finally releases the AudioRecord. Keep listening long enough to
         // catch the buffer and to let the release run before a new take can init().
-        if (tuning.stopDrainMs > 0) await sleep(tuning.stopDrainMs);
+        if (drain && tuning.stopDrainMs > 0) await sleep(tuning.stopDrainMs);
+        else if (!drain) undrainedStopAt = Date.now();
         stopped = true;
         if (sub) {
           try { sub.remove(); } catch { /* best effort */ }

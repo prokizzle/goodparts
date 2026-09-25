@@ -22,6 +22,8 @@ import {
   ANDROID_AUTO_STOP_GRACE_MS,
   appStateAutoStopGraceMs,
   appStateAutoStopAction,
+  elapsedSeconds,
+  liveTakeDeadline,
   normalizeRecordingError,
   extractTranscription,
   stripNonSpeechMarkers,
@@ -232,11 +234,12 @@ describe('appStateAutoStopGraceMs', () => {
   // Android emits 'background' from onHostPause for ANY Activity pause — a permission
   // dialog, the Google account picker, the Play Billing sheet, the share sheet — and
   // never emits 'inactive'. A paused-but-visible app is still capturing, so the take
-  // must survive a brief pause and end only if the app really stays away (GOO-482).
-  it('gives Android a grace window long enough to outlast a dialog round-trip', () => {
+  // must survive a dialog and end only if the app really stays away (GOO-482). 10 s is
+  // the owner's call (GOO-742): long enough to answer a dialog; a real departure on
+  // Android 10+ ends sooner, when the OS silences the mic.
+  it('gives Android a grace window long enough to answer a dialog', () => {
     expect(appStateAutoStopGraceMs('android')).toBe(ANDROID_AUTO_STOP_GRACE_MS);
-    expect(ANDROID_AUTO_STOP_GRACE_MS).toBeGreaterThanOrEqual(1000);
-    expect(ANDROID_AUTO_STOP_GRACE_MS).toBeLessThanOrEqual(3000);
+    expect(ANDROID_AUTO_STOP_GRACE_MS).toBe(10_000);
   });
 
   // iOS distinguishes 'inactive' (control centre, incoming call) from 'background', and
@@ -249,39 +252,89 @@ describe('appStateAutoStopGraceMs', () => {
 });
 
 describe('appStateAutoStopAction', () => {
-  const GRACE = 1500;
+  const GRACE = 10_000;
 
   it('stops immediately when there is no grace window', () => {
-    expect(appStateAutoStopAction('active', 'background', true, false, 0)).toBe('stop');
-    expect(appStateAutoStopAction('active', 'inactive', true, false, 0)).toBe('stop');
+    expect(appStateAutoStopAction('active', 'background', true, false, 0, 0)).toBe('stop');
+    expect(appStateAutoStopAction('active', 'inactive', true, false, 0, 0)).toBe('stop');
   });
 
   it('arms a deferred stop instead of stopping when a grace window applies', () => {
-    expect(appStateAutoStopAction('active', 'background', true, false, GRACE)).toBe('arm');
+    expect(appStateAutoStopAction('active', 'background', true, false, GRACE, 0)).toBe('arm');
   });
 
-  it('cancels the pending stop when the app comes straight back', () => {
-    expect(appStateAutoStopAction('background', 'active', true, true, GRACE)).toBe('cancel');
+  it('cancels the pending stop when the app comes back inside the grace window', () => {
+    expect(appStateAutoStopAction('background', 'active', true, true, GRACE, GRACE - 1)).toBe('cancel');
+  });
+
+  // Android pauses JS timers while the app is away, so the armed timer never fires and the
+  // return is the first chance to notice the take outlasted its grace (GOO-742).
+  it('stops on the return when the app was away for the whole grace window or longer', () => {
+    expect(appStateAutoStopAction('background', 'active', true, true, GRACE, GRACE)).toBe('stop');
+    expect(appStateAutoStopAction('background', 'active', true, true, GRACE, 60_000)).toBe('stop');
   });
 
   it('does not re-arm while a stop is already pending', () => {
     // Android can re-emit 'background' (e.g. a second dialog) before the first grace
-    // window has elapsed; the first timer is the one that counts.
-    expect(appStateAutoStopAction('unknown', 'background', true, true, GRACE)).toBe('none');
+    // window has elapsed; the first departure is the one that counts.
+    expect(appStateAutoStopAction('unknown', 'background', true, true, GRACE, 0)).toBe('none');
   });
 
   it('never acts when nothing is recording', () => {
-    expect(appStateAutoStopAction('active', 'background', false, false, GRACE)).toBe('none');
-    expect(appStateAutoStopAction('active', 'background', false, false, 0)).toBe('none');
+    expect(appStateAutoStopAction('active', 'background', false, false, GRACE, 0)).toBe('none');
+    expect(appStateAutoStopAction('active', 'background', false, false, 0, 0)).toBe('none');
   });
 
   it('ignores a return to active when nothing is pending', () => {
-    expect(appStateAutoStopAction('background', 'active', true, false, GRACE)).toBe('none');
+    expect(appStateAutoStopAction('background', 'active', true, false, GRACE, 60_000)).toBe('none');
   });
 
   it('ignores no-op repeats and plain foregrounding', () => {
-    expect(appStateAutoStopAction('background', 'background', true, false, GRACE)).toBe('none');
-    expect(appStateAutoStopAction('active', 'active', true, false, 0)).toBe('none');
+    expect(appStateAutoStopAction('background', 'background', true, false, GRACE, 0)).toBe('none');
+    expect(appStateAutoStopAction('active', 'active', true, false, 0, 0)).toBe('none');
+  });
+});
+
+describe('liveTakeDeadline', () => {
+  // Checked on every PCM chunk: the stream keeps delivering while Android has JS timers
+  // paused, so it is the clock that still runs while the app is away (GOO-742).
+  const START = 1_000_000;
+  const GRACE = 10_000;
+  const CAP_MS = RECORDING_MAX_DURATION_SEC * 1000;
+
+  it('lets a take run while it is inside its cap and not away', () => {
+    expect(liveTakeDeadline(START + 60_000, START, null, GRACE)).toBe('none');
+  });
+  it('ends a take that has been away for the whole grace window', () => {
+    expect(liveTakeDeadline(START + 70_000, START, START + 60_000, GRACE)).toBe('departed');
+    expect(liveTakeDeadline(START + 69_999, START, START + 60_000, GRACE)).toBe('none');
+  });
+  it('caps a take by the clock, not by timer ticks', () => {
+    expect(liveTakeDeadline(START + CAP_MS, START, null, GRACE)).toBe('capped');
+    expect(liveTakeDeadline(START + CAP_MS - 1, START, null, GRACE)).toBe('none');
+  });
+  it('treats a departure that outlasted its grace as the reason, even past the cap', () => {
+    // The take is cut at the departure, which comes before the cap.
+    expect(liveTakeDeadline(START + CAP_MS + 1, START, START + CAP_MS - 20_000, GRACE)).toBe('departed');
+  });
+  it('caps a take whose departure grace would only run out after the cap', () => {
+    // Left 5 s before the cap: the cap comes first, and the take is still cut where it was left.
+    expect(liveTakeDeadline(START + CAP_MS, START, START + CAP_MS - 5_000, GRACE)).toBe('capped');
+    expect(liveTakeDeadline(START + CAP_MS + 6_000, START, START + CAP_MS - 5_000, GRACE)).toBe('capped');
+  });
+  it('never counts a clock set backwards as time away', () => {
+    expect(liveTakeDeadline(START + 1000, START, START + 60_000, GRACE)).toBe('none');
+  });
+});
+
+describe('elapsedSeconds', () => {
+  it('counts whole seconds on the wall clock', () => {
+    expect(elapsedSeconds(1000, 1000)).toBe(0);
+    expect(elapsedSeconds(1000, 3999)).toBe(2);
+    expect(elapsedSeconds(1000, 4000)).toBe(3);
+  });
+  it('never goes negative when the clock is set backwards', () => {
+    expect(elapsedSeconds(5000, 1000)).toBe(0);
   });
 });
 

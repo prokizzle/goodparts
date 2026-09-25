@@ -94,7 +94,11 @@ exists to promote, in exchange for a shorter command.
 ### Smoke list on the Play-installed build
 
 - Record a 2-minute take with the screen left alone (keep-awake, GOO-482); a take with a
-  permission dialog / share sheet opened mid-way survives, leaving the app still stops it.
+  permission dialog / share sheet dismissed within 10 s survives; one left up for 10 s ends it
+  like leaving the app does. Leaving the app for 10 s stops and saves the take, cut where the
+  app was left (GOO-742); Android 10+ may stop it sooner, when the OS silences the mic. The
+  status-bar mic indicator (Android 12+) should go out about 10 s after leaving, before you
+  come back.
 - First word of a take that starts on the cue is in the transcript (GOO-483).
 - Tab bar clear of the system navigation bar on 3-button and gesture nav, both themes (GOO-481).
 - Paywall shows real prices; a license tester completes and restores a test purchase

@@ -454,7 +454,7 @@ describe('with App Lock on, leaving the app unmounts the provider mid-take', () 
       }),
     ],
     [
-      'Android: the take stops after its grace, long after the lock',
+      'Android: the take stops while locked, once the app has been away past its grace',
       async () => {
         await act(async () => changeAppState('background'));
         await act(async () => mockSetRecording(false));

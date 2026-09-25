@@ -200,8 +200,8 @@ export function recordingSheetAccessibilityLabel(
  * Recording is foreground-only by construction: app.json sets
  * enableBackgroundRecording:false (and no Android foreground service), and the
  * AppState listener ends the take on 'background' AND 'inactive' — immediately on
- * iOS, and on Android only once 'background' has outlasted the grace window in
- * appStateAutoStopAction, so a dialog pausing the Activity does not count (GOO-482).
+ * iOS, and on Android only once the app has been away for the 10 s grace window (or the OS
+ * silenced the mic), so a dialog dismissed inside that window does not count (GOO-482, GOO-742).
  * A persistent, app-wide recording surface implies durability the
  * architecture does not have — the more prominent it is, the more surprising the
  * OS-driven stop becomes — so the sheet says so plainly instead of letting the user

@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-09-24 — End an Android take when the user leaves, cut where they left (GOO-742)
+
+- Per the RN 0.86 source (not yet confirmed on a device), Android pauses JS timers while the app
+  is away, so the 1.5 s auto-stop grace (GOO-482) never fired. A take kept recording through
+  the whole absence, and the return cancelled the stop. Its duration and the 30-minute cap
+  froze too.
+- The grace is now 10 s (owner's call). It is measured on the PCM stream's clock, since data
+  events still reach JS while timers are paused. A dialog left up that long ends the take like
+  leaving does. The take ends at whichever comes first: the next chunk after the window, the
+  'silenced' event Android 10+ may send for an app the user left, or the return to the app. It
+  is saved cut at the moment the app was left, without waiting on the drain timer.
+- Duration and the cap follow the wall clock since the take went live, so the cap also holds
+  for an Eyes-closed take whose screen is off.
+- Whichever of the cap and the departure grace runs out first ends the take. A take that
+  starts right after one cut at a departure waits out the drain it skipped, so the native mic
+  has been released before the next init.
+
 ## 2026-09-24 — Listen to a prompt's question, then answer it (GOO-739)
 
 - A new Settings row, "Read prompts aloud" (off by default), adds Listen above Record on a

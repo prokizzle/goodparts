@@ -46,6 +46,7 @@ import {
 } from './mergedTakeOwners';
 import {
   PCM_SAMPLE_RATE,
+  elapsedSeconds,
   normalizeRecordingError,
 } from './recordingUtils';
 import type { Transcriber } from './transcription/types';
@@ -84,8 +85,9 @@ import {
   notifyFailed,
   setActiveTranscriberResolver,
 } from './transcriptionDrain';
-import { createPcmCapture, type ActiveCapture } from './pcmCapture';
+import { chunksUpTo, createPcmCapture, type ActiveCapture, type CaptureMark } from './pcmCapture';
 import {
+  enforceLiveDeadlines,
   wireAudioFocus,
   startDurationTimer,
   subscribeAppStateAutoStop,
@@ -764,7 +766,10 @@ export type LiveTakeCallbacks = Required<Pick<StartRecordingCallbacks, 'onApproa
 
 let capture: ActiveCapture | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
+// Elapsed seconds as last shown; read from the wall clock since `takeStartedAt`, not counted
+// in ticks, because Android pauses JS timers while the app is away (GOO-742).
 let trackedDuration = 0;
+let takeStartedAt = 0;
 let warnFired = false;
 let isProcessingStop = false;
 let appStateSubscription: { remove: () => void } | null = null;
@@ -776,13 +781,18 @@ let audioFocusUnsub: (() => void) | null = null;
 // moment the take goes live, cleared on every teardown.
 let pendingFocusInterrupt: string | null = null;
 let appStateLast: AppStateStatus = 'active';
-// Armed on Android when 'background' arrives; fires the auto-stop only if the app
-// has not come back to 'active' within the grace window. A runtime-permission
-// dialog, the Google account picker or the Play Billing sheet pause the Activity
-// (and so emit 'background') without the user leaving — those must not end the
-// take (GOO-482). Cleared by every teardown path so a late fire can't detach a
-// newer recording.
+// Armed on Android when 'background' arrives: a runtime-permission dialog, the Google
+// account picker or the Play Billing sheet pause the Activity (and so emit 'background')
+// without the user leaving, and those must not end the take (GOO-482). The same pause
+// stops JS timers, so this timer only backs up the checks that do run while the app is
+// away (see subscribeAppStateAutoStop). Cleared by every teardown path so a late fire
+// can't detach a newer recording.
 let armedAutoStopTimer: ReturnType<typeof setTimeout> | null = null;
+// When the app left while the take was live, and how far the capture had got then. A take
+// ended by that departure is cut at the mark: whatever came after was recorded while the
+// user was elsewhere (silence, where the platform mutes a background app's mic, or a room
+// the user has left) (GOO-742).
+let departure: { readonly at: number; readonly mark: CaptureMark } | null = null;
 let autoStopInFlight: Promise<void> | null = null;
 let activeTakeMode: TakeMode = 'normal';
 let screenAwakeHeld = false;
@@ -928,8 +938,13 @@ function liveHookDeps(
     triggerAutoStop: (reason) => {
       void triggerAutoStop(reason, onStateChange, callbacks.onAutoStop);
     },
-    bumpDuration: () => { trackedDuration += 1; return trackedDuration; },
-    getDuration: () => trackedDuration,
+    refreshDuration: () => {
+      trackedDuration = elapsedSeconds(takeStartedAt, Date.now());
+      return trackedDuration;
+    },
+    getTakeStartedAt: () => takeStartedAt,
+    getDeparture: () => departure,
+    markDeparture: () => { departure = { at: Date.now(), mark: active.mark() }; },
     getWarnFired: () => warnFired,
     setWarnFired: (fired) => { warnFired = fired; },
     getAppStateLast: () => appStateLast,
@@ -956,6 +971,7 @@ function releaseAudioFocus(): void {
 
 function clearArmedAutoStop(): void {
   if (armedAutoStopTimer) { clearTimeout(armedAutoStopTimer); armedAutoStopTimer = null; }
+  departure = null;
 }
 
 /** Best-effort: a failed keep-awake must never fail the take. */
@@ -1053,6 +1069,7 @@ async function finalizeRecording(
   gen: number,
   ownerUid: string | null,
   ui: TakeUi,
+  ending: TakeEnding,
 ): Promise<boolean> {
   finalizationsInFlight += 1;
   let saved = false;
@@ -1063,7 +1080,8 @@ async function finalizeRecording(
   try {
     // Hero returns to idle while the save remains protected by finalizationsInFlight.
     safeNotify(onStateChange, { isRecording: false, isTranscribing: false });
-    const chunks = await activeCapture.stop();
+    const captured = await activeCapture.stop({ drain: ending.drain });
+    const chunks = ending.trimTo ? chunksUpTo(captured, ending.trimTo) : captured;
     // Free the mic session immediately — but only if a newer recording hasn't
     // already claimed + re-enabled it (restoring then would flip it off under the
     // new live recording). The transcription enqueue below proceeds regardless.
@@ -1102,6 +1120,28 @@ async function finalizeRecording(
   return saved;
 }
 
+/** How a stopping take is closed: where it is cut, and whether to wait for Android's drain. */
+interface TakeEnding {
+  /** The departure mark when the app's leaving ended it; everything after is dropped. */
+  readonly trimTo: CaptureMark | null;
+  readonly drain: boolean;
+}
+
+/**
+ * Read at detach, before its release clears the departure. The drain is skipped unless the
+ * app is in the foreground: Android pauses JS timers while it is not, so the drain's timer
+ * would hold the save, with the take only in memory, until the app came back (GOO-742). The
+ * buffer it would catch is a fraction of a second, and past the cut when there is one.
+ * Decided once: a stop in the foreground followed by leaving within the drain's 300 ms still
+ * waits for the return, as it always has.
+ */
+function takeEnding(): TakeEnding {
+  return {
+    trimTo: departure ? departure.mark : null,
+    drain: departure === null && appStateLast === 'active',
+  };
+}
+
 function detachRunningCapture(): {
   activeCapture: ActiveCapture;
   capturedDuration: number;
@@ -1110,11 +1150,14 @@ function detachRunningCapture(): {
   subject: ReflectSubjectRef | null;
   ownerUid: string | null;
   ui: TakeUi;
+  ending: TakeEnding;
 } | null {
   if (!capture) return null;
   const detached = {
     activeCapture: capture,
-    capturedDuration: trackedDuration,
+    // To the departure when there is one: the take is cut there.
+    capturedDuration: elapsedSeconds(takeStartedAt, departure ? departure.at : Date.now()),
+    ending: takeEnding(),
     gen: recordingGeneration,
     promptId: activePromptId,
     subject: activeSubject,
@@ -1153,6 +1196,7 @@ async function triggerAutoStop(
     detached.gen,
     detached.ownerUid,
     detached.ui,
+    detached.ending,
   ).then((settled) => {
     saved = settled;
   }).finally(() => {
@@ -1289,6 +1333,8 @@ export async function startRecording(
       // Ignore startup, draining buffers, and callbacks from a superseded take.
       if (capture === active && myGen === recordingGeneration) {
         safeNotify(emit, { audioLevel: { level, at: Date.now() } });
+        // Only reached once the take is committed, after `hooks` below is assigned.
+        enforceLiveDeadlines(hooks);
       }
     });
     startingCapture = active;
@@ -1348,6 +1394,7 @@ export async function startRecording(
     if (screenAwakeHeld) releaseScreenAwake();
     activeTakeMode = takeMode;
     if (takeMode === 'normal') holdScreenAwake();
+    takeStartedAt = Date.now();
     timer = startDurationTimer(hooks);
     appStateSubscription = subscribeAppStateAutoStop(hooks);
 
@@ -1454,6 +1501,7 @@ export async function stopRecording(
     detached.gen,
     detached.ownerUid,
     detached.ui,
+    detached.ending,
   );
   return null;
 }
