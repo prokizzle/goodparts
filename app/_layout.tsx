@@ -308,6 +308,13 @@ function RootLayout() {
                       name="prompt"
                       options={{ animation: "slide_from_right" }}
                     />
+                    {/* A part Visit (GOO-609). Pushed, not a modal: Reflect opens its record
+                    sheet over this screen, and every screen that opens that sheet is a pushed
+                    route, none a modal one. */}
+                    <Stack.Screen
+                      name="visit"
+                      options={{ animation: "slide_from_right" }}
+                    />
                     {/* Settings sub-screens are nested route names (no settings/_layout
                     or settings/index, which would collide with the (tabs)/settings
                     route that owns /settings). */}

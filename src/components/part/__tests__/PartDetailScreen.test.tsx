@@ -23,6 +23,12 @@ jest.mock('../../ReflectButton', () => ({ ReflectButton: () => null }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../SuggestNameCard', () => ({ SuggestNameCard: () => null }));
 jest.mock('../DepthConsentRow', () => ({ DepthConsentRow: () => null }));
+// Stubs that record the props they render with (GOO-609). jest.fn, so clearAllMocks empties them
+// before each test and no test can pass on another's render.
+const mockVisitButton = jest.fn((_props: unknown) => null);
+const mockRecentVisits = jest.fn((_props: unknown) => null);
+jest.mock('../../visit/VisitButton', () => ({ VisitButton: (props: unknown) => mockVisitButton(props) }));
+jest.mock('../../visit/RecentVisits', () => ({ RecentVisits: (props: unknown) => mockRecentVisits(props) }));
 
 const mockStore = useJournalStore as unknown as jest.Mock;
 const part = {
@@ -139,6 +145,14 @@ describe('PartDetail', () => {
     expect(await screen.findByText('The Planner')).toBeTruthy();
     expect(loadPart).toHaveBeenCalledTimes(2);
     expect(loadPartAppearances).toHaveBeenCalledTimes(2);
+  });
+
+  // The Visit sits beside Reflect, and the part's Visits between the stats and the quotes.
+  it('offers a Visit and lists the Visits, both for this part', async () => {
+    mountStore();
+    await render(<PartDetail />);
+    expect(mockVisitButton).toHaveBeenLastCalledWith({ partId: 'part-1', partName: 'The Planner', roleCategory: 'manager' });
+    expect(mockRecentVisits).toHaveBeenLastCalledWith({ partId: 'part-1' });
   });
 
   it('shows a skeleton, not a spinner, while an uncached part resolves', async () => {

@@ -69,6 +69,15 @@ export function consentReadFrom(needed: boolean, view: KeyedLoadView<DepthConsen
   return { kind: 'settled', status: view.status === 'ready' ? view.value : null };
 }
 
+/**
+ * The read once the part's go-deeper row has written a change on the same screen
+ * (depthConsentChanged). The change is newer than the read, so it wins. A part that needs no read
+ * ignores it.
+ */
+export function consentReadWithChange(read: ConsentRead, changed: DepthConsentStatus | null): ConsentRead {
+  return read.kind === 'not_needed' || changed === null ? read : { kind: 'settled', status: changed };
+}
+
 /** Yes only for a settled 'granted'. 'not_yet', 'revoked', a failed read and no read are all no. */
 export function mayOfferExileForward(
   read: ConsentRead,

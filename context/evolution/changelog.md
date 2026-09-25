@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-09-25 — Visit a part from its detail screen (GOO-609, part 2)
+
+- Part detail offers "Visit this part" beside Reflect (`VisitButton`). A Visit asks one prompt
+  keyed to the part's role, then offers an optional word for how the user is meeting the part and
+  an optional note, and saves. Once saved it offers Reflect, which only opens the record sheet.
+  The screen is `app/visit/[partId].tsx`, and every word the flow shows is in
+  `src/components/visit/visitCopy.ts`, for the copy review.
+- The microphone is never used. A Visit is written only, its entry stays enabled during a take,
+  and `visitMicrophoneContract.test.ts` fails if a Visit file starts asking for the microphone.
+- Part detail lists the part's recent Visits (`RecentVisits`), newest first, between the stats and
+  the quotes: rows only, with no count, score or summary, and nothing at all until there is one. A
+  Visit saved on the Visit screen is merged in without a reload, also when the save lands after
+  the user left the screen. There is no delete, so a Visit missing from part detail could be saved
+  twice.
+- An exile shows no Visit until its go-deeper consent is granted (the owner's call): its one prompt
+  is exile-forward, and it is not given another role's prompt. The go-deeper row on the same
+  screen tells the Visit about a change it writes (`src/data/depthConsentChanged.ts`, sent by
+  `setPartDepthConsent` once the server takes the write). Allowing going deeper offers the Visit
+  at once. Stopping it hides the Visit, and takes the exile prompt off an open Visit screen unless
+  a save has already gone out.
+- A failed save locks what was sent, and a retry resends the same payload under the same key; only
+  a clock refusal re-times it. A new account gets a new key: a uid switch starts the Visit again,
+  because a claimed account keeps the Visits it took over and the old key could answer a new note
+  with an earlier Visit's id. Why a save failed is spoken (an announcement on iOS, the line's live
+  region on Android), and the Visit's labels follow the in-app text size.
+- Visits hide on the Firebase path, which has no Visit RPCs: the entry and the list render and
+  read nothing, and the screen says Visits are not available yet.
+
 ## 2026-09-25 — Tidy the home redo's leftovers; one voice for record errors (GOO-732)
 
 - Home's empty prompt shows the mic only when tapping it starts a take. With no microphone

@@ -1,5 +1,6 @@
 import {
   consentReadFrom,
+  consentReadWithChange,
   mayOfferExileForward,
   roleOffersExileForward,
   visitConsentNeeded,
@@ -159,5 +160,31 @@ describe('consentReadFrom', () => {
 
   it.each(['not_yet', 'granted', 'revoked'] as const)('settles a read of %s', (status) => {
     expect(consentReadFrom(true, { status: 'ready', value: status })).toEqual(settled(status));
+  });
+});
+
+// GOO-609: the part's go-deeper row writes on the same screen after the Visit read the consent
+// (depthConsentChanged). The change is newer than the read.
+describe('consentReadWithChange', () => {
+  it.each(['not_yet', 'granted', 'revoked'] as const)('takes a change to %s over whatever was read', (status) => {
+    for (const read of [LOADING, settled(null), settled('granted'), settled('revoked')]) {
+      expect(consentReadWithChange(read, status)).toEqual(settled(status));
+    }
+  });
+
+  it('keeps the read when nothing changed', () => {
+    for (const read of [NOT_NEEDED, LOADING, settled('granted')]) {
+      expect(consentReadWithChange(read, null)).toBe(read);
+    }
+  });
+
+  it('ignores a change for a part that needs no read', () => {
+    expect(consentReadWithChange(NOT_NEEDED, 'revoked')).toBe(NOT_NEEDED);
+    expect(promptId('manager', consentReadWithChange(NOT_NEEDED, 'revoked'))).toBe('unblend-manager-feel');
+  });
+
+  it('offers an exile its prompt after a grant, and none after a revoke', () => {
+    expect(promptId('exile', consentReadWithChange(settled('not_yet'), 'granted'))).toBe('unblend-exile-hear');
+    expect(promptId('exile', consentReadWithChange(settled('granted'), 'revoked'))).toBe('unavailable');
   });
 });

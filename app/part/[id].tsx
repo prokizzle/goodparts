@@ -24,6 +24,8 @@ import { useJournalStore, type FSPart } from '../../src/store/journalStore';
 import { formatEntryDate } from '../../src/components/journal/journalEntrySelectors';
 import { ContentMenu } from '../../src/components/ContentMenu';
 import { ReflectButton } from '../../src/components/ReflectButton';
+import { VisitButton } from '../../src/components/visit/VisitButton';
+import { RecentVisits } from '../../src/components/visit/RecentVisits';
 import { partSubject } from '../../src/data/reflectSubject';
 import { partFields } from '../../src/services/contentActions';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
@@ -200,8 +202,12 @@ export default function PartDetail() {
         ) : null}
 
         {/* Sits after the part's own description and before the evidence list: the
-            invitation follows reading who the part is, and does not interrupt it. */}
-        <ReflectButton subject={partSubject(part)} style={styles.reflect} />
+            invitations follow reading who the part is, and do not interrupt it. The Visit is
+            a neutral pill, so Reflect keeps the view's one accent (GOO-609). */}
+        <View style={styles.invitations}>
+          <ReflectButton subject={partSubject(part)} />
+          <VisitButton partId={part.id} partName={part.name} roleCategory={part.roleCategory} />
+        </View>
 
         <View style={styles.statsRow}>
           {part.frequency != null && (
@@ -223,6 +229,9 @@ export default function PartDetail() {
             </View>
           )}
         </View>
+
+        {/* Rows only, and nothing at all until there is a Visit: no count joins the stats. */}
+        <RecentVisits partId={part.id} />
 
         <SectionHead title="Where it showed up" style={styles.section} />
         {appearanceLoad.view.status === 'loading' ? (
@@ -322,7 +331,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
     avatar: { width: 52, height: 52, borderRadius: Radius.xl, alignItems: 'center', justifyContent: 'center' },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
     card: { padding: Spacing.cardPadding, marginTop: Spacing.lg },
-    reflect: { marginTop: Spacing.lg, alignSelf: 'flex-start' },
+    invitations: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.sm, marginTop: Spacing.lg },
     statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xl, marginTop: Spacing.lg },
     stat: { gap: 2 },
     // Counts and dates: tabular so the three stats sit on even digit widths.

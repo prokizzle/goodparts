@@ -5,6 +5,7 @@
  */
 import { createFakeSupabase, fn, rpc, type FakeCall } from './fakeSupabaseClient';
 import { EXPECTED_CALLER_HEADER } from '../expectedCaller';
+import { subscribeDepthConsentChanged } from '../../data/depthConsentChanged';
 
 const mockFake = createFakeSupabase();
 jest.mock('../config', () => ({
@@ -425,5 +426,33 @@ describe('go-deeper consent (GOO-745)', () => {
     const call = onlyCall(rpc('set_part_depth_consent'));
     expect(call.args).toEqual([{ p_part_id: 'p1', p_status: 'revoked' }]);
     expect(callerHeader(call)).toBe('u1');
+  });
+
+  // GOO-609: the Visit on the same screen hears the change, and only one the server took.
+  describe('telling the screen', () => {
+    const heard = jest.fn();
+    let unsubscribe = () => {};
+    beforeEach(() => {
+      heard.mockClear();
+      unsubscribe = subscribeDepthConsentChanged(heard);
+    });
+    afterEach(() => unsubscribe());
+
+    it('says which part changed, and to what, once the write lands', async () => {
+      await setPartDepthConsent('p1', 'granted', 'u1');
+      expect(heard.mock.calls).toEqual([[{ partId: 'p1', status: 'granted' }]]);
+    });
+
+    it('says nothing when the server refuses the write', async () => {
+      mockFake.on(rpc('set_part_depth_consent'), { error: DENIED });
+      await expect(setPartDepthConsent('p1', 'revoked', 'u1')).rejects.toThrow('denied [code=42501]');
+      expect(heard).not.toHaveBeenCalled();
+    });
+
+    it('says nothing when there is no session to write with', async () => {
+      mockFake.failSession(new Error('Not signed in'));
+      await expect(setPartDepthConsent('p1', 'revoked', 'u1')).rejects.toThrow('Not signed in');
+      expect(heard).not.toHaveBeenCalled();
+    });
   });
 });

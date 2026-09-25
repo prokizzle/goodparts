@@ -3,6 +3,7 @@ import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
 import { fromPostgrestError } from '../utils/errors';
 import { parseDepthConsentStatus, type DepthConsentStatus } from '../data/depthConsent';
+import { notifyDepthConsentChanged } from '../data/depthConsentChanged';
 
 /** Result of rename_part. `collision` = the new name maps to a DIFFERENT existing
  *  part; the client should offer to merge into `collisionPartId` instead of a
@@ -240,7 +241,8 @@ export async function getPartDepthConsent(partId: string): Promise<DepthConsentS
 
 /** Grant or revoke go-deeper consent for one part (GOO-745). Pinned to `expectedUid`, like the other
  *  account-scoped writes: if the session moved to another account, the server refuses with
- *  session_mismatch instead of applying the tap to the account now signed in. */
+ *  session_mismatch instead of applying the tap to the account now signed in. Once the write
+ *  lands, the Visit on the same screen is told (GOO-609), so a revoke hides it at once. */
 export async function setPartDepthConsent(
   partId: string,
   status: DepthConsentStatus,
@@ -252,4 +254,5 @@ export async function setPartDepthConsent(
     expectedUid,
   );
   if (error) throw fromPostgrestError(error);
+  notifyDepthConsentChanged({ partId, status });
 }
