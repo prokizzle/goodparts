@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-09-25 — OTA publishing unblocked: the verify job's tests no longer see production env
+
+- No production OTA was published after #521 (2026-09-22). Every `publish-production-update`
+  run since failed in `verify`, so `publish_update` was skipped. That covers 60 runs, including
+  #612 and #613. EAS injects the project's `EXPO_PUBLIC_*` variables into `verify` although it
+  names no `environment`. #523 made `hasCloudConsentForTake` check withdrawals when
+  `EXPO_PUBLIC_USE_SUPABASE` is `'true'`, and its tests (`transcriptionPreference`,
+  `recordingConsentWait`) do not clear it, so 13 tests failed on EAS and passed in GitHub CI and
+  locally.
+- The Test step now unsets every `EXPO_PUBLIC_*` variable before `npm run test:ci`. Reproduced
+  locally: with `EXPO_PUBLIC_USE_SUPABASE=true`, the same 13 tests fail; under the new command,
+  the full suite passes with production-like variables set.
+- The first publish after this merge ships everything since #521 to builds on the current
+  fingerprint, including GOO-550's sessionless entry count (GOO-660 phase 1), GOO-753 and
+  GOO-754. GOO-660 phase 2 (the anon revoke) waits for that bundle.
+
 ## 2026-09-25 — Record footer errors: a voice for a model failure, save copy on a failed stop (GOO-754)
 
 - A voice model that fails to prepare after a tap was already answered ("Preparing your voice

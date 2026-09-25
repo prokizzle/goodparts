@@ -57,8 +57,13 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
       # test:ci enforces the 100% coverage threshold, so a drop blocks the publish too.
+      # EAS injects the project's EXPO_PUBLIC_* variables into this job although it names no
+      # `environment` (the run log lists them under "Project environment variables"). The unit
+      # suite must not see them (see verify_config below): EXPO_PUBLIC_USE_SUPABASE=true sent
+      # hasCloudConsentForTake's tests down the withdrawal lookup, and every publish from #523
+      # (2026-09-22) through #613 failed here while GitHub CI passed. They are unset for the run.
       - name: Test
-        run: npm run test:ci
+        run: env $(env | sed -n 's/^\(EXPO_PUBLIC_[A-Za-z0-9_]*\)=.*/-u \1/p') npm run test:ci
 
   # Separate from `verify` because it needs the opposite environment. The unit suite must
   # NOT run with production values — src/services/transcription/__tests__/registry.test.ts
