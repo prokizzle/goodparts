@@ -603,6 +603,23 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // The flow's own `error`, never mergedError: the model status and the consent line are never a
   // save's error. One provider speaks, so home and the prompt screen do not each say it.
   useFailedSaveAnnouncement(failedSaves, { error, takeInFlight, reflectModalOpen: reflectSubject !== null });
+  // The voice model failing to prepare after a tap was already answered (with "preparing"): the
+  // footer shows its error, and no tap is left to speak it (GOO-754). Counted when the error itself
+  // appears while shown. A tap on a model that has already failed shows the same error without
+  // changing it, and that tap's own announcement speaks it, so it is not counted twice.
+  const [modelFailures, setModelFailures] = useState(0);
+  const lastModelError = useRef(model.error);
+  useEffect(() => {
+    const previous = lastModelError.current;
+    lastModelError.current = model.error;
+    if (showModelStatus && model.error !== null && model.error !== previous) setModelFailures((n) => n + 1);
+  }, [model.error, showModelStatus]);
+  useFailedSaveAnnouncement(modelFailures, {
+    // Only while the footer shows it: a take's own error or the consent line comes first there.
+    error: mergedError === model.error ? mergedError : null,
+    takeInFlight,
+    reflectModalOpen: reflectSubject !== null,
+  });
   // A start no screen is left to answer: one whose screen went (it hands its tap here), or one
   // adopted after App Lock. The merged status, which is what the screens read (GOO-732).
   const handOffRecordTap = useOrphanedStartAnnouncement({

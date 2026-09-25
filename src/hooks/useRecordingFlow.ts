@@ -2,7 +2,7 @@
 // `collectCoverageFrom` list): it composes `useState` + native-touching
 // services (`startRecording`/`stopRecording`) + AppState side effects.
 // Every branch decision the hook makes is delegated to pure helpers that
-// ARE covered: `messageForAutoStop`, `formatApproachingLimitMessage`,
+// ARE covered: `autoStopHint`, `formatApproachingLimitMessage`,
 // `emptyFlowMessage`, `normalizeRecordingError`, and `extractTranscription`.
 // The hook itself is thin glue; `__tests__/useRecordingFlow.test.ts` covers
 // adopting a take across a remount (GOO-729), and a failed save carried to the next mount
@@ -23,7 +23,7 @@ import {
 import {
   emptyFlowMessage,
   formatApproachingLimitMessage,
-  messageForAutoStop,
+  autoStopHint,
 } from '../services/recordingFlowMessages';
 import type { PendingTranscription } from '../store/pendingTranscriptions';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
@@ -273,7 +273,7 @@ export function useRecordingFlow({
       // ended (not a failure — the entry is queued and its pending card shows
       // the live transcribing state).
       setError(null);
-      setHint(messageForAutoStop(reason, true).hint);
+      setHint(autoStopHint(reason));
     },
     onApproachingLimit: (secondsRemaining) => {
       setHint(formatApproachingLimitMessage(secondsRemaining));

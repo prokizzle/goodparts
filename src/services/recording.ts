@@ -7,7 +7,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from './sentry';
 import { abandonRecordingFocus } from './audioFocus';
-import { MIC_DENIED_ERROR, type AutoStopReason } from './recordingFlowMessages';
+import { MIC_DENIED_ERROR, SAVE_FAILED_MESSAGE, type AutoStopReason } from './recordingFlowMessages';
 import * as FileSystem from 'expo-file-system/legacy';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { wavFileChunks } from './wav';
@@ -310,7 +310,7 @@ async function enqueueTranscription(
     await deleteWav(wavUri);
     if (owns()) {
       safeNotify(onStateChange, {
-        error: 'Could not save your recording. Try again.',
+        error: SAVE_FAILED_MESSAGE,
         isRecording: false,
         isTranscribing: false,
       });
@@ -1102,10 +1102,12 @@ async function finalizeRecording(
     }
     Sentry.captureException(e, { tags: { flow: 'stopRecording', code: err?.code } });
     // Only surface to the user if we still own the UI — a superseded finalize
-    // must not flip the newer live recording out of its recording state.
+    // must not flip the newer live recording out of its recording state. Save copy, not the
+    // exception's own text: this is a native stop or file write, and nothing was transcribed
+    // yet (GOO-754). Sentry has the exception above.
     if (owns()) {
       safeNotify(onStateChange, {
-        error: normalizeRecordingError(e, 'Transcription failed'),
+        error: SAVE_FAILED_MESSAGE,
         isRecording: false,
         isTranscribing: false,
       });

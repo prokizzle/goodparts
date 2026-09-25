@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-09-25 — Record footer errors: a voice for a model failure, save copy on a failed stop (GOO-754)
+
+- A voice model that fails to prepare after a tap was already answered ("Preparing your voice
+  model…") shows its error in the footer, and nothing spoke it: iOS never did, and Android lost
+  its footer live region in GOO-732. RecordingProvider now counts a model error that appears
+  while the footer shows the model status, and speaks it once through
+  `useFailedSaveAnnouncement` (foreground only; left to the reflect modal's live region on
+  Android). A tap on a model that has already failed is still answered by the tap's own
+  announcement, and is not spoken twice.
+- A stop whose native stop or WAV write throws now shows "Could not save your recording. Try
+  again." (`SAVE_FAILED_MESSAGE`), not the exception's text or "Transcription failed": nothing
+  was transcribed yet. Sentry keeps the exception.
+- `messageForAutoStop`'s failure branch was dead (its one caller passed `saved=true`). It is now
+  `autoStopHint(reason)`, which returns the hint only.
+- Not changed: the consent-decline write failure also lost its Android voice in GOO-732, but it
+  cannot happen while the v1 transcription gate is off.
+- App code only; ships by OTA.
+
 ## 2026-09-25 — A save that fails behind App Lock is shown after unlock (GOO-753)
 
 - iOS, App Lock on: one 'inactive' event locks the app and auto-stops the take, so the lock

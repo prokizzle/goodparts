@@ -46,8 +46,17 @@ jest.mock('../../../hooks/useRecordingFlow', () => ({
     };
   },
 }));
+// Real React state, so a test can move the voice model's preparation on after a tap (GOO-754).
+type ModelPrep = { phase: string; progress?: number; error?: string };
+let mockSetModel: (prep: ModelPrep) => void = () => {};
+const mockRetryModel = jest.fn();
 jest.mock('../../../hooks/useWhisperModelPreparation', () => ({
-  useWhisperModelPreparation: () => ({ state: { phase: 'ready' }, retry: jest.fn() }),
+  useWhisperModelPreparation: () => {
+    const { useState } = jest.requireActual<typeof import('react')>('react');
+    const [state, setState] = useState<ModelPrep>({ phase: 'ready' });
+    mockSetModel = setState;
+    return { state, retry: mockRetryModel };
+  },
 }));
 jest.mock('../../../services/recording', () => ({
   resumeTranscriptionForSession: jest.fn(), isRecordingActive: () => false, markJobSubmitted: jest.fn(),
@@ -212,4 +221,69 @@ it('speaks a failure the flow reports as it mounts, for a take that failed while
   await fail('s1');
   expect(announce).toHaveBeenCalledTimes(1);
   expect(announce).toHaveBeenCalledWith(SAVE_FAILED);
+});
+
+// GOO-754: a voice model that fails to download after a tap was already answered (with its
+// "preparing" hint) shows its error in the footer, where nothing used to speak it on iOS, and on
+// Android only the footer's former live region did.
+describe('a voice model failure no tap raised', () => {
+  const PREPARE_FAILED = 'Couldn’t prepare the voice model. Tap the mic to retry (Wi‑Fi recommended).';
+  const failModel = () => act(async () => mockSetModel({ phase: 'error', error: 'network' }));
+
+  it('is spoken once when it lands after a tap showed the model preparing', async () => {
+    await mountProvider();
+    await act(async () => mockSetModel({ phase: 'downloading', progress: 0.4 }));
+    await press('Record');
+    expect(mockHandleMic).not.toHaveBeenCalled();
+
+    await failModel();
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith(PREPARE_FAILED);
+    await act(async () => mockSetFlowStatus({ error: null, hint: null }));
+    expect(announce).toHaveBeenCalledTimes(1);
+  });
+
+  it('is spoken again when a retry fails again', async () => {
+    await mountProvider();
+    await act(async () => mockSetModel({ phase: 'downloading', progress: 0.1 }));
+    await press('Record');
+    await failModel();
+    await act(async () => mockSetModel({ phase: 'downloading', progress: 0 }));
+    await failModel();
+    expect(announce).toHaveBeenCalledTimes(2);
+  });
+
+  // The idle footer stays quiet until a tap: a failure nobody asked about is not shown.
+  it('is not spoken when no tap has shown the model status', async () => {
+    await mountProvider();
+    await act(async () => mockSetModel({ phase: 'downloading', progress: 0.4 }));
+    await failModel();
+    expectSaidNothing();
+  });
+
+  // A tap on a model that has already failed is answered by the tap's own announcement
+  // (afterRecordTap, on the screen), in the same render; speaking it here would say it twice.
+  it('is left to the tap that raises it', async () => {
+    await mountProvider();
+    await failModel();
+    await press('Record');
+    expect(mockRetryModel).toHaveBeenCalledTimes(1);
+    expectSaidNothing();
+  });
+
+  it('waits for the app to come back when the download fails in the background', async () => {
+    await mountProvider();
+    await act(async () => mockSetModel({ phase: 'downloading', progress: 0.4 }));
+    await press('Record');
+    appNow = 'background';
+    await failModel();
+    expect(announce).not.toHaveBeenCalled();
+
+    await act(async () => {
+      appNow = 'active';
+      listeners.forEach((listener) => listener('active'));
+    });
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith(PREPARE_FAILED);
+  });
 });

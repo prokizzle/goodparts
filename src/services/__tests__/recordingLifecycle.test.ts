@@ -115,7 +115,8 @@ it('removes an unpersisted WAV and reports a failed save', async () => {
 it.each([new Error('write'), null, 'write'])('closes the file after a write failure: %s', async error => {
   await rec.startRecording(notify); mockPcm('AAE='); mockWrite.mockImplementation(() => { throw error; });
   if (error === null) Object.defineProperty(global, '__DEV__', { value: false, configurable: true });
-  await stop(); expect(mockClose).toHaveBeenCalled(); expect(states.at(-1)?.error).toBeTruthy();
+  // Save copy, never the raw exception or 'Transcription failed': nothing was transcribed (GOO-754).
+  await stop(); expect(mockClose).toHaveBeenCalled(); expect(states.at(-1)?.error).toBe('Could not save your recording. Try again.');
 });
 it.each(['permission', 'prepare', 'mode', 'init', 'start'])('clears a failed start and permits retry: %s', async phase => {
   const source = { permission: mockPermission, prepare: mockPrepare, mode: mockAudioMode, init: mockInit, start: mockStart }[phase]!;
