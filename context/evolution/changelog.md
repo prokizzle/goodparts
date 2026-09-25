@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-09-25 — Crisis lexicon reviewed under the owner path (GOO-665)
+
+- 14 phrases added: euphemisms and methods ("unalive myself", "hang myself"), and passive
+  ideation ("never wake up", "tired of being alive", "no point in living").
+- `BENIGN_IDIOMS` ("take my life for granted", "kill myself laughing", "die of embarrassment")
+  are removed before matching, because since GOO-664 a match also replaces the entry's analysis.
+  A real phrase in the same entry still matches, and "I'm not suicidal" still matches (019).
+- Owner review, not clinical review. The details, including what was left out and why, are in
+  decision 019. The app copy ships by OTA; the worker copy needs a worker deploy.
+
 ## 2026-09-25 — Visit a part from its detail screen (GOO-609, part 2)
 
 - Part detail offers "Visit this part" beside Reflect (`VisitButton`). A Visit asks one prompt

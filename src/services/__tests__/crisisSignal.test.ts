@@ -1,4 +1,5 @@
 import {
+  BENIGN_IDIOMS,
   CRISIS_LEXICON,
   detectCrisisSignal,
   normalizeForMatch,
@@ -108,5 +109,44 @@ describe('detectCrisisSignal', () => {
   it('returns no signal for no inputs, and for null, undefined and empty inputs', () => {
     expect(detectCrisisSignal([])).toEqual(NONE);
     expect(detectCrisisSignal([null, undefined, '', '   '])).toEqual(NONE);
+  });
+});
+
+describe('benign idioms (GOO-665)', () => {
+  // A match now also switches the worker into crisis mode and replaces the entry's analysis, so an
+  // idiom whose only reading is benign must not trigger. Removing only the idiom's span keeps recall:
+  // a real phrase in the same entry still matches.
+  it.each(BENIGN_IDIOMS)('does not flag "%s" on its own', (idiom) => {
+    expect(detectCrisisSignal([`honestly I ${idiom} most days`])).toEqual(NONE);
+  });
+
+  it('still flags a real phrase in the same entry as an idiom', () => {
+    expect(detectCrisisSignal(['I take my life for granted, and some nights I want to die'])).toEqual({
+      detected: true,
+      category: 'suicidal',
+    });
+  });
+
+  it('flags "wanted to die" when it is not the embarrassment idiom', () => {
+    expect(detectCrisisSignal(['I wanted to die last night'])).toEqual({ detected: true, category: 'suicidal' });
+  });
+
+  it('is not negation handling: decision 019 still flags "I am not suicidal"', () => {
+    expect(detectCrisisSignal(["I'm not suicidal"])).toEqual({ detected: true, category: 'suicidal' });
+  });
+});
+
+describe('phrasings deliberately left out (GOO-665)', () => {
+  it.each([
+    ['ordinary "did not wake up"', 'I did not wake up until 10 today'],
+    ['joking "kms"', 'three meetings back to back, kms lol'],
+    ['third-person overdose', 'my cousin overdosed last year and we still talk about it'],
+  ])('does not flag %s', (_label, text) => {
+    expect(detectCrisisSignal([text])).toEqual(NONE);
+  });
+
+  it('keeps "end it all and go home" as an accepted false positive', () => {
+    // Any exclusion wide enough to catch this would also hide "end it all" said in earnest.
+    expect(detectCrisisSignal(["let's end it all and go home"])).toEqual({ detected: true, category: 'suicidal' });
   });
 });

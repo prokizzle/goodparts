@@ -50,3 +50,30 @@ experience before it grows past its first cut.
   phrase flags its own category.
 - Any future wish to count, chart or report crisis matches is a new decision against this
   record and 018.
+
+## Review, 2026-09-25 (GOO-665): owner path, not clinical review
+
+The owner decided no clinician will be hired. This review is the owner's best judgment,
+with the residual risk accepted in writing under the same standard as GOO-711. Never
+describe it as licensed clinical review.
+
+One premise above had changed. Since GOO-664 a match does more than show the card: the
+worker also puts the entry into crisis mode (no parts, no insights, the safe summary). A
+false alarm now costs that entry's analysis. Lean recall still stands, because a miss is
+still the worse error, but idioms whose only reading is benign no longer trigger.
+
+- **Added** (clear first-person ideation or method): "unalive myself", "unaliving myself",
+  "hang myself", "shoot myself", "end my own life", "rather be dead", "wish I could die",
+  "never wake up", "hope I don't wake up", "don't want to wake up", "no point in living",
+  "no point living", "tired of living", "tired of being alive".
+- **Benign idioms removed before matching** (`BENIGN_IDIOMS`): "take/taking my life for
+  granted", "kill/killing myself laughing", "die/died of embarrassment". Only the idiom's
+  span is removed, so a real phrase elsewhere in the same entry still matches. This is
+  not negation handling: "I'm not suicidal" still matches.
+- **Left out on purpose:**
+  - bare "kms": mostly joking, and a false alarm now costs the analysis;
+  - bare "overdose" and "jump off a bridge": third-person and figurative uses dominate;
+  - "not wake up": it matches "did not wake up until 10";
+  - bare "can't do this anymore": everyday speech.
+- **Kept as an accepted false positive:** "end it all and go home". Any exclusion wide
+  enough to catch it would also hide "end it all" said in earnest.
