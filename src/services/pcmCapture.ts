@@ -62,6 +62,10 @@ function drainUnlessAppLeaves(ms: number): Promise<boolean> {
     const subscription = AppState.addEventListener('change', (next) => {
       if (next !== 'active') finish(false);
     });
+    // Already away: a cancel during the start stops a capture no take listener watched, so
+    // nothing checked the app state before this drain began.
+    const now = AppState.currentState;
+    if (now === 'background' || now === 'inactive') finish(false);
   });
 }
 

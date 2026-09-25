@@ -17,6 +17,8 @@
   followed by leaving within the drain held the save, with the take only in memory, until the
   app came back. The next take waits out the rest of the drain, measured from the stop, so the
   native mic is released before init.
+- A drain that begins after the app has already left ends at once. That only happens when a
+  start is cancelled, because a cancel stops a capture no take listener watched (PR #599 review).
 - The drain still does not end on the next chunk. Native stop() only sets a flag, so a buffer
   read before the stop can arrive after it. Ending there could drop the true last buffer, the
   tail GOO-483 keeps.

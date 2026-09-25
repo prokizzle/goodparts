@@ -430,6 +430,20 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
       expect(mockAppListeners.size).toBe(0);
     });
 
+    it('skips it for a start cancelled after the app has already left, so the cancel needs no timer', async () => {
+      // A cancel during the start stops a capture no take listener watched: nothing read the app state.
+      mockOs = 'android';
+      const init = deferred<void>(); mockInit.mockReturnValueOnce(init.promise);
+      const starting = rec.startRecording(notify); await flush();
+      mockAppState('background');
+      let cancelled = false;
+      const cancelling = rec.stopRecording(notify).then(() => { cancelled = true; });
+      await flush();
+      expect(cancelled).toBe(true);
+      expect(mockAppListeners.size).toBe(0);
+      init.resolve(); await Promise.all([starting, cancelling]);
+    });
+
     it('lets the mic settle for the rest of a drain the leave cut short, before the next take', async () => {
       mockOs = 'android'; await rec.startRecording(notify); mockPcm('AAECAw==');
       const stopping = rec.stopRecording(notify);
