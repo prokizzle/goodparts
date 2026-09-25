@@ -30,6 +30,7 @@ import { AppLockGate } from "../src/components/AppLockGate";
 import { isRunningInExpoGo } from "expo";
 import { loadTranscriptionPreference } from "../src/services/transcriptionPreference";
 import { loadEyesClosedRecordingPreference } from "../src/services/eyesClosedPreferences";
+import { loadReadPromptsAloudPreference } from "../src/services/readPromptsAloudPreference";
 import { createForegroundReload } from "../src/services/foregroundReload";
 import { useNetworkStatus } from "../src/hooks/useNetworkStatus";
 import {
@@ -135,6 +136,7 @@ function RootLayout() {
     // synchronous engine selector (getActiveTranscriber) sees the user's choice.
     void loadTranscriptionPreference();
     void loadEyesClosedRecordingPreference().catch(() => {});
+    void loadReadPromptsAloudPreference().catch(() => {});
     Promise.resolve(setupNotifications()).catch(() => {});
     // Mints the token AND sends it to the server, which nothing did before — a token
     // was minted on every launch and thrown away, so the pipeline had no way to reach a
@@ -347,6 +349,10 @@ function RootLayout() {
                     />
                     <Stack.Screen
                       name="settings/eyes-closed"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
+                      name="settings/read-prompts-aloud"
                       options={{ animation: "slide_from_right" }}
                     />
                     <Stack.Screen

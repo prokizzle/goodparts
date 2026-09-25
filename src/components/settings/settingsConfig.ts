@@ -36,6 +36,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     title: 'Practice',
     rows: [
       { key: 'eyes-closed', icon: 'moon', iconColor: 'selfEnergy', title: 'Eyes-closed recording', subtitle: 'Off', route: '/settings/eyes-closed' },
+      { key: 'read-aloud', icon: 'speaker', iconColor: 'selfEnergy', title: 'Read prompts aloud', subtitle: 'Off', route: '/settings/read-prompts-aloud' },
       { key: 'reminders', icon: 'bell', iconColor: 'accentText', title: 'Reminders & rhythms', subtitle: 'Off', route: '/settings/reminders' },
       { key: 'parts', icon: 'people', iconColor: 'manager', title: 'Parts management', subtitle: 'Browse your parts', route: '/settings/parts' },
     ],

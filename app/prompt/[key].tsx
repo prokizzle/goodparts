@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,6 +7,8 @@ import { InlineError, SectionHead, SkeletonCards, SurfaceCard } from '../../src/
 import { MicrophoneAccess } from '../../src/components/permissions/MicrophoneAccess';
 import { useRecording } from '../../src/components/recording/RecordingProvider';
 import { RecordHeroFooter } from '../../src/components/journal/recordHero/RecordHeroFooter';
+import { PromptListenButton } from '../../src/components/journal/PromptListenButton';
+import { stopInsightSpeech } from '../../src/services/insightSpeech';
 import { answersOnce, findPromptOption } from '../../src/components/journal/homePromptOptions';
 import {
   promptContextLevel,
@@ -26,6 +28,7 @@ import { useAnnounceOnEnter } from '../../src/hooks/useAnnounceOnEnter';
 import type { TakeOutcomes } from '../../src/components/recording/takeOutcomes';
 import { accountDataKey, useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
 import { usePermissions } from '../../src/hooks/usePermissions';
+import { isReadPromptsAloudEnabled, subscribeReadPromptsAloud } from '../../src/services/readPromptsAloudMode';
 import { useJournalStore } from '../../src/store/journalStore';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
@@ -200,6 +203,8 @@ export default function PromptDetail() {
   // Spoken when the save that proves the answer lands, not at the stop, which precedes it: a
   // save that then fails would otherwise be announced as answered first (GOO-731).
   useAnnounceOnEnter(answerSaved, ANSWERED_TITLE);
+  // Opt-in (GOO-739): read the question aloud, then record. Off unless turned on in Settings.
+  const readAloud = useSyncExternalStore(subscribeReadPromptsAloud, isReadPromptsAloudEnabled, isReadPromptsAloudEnabled);
 
   const back = (
     <TouchableOpacity
@@ -246,6 +251,13 @@ export default function PromptDetail() {
     beginRecord(option.id, { promptText: option.text, subject: option.subject, promptKey: key, onStart, onRefused: noteRecordTap });
   };
 
+  // Record ends this prompt's reading itself: a start a gate refuses (paywall, consent, model)
+  // never reaches the recorder's own stop, and the reading would then end by asking again.
+  const onRecordTap = () => {
+    void stopInsightSpeech(`prompt:${key}`).catch(() => {});
+    onRecord();
+  };
+
   return (
     <View style={styles.screen}>
       <ScrollView
@@ -267,8 +279,11 @@ export default function PromptDetail() {
             under Record: a start can fail without opening the RecordingSheet, and its status is
             then the only feedback (gap-0). Home's copy of it sits behind this screen. */}
         {showGrantRow ? <MicrophoneAccess onGranted={refreshPermission} /> : null}
+        {readAloud ? (
+          <PromptListenButton speechId={`prompt:${key}`} text={option.text} disabled={recordDisabled} onFinished={onRecord} />
+        ) : null}
         <TouchableOpacity
-          onPress={onRecord}
+          onPress={onRecordTap}
           disabled={recordDisabled}
           accessibilityState={{ disabled: recordDisabled }}
           accessibilityRole="button"

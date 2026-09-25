@@ -108,6 +108,10 @@ homework.
 - A prompt's own screen says it was answered only after a take for it really recorded and
   stopped, whichever screen started the take, and then offers no second Record. A prompt no
   longer on offer opens as "This question isn't open anymore", never as a blank screen.
+- With "Read prompts aloud" on (off by default), a prompt's own screen offers Listen above Record.
+  Tapping it reads the question in the phone's own voice and, when the reading ends, starts the
+  take exactly as Record does. Nothing is read aloud without that tap, and leaving the app stops
+  it (decision 028).
 - An answered prompt leaves the list when its take stops, whichever screen started it.
 - Recording without a prompt is always one tap from the home tab.
 - Generated prompts are ordered by priority, highest first, ahead of the daily

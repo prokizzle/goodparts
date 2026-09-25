@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-09-24 — Listen to a prompt's question, then answer it (GOO-739)
+
+- A new Settings row, "Read prompts aloud" (off by default), adds Listen above Record on a
+  prompt's own screen. Tapping it reads the question in the phone's own voice. When the reading
+  ends, the take starts exactly as Record starts it, attributed to the prompt's part or person.
+  Record stays available and skips the reading.
+- Nothing plays without a tap, and leaving the app stops the reading without resuming it
+  (decisions 023 and 028). The first draft's read-on-open and screen-off playback were cut.
+- On Android, the speech controller now waits for the TTS engine to start before the first
+  utterance. A reading stopped while the engine was starting could otherwise play later, into a
+  take. This also covers insight playback.
+  - A stop ends the wait at once.
+  - Listen starts the engine when it appears.
+  - An engine that hasn't started after 10 s gets an error on that tap and a retry on the next.
+
 ## 2026-09-24 — Stop a take from the App Lock screen (GOO-738)
 
 - A take still running when App Lock locks (an Android return inside the auto-stop grace, or an

@@ -1,5 +1,5 @@
 const mockSpeechSpeak = jest.fn(), mockSpeechStop = jest.fn();
-jest.mock('expo-speech', () => ({ maxSpeechInputLength: 4000, speak: (...a: unknown[]) => mockSpeechSpeak(...a), stop: () => mockSpeechStop() }));
+jest.mock('expo-speech', () => ({ maxSpeechInputLength: 4000, speak: (...a: unknown[]) => mockSpeechSpeak(...a), stop: () => mockSpeechStop(), getAvailableVoicesAsync: async () => [] }));
 import type { RecordingState, TranscriptionCallbacks } from '../recording';
 
 const mockInit = jest.fn(), mockStart = jest.fn(), mockStop = jest.fn(), mockRemove = jest.fn();

@@ -1,5 +1,5 @@
 import { ReactNativeLegal } from 'react-native-legal';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import { View, Text, ScrollView, StyleSheet, Modal, Linking, Alert, TouchableOpacity, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -41,6 +41,7 @@ import {
 } from '../../src/services/transcription/registry';
 import { cachedTranscriptionPreference } from '../../src/services/transcriptionPreference';
 import { isEyesClosedRecordingEnabled } from '../../src/services/eyesClosedMode';
+import { isReadPromptsAloudEnabled, subscribeReadPromptsAloud } from '../../src/services/readPromptsAloudMode';
 import type { TranscriptionChoice } from '../../src/services/transcriptionPreferenceState';
 import { hitSlopToReach, Radius, Shadow, Spacing } from '../../src/design-tokens/spacing';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
@@ -96,6 +97,8 @@ export default function SettingsTab() {
     cachedTranscriptionPreference().choice,
   );
   const [eyesClosedEnabled, setEyesClosedEnabled] = useState(false);
+  // A synchronous cache with its own subscription, so the row is right the moment the sub-screen saves.
+  const readAloudEnabled = useSyncExternalStore(subscribeReadPromptsAloud, isReadPromptsAloudEnabled, isReadPromptsAloudEnabled);
   const [paywallVisible, setPaywallVisible] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
@@ -321,6 +324,8 @@ export default function SettingsTab() {
         return { ...base, subtitle: reminderSummary, onPress: nav };
       case 'eyes-closed':
         return { ...base, subtitle: eyesClosedEnabled ? 'On' : 'Off', onPress: nav };
+      case 'read-aloud':
+        return { ...base, subtitle: readAloudEnabled ? 'On' : 'Off', onPress: nav };
       case 'theme':
         return { ...base, value: SCHEME_LABEL[scheme], onPress: nav };
       case 'display':

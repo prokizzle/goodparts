@@ -4,7 +4,7 @@ export type GoodPartsIconName =
   | 'compass' | 'feather' | 'flame' | 'gear' | 'hourglass'
   | 'layers' | 'lightbulb' | 'link' | 'lock' | 'merge' | 'more'
   | 'mic' | 'micFill' | 'moon' | 'pause' | 'paw' | 'pencil'
-  | 'people' | 'pin' | 'refresh' | 'remove' | 'search' | 'sparkles' | 'spinner'
+  | 'people' | 'pin' | 'refresh' | 'remove' | 'search' | 'sparkles' | 'speaker' | 'spinner'
   | 'stop' | 'sun' | 'tag' | 'wave' | 'wifiOff';
 
 /** GOO-447: every GoodParts icon resolves to a BUNDLED Ionicons glyph — the
@@ -49,6 +49,7 @@ export const IONICON_NAMES: Record<GoodPartsIconName, string> = {
   remove: 'remove',
   search: 'search-outline',
   sparkles: 'sparkles-outline',
+  speaker: 'volume-high-outline',
   spinner: 'sync-outline',
   stop: 'stop',
   sun: 'sunny-outline',

@@ -75,6 +75,8 @@ jest.mock('../../../services/onboardingProfile', () => ({
 jest.mock('../../recording/RecordingProvider', () => ({
   useRecording: () => ({ ...mockRecordingStore(), beginRecord: mockBeginRecord }),
 }));
+// The opt-in Listen control (GOO-739) checks for a live take; the real service pulls in native storage.
+jest.mock('../../../services/recording', () => ({ isRecordingActive: () => false }));
 jest.mock('../../../hooks/usePermissions', () => ({
   usePermissions: () => ({ allGranted: mockMicGranted, refresh: mockRefreshPermission }),
 }));
