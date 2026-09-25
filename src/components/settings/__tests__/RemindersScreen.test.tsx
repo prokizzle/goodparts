@@ -1,9 +1,16 @@
 import React from 'react';
+import { AppState, Linking } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import RemindersScreen from '../../../../app/settings/reminders';
 import { applyReminders } from '../../../services/reminderActivation';
 import { getReminders } from '../../../services/reminderPreferences';
+import {
+  ensureNotificationAccess,
+  readNotificationAccess,
+  REMINDERS_ASKABLE_MESSAGE,
+  REMINDERS_BLOCKED_MESSAGE,
+} from '../../../services/notificationPermission';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -19,6 +26,11 @@ jest.mock('../../../theme/ThemeContext', () => {
   return { useTheme: () => ({ colors: palette, type: makeTypography(palette) }) };
 });
 jest.mock('../../../services/reminderActivation', () => ({ applyReminders: jest.fn() }));
+jest.mock('../../../services/notificationPermission', () => ({
+  ...jest.requireActual('../../../services/notificationPermission'),
+  readNotificationAccess: jest.fn(),
+  ensureNotificationAccess: jest.fn(),
+}));
 jest.mock('../../../services/reminderPreferences', () => {
   const actual = jest.requireActual('../../../services/reminderPreferences');
   return { ...actual, getReminders: jest.fn() };
@@ -26,6 +38,9 @@ jest.mock('../../../services/reminderPreferences', () => {
 
 const mockApply = applyReminders as jest.Mock;
 const mockGet = getReminders as jest.Mock;
+const mockRead = readNotificationAccess as jest.Mock;
+const mockEnsure = ensureNotificationAccess as jest.Mock;
+let appStateListener: ((state: string) => void) | null = null;
 const OFF = { enabled: false, hour: 8, minute: 0, weekdays: 0b11111 };
 
 // Not the default (7:30, Mon-Fri, off), so a change built from the default is visible.
@@ -43,6 +58,13 @@ function heldRead(): (prefs: typeof STORED) => void {
 beforeEach(() => {
   jest.clearAllMocks();
   mockGet.mockResolvedValue(OFF);
+  mockRead.mockResolvedValue('granted');
+  mockEnsure.mockResolvedValue(true);
+  appStateListener = null;
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+    appStateListener = listener as (state: string) => void;
+    return { remove: jest.fn() } as never;
+  });
 });
 
 describe('RemindersScreen', () => {
@@ -178,5 +200,115 @@ describe('RemindersScreen', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: 'Increase hour' }));
     await waitFor(() => expect(mockApply).toHaveBeenCalledWith(expect.objectContaining({ hour: 9 })));
+  });
+});
+
+describe('RemindersScreen notification permission (GOO-532)', () => {
+  it('asks before turning reminders on, and stays off with a Settings row when refused', async () => {
+    mockEnsure.mockResolvedValue(false);
+    const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    await render(<RemindersScreen />);
+    await waitFor(() => expect(mockGet).toHaveBeenCalled());
+
+    await fireEvent.press(reminderSwitch());
+
+    await screen.findByText(REMINDERS_BLOCKED_MESSAGE);
+    expect(mockEnsure).toHaveBeenCalledTimes(1);
+    expect(mockApply).not.toHaveBeenCalled();
+    expect(reminderSwitch().props.accessibilityState).toEqual({ checked: false, disabled: false });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Open Settings' }));
+    expect(openSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask when turning reminders off', async () => {
+    mockGet.mockResolvedValue(STORED);
+    mockApply.mockResolvedValue(true);
+    await render(<RemindersScreen />);
+    await screen.findByText('21');
+
+    await fireEvent.press(reminderSwitch());
+
+    await waitFor(() => expect(mockApply).toHaveBeenCalledWith(expect.objectContaining({ enabled: false })));
+    expect(mockEnsure).not.toHaveBeenCalled();
+  });
+
+  it('shows the Settings row on open when reminders are on but notifications are blocked', async () => {
+    mockGet.mockResolvedValue(STORED);
+    mockRead.mockResolvedValue('blocked');
+    await render(<RemindersScreen />);
+
+    await screen.findByText(REMINDERS_BLOCKED_MESSAGE);
+    expect(reminderSwitch().props.accessibilityState).toEqual({ checked: true, disabled: false });
+  });
+
+  it('offers the prompt for reminders that are on but never allowed, and re-applies once allowed', async () => {
+    mockGet.mockResolvedValue(STORED);
+    mockRead.mockResolvedValue('askable');
+    mockApply.mockResolvedValue(true);
+    await render(<RemindersScreen />);
+    await screen.findByText(REMINDERS_ASKABLE_MESSAGE);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Allow notifications' }));
+
+    await waitFor(() => expect(mockApply).toHaveBeenCalledWith(STORED));
+    expect(screen.queryByText(REMINDERS_ASKABLE_MESSAGE)).toBeNull();
+  });
+
+  it('keeps pointing at Settings when the prompt is refused', async () => {
+    mockGet.mockResolvedValue(STORED);
+    mockRead.mockResolvedValue('askable');
+    mockEnsure.mockResolvedValue(false);
+    await render(<RemindersScreen />);
+    await screen.findByText(REMINDERS_ASKABLE_MESSAGE);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Allow notifications' }));
+
+    await screen.findByText(REMINDERS_BLOCKED_MESSAGE);
+    expect(mockApply).not.toHaveBeenCalled();
+  });
+
+  it('clears the row and re-applies the schedule on return from Settings with notifications allowed', async () => {
+    mockGet.mockResolvedValue(STORED);
+    mockRead.mockResolvedValueOnce('blocked').mockResolvedValue('granted');
+    mockApply.mockResolvedValue(true);
+    await render(<RemindersScreen />);
+    await screen.findByText(REMINDERS_BLOCKED_MESSAGE);
+
+    await act(async () => {
+      appStateListener?.('background');
+      appStateListener?.('active');
+    });
+
+    await waitFor(() => expect(mockApply).toHaveBeenCalledWith(STORED));
+    expect(screen.queryByText(REMINDERS_BLOCKED_MESSAGE)).toBeNull();
+  });
+
+  it('only clears the row on return when reminders were left off', async () => {
+    mockEnsure.mockResolvedValue(false);
+    mockRead.mockResolvedValue('granted');
+    await render(<RemindersScreen />);
+    await waitFor(() => expect(mockGet).toHaveBeenCalled());
+    await fireEvent.press(reminderSwitch());
+    await screen.findByText(REMINDERS_BLOCKED_MESSAGE);
+
+    await act(async () => {
+      appStateListener?.('active');
+    });
+
+    await waitFor(() => expect(screen.queryByText(REMINDERS_BLOCKED_MESSAGE)).toBeNull());
+    expect(mockApply).not.toHaveBeenCalled();
+  });
+
+  it('says so when the permission check itself fails', async () => {
+    mockEnsure.mockRejectedValue(new Error('native module missing'));
+    await render(<RemindersScreen />);
+    await waitFor(() => expect(mockGet).toHaveBeenCalled());
+
+    await fireEvent.press(reminderSwitch());
+
+    await screen.findByText(/Couldn’t check notification permission/);
+    expect(mockApply).not.toHaveBeenCalled();
+    expect(reminderSwitch().props.accessibilityState).toEqual({ checked: false, disabled: false });
   });
 });

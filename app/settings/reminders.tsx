@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { AppState, Linking, View, Text, Pressable, StyleSheet } from 'react-native';
 import {
   SettingsScreen,
   SettingsCard,
@@ -16,6 +16,13 @@ import {
   type ReminderPrefs,
 } from '../../src/services/reminderPreferences';
 import { applyReminders } from '../../src/services/reminderActivation';
+import {
+  ensureNotificationAccess,
+  readNotificationAccess,
+  reminderPermissionRow,
+  type NotificationAccess,
+  type ReminderPermissionRow,
+} from '../../src/services/notificationPermission';
 import { Spacing, hitSlopToReach } from '../../src/design-tokens/spacing';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
@@ -27,6 +34,8 @@ const TOGGLE_SLOP = hitSlopToReach(52, 32);
 
 const SAVE_FAILED = 'Couldn’t save your reminder settings. Please try again.';
 const SCHEDULE_FAILED = 'Saved, but reminders couldn’t be scheduled. Check notification permissions.';
+const PERMISSION_CHECK_FAILED = 'Couldn’t check notification permission. Please try again.';
+const OPEN_SETTINGS_FAILED = 'Couldn’t open Settings. Open it from your home screen instead.';
 
 export default function RemindersScreen() {
   const { colors, type } = useTheme();
@@ -48,6 +57,10 @@ export default function RemindersScreen() {
   // reschedules; two overlapping calls could interleave those steps and let an older choice
   // finish last, leaving notifications armed for it while the UI shows the newer one.
   const applyChain = useRef<Promise<unknown>>(Promise.resolve());
+  // The notification permission, null until the first read settles (GOO-532). Scheduling never
+  // checked it: on Android 13+ it succeeds with notifications denied, so the switch turned on and
+  // nothing ever fired, and on iOS someone who skipped onboarding was never asked.
+  const [access, setAccess] = useState<NotificationAccess | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -93,12 +106,73 @@ export default function RemindersScreen() {
     }
   };
 
-  const toggleEnabled = () => {
+  // The AppState listener lives for the whole mount, so it reaches the current prefs and commit
+  // through refs rather than the ones it closed over (whose `hydrated` is still false).
+  const prefsRef = useRef(prefs);
+  const commitRef = useRef(commit);
+  useEffect(() => {
+    prefsRef.current = prefs;
+    commitRef.current = commit;
+  });
+
+  // Read on open, and again on every return to the foreground: the user may have just changed it
+  // in Settings. A grant that arrives while reminders are on re-applies them now, rather than at
+  // the next boot's restoreScheduledReminders.
+  useEffect(() => {
+    let active = true;
+    let current: NotificationAccess | null = null;
+    const refresh = () => {
+      readNotificationAccess()
+        .then((next) => {
+          if (!active) return;
+          const newlyGranted = next === 'granted' && current !== null && current !== 'granted';
+          current = next;
+          setAccess(next);
+          if (newlyGranted && prefsRef.current.enabled) void commitRef.current(prefsRef.current);
+        })
+        // A failed read leaves the last known state: the switch still asks before arming.
+        .catch(() => {});
+    };
+    refresh();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
+    });
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, []);
+
+  /** Asks for the permission if the OS still can. Resolves whether reminders may be armed. */
+  const requestAccess = async (): Promise<boolean> => {
+    try {
+      const allowed = await ensureNotificationAccess();
+      setAccess(allowed ? 'granted' : 'blocked');
+      return allowed;
+    } catch {
+      setError(PERMISSION_CHECK_FAILED);
+      return false;
+    }
+  };
+
+  const toggleEnabled = async () => {
     const enabled = !prefs.enabled;
     // Don't enable a reminder with no days selected — it would schedule nothing.
     const weekdays = enabled && prefs.weekdays === 0 ? WEEKDAYS_MASK : prefs.weekdays;
+    // Only a grant arms reminders, as in onboarding; turning them off never asks.
+    if (enabled && !(await requestAccess())) return;
     void commit({ ...prefs, enabled, weekdays });
   };
+
+  const handlePermissionAction = async (action: ReminderPermissionRow['action']) => {
+    if (action === 'openSettings') {
+      await Linking.openSettings().catch(() => setError(OPEN_SETTINGS_FAILED));
+      return;
+    }
+    if (await requestAccess()) void commit(prefsRef.current);
+  };
+
+  const permissionRow = reminderPermissionRow(access, prefs.enabled);
 
   const stepHour = (delta: number) => {
     const hour = (prefs.hour + delta + 24) % 24;
@@ -133,7 +207,7 @@ export default function RemindersScreen() {
             </Text>
           </View>
           <Pressable
-            onPress={toggleEnabled}
+            onPress={() => void toggleEnabled()}
             // Pressable adds `disabled` to accessibilityState, so the pending state is announced.
             disabled={!hydrated}
             accessibilityRole="switch"
@@ -159,6 +233,24 @@ export default function RemindersScreen() {
         </View>
       </SettingsCard>
       {error ? <InlineError message={error} style={styles.error} /> : null}
+      {permissionRow ? (
+        <SettingsCard>
+          <View style={styles.row}>
+            <Text style={[type.caption, styles.rowText, { color: colors.textSecondary }]}>
+              {permissionRow.message}
+            </Text>
+            <Pressable
+              onPress={() => void handlePermissionAction(permissionRow.action)}
+              accessibilityRole="button"
+              accessibilityLabel={permissionRow.actionLabel}
+              hitSlop={STEP_SLOP}
+              style={({ pressed }) => pressed && { opacity: ActiveOpacity }}
+            >
+              <Text style={[type.captionBold, { color: colors.primary }]}>{permissionRow.actionLabel}</Text>
+            </Pressable>
+          </View>
+        </SettingsCard>
+      ) : null}
 
       {prefs.enabled ? (
         <>
