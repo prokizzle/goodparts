@@ -2,6 +2,7 @@ import {
   AUDIO_PURGE_CONFIRMED,
   audioPurgeUnconfirmed,
   deletionFullyConfirmed,
+  summarizeDeletion,
   type AudioPurgeUnconfirmedReason,
 } from '../audioPurgeOutcome';
 
@@ -48,5 +49,45 @@ it('carries the reason so a failure can be diagnosed rather than merely counted'
   expect(audioPurgeUnconfirmed('remove-failed')).toEqual({
     kind: 'unconfirmed',
     reason: 'remove-failed',
+  });
+});
+
+describe('summarizeDeletion', () => {
+  const audio = AUDIO_PURGE_CONFIRMED;
+
+  it('takes the count from delete_account when it returns one, and never adds the claim artifacts on top', () => {
+    // delete_account's count already includes anonymous-source rows registered by an earlier
+    // attempt, so adding them again made a retry look fully confirmed (#481).
+    expect(summarizeDeletion({ audio, residue: 2, claimed: { artifacts: 3, known: true } })).toEqual({
+      audio,
+      outstandingArtifacts: 2,
+      residueKnown: true,
+    });
+  });
+
+  it('falls back to the claim artifacts against a server whose delete_account returns nothing', () => {
+    expect(summarizeDeletion({ audio, residue: null, claimed: { artifacts: 3, known: true } })).toEqual({
+      audio,
+      outstandingArtifacts: 3,
+      residueKnown: false,
+    });
+  });
+
+  it('reports zero, as unknown, when neither side could say', () => {
+    expect(summarizeDeletion({ audio, residue: undefined, claimed: { artifacts: 5, known: false } })).toEqual({
+      audio,
+      outstandingArtifacts: 0,
+      residueKnown: false,
+    });
+  });
+
+  it('is unknown whenever the claim erasure could not find out, even with a count from the server', () => {
+    const outcome = summarizeDeletion({ audio, residue: 0, claimed: { artifacts: 0, known: false } });
+    expect(outcome.residueKnown).toBe(false);
+    expect(deletionFullyConfirmed(outcome)).toBe(false);
+  });
+
+  it('is fully confirmed only when both sides know and nothing is outstanding', () => {
+    expect(deletionFullyConfirmed(summarizeDeletion({ audio, residue: 0, claimed: { artifacts: 0, known: true } }))).toBe(true);
   });
 });

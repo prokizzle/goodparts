@@ -78,3 +78,34 @@ export function deletionFullyConfirmed(outcome: DeletionOutcome): boolean {
     outcome.outstandingArtifacts === 0
   );
 }
+
+/** What the claim erasure learned about the anonymous accounts owed to this one. */
+export interface ClaimedErasure {
+  readonly artifacts: number;
+  /** False when the erasure could not find out; see DeletionOutcome.residueKnown. */
+  readonly known: boolean;
+}
+
+/**
+ * Folds the three halves of one deletion into what the UI reports (GOO-550). This used to be a
+ * nested ternary inside deleteAccount, in a file outside the coverage gate, and a defect in
+ * exactly this math shipped there once (#481).
+ *
+ * `residue` is delete_account's return value. A server whose delete_account still returns void
+ * sends null, and null is UNKNOWN, not zero: that server has no deletion_register and nothing
+ * sweeps its residue. When it does return a count, that count already includes every
+ * outstanding register row under the uid, the anonymous-source ones included, so the claim
+ * artifacts are never added on top.
+ */
+export function summarizeDeletion(parts: {
+  audio: AudioPurgeOutcome;
+  residue: unknown;
+  claimed: ClaimedErasure;
+}): DeletionOutcome {
+  const { audio, residue, claimed } = parts;
+  const residueCounted = typeof residue === 'number';
+  let outstandingArtifacts = 0;
+  if (residueCounted) outstandingArtifacts = residue;
+  else if (claimed.known) outstandingArtifacts = claimed.artifacts;
+  return { audio, outstandingArtifacts, residueKnown: residueCounted && claimed.known };
+}

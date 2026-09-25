@@ -606,3 +606,30 @@ describe('recording exclusion around native sign-in', () => {
     expect(mockRecordingRelease).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('the stranded-entry count before an existing-account sign-in (GOO-660)', () => {
+  it('reads no table without a session, and counts nothing to lose', async () => {
+    existingAccountSignIn();
+    mockPendingTakeCount.mockResolvedValue(0);
+    mockSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+    const auth = loadAuth();
+
+    await expect(auth.nativeSignIn('apple')).resolves.toEqual(PERM_B);
+
+    expect(mockSupabase.from).not.toHaveBeenCalled();
+    expect(mockCreateMergeClaim).not.toHaveBeenCalled();
+  });
+
+  it('treats an unreadable session as unknown, which blocks, and reads no table either', async () => {
+    existingAccountSignIn();
+    mockPendingTakeCount.mockResolvedValue(0);
+    mockSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: new Error('keystore') });
+    mockCreateMergeClaim.mockRejectedValue(new Error('no session'));
+    const auth = loadAuth();
+
+    await expect(auth.nativeSignIn('apple')).rejects.toBeTruthy();
+
+    expect(mockSupabase.from).not.toHaveBeenCalled();
+    expect(mockSupabase.auth.signInWithIdToken).not.toHaveBeenCalled();
+  });
+});

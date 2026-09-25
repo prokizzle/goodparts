@@ -58,11 +58,12 @@ it('sends delete_account only through the expected-caller wrapper', () => {
   expect(bare).toHaveLength(wrapped.length);
 });
 
-it('does not add claimed.artifacts on top of a numeric delete_account residue count', () => {
-  // delete_account counts every register row under the destination uid, including anonymous
-  // sources erased in an earlier attempt. Adding claimed.artifacts again double-counts within
-  // one call and makes a retry after a partial failure look fully confirmed.
+it('reports its outcome through summarizeDeletion, not residue math of its own', () => {
+  // The residue math (never adding claimed.artifacts on top of delete_account's own count, which
+  // already includes anonymous sources erased in an earlier attempt) lives in summarizeDeletion
+  // and is unit-tested there (audioPurgeOutcome.test.ts, GOO-550). Arithmetic creeping back in
+  // here would be outside the coverage gate again.
   const body = deleteAccountSource();
-  expect(body).toMatch(/const outstandingArtifacts = residueCounted\s*\?\s*residue/);
-  expect(body).not.toMatch(/outstandingArtifacts\s*\+\s*claimed\.artifacts/);
+  expect(body).toContain('return summarizeDeletion({ audio: purge, residue, claimed });');
+  expect(body).not.toMatch(/outstandingArtifacts/);
 });

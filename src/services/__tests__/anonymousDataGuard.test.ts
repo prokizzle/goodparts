@@ -61,7 +61,7 @@ describe('anonymousDataWarning', () => {
   });
 
   it('tells the user what to do instead of only what failed', () => {
-    expect(anonymousDataWarning(2, 0).message).toContain('sign in on the account');
+    expect(anonymousDataWarning(2, 0).message).toContain('Keep journaling on this device, and try signing in again later');
   });
 });
 
@@ -431,4 +431,13 @@ it('explains that a live or saving take must finish before sign-in', () => {
   expect(copy.title).toBe('Finish your recording first');
   expect(copy.message).toContain('wait for it to save');
   expect(copy.message).toContain('account has not changed');
+});
+
+describe('anonymousDataWarning does not contradict itself (GOO-525)', () => {
+  it('says the entries belong to no account, and never sends the user to an account they "belong to"', () => {
+    const { message } = anonymousDataWarning(3, 0);
+    expect(message).toContain('not part of an account yet');
+    expect(message).not.toMatch(/already belong/);
+    expect(message).toContain('try signing in again later');
+  });
 });

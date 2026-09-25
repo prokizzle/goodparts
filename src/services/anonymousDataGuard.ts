@@ -124,7 +124,7 @@ export function anonymousDataWarning(
     message:
       `${subject} not part of an account yet, and signing in to an existing account ` +
       'would leave them behind. Nothing has been lost. Keep journaling on this device, ' +
-      'and sign in on the account these entries already belong to.' +
+      'and try signing in again later.' +
       (consentWaitingTakeCount > 0
         ? ` ${consentWaitingTakeCount === 1 ? '1 recording is' : `${consentWaitingTakeCount} recordings are`} waiting to finish. ` +
           'Open Journal and find the waiting recording. If it says “Waiting for your OK to transcribe”, ' +
