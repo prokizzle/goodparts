@@ -204,3 +204,12 @@ it('waits for the app to come back when the save failed in the background', asyn
   expect(announce).toHaveBeenLastCalledWith(SAVE_FAILED);
   expect(mockRemove).toHaveBeenCalled();
 });
+
+// GOO-753: on iOS, App Lock unmounts the provider as the take it auto-stops is still saving. The
+// flow on the next mount (after unlock) shows that failure and reports it then, with no tap on it.
+it('speaks a failure the flow reports as it mounts, for a take that failed while App Lock had it unmounted', async () => {
+  await mountProvider();
+  await fail('s1');
+  expect(announce).toHaveBeenCalledTimes(1);
+  expect(announce).toHaveBeenCalledWith(SAVE_FAILED);
+});

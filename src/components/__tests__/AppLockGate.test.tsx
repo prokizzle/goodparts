@@ -128,9 +128,14 @@ describe('AppLockGate with a take still running behind the lock (GOO-738)', () =
 
   let os: jest.ReplaceProperty<typeof Platform.OS>;
   let announce: jest.SpyInstance;
+  // The RN mock's currentState is a jest.fn, never 'active'; RN sets it before calling listeners.
+  const originalCurrentState = Object.getOwnPropertyDescriptor(AppState, 'currentState')!;
+  let appNow: AppStateStatus = 'active';
 
   beforeEach(() => {
     appStateListeners = [];
+    appNow = 'active';
+    Object.defineProperty(AppState, 'currentState', { configurable: true, get: () => appNow });
     jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
       appStateListeners.push(listener);
       return { remove: jest.fn() } as never;
@@ -138,9 +143,13 @@ describe('AppLockGate with a take still running behind the lock (GOO-738)', () =
     os = jest.replaceProperty(Platform, 'OS', 'android');
     announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
   });
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    jest.restoreAllMocks();
+    Object.defineProperty(AppState, 'currentState', originalCurrentState);
+  });
 
   const changeAppState = (state: AppStateStatus) => act(async () => {
+    appNow = state;
     appStateListeners.forEach((listener) => listener(state));
   });
   const unlockButton = () => screen.getByRole('button', { name: /Unlock/ });
@@ -212,6 +221,10 @@ describe('AppLockGate with a take still running behind the lock (GOO-738)', () =
 
   async function failSave() {
     await fireEvent.press(screen.getByRole('button', { name: 'Stop and save recording' }));
+    await settleFailed();
+  }
+
+  async function settleFailed() {
     const { emit, callbacks } = rowAdoption();
     await act(async () => {
       emit({ error: 'Could not save your recording. Try again.' });
@@ -219,22 +232,45 @@ describe('AppLockGate with a take still running behind the lock (GOO-738)', () =
     });
   }
 
-  it('keeps a failed save on screen, and lets the user unlock once it has settled', async () => {
+  it('keeps a failed save on screen, speaks it once, and lets the user unlock once it has settled', async () => {
     await lockMidTake();
     await failSave();
     expect(screen.getByText('Could not save your recording. Try again.')).toBeTruthy();
     expect(unlockButton()).toBeEnabled();
-    // Android: InlineError's live region reads it; a second announcement would read it twice.
-    expect(announce).not.toHaveBeenCalled();
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith('Could not save your recording. Try again.');
   });
 
-  it('speaks a failed save on iOS, where the error row has no live region', async () => {
+  it('speaks a failed save on iOS too', async () => {
     os.replaceValue('ios');
     await lockMidTake();
     await failSave();
     expect(announce).toHaveBeenCalledTimes(1);
     expect(announce).toHaveBeenCalledWith('Could not save your recording. Try again.');
   });
+
+  // GOO-753: an Android take keeps saving after the app leaves, and a live region would read its
+  // failure into the background, where no one hears it.
+  it.each(['android', 'ios'] as const)(
+    'on %s, speaks a failure that settles while the app is away only once it comes back',
+    async (platform) => {
+      os.replaceValue(platform);
+      await lockMidTake();
+      await fireEvent.press(screen.getByRole('button', { name: 'Stop and save recording' }));
+      await changeAppState('background');
+      await settleFailed();
+      expect(screen.getByText('Could not save your recording. Try again.')).toBeTruthy();
+      expect(announce).not.toHaveBeenCalled();
+
+      auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'user_cancel' } as never);
+      await changeAppState('active');
+      expect(announce).toHaveBeenCalledTimes(1);
+      expect(announce).toHaveBeenCalledWith('Could not save your recording. Try again.');
+      await changeAppState('background');
+      await changeAppState('active');
+      expect(announce).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('offers Cancel while the mic is still opening, since stopping then saves nothing', async () => {
     await lockMidTake({ isRecording: false, duration: 0 });

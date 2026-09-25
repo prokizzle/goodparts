@@ -25,6 +25,13 @@ describe('InlineError', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  // For a row that appears while the app may be away (GOO-753): its screen speaks it on return.
+  it('drops the live region when liveRegion is false, and stays an alert', async () => {
+    await render(<InlineError message="Couldn’t save." liveRegion={false} />);
+    expect(root().props.accessibilityRole).toBe('alert');
+    expect(root().props.accessibilityLiveRegion).toBeUndefined();
+  });
+
   it('offers a 44pt Retry that calls onRetry', async () => {
     const onRetry = jest.fn();
     await render(<InlineError message="Failed" onRetry={onRetry} />);

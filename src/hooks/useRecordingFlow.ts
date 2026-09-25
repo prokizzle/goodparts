@@ -5,7 +5,8 @@
 // ARE covered: `messageForAutoStop`, `formatApproachingLimitMessage`,
 // `emptyFlowMessage`, `normalizeRecordingError`, and `extractTranscription`.
 // The hook itself is thin glue; `__tests__/useRecordingFlow.test.ts` covers
-// adopting a take across a remount (GOO-729).
+// adopting a take across a remount (GOO-729), and a failed save carried to the next mount
+// (GOO-753).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import * as Haptics from 'expo-haptics';
 import type { RecordingLevel } from '../services/recordingLevel';
@@ -113,6 +114,19 @@ interface RecordingFlow {
 }
 
 /**
+ * A stopped take whose save failed after the flow that owned it had unmounted, so nothing showed
+ * the failure (GOO-753). On iOS with App Lock on, one 'inactive' both locks the app and auto-stops
+ * the take, so the lock screen never holds it and its save settles into the RecordingProvider App
+ * Lock has just unmounted. Held here, at module level, for the next mount: the provider after
+ * unlock. Only the latest failure is kept; the take the user left is the one they return to.
+ */
+interface UnseenFailedSave {
+  readonly takeKey: string | null;
+  readonly error: string;
+}
+let unseenFailedSave: UnseenFailedSave | null = null;
+
+/**
  * React hook around `services/recording`. Owns the UI-facing state for
  * the record button and, once on mount, wires the background
  * transcription worker's callbacks into the store: a take is captured,
@@ -140,6 +154,9 @@ export function useRecordingFlow({
   const [hint, setHint] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adoptedStartPending, setAdoptedStartPending] = useState(false);
+  // The error as last set, readable from a take's callbacks after this flow has unmounted.
+  const errorRef = useRef<string | null>(null);
+  const mounted = useRef(false);
 
   const applyState = useCallback((s: Partial<RecordingState>) => {
     // Meter updates stay out of React state: only the waveform rerenders at 10 Hz.
@@ -159,7 +176,10 @@ export function useRecordingFlow({
     }
     if (s.duration !== undefined) setDuration(s.duration);
     if (s.partialTranscript !== undefined) setPartialTranscript(s.partialTranscript);
-    if (s.error !== undefined) setError(s.error);
+    if (s.error !== undefined) {
+      errorRef.current = s.error;
+      setError(s.error);
+    }
   }, []);
 
   // The background transcription worker OUTLIVES any single recording (a job can
@@ -237,6 +257,7 @@ export function useRecordingFlow({
 
   const clearStatus = useCallback(() => {
     const reset = emptyFlowMessage();
+    errorRef.current = reset.error;
     setError(reset.error);
     setHint(reset.hint);
   }, []);
@@ -257,8 +278,24 @@ export function useRecordingFlow({
     onApproachingLimit: (secondsRemaining) => {
       setHint(formatApproachingLimitMessage(secondsRemaining));
     },
-    onSaveSettled: (takeKey, saved) => wiring.current.onTakeSettled(takeKey, saved),
+    onSaveSettled: (takeKey, saved) => {
+      if (mounted.current) {
+        wiring.current.onTakeSettled(takeKey, saved);
+        return;
+      }
+      // Unmounted, and no other UI took the take over: its failure would show nowhere. The error
+      // it emitted just before this, if any; a superseded take emits none, and shows none.
+      if (!saved && errorRef.current) unseenFailedSave = { takeKey, error: errorRef.current };
+    },
   }), []);
+
+  // Declared before the effects below, so they run with it set.
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // App Lock unmounts this flow's provider as the app leaves the foreground, yet an Android take
   // keeps capturing through its auto-stop grace (an Eyes-closed take through a screen-off).
@@ -276,6 +313,16 @@ export function useRecordingFlow({
     // After applyState, which clears it: a start still opening the mic is in flight here too.
     if (!live.isRecording) setAdoptedStartPending(true);
   }, [applyState, takeCallbacks]);
+
+  // Show a failure no mount saw, and report it as the take's outcome, so RecordingProvider speaks
+  // it (useFailedSaveAnnouncement) and the prompt screen marks its card (GOO-753). Once only.
+  useLayoutEffect(() => {
+    const unseen = unseenFailedSave;
+    if (!unseen) return;
+    unseenFailedSave = null;
+    applyState({ error: unseen.error });
+    wiring.current.onTakeSettled(unseen.takeKey, false);
+  }, [applyState]);
 
   const handleMic = useCallback(
     async (promptId: string | null = null, subject: ReflectSubjectRef | null = null, takeKey: string | null = null) => {

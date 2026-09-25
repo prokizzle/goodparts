@@ -17,7 +17,9 @@ export interface RecordFlowForFailedSave {
  * region, so nothing else speaks it, except the reflect modal's error row on Android.
  *
  * `failedSaves` counts stopped takes whose save failed; each increase is one to answer. Seeded with
- * the value it mounts with, so a mount (for example after App Lock) speaks nothing.
+ * the value it mounts with, so a mount (for example after App Lock) speaks nothing; a failure no
+ * mount showed, which the flow reports just after it mounts, is an increase (GOO-753). The App Lock
+ * screen uses it too, for a take it stopped.
  */
 export function useFailedSaveAnnouncement(
   failedSaves: number,

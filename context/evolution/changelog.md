@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-09-25 — A save that fails behind App Lock is shown after unlock (GOO-753)
+
+- iOS, App Lock on: one 'inactive' event locks the app and auto-stops the take, so the lock
+  screen never holds the take, and its save settled into the RecordingProvider App Lock had just
+  unmounted. A failure was then shown nowhere and spoken by nothing. `useRecordingFlow` now holds
+  a failure that settles while its mount is gone (module level, latest only) and hands it to the
+  next mount, the provider after unlock: the footer shows the error, the take's card key gets
+  the failed outcome, and `useFailedSaveAnnouncement` speaks it once. A save that succeeded, a
+  superseded take with no error, and a failure its own mount already showed carry nothing over.
+- Android, and iOS for a take the lock screen holds: the lock screen's failure row has no live
+  region any more (`InlineError`'s new `liveRegion={false}`), which read a failure that settled
+  while the app was away into the background. The lock screen speaks it through
+  `useFailedSaveAnnouncement` on both platforms, at once when the app is in the foreground and
+  on return when it is not. Before, Android relied on the live region and iOS spoke at once.
+- App code only; ships by OTA.
+
 ## 2026-09-25 — Crisis lexicon reviewed under the owner path (GOO-665)
 
 - 14 phrases added: euphemisms and methods ("unalive myself", "hang myself"), and passive

@@ -133,3 +133,88 @@ it('keeps a failed auto-stopped save\'s error rather than hinting that it is sav
   expect(result.current.error).toBe('Could not save your recording. Try again.');
   expect(result.current.hint).toBeNull();
 });
+
+// GOO-753: on iOS, App Lock's 'inactive' both locks the app and auto-stops the take, so the lock
+// screen never holds it, and its save settles into the provider App Lock has just unmounted.
+describe('a save that fails after its provider has unmounted', () => {
+  const SAVE_FAILED = 'Could not save your recording. Try again.';
+  const withSettled = () => ({ ...options, onTakeSettled: jest.fn() });
+
+  /** A take started on one mount, which then unmounts; returns how that take reports. */
+  async function startThenUnmount(first: ReturnType<typeof withSettled>) {
+    const mount = await renderHook(() => useRecordingFlow(first));
+    await act(async () => { await mount.result.current.handleMic('prompt-1', null, 's1'); });
+    const [emit, callbacks] = start.mock.calls.at(-1) as [Emit, Required<StartRecordingCallbacks>];
+    await mount.unmount();
+    return { emit, callbacks };
+  }
+
+  it('shows the failure on the next mount, and reports it there once', async () => {
+    const first = withSettled();
+    const { emit, callbacks } = await startThenUnmount(first);
+    emit({ isRecording: false, isTranscribing: false });
+    emit({ error: SAVE_FAILED, isRecording: false, isTranscribing: false });
+    callbacks.onSaveSettled('s1', false);
+    expect(first.onTakeSettled).not.toHaveBeenCalled();
+
+    const second = withSettled();
+    const remount = await renderHook(() => useRecordingFlow(second));
+    expect(remount.result.current.error).toBe(SAVE_FAILED);
+    expect(second.onTakeSettled).toHaveBeenCalledTimes(1);
+    expect(second.onTakeSettled).toHaveBeenCalledWith('s1', false);
+
+    const third = withSettled();
+    const again = await renderHook(() => useRecordingFlow(third));
+    expect(again.result.current.error).toBeNull();
+    expect(third.onTakeSettled).not.toHaveBeenCalled();
+  });
+
+  it('carries nothing over for a save that succeeded, or failed with nothing on screen', async () => {
+    const saved = await startThenUnmount(withSettled());
+    saved.callbacks.onSaveSettled('s1', true);
+    // A superseded take's stop emits no error, and shows none.
+    const silent = await startThenUnmount(withSettled());
+    silent.callbacks.onSaveSettled('s1', false);
+
+    const next = withSettled();
+    const remount = await renderHook(() => useRecordingFlow(next));
+    expect(remount.result.current.error).toBeNull();
+    expect(next.onTakeSettled).not.toHaveBeenCalled();
+  });
+
+  it('carries nothing over for a failure its own mount already showed', async () => {
+    const first = withSettled();
+    const mount = await renderHook(() => useRecordingFlow(first));
+    await act(async () => { await mount.result.current.handleMic('prompt-1', null, 's1'); });
+    const [emit, callbacks] = start.mock.calls.at(-1) as [Emit, Required<StartRecordingCallbacks>];
+    await act(async () => {
+      emit({ error: SAVE_FAILED, isRecording: false });
+      callbacks.onSaveSettled('s1', false);
+    });
+    expect(first.onTakeSettled).toHaveBeenCalledWith('s1', false);
+    await mount.unmount();
+
+    const next = withSettled();
+    const remount = await renderHook(() => useRecordingFlow(next));
+    expect(remount.result.current.error).toBeNull();
+    expect(next.onTakeSettled).not.toHaveBeenCalled();
+  });
+
+  it('forgets an error a new take cleared before its provider unmounted', async () => {
+    const first = withSettled();
+    const mount = await renderHook(() => useRecordingFlow(first));
+    await act(async () => { await mount.result.current.handleMic('prompt-1', null, 's1'); });
+    const [emit] = start.mock.calls.at(-1) as [Emit];
+    await act(async () => { emit({ error: SAVE_FAILED, isRecording: false }); });
+    // The next tap clears the status the last take left, then starts.
+    await act(async () => { await mount.result.current.handleMic('prompt-2', null, 's2'); });
+    const [, callbacks] = start.mock.calls.at(-1) as [Emit, Required<StartRecordingCallbacks>];
+    await mount.unmount();
+    callbacks.onSaveSettled('s2', false);
+
+    const next = withSettled();
+    const remount = await renderHook(() => useRecordingFlow(next));
+    expect(remount.result.current.error).toBeNull();
+    expect(next.onTakeSettled).not.toHaveBeenCalled();
+  });
+});

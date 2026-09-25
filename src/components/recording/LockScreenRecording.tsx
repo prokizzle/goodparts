@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
-import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { useAnnounceOnEnter } from '../../hooks/useAnnounceOnEnter';
+import { useFailedSaveAnnouncement } from '../../hooks/useFailedSaveAnnouncement';
 import { useLockScreenTake } from '../../hooks/useLockScreenTake';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
@@ -18,13 +19,16 @@ export function LockScreenRecording({ onSavingChange }: { onSavingChange: (savin
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { take, stop } = useLockScreenTake(onSavingChange);
   const control = lockScreenTakeControl(take);
-  // Spoken because the result replaces the control the user just pressed. A failure is spoken
-  // on iOS only: on Android InlineError's live region already reads it, and would read it twice.
+  const failure = take.phase === 'failed' ? take.message ?? LOCK_SCREEN_SAVE_FAILED_MESSAGE : null;
+  // Spoken because the result replaces the control the user just pressed.
   useAnnounceOnEnter(take.phase === 'saved', LOCK_SCREEN_SAVED_MESSAGE);
-  useAnnounceOnEnter(Platform.OS === 'ios' && take.phase === 'failed', take.message ?? LOCK_SCREEN_SAVE_FAILED_MESSAGE);
+  // A failure is spoken on both platforms, and only while the app is in the foreground: a take
+  // stopped by leaving the app settles while it is away, so the error row has no live region,
+  // which would read it into the background (GOO-753).
+  useFailedSaveAnnouncement(failure === null ? 0 : 1, { error: failure, takeInFlight: false, reflectModalOpen: false });
 
-  if (take.phase === 'failed') {
-    return <InlineError message={take.message ?? LOCK_SCREEN_SAVE_FAILED_MESSAGE} style={styles.result} />;
+  if (failure !== null) {
+    return <InlineError message={failure} style={styles.result} liveRegion={false} />;
   }
   if (take.phase === 'saved') {
     return (
