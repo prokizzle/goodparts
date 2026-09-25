@@ -173,3 +173,11 @@ describe('oldestFirst', () => {
     expect(list[0].token).toBe('late');
   });
 });
+
+describe('CLAIM_CLIENT_TTL_MS', () => {
+  it("outlives the server's 24-hour merge_claim_ttl by the same five minutes it always allowed (GOO-750)", () => {
+    // 20260924000001 raised the server TTL from one hour to 24. A client that still pruned at
+    // 65 minutes would drop a deferred merge the server would now redeem.
+    expect(CLAIM_CLIENT_TTL_MS).toBe(24 * 60 * 60_000 + 5 * 60_000);
+  });
+});

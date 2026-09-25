@@ -351,7 +351,7 @@ describe('redeemPendingMergeClaim', () => {
   });
 
   it('prunes a claim past its lifetime, but keeps one bound here or unbound', async () => {
-    const old = Date.now() - 66 * 60_000;
+    const old = Date.now() - (24 * 60 + 6) * 60_000;
     storeClaims([
       claim({ token: 'stale', destination: 'someone-else', mintedAt: old }),
       claim({ token: 'mine', destination: 'perm-b', mintedAt: old }),

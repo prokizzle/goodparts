@@ -124,8 +124,10 @@ export function outcomeForFailure(
 
 /**
  * How long after this process started minting a claim a `claim_not_found` still proves the claim
- * was consumed rather than expired. The server's lifetime is one hour (`merge_claim_ttl()`); the
- * margin covers wall-clock adjustments. GOO-545 raises that lifetime, which only makes this safer.
+ * was consumed rather than expired. It was set under the server's old one-hour lifetime
+ * (`merge_claim_ttl()`), with margin for wall-clock adjustments. GOO-545 raised that lifetime to 24
+ * hours, which only makes a proof inside this window safer, so it is left where it was rather
+ * than widened (GOO-750).
  */
 export const MERGE_CLAIM_CONSUMED_PROOF_MS = 45 * 60_000;
 

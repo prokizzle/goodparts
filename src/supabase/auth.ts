@@ -333,7 +333,7 @@ function reportWedgedGate(caller: MergeClaimCaller): void {
  * Called by bootstrap once a session exists, and on every return to the foreground and network
  * reconnect (GOO-523). A claim survives a crash, a killed app or a dropped connection between
  * switching sessions and redeeming, and this is what closes that window before the claim's
- * one-hour server TTL runs out.
+ * 24-hour server TTL runs out.
  *
  * Skips with `busy`, without waiting, while another claim actor holds the gate: that actor owns
  * the outcome. Holds, untouched, a claim this session may not redeem: one bound to another

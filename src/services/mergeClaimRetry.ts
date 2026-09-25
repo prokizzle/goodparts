@@ -3,7 +3,7 @@
  *
  * A merge defers when sign-in switched to the existing account but `claim_anonymous_data` failed,
  * usually on the same bad network that interrupted it. The claim then waits in SecureStore, and
- * the server lets it live for one hour (`merge_claim_ttl()`). Its only retry used to be
+ * the server lets it live for `merge_claim_ttl()`: one hour then, 24 hours since GOO-545. Its only retry used to be
  * `initialize()`, which the root layout mounts once, so an app that was backgrounded rather than
  * killed retried nothing inside that hour. The claim expired and the anonymous account's journal
  * became unreachable by any future session.
@@ -38,7 +38,7 @@
  * leave the claim to expire in the foreground while the deferred-merge alert says "we will keep
  * trying". So an attempt that was skipped as busy, failed without spending the claim, or left a
  * reload owed schedules another, backing off, for as long as the app stays in the foreground and
- * up to a cap that outlasts the claim's one-hour lifetime. A new trigger restarts the backoff.
+ * up to a cap of about an hour. A new trigger restarts the backoff.
  *
  * The bootstrap's own redeem starts a chain too, through `scheduleAfter`. It runs outside this
  * module, at cold launch and straight after a deferred sign-in, and that second case is the
@@ -118,8 +118,11 @@ export interface MergeClaimRetry {
 export const MERGE_RETRY_FOLLOW_UP_DELAYS_MS = [15_000, 30_000, 60_000, 120_000, 300_000] as const;
 
 /**
- * Follow-ups per trigger. With the delays above this spans about 64 minutes, past the claim's
- * one-hour server TTL, so a claim is never left without an attempt in its last minutes.
+ * Follow-ups per trigger. With the delays above this spans about 64 minutes. It was sized to
+ * outlast the claim's old one-hour server TTL. Since that TTL became 24 hours (GOO-545) the cap
+ * no longer has to reach the claim's end: a day holds any number of foreground returns,
+ * reconnects and cold launches, each of which restarts the chain, and stretching the timed
+ * follow-ups across the whole day would only add requests (GOO-750).
  */
 export const MERGE_RETRY_MAX_FOLLOW_UPS = 16;
 

@@ -28,11 +28,13 @@ export interface PendingMergeClaim {
 export const PENDING_MERGE_CLAIMS_KEY = 'goodparts.pendingMergeClaims.v1';
 export const MAX_PENDING_CLAIMS = 4;
 /**
- * How long the client keeps a claim before treating it as expired: the server's one-hour
- * merge_claim_ttl() plus the margin mergeClaimRetry's follow-ups already allow (about 64 minutes).
- * An estimate for pruning only; the server decides.
+ * How long the client keeps a claim before treating it as expired: the server's merge_claim_ttl()
+ * of 24 hours (20260924000001, GOO-545) plus the five-minute margin it has always allowed for
+ * mergeClaimRetry's follow-ups. An estimate for pruning only; the server decides. It was 65
+ * minutes against the old one-hour TTL, and pruning at that age now would drop a deferred merge
+ * the server would still redeem (GOO-750).
  */
-export const CLAIM_CLIENT_TTL_MS = 65 * 60_000;
+export const CLAIM_CLIENT_TTL_MS = 24 * 60 * 60_000 + 5 * 60_000;
 
 const VERSION = 1;
 

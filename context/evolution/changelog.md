@@ -15,6 +15,17 @@
   - Listen starts the engine when it appears.
   - An engine that hasn't started after 10 s gets an error on that tap and a retry on the next.
 
+## 2026-09-24 — Keep a pending merge claim for the server's full 24 hours (GOO-750)
+
+- The server's merge-claim lifetime went from one hour to 24 hours (GOO-545, migration
+  `20260924000001`). The client's `CLAIM_CLIENT_TTL_MS` now matches it: 24 hours plus a 5-minute
+  margin, instead of one hour. A pending claim saved on the device is kept, and redeemed, for as
+  long as the server would still accept it.
+- The follow-up retry cap (about 64 minutes) and `MERGE_CLAIM_CONSUMED_PROOF_MS` (45 minutes) are
+  unchanged on purpose. A `claim_not_found` within 45 minutes of minting is still well inside the
+  server's lifetime, so it still proves the claim was consumed.
+- The 2026-09-14 entry below describes the server lifetime as one hour. That was true then.
+
 ## 2026-09-24 — Stop a take from the App Lock screen (GOO-738)
 
 - A take still running when App Lock locks (an Android return inside the auto-stop grace, or an

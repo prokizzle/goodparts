@@ -3,7 +3,7 @@
  *
  * A pending merge claim is a single-use token in SecureStore, and three things act on it: the
  * sign-in that mints and redeems it, the bootstrap that finishes a deferred merge, and the
- * foreground retry that keeps a deferred merge from outliving its one-hour server TTL. Each is
+ * foreground retry that keeps a deferred merge from outliving its server TTL. Each is
  * safe alone. Together, unserialised, they destroy the thing they exist to protect:
  *
  *   - **Mid-sign-in destruction.** `nativeSignIn` persists the claim while still anonymous and
