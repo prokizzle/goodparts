@@ -24,6 +24,7 @@ import {
   syncPushTokenToServer,
 } from "../src/services/notifications";
 import { ErrorBoundary } from "../src/components/ErrorBoundary";
+import { useFontGate } from "../src/hooks/useFontGate";
 import { useOTAUpdates } from "../src/hooks/useOTAUpdates";
 import { AppLockGate } from "../src/components/AppLockGate";
 import { isRunningInExpoGo } from "expo";
@@ -32,6 +33,7 @@ import { loadEyesClosedRecordingPreference } from "../src/services/eyesClosedPre
 import { createForegroundReload } from "../src/services/foregroundReload";
 import { useNetworkStatus } from "../src/hooks/useNetworkStatus";
 import {
+  addAppBreadcrumb,
   beforeBreadcrumb,
   buildSentryIntegrations,
   navigationIntegration,
@@ -117,6 +119,8 @@ function RootLayout() {
     "DMSans-Regular": require("../assets/fonts/DMSans-400.ttf"),
     "DMSans-Bold": require("../assets/fonts/DMSans-700.ttf"),
   });
+  // Opens when the fonts settle, or after a timeout if they hang (GOO-549).
+  const fontsReady = useFontGate(fontsLoaded, fontError);
 
   // Subscribed before initialize() below, so the first anonymous sign-in at launch is seen as
   // it happens. From then on the store's uid moves at every auth swap rather than trailing it
@@ -213,8 +217,11 @@ function RootLayout() {
   }, [rootNavigationState?.key, router]);
 
   useEffect(() => {
-    if (fontsLoaded || fontError) SplashScreen.hideAsync();
-  }, [fontsLoaded, fontError]);
+    if (!fontsReady) return;
+    SplashScreen.hideAsync().catch((e: unknown) => {
+      addAppBreadcrumb("splash", "hideAsync failed", { error: e instanceof Error ? e.message : String(e) }, "warning");
+    });
+  }, [fontsReady]);
 
   useEffect(() => {
     const unsub = useJournalStore.subscribe((state) => {
@@ -226,7 +233,7 @@ function RootLayout() {
     return unsub;
   }, []);
 
-  if (!fontsLoaded && !fontError) return null;
+  if (!fontsReady) return null;
 
   return (
     <ErrorBoundary>
