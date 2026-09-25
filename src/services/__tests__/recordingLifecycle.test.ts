@@ -12,7 +12,10 @@ const mockRelease = jest.fn(), mockWhisperPrepare = jest.fn(), mockConsentSubscr
 let mockOs = 'ios';
 let mockPcm: (data: string) => void;
 let mockFocus: (event: string) => void;
-let mockAppState: (state: string) => void;
+// Every AppState listener hears a change, as on device: the drain in pcmCapture listens alongside the take's.
+const mockAppListeners = new Set<(state: string) => void>();
+let mockCurrentState = 'active';
+const mockAppState = (state: string) => { mockCurrentState = state; for (const listener of [...mockAppListeners]) listener(state); };
 const mockAppRemove = jest.fn();
 let mockEngine = 'cloudAssemblyAI';
 let mockEyesClosedRecordingEnabled = false;
@@ -21,7 +24,13 @@ jest.mock('react-native', () => {
   const native = jest.requireActual('react-native');
   return Object.create(native, {
     Platform: { value: Object.create(native.Platform, { OS: { get: () => mockOs } }) },
-    AppState: { value: { currentState: 'active', addEventListener: (_: string, listener: (s: string) => void) => { mockAppState = listener; return { remove: mockAppRemove }; } } },
+    AppState: { value: {
+      get currentState() { return mockCurrentState; },
+      addEventListener: (_: string, listener: (s: string) => void) => {
+        mockAppListeners.add(listener);
+        return { remove: () => { mockAppListeners.delete(listener); mockAppRemove(); } };
+      },
+    } },
   });
 });
 jest.mock('@fugood/react-native-audio-pcm-stream', () => ({ init: (...a: unknown[]) => mockInit(...a), start: () => mockStart(), stop: () => mockStop(), on: (_: string, cb: (data: string) => void) => { mockPcm = cb; return { remove: mockRemove }; } }));
@@ -65,6 +74,7 @@ beforeEach(() => {
   mockOs = 'ios'; mockEngine = 'cloudAssemblyAI'; uid = 'u1'; states = [];
   mockEyesClosedRecordingEnabled = false;
   mockDisplayInteractive = true;
+  mockAppListeners.clear(); mockCurrentState = 'active';
   mockSpeechStop.mockResolvedValue(undefined);
   mockPermission.mockResolvedValue({ granted: true });
   for (const m of [mockInit, mockStop, mockAudioMode, mockPrepare, mockMkdir, mockSetItem, mockDelete, mockActivate, mockDeactivate, mockWhisperPrepare]) m.mockResolvedValue(undefined);
@@ -298,6 +308,94 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
     expect(states.at(-1)?.isRecording).toBe(false);
   });
 
+  describe('a take that goes live after the app has left (GOO-747: no listener is installed until the commit)', () => {
+    // The first buffer is what start() waits for, so leaving here lands before the commit.
+    const leaveWhileStarting = (state: string) => mockStart.mockImplementation(() => {
+      mockAppState(state); mockPcm(''); mockPcm('AAE=');
+    });
+
+    it('marks an Android take departed at the commit, so the grace runs from there', async () => {
+      mockOs = 'android'; const auto = jest.fn(); leaveWhileStarting('background');
+      await rec.startRecording(notify, { onAutoStop: auto });
+      // Still inside the grace: the take is live, as it would be after leaving a live take.
+      expect(states).toContainEqual(expect.objectContaining({ isRecording: true }));
+      away(9_000); mockPcm('AAE='); await flush();
+      expect(mockStop).not.toHaveBeenCalled();
+      away(1_000); mockPcm('BAUGBw=='); await flush();
+      expect(auto).toHaveBeenCalledWith(null, 'backgrounded', expect.any(Boolean));
+      expect(written()).not.toContainEqual(Array.from(AWAY));
+    });
+
+    it('ends an iOS take at the commit, and never shows it live', async () => {
+      const auto = jest.fn(); leaveWhileStarting('inactive');
+      await rec.startRecording(notify, { onAutoStop: auto }); await flush();
+      expect(auto).toHaveBeenCalledWith(null, 'backgrounded', expect.any(Boolean));
+      expect(mockStop).toHaveBeenCalledTimes(1);
+      expect(states.some(s => s.isRecording === true)).toBe(false);
+      expect(rec.isRecordingActive()).toBe(false);
+    });
+
+    it('keeps a take whose app came back before the commit', async () => {
+      mockStart.mockImplementation(() => { mockAppState('inactive'); mockAppState('active'); mockPcm(''); mockPcm('AAE='); });
+      await rec.startRecording(notify); await flush();
+      expect(mockStop).not.toHaveBeenCalled();
+      expect(states).toContainEqual(expect.objectContaining({ isRecording: true }));
+      await stop();
+    });
+
+    it('marks an Android take departed at the commit when the app left while the start was preparing', async () => {
+      // No take listener exists yet, and by the time start() runs the app is already away.
+      mockOs = 'android'; const auto = jest.fn();
+      mockAudioMode.mockImplementationOnce(async () => { mockAppState('background'); });
+      await rec.startRecording(notify, { onAutoStop: auto });
+      away(10_000); mockPcm('BAUGBw=='); await flush();
+      expect(auto).toHaveBeenCalledWith(null, 'backgrounded', expect.any(Boolean));
+      expect(written()).not.toContainEqual(Array.from(AWAY));
+    });
+
+    it('ends an iOS take at the commit when the app left while the start was preparing', async () => {
+      const auto = jest.fn();
+      mockAudioMode.mockImplementationOnce(async () => { mockAppState('inactive'); mockAppState('background'); });
+      await rec.startRecording(notify, { onAutoStop: auto }); await flush();
+      expect(auto).toHaveBeenCalledWith(null, 'backgrounded', expect.any(Boolean));
+      expect(states.some(s => s.isRecording === true)).toBe(false);
+    });
+
+    it("keeps an Android take through the permission dialog's pause, once the app is back by the commit", async () => {
+      mockOs = 'android';
+      mockPermission.mockImplementationOnce(async () => { mockAppState('background'); mockAppState('active'); return { granted: true }; });
+      await rec.startRecording(notify);
+      away(60_000); mockPcm('AAE='); await flush();
+      expect(mockStop).not.toHaveBeenCalled();
+      await stop();
+    });
+
+    it('keeps an iOS take that started while the app was still coming back from the permission prompt', async () => {
+      // Read before start(); the return to 'active' is a change a live take would ignore anyway.
+      mockCurrentState = 'inactive';
+      await rec.startRecording(notify); await flush();
+      expect(mockStop).not.toHaveBeenCalled();
+      mockAppState('active'); await flush();
+      expect(mockStop).not.toHaveBeenCalled();
+      await stop();
+    });
+
+    it('reports a mic the OS silenced while it started, after the app left, as leaving the app', async () => {
+      mockOs = 'android'; const auto = jest.fn();
+      mockStart.mockImplementation(() => { mockAppState('background'); mockFocus('silenced'); mockPcm(''); mockPcm('AAE='); });
+      await rec.startRecording(notify, { onAutoStop: auto }); await flush();
+      expect(auto).toHaveBeenCalledWith(null, 'backgrounded', expect.any(Boolean));
+    });
+
+    it('keeps an Eyes-closed Android take whose screen went off before the commit', async () => {
+      mockOs = 'android'; mockEyesClosedRecordingEnabled = true;
+      mockStart.mockImplementation(() => { mockDisplayInteractive = false; mockAppState('background'); mockPcm(''); mockPcm('AAE='); });
+      await rec.startRecording(notify);
+      away(60_000); mockPcm('AAE='); await flush();
+      expect(mockStop).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Android's drain for the buffer in flight at a stop (GOO-483)", () => {
     const LATE = new Uint8Array([8, 9, 10, 11]);
     // The recording thread emits its last read after the native stop resolves.
@@ -307,6 +405,44 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
       mockOs = 'android'; await rec.startRecording(notify); mockPcm('AAECAw==');
       emitAfterStop(); await stop();
       expect(written()).toContainEqual(Array.from(LATE));
+      expect(mockAppListeners.size).toBe(0);
+    });
+
+    it('ignores a return to the foreground during it', async () => {
+      mockOs = 'android'; await rec.startRecording(notify); mockPcm('AAECAw==');
+      emitAfterStop(); const stopping = rec.stopRecording(notify); await flush();
+      mockAppState('active'); await flush();
+      expect(runtime.persistedJobs).toHaveLength(0);
+      await jest.advanceTimersByTimeAsync(300); await stopping;
+      expect(written()).toContainEqual(Array.from(LATE));
+    });
+
+    it('ends it when the app leaves during it, so the save does not wait for the return (GOO-747)', async () => {
+      mockOs = 'android'; await rec.startRecording(notify); mockPcm('AAECAw==');
+      emitAfterStop(); const stopping = rec.stopRecording(notify);
+      // The in-flight buffer lands at 100 ms and is kept; the app leaves at 200 ms.
+      await jest.advanceTimersByTimeAsync(200);
+      expect(runtime.persistedJobs).toHaveLength(0);
+      mockAppState('background'); await flush(); await stopping;
+      // No timer ran after the leave: Android has them paused.
+      expect(runtime.persistedJobs).toHaveLength(1);
+      expect(written()).toContainEqual(Array.from(LATE));
+      expect(mockAppListeners.size).toBe(0);
+    });
+
+    it('lets the mic settle for the rest of a drain the leave cut short, before the next take', async () => {
+      mockOs = 'android'; await rec.startRecording(notify); mockPcm('AAECAw==');
+      const stopping = rec.stopRecording(notify);
+      await jest.advanceTimersByTimeAsync(200);
+      mockAppState('background'); await flush(); await stopping;
+      mockAppState('active'); mockInit.mockClear();
+      const next = rec.startRecording(notify); await flush();
+      // Measured from the stop: 100 ms of the 300 remain.
+      await jest.advanceTimersByTimeAsync(99);
+      expect(mockInit).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(mockInit).toHaveBeenCalledTimes(1);
+      await next; await stop();
     });
 
     it('skips it for a take cut at a departure, so the save needs no timer', async () => {

@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-09-25 — Close the two recording windows GOO-742 left open (GOO-747)
+
+- A take that goes live after the app has left is now treated as having left. The AppState
+  listener is installed at the commit, after start() resolves, so leaving at any point of the
+  start (while it prepared the audio session, or while the mic opened) used to raise no event.
+  On Android the take then recorded to the 30-minute cap. The commit now compares the current
+  app state with the state at the tap, the way the listener would have:
+  - On Android the grace starts at the commit, and the take is cut there.
+  - An iOS take is stopped before it is ever shown live.
+  - An Eyes-closed take whose screen went off is kept.
+  - A mic the OS silenced during the start counts as leaving the app.
+  - An app still 'inactive' once the start has prepared is compared from there. That is iOS
+    coming back from the permission prompt, and its return is not a departure.
+- Android's 300 ms drain after a stop now ends as soon as the app leaves. Before, a stop
+  followed by leaving within the drain held the save, with the take only in memory, until the
+  app came back. The next take waits out the rest of the drain, measured from the stop, so the
+  native mic is released before init.
+- The drain still does not end on the next chunk. Native stop() only sets a flag, so a buffer
+  read before the stop can arrive after it. Ending there could drop the true last buffer, the
+  tail GOO-483 keeps.
+
 ## 2026-09-25 — An empty anonymous session is claimed on sign-in; an unread trial count stays unknown (GOO-547)
 
 - Signing in to an existing account from an anonymous session with nothing on it now mints and

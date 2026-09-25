@@ -15,6 +15,7 @@ import {
   appStateAutoStopAction,
   appStateAutoStopGraceMs,
   audioFocusStopAction,
+  focusStopReason,
   liveTakeDeadline,
 } from './recordingUtils';
 
@@ -35,7 +36,10 @@ export interface LiveHookDeps {
   getTakeStartedAt: () => number;
   /** When the app left while this take was live (Android's grace window), or null. */
   getDeparture: () => { readonly at: number } | null;
-  /** Record that the app left now, and where the capture had reached, to cut the take there. */
+  /**
+   * Record that the app left now, and where the capture had reached, to cut the take there.
+   * At a commit after the app left, "now" is the commit: nothing before it was live (GOO-747).
+   */
   markDeparture: () => void;
   getWarnFired: () => boolean;
   setWarnFired: (fired: boolean) => void;
@@ -57,10 +61,7 @@ export function wireAudioFocus(deps: LiveHookDeps): () => void {
     if (audioFocusStopAction(type) !== 'stop') return;
     if (deps.isLiveCapture()) {
       addAppBreadcrumb('recording', 'Recording interrupted by audio focus loss', { type });
-      // Android 10+ silences the mic of an app the user left, so a 'silenced' while a departure
-      // is marked is the user leaving. A call or another app's focus loss stays an interruption,
-      // departed or not (GOO-742).
-      deps.triggerAutoStop(type === 'silenced' && deps.getDeparture() ? 'backgrounded' : 'interrupted');
+      deps.triggerAutoStop(focusStopReason(type, deps.getDeparture() !== null));
     } else {
       // `capture` is committed only after start() resolves, and the native
       // 'silenced' event is edge-triggered — it never re-fires. Dropping an
@@ -108,42 +109,56 @@ export function startDurationTimer(deps: LiveHookDeps): ReturnType<typeof setInt
  * Whichever ends it, the take is cut where the app left.
  */
 export function subscribeAppStateAutoStop(deps: LiveHookDeps): { remove: () => void } {
+  return AppState.addEventListener('change', (next) => applyAppState(deps, next));
+}
+
+/**
+ * Apply the app state at the commit, as the listener would have had it been installed: the
+ * take went live after start() resolved, so leaving the app while it started raised no event
+ * here. The comparison is with the start's baseline (recordingUtils' `startAppStateBaseline`): the
+ * state at the tap, so a departure at any point of the start counts, unless the app was still
+ * coming back from the permission prompt (GOO-747).
+ */
+export function syncAppStateAtCommit(deps: LiveHookDeps): void {
+  const now = AppState.currentState;
+  if (now !== deps.getAppStateLast()) applyAppState(deps, now);
+}
+
+function applyAppState(deps: LiveHookDeps, next: AppStateStatus): void {
   const autoStopGraceMs = appStateAutoStopGraceMs(Platform.OS);
-  return AppState.addEventListener('change', (next) => {
-    const prev = deps.getAppStateLast();
-    deps.setAppStateLast(next);
-    // Android reports screen-off as background, but the same event also covers
-    // leaving the app. Keep screen-off alive; normal AppState policy handles an
-    // app switch when the display is still interactive.
-    if (Platform.OS === 'android' && deps.mode === 'eyes-closed' && !isDisplayInteractive()) return;
-    const departure = deps.getDeparture();
-    const action = appStateAutoStopAction(
-      prev,
-      next,
-      deps.isLiveCapture(),
-      deps.getArmedAutoStopTimer() !== null,
-      autoStopGraceMs,
-      departure ? Date.now() - departure.at : 0,
-    );
-    if (action === 'cancel') {
-      deps.clearArmedAutoStop();
-      addAppBreadcrumb('recording', 'Recording kept through brief pause', {
-        durationSec: deps.refreshDuration(),
-      });
-    } else if (action === 'stop') {
-      deps.triggerAutoStop('backgrounded');
-    } else if (action === 'arm') {
-      deps.markDeparture();
-      deps.setArmedAutoStopTimer(setTimeout(() => {
-        deps.setArmedAutoStopTimer(null);
-        // Re-check: a manual stop or a newer take may have torn this down
-        // (both clear the timer, but the callback can already be queued).
-        if (deps.isLiveCapture()) {
-          deps.triggerAutoStop('backgrounded');
-        }
-      }, autoStopGraceMs));
-    }
-  });
+  const prev = deps.getAppStateLast();
+  deps.setAppStateLast(next);
+  // Android reports screen-off as background, but the same event also covers
+  // leaving the app. Keep screen-off alive; normal AppState policy handles an
+  // app switch when the display is still interactive.
+  if (Platform.OS === 'android' && deps.mode === 'eyes-closed' && !isDisplayInteractive()) return;
+  const departure = deps.getDeparture();
+  const action = appStateAutoStopAction(
+    prev,
+    next,
+    deps.isLiveCapture(),
+    deps.getArmedAutoStopTimer() !== null,
+    autoStopGraceMs,
+    departure ? Date.now() - departure.at : 0,
+  );
+  if (action === 'cancel') {
+    deps.clearArmedAutoStop();
+    addAppBreadcrumb('recording', 'Recording kept through brief pause', {
+      durationSec: deps.refreshDuration(),
+    });
+  } else if (action === 'stop') {
+    deps.triggerAutoStop('backgrounded');
+  } else if (action === 'arm') {
+    deps.markDeparture();
+    deps.setArmedAutoStopTimer(setTimeout(() => {
+      deps.setArmedAutoStopTimer(null);
+      // Re-check: a manual stop or a newer take may have torn this down
+      // (both clear the timer, but the callback can already be queued).
+      if (deps.isLiveCapture()) {
+        deps.triggerAutoStop('backgrounded');
+      }
+    }, autoStopGraceMs));
+  }
 }
 
 /**

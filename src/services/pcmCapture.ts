@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 // @ts-ignore - @fugood/react-native-audio-pcm-stream ships types under a different module name.
 import LiveAudioStream from '@fugood/react-native-audio-pcm-stream';
@@ -25,10 +25,12 @@ export interface CaptureMark {
 export interface ActiveCapture {
   start: () => Promise<void>;
   /**
-   * `drain: false` skips Android's post-stop drain. Only for a take cut at an earlier mark:
-   * the drained buffer lies past the cut, and the drain's timer would not fire while Android
-   * has JS timers paused, so the save would wait for the app to come back (GOO-742). Only
-   * the first call's option counts; later calls replay its result.
+   * `drain: false` skips Android's post-stop drain. For a take that ends while the app is not
+   * in the foreground (cut at a departure, or an Eyes-closed take with its screen off): the
+   * drain's timer would not fire while Android has JS timers paused, so the save would wait for
+   * the app to come back, and after a cut the drained buffer lies past it anyway (GOO-742). A
+   * drain that does run ends early if the app leaves during it (GOO-747). Only the first
+   * call's option counts; later calls replay its result.
    */
   stop: (options?: { drain?: boolean }) => Promise<Uint8Array[]>;
   /** Where the capture has reached; O(1). */
@@ -44,9 +46,29 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// When the last capture stopped without its drain (a take cut at a departure). The drain also
-// gave the native AudioRecord time to release before a new init(), so the next start waits out
-// what remains of it instead; by then the app is in front and its timers run (GOO-742).
+/**
+ * Wait out the drain, or until the app leaves, whichever is first; true when the whole drain
+ * ran. Android pauses JS timers while the app is away, so a drain still waiting then would hold
+ * the save until the app came back (GOO-747).
+ */
+function drainUnlessAppLeaves(ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const finish = (whole: boolean) => {
+      clearTimeout(timer);
+      subscription.remove();
+      resolve(whole);
+    };
+    const timer = setTimeout(() => finish(true), ms);
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') finish(false);
+    });
+  });
+}
+
+// When the last capture stopped without its whole drain (a take cut at a departure, or an app
+// that left during the drain). The drain also gave the native AudioRecord time to release
+// before a new init(), so the next start waits out what remains of it instead; by then the app
+// is in front and its timers run (GOO-742).
 let undrainedStopAt = -Infinity;
 
 /** Open a 16 kHz mono 16-bit PCM stream from the mic and buffer its chunks. */
@@ -129,6 +151,7 @@ export function createPcmCapture(onLevel: (level: number) => void): ActiveCaptur
         // final buffered chunk during the stop await, and dropping it would clip
         // the last fraction of a second of audio. Removing the listener below then
         // guarantees no further pushes regardless of the flag.
+        const stopAt = Date.now();
         try {
           await LiveAudioStream.stop();
         } catch (e) {
@@ -138,8 +161,12 @@ export function createPcmCapture(onLevel: (level: number) => void): ActiveCaptur
         // its blocking read; that read's buffer is emitted afterwards, and the
         // thread's finally releases the AudioRecord. Keep listening long enough to
         // catch the buffer and to let the release run before a new take can init().
-        if (drain && tuning.stopDrainMs > 0) await sleep(tuning.stopDrainMs);
-        else if (!drain) undrainedStopAt = Date.now();
+        // Not until the next chunk: native stop() only sets a flag, so a buffer read
+        // before it can still land after this await, ahead of the last one.
+        if (tuning.stopDrainMs > 0) {
+          const whole = drain && await drainUnlessAppLeaves(tuning.stopDrainMs);
+          if (!whole) undrainedStopAt = stopAt;
+        }
         stopped = true;
         if (sub) {
           try { sub.remove(); } catch { /* best effort */ }

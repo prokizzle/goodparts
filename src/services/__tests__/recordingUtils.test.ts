@@ -30,6 +30,8 @@ import {
   isTransientHttpStatus,
   isRetryableDownloadError,
   audioFocusStopAction,
+  focusStopReason,
+  startAppStateBaseline,
   hasEnoughDiskForModelDownload,
   isStorageError,
   MODEL_STORAGE_MESSAGE,
@@ -666,6 +668,30 @@ describe('audioFocusStopAction (GOO-500)', () => {
     expect(audioFocusStopAction('transient-loss-duck')).toBe('none');
     expect(audioFocusStopAction('gain')).toBe('none');
     expect(audioFocusStopAction('unknown')).toBe('none');
+  });
+});
+
+describe('startAppStateBaseline (GOO-747)', () => {
+  it('compares a starting take with the state at the tap', () => {
+    // The app left while the start prepared: the commit must still see the departure.
+    expect(startAppStateBaseline('active', 'background')).toBe('active');
+    expect(startAppStateBaseline('active', 'active')).toBe('active');
+  });
+
+  it('compares from an app still inactive after the start prepared (the iOS permission prompt)', () => {
+    expect(startAppStateBaseline('active', 'inactive')).toBe('inactive');
+  });
+});
+
+describe('focusStopReason (GOO-742)', () => {
+  it('reports a mic silenced after the app left as leaving the app', () => {
+    expect(focusStopReason('silenced', true)).toBe('backgrounded');
+  });
+
+  it('keeps every other stop-worthy focus change an interruption', () => {
+    expect(focusStopReason('silenced', false)).toBe('interrupted');
+    expect(focusStopReason('transient-loss', true)).toBe('interrupted');
+    expect(focusStopReason('loss', true)).toBe('interrupted');
   });
 });
 

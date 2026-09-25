@@ -177,6 +177,15 @@ export function audioFocusStopAction(type: string): 'stop' | 'none' {
 }
 
 /**
+ * Why a stop-worthy focus change ended a take. Android 10+ silences the mic of an app the user
+ * left, so a 'silenced' while a departure is marked is the user leaving. A call or another
+ * app's focus loss stays an interruption, departed or not (GOO-742).
+ */
+export function focusStopReason(type: string, departed: boolean): 'backgrounded' | 'interrupted' {
+  return type === 'silenced' && departed ? 'backgrounded' : 'interrupted';
+}
+
+/**
  * Keep only a genuine partial download for a range resume. Empty or oversized
  * files cannot be continued safely and must restart from zero.
  */
@@ -411,6 +420,18 @@ export function appStateAutoStopAction(
   if (!shouldStopRecordingOnAppState(prev, next, isRecording)) return 'none';
   if (graceMs <= 0) return 'stop';
   return hasPendingStop ? 'none' : 'arm';
+}
+
+/**
+ * The app state a starting take's commit compares the current one with. Record is tapped in
+ * the app, so it is the state at the tap: an app that left while the start was preparing or
+ * opening the mic has left, even though no take listener was installed to hear it (GOO-747).
+ * The one exception is an app still 'inactive' once the start has prepared, which is iOS
+ * coming back from the microphone permission prompt the start itself raised (the prompt is
+ * never 'background'). It is compared from there, so its return is not taken for a departure.
+ */
+export function startAppStateBaseline<T extends AppStateLike>(atTap: T, afterPrepare: T): T {
+  return afterPrepare === 'inactive' ? afterPrepare : atTap;
 }
 
 /** Whole seconds between two wall-clock times; 0 if the clock was set backwards. */

@@ -47,6 +47,8 @@ import {
 import {
   PCM_SAMPLE_RATE,
   elapsedSeconds,
+  focusStopReason,
+  startAppStateBaseline,
   normalizeRecordingError,
 } from './recordingUtils';
 import type { Transcriber } from './transcription/types';
@@ -91,6 +93,7 @@ import {
   wireAudioFocus,
   startDurationTimer,
   subscribeAppStateAutoStop,
+  syncAppStateAtCommit,
 } from './recordingLiveHooks';
 import {
   prepareRecordingStart,
@@ -788,10 +791,10 @@ let appStateLast: AppStateStatus = 'active';
 // away (see subscribeAppStateAutoStop). Cleared by every teardown path so a late fire
 // can't detach a newer recording.
 let armedAutoStopTimer: ReturnType<typeof setTimeout> | null = null;
-// When the app left while the take was live, and how far the capture had got then. A take
-// ended by that departure is cut at the mark: whatever came after was recorded while the
-// user was elsewhere (silence, where the platform mutes a background app's mic, or a room
-// the user has left) (GOO-742).
+// When the app left while the take was live, and how far the capture had got then; for a take
+// that went live while the app was away, its commit (GOO-747). A take ended by that departure
+// is cut at the mark: whatever came after was recorded while the user was elsewhere (silence,
+// where the platform mutes a background app's mic, or a room the user has left) (GOO-742).
 let departure: { readonly at: number; readonly mark: CaptureMark } | null = null;
 let autoStopInFlight: Promise<void> | null = null;
 let activeTakeMode: TakeMode = 'normal';
@@ -1131,9 +1134,8 @@ interface TakeEnding {
  * Read at detach, before its release clears the departure. The drain is skipped unless the
  * app is in the foreground: Android pauses JS timers while it is not, so the drain's timer
  * would hold the save, with the take only in memory, until the app came back (GOO-742). The
- * buffer it would catch is a fraction of a second, and past the cut when there is one.
- * Decided once: a stop in the foreground followed by leaving within the drain's 300 ms still
- * waits for the return, as it always has.
+ * buffer it would catch is a fraction of a second, and past the cut when there is one. A
+ * drain that starts in the foreground ends early if the app leaves during it (GOO-747).
  */
 function takeEnding(): TakeEnding {
   return {
@@ -1277,6 +1279,8 @@ export async function startRecording(
   // tapped record. Everything below awaits permission, model preparation and the native start,
   // and a switch landing in there must not re-attribute the take (GOO-557).
   const ownerAtStart = activeUid();
+  // Likewise the app state at the tap: the commit compares with it (GOO-747).
+  const appStateAtTap = AppState.currentState;
   // New recording generation. Teardown side-effects capture this and no-op once
   // a newer recording supersedes them, so a stale finalize/auto-stop can't flip
   // this recording's audio session.
@@ -1346,7 +1350,7 @@ export async function startRecording(
     if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
     releaseAudioFocus();
     clearArmedAutoStop();
-    appStateLast = AppState.currentState;
+    appStateLast = startAppStateBaseline(appStateAtTap, AppState.currentState);
     // GOO-500 (Android; 'unavailable' elsewhere): take transient audio focus
     // BEFORE capture starts so other media pauses instead of playing into the
     // first moments of the take, and the API 29+ silenced-recording callback is
@@ -1399,12 +1403,16 @@ export async function startRecording(
     appStateSubscription = subscribeAppStateAutoStop(hooks);
 
     // Lifecycle hooks are installed before any callback can stop the live take.
+    // The app may have left while start() resolved, with no listener yet to hear it (GOO-747).
+    syncAppStateAtCommit(hooks);
+    // It stopped an iOS take there, and emitted its idle state; never report it live after.
+    if (!hooks.isLiveCapture()) return;
     if (pendingFocusInterrupt !== null) {
       // A stop-worthy focus event fired while start() was still resolving.
       const type = pendingFocusInterrupt;
       pendingFocusInterrupt = null;
       addAppBreadcrumb('recording', 'Recording interrupted by audio focus loss', { type });
-      void triggerAutoStop('interrupted', emit, uiCallbacks.onAutoStop);
+      void triggerAutoStop(focusStopReason(type, departure !== null), emit, uiCallbacks.onAutoStop);
       return;
     }
     safeNotify(emit, { isRecording: true, isTranscribing: false, duration: 0, partialTranscript: '', error: null });
