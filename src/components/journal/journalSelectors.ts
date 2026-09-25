@@ -13,5 +13,6 @@ export {
   emptyPromptIcon,
   partitionJobs,
   type JournalEmptyPrompt,
+  type JournalEmptyPromptInput,
   type PartitionedJobs,
 } from './selectors';

@@ -1,10 +1,10 @@
-import { localDayNumber } from '../useHomePromptOptions';
-import { BASE_MS, DAY_MS, findDay, pinDay } from './localDayFixture';
+import { localDayNumber } from '../../src/hooks/useHomePromptOptions';
+import { BASE_MS, DAY_MS, findDay, pinDay } from '../localDayFixture';
 
 // localDayNumber lives beside the options hook, whose imports reach native storage and a store
 // that pulls in supabase-js and Firebase. Nothing here reads either.
-jest.mock('../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
-jest.mock('../../services/onboardingProfile', () => ({}));
+jest.mock('../../src/store/journalStore', () => ({ useJournalStore: jest.fn() }));
+jest.mock('../../src/services/onboardingProfile', () => ({}));
 
 afterEach(() => {
   jest.restoreAllMocks();

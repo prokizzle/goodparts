@@ -1,9 +1,10 @@
 import {
   MIC_DENIED_ANNOUNCEMENT,
-  MIC_DENIED_ERROR,
+  afterFailedSave,
   afterRecordTap,
   recordStatusAnnouncement,
 } from '../recordStatusAnnouncement';
+import { MIC_DENIED_ERROR } from '../../../services/recordingFlowMessages';
 
 describe('recordStatusAnnouncement', () => {
   it('speaks what RecordHeroFooter shows: the error first, else the hint', () => {
@@ -22,6 +23,9 @@ describe('recordStatusAnnouncement', () => {
 
 describe('afterRecordTap', () => {
   const IDLE = { status: null, recording: false, takeInFlight: false };
+  const SAY_NOTHING = { say: null, keepListening: false };
+  const SAVE_FAILED = 'Could not save your recording. Try again.';
+  const START_FAILED = 'Could not start recording. Please try again.';
 
   it('speaks the status the voice model raises in the render after its refusal, and stops listening', () => {
     expect(afterRecordTap('model', { ...IDLE, status: 'Voice model is preparing' })).toEqual({
@@ -54,6 +58,32 @@ describe('afterRecordTap', () => {
     expect(afterRecordTap('dispatched', IDLE)).toEqual({ say: null, keepListening: false });
   });
 
+  // GOO-732: an older take can end while the start is in flight (a failed save's error, an
+  // auto-stop's hint). That status is not the start's answer, so the start's own failure, after it,
+  // must still be heard.
+  it('speaks a status seen while a dispatched start is in flight, and keeps listening for the start', () => {
+    expect(afterRecordTap('dispatched', { ...IDLE, takeInFlight: true, status: SAVE_FAILED })).toEqual({
+      say: SAVE_FAILED,
+      keepListening: true,
+    });
+  });
+
+  it('never says the same words twice for one tap, and says different words', () => {
+    const inFlight = { ...IDLE, takeInFlight: true, status: SAVE_FAILED };
+    expect(afterRecordTap('dispatched', inFlight, SAVE_FAILED)).toEqual({ say: null, keepListening: true });
+    expect(afterRecordTap('dispatched', { ...IDLE, status: SAVE_FAILED }, SAVE_FAILED)).toEqual({
+      say: null,
+      keepListening: false,
+    });
+    expect(afterRecordTap('dispatched', { ...IDLE, status: START_FAILED }, SAVE_FAILED)).toEqual({
+      say: START_FAILED,
+      keepListening: false,
+    });
+    expect(afterRecordTap('model', { ...IDLE, status: 'Voice model is preparing' }, 'Voice model is preparing')).toEqual(
+      SAY_NOTHING,
+    );
+  });
+
   // RecordingSheet is a started take's feedback, and a later hint (the time limit) is not a
   // blocked start.
   it('stops listening without a word once the take is recording', () => {
@@ -63,5 +93,36 @@ describe('afterRecordTap', () => {
       say: null,
       keepListening: false,
     });
+  });
+});
+
+describe('afterFailedSave', () => {
+  const SAVE_FAILED = 'Could not save your recording. Try again.';
+  const FAILED = { error: SAVE_FAILED, takeInFlight: false, shownInLiveRegion: false, appActive: true };
+  const LET_GO = { say: null, waitForForeground: false };
+
+  it('speaks the error a failed save left, with the app in front', () => {
+    expect(afterFailedSave(FAILED)).toEqual({ say: SAVE_FAILED, waitForForeground: false });
+  });
+
+  // The newer tap hears whatever this render shows (afterRecordTap), so speaking here as well
+  // would say it twice. Letting go wins over waiting, too: that tap is listening now.
+  it('lets it go while a take is in flight', () => {
+    expect(afterFailedSave({ ...FAILED, takeInFlight: true })).toEqual(LET_GO);
+    expect(afterFailedSave({ ...FAILED, takeInFlight: true, error: null })).toEqual(LET_GO);
+    expect(afterFailedSave({ ...FAILED, takeInFlight: true, appActive: false })).toEqual(LET_GO);
+  });
+
+  it('says nothing when no error is showing (a superseded take, or one a new attempt cleared)', () => {
+    expect(afterFailedSave({ ...FAILED, error: null })).toEqual(LET_GO);
+    expect(afterFailedSave({ ...FAILED, error: '' })).toEqual(LET_GO);
+  });
+
+  it('leaves it to a live region that already reads it', () => {
+    expect(afterFailedSave({ ...FAILED, shownInLiveRegion: true })).toEqual(LET_GO);
+  });
+
+  it('waits for the app to come back instead of speaking from the background', () => {
+    expect(afterFailedSave({ ...FAILED, appActive: false })).toEqual({ say: null, waitForForeground: true });
   });
 });

@@ -82,9 +82,10 @@ export default function JournalTab() {
   const { allGranted, refresh: refreshPermission } = usePermissions();
   // The single app-wide recording flow (owned by RecordingProvider). `takeInFlight` is the
   // condition the provider's own start guard uses, so home's controls cannot disagree with it.
-  const { recording, takeInFlight, error, hint, beginRecord: beginRecordCtx } = useRecording();
-  // A blocked start's status is drawn under the control that raised it; this also speaks it.
-  const noteRecordTap = useBlockedStartAnnouncement({ error, hint, recording, takeInFlight });
+  const { recording, takeInFlight, error, hint, beginRecord: beginRecordCtx, handOffRecordTap } = useRecording();
+  // A blocked start's status is drawn under the control that raised it; this also speaks it, or
+  // hands it to the provider if home goes before the start settles (GOO-732).
+  const noteRecordTap = useBlockedStartAnnouncement({ error, hint, recording, takeInFlight }, handOffRecordTap);
 
   const jobs = usePipelineJobsContext();
   const { inFlight } = selectPartitionedJobs(jobs);
@@ -179,14 +180,17 @@ export default function JournalTab() {
   // Split by status, not counted as one total: a failed take and a running one
   // need opposite messages. Same classification the top bar's panel uses.
   const pendingByStatus = pendingCounts(pendingTranscriptions);
-  const emptyPrompt = journalEmptyPrompt(
-    entries.length,
-    pendingByStatus.activeCount,
-    pendingByStatus.failedCount,
+  const emptyPrompt = journalEmptyPrompt({
+    entryCount: entries.length,
+    pendingActiveCount: pendingByStatus.activeCount,
+    pendingFailedCount: pendingByStatus.failedCount,
     isLoading,
     loadError,
     sessionUnreadable,
-  );
+  });
+  // Whether tapping the empty prompt's record action starts a take. Its glyph and its onPress both
+  // read this, so the prompt never wears the mic without being the button.
+  const canRecordHere = allGranted === true && !takeInFlight;
   // The key of home's last record tap, so the flow's error and hint show under the control that
   // raised them (recordStatusPlacement). Cleared when home loses focus: a take started on
   // another screen is not this tap's, so its status goes above the list.
@@ -331,12 +335,12 @@ export default function JournalTab() {
               text={emptyPrompt.action === 'record' && !allGranted
                 ? 'Your entries will appear here. Microphone access is only needed to record.'
                 : emptyPrompt.text}
-              icon={emptyPromptIcon(emptyPrompt.action, 'home')}
+              icon={emptyPromptIcon(emptyPrompt.action, canRecordHere)}
               onPress={
                 // Not a button while a take is live either: it would be one more control
                 // that does nothing, since home never stops a take.
                 emptyPrompt.action === 'record'
-                  ? (allGranted && !takeInFlight ? () => onRecordOption(null) : undefined)
+                  ? (canRecordHere ? () => onRecordOption(null) : undefined)
                   : emptyPrompt.action === 'retry'
                     // initialize(), not loadAll(): when auth itself failed the store
                     // holds error with uid still null, and loadAll's `if (!uid) return`

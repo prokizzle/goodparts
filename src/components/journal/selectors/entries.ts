@@ -104,6 +104,20 @@ const POINTING_COPY: Record<EmptyPromptSurface, { failed: string; active: string
   },
 };
 
+/** What journalEmptyPrompt reads: the feed's entry count, the pending takes, the store's load
+ *  signals, and the screen it shows on. */
+export interface JournalEmptyPromptInput {
+  entryCount: number;
+  pendingActiveCount: number;
+  pendingFailedCount: number;
+  isLoading: boolean;
+  loadError: string | null;
+  /** Set only when the bootstrap could not read the persisted session (GOO-535). */
+  sessionUnreadable?: { offerFreshStart: boolean } | null;
+  /** Home when omitted. */
+  surface?: EmptyPromptSurface;
+}
+
 /**
  * The empty-feed message.
  *
@@ -114,12 +128,12 @@ const POINTING_COPY: Record<EmptyPromptSurface, { failed: string; active: string
  * lost and prompts a duplicate; claiming a filter hid it is simply untrue, since
  * there is nothing to filter yet.
  *
- * It takes the two pending counts SEPARATELY rather than one total, because a
+ * It reads the two pending counts SEPARATELY rather than one total, because a
  * failed take and a running one need opposite messages: describing a failure as
  * "on its way" tells the user to wait for something that will never arrive, and
  * the panel it points at is asking them to choose Retry or Discard.
  *
- * It also takes the store's load signals (GOO-441): without them, a returning
+ * It also reads the store's load signals (GOO-441): without them, a returning
  * user's cold start and a failed fetch both fell through to "Nothing here yet" —
  * the first-run invitation was doing duty as loading state, error state, and
  * empty state at once, so a network failure was indistinguishable from an
@@ -128,15 +142,15 @@ const POINTING_COPY: Record<EmptyPromptSurface, { failed: string; active: string
  * `surface` words the pointing states for the screen they show on (GOO-726): History must
  * not invite a recording it cannot start, or send the user to a panel it does not have.
  */
-export function journalEmptyPrompt(
-  entryCount: number,
-  pendingActiveCount: number,
-  pendingFailedCount: number,
-  isLoading: boolean,
-  loadError: string | null,
-  sessionUnreadable: { offerFreshStart: boolean } | null = null,
-  surface: EmptyPromptSurface = 'home',
-): JournalEmptyPrompt {
+export function journalEmptyPrompt({
+  entryCount,
+  pendingActiveCount,
+  pendingFailedCount,
+  isLoading,
+  loadError,
+  sessionUnreadable = null,
+  surface = 'home',
+}: JournalEmptyPromptInput): JournalEmptyPrompt {
   if (entryCount > 0) {
     // Entries exist but none match the active filter — don't imply the journal is
     // empty; tapping clears the filter back to all. Still FIRST, above loading and
@@ -183,13 +197,14 @@ export function journalEmptyPrompt(
 
 /**
  * The glyph beside the empty prompt's text (GOO-726). The mic is the record control's glyph, so
- * only home, where the prompt sits among record controls, wears it. History cannot record, and a
- * mic in the prompt's frame there would look like a control the screen does not have, so it wears
- * the journal's book. A retry wears refresh on both.
+ * the prompt wears it only when tapping it starts a take: its action is record and the caller
+ * `canRecord` right now (home, with the microphone granted and no take in flight). Anywhere else
+ * (History, a pending first take, no mic access, a live take) a mic in the prompt's frame would
+ * look like a control that is not there, so it wears the journal's book. A retry wears refresh.
  */
-export function emptyPromptIcon(action: JournalEmptyPrompt['action'], surface: EmptyPromptSurface): GoodPartsIconName {
+export function emptyPromptIcon(action: JournalEmptyPrompt['action'], canRecord: boolean): GoodPartsIconName {
   if (action === 'retry') return 'refresh';
-  return surface === 'history' ? 'book' : 'mic';
+  return action === 'record' && canRecord ? 'mic' : 'book';
 }
 
 export interface PartitionedJobs {

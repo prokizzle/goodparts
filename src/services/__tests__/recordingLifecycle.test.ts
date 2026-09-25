@@ -522,6 +522,18 @@ describe('onSaveSettled (GOO-731: a take reports its own save outcome, under its
     await expect(stop()).resolves.toBeNull();
     expect(mockCapture).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ tags: { flow: 'saveSettledCallback' } }));
   });
+  // GOO-732: RecordingProvider speaks each failed save it is told of, so a take cancelled while
+  // the mic opens (the stopRequested path) must never report one.
+  it('reports nothing for a start cancelled while the mic opens', async () => {
+    const settled = jest.fn();
+    const init = deferred<void>(); mockInit.mockReturnValueOnce(init.promise);
+    const starting = rec.startRecording(notify, { onSaveSettled: settled }, 'p1', null, 'card-1'); await flush();
+    await rec.stopRecording(notify); init.resolve(); await starting; await flush();
+    expect(settled).not.toHaveBeenCalled();
+    expect(states.at(-1)?.isRecording).toBe(false);
+    expect(states.some(s => s.error)).toBe(false);
+    expect(runtime.persistedJobs).toHaveLength(0);
+  });
 });
 describe('adoptLiveRecording (GOO-729: App Lock remounts RecordingProvider mid-take)', () => {
   it('returns null when no take is live or starting, including after a take has stopped', async () => {

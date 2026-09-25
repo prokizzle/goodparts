@@ -59,6 +59,7 @@ jest.mock('../../../hooks/useRecordingFlow', () => ({
       isRecording,
       duration: 0,
       ...status,
+      adoptedStartPending: false,
       handleMic: mockHandleMic,
       stop: jest.fn(),
       clearStatus: () => setStatus({ error: null, hint: null }),

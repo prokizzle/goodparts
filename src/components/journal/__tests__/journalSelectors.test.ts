@@ -10,6 +10,7 @@ import {
   journalEmptyPrompt,
   emptyPromptIcon,
   partitionJobs,
+  type JournalEmptyPromptInput,
 } from '../journalSelectors';
 import { JournalEntry, Insight } from '../../../data/model';
 import { PipelineJob } from '../../../data/pipeline';
@@ -381,44 +382,58 @@ describe('partitionJobs', () => {
 // ---------------------------------------------------------------------------
 
 describe('journalEmptyPrompt', () => {
+  // An empty journal on home, with nothing pending, loading or failed. Each case overrides what it
+  // is about, and leaves sessionUnreadable and surface out unless it is about them.
+  const BASE = {
+    entryCount: 0,
+    pendingActiveCount: 0,
+    pendingFailedCount: 0,
+    isLoading: false,
+    loadError: null,
+  } satisfies JournalEmptyPromptInput;
+
   it('invites a first recording when there is nothing at all', () => {
-    expect(journalEmptyPrompt(0, 0, 0, false, null)).toEqual({
+    expect(journalEmptyPrompt(BASE)).toEqual({
       text: "Nothing here yet. Speak when you're ready.",
       action: 'record',
     });
   });
 
   it('points at the peek instead of inviting a duplicate while the first take runs', () => {
-    const prompt = journalEmptyPrompt(0, 1, 0, false, null);
+    const prompt = journalEmptyPrompt({ ...BASE, pendingActiveCount: 1 });
     expect(prompt.text).toBe("Your first entry is on its way. See the panel up top.");
     expect(prompt.action).toBe('none');
   });
 
   it('does not promise a failed first take is on its way', () => {
-    const prompt = journalEmptyPrompt(0, 0, 1, false, null);
+    const prompt = journalEmptyPrompt({ ...BASE, pendingFailedCount: 1 });
     expect(prompt.text).toBe('Your first entry needs you. See the panel up top.');
     expect(prompt.action).toBe('none');
   });
 
   it('ranks a failure above a running take, matching the peek', () => {
-    expect(journalEmptyPrompt(0, 1, 1, false, null).text).toBe('Your first entry needs you. See the panel up top.');
+    expect(journalEmptyPrompt({ ...BASE, pendingActiveCount: 1, pendingFailedCount: 1 }).text).toBe(
+      'Your first entry needs you. See the panel up top.',
+    );
   });
 
   it('blames the filter, not an empty journal, once entries exist', () => {
-    expect(journalEmptyPrompt(3, 0, 0, false, null)).toEqual({
+    expect(journalEmptyPrompt({ ...BASE, entryCount: 3 })).toEqual({
       text: 'No entries match this filter.',
       action: 'clear-filter',
     });
   });
 
   it('still blames the filter when entries exist and a take is pending', () => {
-    expect(journalEmptyPrompt(3, 1, 1, false, null).action).toBe('clear-filter');
+    expect(journalEmptyPrompt({ ...BASE, entryCount: 3, pendingActiveCount: 1, pendingFailedCount: 1 }).action).toBe(
+      'clear-filter',
+    );
   });
 
   // GOO-441 AC: a returning user's cold start (entries not yet loaded) must NEVER
   // read as first-run — inviting a recording from someone with a full journal.
   it('shows loading, never the first-run invitation, while the fetch is in flight', () => {
-    const prompt = journalEmptyPrompt(0, 0, 0, true, null);
+    const prompt = journalEmptyPrompt({ ...BASE, isLoading: true });
     expect(prompt).toEqual({ text: 'Gathering your journal…', action: 'none' });
     expect(prompt.text).not.toBe("Nothing here yet. Speak when you're ready.");
     expect(prompt.action).not.toBe('record');
@@ -427,7 +442,7 @@ describe('journalEmptyPrompt', () => {
   // GOO-441 AC: a failed fetch is visibly different from an empty account and
   // offers retry — no more network failures masquerading as first-run.
   it('shows a warm error with retry after a failed fetch, distinct from empty', () => {
-    const prompt = journalEmptyPrompt(0, 0, 0, false, 'TypeError: Network request failed');
+    const prompt = journalEmptyPrompt({ ...BASE, loadError: 'TypeError: Network request failed' });
     expect(prompt).toEqual({
       text: "Couldn't reach your journal. Tap to try again.",
       action: 'retry',
@@ -438,7 +453,7 @@ describe('journalEmptyPrompt', () => {
   it('shows loading, not the stale error, while a retry is in flight', () => {
     // Both signals set: loadAll flips isLoading true before it clears error, so
     // this is exactly the tap-to-retry window — it must read as progress.
-    expect(journalEmptyPrompt(0, 0, 0, true, 'TypeError: Network request failed')).toEqual({
+    expect(journalEmptyPrompt({ ...BASE, isLoading: true, loadError: 'TypeError: Network request failed' })).toEqual({
       text: 'Gathering your journal…',
       action: 'none',
     });
@@ -447,23 +462,26 @@ describe('journalEmptyPrompt', () => {
   it('ranks loading above the pending-take cases', () => {
     // A reload can be in flight while a take is pending; the feed's own state
     // (entries loading) wins — the peek panel already narrates the take.
-    expect(journalEmptyPrompt(0, 1, 1, true, null).text).toBe('Gathering your journal…');
+    expect(journalEmptyPrompt({ ...BASE, pendingActiveCount: 1, pendingFailedCount: 1, isLoading: true }).text).toBe(
+      'Gathering your journal…',
+    );
   });
 
   // GOO-535: a session this device cannot decrypt is not a network failure, and after
   // enough launches the user is offered a way out as a second, separate control.
   describe('an unreadable session', () => {
     const unreadable = "Couldn't open your journal on this device. Tap to try again.";
+    const failedBootstrap = { ...BASE, loadError: 'SessionUnreadableError: x' };
 
     it('says so, with retry, and withholds the fresh start below the threshold', () => {
-      expect(journalEmptyPrompt(0, 0, 0, false, 'SessionUnreadableError: x', { offerFreshStart: false })).toEqual({
+      expect(journalEmptyPrompt({ ...failedBootstrap, sessionUnreadable: { offerFreshStart: false } })).toEqual({
         text: unreadable,
         action: 'retry',
       });
     });
 
     it('offers the fresh start as a secondary action once the threshold is reached', () => {
-      expect(journalEmptyPrompt(0, 0, 0, false, 'SessionUnreadableError: x', { offerFreshStart: true })).toEqual({
+      expect(journalEmptyPrompt({ ...failedBootstrap, sessionUnreadable: { offerFreshStart: true } })).toEqual({
         text: unreadable,
         action: 'retry',
         secondary: 'start-fresh',
@@ -471,94 +489,102 @@ describe('journalEmptyPrompt', () => {
     });
 
     it('reads as progress while a retry or fresh start is in flight', () => {
-      expect(journalEmptyPrompt(0, 0, 0, true, null, { offerFreshStart: true })).toEqual({
+      expect(journalEmptyPrompt({ ...BASE, isLoading: true, sessionUnreadable: { offerFreshStart: true } })).toEqual({
         text: 'Gathering your journal…',
         action: 'none',
       });
     });
 
     it('never offers it without a failed bootstrap behind it', () => {
-      expect(journalEmptyPrompt(0, 0, 0, false, null, { offerFreshStart: true })).toEqual({
+      expect(journalEmptyPrompt({ ...BASE, sessionUnreadable: { offerFreshStart: true } })).toEqual({
         text: "Nothing here yet. Speak when you're ready.",
         action: 'record',
       });
-      expect(journalEmptyPrompt(3, 0, 0, false, 'x', { offerFreshStart: true })).toEqual({
+      expect(
+        journalEmptyPrompt({ ...BASE, entryCount: 3, loadError: 'x', sessionUnreadable: { offerFreshStart: true } }),
+      ).toEqual({
         text: 'No entries match this filter.',
         action: 'clear-filter',
       });
     });
 
     it('keeps the network wording for any other failure', () => {
-      expect(journalEmptyPrompt(0, 0, 0, false, 'boom', null).text).toBe(
+      expect(journalEmptyPrompt({ ...BASE, loadError: 'boom', sessionUnreadable: null }).text).toBe(
         "Couldn't reach your journal. Tap to try again.",
       );
     });
   });
 
   it('ranks the load error above the pending-take cases', () => {
-    expect(journalEmptyPrompt(0, 1, 1, false, 'boom').action).toBe('retry');
+    expect(journalEmptyPrompt({ ...BASE, pendingActiveCount: 1, pendingFailedCount: 1, loadError: 'boom' }).action).toBe(
+      'retry',
+    );
   });
 
   // History has no record control and no top bar, so the panel a pending take lives in is not
   // "up top" there. Its copy of the empty state keeps every state and action but points at neither.
   describe("on History", () => {
+    const history = { ...BASE, surface: 'history' } satisfies JournalEmptyPromptInput;
+
     it('does not invite a recording History cannot start', () => {
-      expect(journalEmptyPrompt(0, 0, 0, false, null, null, 'history')).toEqual({
+      expect(journalEmptyPrompt(history)).toEqual({
         text: 'Nothing here yet. Your entries will show up here.',
         action: 'none',
       });
     });
 
     it('does not point at a panel History does not have', () => {
-      expect(journalEmptyPrompt(0, 1, 0, false, null, null, 'history')).toEqual({
+      expect(journalEmptyPrompt({ ...history, pendingActiveCount: 1 })).toEqual({
         text: 'Your first entry is on its way.',
         action: 'none',
       });
-      expect(journalEmptyPrompt(0, 0, 1, false, null, null, 'history')).toEqual({
+      expect(journalEmptyPrompt({ ...history, pendingFailedCount: 1 })).toEqual({
         text: 'Your first entry needs you. Go back to the home tab to see it.',
         action: 'none',
       });
-      expect(journalEmptyPrompt(0, 1, 1, false, null, null, 'history').text).toBe(
+      expect(journalEmptyPrompt({ ...history, pendingActiveCount: 1, pendingFailedCount: 1 }).text).toBe(
         'Your first entry needs you. Go back to the home tab to see it.',
       );
     });
 
     it('keeps the filter, loading, error and unreadable-session states as they are', () => {
-      type HomeArgs = [number, number, number, boolean, string | null, { offerFreshStart: boolean } | null];
-      const cases: HomeArgs[] = [
-        [3, 0, 0, false, null, null],
-        [0, 0, 0, true, null, null],
-        [0, 0, 0, false, 'boom', null],
-        [0, 0, 0, false, 'SessionUnreadableError: x', { offerFreshStart: true }],
+      const cases: JournalEmptyPromptInput[] = [
+        { ...BASE, entryCount: 3 },
+        { ...BASE, isLoading: true },
+        { ...BASE, loadError: 'boom' },
+        { ...BASE, loadError: 'SessionUnreadableError: x', sessionUnreadable: { offerFreshStart: true } },
       ];
-      for (const args of cases) {
-        expect(journalEmptyPrompt(...args, 'history')).toEqual(journalEmptyPrompt(...args));
+      for (const input of cases) {
+        expect(journalEmptyPrompt({ ...input, surface: 'history' })).toEqual(journalEmptyPrompt(input));
       }
     });
 
     it('leaves home as it was', () => {
-      expect(journalEmptyPrompt(0, 0, 0, false, null, null, 'home')).toEqual(journalEmptyPrompt(0, 0, 0, false, null));
+      expect(journalEmptyPrompt({ ...BASE, surface: 'home' })).toEqual(journalEmptyPrompt(BASE));
     });
   });
 
   it('still blames the filter when entries exist, even mid-load or after an error', () => {
     // Entries exist, so the feed shows them — this prompt only renders because
     // the filter emptied the list, and that stays true through loads and errors.
-    expect(journalEmptyPrompt(3, 0, 0, true, null).action).toBe('clear-filter');
-    expect(journalEmptyPrompt(3, 0, 0, false, 'boom').action).toBe('clear-filter');
+    expect(journalEmptyPrompt({ ...BASE, entryCount: 3, isLoading: true }).action).toBe('clear-filter');
+    expect(journalEmptyPrompt({ ...BASE, entryCount: 3, loadError: 'boom' }).action).toBe('clear-filter');
   });
 });
 
-// GOO-726: the mic in the empty prompt's frame is the record control's glyph. History cannot
-// record, so there it would draw a control the screen does not have.
+// GOO-726: the mic in the empty prompt's frame is the record control's glyph. Anywhere a tap on
+// the prompt would not start a take, it would draw a control that is not there.
 describe('emptyPromptIcon', () => {
   const ACTIONS = ['record', 'clear-filter', 'retry', 'none'] as const;
 
-  it('keeps the mic on home for every state but a retry', () => {
-    expect(ACTIONS.map((action) => emptyPromptIcon(action, 'home'))).toEqual(['mic', 'mic', 'refresh', 'mic']);
+  // Home with the mic granted and no take in flight. A pending first take, failed or on its way,
+  // has the action none there, so it wears the book as well.
+  it('shows the mic only on a record prompt that can record now', () => {
+    expect(ACTIONS.map((action) => emptyPromptIcon(action, true))).toEqual(['mic', 'book', 'refresh', 'book']);
   });
 
-  it('never shows the mic on History, which cannot record', () => {
-    expect(ACTIONS.map((action) => emptyPromptIcon(action, 'history'))).toEqual(['book', 'book', 'refresh', 'book']);
+  // History, and home without mic access or during a take.
+  it('never shows the mic where a tap cannot record', () => {
+    expect(ACTIONS.map((action) => emptyPromptIcon(action, false))).toEqual(['book', 'book', 'refresh', 'book']);
   });
 });

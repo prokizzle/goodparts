@@ -7,7 +7,7 @@ import { GoodPartsIcon } from '../GoodPartsIcon';
 import { MicrophoneAccess } from '../permissions/MicrophoneAccess';
 import { InlineError } from '../primitives/InlineError';
 import { RecordHeroRecording } from '../journal/recordHero/RecordHeroRecording';
-import { formatRecordingDuration } from '../../services/recordingFlowMessages';
+import { formatRecordingDuration, MIC_DENIED_ERROR } from '../../services/recordingFlowMessages';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 import {
   reflectSubjectPresentation,
@@ -194,7 +194,7 @@ export function RecordModal({
           )}
           {/* A failed start is shown next to the orb that caused it, in the legible
               errorText role and announced as an alert; a hint stays quiet copy. */}
-          {error === 'Microphone permission denied' ? (
+          {error === MIC_DENIED_ERROR ? (
             <MicrophoneAccess />
           ) : error ? (
             <InlineError message={error} style={styles.footer} />

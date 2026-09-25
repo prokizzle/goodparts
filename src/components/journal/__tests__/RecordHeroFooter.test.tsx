@@ -32,9 +32,12 @@ it('starts the error and the hint at the leading edge when asked, under a leadin
   expect(textAlign('Voice model is preparing')).toBe('left');
 });
 
-it('announces an error as an alert, and prefers it to a hint', async () => {
+it('marks an error as an alert, without a live region, and prefers it to a hint', async () => {
   await render(<RecordHeroFooter error="Could not start recording" hint="Voice model is preparing" />);
   expect(screen.getByRole('alert')).toHaveTextContent('Could not start recording');
+  // GOO-732: a failed start is spoken by the tap that raised it and a failed save by
+  // RecordingProvider. A live region read both a second time on Android.
+  expect(screen.getByRole('alert').props.accessibilityLiveRegion).toBeUndefined();
   expect(screen.queryByText('Voice model is preparing')).toBeNull();
 });
 

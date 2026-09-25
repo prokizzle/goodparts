@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
 import type { StoreApi, UseBoundStore } from 'zustand';
 import { localDayNumber, msUntilNextLocalDay, useHomePromptOptions } from '../useHomePromptOptions';
-import { BASE_MS, DAY_MS, findDay, pinDay } from './localDayFixture';
+import { BASE_MS, DAY_MS, findDay, pinDay } from '../../../test-support/localDayFixture';
 import { HomePromptOptionsProvider } from '../../components/journal/HomePromptOptionsProvider';
 import { useJournalStore } from '../../store/journalStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';

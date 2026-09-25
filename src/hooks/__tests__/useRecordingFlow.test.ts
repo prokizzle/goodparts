@@ -63,6 +63,32 @@ it('adopts a take that outlived an unmount/remount: sheet state returns and the 
   expect(second.result.current.hint).toBeTruthy();
 });
 
+// GOO-732: App Lock remounted the provider while a start was still opening the mic. No tap on this
+// mount dispatched it, so the flow says it holds one, and RecordingProvider answers its outcome.
+it.each([
+  ['fails', { error: 'Could not start recording. Please try again.', isRecording: false, isTranscribing: false }],
+  ['records', { isRecording: true, isTranscribing: false, duration: 0, error: null }],
+  ['is cancelled', { isRecording: false, isTranscribing: false, partialTranscript: '' }],
+] as const)('holds a start adopted while the mic opens as pending until it %s', async (_how, settles) => {
+  adopt.mockReturnValue({ isRecording: false, duration: 0 });
+  const { result } = await renderHook(() => useRecordingFlow(options));
+  expect(result.current.adoptedStartPending).toBe(true);
+
+  const [adoptedWith] = adopt.mock.calls[0] as [Emit];
+  await act(async () => { adoptedWith(settles); });
+  expect(result.current.adoptedStartPending).toBe(false);
+});
+
+it('holds no adopted start when it adopts a live take, or nothing', async () => {
+  adopt.mockReturnValue({ isRecording: true, duration: 5 });
+  const live = await renderHook(() => useRecordingFlow(options));
+  expect(live.result.current.adoptedStartPending).toBe(false);
+
+  adopt.mockReturnValue(null);
+  const idle = await renderHook(() => useRecordingFlow(options));
+  expect(idle.result.current.adoptedStartPending).toBe(false);
+});
+
 it('does not buzz a second "recording started" when adopting a live take', async () => {
   adopt.mockReturnValue({ isRecording: true, duration: 3 });
   await renderHook(() => useRecordingFlow(options));

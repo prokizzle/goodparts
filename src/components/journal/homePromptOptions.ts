@@ -24,10 +24,12 @@ export interface HomePromptInput {
 }
 
 /**
- * The home list and the prompt detail screen both build their options here, so the same input
- * gives both screens the same options. The input itself moves: the daily prompt is picked from
- * `generated` by `localDay`, so the pick changes when the pool does (the onboarding seed
- * arriving, a part or mention reload, a merge) and at local midnight.
+ * Builds the home tab's prompt options. It runs once for the whole app, in
+ * HomePromptOptionsProvider (useHomePromptOptionsSource), and home and the prompt detail screen
+ * both read that one result, so a key resolves to the same option on both. The input itself
+ * moves: the daily prompt is picked from `generated` by `localDay`, so the pick changes when the
+ * pool does (the onboarding seed arriving, a part or mention reload, a merge) and at local
+ * midnight.
  */
 export function selectHomePromptOptions(input: HomePromptInput): PromptOption[] {
   const day = pickPrompt(input.generated, input.localDay);

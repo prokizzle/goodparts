@@ -53,11 +53,11 @@ const localStyles = StyleSheet.create({
  * The whole journal, opened from "See all" under the home tab's Recent strip: the feed that
  * used to fill the home tab, with its filter rail, day header and infinite scroll.
  *
- * Its empty state offers no record action, and neither its copy nor its glyph promises one
- * (the 'history' surface of journalEmptyPrompt and emptyPromptIcon). Recording from here would
- * need the microphone request and a place to show a take that fails to start, and both stay on
- * home, one step back, as does the top bar's panel for a pending take. The start-fresh control
- * does move here, since it is not a recording.
+ * Its empty state offers no record action, and neither its copy (the 'history' surface of
+ * journalEmptyPrompt) nor its glyph promises one. Recording from here would need the microphone
+ * request and a place to show a take that fails to start, and both stay on home, one step back,
+ * as does the top bar's panel for a pending take. The start-fresh control does move here, since
+ * it is not a recording.
  */
 export default function HistoryScreen() {
   const { colors, type } = useTheme();
@@ -90,15 +90,15 @@ export default function HistoryScreen() {
   const feed = buildJournalFeed(filtered, inFlight);
 
   const pendingByStatus = pendingCounts(pendingTranscriptions);
-  const emptyPrompt = journalEmptyPrompt(
-    entries.length,
-    pendingByStatus.activeCount,
-    pendingByStatus.failedCount,
+  const emptyPrompt = journalEmptyPrompt({
+    entryCount: entries.length,
+    pendingActiveCount: pendingByStatus.activeCount,
+    pendingFailedCount: pendingByStatus.failedCount,
     isLoading,
     loadError,
     sessionUnreadable,
-    'history',
-  );
+    surface: 'history',
+  });
 
   return (
     <View style={styles.screen}>
@@ -163,7 +163,7 @@ export default function HistoryScreen() {
               <EmptyPrompt
                 text={emptyPrompt.text}
                 // Never the mic: in this frame it is home's record prompt, and nothing here records.
-                icon={emptyPromptIcon(emptyPrompt.action, 'history')}
+                icon={emptyPromptIcon(emptyPrompt.action, false)}
                 onPress={
                   // The 'history' surface never offers 'record': History has no record action.
                   emptyPrompt.action === 'clear-filter'

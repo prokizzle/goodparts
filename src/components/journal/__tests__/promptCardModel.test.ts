@@ -46,8 +46,9 @@ describe('textNames', () => {
     expect(textNames('الناقدون هنا', 'الناقد')).toBe(false);
   });
   it('counts a combining mark as part of the word it follows', () => {
-    expect(textNames('José called again', 'Jose')).toBe(false);
-    expect(textNames('What did José say?', 'José')).toBe(true);
+    // 'e' then U+0301, the combining acute accent (NFD), escaped so no editor can compose them.
+    expect(textNames('Jose\u0301 called again', 'Jose')).toBe(false);
+    expect(textNames('What did Jose\u0301 say?', 'Jose\u0301')).toBe(true);
   });
   it('treats a character off the allowlist as part of the word, emoji included', () => {
     expect(textNames('the Critic🙂 again', 'the Critic')).toBe(false);
@@ -56,7 +57,7 @@ describe('textNames', () => {
   it('ends a word at whitespace, ASCII punctuation and common Unicode punctuation', () => {
     for (const [before, after] of [
       ['\n', '\t'],
-      [' ', ' '],
+      ['\u00a0', '\u00a0'],
       ['(', ')'],
       ['"', '"'],
       ['‘', '’'],

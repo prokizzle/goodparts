@@ -105,6 +105,11 @@ interface RecordingFlow {
   /** Drop the hint and error the last take or start left (an auto-stop, the time-limit
    *  warning, a failed save), as a new attempt begins. A fresh start does this itself. */
   clearStatus: () => void;
+  /** A start a previous mount dispatched, still opening the mic when this mount adopted it (App
+   *  Lock remounted the provider mid-start). True until that start settles: it records, fails or
+   *  is cancelled, and each of those reports `isRecording`. RecordingProvider counts it as a take in
+   *  flight, and answers it, since no tap on this mount did (GOO-732). */
+  adoptedStartPending: boolean;
 }
 
 /**
@@ -134,11 +139,14 @@ export function useRecordingFlow({
   const [partialTranscript, setPartialTranscript] = useState('');
   const [hint, setHint] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [adoptedStartPending, setAdoptedStartPending] = useState(false);
 
   const applyState = useCallback((s: Partial<RecordingState>) => {
     // Meter updates stay out of React state: only the waveform rerenders at 10 Hz.
     if (s.audioLevel !== undefined) audioLevel.current = s.audioLevel;
     if (s.isRecording !== undefined) {
+      // Every way a start settles reports isRecording, so an adopted start has settled here.
+      setAdoptedStartPending(false);
       audioLevel.current = null;
       if (s.isRecording && !hapticRecording.current) {
         hapticRecording.current = true;
@@ -265,6 +273,8 @@ export function useRecordingFlow({
     // Its start already buzzed on the mount that began it.
     if (live.isRecording) hapticRecording.current = true;
     applyState(live);
+    // After applyState, which clears it: a start still opening the mic is in flight here too.
+    if (!live.isRecording) setAdoptedStartPending(true);
   }, [applyState, takeCallbacks]);
 
   const handleMic = useCallback(
@@ -286,5 +296,5 @@ export function useRecordingFlow({
   );
 
   const stop = useCallback(() => stopRecording(applyState), [applyState]);
-  return { isRecording, duration, partialTranscript, hint, error, handleMic, clearStatus, stop, audioLevel };
+  return { isRecording, duration, partialTranscript, hint, error, handleMic, clearStatus, stop, audioLevel, adoptedStartPending };
 }

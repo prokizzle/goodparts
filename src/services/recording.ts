@@ -7,7 +7,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from './sentry';
 import { abandonRecordingFocus } from './audioFocus';
-import type { AutoStopReason } from './recordingFlowMessages';
+import { MIC_DENIED_ERROR, type AutoStopReason } from './recordingFlowMessages';
 import * as FileSystem from 'expo-file-system/legacy';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { wavFileChunks } from './wav';
@@ -1329,7 +1329,7 @@ export async function startRecording(
       // emitted isTranscribing:true and skipped its own reset (it no longer owns
       // the session), so this new start is now the UI owner and must land a
       // terminal state — otherwise the UI stays stuck "transcribing".
-      safeNotify(emit, { error: 'Microphone permission denied', isRecording: false, isTranscribing: false });
+      safeNotify(emit, { error: MIC_DENIED_ERROR, isRecording: false, isTranscribing: false });
       return;
     }
 

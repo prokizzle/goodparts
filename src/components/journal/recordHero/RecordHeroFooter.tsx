@@ -2,7 +2,7 @@ import { StyleSheet, Text } from 'react-native';
 import { Spacing } from '../../../design-tokens/spacing';
 import { MicrophoneAccess } from '../../permissions/MicrophoneAccess';
 import { useTheme } from '../../../theme/ThemeContext';
-import { MIC_DENIED_ERROR } from '../recordStatusAnnouncement';
+import { MIC_DENIED_ERROR } from '../../../services/recordingFlowMessages';
 
 interface RecordHeroFooterProps {
   error?: string | null;
@@ -13,7 +13,10 @@ interface RecordHeroFooterProps {
 }
 
 /** Sits under the control that raised it, so a recording error or hint is shown next to
- *  the action that raised it. The error is announced as an alert when it appears. */
+ *  the action that raised it. The error is not a live region: a failed start is spoken by
+ *  useBlockedStartAnnouncement, or by RecordingProvider once the screen that tapped has gone
+ *  (useOrphanedStartAnnouncement), and a failed save by RecordingProvider
+ *  (useFailedSaveAnnouncement). A live region read both a second time on Android (GOO-732). */
 export function RecordHeroFooter({ error, hint, align = 'center' }: RecordHeroFooterProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
@@ -21,7 +24,7 @@ export function RecordHeroFooter({ error, hint, align = 'center' }: RecordHeroFo
   if (error === MIC_DENIED_ERROR) return <MicrophoneAccess />;
   if (error) {
     return (
-      <Text style={[styles.errorText, alignment]} accessibilityRole="alert" accessibilityLiveRegion="polite">
+      <Text style={[styles.errorText, alignment]} accessibilityRole="alert">
         {error}
       </Text>
     );

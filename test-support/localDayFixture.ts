@@ -1,9 +1,11 @@
-import { localDayNumber } from '../useHomePromptOptions';
+import { localDayNumber } from '../src/hooks/useHomePromptOptions';
 
 // Shared by the tests that pick a day on which the daily prompt does what a case needs (the
 // onboarding seed changes the pick, a part's pick moves, the pick turns at midnight). The daily
 // pick rotates by local day number, which depends on the machine's timezone, so a case finds its
 // day rather than hard-coding one.
+//
+// Kept outside src/: the coverage gate counts every .ts file there, and this one is test code.
 
 export const DAY_MS = 86_400_000;
 export const BASE_MS = Date.UTC(2026, 8, 1, 12);

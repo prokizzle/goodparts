@@ -6,7 +6,7 @@ import PromptDetail from '../../../../app/prompt/[key]';
 import { useJournalStore } from '../../../store/journalStore';
 import { getOnboardingProfile, type OnboardingProfile } from '../../../services/onboardingProfile';
 import { msUntilNextLocalDay, useHomePromptOptions } from '../../../hooks/useHomePromptOptions';
-import { findDay } from '../../../hooks/__tests__/localDayFixture';
+import { findDay } from '../../../../test-support/localDayFixture';
 import { HomePromptOptionsProvider } from '../HomePromptOptionsProvider';
 import { findPromptOption, promptOptionKey, selectHomePromptOptions } from '../homePromptOptions';
 import { generatePrompts, type PromptPart, type PromptSeed } from '../promptGenerator';

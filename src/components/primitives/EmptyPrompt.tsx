@@ -5,7 +5,9 @@ import { GoodPartsIcon, GoodPartsIconName } from '../GoodPartsIcon';
 
 interface EmptyPromptProps {
   text: string;
-  icon?: GoodPartsIconName;
+  /** No default: the mic says the prompt is a record control, and only the caller knows whether
+   *  it is (emptyPromptIcon). */
+  icon: GoodPartsIconName;
   /**
    * Swaps the icon for a small ActivityIndicator while a load is in flight
    * (GOO-441), so the prompt reads as progress rather than a static glyph.
@@ -22,7 +24,7 @@ interface EmptyPromptProps {
   onPress?: () => void;
 }
 
-export function EmptyPrompt({ text, icon = 'mic', busy, busyLabel = 'Loading', onPress }: EmptyPromptProps) {
+export function EmptyPrompt({ text, icon, busy, busyLabel = 'Loading', onPress }: EmptyPromptProps) {
   const { colors } = useTheme();
   const body = (
     <>

@@ -196,10 +196,11 @@ export default function PromptDetail() {
   const parts = useJournalStore((s) => s.parts);
   const mentions = useJournalStore((s) => s.mentions);
   const { allGranted, refresh: refreshPermission } = usePermissions();
-  const { recording, takeInFlight, activePromptKey, error, hint, beginRecord, takeOutcomes } = useRecording();
+  const { recording, takeInFlight, activePromptKey, error, hint, beginRecord, takeOutcomes, handOffRecordTap } = useRecording();
   const { view, retake, answerSaved } = usePromptView(key, { recording, takeInFlight, activePromptKey, takeOutcomes });
-  // Speaks a blocked start's status, which is otherwise only drawn under Record (GOO-726).
-  const noteRecordTap = useBlockedStartAnnouncement({ error, hint, recording, takeInFlight });
+  // Speaks a blocked start's status, which is otherwise only drawn under Record (GOO-726). Back
+  // while the start is still opening the mic hands its answer to the provider (GOO-732).
+  const noteRecordTap = useBlockedStartAnnouncement({ error, hint, recording, takeInFlight }, handOffRecordTap);
   // Spoken when the save that proves the answer lands, not at the stop, which precedes it: a
   // save that then fails would otherwise be announced as answered first (GOO-731).
   useAnnounceOnEnter(answerSaved, ANSWERED_TITLE);

@@ -10,6 +10,10 @@ export interface RecordingFlowMessage {
   error: string | null;
 }
 
+/** The error recording.ts reports when the OS refuses the microphone. RecordHeroFooter and
+ *  RecordModal show the grant row for it instead of its text. */
+export const MIC_DENIED_ERROR = 'Microphone permission denied';
+
 
 /**
  * Decide whether an auto-stop result should surface as a soft hint, a

@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-09-25 — Tidy the home redo's leftovers; one voice for record errors (GOO-732)
+
+- Home's empty prompt shows the mic only when tapping it starts a take. With no microphone
+  access, a first take still pending, or a take in flight, it shows the journal's book, since
+  tapping it there does nothing.
+- Android screen readers hear a failed start once, not twice. The status under Record lost its
+  live region, which read the error a second time after the tap's own announcement. The screen
+  whose tap dispatched the start now speaks its outcome, and nothing else does.
+- A failed save after a stop is now spoken on both platforms, once, whichever tab or surface
+  stopped the take (RecordingProvider, useFailedSaveAnnouncement). If it failed while the app
+  was away, it waits and is spoken when the app comes back, if the error still shows. With the
+  reflect modal open on Android, the modal's own error row reads it instead.
+- A start whose screen goes before it settles is still answered. Back from a prompt's screen
+  while the mic is opening (up to a minute) took the tap away, so a start that then failed was
+  spoken by nobody. The screen now hands its tap to RecordingProvider, with the words it already
+  spoke for it, and the provider answers it by the same rules. The provider also answers a start
+  still opening the mic when App Lock remounts it, and counts that start as a take in flight: the
+  reflect modal no longer opens over it (on Android its error row would have read the start's
+  failure a second time), and the record controls stay disabled until it settles.
+- A status an older take leaves while a start is opening (a failed save's error, an auto-stop's
+  hint) is spoken, and the start's own failure after it is still heard. Before, that first status
+  ended the tap's listening. No words are spoken twice for one tap, and a new tap refused the
+  same way is spoken again. A screen that stays answers its own tap, and a start that records or
+  is cancelled adds nothing of its own.
+- Tests and internals only: the large home and prompt-screen suites are split to stay under 800
+  lines, one test checks that home and the prompt screen read one options instance, the
+  mic-denied error is one shared constant (`MIC_DENIED_ERROR`), `journalEmptyPrompt` takes an
+  options object, and the local-day fixture moved to `test-support/`.
+- Follow-ups filed: GOO-753 (a failed save is lost when iOS App Lock locks the app as the take
+  stops) and GOO-754 (a voice for footer errors no tap raised, and save copy on a failed stop).
+
 ## 2026-09-25 — The Visit data contract (GOO-609, part 1)
 
 - `createPartVisit` and `listPartVisits` (`src/supabase/journalVisits.ts`, exported through the
@@ -13,19 +44,7 @@
   fails if it drifts from `create_visit`'s check or the `part_visits` CHECK, and
   `backend-scripts.yml` now filters on the file for both triggers. It and
   `visit-prompt-ids.test.mjs` read the definition in effect through
-  `backend/scripts/sql-definitions.mjs`. That reader accepts the upper-case, `$function# Changelog
-
-## 2026-09-25 — The Visit data contract (GOO-609, part 1)
-
-- `createPartVisit` and `listPartVisits` (`src/supabase/journalVisits.ts`, exported through the
-  `journal` barrel) wrap `create_visit` and `list_visits` (GOO-607). A part Visit's stance goes in
-  `p_stance`, and `p_label` is never sent, because the server refuses a part Visit with a label.
-  The write is pinned to the expected account, like the other part writes. The read always names
-  the part, since a null part also returns self-finding practices, and drops any row that is not
-  a whole part Visit. An unknown stance is kept raw, for `partStanceLabel` to drop.
-- `src/data/partStances.ts` is the app's write side of the stance vocabulary, with a picker order
-  that is alphabetical so it never reads as a ladder. `backend/scripts/visit-stances.test.mjs`
--quoted
+  `backend/scripts/sql-definitions.mjs`. That reader accepts the upper-case, `$function$`-quoted
   form migrations here also use, and fails if the newest definition cannot be read, instead of
   comparing an older one.
 - `src/components/visit/visitPrompt.ts` chooses the prompt. The depth gate for the exile-forward

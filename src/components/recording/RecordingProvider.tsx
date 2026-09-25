@@ -31,6 +31,9 @@ import { declineCloudConsent } from './consentDecline';
 import { promptToRetire } from './promptRetirement';
 import { forgetTakeOutcome, settleTakeOutcome, type TakeOutcomes } from './takeOutcomes';
 import { useResetOnAccountChange } from '../../hooks/useResetOnAccountChange';
+import { useFailedSaveAnnouncement } from '../../hooks/useFailedSaveAnnouncement';
+import { useOrphanedStartAnnouncement } from '../../hooks/useOrphanedStartAnnouncement';
+import type { RecordTapOutcome } from '../journal/recordStatusAnnouncement';
 import { isEyesClosedRecordingEnabled } from '../../services/eyesClosedMode';
 
 /**
@@ -100,7 +103,8 @@ interface RecordingContextValue {
   openReflectRecord: (subject: ReflectSubject) => void;
   /**
    * True while a take owns the mic — either running, or dispatched and not yet flipped
-   * to `recording`.
+   * to `recording`, including a start a previous mount dispatched that this one adopted
+   * still opening the mic (App Lock's remount, GOO-732).
    *
    * The exact condition `openReflectRecord` refuses on, exposed so a control cannot
    * disagree with the guard it is meant to reflect. Keying the reflect button on
@@ -136,6 +140,14 @@ interface RecordingContextValue {
    * start clears and a superseded or auto-stopped take never shows (GOO-731).
    */
   takeOutcomes: TakeOutcomes;
+  /**
+   * Takes a record tap a screen leaves unanswered as it unmounts, with the words that screen
+   * already spoke for it, and answers it here, by the screens' rules
+   * (useOrphanedStartAnnouncement). useBlockedStartAnnouncement calls it: Back from the prompt
+   * screen while its start is still opening the mic would otherwise leave that start's outcome
+   * spoken by nobody (GOO-732).
+   */
+  handOffRecordTap: (outcome: RecordTapOutcome, said: string | null) => void;
 }
 
 const RecordingContext = createContext<RecordingContextValue | null>(null);
@@ -237,10 +249,14 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // recording.ts reports under the key that take was started with, never read off the live
   // activePromptKey: a newer start can replace that before an older take's save settles.
   const [takeOutcomes, setTakeOutcomes] = useState<TakeOutcomes>({});
-  const onTakeSettled = useCallback(
-    (key: string | null, saved: boolean) => setTakeOutcomes((o) => settleTakeOutcome(o, key, saved)),
-    [],
-  );
+  // Stopped takes whose save failed, each one for useFailedSaveAnnouncement to answer (GOO-732).
+  // A count, not takeOutcomes: that ignores a free take (key null), and a second failure under the
+  // same key leaves it unchanged.
+  const [failedSaves, setFailedSaves] = useState(0);
+  const onTakeSettled = useCallback((key: string | null, saved: boolean) => {
+    setTakeOutcomes((o) => settleTakeOutcome(o, key, saved));
+    if (!saved) setFailedSaves((n) => n + 1);
+  }, []);
   const clearTakeOutcomes = useCallback(() => setTakeOutcomes({}), []);
   useResetOnAccountChange(uid, clearTakeOutcomes);
   // The previous `recording`, so only a real stop (true → false) retires the prompt.
@@ -320,7 +336,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     [storeSubmitAudioEntry],
   );
 
-  const { isRecording: recording, duration, partialTranscript, error, hint, handleMic, clearStatus, stop, audioLevel } =
+  const { isRecording: recording, duration, partialTranscript, error, hint, handleMic, clearStatus, stop, audioLevel, adoptedStartPending } =
     useRecordingFlow({
       saveEntry,
       submitAudioEntry,
@@ -334,6 +350,12 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       currentUid: () => useJournalStore.getState().uid,
       onTakeSettled,
     });
+  // A start is in flight from its dispatch here (startPending) until it records, and a take while
+  // it records. A start a previous mount dispatched, adopted while still opening the mic after App
+  // Lock remounted this provider, is one too, though startPending starts false here: every guard
+  // and control that reads this refuses it, and the failed-save rule leaves an older take's failure
+  // to its answer (GOO-732).
+  const takeInFlight = recording || startPending || adoptedStartPending;
 
   // The on-device voice model warms here (non-blocking) and gates recording. Until it
   // reports ready, a mic tap surfaces a preparing/retry line instead of starting a
@@ -476,13 +498,16 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
 
   // Only one take at a time: don't open the reflect modal over an in-flight
   // recording — nor during the "start pending" window after a journal start is
-  // dispatched but `recording` hasn't flipped true yet — else it would show that
-  // take's live state as if it were the subject's.
+  // dispatched but `recording` hasn't flipped true yet, nor over a start adopted after
+  // App Lock's remount — else it would show that take's live state as if it were the
+  // subject's, claim the take as its own once it records, and on Android its error row
+  // would read that start's failure a second time. The ref catches a start dispatched
+  // earlier in the same handler, before takeInFlight re-renders.
   const openReflectRecord = useCallback(
     (subject: ReflectSubject) => {
-      if (!recording && !startPendingRef.current) setReflectSubject(subject);
+      if (!takeInFlight && !startPendingRef.current) setReflectSubject(subject);
     },
-    [recording],
+    [takeInFlight],
   );
   const showPaywall = useCallback(() => setPaywallVisible(true), []);
 
@@ -575,7 +600,18 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const mergedError = error ?? consentSaveError ?? (showModelStatus ? model.error : null);
   const mergedHint = hint ?? (showModelStatus ? model.hint : null);
 
-  const takeInFlight = recording || startPending;
+  // The flow's own `error`, never mergedError: the model status and the consent line are never a
+  // save's error. One provider speaks, so home and the prompt screen do not each say it.
+  useFailedSaveAnnouncement(failedSaves, { error, takeInFlight, reflectModalOpen: reflectSubject !== null });
+  // A start no screen is left to answer: one whose screen went (it hands its tap here), or one
+  // adopted after App Lock. The merged status, which is what the screens read (GOO-732).
+  const handOffRecordTap = useOrphanedStartAnnouncement({
+    error: mergedError,
+    hint: mergedHint,
+    recording,
+    takeInFlight,
+    adoptedStartPending,
+  });
   const value = useMemo(
     () => ({
       recording,
@@ -593,8 +629,9 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       handoffBlocked:
         takeInFlight || paywallVisible || !!reflectSubject || consentVisible,
       takeOutcomes,
+      handOffRecordTap,
     }),
-    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, reviewCloudConsent, openReflectRecord, takeInFlight, showPaywall, activePromptText, activePromptKey, paywallVisible, reflectSubject, consentVisible, takeOutcomes],
+    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, reviewCloudConsent, openReflectRecord, takeInFlight, showPaywall, activePromptText, activePromptKey, paywallVisible, reflectSubject, consentVisible, takeOutcomes, handOffRecordTap],
   );
 
   return (
