@@ -10,6 +10,7 @@ interface AuthMocks {
   nativeSignIn: jest.Mock;
   nativeSignOut: jest.Mock;
   deleteAccount: jest.Mock;
+  AccountSessionChangedError: new () => Error;
 }
 
 function load(useSupabase: boolean): { mod: typeof import('../accountAuth'); auth: AuthMocks } {
@@ -20,12 +21,14 @@ function load(useSupabase: boolean): { mod: typeof import('../accountAuth'); aut
     nativeSignIn: jest.fn(),
     nativeSignOut: jest.fn(),
     deleteAccount: jest.fn(),
+    AccountSessionChangedError: class AccountSessionChangedError extends Error {},
   };
   jest.isolateModules(() => {
     jest.doMock('../../supabase/config', () => ({ USE_SUPABASE: useSupabase }));
     jest.doMock('../../supabase/auth', () => ({
       ...auth,
       AuthCancelledError: class AuthCancelledError extends Error {},
+      AccountSessionChangedError: auth.AccountSessionChangedError,
     }));
     mod = require('../accountAuth');
   });
@@ -44,9 +47,10 @@ describe('deriveAccount', () => {
   });
 
   it('is signed out for the anonymous session', () => {
-    expect(mod.deriveAccount(mkUser({ is_anonymous: true, identities: [{ provider: 'apple' }] as never }))).toEqual(
-      mod.SIGNED_OUT,
-    );
+    expect(mod.deriveAccount(mkUser({ is_anonymous: true, identities: [{ provider: 'apple' }] as never }))).toEqual({
+      ...mod.SIGNED_OUT,
+      anonymous: true,
+    });
   });
 
   it('maps an Apple identity with a full_name', () => {
@@ -134,7 +138,12 @@ describe('accountDeleteBlockedReason', () => {
   });
 
   it('allows delete when identity was verified', () => {
-    expect(mod.accountDeleteBlockedReason({ signedIn: true, provider: 'apple', name: 'Nick' })).toBeNull();
+    expect(mod.accountDeleteBlockedReason({ signedIn: true, provider: 'apple', name: 'Nick', uid: 'u1' })).toBeNull();
+  });
+
+  it('blocks when there is no session, so the row never offers a dialog that can only refuse', () => {
+    const { mod } = load(true);
+    expect(mod.accountDeleteBlockedReason({ ...mod.SIGNED_OUT })).toMatch(/no journal on this device/i);
   });
 });
 
@@ -178,20 +187,20 @@ describe('deleteAccount', () => {
   it('deletes the account via Supabase and returns signed-out', async () => {
     const { mod, auth } = load(true);
     auth.currentUser.mockResolvedValue(
-      mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
+      mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
     );
     auth.deleteAccount.mockResolvedValue({
       audio: { kind: 'confirmed' },
       outstandingArtifacts: 0,
       residueKnown: true,
     });
-    expect(await mod.deleteAccount()).toEqual({
+    expect(await mod.deleteAccount({ signedIn: true, uid: 'u1' })).toEqual({
       account: mod.SIGNED_OUT,
       audio: { kind: 'confirmed' },
       outstandingArtifacts: 0,
       residueKnown: true,
     });
-    expect(auth.deleteAccount).toHaveBeenCalled();
+    expect(auth.deleteAccount).toHaveBeenCalledWith({ uid: 'u1', anonymous: false });
   });
 
   it('carries an unconfirmed purge outcome back to the caller', async () => {
@@ -199,14 +208,14 @@ describe('deleteAccount', () => {
     // not confirm itself, so the screen can say that instead of a flat success (GOO-670).
     const { mod, auth } = load(true);
     auth.currentUser.mockResolvedValue(
-      mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
+      mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
     );
     auth.deleteAccount.mockResolvedValue({
       audio: { kind: 'unconfirmed', reason: 'remove-failed' },
       outstandingArtifacts: 0,
       residueKnown: true,
     });
-    expect(await mod.deleteAccount()).toEqual({
+    expect(await mod.deleteAccount({ signedIn: true, uid: 'u1' })).toEqual({
       account: mod.SIGNED_OUT,
       audio: { kind: 'unconfirmed', reason: 'remove-failed' },
       outstandingArtifacts: 0,
@@ -219,14 +228,14 @@ describe('deleteAccount', () => {
     // registers AssemblyAI transcripts, and the screen has to be able to say so (GOO-670).
     const { mod, auth } = load(true);
     auth.currentUser.mockResolvedValue(
-      mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
+      mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
     );
     auth.deleteAccount.mockResolvedValue({
       audio: { kind: 'confirmed' },
       outstandingArtifacts: 2,
       residueKnown: true,
     });
-    expect(await mod.deleteAccount()).toEqual({
+    expect(await mod.deleteAccount({ signedIn: true, uid: 'u1' })).toEqual({
       account: mod.SIGNED_OUT,
       audio: { kind: 'confirmed' },
       outstandingArtifacts: 2,
@@ -238,9 +247,9 @@ describe('deleteAccount', () => {
     const { mod, auth } = load(true);
     auth.currentUser.mockRejectedValue(new Error('network'));
     auth.sessionUser.mockResolvedValue(
-      mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
+      mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
     );
-    await expect(mod.deleteAccount()).rejects.toThrow(/verify your account status/i);
+    await expect(mod.deleteAccount({ signedIn: true, uid: 'u1' })).rejects.toThrow(/verify your account status/i);
     expect(auth.deleteAccount).not.toHaveBeenCalled();
   });
 
@@ -248,19 +257,91 @@ describe('deleteAccount', () => {
     const { mod, auth } = load(true);
     auth.currentUser.mockRejectedValue(new Error('network'));
     auth.sessionUser.mockResolvedValue(
-      mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
+      mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
     );
-    const rejection = mod.deleteAccount().catch((error: unknown) => error);
+    const rejection = mod.deleteAccount({ signedIn: true, uid: 'u1' }).catch((error: unknown) => error);
     await expect(rejection).resolves.toBeInstanceOf(mod.AccountDeleteBlockedError);
     await expect(rejection).resolves.toMatchObject({ message: expect.stringMatching(/verify your account status/i) });
     expect(auth.deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it('refuses delete when the re-read account is not the one the user confirmed', async () => {
+    // The dialog was worded for a signed-out journal, and the re-read found a permanent
+    // account. Deleting now would erase it under "there is no account to delete" (GOO-525).
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(
+      mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
+    );
+    const rejection = mod.deleteAccount({ signedIn: false, uid: 'u1' }).catch((error: unknown) => error);
+    await expect(rejection).resolves.toBeInstanceOf(mod.AccountDeleteBlockedError);
+    await expect(rejection).resolves.toMatchObject({ message: expect.stringMatching(/changed/i) });
+    expect(auth.deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it('refuses delete when a confirmed account turns out to be signed out', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', is_anonymous: true }));
+    await expect(mod.deleteAccount({ signedIn: true, uid: 'u1' })).rejects.toBeInstanceOf(mod.AccountDeleteBlockedError);
+    expect(auth.deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it('deletes an anonymous journal the user confirmed as one', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', is_anonymous: true }));
+    auth.deleteAccount.mockResolvedValue({ audio: { kind: 'confirmed' }, outstandingArtifacts: 0, residueKnown: true });
+    await expect(mod.deleteAccount({ signedIn: false, uid: 'u1', anonymous: true })).resolves.toMatchObject({
+      account: mod.SIGNED_OUT,
+    });
+    expect(auth.deleteAccount).toHaveBeenCalledWith({ uid: 'u1', anonymous: true });
+    expect(auth.deleteAccount).toHaveBeenCalled();
+  });
+
+  it('refuses when the session moved to another account while the dialog was open', async () => {
+    // Account A was confirmed; the session now holds account B, signed in just the same.
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u2', identities: [{ provider: 'apple' }] as never }));
+    await expect(mod.deleteAccount({ signedIn: true, uid: 'u1' })).rejects.toBeInstanceOf(mod.AccountDeleteBlockedError);
+    expect(auth.deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it('refuses when an anonymous journal was confirmed but the session is now a linked account', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', app_metadata: {} }));
+    await expect(mod.deleteAccount({ signedIn: false, uid: 'u1', anonymous: true })).rejects.toBeInstanceOf(
+      mod.AccountDeleteBlockedError,
+    );
+    expect(auth.deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it('refuses when no account was confirmed at all', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
+    await expect(mod.deleteAccount({ signedIn: true })).rejects.toBeInstanceOf(mod.AccountDeleteBlockedError);
+    expect(auth.deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it('reports a session that switched after the re-check as a blocked delete', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
+    auth.deleteAccount.mockRejectedValue(new auth.AccountSessionChangedError());
+    const rejection = mod.deleteAccount({ signedIn: true, uid: 'u1' }).catch((e: unknown) => e);
+    await expect(rejection).resolves.toBeInstanceOf(mod.AccountDeleteBlockedError);
+    await expect(rejection).resolves.toMatchObject({ message: expect.stringMatching(/changed/i) });
+  });
+
+  it('passes any other deletion failure through unchanged', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
+    const failure = new Error('rpc failed');
+    auth.deleteAccount.mockRejectedValue(failure);
+    await expect(mod.deleteAccount({ signedIn: true, uid: 'u1' })).rejects.toBe(failure);
   });
 
   it('returns signed-out without a Supabase call when disabled, and claims nothing confirmed', async () => {
     // Firebase mode deletes nothing at all, so reporting a confirmed purge there would be
     // the same false success in a branch nobody looks at.
     const { mod, auth } = load(false);
-    expect(await mod.deleteAccount()).toEqual({
+    expect(await mod.deleteAccount({ signedIn: true, uid: 'u1' })).toEqual({
       account: mod.SIGNED_OUT,
       audio: { kind: 'unconfirmed', reason: 'list-failed' },
       outstandingArtifacts: 0,

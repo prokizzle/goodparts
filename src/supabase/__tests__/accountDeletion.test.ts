@@ -122,6 +122,39 @@ describe('deleteAccount', () => {
     expect(mockRpcCalls).toEqual([]);
   });
 
+  it('refuses a session that holds another account than the one confirmed, and touches nothing (GOO-525)', async () => {
+    const auth = loadAuth();
+    await expect(auth.deleteAccount({ uid: 'someone-else', anonymous: false })).rejects.toBeInstanceOf(auth.AccountSessionChangedError);
+    expect(mockList).not.toHaveBeenCalled();
+    expect(mockRpcCalls).toEqual([]);
+    expect(mockSupabase.auth.signOut).not.toHaveBeenCalled();
+  });
+
+  it('refuses the same uid once linkIdentity has upgraded an anonymous session in place', async () => {
+    // Confirmed as an anonymous journal ("Delete My Data"); the session is now permanent.
+    const auth = loadAuth();
+    await expect(auth.deleteAccount({ uid: UID, anonymous: true })).rejects.toBeInstanceOf(
+      auth.AccountSessionChangedError,
+    );
+    expect(mockList).not.toHaveBeenCalled();
+    expect(mockRpcCalls).toEqual([]);
+  });
+
+  it('goes ahead for an anonymous session confirmed as one', async () => {
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: UID, is_anonymous: true } } },
+      error: null,
+    });
+    await loadAuth().deleteAccount({ uid: UID, anonymous: true });
+    expect(mockRpcCalls).toEqual([{ name: 'delete_account', args: undefined, caller: UID }]);
+  });
+
+  it('goes ahead when the session still holds the confirmed account', async () => {
+    const outcome = await loadAuth().deleteAccount({ uid: UID, anonymous: false });
+    expect(mockRpcCalls).toEqual([{ name: 'delete_account', args: undefined, caller: UID }]);
+    expect(outcome).toMatchObject({ audio: { kind: 'confirmed' } });
+  });
+
   it('purges audio, deletes the account pinned to the captured uid, signs out, and reports it confirmed', async () => {
     mockList.mockResolvedValueOnce({ data: objects(2), error: null });
 

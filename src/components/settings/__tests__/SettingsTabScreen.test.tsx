@@ -6,7 +6,7 @@ import Purchases from 'react-native-purchases';
 import { ReactNativeLegal } from 'react-native-legal';
 import SettingsTab from '../../../../app/(tabs)/settings';
 import { useJournalStore } from '../../../store/journalStore';
-import { getAccount, signOut } from '../../../services/accountAuth';
+import { deleteAccount, getAccount, signOut } from '../../../services/accountAuth';
 import type { Account } from '../../../services/accountAuth';
 
 const mockPush = jest.fn();
@@ -436,4 +436,60 @@ it('says nothing about recovery while a refocus re-reads the account under the s
     pending.resolve({ signedIn: true, name: 'Nick', provider: 'apple' });
   });
   expect(screen.queryByText(/not linked to a sign-in/)).toBeNull();
+});
+
+it('leaves both account rows inert until the account read answers (GOO-525)', async () => {
+  // The placeholder account is SIGNED_OUT. Before this, a signed-in user could open the
+  // "you are not signed in" delete dialog, or be offered "Sign in", during the first fetch.
+  const pending = deferred<Account>();
+  (getAccount as jest.Mock).mockReturnValue(pending.promise);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await render(<SettingsTab />);
+
+  expect(screen.queryByText('Sign in')).toBeNull();
+  await fireEvent.press(screen.getByText('Account'));
+  await fireEvent.press(screen.getByText('Delete My Account and Data'));
+  expect(mockPush).not.toHaveBeenCalled();
+  expect(alert).not.toHaveBeenCalled();
+
+  await act(async () => {
+    pending.resolve({ signedIn: true, name: 'Nick', provider: 'apple' });
+  });
+  expect(screen.getByText('Sign out')).toBeTruthy();
+  alert.mockRestore();
+});
+
+it('deletes only the account the user confirmed against, uid included', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  (getAccount as jest.Mock).mockResolvedValue({ signedIn: true, name: 'Nick', provider: 'apple', uid: 'u-confirmed' });
+  (deleteAccount as jest.Mock).mockResolvedValue({
+    account: { signedIn: false },
+    audio: { kind: 'confirmed' },
+    outstandingArtifacts: 0,
+    residueKnown: true,
+  });
+  await render(<SettingsTab />);
+  await waitFor(() => expect(screen.getByText('Sign out')).toBeTruthy());
+
+  await fireEvent.press(screen.getByText('Delete My Account and Data'));
+  const [, confirm] = alertButtons(alert);
+  confirm.onPress?.();
+
+  // The whole account the dialog was opened for, uid included, not just its signed-in state.
+  await waitFor(() =>
+    expect(deleteAccount).toHaveBeenCalledWith({ signedIn: true, name: 'Nick', provider: 'apple', uid: 'u-confirmed' }),
+  );
+  alert.mockRestore();
+});
+
+it('does not offer sign-in when the identity could not be verified (GOO-525)', async () => {
+  // Signing in again from a session that is really linked fails, and then shows the
+  // anonymous-data warning over copy that is false for it (defect 24).
+  (getAccount as jest.Mock).mockResolvedValue({ signedIn: false, name: null, provider: null, identityUnknown: true });
+  await render(<SettingsTab />);
+  await waitFor(() => expect(screen.getByText('Check sign-in')).toBeTruthy());
+
+  expect(screen.queryByText('Sign in')).toBeNull();
+  await fireEvent.press(screen.getByText('Check sign-in'));
+  expect(mockPush).not.toHaveBeenCalled();
 });

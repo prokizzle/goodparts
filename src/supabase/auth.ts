@@ -1091,7 +1091,21 @@ async function eraseClaimedAnonymousAccounts(
  *  ON DELETE CASCADE and the FK-less llm_calls is purged explicitly, so the rest goes with
  *  it. Then sign out locally — the caller's next bootstrap creates a fresh anonymous user, so
  *  the app keeps working as a new, empty account. */
-export async function deleteAccount(): Promise<DeletionOutcome> {
+/** Thrown by deleteAccount when the session no longer holds the account the caller confirmed. */
+export class AccountSessionChangedError extends Error {
+  constructor() {
+    super('The session no longer holds the account confirmed for deletion');
+    this.name = 'AccountSessionChangedError';
+  }
+}
+
+/**
+ * `expected` is the account the user confirmed deleting (GOO-525): its uid, and whether it was an
+ * anonymous session. When given, a session that now holds another account, or the same uid after
+ * linkIdentity upgraded it in place, is refused before anything is touched. The audio purge, the
+ * claim erasure and the RPC all act on the session read here, and delete_account is pinned to it.
+ */
+export async function deleteAccount(expected?: { uid: string; anonymous: boolean }): Promise<DeletionOutcome> {
   // Before the RPC, not after: the JWT is invalid once the account is gone, so this is the
   // last moment the user has permission to touch their own bucket prefix.
   //
@@ -1101,7 +1115,8 @@ export async function deleteAccount(): Promise<DeletionOutcome> {
   // would remove it. getSession reads the local session, so the only way to miss the uid is
   // to genuinely not have one.
   const { data: sessionData } = await supabase.auth.getSession();
-  const uid = sessionData?.session?.user?.id;
+  const sessionUser = sessionData?.session?.user;
+  const uid = sessionUser?.id;
   // Refuse to go further without a captured uid, rather than deleting whatever account the
   // session happens to hold by the time the RPC lands. withExpectedCaller sends no header for
   // a null uid — by design, so installs on older bundles keep working — which means an
@@ -1109,6 +1124,9 @@ export async function deleteAccount(): Promise<DeletionOutcome> {
   // request. There is nothing to delete without a session anyway, so refusing costs nothing
   // and removes the one path where this destructive RPC runs unpinned.
   if (!uid) throw new Error('No account session to delete');
+  if (expected && (uid !== expected.uid || (sessionUser?.is_anonymous === true) !== expected.anonymous)) {
+    throw new AccountSessionChangedError();
+  }
   const purge = await purgeOwnAudio(uid);
 
   // Erase the journals written before signing in that were owed to THIS account (GOO-580).

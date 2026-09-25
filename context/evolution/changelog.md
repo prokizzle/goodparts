@@ -78,6 +78,24 @@
   - Listen starts the engine when it appears.
   - An engine that hasn't started after 10 s gets an error on that tap and a retry on the next.
 
+## 2026-09-24 — Account rows wait for the account, and delete only what was confirmed (GOO-525)
+
+- The Sign in / Sign out row and the delete row stay inert until `getAccount()` answers.
+  Before, the screen's SIGNED_OUT placeholder let a signed-in user open the "you are not signed
+  in" delete dialog, or be offered "Sign in", during the first fetch.
+- When the identity could not be verified and the local session is not linked, the auth row
+  reads "Check sign-in" and does nothing. It no longer offers a sign-in that fails and then
+  shows the anonymous-data warning over copy that is false for that session (defect 24).
+- `deleteAccount(confirmed)` refuses with `AccountDeleteBlockedError` when the account it
+  re-reads is not the one the dialog was opened for: a different signed-in state, or a different
+  uid, meaning the session moved to another account while the dialog was open. The uid is pinned
+  down to `auth.deleteAccount`, together with whether the confirmed session was anonymous. It
+  refuses a session holding any other account, or the same uid after `linkIdentity` upgraded it in
+  place, before it purges or deletes anything. `Account` now carries the uid it was read from, and
+  `anonymous: true` for an anonymous session. With no session at all, the delete row says there is
+  nothing to delete instead of offering a dialog that can only refuse.
+- The row rules live in `src/components/settings/accountRows.ts`, under the coverage gate.
+
 ## 2026-09-24 — Keep a pending merge claim for the server's full 24 hours (GOO-750)
 
 - The server's merge-claim lifetime went from one hour to 24 hours (GOO-545, migration

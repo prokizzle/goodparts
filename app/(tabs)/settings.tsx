@@ -35,6 +35,7 @@ import {
 } from '../../src/services/accountAuth';
 import { USE_SUPABASE } from '../../src/supabase/config';
 import { deleteAccountCopy } from '../../src/components/settings/deleteAccountCopy';
+import { authRowState, deleteRowState } from '../../src/components/settings/accountRows';
 import {
   cloudTranscriptionEnabled,
   ON_DEVICE_TRANSCRIPTION_SELECTABLE,
@@ -268,7 +269,7 @@ export default function SettingsTab() {
           onPress: () =>
             void (async () => {
               try {
-                const deletion = await accountDeleteAccount();
+                const deletion = await accountDeleteAccount(account);
                 setAccount(SIGNED_OUT);
                 // The deletion succeeded either way — the account and every row are gone.
                 // But if the audio purge could not confirm itself, say so rather than
@@ -351,14 +352,16 @@ export default function SettingsTab() {
           ...base,
           onPress: () => openWebLink(HELP_URL, 'Couldn’t open help', `Visit ${HELP_URL} in your browser.`),
         };
-      case 'auth':
+      case 'auth': {
+        const auth = authRowState(account, accountResolved);
         return {
           ...base,
-          title: account.signedIn ? 'Sign out' : 'Sign in',
-          subtitle: account.signedIn ? (account.name ?? account.provider ?? undefined) : 'Save your parts to an account',
-          destructive: account.signedIn,
-          onPress: handleAuth,
+          title: auth.title,
+          subtitle: auth.subtitle,
+          destructive: auth.destructive,
+          onPress: auth.action ? handleAuth : undefined,
         };
+      }
       case 'transcription':
         return {
           ...base,
@@ -366,13 +369,13 @@ export default function SettingsTab() {
           onPress: nav,
         };
       case 'delete-account': {
-        const blocked = accountDeleteBlockedReason(account);
+        const del = deleteRowState(account, accountResolved, accountDeleteBlockedReason(account));
         return {
           ...base,
-          title: deleteAccountCopy(account.signedIn).rowTitle,
-          subtitle: blocked ?? undefined,
+          title: del.title,
+          subtitle: del.subtitle,
           destructive: true,
-          onPress: blocked ? undefined : handleDeleteAccount,
+          onPress: del.enabled ? handleDeleteAccount : undefined,
         };
       }
       default:
