@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-09-25 — Crisis resources for a Visit note (GOO-760)
+
+- A part Visit's note is free text, and the exile prompt asks what a younger part needs you to
+  hear, but only an entry showed the reviewed crisis resources card. Now a saved Visit whose
+  note reads as crisis shows the same `CrisisResourcesCard` on the saved panel, ahead of the
+  offer to reflect out loud. It also shows as soon as the note is sent, while the save is
+  pending or after it fails: the words were written whether or not the network was there.
+- Part detail's "Your visits" shows one card when any note it lists reads as crisis, as the
+  entry screen shows one for its texts. It is keyed by part, so a failed-open message never
+  carries to another part.
+- Same component, same lexicon (GOO-665) and the same benign-idiom exclusions. The card decides
+  for itself, and nothing is stored, counted or reported. Self-Finding (GOO-706) will reuse this.
+
 ## 2026-09-25 — OTA publishing unblocked: the verify job's tests no longer see production env
 
 - No production OTA was published after #521 (2026-09-22). Every `publish-production-update`

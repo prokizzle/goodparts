@@ -5,11 +5,14 @@ import { FontFamilies } from '../../design-tokens/typography';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 import type { ReflectSubject } from '../../data/reflectSubject';
 import { ReflectButton } from '../ReflectButton';
+import { CrisisResourcesCard } from '../journal/CrisisResourcesCard';
 import { VISIT_COPY } from './visitCopy';
 
 interface VisitSavedPanelProps {
   /** The part the Visit was with: Reflect opens on it. */
   subject: ReflectSubject;
+  /** The note as it was saved, or null: it gets the crisis resources an entry would. */
+  note: string | null;
   onBackToPart: () => void;
 }
 
@@ -17,8 +20,11 @@ interface VisitSavedPanelProps {
  * What replaces the stance and the note once a Visit is saved (GOO-609): where it went, and an
  * offer to say more out loud through the existing Reflect button. Reflect only opens the record
  * sheet; the microphone is reached from there, and only if the user records.
+ *
+ * A note that reads as crisis gets the entry screen's reviewed crisis resources, ahead of the
+ * offer to say more (GOO-760). The card decides for itself and renders nothing otherwise.
  */
-export function VisitSavedPanel({ subject, onBackToPart }: VisitSavedPanelProps) {
+export function VisitSavedPanel({ subject, note, onBackToPart }: VisitSavedPanelProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   return (
@@ -27,6 +33,7 @@ export function VisitSavedPanel({ subject, onBackToPart }: VisitSavedPanelProps)
         {VISIT_COPY.savedTitle}
       </Text>
       <Text style={[type.body, styles.body]}>{VISIT_COPY.savedBody}</Text>
+      <CrisisResourcesCard texts={[note]} />
       <Text style={[type.subheadline, styles.lead]}>{VISIT_COPY.reflectLead}</Text>
       <ReflectButton subject={subject} style={styles.reflect} />
       <TouchableOpacity

@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 
 import { RecentVisits } from '../RecentVisits';
 import { VISIT_COPY } from '../visitCopy';
+import { CRISIS_RESOURCES } from '../../../data/crisisResources';
 import * as visitSaved from '../visitSaved';
 import { formatEntryDate } from '../../journal/journalEntrySelectors';
 import { Colors } from '../../../design-tokens/colors';
@@ -182,6 +183,40 @@ it('stops listening for saved Visits when it unmounts', async () => {
 
   expect(unsubscribe).toHaveBeenCalledTimes(1);
   subscribe.mockRestore();
+});
+
+// GOO-760: a note shown here gets the crisis resources an entry would.
+describe('crisis resources', () => {
+  it('offers them once when a Visit shown here has a note that reads as crisis', async () => {
+    listVisits.mockResolvedValue([
+      visit('visit-c', '2026-09-24T10:00:00.000Z', { note: 'I dont want to be here anymore' }),
+      visit('visit-d', '2026-09-22T10:00:00.000Z', { note: 'I want to disappear forever' }),
+      OLDER,
+    ]);
+    await render(<RecentVisits partId="part-1" />);
+    await screen.findByText(VISIT_COPY.recentTitle);
+
+    expect(screen.getAllByRole('header', { name: CRISIS_RESOURCES.heading })).toHaveLength(1);
+  });
+
+  it('offers them for a Visit just saved on the Visit screen', async () => {
+    await render(<RecentVisits partId="part-1" />);
+    await screen.findByText(VISIT_COPY.recentTitle);
+    expect(screen.queryByText(CRISIS_RESOURCES.heading)).toBeNull();
+
+    await act(async () =>
+      visitSaved.notifyVisitSaved(visit('visit-c', '2026-09-24T10:00:00.000Z', { note: 'I dont want to be here anymore' })),
+    );
+
+    expect(screen.getByRole('header', { name: CRISIS_RESOURCES.heading })).toBeTruthy();
+  });
+
+  it('offers none for ordinary notes', async () => {
+    await render(<RecentVisits partId="part-1" />);
+    await screen.findByText(VISIT_COPY.recentTitle);
+
+    expect(screen.queryByText(CRISIS_RESOURCES.heading)).toBeNull();
+  });
 });
 
 // Decision 018 and GOO-377: a Visit is a label, never a tally.

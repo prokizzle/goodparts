@@ -11,6 +11,7 @@ import { accountDataKey, useResetOnAccountChange } from '../../hooks/useResetOnA
 import { RECENT_VISITS_LIMIT, visitRowView, withSavedVisit } from './visitRows';
 import { subscribeVisitSaved } from './visitSaved';
 import { VISIT_COPY } from './visitCopy';
+import { CrisisResourcesCard } from '../journal/CrisisResourcesCard';
 
 const loadRecentVisits = (partId: string): Promise<PartVisitRow[]> => listPartVisits(partId, RECENT_VISITS_LIMIT);
 
@@ -86,6 +87,10 @@ export function RecentVisits({ partId }: { partId: string }) {
           );
         })}
       </View>
+      {/* One card for the notes shown here, as the entry screen shows one for its texts
+          (GOO-760). Keyed by part: part detail re-renders for the next part rather than
+          remounting, and a failed-open message must not carry over to it. */}
+      <CrisisResourcesCard key={partId} texts={rows.map((row) => row.note)} />
     </View>
   );
 }

@@ -39,6 +39,7 @@ import { VisitPromptCard } from '../../src/components/visit/VisitPromptCard';
 import { VisitInputs } from '../../src/components/visit/VisitInputs';
 import { VisitSaveBar } from '../../src/components/visit/VisitSaveBar';
 import { VisitSavedPanel } from '../../src/components/visit/VisitSavedPanel';
+import { CrisisResourcesCard } from '../../src/components/journal/CrisisResourcesCard';
 
 const DRAFT: VisitPhase = { kind: 'draft' };
 const SAVING: VisitPhase = { kind: 'saving' };
@@ -220,7 +221,7 @@ function VisitSession({ part, onLeave }: { part: FSPart; onLeave: () => void }) 
         {/* Nothing to answer until the question is on screen. Once saved, the panel replaces
             the answers and Save, and carries Reflect and the way back itself. */}
         {phase.kind === 'saved' ? (
-          <VisitSavedPanel subject={partSubject(part)} onBackToPart={onLeave} />
+          <VisitSavedPanel subject={partSubject(part)} note={sent?.note ?? null} onBackToPart={onLeave} />
         ) : choice.kind === 'ready' ? (
           <VisitInputs
             draft={draft}
@@ -229,6 +230,9 @@ function VisitSession({ part, onLeave }: { part: FSPart; onLeave: () => void }) 
             onNote={(note) => setDraft((d) => withNote(d, note))}
           />
         ) : null}
+        {/* Once a note is sent it was written, whether or not the save lands, so a note that
+            reads as crisis gets the resources now (GOO-760). The saved panel shows its own. */}
+        {phase.kind !== 'saved' && sent ? <CrisisResourcesCard texts={[sent.note]} /> : null}
       </ScrollView>
       {footer.showSave ? (
         <VisitSaveBar footer={footer} bottomInset={insets.bottom} onSave={() => void save()} onBackToPart={onLeave} />

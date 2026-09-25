@@ -14,6 +14,7 @@ import { UNBLENDING_PROMPTS } from '../../../data/unblendingPrompts';
 import { Colors } from '../../../design-tokens/colors';
 import { FontFamilies, makeTypography } from '../../../design-tokens/typography';
 import { VISIT_COPY } from '../visitCopy';
+import { CRISIS_RESOURCES } from '../../../data/crisisResources';
 import { subscribeVisitSaved } from '../visitSaved';
 
 // GOO-609: the Visit screen. One prompt for the part, an optional word and note, saved once under
@@ -58,6 +59,12 @@ jest.mock('../../recording/RecordingProvider', () => ({
   useRecording: () => ({ openReflectRecord: mockOpenReflect, takeInFlight: false, beginRecord: mockBeginRecord }),
 }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
+// The saved panel's crisis card (GOO-760) opens its links through Sentry-instrumented helpers,
+// which this file's slim Sentry mock cannot load. Opening is the card's own test's concern.
+jest.mock('../../../services/crisisResourceLink', () => ({ openCrisisResource: jest.fn() }));
+jest.mock('../../../services/openExternalLink', () => ({
+  createLinkTaps: () => ({ open: jest.fn(async () => 'system'), cancel: jest.fn() }),
+}));
 
 const store = useJournalStore as unknown as UseBoundStore<StoreApi<Record<string, unknown>>>;
 const createVisit = createPartVisit as jest.Mock;
@@ -442,6 +449,44 @@ describe('a failed save', () => {
     expect(Sentry.captureException).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByRole('button', { name: VISIT_COPY.backToPart }));
     expectWayBack();
+  });
+});
+
+// GOO-760: a Visit note is free text, and the exile prompt asks what a younger part needs you
+// to hear, so it gets the same reviewed crisis resources an entry does.
+describe('crisis resources for a saved Visit', () => {
+  async function saveNote(note: string) {
+    await render(<VisitRoute />);
+    if (note) await fireEvent.changeText(noteField(), note);
+    await fireEvent.press(saveButton());
+    await screen.findByRole('header', { name: VISIT_COPY.savedTitle });
+  }
+
+  it('shows them on the saved panel when the note reads as crisis', async () => {
+    await saveNote('Honestly I dont want to be here anymore.');
+    expect(screen.getByRole('header', { name: CRISIS_RESOURCES.heading })).toBeTruthy();
+  });
+
+  it('shows them once the note is sent, even when the save fails', async () => {
+    // Offline, or refused: the words were still written, so the resources should not wait on
+    // the network.
+    createVisit.mockRejectedValue(new TypeError('Network request failed'));
+    await render(<VisitRoute />);
+    await fireEvent.changeText(noteField(), 'Honestly I dont want to be here anymore.');
+    expect(screen.queryByText(CRISIS_RESOURCES.heading)).toBeNull();
+    await fireEvent.press(saveButton());
+
+    expect(await screen.findByText(VISIT_COPY.failedRetry)).toBeTruthy();
+    expect(screen.getByRole('header', { name: CRISIS_RESOURCES.heading })).toBeTruthy();
+  });
+
+  it.each([
+    ['an ordinary note', 'It wanted a rest.'],
+    ['a benign idiom', 'I take my life for granted some days.'],
+    ['no note', ''],
+  ])('shows none for %s', async (_case, note) => {
+    await saveNote(note);
+    expect(screen.queryByText(CRISIS_RESOURCES.heading)).toBeNull();
   });
 });
 
