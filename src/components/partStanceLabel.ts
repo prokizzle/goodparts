@@ -4,16 +4,22 @@
  * streak, no "most common stance". The vocabulary is roughly ordered but it is a
  * LABEL, not a number, and nothing here may turn it into one.
  *
- * The same five words exist in FOUR places, which is a known hazard, not an
+ * The same five words exist in SEVEN places, which is a known hazard, not an
  * oversight — the value crosses a process boundary and a network boundary:
  *
- *   1. `worker/src/stages/types.ts` (feeling-mindful-supabase) — THE ENFORCEMENT.
+ *   1. `backend/worker/src/stages/types.ts` — THE ENFORCEMENT for entries.
  *      The single point where a model-supplied value becomes a stored one.
  *   2. The `CHECK` constraint on `entry_parts.stance` — the backstop, in case
  *      anything ever writes that row without going through (1).
  *   3. The analyze prompt — only a REQUEST. A model can and will return
  *      something else, so nothing downstream may assume it did not.
- *   4. Here — the display end. This file is why the client survives (3) drifting
+ *   4. The `CHECK` constraint on `part_visits.stance` (GOO-607).
+ *   5. `create_visit`'s own check, which refuses an unknown word with
+ *      `invalid_visit_stance` before the insert reaches (4).
+ *   6. `data/partStances.ts` — the write side: the words a Visit offers and
+ *      sends (GOO-609). backend/scripts/visit-stances.test.mjs fails if it,
+ *      (4) and (5) disagree.
+ *   7. Here — the display end. This file is why the client survives (3) drifting
  *      ahead of a shipped build: anything it does not recognise degrades
  *      STRUCTURALLY (no chip at all), it is never guessed at or defaulted.
  *

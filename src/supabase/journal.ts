@@ -8,4 +8,5 @@ export * from './journalPrompts';
 export * from './journalLibrary';
 export * from './journalWithdrawals';
 export * from './journalEdits';
+export * from './journalVisits';
 export * from './journalRealtime';

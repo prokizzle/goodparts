@@ -1,5 +1,52 @@
 # Changelog
 
+## 2026-09-25 — The Visit data contract (GOO-609, part 1)
+
+- `createPartVisit` and `listPartVisits` (`src/supabase/journalVisits.ts`, exported through the
+  `journal` barrel) wrap `create_visit` and `list_visits` (GOO-607). A part Visit's stance goes in
+  `p_stance`, and `p_label` is never sent, because the server refuses a part Visit with a label.
+  The write is pinned to the expected account, like the other part writes. The read always names
+  the part, since a null part also returns self-finding practices, and drops any row that is not
+  a whole part Visit. An unknown stance is kept raw, for `partStanceLabel` to drop.
+- `src/data/partStances.ts` is the app's write side of the stance vocabulary, with a picker order
+  that is alphabetical so it never reads as a ladder. `backend/scripts/visit-stances.test.mjs`
+  fails if it drifts from `create_visit`'s check or the `part_visits` CHECK, and
+  `backend-scripts.yml` now filters on the file for both triggers. It and
+  `visit-prompt-ids.test.mjs` read the definition in effect through
+  `backend/scripts/sql-definitions.mjs`. That reader accepts the upper-case, `$function# Changelog
+
+## 2026-09-25 — The Visit data contract (GOO-609, part 1)
+
+- `createPartVisit` and `listPartVisits` (`src/supabase/journalVisits.ts`, exported through the
+  `journal` barrel) wrap `create_visit` and `list_visits` (GOO-607). A part Visit's stance goes in
+  `p_stance`, and `p_label` is never sent, because the server refuses a part Visit with a label.
+  The write is pinned to the expected account, like the other part writes. The read always names
+  the part, since a null part also returns self-finding practices, and drops any row that is not
+  a whole part Visit. An unknown stance is kept raw, for `partStanceLabel` to drop.
+- `src/data/partStances.ts` is the app's write side of the stance vocabulary, with a picker order
+  that is alphabetical so it never reads as a ladder. `backend/scripts/visit-stances.test.mjs`
+-quoted
+  form migrations here also use, and fails if the newest definition cannot be read, instead of
+  comparing an older one.
+- `src/components/visit/visitPrompt.ts` chooses the prompt. The depth gate for the exile-forward
+  prompt is held in the app only: `create_visit` accepts any part prompt id for any part, whatever
+  its go-deeper consent. The exile prompt is offered only for a settled 'granted' with the
+  reviewed copy. On any other answer, a failed read included, an exile has no Visit
+  (`unavailable`): its one prompt is the exile-forward one, and it is not given another role's
+  prompt (the owner's call). A part that needs no consent read never waits on one: `useKeyedLoad`
+  with `enabled` false reports loading forever.
+- Prompt choice upper-cases the role. The store lower-cases `roleCategory`, and
+  `unblendingPromptsFor` matches the upper-case enum exactly, so every part would have been given
+  the UNKNOWN prompt.
+- `visitDraft.ts` builds the payload, and a sent payload is frozen. `create_visit` answers a key
+  it has seen with the stored id before it checks anything else, so an edited retry could show a
+  note the server never stored. Only a clock refusal re-times it, keeping the key; that refusal
+  proves nothing was stored. The start is never after the end when the clock steps back.
+- `visitErrors.ts` names a failed save: withdrawn, account changed, part gone, clock, rejected or
+  retry. A rejected payload would fail the same way every time, so it is never retried, and it is
+  the one refusal besides a fault that the flow reports to Sentry.
+- Nothing is user-visible yet: no screen, route or copy. The Visit flow on part detail is part 2.
+
 ## 2026-09-25 — Close the two recording windows GOO-742 left open (GOO-747)
 
 - A take that goes live after the app has left is now treated as having left. The AppState

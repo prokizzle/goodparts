@@ -1,0 +1,163 @@
+import {
+  consentReadFrom,
+  mayOfferExileForward,
+  roleOffersExileForward,
+  visitConsentNeeded,
+  visitPromptChoice,
+  visitRoleKey,
+  type ConsentRead,
+} from '../visitPrompt';
+import {
+  UNBLENDING_PROMPTS,
+  isUnblendingPromptId,
+  unblendingPromptsFor,
+} from '../../../data/unblendingPrompts';
+import type { DepthConsentStatus } from '../../../data/depthConsent';
+
+// GOO-609: which prompt a part Visit asks. The exile prompt turns toward what a protector guards,
+// so it is offered only once the part's go-deeper consent is 'granted' (GOO-694/745). The server
+// accepts any part prompt for any part, so this is the only place the gate holds.
+
+const NOT_NEEDED: ConsentRead = { kind: 'not_needed' };
+const LOADING: ConsentRead = { kind: 'loading' };
+const settled = (status: DepthConsentStatus | null): ConsentRead => ({ kind: 'settled', status });
+
+function promptId(role: string | null | undefined, read: ConsentRead, reviewed?: boolean): string {
+  const choice = visitPromptChoice(role, read, reviewed);
+  return choice.kind === 'ready' ? choice.prompt.id : choice.kind;
+}
+
+describe('visitRoleKey', () => {
+  // The store lower-cases role_category (mappers.ts rowToPart); the prompt library is keyed by
+  // the upper-case enum.
+  it.each([
+    ['manager', 'MANAGER'],
+    [' exile ', 'EXILE'],
+    ['PROTECTOR', 'PROTECTOR'],
+    [null, ''],
+    [undefined, ''],
+  ])('keys %p as %p', (role, key) => {
+    expect(visitRoleKey(role)).toBe(key);
+  });
+});
+
+describe('role casing', () => {
+  it('pins the bug: the library alone gives a lower-case role the UNKNOWN prompt', () => {
+    expect(unblendingPromptsFor('manager')[0].id).toBe('unblend-unknown-name');
+  });
+
+  it.each([
+    ['manager', 'unblend-manager-feel'],
+    ['protector', 'unblend-protector-space'],
+    ['firefighter', 'unblend-firefighter-douse'],
+  ])('gives a %s part its own prompt', (role, id) => {
+    expect(promptId(role, NOT_NEEDED)).toBe(id);
+  });
+
+  it.each(['unknown', null, '', 'toString'])('gives %p the UNKNOWN prompt', (role) => {
+    expect(promptId(role, NOT_NEEDED)).toBe('unblend-unknown-name');
+  });
+
+  it('reads a padded exile role as an exile, and still holds the gate', () => {
+    expect(visitConsentNeeded(' exile ')).toBe(true);
+    expect(promptId(' exile ', settled('not_yet'))).toBe('unavailable');
+  });
+});
+
+describe('the depth gate', () => {
+  it.each([['not_yet'], ['revoked'], [null]] as const)(
+    'leaves an exile without a Visit when consent is %p, rather than another role\'s prompt',
+    (status) => {
+      expect(promptId('exile', settled(status))).toBe('unavailable');
+    },
+  );
+
+  it('offers the exile prompt once consent is granted', () => {
+    expect(promptId('exile', settled('granted'))).toBe('unblend-exile-hear');
+  });
+
+  it('holds the gate while the go-deeper copy is unreviewed, even if granted', () => {
+    expect(promptId('exile', settled('granted'), false)).toBe('unavailable');
+  });
+
+  it('holds the gate when no read was made', () => {
+    expect(promptId('exile', NOT_NEEDED)).toBe('unavailable');
+  });
+
+  it('waits, and shows no prompt, while consent is loading', () => {
+    expect(visitPromptChoice('exile', LOADING)).toEqual({ kind: 'waiting' });
+  });
+
+  it('is unavailable only for a role whose every prompt is exile-forward', () => {
+    const roles = [...new Set(UNBLENDING_PROMPTS.map((p) => p.role))];
+    const unavailable = roles.filter((role) => visitPromptChoice(role, settled('not_yet')).kind === 'unavailable');
+    expect(unavailable).toEqual(roles.filter((role) => unblendingPromptsFor(role).every((p) => p.exileForward)));
+    expect(unavailable).toEqual(['EXILE']);
+  });
+
+  // Every role against every answer that is not 'granted'.
+  it('never offers an exile-forward prompt without a granted consent', () => {
+    const roles = [...new Set(UNBLENDING_PROMPTS.map((p) => p.role))];
+    const reads = [NOT_NEEDED, LOADING, settled(null), settled('not_yet'), settled('revoked')];
+    for (const role of [...roles, ...roles.map((r) => r.toLowerCase())]) {
+      for (const read of reads) {
+        const choice = visitPromptChoice(role, read);
+        if (choice.kind === 'ready') {
+          expect(choice.prompt.exileForward).toBe(false);
+          expect(isUnblendingPromptId(choice.prompt.id)).toBe(true);
+        }
+      }
+    }
+  });
+});
+
+describe('mayOfferExileForward', () => {
+  it('is yes only for a settled grant with reviewed copy', () => {
+    expect(mayOfferExileForward(settled('granted'))).toBe(true);
+    expect(mayOfferExileForward(settled('granted'), false)).toBe(false);
+    expect(mayOfferExileForward(settled('not_yet'))).toBe(false);
+    expect(mayOfferExileForward(settled('revoked'))).toBe(false);
+    expect(mayOfferExileForward(settled(null))).toBe(false);
+    expect(mayOfferExileForward(LOADING)).toBe(false);
+    expect(mayOfferExileForward(NOT_NEEDED)).toBe(false);
+  });
+});
+
+describe('roleOffersExileForward and visitConsentNeeded', () => {
+  it('needs a consent read only for a role with an exile-forward prompt', () => {
+    expect(roleOffersExileForward('exile')).toBe(true);
+    expect(roleOffersExileForward('manager')).toBe(false);
+    expect(roleOffersExileForward(null)).toBe(false);
+    expect(visitConsentNeeded('exile')).toBe(true);
+    expect(visitConsentNeeded('protector')).toBe(false);
+  });
+
+  it('reads nothing while the go-deeper copy is unreviewed, since it could never be granted', () => {
+    expect(visitConsentNeeded('exile', false)).toBe(false);
+  });
+});
+
+describe('consentReadFrom', () => {
+  // useKeyedLoad with enabled=false reports 'loading' forever. A part that needs no read must
+  // never wait on it, or the Visit would sit on its skeleton.
+  it.each([
+    [{ status: 'loading' }],
+    [{ status: 'error' }],
+    [{ status: 'ready', value: 'granted' }],
+  ] as const)('is not_needed for %p when no read is needed', (view) => {
+    expect(consentReadFrom(false, view)).toEqual(NOT_NEEDED);
+    expect(visitPromptChoice('manager', consentReadFrom(false, view)).kind).toBe('ready');
+  });
+
+  it('waits on a needed read that is still loading', () => {
+    expect(consentReadFrom(true, { status: 'loading' })).toEqual(LOADING);
+  });
+
+  it('settles a failed read as no answer, which does not grant', () => {
+    expect(consentReadFrom(true, { status: 'error' })).toEqual(settled(null));
+  });
+
+  it.each(['not_yet', 'granted', 'revoked'] as const)('settles a read of %s', (status) => {
+    expect(consentReadFrom(true, { status: 'ready', value: status })).toEqual(settled(status));
+  });
+});
