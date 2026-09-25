@@ -1,8 +1,7 @@
 /**
  * The native identity sheets, as tokens Supabase can take (split out of auth.ts, GOO-550).
  *
- * auth.ts is outside the coverage gate. This part of it has nothing to do with the merge-claim
- * machinery that makes that file hard to drive, so it lives here, where the gate covers it:
+ * This part of auth.ts has nothing to do with the merge-claim machinery, so it lives on its own:
  * the Apple and Google sheets, cancellation, the Google configuration check, and the failure
  * classification that GOO-491 added.
  */

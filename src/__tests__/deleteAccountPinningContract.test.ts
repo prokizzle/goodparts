@@ -4,10 +4,9 @@ import { join } from 'path';
 /**
  * delete_account is only ever sent with a captured uid, asserted against the source.
  *
- * `src/supabase/auth.ts` is excluded from coverage (`collectCoverageFrom` in package.json),
- * so no test in the suite reaches `deleteAccount()`. That makes this contract exactly the
- * kind the app's CLAUDE.md warns about: it can be rewritten wrongly and still pass typecheck
- * and every test.
+ * `deleteAccount()` is now driven by accountDeletion.test.ts, and auth.ts is under the coverage
+ * gate (GOO-550). This contract stays because the guard it pins is an ABSENCE a harness cannot
+ * see (below).
  *
  * What it guards: `withExpectedCaller` deliberately sends NO header for a null uid, so that
  * installs on older bundles — which have no uid to state — keep working instead of being

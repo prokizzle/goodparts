@@ -1,7 +1,7 @@
 /**
  * The account-erasure path of supabase/auth.ts, driven for real (GOO-550).
  *
- * auth.ts is outside the coverage gate, and until this suite nothing reached deleteAccount(),
+ * auth.ts was outside the coverage gate, and until this suite nothing reached deleteAccount(),
  * purgeOwnAudio() or eraseClaimedAnonymousAccounts(): the launch privacy claims rest on code
  * that only a static contract (deleteAccountPinningContract.test.ts) watched. Here only the
  * edges are mocked — the Supabase client, SecureStore, the native Google module and the

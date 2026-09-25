@@ -17,7 +17,7 @@ import {
 // Account state derived from the live Supabase session. A user is "signed in"
 // only when a real (Apple/Google) identity is attached; the anonymous session
 // that backs journal data reads as signed-out. All native/Supabase side effects
-// live in `../supabase/auth` (excluded from coverage) so the mapping here stays
+// live in `../supabase/auth` so the mapping here stays
 // pure and testable.
 
 export { AuthCancelledError };

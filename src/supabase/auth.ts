@@ -416,6 +416,10 @@ async function redeemOneClaim(
   // permanent account (GOO-523).
   const verdict = await pendingClaimVerdict(claim.destination, expectedUid, readLiveSessionUser);
   if (verdict === 'hold-destination') return { kind: 'held', reason: 'destination' };
+  // Unreachable from here: the claim store never yields a claim without a destination
+  // (pendingMergeClaims.toClaim). pendingClaimVerdict answers null that way on purpose, and it
+  // is tested there; without this line that answer would fall through to a redeem.
+  /* istanbul ignore next */
   if (verdict === 'hold-unknown') return { kind: 'held', reason: 'destination-unknown' };
   if (verdict === 'hold-not-permanent') return { kind: 'held', reason: 'not-permanent' };
   // Checked after the storage reads and before the RPC. If the account changed while they were

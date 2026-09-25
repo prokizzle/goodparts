@@ -1,5 +1,5 @@
 /**
- * auth.ts is outside the coverage gate. These pin, from its source, that merge claims are stored
+ * These pin, from auth.ts's source, that merge claims are stored
  * only through the durable claim store (GOO-582): no claim key is written through the session
  * adapter, which swallows failed writes, and the single-slot keys are gone from it (GOO-579).
  */
