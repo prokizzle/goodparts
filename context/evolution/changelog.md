@@ -14,6 +14,17 @@
   failures: the server's `trial_exhausted` opens the paywall and keeps the recording. Failing
   closed would show the paywall to new users with every free take unused.
 
+## 2026-09-25 — The unblending prompt library for part Visits (GOO-608)
+
+- `src/data/unblendingPrompts.ts` serves the static, role-keyed prompts a part Visit offers
+  (GOO-601), from `unblending-prompts.json`. That file is generated from the backend manifest, so
+  the Visit RPCs (GOO-607) and the app validate against one list.
+- The five prompts are the reviewed HER-136 wiki copy, unchanged, keyed to PROTECTOR, EXILE,
+  FIREFIGHTER, MANAGER and UNKNOWN. A missing or unrecognised role falls back to UNKNOWN. There
+  is no Self prompt (decision 017).
+- The exile prompt is marked `exileForward`, so the Visit flow (GOO-609) asks the protecting
+  part's permission first, per the depth gate (GOO-694). No UI yet.
+
 ## 2026-09-24 — End an Android take when the user leaves, cut where they left (GOO-742)
 
 - Per the RN 0.86 source (not yet confirmed on a device), Android pauses JS timers while the app
