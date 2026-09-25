@@ -17,7 +17,8 @@ export interface TrialGateInputs {
   rcReady: boolean;
   rcError: string | null;
   productsUnavailable: boolean;
-  trialEntriesUsed: number;
+  /** Null when the server count has not been read for this account (GOO-547). */
+  trialEntriesUsed: number | null;
   subscribed: boolean;
 }
 
@@ -44,6 +45,12 @@ export interface TrialGateInputs {
 export function shouldBlockRecordingForTrial(inputs: TrialGateInputs): boolean {
   const rcSettled = inputs.rcReady && !inputs.rcError;
   if (!rcSettled || inputs.productsUnavailable) return false;
+  // An unread count fails open, like a provider failure above (GOO-547). Null exists only before
+  // the first profile read answers for this account, which is mostly a new user's first session:
+  // failing closed would put the paywall in front of someone with every free take unused. Failing
+  // open costs a user who is really out of takes one attempt. The server refuses it with
+  // `trial_exhausted`, which opens the paywall and keeps the recording on a failed card.
+  if (inputs.trialEntriesUsed === null) return false;
   return isTrialBlocked(inputs.trialEntriesUsed, inputs.subscribed);
 }
 

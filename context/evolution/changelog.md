@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-09-25 — An empty anonymous session is claimed on sign-in; an unread trial count stays unknown (GOO-547)
+
+- Signing in to an existing account from an anonymous session with nothing on it now mints and
+  redeems a merge claim too, so `claim_anonymous_data` deletes the empty anonymous account, its
+  profile and its seeded prompts. Before, that path skipped the claim and left the account behind
+  for good. With nothing at stake, no failure of the claim refuses the sign-in or shows a
+  deferred-merge notice. A failed mint, save or redemption signs in anyway and drops the claim,
+  and a failed switch rethrows as before. With no session at all, nothing is minted.
+- `trialEntriesUsed` is `null` until a profile read answers for the account, instead of an
+  initial `0` that a failed read left standing as "no free takes used". A failed profile read is
+  now reported to Sentry. The record gate fails open on an unread count, like its other provider
+  failures: the server's `trial_exhausted` opens the paywall and keeps the recording. Failing
+  closed would show the paywall to new users with every free take unused.
+
 ## 2026-09-24 — End an Android take when the user leaves, cut where they left (GOO-742)
 
 - Per the RN 0.86 source (not yet confirmed on a device), Android pauses JS timers while the app

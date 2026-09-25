@@ -123,8 +123,12 @@ export interface JournalState {
   isLoadingMore: boolean;
   entriesPageError: string | null;
   entryIds: string[];
-  /** Free-trial entries used (server counter); gates recording before the paywall. */
-  trialEntriesUsed: number;
+  /**
+   * Free-trial entries used (server counter); gates recording before the paywall. Null until a
+   * profile read has answered for this account: a failed read on a cold start used to leave the
+   * initial 0 standing, which read as "no free takes used" (GOO-547).
+   */
+  trialEntriesUsed: number | null;
   /** Server-side subscription status (RevenueCat-truth fallback when isPro lags). */
   subscriptionStatus: string | null;
   /** Server-generated typed prompts, ranked — the client shows the top one. */

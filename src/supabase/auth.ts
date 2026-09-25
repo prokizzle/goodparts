@@ -501,6 +501,16 @@ function isIdentityAlreadyLinked(error: unknown): boolean {
  * Bounded, because it runs under the claim gate (GOO-523). A count that times out reads as
  * unknown, and unknown blocks, which is the safe answer.
  */
+/** Whether a session is stored on the device. Unreadable or slow reads as none. */
+async function hasLocalSession(): Promise<boolean> {
+  try {
+    const { data } = await withAbortDeadline(SESSION_READ_TIMEOUT_MS, () => supabase.auth.getSession());
+    return Boolean(data.session);
+  } catch {
+    return false;
+  }
+}
+
 async function currentSessionEntryCount(): Promise<number | null> {
   try {
     // No session, nothing owned: the count is zero, and there is no reason to send the one
@@ -693,12 +703,20 @@ async function signInToExistingAccount(
     // the newer flow has signed in.
     step();
 
-    if (!shouldBlockExistingAccountSignIn(strandedCount, strandedTakes)) {
-      // Nothing to carry across, so nothing to mint.
+    // Whether the anonymous account holds anything the switch would strand. Either way a claim is
+    // minted and redeemed below: claim_anonymous_data is the only thing that deletes an anonymous
+    // account, so skipping it for an empty one left the account, its profile and its seeded prompts
+    // behind for good (GOO-547). But when nothing is at stake the claim is housekeeping, and no
+    // failure of it may refuse the sign-in or report a journal that did not move.
+    const carrying = shouldBlockExistingAccountSignIn(strandedCount, strandedTakes);
+    const signInWithoutClaim = async (): Promise<User | null> => {
       const { data, error } = await supabase.auth.signInWithIdToken(credentials);
       if (error) throw error;
       return data.user;
-    }
+    };
+
+    // No session means no anonymous account to delete, so there is nothing to mint for.
+    if (!carrying && !(await hasLocalSession())) return signInWithoutClaim();
 
     // A claim must be minted NOW, while the session is still anonymous: it is the
     // only moment we can prove we hold this account, and `create_merge_claim`
@@ -720,8 +738,9 @@ async function signInToExistingAccount(
       ));
     } catch (e) {
       // Without a claim there is no way to carry the journal across, so fall back to the old
-      // behaviour: refuse, rather than sign in and strand it.
+      // behaviour: refuse, rather than sign in and strand it. With nothing to carry, sign in anyway.
       Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
+      if (!carrying) return signInWithoutClaim();
       throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes, strandedConsentWaiting);
     }
     claimTokens.recordMint(claimToken, mintStartedAt, sourceUid);
@@ -760,6 +779,7 @@ async function signInToExistingAccount(
       // is retired, best-effort, so no later permanent session binds and redeems it; the claims
       // that were there before are untouched.
       if (saveAttempted) await removeClaim(claimToken);
+      if (!carrying) return signInWithoutClaim();
       throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes, strandedConsentWaiting);
     }
     // Takes with no owner at all (recorded with no session) belong to the anonymous account being
@@ -780,16 +800,23 @@ async function signInToExistingAccount(
       throw e;
     }
 
+    // An empty account's claim is dropped on a failed switch, and the switch's own error stands,
+    // as it did before this path minted: a "merge deferred" would promise a journal there is not.
+    const switchFailed = async (original: unknown): Promise<unknown> => {
+      if (carrying) return failedSwitchError(sourceUid, claimToken, original);
+      await removeClaim(claimToken);
+      return original;
+    };
     let switched: Awaited<ReturnType<typeof supabase.auth.signInWithIdToken>>;
     try {
       switched = await supabase.auth.signInWithIdToken(credentials);
     } catch (e) {
-      throw await failedSwitchError(sourceUid, claimToken, e);
+      throw await switchFailed(e);
     }
-    if (switched.error) throw await failedSwitchError(sourceUid, claimToken, switched.error);
+    if (switched.error) throw await switchFailed(switched.error);
     const user = switched.data.user;
     if (!user?.id) {
-      throw await failedSwitchError(sourceUid, claimToken, new Error('signInWithIdToken returned no user'));
+      throw await switchFailed(new Error('signInWithIdToken returned no user'));
     }
 
     // Record where this claim is meant to go BEFORE trying to redeem it, so a refused or
@@ -820,8 +847,15 @@ async function signInToExistingAccount(
     // is untouched and stays pending for the account that is live (GOO-557).
     if (!isSessionMismatch(redeemed.error)) {
       Sentry.captureException(toError(redeemed.error), {
-        tags: { flow: 'claimAnonymousData', aborted: String(redeemed.aborted) },
+        tags: { flow: 'claimAnonymousData', aborted: String(redeemed.aborted), empty: String(!carrying) },
       });
+    }
+    // An empty account's claim is not kept for a retry. A retry that ended in claim_not_found
+    // would tell the user their journal could not be moved, when there was nothing to move. The
+    // empty account is left behind, as it was before this path minted.
+    if (!carrying) {
+      await removeClaim(claimToken);
+      return user;
     }
     // Signed in, but the journal has not moved. Nothing is lost — the claim is
     // unconsumed and the anonymous account is intact — but the user's entries are

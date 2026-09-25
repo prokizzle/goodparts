@@ -98,7 +98,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   entries: [], parts: [], mentions: [], insights: [],
   pipelineStatuses: {}, pipelineErrors: {}, entryIds: [],
   hasMoreEntries: false, isLoadingMore: false, entriesPageError: null,
-  trialEntriesUsed: 0,
+  trialEntriesUsed: null,
   subscriptionStatus: null,
   serverPrompts: [],
   pendingTranscriptions: [],
@@ -124,7 +124,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       hasMoreEntries: false,
       isLoadingMore: false,
       entriesPageError: null,
-      trialEntriesUsed: 0,
+      trialEntriesUsed: null,
       subscriptionStatus: null,
       serverPrompts: [],
       pendingTranscriptions: pendingTranscriptionsAfterSessionChange(get().pendingTranscriptions),
@@ -574,11 +574,18 @@ export const useJournalStore = create<JournalState>((set, get) => ({
             return [];
           }),
           // A profile-fetch failure must not blank the whole screen; keep the
-          // current trial count + subscription status for this load.
-          sb.loadProfile().catch(() => ({
-            trialEntriesUsed: get().trialEntriesUsed,
-            subscriptionStatus: get().subscriptionStatus,
-          })),
+          // current trial count + subscription status for this load. The count kept is
+          // whatever this account last loaded, or null when it never has (GOO-547): the
+          // initial value is "not loaded", never zero.
+          sb.loadProfile().catch((e) => {
+            Sentry.captureException(toError(e), {
+              tags: { module: 'journal', flow: 'initialize', operation: 'loadProfile' },
+            });
+            return {
+              trialEntriesUsed: get().trialEntriesUsed,
+              subscriptionStatus: get().subscriptionStatus,
+            };
+          }),
           // Prompts are non-critical; keep the current set on a fetch failure.
           sb.loadPrompts(20).catch(() => get().serverPrompts),
         ]);

@@ -47,6 +47,13 @@ describe('shouldBlockRecordingForTrial (GOO-484)', () => {
     expect(shouldBlockRecordingForTrial({ ...base, rcReady: false })).toBe(false);
     expect(shouldBlockRecordingForTrial({ ...base, rcError: 'configure failed' })).toBe(false);
   });
+  // GOO-547: before a profile read has answered for this account the count is null, not 0. The
+  // gate fails open on it: mostly a new user's first session, and the server's trial_exhausted
+  // still opens the paywall for someone who really is out of takes.
+  it('fails open on a count that has never been read', () => {
+    expect(shouldBlockRecordingForTrial({ ...base, trialEntriesUsed: null })).toBe(false);
+    expect(shouldBlockRecordingForTrial({ ...base, trialEntriesUsed: null, subscribed: true })).toBe(false);
+  });
 });
 
 describe('isTrialExhaustedError', () => {

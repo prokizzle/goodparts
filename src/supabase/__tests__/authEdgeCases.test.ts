@@ -517,3 +517,103 @@ describe('backstops that keep a throw from escaping', () => {
     await expect(loadAuth().nativeSignIn('apple')).rejects.toBe(failure);
   });
 });
+
+describe('nativeSignIn: an empty anonymous session is claimed too (GOO-547)', () => {
+  // Nothing to carry across used to mean nothing minted, so claim_anonymous_data never ran and the
+  // empty anonymous account, its profile and its seeded prompts were left behind forever. The claim
+  // is now minted and redeemed anyway, but only as housekeeping: with nothing at stake, no failure
+  // along the way may refuse the sign-in or tell the user their journal did not move.
+  function emptyAccount(): void {
+    existingAccount();
+    mockSupabase.from.mockReturnValue({
+      select: () => ({ abortSignal: () => Promise.resolve({ count: 0, error: null }) }),
+    });
+  }
+
+  it('mints, switches and redeems, so the empty account is deleted with the claim', async () => {
+    emptyAccount();
+    mockClaimAnonymousData.mockResolvedValue(undefined);
+    await expect(loadAuth().nativeSignIn('apple')).resolves.toEqual(PERM);
+    expect(mockCreateMergeClaim).toHaveBeenCalled();
+    expect(mockClaimAnonymousData).toHaveBeenCalledWith('tok', 'perm-b', expect.anything());
+    expect(storedClaims()).toEqual([]);
+  });
+
+  it('still signs in when the mint fails', async () => {
+    emptyAccount();
+    mockCreateMergeClaim.mockRejectedValue(new Error('mint refused'));
+    await expect(loadAuth().nativeSignIn('apple')).resolves.toEqual(PERM);
+    expect(mockSupabase.auth.signInWithIdToken).toHaveBeenCalled();
+    expect(mockClaimAnonymousData).not.toHaveBeenCalled();
+  });
+
+  it('rethrows the switch error when the mint failed and the plain sign-in fails too', async () => {
+    emptyAccount();
+    mockCreateMergeClaim.mockRejectedValue(new Error('mint refused'));
+    const failure = new Error('switch refused');
+    mockSupabase.auth.signInWithIdToken.mockResolvedValue({ data: { user: null }, error: failure });
+    await expect(loadAuth().nativeSignIn('apple')).rejects.toBe(failure);
+  });
+
+  it('still signs in when the claim cannot be stored, and leaves no claim behind', async () => {
+    emptyAccount();
+    mockNativeRead.mode = 'throws';
+    await expect(loadAuth().nativeSignIn('apple')).resolves.toEqual(PERM);
+    expect(mockSupabase.auth.signInWithIdToken).toHaveBeenCalled();
+    expect(mockClaimAnonymousData).not.toHaveBeenCalled();
+    mockNativeRead.mode = 'ok';
+    expect(storedClaims()).toEqual([]);
+  });
+
+  it('signs in without a deferred-merge warning when the redemption fails, and drops the claim', async () => {
+    // A later retry of this claim could expire into a "your journal could not be moved" notice,
+    // which would be false: there was nothing to move.
+    emptyAccount();
+    mockClaimAnonymousData.mockRejectedValue(new Error('network'));
+    await expect(loadAuth().nativeSignIn('apple')).resolves.toEqual(PERM);
+    expect(storedClaims()).toEqual([]);
+    expect(mockCaptureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ flow: 'claimAnonymousData', empty: 'true' }) }),
+    );
+  });
+
+  it('rethrows a failed switch as it always did, and drops the claim', async () => {
+    emptyAccount();
+    const failure = new Error('switch refused');
+    mockSupabase.auth.signInWithIdToken.mockResolvedValue({ data: { user: null }, error: failure });
+    await expect(loadAuth().nativeSignIn('apple')).rejects.toBe(failure);
+    expect(storedClaims()).toEqual([]);
+  });
+
+  it('rethrows a switch that throws, and drops the claim', async () => {
+    emptyAccount();
+    const failure = new Error('network dropped');
+    mockSupabase.auth.signInWithIdToken.mockRejectedValue(failure);
+    await expect(loadAuth().nativeSignIn('apple')).rejects.toBe(failure);
+    expect(storedClaims()).toEqual([]);
+  });
+
+  it('rethrows a switch that returns no user, and drops the claim', async () => {
+    emptyAccount();
+    mockSupabase.auth.signInWithIdToken.mockResolvedValue({ data: { user: null }, error: null });
+    await expect(loadAuth().nativeSignIn('apple')).rejects.toThrow('signInWithIdToken returned no user');
+    expect(storedClaims()).toEqual([]);
+  });
+});
+
+describe('nativeSignIn: no session to claim (GOO-547)', () => {
+  it('signs straight in without minting when the session read throws or times out', async () => {
+    existingAccount();
+    mockPendingTakeCount.mockResolvedValue(0);
+    mockSupabase.from.mockReturnValue({
+      select: () => ({ abortSignal: () => Promise.resolve({ count: 0, error: null }) }),
+    });
+    // The count's own read sees an anonymous session; the check before the mint does not.
+    mockSupabase.auth.getSession
+      .mockResolvedValueOnce(session(ANON))
+      .mockRejectedValueOnce(new Error('keystore'));
+    await expect(loadAuth().nativeSignIn('apple')).resolves.toEqual(PERM);
+    expect(mockCreateMergeClaim).not.toHaveBeenCalled();
+  });
+});
