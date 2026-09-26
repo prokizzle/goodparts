@@ -2766,7 +2766,7 @@
     },
     {
       "name": "@revenuecat/purchases-js",
-      "version": "1.60.1",
+      "version": "1.63.1",
       "license": "MIT",
       "notice": null,
       "text": "875b11256a7673aa",
@@ -2775,7 +2775,7 @@
     },
     {
       "name": "@revenuecat/purchases-js-hybrid-mappings",
-      "version": "19.0.0",
+      "version": "19.2.0",
       "license": "MIT",
       "notice": null,
       "text": "70991dd0f2f075f2",
@@ -2784,7 +2784,7 @@
     },
     {
       "name": "@revenuecat/purchases-typescript-internal",
-      "version": "19.0.0",
+      "version": "19.2.0",
       "license": "MIT",
       "notice": null,
       "text": "70991dd0f2f075f2",
@@ -7236,7 +7236,7 @@
     },
     {
       "name": "react-native-purchases",
-      "version": "10.10.0",
+      "version": "10.10.1",
       "license": "MIT",
       "notice": null,
       "text": "875b11256a7673aa",
