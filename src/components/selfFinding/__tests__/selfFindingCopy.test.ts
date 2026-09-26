@@ -12,6 +12,7 @@ const EVERY_STRING: [string, string][] = [
   ['dated row lead', SELF_FINDING_LABELS.rowLead('Thu, Sep 24')],
   ['undated row lead', SELF_FINDING_LABELS.rowLead(null)],
   ['row word', SELF_FINDING_LABELS.rowWord('calm')],
+  ['handoff row', SELF_FINDING_LABELS.handoffRow('The Planner')],
 ];
 
 describe('SELF_FINDING_COPY', () => {

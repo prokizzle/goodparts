@@ -5,6 +5,7 @@ import { FontFamilies } from '../../design-tokens/typography';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 import { CrisisResourcesCard } from '../journal/CrisisResourcesCard';
 import { SELF_FINDING_COPY } from './selfFindingCopy';
+import { SelfFindingHandoff } from './SelfFindingHandoff';
 
 interface SelfFindingSavedPanelProps {
   /** The note as it was saved, or null: it gets the crisis resources an entry would (GOO-760). */
@@ -12,7 +13,10 @@ interface SelfFindingSavedPanelProps {
   onBackHome: () => void;
 }
 
-/** What replaces the closing inputs once a practice is saved (GOO-706), with the way home. */
+/**
+ * What replaces the closing inputs once a practice is saved (GOO-706), with the way home and an
+ * optional Visit with a part (GOO-707).
+ */
 export function SelfFindingSavedPanel({ note, onBackHome }: SelfFindingSavedPanelProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
@@ -23,6 +27,7 @@ export function SelfFindingSavedPanel({ note, onBackHome }: SelfFindingSavedPane
       </Text>
       <Text style={[type.body, styles.body]}>{SELF_FINDING_COPY.savedBody}</Text>
       <CrisisResourcesCard texts={[note]} />
+      <SelfFindingHandoff note={note} />
       <TouchableOpacity activeOpacity={ActiveOpacity} onPress={onBackHome} accessibilityRole="button" style={styles.back}>
         <Text style={[type.subheadline, styles.backText]}>{SELF_FINDING_COPY.backHome}</Text>
       </TouchableOpacity>

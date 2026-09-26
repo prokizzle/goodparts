@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-09-26 — Self-Finding: an optional Visit with a part after the practice (GOO-707)
+
+- Once a practice is saved, the saved panel offers "Visit a part next": the five parts seen most
+  recently, each a pill that opens that part's Visit (`/visit/[partId]`, GOO-609). "Back home"
+  stays under it and ends the practice as before. Nothing is chosen for the user.
+- No exile is offered. An exile's one Visit prompt turns toward the hurt and needs its go-deeper
+  consent, which the practice never reads, so part detail stays the only door to it. Every other
+  role has a prompt a Visit may ask without consent. The rule is `handoffParts`
+  (`selfFindingHandoffParts.ts`), and it asks `visitPromptChoice` with no grant rather than
+  listing roles, so it follows the prompt library. The Visit still reads the part's own consent
+  when it opens, as it does from part detail.
+- A note that reads as crisis offers no Visit: the saved panel shows the crisis resources
+  (GOO-760) and nothing that suggests more inner work.
+- The Visit replaces the practice on the stack, so leaving it goes where leaving the practice
+  would have. App only: no migration and no new RPC.
+
 ## 2026-09-26 — Self-Finding: a short written practice before recording (GOO-706)
 
 - Home has a quiet row under "Or just speak freely", "Find some calm first", which opens a new

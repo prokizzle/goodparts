@@ -44,6 +44,11 @@ export const SELF_FINDING_COPY = {
   savedBody: 'You can come back to this whenever you like.',
   backHome: 'Back home',
 
+  // Saved: the optional Visit after a practice (GOO-707). Never a next step the user owes.
+  handoffTitle: 'Visit a part next',
+  handoffBody: 'Optional. If a part came up while you were quiet, you can spend a moment with it now.',
+  handoffRowHint: 'Opens a short written Visit with this part.',
+
   // A failed save, one line per refusal a practice can meet.
   failedRetry: 'Couldn’t save this practice. Check your connection and try again.',
   failedClock: 'Couldn’t save this practice. Check that your device’s date and time are right, then try again.',
@@ -64,4 +69,6 @@ export const SELF_FINDING_LABELS = {
   /** A recent practice's label opens with its date, or with the bare word when it has none. */
   rowLead: (date: string | null): string => (date === null ? 'Practice.' : `Practice on ${date}.`),
   rowWord: (word: string): string => `You chose ${word}.`,
+  /** A part's row in the Visit offer, spoken as its button's name. */
+  handoffRow: (partName: string): string => `Visit ${partName}`,
 } as const;

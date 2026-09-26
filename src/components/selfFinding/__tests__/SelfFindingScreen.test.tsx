@@ -65,6 +65,7 @@ function mountStore(patch: Record<string, unknown> = {}) {
       uid: 'u1',
       sessionEpoch: 0,
       accountDataGeneration: 0,
+      parts: [],
       sessionIdentity: () => ({ uid: store.getState().uid, epoch: store.getState().sessionEpoch }),
       ...patch,
     },
@@ -285,6 +286,67 @@ describe('saving', () => {
     expect(screen.queryByRole('button', { name: SELF_FINDING_COPY.save })).toBeNull();
     await fireEvent.press(button(SELF_FINDING_COPY.backHome));
     expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+// GOO-707: after a saved practice, an optional Visit with a part. Nothing is chosen for the user,
+// no exile is offered (the practice read no consent), and "Back home" stays the way out.
+describe('the Visit offer', () => {
+  const PARTS = [
+    { id: 'p-planner', name: 'The Planner', canonicalName: 'the_planner', roleCategory: 'manager', lastSeen: new Date('2026-09-20') },
+    { id: 'p-kid', name: 'The Kid', canonicalName: 'the_kid', roleCategory: 'exile', lastSeen: new Date('2026-09-25') },
+    { id: 'p-joker', name: 'The Joker', canonicalName: 'the_joker', roleCategory: 'protector', lastSeen: new Date('2026-09-24') },
+  ];
+
+  it('offers a Visit with the parts a Visit can ask without consent, newest first, never an exile', async () => {
+    mountStore({ parts: PARTS });
+    await openAndClose();
+    await fireEvent.press(saveButton());
+
+    expect(await screen.findByRole('header', { name: SELF_FINDING_COPY.handoffTitle })).toBeTruthy();
+    const offered = screen.getAllByRole('button', { name: /^Visit / }).map((b) => b.props.accessibilityLabel);
+    expect(offered).toEqual(['Visit The Joker', 'Visit The Planner']);
+    expect(screen.queryByRole('button', { name: 'Visit The Kid' })).toBeNull();
+  });
+
+  it('opens the chosen part’s Visit in place of the saved practice', async () => {
+    mountStore({ parts: PARTS });
+    await openAndClose();
+    await fireEvent.press(saveButton());
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Visit The Planner' }));
+    expect(mockReplace).toHaveBeenCalledWith({ pathname: '/visit/[partId]', params: { partId: 'p-planner' } });
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it('leaves the practice alone for "Back home": the offer is never a step to take', async () => {
+    mountStore({ parts: PARTS });
+    await openAndClose();
+    await fireEvent.press(saveButton());
+
+    await fireEvent.press(await screen.findByRole('button', { name: SELF_FINDING_COPY.backHome }));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('offers nothing when there is no part to visit', async () => {
+    mountStore({ parts: [PARTS[1]] });
+    await openAndClose();
+    await fireEvent.press(saveButton());
+
+    await screen.findByRole('header', { name: SELF_FINDING_COPY.savedTitle });
+    expect(screen.queryByText(SELF_FINDING_COPY.handoffTitle)).toBeNull();
+  });
+
+  it('offers no Visit after a crisis note, only the resources', async () => {
+    mountStore({ parts: PARTS });
+    await openAndClose();
+    await fireEvent.changeText(noteField(), CRISIS_NOTE);
+    await fireEvent.press(saveButton());
+
+    await screen.findByRole('header', { name: SELF_FINDING_COPY.savedTitle });
+    expect(screen.getByText(CRISIS_RESOURCES.heading)).toBeTruthy();
+    expect(screen.queryByText(SELF_FINDING_COPY.handoffTitle)).toBeNull();
   });
 });
 
