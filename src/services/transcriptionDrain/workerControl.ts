@@ -45,6 +45,15 @@ export function abortWorkerJob(jobId: string): void {
   if (queueRuntime.workerJob?.jobId === jobId) queueRuntime.workerJob.controller.abort();
 }
 
+/**
+ * The held job's signal when the worker holds this take, else undefined. For the steps the worker
+ * runs through `TranscriptionCallbacks`, which carry the job id but not the signal: the provider's
+ * saves read it here, so a purchase-sync wait ends when the take is discarded (GOO-764).
+ */
+export function workerJobSignal(jobId: string): AbortSignal | undefined {
+  return queueRuntime.workerJob?.jobId === jobId ? queueRuntime.workerJob.controller.signal : undefined;
+}
+
 export function releaseWorkerJob(): void {
   const held = queueRuntime.workerJob;
   queueRuntime.workerJob = null;

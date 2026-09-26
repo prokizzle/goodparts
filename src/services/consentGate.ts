@@ -21,10 +21,11 @@
 /**
  * The server's marker for a withdrawn account.
  *
- * Matched as a substring, not for equality. The two admit paths deliver it differently: the
- * short path rethrows the bare code, while the cloud path goes through `fromPostgrestError`,
- * which renders `${message} [code=P0001]`. An equality check would recognise only the first —
- * the identical mistake `audioCleanupPolicy` had to correct for the `_no_entry` codes.
+ * Matched as a substring, not for equality. Both admit paths throw supabase-js's error through
+ * `fromPostgrestError`, which renders `${message} [code=P0001]`, so the thrown message carries the
+ * marker rather than equalling it. An equality check would recognise only a bare string — the
+ * identical mistake `audioCleanupPolicy` had to correct for the `_no_entry` codes, and
+ * `data/trial.ts` for `trial_exhausted` (GOO-764).
  */
 export const CONSENT_WITHDRAWN_MARKER = 'processing_withdrawn';
 

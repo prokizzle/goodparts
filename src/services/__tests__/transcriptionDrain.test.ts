@@ -1,4 +1,5 @@
 import { fromPostgrestError } from '../../utils/errors';
+import { DAILY_LIMIT_MESSAGE, SAVE_GATE_MESSAGE } from '../recordingFlowMessages';
 import type { TranscriptionJob } from '../transcriptionQueue';
 import type { TranscriptionCallbacks } from '../recording';
 
@@ -477,5 +478,25 @@ it('keeps an unmerged subject on the same server rejection', async () => {
   await run();
   expect(runtime.persistedJobs[0].subject).toEqual({ kind: 'part', id: 'unowned' });
   expect(callbacks.onFailed.mock.calls[0][1]).not.toContain('regular entry');
+  expect(mockDeleteWav).not.toHaveBeenCalled();
+});
+
+// GOO-764. The daily cap refuses a subscriber as readily as a free user, so its card cannot say
+// "out of free entries". Each gate gets its own copy, on both admit paths, as the paths throw it.
+it.each([
+  ['trial_exhausted', 10, SAVE_GATE_MESSAGE],
+  ['trial_exhausted', 200, SAVE_GATE_MESSAGE],
+  ['daily_quota_exceeded', 10, DAILY_LIMIT_MESSAGE],
+  ['daily_quota_exceeded', 200, DAILY_LIMIT_MESSAGE],
+])('fails a take refused with %s (%ss) with that gate\'s copy, unreported, the recording kept', async (code, durationSec, copy) => {
+  queue({ durationSec });
+  const refusal = fromPostgrestError({ message: code, code: 'P0001' });
+  callbacks.onTranscribed.mockRejectedValue(refusal);
+  callbacks.onAudioUploaded.mockRejectedValue(refusal);
+  const running = run();
+  await jest.runAllTimersAsync(); await running;
+  expect(callbacks.onFailed).toHaveBeenCalledWith('1', copy);
+  expect(mockCapture).not.toHaveBeenCalled();
+  expect(runtime.persistedJobs).toHaveLength(1);
   expect(mockDeleteWav).not.toHaveBeenCalled();
 });

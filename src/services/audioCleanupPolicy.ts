@@ -2,7 +2,9 @@
 // object fails, the uploader has to decide whether to delete that object. This
 // module owns that decision as a pure predicate so the choice is testable
 // independently of recording.ts's native-touching drain loop.
-import { isExpectedGateRejection } from '../data/trial';
+import { isExpectedGateRejection, isTrialExhaustedError } from '../data/trial';
+import { withoutPostgrestDetail } from '../utils/errors';
+import { PurchaseSyncCancelledError, PurchaseUnconfirmedError } from './purchaseSyncAdmission';
 
 /**
  * Rejection message used when no transcription callback is wired yet. The admit
@@ -75,19 +77,16 @@ function errorMessage(e: unknown): string {
   return (e as { message?: string }).message ?? '';
 }
 
-/**
- * Strip the PostgREST detail block `fromPostgrestError` appends, so a wrapped code still matches.
+/*
+ * The PostgREST detail block `fromPostgrestError` appends is stripped before the lookup below, so
+ * a wrapped code still matches.
  *
- * The two admit paths reach this predicate with DIFFERENT message shapes for the same server
- * rejection. The short path rethrows the bare code; the long cloud path (an async upload, where
- * `runAsyncCloudUpload` consults this after `submitAudioEntry` throws) goes through
- * `fromPostgrestError`, which renders `${message} [code=42501]`. An exact-set lookup recognised
- * only the first, so on the cloud path even a `_no_entry` code — the codes that PROVE no server
- * row references the object — fell through to `false` and the upload was retained. A later
- * Discard then removes only the local WAV, leaving an orphaned Storage object behind per failure.
- *
- * Anchored to the end and restricted to the three keys `fromPostgrestError` emits, so it cannot
- * eat a bracketed fragment that is genuinely part of a server message.
+ * The long cloud path (an async upload, where `runAsyncCloudUpload` consults this after
+ * `submitAudioEntry` throws) goes through `fromPostgrestError`, which renders
+ * `${message} [code=42501]`. An exact-set lookup recognised only the bare code, so on the cloud
+ * path even a `_no_entry` code — the codes that PROVE no server row references the object — fell
+ * through to `false` and the upload was retained. A later Discard then removes only the local WAV,
+ * leaving an orphaned Storage object behind per failure.
  *
  * Deliberately does NOT relax the match in any other way. The suffix convention is what makes
  * this predicate safe: `subject_not_owned_no_entry` proves no entry row exists, while the
@@ -95,9 +94,6 @@ function errorMessage(e: unknown): string {
  * audio MUST be kept. Normalising only the wrapper keeps those two as distinct as they were, and
  * an unrecognised message still falls through to `false`.
  */
-function withoutPostgrestDetail(message: string): string {
-  return message.replace(/\s\[(?:code|details|hint)=[^\]]*\]$/, '');
-}
 
 /**
  * Whether deleting the just-uploaded audio object is safe after `admit` failed.
@@ -105,7 +101,11 @@ function withoutPostgrestDetail(message: string): string {
  * Returns `true` ONLY when the failure proves no entry references the object:
  * an expected trial/quota gate rejection, one of the server's pre-insert
  * rejections, or a local "no callback wired" rejection that never reached the
- * network.
+ * network. A `PurchaseUnconfirmedError` counts when its cause, the refusal its
+ * last admit ended on, is the trial gate's (GOO-764): that refusal proves the
+ * same as the gate itself, and Retry uploads the WAV afresh. So does a
+ * `PurchaseSyncCancelledError`, a take discarded while it waited: the discard
+ * deletes the WAV and the record but never the object, so it goes here.
  *
  * A timeout or a dropped connection proves nothing. `withStoreTimeout`
  * (src/store/journalStore.ts) rejects its promise but cannot cancel the
@@ -121,6 +121,9 @@ function withoutPostgrestDetail(message: string): string {
  */
 export function shouldDiscardUploadedAudio(e: unknown): boolean {
   if (isExpectedGateRejection(e)) return true;
+  if (e instanceof PurchaseUnconfirmedError || e instanceof PurchaseSyncCancelledError) {
+    return isTrialExhaustedError(e.cause);
+  }
   const message = withoutPostgrestDetail(errorMessage(e));
   return (
     message === TRANSCRIPTION_HANDLER_UNCONFIGURED ||

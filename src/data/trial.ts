@@ -1,3 +1,6 @@
+import { withoutPostgrestDetail } from '../utils/errors';
+import { DAILY_LIMIT_MESSAGE, SAVE_GATE_MESSAGE } from '../services/recordingFlowMessages';
+
 // Free-trial gate, mirrored from the server-side submit_entry function
 // (c_trial_limit = 5). Subscribed users are never trial-blocked. The client
 // uses this to show the paywall BEFORE recording rather than after the entry is
@@ -54,21 +57,37 @@ export function shouldBlockRecordingForTrial(inputs: TrialGateInputs): boolean {
   return isTrialBlocked(inputs.trialEntriesUsed, inputs.subscribed);
 }
 
+// The rejection code a thrown admit error carries. Both admit paths throw supabase-js's error
+// through fromPostgrestError, which appends the SQLSTATE, so what arrives is
+// `trial_exhausted [code=P0001]`, never the bare code. Compared bare, neither check below ever
+// matched a real refusal (GOO-764).
+function rejectionCode(e: unknown): string {
+  if (typeof e !== 'object' || e === null) return '';
+  const message = (e as { message?: unknown }).message;
+  return typeof message === 'string' ? withoutPostgrestDetail(message) : '';
+}
+
 // The submit_entry RPC raises `trial_exhausted` (Postgres P0001) when a free
 // user is over the cap. Backstop for when the client pre-check was stale.
 export function isTrialExhaustedError(e: unknown): boolean {
-  return (
-    typeof e === 'object' &&
-    e !== null &&
-    (e as { message?: unknown }).message === 'trial_exhausted'
-  );
+  return rejectionCode(e) === 'trial_exhausted';
 }
 
 // Expected, by-design submit_entry gate rejections (handled by the paywall / a
 // quota message) — NOT bugs, so they shouldn't be reported to Sentry as errors.
-const EXPECTED_GATE_MESSAGES = new Set(['trial_exhausted', 'daily_quota_exceeded']);
+// Each carries the failed card's copy. A Map rather than an object literal, so a
+// code can never reach an inherited member such as `constructor`.
+const GATE_REJECTION_COPY: ReadonlyMap<string, string> = new Map([
+  ['trial_exhausted', SAVE_GATE_MESSAGE],
+  // Subscribers hit the daily cap as well, so it cannot borrow the trial copy (GOO-764).
+  ['daily_quota_exceeded', DAILY_LIMIT_MESSAGE],
+]);
 
 export function isExpectedGateRejection(e: unknown): boolean {
-  if (typeof e !== 'object' || e === null) return false;
-  return EXPECTED_GATE_MESSAGES.has((e as { message?: string }).message ?? '');
+  return GATE_REJECTION_COPY.has(rejectionCode(e));
+}
+
+/** The failed card's copy for a gate rejection, or null when `e` is not one. */
+export function gateRejectionMessage(e: unknown): string | null {
+  return GATE_REJECTION_COPY.get(rejectionCode(e)) ?? null;
 }

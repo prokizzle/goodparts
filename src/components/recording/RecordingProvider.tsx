@@ -5,7 +5,8 @@ import { useJournalStore } from '../../store/journalStore';
 import { resumeTranscriptionForSession } from '../../services/recording';
 import { useRevenueCat } from '../../revenuecat/provider';
 import { PaywallView } from '../PaywallView';
-import { isTrialExhaustedError, shouldBlockRecordingForTrial } from '../../data/trial';
+import { shouldBlockRecordingForTrial } from '../../data/trial';
+import { admitWhilePurchaseSyncs, type PurchaseSyncDeps } from '../../services/purchaseSyncAdmission';
 import type { ReflectSubject, ReflectSubjectRef } from '../../data/reflectSubject';
 import type { PendingTranscription } from '../../store/pendingTranscriptions';
 import { useWhisperModelPreparation } from '../../hooks/useWhisperModelPreparation';
@@ -14,7 +15,7 @@ import { RecordModal } from './RecordModal';
 import { RecordingSheet } from './RecordingSheet';
 import { shouldShowRecordingSheet } from './recordingSheetState';
 import { formatRecordingDuration } from '../../services/recordingFlowMessages';
-import { isRecordingActive, markJobSubmitted } from '../../services/recording';
+import { isRecordingActive, markJobSubmitted, workerJobSignal } from '../../services/recording';
 import { TranscriptionConsentModal } from './TranscriptionConsentModal';
 import {
   activeTranscriberId,
@@ -177,7 +178,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const uid = useJournalStore((s) => s.uid);
   const trialEntriesUsed = useJournalStore((s) => s.trialEntriesUsed);
   const subscriptionStatus = useJournalStore((s) => s.subscriptionStatus);
-  const { isPro, isReady: rcReady, error: rcError, productsUnavailable } = useRevenueCat();
+  const { isPro, isReady: rcReady, error: rcError, productsUnavailable, refreshEntitlement } = useRevenueCat();
 
   // Queued takes are owned by the session that recorded them, and the startup sweep runs
   // on mount BEFORE auth resolves a uid — so the session-dependent half of startup (adopt
@@ -280,9 +281,32 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
 
   const subscribed = isPro || subscriptionStatus === 'active' || subscriptionStatus === 'inGracePeriod';
 
+  // What a save does with the server's trial refusal (GOO-764). The entitlement is read through
+  // refs at each refusal: the drain calls a save long after the render that wired it, and a
+  // purchase can land while a take waits. At the first refusal RevenueCat is asked afresh, since
+  // isPro is its cached answer; the refresh updates isPro, which the later refusals read. With the
+  // entitlement, the take waits for the webhook to reach the server and is admitted again; without
+  // it, the paywall opens. See purchaseSyncAdmission.ts.
+  const isProRef = useRef(isPro);
+  isProRef.current = isPro;
+  const refreshEntitlementRef = useRef(refreshEntitlement);
+  refreshEntitlementRef.current = refreshEntitlement;
+  const purchaseSync = useMemo<PurchaseSyncDeps>(
+    () => ({
+      isEntitled: () => isProRef.current,
+      refreshEntitlement: () => refreshEntitlementRef.current(),
+      openPaywall: () => setPaywallVisible(true),
+    }),
+    [],
+  );
+
   // Backstop: if the client trial pre-check was stale and submit_entry rejects
-  // with the server trial gate, show the paywall. Re-throw so the background
-  // worker routes the take to a 'failed' card (the WAV + queue meta are retained).
+  // with the server trial gate, show the paywall, unless the device already holds the
+  // entitlement (purchaseSync above). A take still refused is re-thrown so the background
+  // worker routes it to a 'failed' card (the WAV + queue meta are retained).
+  // The drain calls both saves while its worker holds the take, so the worker's signal for this
+  // job is the take's discard signal: a Discard ends the wait at once, and the take is not
+  // admitted again (workerJobSignal, PurchaseSyncCancelledError).
   const saveEntry = useCallback(
     async (
       transcript: string,
@@ -292,27 +316,29 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       clientKey: string,
       subject: ReflectSubjectRef | null,
       ownerUid: string | null,
-    ) => {
-      try {
-        return await addEntry(transcript, audioDuration, promptId, {
-          onEntrySubmitted: (entryId) => markJobSubmitted(jobId, entryId),
-          clientKey,
-          subject,
-          // The account that recorded the take, so the server refuses the save if the
-          // session has since moved to a different one (GOO-557).
-          expectedUid: ownerUid,
-        });
-      } catch (e) {
-        if (isTrialExhaustedError(e)) setPaywallVisible(true);
-        throw e;
-      }
-    },
-    [addEntry],
+    ) =>
+      admitWhilePurchaseSyncs(
+        () =>
+          addEntry(transcript, audioDuration, promptId, {
+            onEntrySubmitted: (entryId) => markJobSubmitted(jobId, entryId),
+            clientKey,
+            subject,
+            // The account that recorded the take, so the server refuses the save if the
+            // session has since moved to a different one (GOO-557).
+            expectedUid: ownerUid,
+          }),
+        purchaseSync,
+        workerJobSignal(jobId),
+      ),
+    [addEntry, purchaseSync],
   );
 
   // Long cloud takes route through submit_audio_entry instead of submit_entry,
   // but it's gated by the same trial/quota check server-side — same paywall
-  // backstop as saveEntry above.
+  // backstop, and the same wait for a purchase, as saveEntry above. The upload stays
+  // in Storage while the take waits: the retry admits the same object. A take still
+  // refused after the waits frees it (audioCleanupPolicy.ts), and Retry uploads afresh;
+  // so does a take discarded in the wait, since the discard never deletes the object.
   const submitAudioEntry = useCallback(
     async (
       storagePath: string,
@@ -321,19 +347,18 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       jobId: string,
       subject: ReflectSubjectRef | null,
       ownerUid: string | null,
-    ) => {
-      try {
-        return await storeSubmitAudioEntry(storagePath, audioDuration, promptId, {
-          onEntrySubmitted: (entryId) => markJobSubmitted(jobId, entryId),
-          subject,
-          expectedUid: ownerUid,
-        });
-      } catch (e) {
-        if (isTrialExhaustedError(e)) setPaywallVisible(true);
-        throw e;
-      }
-    },
-    [storeSubmitAudioEntry],
+    ) =>
+      admitWhilePurchaseSyncs(
+        () =>
+          storeSubmitAudioEntry(storagePath, audioDuration, promptId, {
+            onEntrySubmitted: (entryId) => markJobSubmitted(jobId, entryId),
+            subject,
+            expectedUid: ownerUid,
+          }),
+        purchaseSync,
+        workerJobSignal(jobId),
+      ),
+    [storeSubmitAudioEntry, purchaseSync],
   );
 
   const { isRecording: recording, duration, partialTranscript, error, hint, handleMic, clearStatus, stop, audioLevel, adoptedStartPending } =

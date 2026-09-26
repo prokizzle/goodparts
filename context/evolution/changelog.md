@@ -1,5 +1,66 @@
 # Changelog
 
+## 2026-09-26 — A take refused while a purchase reaches the server waits for it (GOO-764)
+
+- The backend half of GOO-764 makes the free-trial gate refuse an account whose
+  `subscription_status` is NULL. A first-time buyer's status stays NULL until RevenueCat's webhook
+  reaches the worker, seconds normally and minutes on a retried delivery, while the app unlocks at
+  once from the SDK's `isPro` (decision 007). A take admitted in between is refused with
+  `trial_exhausted`, and the app was written to answer that with the paywall and a failed card,
+  asking someone who has just paid to pay again.
+- `services/purchaseSyncAdmission.ts` now decides. Refused while the device holds the entitlement,
+  the take stays in the drain: no paywall, and the same admit tried again after 2, 5, 10 and 20
+  seconds (37 in all, under a minute because the drain holds its one worker for it). The admit is
+  idempotent on the client key and the object path, and is itself the server read between tries.
+  Still refused after that, the take fails with `PURCHASE_UNCONFIRMED_MESSAGE` ("Your purchase is
+  still being confirmed…") and Retry, and is reported to Sentry. With no entitlement, the paywall
+  opens as before. `RecordingProvider`'s `saveEntry` and `submitAudioEntry` both run through it.
+- "Holds the entitlement" is asked of RevenueCat afresh at the first refusal. `isPro` is the SDK's
+  cached customer info, which `RevenueCatProvider` refreshes only at launch, sign-in, purchase,
+  restore and on the Settings tab, so a subscription that lapsed or was transferred away can still
+  read as held, and trusting it would walk that user through every wait to "still being confirmed"
+  instead of the paywall. The provider's new `refreshEntitlement` drops the SDK's cache, fetches
+  through the same refresh path (which updates `isPro`), and answers; the later refusals read
+  `isPro` through a ref, so a purchase that lands while a take is in the drain counts. Only when
+  RevenueCat cannot be asked does the cached answer decide.
+- A long take that ends on `PURCHASE_UNCONFIRMED_MESSAGE` no longer leaves its upload behind. Retry
+  uploads the WAV afresh, so the kept object was orphaned in `entry-audio`, and Discard never
+  removed it. `PurchaseUnconfirmedError` now carries the refusal it ended on as its `cause`, and
+  `shouldDiscardUploadedAudio` deletes the object on its strength: the gate raises
+  `trial_exhausted` only where no entry references the object. The WAV stays on the device.
+- A take in the wait can be discarded, since Retry puts a failed take back in it, and the wait
+  ignored that. `discardTranscription` aborts the worker's signal and waits for the worker to let
+  go before deleting, so the discard sat out the rest of the 37 seconds, and the loop then admitted
+  the take again: an entry for a recording the user had thrown away. `admitWhilePurchaseSyncs` now
+  takes the take's discard signal, which `RecordingProvider` reads with the new `workerJobSignal`
+  (`transcriptionDrain/workerControl.ts`). Its abort ends the wait, and the first refusal's
+  RevenueCat read, which nothing in the app bounds. The loop checks it at each trial refusal,
+  before and after that read, and before each re-admit, so a take discarded while an admit or the
+  read was in flight never opens the paywall. It throws `PurchaseSyncCancelledError`, which the
+  drain lets go like the transcriber's `TranscribeCancelledError`: `handleTranscriptionFailure`
+  finds the discard in flight first, so no card, no Sentry event, no paywall. The discard deletes
+  the WAV and the record but never a long take's Storage object, so `shouldDiscardUploadedAudio`
+  frees the Retry's upload once, on the refusal the error carries. Pinned for both paths in
+  `RecordingProviderPurchaseSync.test.tsx` and in `purchaseSyncAdmission.test.ts`.
+- The refusal was never recognised on the Supabase path. Both admits throw through
+  `fromPostgrestError`, which renders `trial_exhausted [code=P0001]`, and `isTrialExhaustedError`
+  and `isExpectedGateRejection` compared the bare code. So the paywall never opened on a server
+  refusal, the failed card showed that token, the drain reported an expected gate to Sentry, and a
+  long take's upload was kept. Both now strip the detail block first, with
+  `withoutPostgrestDetail` moved from `audioCleanupPolicy.ts` to `utils/errors.ts`. The same fix
+  reaches `daily_quota_exceeded`, which subscribers hit too at 50 a day, so the gate copy is now
+  chosen per code: `gateRejectionMessage` in `data/trial.ts` gives `SAVE_GATE_MESSAGE` for the
+  trial and `DAILY_LIMIT_MESSAGE` ("You've reached today's limit of 50 entries…") for the cap,
+  never "out of free entries". Both constants now live in `recordingFlowMessages.ts`.
+- `RecordingProviderPurchaseSync.test.tsx` drives a queued short and long take through the real
+  drain into the provider: admitted after the server flips, failed with the purchase copy and the
+  long take's upload deleted after the schedule and then saved by Retry, admitted when the
+  purchase lands mid-drain, the paywall at once when RevenueCat no longer confirms a cached
+  entitlement, the cached answer when RevenueCat cannot be asked, and the paywall with the gate
+  copy and the upload deleted without an entitlement. `src/` only, so the fingerprint is unchanged
+  and this ships as an OTA. The worker half (a TRANSFER whose donor was deleted) is in the backend
+  changelog.
+
 ## 2026-09-26 — Session Prep marked parked (GOO-762)
 
 - Decision 021 now reads Parked (owner, 2026-09-25): the packet will not be built as specced. It

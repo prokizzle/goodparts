@@ -1,4 +1,13 @@
-import { isTrialBlocked, isTrialExhaustedError, shouldBlockRecordingForTrial, isExpectedGateRejection, TRIAL_LIMIT } from '../trial';
+import { fromPostgrestError } from '../../utils/errors';
+import { DAILY_LIMIT_MESSAGE, SAVE_GATE_MESSAGE } from '../../services/recordingFlowMessages';
+import {
+  isTrialBlocked,
+  isTrialExhaustedError,
+  shouldBlockRecordingForTrial,
+  isExpectedGateRejection,
+  gateRejectionMessage,
+  TRIAL_LIMIT,
+} from '../trial';
 
 describe('isTrialBlocked', () => {
   it('never blocks a subscriber, regardless of usage', () => {
@@ -61,8 +70,26 @@ describe('isTrialExhaustedError', () => {
     expect(isTrialExhaustedError({ code: 'P0001', message: 'trial_exhausted' })).toBe(true);
   });
 
+  // GOO-764. Both admit paths throw supabase-js's error through fromPostgrestError, which appends
+  // the SQLSTATE: what reaches the app is `trial_exhausted [code=P0001]`, never the bare code. An
+  // equality check missed it, so the paywall never opened on this refusal and the failed card
+  // showed the raw token.
+  it('detects the rejection as the admit paths throw it, wrapped with its PostgREST detail', () => {
+    const wrapped = fromPostgrestError({ message: 'trial_exhausted', code: 'P0001', details: null, hint: null });
+    expect(wrapped.message).toBe('trial_exhausted [code=P0001]');
+    expect(isTrialExhaustedError(wrapped)).toBe(true);
+    expect(isTrialExhaustedError(new Error('trial_exhausted [code=P0001 details=x hint=y]'))).toBe(true);
+  });
+
+  it('strips only a trailing PostgREST detail block, so a longer code or a bracketed message stays unknown', () => {
+    expect(isTrialExhaustedError(new Error('trial_exhausted [note=x]'))).toBe(false);
+    expect(isTrialExhaustedError(new Error('trial_exhausted_soon [code=P0001]'))).toBe(false);
+    expect(isTrialExhaustedError(new Error('not_trial_exhausted [code=P0001]'))).toBe(false);
+  });
+
   it('ignores other errors and non-objects', () => {
     expect(isTrialExhaustedError({ message: 'daily_quota_exceeded' })).toBe(false);
+    expect(isTrialExhaustedError({ message: 42 })).toBe(false);
     expect(isTrialExhaustedError(new Error('network'))).toBe(false);
     expect(isTrialExhaustedError(null)).toBe(false);
     expect(isTrialExhaustedError('trial_exhausted')).toBe(false);
@@ -75,10 +102,53 @@ describe('isExpectedGateRejection', () => {
     expect(isExpectedGateRejection({ message: 'daily_quota_exceeded' })).toBe(true);
   });
 
+  it('matches them as the admit paths throw them, wrapped by fromPostgrestError', () => {
+    expect(isExpectedGateRejection(fromPostgrestError({ message: 'trial_exhausted', code: 'P0001' }))).toBe(true);
+    expect(isExpectedGateRejection(fromPostgrestError({ message: 'daily_quota_exceeded', code: 'P0001' }))).toBe(true);
+    expect(isExpectedGateRejection(new Error('permission denied [code=42501]'))).toBe(false);
+  });
+
   it('does not match genuine errors or non-objects', () => {
     expect(isExpectedGateRejection({ message: 'permission denied' })).toBe(false);
     expect(isExpectedGateRejection({})).toBe(false); // no message -> '' fallback
     expect(isExpectedGateRejection(new Error('network'))).toBe(false);
     expect(isExpectedGateRejection(null)).toBe(false);
+  });
+});
+
+describe('gateRejectionMessage', () => {
+  it('offers the subscription for the trial refusal, bare or wrapped', () => {
+    expect(gateRejectionMessage(fromPostgrestError({ message: 'trial_exhausted', code: 'P0001' }))).toBe(SAVE_GATE_MESSAGE);
+    expect(gateRejectionMessage({ message: 'trial_exhausted' })).toBe(SAVE_GATE_MESSAGE);
+  });
+
+  // GOO-764. The 50-a-day cap refuses subscribers as well as free users. Once the wrapped code was
+  // recognised as a gate, its card borrowed the trial copy and told a paying user they were out
+  // of free entries and should subscribe.
+  it('tells someone at the daily cap to come back tomorrow, never to subscribe', () => {
+    const copy = gateRejectionMessage(fromPostgrestError({ message: 'daily_quota_exceeded', code: 'P0001' }));
+    expect(copy).toBe(DAILY_LIMIT_MESSAGE);
+    expect(copy).not.toMatch(/subscribe|free/i);
+    expect(gateRejectionMessage({ message: 'daily_quota_exceeded' })).toBe(DAILY_LIMIT_MESSAGE);
+  });
+
+  it('has no copy for anything that is not a gate', () => {
+    expect(gateRejectionMessage(new Error('Network request failed'))).toBeNull();
+    expect(gateRejectionMessage(new Error('reanalyze_daily_quota_exceeded [code=P0001]'))).toBeNull();
+    // A lookup keyed on the code must not reach an object's inherited members.
+    expect(gateRejectionMessage({ message: 'constructor' })).toBeNull();
+    expect(gateRejectionMessage(null)).toBeNull();
+  });
+
+  it('agrees with isExpectedGateRejection on what a gate is', () => {
+    for (const e of [
+      { message: 'trial_exhausted' },
+      { message: 'daily_quota_exceeded [code=P0001]' },
+      { message: 'permission denied' },
+      { message: 'constructor' },
+      null,
+    ]) {
+      expect(gateRejectionMessage(e) !== null).toBe(isExpectedGateRejection(e));
+    }
   });
 });

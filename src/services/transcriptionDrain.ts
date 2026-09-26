@@ -8,5 +8,6 @@ export {
   notifyStranded,
   resumeConsentWaitingTakes,
   setActiveTranscriberResolver,
+  workerJobSignal,
   workerReleased,
 } from './transcriptionDrain/index';

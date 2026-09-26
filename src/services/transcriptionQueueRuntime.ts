@@ -11,10 +11,6 @@ import type { TranscriptionCallbacks } from './recording';
 // enqueued job not yet successfully saved or explicitly discarded. Value is
 // JSON.stringify(TranscriptionJob[]); no separate persistence DTO.
 export const TRANSCRIPTION_QUEUE_KEY = 'goodparts.transcriptionQueue.v1';
-// Failed-card copy when the SAVE (not the transcribe) was gated by the server
-// trial/quota. The take is safely on disk — the user subscribes, then taps Retry.
-export const SAVE_GATE_MESSAGE =
-  "You're out of free entries. Subscribe, then tap Retry to save this one.";
 // Bound the Storage upload for a long (async-path) cloud take. This leg runs
 // inside the SAME single-flight lock as whisper transcription: an unbounded
 // upload would wedge every later queued job — including unrelated short

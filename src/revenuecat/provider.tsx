@@ -44,12 +44,22 @@ interface RCContextValue {
    */
   loadProductsIfUnavailable: () => void;
   refreshCustomerInfo: () => Promise<CustomerInfo>;
+  /**
+   * Drop RevenueCat's cached customer info, fetch it afresh (which updates `isPro`), and resolve
+   * whether the entitlement is active. For a decision the cached answer is too stale to make: the
+   * server's trial refusal (GOO-764). Rejects when RevenueCat cannot be asked.
+   */
+  refreshEntitlement: () => Promise<boolean>;
   purchasePackage: (pkg: PurchasesPackage) => Promise<CustomerInfo>;
   purchaseProduct: (product: PurchasesStoreProduct) => Promise<CustomerInfo>;
   restorePurchases: () => Promise<CustomerInfo>;
 }
 
 const RCContext = createContext<RCContextValue | null>(null);
+
+function hasActiveEntitlement(info: CustomerInfo | null): boolean {
+  return info?.entitlements.active[ENTITLEMENT_ID]?.isActive ?? false;
+}
 
 /** Where the live product-load cycle stands. */
 type ProductCycleState = 'idle' | 'loading' | 'loaded' | 'unavailable';
@@ -284,10 +294,13 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     if (uid) await runIdentify(uid);
   }, [uid, error, runIdentify]);
 
-  const isPro = customerInfo?.entitlements.active[ENTITLEMENT_ID]?.isActive ?? false;
+  const isPro = hasActiveEntitlement(customerInfo);
 
-  const refreshCustomerInfo = useCallback(async (): Promise<CustomerInfo> => {
+  // The one refresh path. `invalidateCache` makes the SDK fetch rather than answer from its cache,
+  // which it otherwise keeps for minutes.
+  const fetchCustomerInfo = useCallback(async (invalidateCache: boolean): Promise<CustomerInfo> => {
     try {
+      if (invalidateCache) await Purchases.invalidateCustomerInfoCache();
       const info = await Purchases.getCustomerInfo();
       setCustomerInfo(info);
       return info;
@@ -297,12 +310,23 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
           module: 'revenuecat',
           phase: 'refresh',
           operation: 'get_customer_info',
-          flow: 'refreshCustomerInfo',
+          flow: invalidateCache ? 'refreshEntitlement' : 'refreshCustomerInfo',
         },
       });
       throw e;
     }
   }, []);
+
+  const refreshCustomerInfo = useCallback(() => fetchCustomerInfo(false), [fetchCustomerInfo]);
+
+  const refreshEntitlement = useCallback(async (): Promise<boolean> => {
+    // Fast-fail like restorePurchases: with bootstrap failed the SDK isn't configured, and every
+    // call into it would only add a deep error to Sentry. The caller falls back to `isPro`.
+    if (error) {
+      throw new Error('Purchases are unavailable right now. Please try again later.');
+    }
+    return hasActiveEntitlement(await fetchCustomerInfo(true));
+  }, [error, fetchCustomerInfo]);
 
   const purchasePackage = useCallback(async (pkg: PurchasesPackage) => {
     try {
@@ -353,7 +377,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
   }, [error]);
 
   return (
-    <RCContext.Provider value={{ customerInfo, isPro, isReady, error, offerings, activeProducts, productsUnavailable, productsUnavailableReason, retryLoadProducts, loadProductsIfUnavailable, refreshCustomerInfo, purchasePackage, purchaseProduct, restorePurchases }}>
+    <RCContext.Provider value={{ customerInfo, isPro, isReady, error, offerings, activeProducts, productsUnavailable, productsUnavailableReason, retryLoadProducts, loadProductsIfUnavailable, refreshCustomerInfo, refreshEntitlement, purchasePackage, purchaseProduct, restorePurchases }}>
       {children}
     </RCContext.Provider>
   );

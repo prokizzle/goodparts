@@ -15,6 +15,22 @@ export const MIC_DENIED_ERROR = 'Microphone permission denied';
  *  copy is about saving, whatever the exception said (GOO-754). */
 export const SAVE_FAILED_MESSAGE = 'Could not save your recording. Try again.';
 
+/** Failed-card copy when the SAVE (not the transcribe) was refused by the server's free-trial gate.
+ *  The take is safely on disk: the user subscribes, then taps Retry. */
+export const SAVE_GATE_MESSAGE = "You're out of free entries. Subscribe, then tap Retry to save this one.";
+
+/** Failed-card copy when the save was refused by the server's daily cap, 50 new entries a day
+ *  (`c_daily_limit` in submit_entry and submit_audio_entry). Subscribers reach it too, so it never
+ *  mentions free entries or subscribing (GOO-764). The take is safely on disk for tomorrow. */
+export const DAILY_LIMIT_MESSAGE =
+  "You've reached today's limit of 50 entries. Your recording is safe. Tap Retry tomorrow to save it.";
+
+/** A take the server still refused as over the free trial after the app waited for a purchase the
+ *  device already holds to reach it (GOO-764). The WAV is kept, and Retry admits it once the
+ *  server has the purchase, so the copy asks for a Retry and never offers the paywall. */
+export const PURCHASE_UNCONFIRMED_MESSAGE =
+  'Your purchase is still being confirmed. Your recording is safe. Tap Retry in a moment to save it.';
+
 export type AutoStopReason = 'capped' | 'backgrounded' | 'interrupted';
 
 /**

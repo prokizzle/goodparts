@@ -1,14 +1,11 @@
 import * as Sentry from '@sentry/react-native';
-import { isExpectedGateRejection } from '../../data/trial';
+import { gateRejectionMessage, isExpectedGateRejection } from '../../data/trial';
 import { isSessionMismatch } from '../../supabase/expectedCaller';
 import {
   persistNetworkAttempt,
   persistMergedSubjectFallback,
 } from '../transcriptionPersistence';
-import {
-  SAVE_GATE_MESSAGE,
-  queueRuntime,
-} from '../transcriptionQueueRuntime';
+import { queueRuntime } from '../transcriptionQueueRuntime';
 import {
   defer as deferJob,
   fail as failJob,
@@ -90,7 +87,7 @@ export async function handleTranscriptionFailure(job: TranscriptionJob, e: unkno
   }
   notifyFailed(
     job.jobId,
-    gated ? SAVE_GATE_MESSAGE : normalizeRecordingError(e, 'Transcription failed'),
+    gateRejectionMessage(e) ?? normalizeRecordingError(e, 'Transcription failed'),
     job.uid,
   );
   queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);

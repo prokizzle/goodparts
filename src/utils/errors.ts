@@ -58,6 +58,18 @@ export function fromPostgrestError(error: {
 }
 
 /**
+ * The server's own message back out of one `fromPostgrestError` rendered, for matching a rejection
+ * code: `trial_exhausted [code=P0001]` becomes `trial_exhausted`.
+ *
+ * Anchored to the end and restricted to the three keys `fromPostgrestError` emits, so it cannot eat
+ * a bracketed fragment that is genuinely part of a server message. Anything else comes back
+ * unchanged, so an unrecognised message still matches nothing.
+ */
+export function withoutPostgrestDetail(message: string): string {
+  return message.replace(/\s\[(?:code|details|hint)=[^\]]*\]$/, '');
+}
+
+/**
  * True when a thrown value is the known "push notifications aren't configured
  * in this environment" condition — Android builds without an FCM
  * `googleServicesFile`, where `getExpoPushTokenAsync()` always throws

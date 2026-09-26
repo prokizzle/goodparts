@@ -3,6 +3,7 @@ import {
   fromPostgrestError,
   isUnsupportedPushEnvironmentError,
   isTransientPushTokenServiceError,
+  withoutPostgrestDetail,
 } from '../errors';
 
 describe('toError', () => {
@@ -75,6 +76,24 @@ describe('fromPostgrestError', () => {
   it('omits falsy code even when details or hint are present', () => {
     const err = fromPostgrestError({ message: 'oops', code: '', details: 'some detail', hint: null });
     expect(err.message).toBe('oops [details=some detail]');
+  });
+});
+
+describe('withoutPostgrestDetail', () => {
+  it('gives back the server message fromPostgrestError wrapped', () => {
+    for (const error of [
+      { message: 'trial_exhausted', code: 'P0001', details: null, hint: null },
+      { message: 'subject_not_owned_no_entry', code: '42501', details: 'row absent', hint: 'retry' },
+      { message: 'storage_path_not_owned' },
+    ]) {
+      expect(withoutPostgrestDetail(fromPostgrestError(error).message)).toBe(error.message);
+    }
+  });
+
+  it('strips only a trailing block of the keys fromPostgrestError writes', () => {
+    expect(withoutPostgrestDetail('trial_ [code=P0001]exhausted')).toBe('trial_ [code=P0001]exhausted');
+    expect(withoutPostgrestDetail('trial_exhausted [note=x]')).toBe('trial_exhausted [note=x]');
+    expect(withoutPostgrestDetail('trial_exhausted[code=P0001]')).toBe('trial_exhausted[code=P0001]');
   });
 });
 

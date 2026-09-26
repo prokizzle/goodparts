@@ -89,6 +89,8 @@ import {
   notifyFailed,
   setActiveTranscriberResolver,
 } from './transcriptionDrain';
+// For the provider's saves, which run inside the worker's hold and end a wait on a discard.
+export { workerJobSignal } from './transcriptionDrain';
 import { chunksUpTo, createPcmCapture, type ActiveCapture, type CaptureMark } from './pcmCapture';
 import {
   enforceLiveDeadlines,

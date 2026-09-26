@@ -1,7 +1,9 @@
+import { fromPostgrestError } from '../../utils/errors';
 import {
   TRANSCRIPTION_HANDLER_UNCONFIGURED,
   shouldDiscardUploadedAudio,
 } from '../audioCleanupPolicy';
+import { PurchaseSyncCancelledError, PurchaseUnconfirmedError } from '../purchaseSyncAdmission';
 
 describe('shouldDiscardUploadedAudio', () => {
   describe('deletes when the admit provably never created an entry', () => {
@@ -30,9 +32,9 @@ describe('shouldDiscardUploadedAudio', () => {
 
     /**
      * The long cloud path reaches this predicate through `fromPostgrestError`, which renders
-     * `${message} [code=…]`. The short path rethrows the bare code. An exact-set lookup
-     * recognised only the short form, so on the cloud path even a `_no_entry` code kept the
-     * upload and a later Discard left an orphaned Storage object behind.
+     * `${message} [code=…]`. An exact-set lookup recognised only the bare code, so on the cloud
+     * path even a `_no_entry` code kept the upload and a later Discard left an orphaned Storage
+     * object behind.
      */
     it('discards a code the cloud path wrapped with its PostgREST detail block', () => {
       expect(
@@ -48,6 +50,12 @@ describe('shouldDiscardUploadedAudio', () => {
       );
     });
 
+    // GOO-764: the gate codes arrive wrapped too, and were kept for that reason alone.
+    it('discards a gate rejection the admit wrapped with its PostgREST detail block', () => {
+      expect(shouldDiscardUploadedAudio(new Error('trial_exhausted [code=P0001]'))).toBe(true);
+      expect(shouldDiscardUploadedAudio(new Error('daily_quota_exceeded [code=P0001]'))).toBe(true);
+    });
+
     it('discards when no transcription callback was wired, so no RPC was sent', () => {
       expect(shouldDiscardUploadedAudio(new Error(TRANSCRIPTION_HANDLER_UNCONFIGURED))).toBe(true);
     });
@@ -55,6 +63,22 @@ describe('shouldDiscardUploadedAudio', () => {
     it('matches on a plain object, not just an Error instance', () => {
       expect(shouldDiscardUploadedAudio({ message: 'trial_exhausted' })).toBe(true);
       expect(shouldDiscardUploadedAudio({ message: 'storage_path_not_owned' })).toBe(true);
+    });
+
+    // GOO-764. An entitled take the server refused on every try, while the purchase travelled to
+    // it. Its last admit was a trial refusal, and the gate raises that only on the fresh-insert
+    // branch, where no entry references the object, so it proves what the gate itself proves.
+    // Retry uploads the WAV afresh, so a kept object would only ever be orphaned.
+    it('discards when a purchase never reached the server in time, on the strength of the refusal it ended on', () => {
+      const refusal = fromPostgrestError({ message: 'trial_exhausted', code: 'P0001' });
+      expect(shouldDiscardUploadedAudio(new PurchaseUnconfirmedError(refusal))).toBe(true);
+    });
+
+    // A take discarded while it waited. The discard deletes the WAV and the record, never the
+    // object, and the refusal its last admit ended on proves no entry references it.
+    it('discards when the take was discarded mid-wait, on the strength of the refusal it ended on', () => {
+      const refusal = fromPostgrestError({ message: 'trial_exhausted', code: 'P0001' });
+      expect(shouldDiscardUploadedAudio(new PurchaseSyncCancelledError(refusal))).toBe(true);
     });
   });
 
@@ -105,6 +129,14 @@ describe('shouldDiscardUploadedAudio', () => {
 
     it('keeps it for an object with no message', () => {
       expect(shouldDiscardUploadedAudio({})).toBe(false);
+    });
+
+    // The proof is the refusal, not the wrapper: one that ended on anything else proves nothing.
+    it('keeps it when the purchase wait ended on something that is not the trial refusal', () => {
+      expect(shouldDiscardUploadedAudio(new PurchaseUnconfirmedError(new Error('Network request failed')))).toBe(false);
+      expect(shouldDiscardUploadedAudio(new PurchaseUnconfirmedError(undefined))).toBe(false);
+      expect(shouldDiscardUploadedAudio(new PurchaseSyncCancelledError(new Error('Network request failed')))).toBe(false);
+      expect(shouldDiscardUploadedAudio(new PurchaseSyncCancelledError(undefined))).toBe(false);
     });
 
     /**

@@ -13,6 +13,7 @@ jest.mock('react-native-purchases', () => ({
   __esModule: true,
   default: {
     getCustomerInfo: jest.fn(),
+    invalidateCustomerInfoCache: jest.fn(),
     getStorefront: jest.fn(),
     purchasePackage: jest.fn(),
     purchaseStoreProduct: jest.fn(),
@@ -40,6 +41,7 @@ jest.mock('../../store/journalStore', () => ({
 const mockLoad = loadPaywallProducts as jest.Mock;
 const mockPurchases = Purchases as unknown as {
   getCustomerInfo: jest.Mock;
+  invalidateCustomerInfoCache: jest.Mock;
   getStorefront: jest.Mock;
   purchasePackage: jest.Mock;
   purchaseStoreProduct: jest.Mock;
@@ -461,5 +463,93 @@ describe('RevenueCatProvider purchase failures', () => {
     await mount();
     await expect(current().purchasePackage(annual as never)).rejects.toEqual({ userCancelled: true });
     expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+});
+
+// GOO-764. What a take refused by the trial gate asks before deciding between waiting for the
+// purchase to reach the server and the paywall. isPro is RevenueCat's cached customer info, and a
+// subscription that lapsed or was transferred since the last refresh can still read as held.
+describe('RevenueCatProvider refreshEntitlement', () => {
+  const active = { entitlements: { active: { 'GoodParts Pro': { isActive: true } } } };
+  const inactive = { entitlements: { active: {} } };
+
+  beforeEach(() => {
+    mockLoad.mockResolvedValue(sellable);
+    mockPurchases.invalidateCustomerInfoCache.mockResolvedValue(undefined);
+  });
+
+  it('drops the cached customer info, asks RevenueCat again, and answers from the fresh copy', async () => {
+    mockPurchases.getCustomerInfo.mockResolvedValueOnce(active);
+    await mount();
+    expect(current().isPro).toBe(true);
+
+    mockPurchases.getCustomerInfo.mockResolvedValueOnce(inactive);
+    let answer: boolean | undefined;
+    await act(async () => {
+      answer = await current().refreshEntitlement();
+    });
+
+    expect(answer).toBe(false);
+    // isPro follows the fresh copy, so every later read agrees with the answer.
+    expect(current().isPro).toBe(false);
+    expect(mockPurchases.invalidateCustomerInfoCache).toHaveBeenCalledTimes(1);
+    expect(mockPurchases.invalidateCustomerInfoCache.mock.invocationCallOrder[0]).toBeLessThan(
+      mockPurchases.getCustomerInfo.mock.invocationCallOrder[1],
+    );
+  });
+
+  it('answers true for an entitlement the cached copy had not seen yet', async () => {
+    await mount();
+    expect(current().isPro).toBe(false);
+
+    mockPurchases.getCustomerInfo.mockResolvedValueOnce(active);
+    let answer: boolean | undefined;
+    await act(async () => {
+      answer = await current().refreshEntitlement();
+    });
+
+    expect(answer).toBe(true);
+    expect(current().isPro).toBe(true);
+  });
+
+  it('rejects, and reports it, when RevenueCat cannot be asked', async () => {
+    await mount();
+    const offline = new Error('offline');
+    mockPurchases.getCustomerInfo.mockRejectedValueOnce(offline);
+    await expect(current().refreshEntitlement()).rejects.toBe(offline);
+    expect(Sentry.captureException).toHaveBeenCalledWith(offline, {
+      tags: expect.objectContaining({ operation: 'get_customer_info', flow: 'refreshEntitlement' }),
+    });
+
+    const stuck = new Error('cache');
+    mockPurchases.invalidateCustomerInfoCache.mockRejectedValueOnce(stuck);
+    await expect(current().refreshEntitlement()).rejects.toBe(stuck);
+    expect(Sentry.captureException).toHaveBeenCalledWith(stuck, expect.anything());
+  });
+
+  it('rejects without calling into the SDK when RevenueCat never configured', async () => {
+    mockPurchases.getCustomerInfo.mockRejectedValue(new Error('bootstrap down'));
+    await mount();
+    (Sentry.captureException as jest.Mock).mockClear();
+
+    await expect(current().refreshEntitlement()).rejects.toThrow('unavailable');
+    expect(mockPurchases.invalidateCustomerInfoCache).not.toHaveBeenCalled();
+    expect(mockPurchases.getCustomerInfo).toHaveBeenCalledTimes(1);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('leaves the plain refresh as it was: no cache drop, reported under its own flow', async () => {
+    await mount();
+    await act(async () => {
+      await current().refreshCustomerInfo();
+    });
+    expect(mockPurchases.invalidateCustomerInfoCache).not.toHaveBeenCalled();
+
+    const offline = new Error('offline');
+    mockPurchases.getCustomerInfo.mockRejectedValueOnce(offline);
+    await expect(current().refreshCustomerInfo()).rejects.toBe(offline);
+    expect(Sentry.captureException).toHaveBeenCalledWith(offline, {
+      tags: expect.objectContaining({ flow: 'refreshCustomerInfo' }),
+    });
   });
 });

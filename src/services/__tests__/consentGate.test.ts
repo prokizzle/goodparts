@@ -12,7 +12,7 @@ it('recognises the refusal as the server actually sends it', () => {
   expect(isProcessingWithdrawnRefusal(new Error('processing_withdrawn'))).toBe(true);
 });
 
-it('recognises it on the short path, where the bare code is rethrown as a string', () => {
+it('recognises it when it is handed over as a bare string', () => {
   expect(isProcessingWithdrawnRefusal('processing_withdrawn')).toBe(true);
 });
 
