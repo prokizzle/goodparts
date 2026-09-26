@@ -208,7 +208,7 @@ export async function submitAudioEntry(
 // embed as an array; PostgREST returns a single object at runtime (entry_parts →
 // parts is many-to-one), which EntryRow models — hence the cast-through-unknown.
 const ENTRIES_SELECT =
-  'id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,created_at,updated_at,entry_parts(parts(role_category,name))';
+  'id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,reflection,created_at,updated_at,entry_parts(parts(role_category,name))';
 
 export async function loadEntries(limit = 50): Promise<JournalEntry[]> {
   await requireSupabaseSession();

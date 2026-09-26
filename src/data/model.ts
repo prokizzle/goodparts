@@ -17,6 +17,9 @@ export interface JournalEntry {
     mood?: { primary?: string };
     themes?: string[];
     summary?: string;
+    /** The entry's IFS reflection (GOO-763), written by the worker beside the neutral summary.
+     *  Absent for older entries, crisis entries, and entries with no part to reflect on. */
+    reflection?: string;
   };
   analysisError?: string;
 }

@@ -6,6 +6,7 @@ import EntryDetail from '../../../../app/entry/[id]';
 import { useJournalStore } from '../../../store/journalStore';
 import { CRISIS_RESOURCES } from '../../../data/crisisResources';
 import { markFirstCompletionSeen } from '../../../services/firstCompletionSeen';
+import { REFLECTION_WAIT_MS } from '../../../store/entryReflection';
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -49,6 +50,7 @@ function mountStore(overrides: Record<string, unknown> = {}) {
     entries: [entry('entry-1', 'enriched'), entry('entry-2', 'enriched')],
     pipelineStatuses: {},
     watchPipeline: jest.fn(() => () => {}),
+    watchReflection: jest.fn(() => () => {}),
     loadEntryParts: jest.fn().mockResolvedValue([]),
     loadEntryPersons: jest.fn().mockResolvedValue([]),
     retryEntry: jest.fn().mockResolvedValue(undefined),
@@ -101,6 +103,79 @@ describe('EntryDetail, the first-completion handoff', () => {
       expect(Sentry.captureException).toHaveBeenCalledWith(failure, { tags: { flow: 'firstCompletionSeen' } }),
     );
     expect(screen.getAllByText('Sunday').length).toBeGreaterThan(0);
+  });
+});
+
+// GOO-763: the reflection is written after 'enriched', when the pipeline watcher has stopped.
+describe('EntryDetail, a reflection that lands after the entry finished', () => {
+  it('listens on a just-finished entry until its window closes, and shows the reflection once the store has it', async () => {
+    const unsubscribe = jest.fn();
+    const watchReflection = jest.fn(() => unsubscribe);
+    const finishedAt = Date.now() - 2_000;
+    const state = mountStore({
+      watchReflection,
+      pipelineStatuses: { 'entry-1': { status: 'enriched', fraction: 1, finishedAt } },
+    });
+    const view = await render(<EntryDetail />);
+    expect(watchReflection).toHaveBeenCalledWith('entry-1', finishedAt + REFLECTION_WAIT_MS);
+    expect(screen.getByText('Summary')).toBeTruthy();
+
+    const base = entry('entry-1', 'enriched');
+    const withReflection = { ...base, analysis: { ...base.analysis, reflection: 'A part of you kept watch.' } };
+    mountStore({ ...state, entries: [withReflection] });
+    await view.rerender(<EntryDetail />);
+
+    expect(screen.getByText('A part of you kept watch.')).toBeTruthy();
+    expect(screen.getByText('Reflection')).toBeTruthy();
+    // Still listening, to the same deadline: a reanalysis can replace or clear the reflection it
+    // just showed. The stored value changed, so the watcher restarted with a fresh read.
+    expect(watchReflection).toHaveBeenCalledTimes(2);
+    expect(watchReflection).toHaveBeenLastCalledWith('entry-1', finishedAt + REFLECTION_WAIT_MS);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    await view.unmount();
+    expect(unsubscribe).toHaveBeenCalledTimes(2);
+  });
+
+  // Copilot on #627: the reload on 'enriched' can read the row before the reflection is written
+  // and land after the watcher applied it. The watcher restarts on that overwrite, so its fresh
+  // read restores the reflection instead of leaving the card on Summary.
+  it('restarts the watcher when a reload puts the stored reflection back to none', async () => {
+    const watchReflection = jest.fn(() => () => {});
+    const base = entry('entry-1', 'enriched');
+    const pipelineStatuses = { 'entry-1': { status: 'enriched' as const, fraction: 1, finishedAt: Date.now() - 2_000 } };
+    const state = mountStore({
+      watchReflection,
+      entries: [{ ...base, analysis: { ...base.analysis, reflection: 'Applied by the watcher.' } }],
+      pipelineStatuses,
+    });
+    const view = await render(<EntryDetail />);
+    expect(watchReflection).toHaveBeenCalledTimes(1);
+
+    mountStore({ ...state, entries: [base] });
+    await view.rerender(<EntryDetail />);
+    expect(watchReflection).toHaveBeenCalledTimes(2);
+  });
+
+  it('listens on a just-finished entry that already shows a reflection', async () => {
+    const watchReflection = jest.fn(() => () => {});
+    const base = entry('entry-1', 'enriched');
+    mountStore({
+      watchReflection,
+      entries: [{ ...base, analysis: { ...base.analysis, reflection: 'From the first analysis.' } }],
+      pipelineStatuses: { 'entry-1': { status: 'enriched', fraction: 1, finishedAt: Date.now() - 2_000 } },
+    });
+    await render(<EntryDetail />);
+    expect(watchReflection).toHaveBeenCalledWith('entry-1', expect.any(Number));
+  });
+
+  it('does not listen on an entry that finished long ago', async () => {
+    const watchReflection = jest.fn(() => () => {});
+    mountStore({
+      watchReflection,
+      entries: [{ ...entry('entry-1', 'enriched'), updatedAt: new Date('2026-08-09T10:05:00Z') }],
+    });
+    await render(<EntryDetail />);
+    expect(watchReflection).not.toHaveBeenCalled();
   });
 });
 
@@ -221,8 +296,23 @@ describe('EntryDetail', () => {
       expect(screen.getByText(CRISIS_RESOURCES.heading)).toBeTruthy();
     });
 
-    it('shows when only the reflection matches', async () => {
+    it('shows when only the summary matches', async () => {
       withEntry({ analysis: { summary: 'Thoughts of suicide surfaced.', themes: [], mood: { primary: 'low' } } });
+      await render(<EntryDetail />);
+      expect(screen.getByText(CRISIS_RESOURCES.heading)).toBeTruthy();
+    });
+
+    // Decision 019 scans every generated text the screen shows. The worker writes no reflection
+    // for a crisis entry, so this is the backstop for one that slips through (GOO-763).
+    it('shows when only the reflection matches', async () => {
+      withEntry({
+        analysis: {
+          summary: 'A quiet evening.',
+          reflection: 'It sounds like part of you has thoughts of suicide. What does it need?',
+          themes: [],
+          mood: { primary: 'low' },
+        },
+      });
       await render(<EntryDetail />);
       expect(screen.getByText(CRISIS_RESOURCES.heading)).toBeTruthy();
     });

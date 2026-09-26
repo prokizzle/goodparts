@@ -65,6 +65,8 @@ import type {
   PipelineStatusRecord,
 } from './journalStoreTypes';
 import { createPipelineWatcher } from './pipelineWatcher';
+import { createReflectionWatcher } from './reflectionWatcher';
+import { withEntryReflection } from './entryReflection';
 
 export type {
   EntrySubmitOptions,
@@ -824,6 +826,20 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         set((s) => ({
           pipelineErrors: { ...s.pipelineErrors, [id]: message },
         }));
+      },
+    });
+  },
+
+  watchReflection: (entryId, untilMs) => {
+    if (!USE_SUPABASE || !get().uid) return () => {};
+    const session = captureSession(() => get().sessionIdentity());
+    return createReflectionWatcher({
+      entryId,
+      session,
+      untilMs,
+      applyReflection: (reflection) => {
+        const entries = withEntryReflection(get().entries, entryId, reflection);
+        if (entries) set({ entries });
       },
     });
   },

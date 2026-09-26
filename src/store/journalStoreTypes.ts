@@ -82,7 +82,8 @@ export interface FSEntry {
   id: string; transcript: string;
   status: string; title?: string; partsCount?: number;
   parts?: Array<{ name: string; roleCategory: string }>;
-  analysis?: { mood?: { primary?: string }; themes?: string[]; summary?: string };
+  /** `reflection` (GOO-763) is written by post-enrichment after status reaches 'enriched'. */
+  analysis?: { mood?: { primary?: string }; themes?: string[]; summary?: string; reflection?: string };
   createdAt?: Date;
   /** Raw DB created_at string — the pagination cursor (see nextCursor). */
   createdAtIso?: string;
@@ -179,6 +180,8 @@ export interface JournalState {
   watchAuthSession: () => () => void;
   loadMoreEntries: () => Promise<void>;
   watchPipeline: (entryId: string) => () => void;
+  /** Live `entries.reflection` for an entry that finished recently, until `untilMs` (GOO-763). */
+  watchReflection: (entryId: string, untilMs: number) => () => void;
   subscribeServerPrompts: () => () => void;
   retryEntry: (entryId: string) => Promise<void>;
   renamePart: (partId: string, name: string) => Promise<sb.RenamePartResult>;

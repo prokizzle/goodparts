@@ -9,7 +9,13 @@ export function toFSEntry(x: JournalEntry): FSEntry {
   return {
     id: x.id, transcript: x.transcript, status: x.status, title: x.title,
     partsCount: x.partsCount, parts: x.parts,
-    analysis: x.analysis, createdAt: x.createdAt, createdAtIso: x.createdAtIso,
+    // Spelled out, not passed through: a new field the model gains must be carried here on
+    // purpose, as reflection (GOO-763) is, rather than surviving only as an untyped extra.
+    analysis: x.analysis && {
+      mood: x.analysis.mood, themes: x.analysis.themes, summary: x.analysis.summary,
+      reflection: x.analysis.reflection,
+    },
+    createdAt: x.createdAt, createdAtIso: x.createdAtIso,
     updatedAt: x.updatedAt, analysisError: x.analysisError,
   };
 }

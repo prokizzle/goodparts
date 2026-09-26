@@ -36,6 +36,18 @@ describe('rowToEntry', () => {
     expect(e.updatedAt).toEqual(new Date('2026-06-21T01:00:00.000Z'));
   });
 
+  // GOO-763: the entry's IFS reflection, written by the worker beside the neutral summary.
+  it('maps the reflection into the analysis', () => {
+    expect(rowToEntry({ ...baseEntry, reflection: 'It sounds like… What does it want for you?' }).analysis?.reflection)
+      .toBe('It sounds like… What does it want for you?');
+    expect(rowToEntry(baseEntry).analysis?.reflection).toBeUndefined();
+  });
+
+  it('keeps the analysis when a reflection is all there is', () => {
+    const e = rowToEntry({ ...baseEntry, mood_primary: null, themes: [], summary: null, reflection: 'R?' });
+    expect(e.analysis).toEqual({ mood: undefined, themes: [], summary: undefined, reflection: 'R?' });
+  });
+
   it('falls back to raw transcript and defaults, omits analysis when empty', () => {
     const e = rowToEntry({
       ...baseEntry,

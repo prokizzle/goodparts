@@ -14,8 +14,8 @@ journal.
 ## Decision
 
 - **A phrase lexicon on the device, over completed text.** `src/services/crisisSignal.ts`
-  matches whole words in the transcript and in the reflection (`analysis.summary`). It
-  returns a category label and never a score.
+  matches whole words in the transcript, the summary (`analysis.summary`) and, since GOO-763,
+  the IFS reflection (`analysis.reflection`). It returns a category label and never a score.
 - **Lean recall, no negation handling.** "I'm not suicidal" shows the card. A false alarm
   costs one quiet card; a miss could cost far more, and negation rules also swallow
   "I'm not sure I want to live". Phrases that are mostly everyday speech (bare "can't go

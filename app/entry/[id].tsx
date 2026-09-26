@@ -19,10 +19,12 @@ import { ReflectButton } from '../../src/components/ReflectButton';
 import { SelectableReflectText } from '../../src/components/SelectableReflectText';
 import { entrySubject } from '../../src/data/reflectSubject';
 import { entryFields } from '../../src/services/contentActions';
+import { entryReflectionCard } from '../../src/components/journal/entryReflectionCard';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { useKeyedLoad } from '../../src/hooks/useKeyedLoad';
 import { retryOutcome } from '../../src/services/reanalyzeGate';
 import { markFirstCompletionSeen } from '../../src/services/firstCompletionSeen';
+import { reflectionWatchDeadline } from '../../src/store/entryReflection';
 
 /** Shown when a retry failed for any reason other than the daily allowance. */
 const RETRY_GENERIC_MESSAGE = 'Couldn\u2019t restart the analysis. Check your connection and try again.';
@@ -47,6 +49,7 @@ export default function EntryDetail() {
   const entry = useJournalStore((s) => s.entries.find((e) => e.id === id));
   const pipeline = useJournalStore((s) => (id ? s.pipelineStatuses[id] : undefined));
   const watchPipeline = useJournalStore((s) => s.watchPipeline);
+  const watchReflection = useJournalStore((s) => s.watchReflection);
   const loadEntryParts = useJournalStore((s) => s.loadEntryParts);
   const loadEntryPersons = useJournalStore((s) => s.loadEntryPersons);
   const retryEntry = useJournalStore((s) => s.retryEntry);
@@ -80,6 +83,26 @@ export default function EntryDetail() {
     if (!id || !isProcessing) return;
     return watchPipeline(id);
   }, [id, isProcessing, watchPipeline]);
+
+  // The reflection is written after the entry reaches 'enriched', when the watcher above has
+  // already stopped, so listen for it separately until the window closes (GOO-763). It listens
+  // even when a reflection is showing, because a reanalysis can replace or clear it. The window
+  // check reads the clock, so it runs in the effect, not in render; the watcher closes itself
+  // at the deadline.
+  //
+  // Keyed on the stored reflection too. The pipeline watcher's reload on 'enriched' can read the
+  // row before reflect-entry writes and land after the watcher applied the reflection, putting the
+  // store back to none. Any change to the stored value restarts the watcher, whose first act is a
+  // fresh read of the row, so an overwrite is repaired rather than left on Summary (Copilot on
+  // #627). A restart after the watcher's own write reads the same value back and changes nothing.
+  const finishedAtMs = pipeline?.finishedAt ?? entry?.updatedAt?.getTime();
+  const storedReflection = entry?.analysis?.reflection;
+  useEffect(() => {
+    if (!id) return;
+    const untilMs = reflectionWatchDeadline({ status: liveStatus, finishedAtMs }, Date.now());
+    if (untilMs === undefined) return;
+    return watchReflection(id, untilMs);
+  }, [id, liveStatus, finishedAtMs, storedReflection, watchReflection]);
 
   // Someone reading an enriched entry has seen what enrichment produces, which is all the
   // one-time first-completion handoff (GOO-381) exists to show. Burning its flag here stops
@@ -130,6 +153,7 @@ export default function EntryDetail() {
   // GOO-438: badge colour is a text duty, resolved through the active palette.
   const badge = statusBadge(colors, liveStatus);
   const analysis = entry.analysis;
+  const reflectionCard = entryReflectionCard(analysis);
   const mood = analysis?.mood?.primary;
   const themes = analysis?.themes ?? [];
   const fraction = pipeline?.fraction ?? 0;
@@ -244,7 +268,7 @@ export default function EntryDetail() {
         {/* Keyed by entry: this dynamic route re-renders for the next entry rather than
             remounting, and a failed-open message from one entry must not show on another.
             The remount also cancels the old card's pending taps. */}
-        <CrisisResourcesCard key={entry.id} texts={[entry.transcript, analysis?.summary]} />
+        <CrisisResourcesCard key={entry.id} texts={[entry.transcript, analysis?.summary, analysis?.reflection]} />
 
         {isEnriched && (mood || themes.length > 0) && (
           <>
@@ -262,11 +286,11 @@ export default function EntryDetail() {
           </>
         )}
 
-        {isEnriched && analysis?.summary && (
+        {isEnriched && reflectionCard && (
           <>
-            <SectionHead title="Reflection" style={styles.section} />
+            <SectionHead title={reflectionCard.title} style={styles.section} />
             <SurfaceCard style={styles.card}>
-              <Text style={type.body}>{analysis.summary}</Text>
+              <Text style={type.body}>{reflectionCard.text}</Text>
             </SurfaceCard>
           </>
         )}

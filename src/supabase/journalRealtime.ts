@@ -80,7 +80,7 @@ export async function getEntryStatus(entryId: string): Promise<EntryRow | null> 
   await requireSupabaseSession();
   const { data, error } = await supabase
     .from('entries')
-    .select('id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,created_at,updated_at')
+    .select('id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,reflection,created_at,updated_at')
     .eq('id', entryId)
     .maybeSingle();
   if (error) throw fromPostgrestError(error);

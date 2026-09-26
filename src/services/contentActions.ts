@@ -68,7 +68,7 @@ export interface EntryContent {
   title?: string;
   transcript: string;
   parts?: Array<{ name: string; roleCategory: string }>;
-  analysis?: { mood?: { primary?: string }; themes?: string[]; summary?: string };
+  analysis?: { mood?: { primary?: string }; themes?: string[]; summary?: string; reflection?: string };
 }
 
 export interface PartContent {
@@ -101,6 +101,7 @@ export function entryFields(entry: EntryContent): CopyableField[] {
   return present([
     field('title', 'Title', entry.title, 'goodparts'),
     field('transcript', 'Transcript', entry.transcript, 'you'),
+    field('reflection', 'Reflection', entry.analysis?.reflection, 'goodparts'),
     field('summary', 'Summary', entry.analysis?.summary, 'goodparts'),
     field('mood', 'Mood', entry.analysis?.mood?.primary, 'goodparts'),
     field('themes', 'Themes', themes.join(', '), 'goodparts'),

@@ -95,6 +95,29 @@
   and this ships as an OTA. The worker half (a TRANSFER whose donor was deleted) is in the backend
   changelog.
 
+## 2026-09-26 — The entry card shows the entry's reflection, and calls a summary a summary (GOO-763)
+
+- The entry screen's card was titled "Reflection" but showed analyze's `summary`, a neutral recap
+  of what the user just said. It now shows `entries.reflection`, the IFS reflection the worker's
+  `reflect-entry` stage writes (backend #626), under "Reflection".
+- When an entry has no reflection, the card shows the summary under "Summary". That covers an
+  older entry, one with no part to reflect on, and a crisis entry, whose summary is the
+  crisis-safe message. `entryReflectionCard` holds that choice.
+- `reflection` joins the feed's select and the realtime status select. It maps to
+  `analysis.reflection`, and joins the copy/share menu as a generated field, after the transcript.
+- Ships by OTA, but only after the column exists in production: selecting an unknown column fails
+  the whole query in PostgREST, which would empty the feed.
+- The store's `FSEntry.analysis` declares `reflection` and `toFSEntry` carries it by name; it had
+  survived only as an untyped extra. The reflection is written after the entry is `enriched`,
+  when both pipeline watchers have already unsubscribed and the reload has usually read the row
+  first, so an open entry screen stayed on "Summary". For 10 minutes after an entry finishes, the
+  screen now runs `watchReflection`: the entry's Realtime UPDATEs plus one seed read, applied to
+  the store only when the reflection changed. It runs even when a reflection is already showing,
+  and a null reflection clears the card back to the summary, because a reanalysis can replace the
+  reflection or remove it. The watcher closes its channel at the window's end instead of when the
+  screen unmounts, and a channel that errors, times out or closes falls back to polling the row
+  every 4 s until then, as the pipeline watcher does.
+
 ## 2026-09-26 — Session Prep marked parked (GOO-762)
 
 - Decision 021 now reads Parked (owner, 2026-09-25): the packet will not be built as specced. It

@@ -60,6 +60,15 @@ describe('entryFields', () => {
     expect(fields.find((f) => f.id === 'title')?.source).toBe('goodparts');
   });
 
+  // GOO-763: the reflection is the model's reading too, and sits beside the transcript it reads.
+  it('offers the reflection as a generated field, after the transcript and before the summary', () => {
+    const fields = entryFields(
+      entry({ analysis: { summary: 'You replayed it.', reflection: 'It sounds like a part of you… What does it want?' } }),
+    );
+    expect(fields.map((f) => f.id)).toEqual(['transcript', 'reflection', 'summary']);
+    expect(fields.find((f) => f.id === 'reflection')).toMatchObject({ label: 'Reflection', source: 'goodparts' });
+  });
+
   it('omits fields with nothing in them', () => {
     // A menu row that copies an empty string gives no feedback about why nothing landed.
     const fields = entryFields(entry());

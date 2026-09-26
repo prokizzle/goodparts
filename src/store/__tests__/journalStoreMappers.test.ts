@@ -118,6 +118,33 @@ describe('journalStoreMappers', () => {
     });
   });
 
+  // GOO-763: the entry screen reads the reflection off the store's FSEntry, so the store
+  // mapping must carry it, not just the loader's JournalEntry.
+  it('carries the reflection from the loaded entry into the store entry', () => {
+    const mapped = toFSEntry({
+      id: 'e1',
+      transcript: 'hello',
+      status: 'enriched',
+      partsCount: 0,
+      analysis: {
+        mood: { primary: 'calm' },
+        themes: ['rest'],
+        summary: 'A recap.',
+        reflection: 'A part of you kept watch.',
+      },
+    });
+    expect(mapped.analysis).toEqual({
+      mood: { primary: 'calm' },
+      themes: ['rest'],
+      summary: 'A recap.',
+      reflection: 'A part of you kept watch.',
+    });
+  });
+
+  it('leaves an entry with no analysis without one', () => {
+    expect(toFSEntry({ id: 'e2', transcript: '', status: 'received', partsCount: 0 }).analysis).toBeUndefined();
+  });
+
   it('keeps a supplied icon and leaves an already-read insight read', () => {
     expect(toFSInsight({
       id: 'i2',

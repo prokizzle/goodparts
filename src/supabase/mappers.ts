@@ -20,6 +20,8 @@ export interface EntryRow {
   mood_primary: string | null;
   themes: string[] | null;
   summary: string | null;
+  /** GOO-763. Optional: selects written before the column existed do not carry it. */
+  reflection?: string | null;
   created_at: string | null;
   updated_at: string | null;
   // Embedded from supabase-js: one row per entry_parts link, each carrying its
@@ -113,11 +115,12 @@ export function rowToEntry(r: EntryRow): JournalEntry {
     createdAtIso: r.created_at ?? undefined,
     updatedAt: toDate(r.updated_at),
     analysis:
-      r.mood_primary || r.summary || (r.themes && r.themes.length > 0)
+      r.mood_primary || r.summary || r.reflection || (r.themes && r.themes.length > 0)
         ? {
             mood: r.mood_primary ? { primary: r.mood_primary } : undefined,
             themes: r.themes ?? undefined,
             summary: r.summary ?? undefined,
+            ...(r.reflection ? { reflection: r.reflection } : {}),
           }
         : undefined,
     analysisError: r.analysis_error ?? undefined,
