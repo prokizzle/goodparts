@@ -7,6 +7,8 @@
   (GOO-399), or users repeatedly asking to share with their therapist.
 - `src/services/sessionPrep.ts` stays, unused, with a header saying it is parked. Removing it is the
   owner's call.
+- `context/intent/feature-session-prep.md` opens with the same parked notice, so the intent mesh
+  no longer reads as scope for GOO-614 (Copilot on #629).
 
 ## 2026-09-25 — Crisis resources for a Visit note (GOO-760)
 

@@ -1,5 +1,11 @@
 # Feature: Session Prep Packet
 
+> **Parked, 2026-09-25 (owner): do not build.** This describes a feature that will not be built
+> as specced. Do not treat it as scope, and do not start GOO-614 or the grant work from it.
+> Decision 021 records why and what would reopen it (therapist interviews, GOO-399). If session
+> prep returns, it starts private and user-written, with nothing AI-labelled exported. The text
+> below is the intent as it stood before parking.
+
 A person can prepare a bounded summary of a chosen journal window for a conversation.
 The packet names active parts, their recorded stance labels, parts that appeared together,
 and open curiosity prompts. Its provenance says how many entries it draws from and that
