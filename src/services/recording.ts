@@ -15,10 +15,6 @@ import { File, FileMode } from 'expo-file-system';
 import {
   enqueue,
   fail as failJob,
-  discardJobArtifacts,
-  discardRestoredCardMessage,
-  isQueued,
-  planRetry,
   hydrate,
   planOrphanWavDeletions,
   planStartupPersistedRewrite,
@@ -33,9 +29,15 @@ import {
   resumeCandidates,
   resumeCardCandidates,
   strandedCardCandidates,
+} from './transcriptionQueue';
+import {
+  discardJobArtifacts,
+  discardRestoredCardMessage,
+  isQueued,
+  planRetry,
   type DiscardOutcome,
   type RetryOutcome,
-} from './transcriptionQueue';
+} from './transcriptionDiscard';
 import {
   MERGED_TAKE_OWNERS_KEY,
   parseMergedTakeOwners,

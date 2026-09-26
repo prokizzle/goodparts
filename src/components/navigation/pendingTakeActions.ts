@@ -5,7 +5,7 @@ import {
   DISCARD_UNFINISHED_MESSAGE,
   type DiscardOutcome,
   type RetryOutcome,
-} from '../../services/transcriptionQueue';
+} from '../../services/transcriptionDiscard';
 
 export const DISCARD_FAILED_TITLE = 'Couldn’t discard this recording';
 export const DISCARD_FAILED_MESSAGE = 'The recording is still here. Please try again.';

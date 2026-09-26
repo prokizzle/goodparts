@@ -2,7 +2,7 @@ import { Alert, type AlertButton } from 'react-native';
 
 import * as Sentry from '@sentry/react-native';
 
-import type { DiscardOutcome, RetryOutcome } from '../../../services/transcriptionQueue';
+import type { DiscardOutcome, RetryOutcome } from '../../../services/transcriptionDiscard';
 import {
   DISCARD_FAILED_MESSAGE,
   DISCARD_FAILED_TITLE,

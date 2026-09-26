@@ -228,6 +228,12 @@
   is no Self prompt (decision 017).
 - The exile prompt is marked `exileForward`, so the Visit flow (GOO-609) asks the protecting
   part's permission first, per the depth gate (GOO-694). No UI yet.
+## 2026-09-25 — Separate transcription discard effects from queue state
+
+- Moved the retry/discard policy and its ordered destructive executor out of the pure
+  transcription-queue reducer. The queue now contains only deterministic state transitions;
+  the discard boundary retains the existing worker-release, WAV-delete, then durable-record-delete
+  sequence and its coverage.
 
 ## 2026-09-24 — End an Android take when the user leaves, cut where they left (GOO-742)
 

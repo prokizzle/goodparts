@@ -1,9 +1,9 @@
 import {
   initialQueueState,
-  type DiscardOutcome,
   type QueueState,
   type TranscriptionJob,
 } from './transcriptionQueue';
+import type { DiscardOutcome } from './transcriptionDiscard';
 import type { MergedTakeOwner } from './mergedTakeOwners';
 import type { TranscriptionCallbacks } from './recording';
 

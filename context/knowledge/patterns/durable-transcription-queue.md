@@ -14,6 +14,9 @@ The queue is split in two halves along the coverage line:
   single-flight gating, startup rehydration, orphan detection. No I/O, no `Date.now()`,
   no `Math.random()`, every export returns new state rather than mutating its input. Held
   to 100% coverage.
+- **`src/services/transcriptionDiscard.ts`** — the discard workflow. It owns the worker-release,
+  WAV-delete, and durable-record-delete effect boundary, so the queue reducer remains purely
+  stateful while the ordered destructive work remains isolated and directly tested.
 - **`src/services/recording.ts`** — the impure edge. Writes and deletes WAVs, reads and
   writes AsyncStorage, calls the transcriber, fires the store callbacks. Excluded from
   `collectCoverageFrom`.
@@ -187,6 +190,8 @@ function serializePersist(op: () => Promise<void>): Promise<void> {
 - `src/services/transcriptionQueue.ts` — the pure state machine
   (`enqueue`, `startNext`, `complete`, `fail`, `defer`, `hydrate`, `orphanWavJobIds`,
   `storageObjectKey`, `isAlreadySubmitted`)
+- `src/services/transcriptionDiscard.ts` — discard/retry decisions and the ordered discard
+  executor, with injected effects for the worker release, WAV deletion, and durable-record removal
 - `src/services/recording.ts` — the impure edge: stop path, `drainTranscriptions`,
   `runStartupSweep`, `retryTranscription`, `discardTranscription`, AsyncStorage persistence
 - `src/store/pendingTranscriptions.ts` — the matching pure reducer for the optimistic feed

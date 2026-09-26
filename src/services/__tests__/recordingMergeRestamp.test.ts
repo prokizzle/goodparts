@@ -9,7 +9,7 @@
  * real, as in recordingDiscardRace.test.ts.
  */
 import type { TranscriptionCallbacks } from '../recording';
-import { DISCARD_STOPPED_MESSAGE } from '../transcriptionQueue';
+import { DISCARD_STOPPED_MESSAGE } from '../transcriptionDiscard';
 
 const QUEUE_KEY = 'goodparts.transcriptionQueue.v1';
 const MERGED_OWNERS_KEY = 'goodparts.transcriptionQueue.mergedOwners.v1';

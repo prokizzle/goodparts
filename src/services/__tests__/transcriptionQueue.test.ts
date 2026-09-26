@@ -8,12 +8,6 @@ import {
   complete,
   fail,
   defer,
-  discardJobArtifacts,
-  discardRestoredCardMessage,
-  DISCARD_STOPPED_MESSAGE,
-  DISCARD_UNFINISHED_MESSAGE,
-  isQueued,
-  planRetry,
   hydrate,
   withCurrentWavPaths,
   orphanWavJobIds,
@@ -45,6 +39,14 @@ import {
   subjectForJob,
   shouldRecoverMergedSubject,
 } from '../transcriptionQueue';
+import {
+  discardJobArtifacts,
+  discardRestoredCardMessage,
+  DISCARD_STOPPED_MESSAGE,
+  DISCARD_UNFINISHED_MESSAGE,
+  isQueued,
+  planRetry,
+} from '../transcriptionDiscard';
 
 /** Deterministic job builder — no Date.now/random; createdAt is passed in. */
 function makeJob(jobId: string, overrides: Partial<TranscriptionJob> = {}): TranscriptionJob {
