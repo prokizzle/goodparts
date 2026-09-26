@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-09-26 — expo-document-picker ships in build 99, ahead of the import screen (GOO-621)
+
+- `expo-document-picker` `~57.0.2`, the SDK 57 pin, installed with `npx expo install`. Nothing
+  imports it yet. GOO-621's Day-Zero import screen will use it for the file picker, and its
+  server side is already live.
+- It is a native module, so it moves the Expo fingerprint. Landing it with build 99 (alongside
+  #604 and #571, which move the fingerprint too) lets the import screen ship to build 99 by OTA
+  later instead of waiting for build 100. From this merge on, OTAs from main reach build 99, not
+  build 98.
+- No config plugin in `app.json`: the iOS document picker needs no permission string, and the
+  plugin's only option is the iCloud container entitlement, which the import does not use.
+
 ## 2026-09-26 — Self-Finding: an optional Visit with a part after the practice (GOO-707)
 
 - Once a practice is saved, the saved panel offers "Visit a part next": the five parts seen most

@@ -1,8 +1,8 @@
 {
   "lockfile": "apps/goodparts/package-lock.json",
   "coverage": {
-    "packages": 925,
-    "withText": 915,
+    "packages": 926,
+    "withText": 916,
     "withoutText": 10,
     "uniqueTexts": 320,
     "platformSpecific": 20,
@@ -4549,6 +4549,15 @@
     {
       "name": "expo-dev-menu-interface",
       "version": "57.0.0",
+      "license": "MIT",
+      "notice": null,
+      "text": "371567d5d8999eef",
+      "textFrom": null,
+      "vendored": []
+    },
+    {
+      "name": "expo-document-picker",
+      "version": "57.0.2",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
