@@ -15,6 +15,8 @@ interface VisitSaveBarProps {
   bottomInset: number;
   onSave: () => void;
   onBackToPart: () => void;
+  /** The way back's words: the part, or home for a self-finding practice (GOO-706). */
+  backLabel?: string;
 }
 
 /**
@@ -22,7 +24,13 @@ interface VisitSaveBarProps {
  * stays one tap away however long the note runs. Why a save failed shows directly under it, and
  * after a refusal a retry cannot clear, the way back replaces the way forward (visitFooter).
  */
-export function VisitSaveBar({ footer, bottomInset, onSave, onBackToPart }: VisitSaveBarProps) {
+export function VisitSaveBar({
+  footer,
+  bottomInset,
+  onSave,
+  onBackToPart,
+  backLabel = VISIT_COPY.backToPart,
+}: VisitSaveBarProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const disabled = footer.saveDisabled;
@@ -52,7 +60,7 @@ export function VisitSaveBar({ footer, bottomInset, onSave, onBackToPart }: Visi
           accessibilityRole="button"
           style={styles.back}
         >
-          <Text style={[type.subheadline, styles.backText]}>{VISIT_COPY.backToPart}</Text>
+          <Text style={[type.subheadline, styles.backText]}>{backLabel}</Text>
         </TouchableOpacity>
       ) : null}
     </View>

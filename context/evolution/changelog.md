@@ -1,5 +1,39 @@
 # Changelog
 
+## 2026-09-26 — Self-Finding: a short written practice before recording (GOO-706)
+
+- Home has a quiet row under "Or just speak freely", "Find some calm first", which opens a new
+  screen at `/self-finding`. It shows one question from the seven self-finding prompts at a time,
+  "Another prompt" to rotate, and "I’m done" to close with an optional word (curiosity, calm or
+  mixed, stored as the label exactly as written) and an optional note. Save makes one
+  `create_visit` call of kind `self_finding`, with no part and no stance, because Self is not a
+  part (decision 017). The RPCs already accepted this shape.
+- Nothing is written before Save, so leaving at any point discards the practice. The save follows
+  the part Visit's rules and reuses its state machine, refusal mapping and save bar: a failed
+  payload is frozen and a retry resends it under the same client key, and only a clock refusal
+  re-times it. `visitFooter` now takes its copy as a parameter, so the practice speaks its own
+  words through the same states.
+- The first prompt comes from the hour the screen opened, so it is on screen at once and never
+  swaps when a read lands. Practices in different hours start on different prompts, and one
+  opened at the same time each day visits all seven within a week.
+- Recent practices show as a date and the chosen word, the last five, with no count, total or
+  streak (decision 018) and no note. `listSelfFindingVisits` asks `list_visits` for
+  `p_kind: 'self_finding'` and `p_limit: 5` (backend `20260926000011`), so part Visits cannot
+  crowd the practices out of the window. The migration applies to production on merge, before
+  the OTA carrying this screen publishes. If it has not applied, the call fails as a missing
+  function (`PGRST202`/`42883`, `isMissingRpcError`) and the list is `unavailable`: the screen
+  hides it rather than showing a wrong one, one Sentry warning per load records it, and saving a
+  practice still works. There is no unfiltered fallback, because newer part Visits could crowd
+  every practice out of any window (PR review).
+- A sign-out and the sign-in after it now restart the practice and the part Visit, as a direct
+  account switch did (PR review). The screens keyed their restart on "the previous uid was
+  null", which also matched null → u2 after u1 → null, so the signed-out draft, start time and
+  client key carried into the next account. `visitAccountEpoch` exempts only the first account
+  the store hydrates.
+- A note that reads as crisis gets the reviewed crisis resources once it is sent, and on the
+  saved panel (GOO-760). The row is hidden, and the screen says the practice is unavailable, on
+  the Firebase fallback. The microphone contract test now scans the practice's files as well.
+
 ## 2026-09-26 — A take refused while a purchase reaches the server waits for it (GOO-764)
 
 - The backend half of GOO-764 makes the free-trial gate refuse an account whose

@@ -2,12 +2,14 @@
  * Part Visits (GOO-609): a short written check-in with one part, stored by create_visit and read
  * back by list_visits (GOO-607, 20260925000003_part_visits.sql). Import from './journal'.
  *
- * Only the part kind is here. The self-finding kind shares the table and the RPCs but has no
- * caller in the app yet.
+ * Both kinds share the table and the RPCs. A self-finding practice (GOO-706) names no part and
+ * takes no stance, because Self is not a part (decision 017); it may carry a label instead.
  */
+import * as Sentry from '@sentry/react-native';
 import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
 import { fromPostgrestError } from '../utils/errors';
+import { isMissingRpcError } from './schemaErrors';
 import type { PartStance } from '../data/partStances';
 
 /** One stored part Visit. `stance` is kept raw, so partStanceLabel decides what is shown. */
@@ -92,6 +94,113 @@ function toPartVisitRow(raw: unknown): PartVisitRow[] {
     partId,
     promptId,
     stance: typeof r.stance === 'string' ? r.stance : null,
+    note: typeof r.note === 'string' ? r.note : null,
+    startedAt,
+    completedAt,
+  }];
+}
+
+/** One stored self-finding practice. `label` is kept raw, so selfFindingLabelWord decides what shows. */
+export interface SelfFindingVisitRow {
+  id: string;
+  promptId: string;
+  label: string | null;
+  note: string | null;
+  startedAt: string;
+  completedAt: string;
+}
+
+export interface CreateSelfFindingVisitInput {
+  promptId: string;
+  startedAt: string;
+  completedAt: string;
+  label: string | null;
+  note: string | null;
+  /** Makes a retry idempotent, as a part Visit's does. */
+  clientKey: string;
+}
+
+/**
+ * Stores a self-finding practice (GOO-706) and returns its id, pinned to `expectedUid` as
+ * createPartVisit is. It names no part and sends no stance: create_visit refuses a self-finding
+ * row with either (invalid_visit_shape). A retry must resend the same payload.
+ */
+export async function createSelfFindingVisit(
+  input: CreateSelfFindingVisitInput,
+  expectedUid: string | null,
+): Promise<string> {
+  await requireSupabaseSession();
+  const { data, error } = await withExpectedCaller(supabase.rpc('create_visit', {
+    p_kind: 'self_finding',
+    p_part_id: null,
+    p_prompt_id: input.promptId,
+    p_started_at: input.startedAt,
+    p_completed_at: input.completedAt,
+    p_stance: null,
+    p_label: input.label,
+    p_note: input.note,
+    p_client_key: input.clientKey,
+  }), expectedUid);
+  if (error) throw fromPostgrestError(error);
+  if (typeof data !== 'string' || data.length === 0) {
+    throw new Error('create_visit returned an unexpected response');
+  }
+  return data;
+}
+
+/**
+ * The recent practices, or `unavailable` when the server's list_visits cannot filter by kind.
+ * There is no lossy fallback: an unfiltered read with a null part returns every Visit, so newer
+ * part Visits could crowd every practice out of any window and the list would be wrong.
+ */
+export type SelfFindingVisitList =
+  | { status: 'listed'; rows: SelfFindingVisitRow[] }
+  | { status: 'unavailable' };
+
+/**
+ * The newest self-finding practices, at most `limit`, in list_visits' order.
+ *
+ * Asks the server for that kind (p_kind, 20260926000011), so the limit counts practices and part
+ * Visits cannot crowd them out. The migration applies on merge, before the OTA carrying this
+ * bundle publishes. If it has not (it failed, or a build reaches a database without it), PostgREST
+ * finds no function taking p_kind (isMissingRpcError): the list is `unavailable`, reported to
+ * Sentry as a warning, and the screen hides it rather than showing a wrong one. Any other error
+ * surfaces as it is.
+ */
+export async function listSelfFindingVisits(limit: number): Promise<SelfFindingVisitList> {
+  await requireSupabaseSession();
+  const { data, error } = await supabase.rpc('list_visits', { p_part_id: null, p_limit: limit, p_kind: 'self_finding' });
+  if (error) {
+    if (!isMissingRpcError(error)) throw fromPostgrestError(error);
+    Sentry.captureMessage('list_visits has no kind filter: recent practices hidden', {
+      level: 'warning',
+      tags: { flow: 'listSelfFindingVisits', reason: 'missing_rpc' },
+      extra: { code: error.code },
+    });
+    return { status: 'unavailable' };
+  }
+  if (!Array.isArray(data)) throw new Error('list_visits returned an unexpected response');
+  return { status: 'listed', rows: data.flatMap(toSelfFindingVisitRow).slice(0, limit) };
+}
+
+/** A list_visits row as a SelfFindingVisitRow, or nothing for a part Visit or a partial row. */
+function toSelfFindingVisitRow(raw: unknown): SelfFindingVisitRow[] {
+  if (typeof raw !== 'object' || raw === null) return [];
+  const r = raw as Record<string, unknown>;
+  const { id, prompt_id: promptId, started_at: startedAt, completed_at: completedAt } = r;
+  if (
+    r.kind !== 'self_finding' ||
+    typeof id !== 'string' ||
+    typeof promptId !== 'string' ||
+    typeof startedAt !== 'string' ||
+    typeof completedAt !== 'string'
+  ) {
+    return [];
+  }
+  return [{
+    id,
+    promptId,
+    label: typeof r.label === 'string' ? r.label : null,
     note: typeof r.note === 'string' ? r.note : null,
     startedAt,
     completedAt,

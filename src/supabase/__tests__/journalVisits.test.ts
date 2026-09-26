@@ -13,9 +13,18 @@ jest.mock('../config', () => ({
   requireSupabaseSession: () => mockFake.requireSession(),
 }));
 // The barrel also loads journalWithdrawals, whose real Sentry import leaves a timer running.
-jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
+jest.mock('@sentry/react-native', () => ({ captureException: jest.fn(), captureMessage: jest.fn() }));
 
-import { createPartVisit, listPartVisits, type CreatePartVisitInput } from '../journalVisits';
+import * as Sentry from '@sentry/react-native';
+
+import {
+  createPartVisit,
+  createSelfFindingVisit,
+  listPartVisits,
+  listSelfFindingVisits,
+  type CreatePartVisitInput,
+  type CreateSelfFindingVisitInput,
+} from '../journalVisits';
 import * as journal from '../journal';
 
 const DENIED = { message: 'denied', code: '42501' };
@@ -42,6 +51,27 @@ const ROW = {
   completed_at: '2026-09-25T10:04:00+00:00',
 };
 
+const SELF_INPUT: CreateSelfFindingVisitInput = {
+  promptId: 'body-settle',
+  startedAt: '2026-09-25T10:00:00.000Z',
+  completedAt: '2026-09-25T10:04:00.000Z',
+  label: 'calm',
+  note: 'Slower breath.',
+  clientKey: 'self-finding:1790330400000',
+};
+
+const SELF_ROW = {
+  id: 's1',
+  kind: 'self_finding',
+  part_id: null,
+  prompt_id: 'body-settle',
+  stance: null,
+  label: 'calm',
+  note: 'Slower breath.',
+  started_at: '2026-09-25T10:00:00+00:00',
+  completed_at: '2026-09-25T10:04:00+00:00',
+};
+
 function onlyCall(match: (call: FakeCall) => boolean): FakeCall {
   const matching = mockFake.calls.filter(match);
   expect(matching).toHaveLength(1);
@@ -57,12 +87,16 @@ beforeEach(() => mockFake.reset());
 it('is served from the journal barrel, which is the path tests mock', () => {
   expect(journal.createPartVisit).toBe(createPartVisit);
   expect(journal.listPartVisits).toBe(listPartVisits);
+  expect(journal.createSelfFindingVisit).toBe(createSelfFindingVisit);
+  expect(journal.listSelfFindingVisits).toBe(listSelfFindingVisits);
 });
 
 describe('every Visit call needs a session', () => {
   it.each([
     ['createPartVisit', () => createPartVisit(INPUT, 'u1')],
     ['listPartVisits', () => listPartVisits('p1', 5)],
+    ['createSelfFindingVisit', () => createSelfFindingVisit(SELF_INPUT, 'u1')],
+    ['listSelfFindingVisits', () => listSelfFindingVisits(5)],
   ])('%s sends nothing when signed out', async (_name, run) => {
     mockFake.failSession(new Error('Not signed in'));
 
@@ -75,6 +109,8 @@ describe('every Visit call surfaces the server error with its diagnostics', () =
   it.each([
     ['createPartVisit', rpc('create_visit'), () => createPartVisit(INPUT, 'u1')],
     ['listPartVisits', rpc('list_visits'), () => listPartVisits('p1', 5)],
+    ['createSelfFindingVisit', rpc('create_visit'), () => createSelfFindingVisit(SELF_INPUT, 'u1')],
+    ['listSelfFindingVisits', rpc('list_visits'), () => listSelfFindingVisits(5)],
   ])('%s throws rather than reporting a Visit that did not happen', async (_name, match, run) => {
     mockFake.on(match, { error: DENIED });
 
@@ -190,5 +226,139 @@ describe('listPartVisits', () => {
     mockFake.on(rpc('list_visits'), { data });
 
     await expect(listPartVisits('p1', 5)).rejects.toThrow('list_visits returned an unexpected response');
+  });
+});
+
+// GOO-706: a self-finding practice shares create_visit and list_visits with part Visits.
+describe('createSelfFindingVisit', () => {
+  it('sends a practice with no part and no stance, as the stated caller, and returns its id', async () => {
+    mockFake.on(rpc('create_visit'), { data: 's1' });
+
+    await expect(createSelfFindingVisit(SELF_INPUT, 'u1')).resolves.toBe('s1');
+    const call = onlyCall(rpc('create_visit'));
+    expect(call.args).toEqual([{
+      p_kind: 'self_finding',
+      p_part_id: null,
+      p_prompt_id: 'body-settle',
+      p_started_at: '2026-09-25T10:00:00.000Z',
+      p_completed_at: '2026-09-25T10:04:00.000Z',
+      p_stance: null,
+      p_label: 'calm',
+      p_note: 'Slower breath.',
+      p_client_key: 'self-finding:1790330400000',
+    }]);
+    expect(callerHeader(call)).toBe('u1');
+  });
+
+  it('sends explicit nulls for a bare practice, and no caller header without a uid', async () => {
+    mockFake.on(rpc('create_visit'), { data: 's1' });
+
+    await createSelfFindingVisit({ ...SELF_INPUT, label: null, note: null }, null);
+    const call = onlyCall(rpc('create_visit'));
+    expect(call.args).toEqual([expect.objectContaining({ p_label: null, p_note: null })]);
+    expect(callerHeader(call)).toBeUndefined();
+  });
+
+  it.each([['null', null], ['an empty id', ''], ['an object', {}]])(
+    'refuses %s as the stored id',
+    async (_label, data) => {
+      mockFake.on(rpc('create_visit'), { data });
+
+      await expect(createSelfFindingVisit(SELF_INPUT, 'u1')).rejects.toThrow(
+        'create_visit returned an unexpected response',
+      );
+    },
+  );
+});
+
+describe('listSelfFindingVisits', () => {
+  const FILTERED = { p_part_id: null, p_limit: 5, p_kind: 'self_finding' };
+  const listArgs = () => mockFake.calls.filter(rpc('list_visits')).map((call) => call.args[0]);
+  const listed = async (limit: number) => {
+    const list = await listSelfFindingVisits(limit);
+    if (list.status !== 'listed') throw new Error(`expected a list, got ${list.status}`);
+    return list.rows;
+  };
+
+  beforeEach(() => jest.mocked(Sentry.captureMessage).mockClear());
+
+  it('asks the server for the practices only, as many as it shows, mapped to camelCase', async () => {
+    mockFake.on(rpc('list_visits'), { data: [SELF_ROW] });
+
+    await expect(listSelfFindingVisits(5)).resolves.toEqual({
+      status: 'listed',
+      rows: [{
+        id: 's1',
+        promptId: 'body-settle',
+        label: 'calm',
+        note: 'Slower breath.',
+        startedAt: '2026-09-25T10:00:00+00:00',
+        completedAt: '2026-09-25T10:04:00+00:00',
+      }],
+    });
+    expect(listArgs()).toEqual([FILTERED]);
+    expect(Sentry.captureMessage).not.toHaveBeenCalled();
+  });
+
+  // A server that has not run 20260926000011: list_visits takes no p_kind. An unfiltered read
+  // could return a wrong "last five", so there is no second read at all.
+  it.each([
+    ['PostgREST finds no such function', 'PGRST202'],
+    ['Postgres finds no such function', '42883'],
+  ])('is unavailable, not a filtered mixed list, when %s', async (_label, code) => {
+    mockFake.on(rpc('list_visits'), (call: FakeCall) =>
+      (call.args[0] as Record<string, unknown>).p_kind === undefined
+        ? { data: [ROW, SELF_ROW], error: null }
+        : { data: null, error: { message: 'no function', code } });
+
+    await expect(listSelfFindingVisits(5)).resolves.toEqual({ status: 'unavailable' });
+    expect(listArgs()).toEqual([FILTERED]);
+    expect(Sentry.captureMessage).toHaveBeenCalledTimes(1);
+    expect(Sentry.captureMessage).toHaveBeenCalledWith('list_visits has no kind filter: recent practices hidden', {
+      level: 'warning',
+      tags: { flow: 'listSelfFindingVisits', reason: 'missing_rpc' },
+      extra: { code },
+    });
+  });
+
+  it('throws for any other error, a refused kind included, and reports nothing as unavailable', async () => {
+    mockFake.on(rpc('list_visits'), { data: null, error: { message: 'invalid_visit_kind', code: '22023' } });
+
+    await expect(listSelfFindingVisits(5)).rejects.toThrow('invalid_visit_kind [code=22023]');
+    expect(listArgs()).toEqual([FILTERED]);
+    expect(Sentry.captureMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps the server order and caps at the limit', async () => {
+    const rows = ['s1', 's2', 's3'].map((id) => ({ ...SELF_ROW, id }));
+    mockFake.on(rpc('list_visits'), { data: rows });
+
+    expect((await listed(2)).map((v) => v.id)).toEqual(['s1', 's2']);
+  });
+
+  it('keeps a missing label or note as null', async () => {
+    mockFake.on(rpc('list_visits'), { data: [{ ...SELF_ROW, label: null, note: undefined }] });
+
+    const [bare] = await listed(5);
+    expect(bare).toEqual(expect.objectContaining({ label: null, note: null }));
+  });
+
+  it.each([
+    ['a part Visit', ROW],
+    ['a row with no id', { ...SELF_ROW, id: null }],
+    ['a row with no prompt', { ...SELF_ROW, prompt_id: 42 }],
+    ['a row with no start', { ...SELF_ROW, started_at: null }],
+    ['a row whose end is not a string', { ...SELF_ROW, completed_at: 1790330640000 }],
+    ['a row that is not an object', null],
+  ])('drops %s', async (_label, row) => {
+    mockFake.on(rpc('list_visits'), { data: [row, { ...SELF_ROW, id: 's2' }] });
+
+    expect((await listed(5)).map((v) => v.id)).toEqual(['s2']);
+  });
+
+  it.each([['null', null], ['a single row', SELF_ROW]])('refuses %s as the list', async (_label, data) => {
+    mockFake.on(rpc('list_visits'), { data });
+
+    await expect(listSelfFindingVisits(5)).rejects.toThrow('list_visits returned an unexpected response');
   });
 });

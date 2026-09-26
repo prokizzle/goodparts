@@ -615,6 +615,23 @@ describe('the account', () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
+  // Only the first account is the store hydrating: after a sign-out, the sign-in is a switch too.
+  it('starts the Visit again at a sign-out and again at the sign-in after it', async () => {
+    await render(<VisitRoute />);
+    await fireEvent.changeText(noteField(), 'Written for the first account.');
+
+    await act(async () => store.setState({ uid: null, sessionEpoch: 1 }));
+    expect(noteField().props.value).toBe('');
+    await fireEvent.changeText(noteField(), 'Written while signed out.');
+
+    now += 5_000;
+    await act(async () => store.setState({ uid: 'u2', sessionEpoch: 2 }));
+
+    expect(noteField().props.value).toBe('');
+    await fireEvent.press(saveButton());
+    expect(createVisit).toHaveBeenCalledWith(expect.objectContaining({ clientKey: `visit:part-1:${now}`, note: null }), 'u2');
+  });
+
   it('keeps the draft when the first account arrives: the store hydrating is not a switch', async () => {
     mountStore({ uid: null });
     await render(<VisitRoute />);

@@ -33,6 +33,7 @@ import {
   type VisitPhase,
 } from '../../src/components/visit/visitPhase';
 import { notifyVisitSaved } from '../../src/components/visit/visitSaved';
+import { initialVisitAccountEpoch, nextVisitAccountEpoch } from '../../src/components/visit/visitAccountEpoch';
 import { VISIT_COPY } from '../../src/components/visit/visitCopy';
 import { VisitBack, VisitNotice, type VisitNoticeBody } from '../../src/components/visit/VisitNotice';
 import { VisitPromptCard } from '../../src/components/visit/VisitPromptCard';
@@ -55,17 +56,16 @@ const PART_LOADING: VisitNoticeBody = { kind: 'loading' };
  * outlive it: the part and its consent are read for the new account, and the draft, the sent
  * payload, the frozen prompt and the client key are all dropped. The key matters most. A claimed
  * account keeps the Visits it took over, so the old key could answer a new note with an earlier
- * Visit's id. A first uid after none is the store hydrating, not a switch (the prompt screen's
- * rule).
+ * Visit's id. Only the store hydrating (a first uid before any account was seen) is not a
+ * switch; a sign-out and the sign-in after it both are (see visitAccountEpoch).
  */
 export default function VisitRoute() {
   const { partId } = useLocalSearchParams<{ partId: string }>();
   const uid = useJournalStore((s) => s.uid);
-  const [account, setAccount] = useState({ uid, restarts: 0 });
-  if (uid !== account.uid) {
-    setAccount({ uid, restarts: account.uid === null ? account.restarts : account.restarts + 1 });
-  }
-  return <VisitScreen key={`${partId}#${account.restarts}`} partId={partId} />;
+  const [account, setAccount] = useState(() => initialVisitAccountEpoch(uid));
+  const next = nextVisitAccountEpoch(account, uid);
+  if (next !== account) setAccount(next);
+  return <VisitScreen key={`${partId}#${next.restarts}`} partId={partId} />;
 }
 
 function VisitScreen({ partId }: { partId: string }) {

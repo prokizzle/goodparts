@@ -46,6 +46,7 @@ jest.mock('../firstSessionPrompt', () => require('./journalTabMocks').journalTab
 jest.mock('../../../hooks/useHomePromptOptions', () => require('./journalTabMocks').journalTabModuleMocks.homeOptionsWithoutProvider());
 jest.mock('../../../services/onboardingProfile', () => require('./journalTabMocks').journalTabModuleMocks.onboardingProfile());
 jest.mock('../../../store/onboardingSeedGate', () => require('./journalTabMocks').journalTabModuleMocks.onboardingSeedGate());
+jest.mock('../../../supabase/config', () => require('./journalTabMocks').journalTabModuleMocks.supabaseConfig());
 
 beforeEach(beforeEachJournalTab);
 
@@ -596,4 +597,39 @@ it.each([
 
   expect(state.initialize).toHaveBeenCalledTimes(1);
   expect(mockBeginRecord).not.toHaveBeenCalled();
+});
+
+// GOO-706: the self-finding practice's quiet entry, under "Or just speak freely".
+describe('the self-finding entry', () => {
+  const FIND_CALM = 'Find some calm first';
+
+  it('sits under speak freely and opens the practice', async () => {
+    mockHome.useSupabase = true;
+    await render(<JournalTab />);
+
+    const texts = textsInOrder();
+    expect(texts.indexOf(FIND_CALM)).toBeGreaterThan(texts.indexOf(SPEAK_FREELY));
+    const row = screen.getByRole('button', { name: FIND_CALM });
+    expect(row.props.accessibilityHint).toBe('Opens a short written practice. The microphone is not used.');
+    expect(StyleSheet.flatten(row.props.style).minHeight).toBeGreaterThanOrEqual(HitTarget);
+    await fireEvent.press(row);
+    expect(mockPush).toHaveBeenCalledWith('/self-finding');
+    expect(mockBeginRecord).not.toHaveBeenCalled();
+  });
+
+  // It never touches the microphone, so a take or a missing grant does not hold it back.
+  it('stays available during a take and without mic access', async () => {
+    mockHome.useSupabase = true;
+    mockHome.micGranted = false;
+    mockHome.recording = { ...IDLE_RECORDING, recording: true, takeInFlight: true };
+    await render(<JournalTab />);
+
+    expect(screen.getByRole('button', { name: FIND_CALM })).not.toBeDisabled();
+  });
+
+  it('is hidden on the Firebase fallback, which has no Visit RPCs', async () => {
+    await render(<JournalTab />);
+
+    expect(screen.queryByText(FIND_CALM)).toBeNull();
+  });
 });

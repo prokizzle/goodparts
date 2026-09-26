@@ -38,28 +38,50 @@ export interface VisitFooter {
   showBackToPart: boolean;
 }
 
-const REFUSAL_MESSAGES: Readonly<Record<VisitSaveRefusal, string>> = {
-  withdrawn: VISIT_COPY.failedWithdrawn,
-  account_changed: VISIT_COPY.failedAccount,
-  part_gone: VISIT_COPY.failedPartGone,
-  clock: VISIT_COPY.failedClock,
-  rejected: VISIT_COPY.failedRejected,
-  retry: VISIT_COPY.failedRetry,
+/**
+ * The footer's words. A self-finding practice (GOO-706) saves through the same states with its own
+ * copy, so the state machine is shared and only the words differ.
+ */
+export interface VisitFooterCopy {
+  readonly save: string;
+  readonly saving: string;
+  readonly tryAgain: string;
+  /** Why a save failed, one line per refusal. */
+  readonly failed: Readonly<Record<VisitSaveRefusal, string>>;
+}
+
+export const VISIT_FOOTER_COPY: VisitFooterCopy = {
+  save: VISIT_COPY.save,
+  saving: VISIT_COPY.saving,
+  tryAgain: VISIT_COPY.tryAgain,
+  failed: {
+    withdrawn: VISIT_COPY.failedWithdrawn,
+    account_changed: VISIT_COPY.failedAccount,
+    part_gone: VISIT_COPY.failedPartGone,
+    clock: VISIT_COPY.failedClock,
+    rejected: VISIT_COPY.failedRejected,
+    retry: VISIT_COPY.failedRetry,
+  },
 };
 
 /** `sent` is whether a payload has gone out from this screen instance. */
-export function visitFooter(phase: VisitPhase, promptReady: boolean, sent: boolean): VisitFooter {
+export function visitFooter(
+  phase: VisitPhase,
+  promptReady: boolean,
+  sent: boolean,
+  copy: VisitFooterCopy = VISIT_FOOTER_COPY,
+): VisitFooter {
   const refusal = phase.kind === 'failed' ? phase.refusal : null;
   const canRetry = refusal !== null && visitSaveCanRetry(refusal);
   const stuck = refusal !== null && !canRetry;
   const saving = phase.kind === 'saving';
   return {
     showSave: phase.kind !== 'saved',
-    saveLabel: saving ? VISIT_COPY.saving : canRetry ? VISIT_COPY.tryAgain : VISIT_COPY.save,
+    saveLabel: saving ? copy.saving : canRetry ? copy.tryAgain : copy.save,
     saveDisabled: !promptReady || saving || phase.kind === 'saved' || stuck,
     busy: saving,
     inputsLocked: sent,
-    message: refusal === null ? null : REFUSAL_MESSAGES[refusal],
+    message: refusal === null ? null : copy.failed[refusal],
     showBackToPart: stuck,
   };
 }

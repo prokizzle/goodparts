@@ -315,6 +315,11 @@ function RootLayout() {
                       name="visit"
                       options={{ animation: "slide_from_right" }}
                     />
+                    {/* A self-finding practice (GOO-706), from home. Pushed, like the Visit. */}
+                    <Stack.Screen
+                      name="self-finding"
+                      options={{ animation: "slide_from_right" }}
+                    />
                     {/* Settings sub-screens are nested route names (no settings/_layout
                     or settings/index, which would collide with the (tabs)/settings
                     route that owns /settings). */}

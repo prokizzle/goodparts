@@ -25,6 +25,7 @@ import { buildJournalFeed } from '../../src/components/journal/journalFeedItems'
 import { RECENT_COUNT, recentFeed } from '../../src/components/journal/recentFeed';
 import { HOME_OFFLINE_MESSAGE, OfflineBanner } from '../../src/components/journal/FeedStatus';
 import { StartFreshControl } from '../../src/components/journal/StartFreshControl';
+import { SelfFindingEntryRow } from '../../src/components/selfFinding/SelfFindingEntryRow';
 import { EmptyPrompt, InlineError, SectionHead, SectionLink, SkeletonRows } from '../../src/components/primitives';
 import { Spacing } from '../../src/design-tokens/spacing';
 import { emptyPromptIcon, formatTodayLabel, journalEmptyPrompt } from '../../src/components/journal/journalSelectors';
@@ -308,6 +309,8 @@ export default function JournalTab() {
         )}
         <SpeakFreelyRow onRecord={onRecordOption} disabled={!allGranted || takeInFlight} />
         {statusAt.at === 'speakFreely' && <View style={styles.recordStatus}>{recordStatus}</View>}
+        {/* A written practice before recording (GOO-706). Hidden on the Firebase fallback. */}
+        <SelfFindingEntryRow />
         {!online && <OfflineBanner message={HOME_OFFLINE_MESSAGE} />}
         {/* "See all" only once there is an entry. With none, History would show the same empty
             prompt, and home keeps that prompt's controls, start fresh included. */}
