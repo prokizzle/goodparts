@@ -156,6 +156,20 @@
 - `context/intent/feature-session-prep.md` opens with the same parked notice, so the intent mesh
   no longer reads as scope for GOO-614 (Copilot on #629).
 
+## 2026-09-25 — iOS privacy strings fit for review: a Face ID purpose, no dev-launcher network keys (GOO-673)
+
+- `NSFaceIDUsageDescription` now says what Face ID is for: "GoodParts uses Face ID to unlock your
+  journal when App Lock is on." (`expo-local-authentication` plugin, `faceIDPermission`). Build 97
+  shipped Expo's generic "Allow GoodParts to use Face ID", which does not meet Guideline 5.1.1.
+- `plugins/withoutDevLauncherNetworkKeys.js` removes the Expo Dev Launcher's
+  `NSLocalNetworkUsageDescription` and `_expo._tcp` Bonjour service at prebuild for every EAS
+  profile that is not a development client. The dev launcher's own release-strip build phase did
+  not take effect on EAS: build 97 shipped both. Verified with `expo config --type introspect`:
+  production has neither, and development keeps both.
+- **Changes the fingerprint on both platforms** (iOS b579a6e8… to 757291cd…, Android 9821d91c… to
+  aeebaea8…): the plugin list is a fingerprint input. Merge only immediately before the store
+  builds for resubmission; any OTA published after the merge does not reach earlier builds.
+
 ## 2026-09-25 — Crisis resources for a Visit note (GOO-760)
 
 - A part Visit's note is free text, and the exile prompt asks what a younger part needs you to

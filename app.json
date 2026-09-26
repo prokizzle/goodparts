@@ -82,7 +82,14 @@
         }
       ],
       "expo-asset",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "GoodParts uses Face ID to unlock your journal when App Lock is on."
+        }
+      ],
+      "./plugins/withoutDevLauncherNetworkKeys"
     ],
     "platforms": [
       "ios",
