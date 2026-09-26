@@ -1,6 +1,19 @@
 # 021 — Summary-only Session Prep generator
 
-**Status:** Accepted for GOO-612, 2026-09-20. Parent: GOO-602.
+**Status:** Parked, 2026-09-25, by owner decision: do not build as specced
+([GOO-602 comment](https://linear.app/feelingmindful/issue/GOO-602/10x-session-prep-packet-revocable-summary-only-share-for-therapy#comment-486a6f55)).
+It was accepted for GOO-612 on 2026-09-20. Parent: GOO-602.
+
+Every field in the packet is an AI inference, and its value depends on a therapist. Therapists wary
+of AI may discount it or steer the client away from the app. Outside the app, its labels read as
+AI self-diagnosis. It would also add a new way to share health data while GOO-572's legal sign-off
+is open. Reopen only with evidence: interviews with 3-5 therapists, at least one IFS-skeptical
+(GOO-399), asking for a structured artifact, or users repeatedly asking to share with their
+therapist. If session prep returns, it starts private and user-written ("What do I want to bring to
+session?"), from the user's own notes, named parts and quotes, with nothing AI-labelled exported.
+
+The generator below (`src/services/sessionPrep.ts`) stays in the tree, unused. Removing it is the
+owner's call (GOO-762). What follows is the design as accepted on 2026-09-20.
 
 The generator lives in `src/services/sessionPrep.ts` and has no storage, network, model or
 sharing effects. A future loader must read one account's complete aggregates for the requested

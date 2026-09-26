@@ -1,3 +1,6 @@
+// PARKED (2026-09-25, GOO-762): the Session Prep Packet will not be built as specced. See decision
+// 021 for why and for what would reopen it. Nothing outside this module's test imports it. It stays
+// until the owner decides whether to remove it; do not wire it into a screen without reopening 021.
 import { partStanceLabel } from '../components/partStanceLabel';
 
 export interface SessionPrepWindow { start: string; end: string }

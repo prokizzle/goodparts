@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-09-26 — Session Prep marked parked (GOO-762)
+
+- Decision 021 now reads Parked (owner, 2026-09-25): the packet will not be built as specced. It
+  records why, links the GOO-602 comment, and states what would reopen it: therapist interviews
+  (GOO-399), or users repeatedly asking to share with their therapist.
+- `src/services/sessionPrep.ts` stays, unused, with a header saying it is parked. Removing it is the
+  owner's call.
+
 ## 2026-09-25 — Crisis resources for a Visit note (GOO-760)
 
 - A part Visit's note is free text, and the exile prompt asks what a younger part needs you to
