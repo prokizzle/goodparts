@@ -41,6 +41,7 @@ import {
   resolveSentryDsn,
   shouldReportToSentry,
 } from "../src/services/sentry";
+import { configurePostHog } from "../src/services/posthog";
 import {
   ForegroundHandoffPresenter,
   ForegroundHandoffProvider,
@@ -132,6 +133,7 @@ function RootLayout() {
   const initialize = useJournalStore((s) => s.initialize);
   useEffect(() => {
     initialize();
+    void configurePostHog();
     // Hydrate the transcription-preference cache before the first recording so the
     // synchronous engine selector (getActiveTranscriber) sees the user's choice.
     void loadTranscriptionPreference();

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-09-27 — PostHog v1 lands with replay off and content-safe capture (GOO-773)
+
+- Added `posthog-react-native` to GoodParts for the next native binary and wired cold-start
+  initialisation through `src/services/posthog.ts`. Missing `EXPO_PUBLIC_POSTHOG_API_KEY` or
+  `EXPO_PUBLIC_POSTHOG_HOST` leaves the SDK disabled instead of crashing launch.
+- Session replay is hard-off in code (`enableSessionReplay: false`) and asserted by a pure test
+  that rejects replay-enabled fixtures plus a root-layout contract test that pins the boot call.
+- Analytics capture is now explicit and allowlisted. `src/services/posthogCapture.ts` accepts only
+  low-sensitivity operational fields and refuses transcript/journal/part/reflection-style keys.
+- Added `docs/metrics/README.md` as the in-repo privacy note for env placeholders, ATT posture,
+  and the reminder that App Store privacy-label work stays in GOO-778.
+
 ## 2026-09-26 — Durable transcription startup rules separated
 
 - `transcriptionQueueStartup.ts` now owns the pure rehydration, stale-WAV-path recovery, and

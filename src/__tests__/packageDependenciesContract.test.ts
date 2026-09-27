@@ -19,4 +19,9 @@ describe('package dependency contract (GOO-503)', () => {
   it('still declares react-native-purchases — the SDK the app actually imports', () => {
     expect(Object.keys(pkg.dependencies)).toContain('react-native-purchases');
   });
+
+  it('declares posthog-react-native and not an unscoped lookalike', () => {
+    expect(Object.keys(pkg.dependencies)).toContain('posthog-react-native');
+    expect(Object.keys(allDeclared)).not.toContain('@posthog/react-native');
+  });
 });
