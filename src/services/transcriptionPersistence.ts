@@ -7,9 +7,9 @@ import {
   revertJobPatch,
   restampMergedJobs,
   shouldRecoverMergedSubject,
-  withCurrentWavPaths,
   type TranscriptionJob,
 } from './transcriptionQueue';
+import { withCurrentWavPaths } from './transcriptionQueueStartup';
 import {
   TRANSCRIPTION_QUEUE_KEY,
   queueRuntime,

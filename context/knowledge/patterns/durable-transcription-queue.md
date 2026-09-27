@@ -10,10 +10,13 @@ then deletes the WAV.
 
 The queue is split in two halves along the coverage line:
 
-- **`src/services/transcriptionQueue.ts`** — a pure state machine. FIFO ordering,
-  single-flight gating, startup rehydration, orphan detection. No I/O, no `Date.now()`,
-  no `Math.random()`, every export returns new state rather than mutating its input. Held
-  to 100% coverage.
+- **`src/services/transcriptionQueue.ts`** — the pure runtime state machine: FIFO ordering
+  and single-flight gating. No I/O, no `Date.now()`, no `Math.random()`, every export returns
+  new state rather than mutating its input. Held to 100% coverage.
+- **`src/services/transcriptionQueueStartup.ts`** — the pure durable-startup rules:
+  rehydration, stale-path recovery, and fail-closed plans for purging missing jobs or deleting
+  orphaned WAVs. Keeping them together makes the destructive startup evidence explicit rather
+  than mixing it with runtime transitions.
 - **`src/services/transcriptionDiscard.ts`** — the discard workflow. It owns the worker-release,
   WAV-delete, and durable-record-delete effect boundary, so the queue reducer remains purely
   stateful while the ordered destructive work remains isolated and directly tested.
@@ -101,7 +104,8 @@ export function defer(state: QueueState, jobId: string): QueueState {
 }
 ```
 
-Rehydration and the orphan sweep, both pure partitions over inputs the caller gathers:
+Rehydration and the orphan sweep live in `src/services/transcriptionQueueStartup.ts`, both pure
+partitions over inputs the caller gathers:
 
 ```ts
 export function hydrate(
@@ -187,9 +191,11 @@ function serializePersist(op: () => Promise<void>): Promise<void> {
 
 ## Files Using This Pattern
 
-- `src/services/transcriptionQueue.ts` — the pure state machine
-  (`enqueue`, `startNext`, `complete`, `fail`, `defer`, `hydrate`, `orphanWavJobIds`,
-  `storageObjectKey`, `isAlreadySubmitted`)
+- `src/services/transcriptionQueue.ts` — the pure runtime state machine
+  (`enqueue`, `startNext`, `complete`, `fail`, `defer`, `storageObjectKey`,
+  `isAlreadySubmitted`)
+- `src/services/transcriptionQueueStartup.ts` — durable-startup recovery and cleanup plans
+  (`hydrate`, `withCurrentWavPaths`, `orphanWavJobIds`, `planOrphanWavDeletions`)
 - `src/services/transcriptionDiscard.ts` — discard/retry decisions and the ordered discard
   executor, with injected effects for the worker release, WAV deletion, and durable-record removal
 - `src/services/recording.ts` — the impure edge: stop path, `drainTranscriptions`,

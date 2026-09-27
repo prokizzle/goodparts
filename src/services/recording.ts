@@ -15,11 +15,7 @@ import { File, FileMode } from 'expo-file-system';
 import {
   enqueue,
   fail as failJob,
-  hydrate,
-  planOrphanWavDeletions,
-  planStartupPersistedRewrite,
   queueAfterPersistAdd,
-  resolvedPendingTakeCount,
   pendingTakeCountForOwner,
   hasTakeOwner,
   adoptOwnerlessJobs,
@@ -30,6 +26,12 @@ import {
   resumeCardCandidates,
   strandedCardCandidates,
 } from './transcriptionQueue';
+import {
+  hydrate,
+  planOrphanWavDeletions,
+  planStartupPersistedRewrite,
+  resolvedPendingTakeCount,
+} from './transcriptionQueueStartup';
 import {
   discardJobArtifacts,
   discardRestoredCardMessage,

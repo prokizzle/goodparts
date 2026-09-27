@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-09-26 — Durable transcription startup rules separated
+
+- `transcriptionQueueStartup.ts` now owns the pure rehydration, stale-WAV-path recovery, and
+  fail-closed cleanup planning used only at startup. `transcriptionQueue.ts` remains the runtime
+  FIFO and ownership reducer, so a recording's destructive recovery rules no longer sit beside
+  its live worker transitions. Existing 100%-covered recovery tests moved with their exports;
+  behavior and the persistence format are unchanged.
+
 ## 2026-09-26 — expo-document-picker ships in build 99, ahead of the import screen (GOO-621)
 
 - `expo-document-picker` `~57.0.2`, the SDK 57 pin, installed with `npx expo install`. Nothing
