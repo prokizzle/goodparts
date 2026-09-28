@@ -14,13 +14,41 @@ describe('authSessionTransition', () => {
   it('adopts a different account and clears the previous one', () => {
     // The sign-in swap. Clearing here, at the swap, is what stops a failed first load from
     // leaving the previous account's journal on screen under the new uid.
-    expect(authSessionTransition('user-a', 'user-b', 'SIGNED_IN')).toEqual({ kind: 'adopt', uid: 'user-b', clear: true });
+    expect(authSessionTransition('user-a', 'user-b', 'SIGNED_IN')).toEqual({
+      kind: 'adopt', uid: 'user-b', clear: true, isAnonymous: false, aliasPrevious: false,
+    });
+  });
+
+  it('marks only an anonymous-to-permanent account switch for PostHog aliasing', () => {
+    expect(authSessionTransition('anon-a', 'user-b', 'SIGNED_IN', true, false)).toEqual({
+      kind: 'adopt', uid: 'user-b', clear: true, isAnonymous: false, aliasPrevious: true,
+    });
+    expect(authSessionTransition('user-a', 'user-b', 'SIGNED_IN', false, false)).toEqual({
+      kind: 'adopt', uid: 'user-b', clear: true, isAnonymous: false, aliasPrevious: false,
+    });
+    expect(authSessionTransition('anon-a', 'anon-b', 'SIGNED_IN', true, true)).toEqual({
+      kind: 'adopt', uid: 'anon-b', clear: true, isAnonymous: true, aliasPrevious: false,
+    });
+  });
+
+  it('updates anonymity when identity is linked without changing uid', () => {
+    expect(authSessionTransition('anon-a', 'anon-a', 'USER_UPDATED', true, false)).toEqual({
+      kind: 'update-anonymous', isAnonymous: false,
+    });
   });
 
   it('adopts the first session at launch without clearing', () => {
     // Nothing belongs to any account yet, and clearing would drop the pending transcription
     // cards that launch is in the middle of restoring.
-    expect(authSessionTransition(null, 'user-a', 'SIGNED_IN')).toEqual({ kind: 'adopt', uid: 'user-a', clear: false });
+    expect(authSessionTransition(null, 'user-a', 'SIGNED_IN')).toEqual({
+      kind: 'adopt', uid: 'user-a', clear: false, isAnonymous: false, aliasPrevious: false,
+    });
+  });
+
+  it('aliases the SDK anonymous identity when bootstrapping a fresh anonymous session', () => {
+    expect(authSessionTransition(null, 'anon-a', 'SIGNED_IN', false, true)).toEqual({
+      kind: 'adopt', uid: 'anon-a', clear: false, isAnonymous: true, aliasPrevious: true,
+    });
   });
 
   it('signs out when the session disappears', () => {

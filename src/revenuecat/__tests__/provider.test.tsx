@@ -5,6 +5,8 @@ import Purchases from 'react-native-purchases';
 
 import { RevenueCatProvider, useRevenueCat } from '../provider';
 import { PRODUCT_RETRY_DELAYS_MS, loadPaywallProducts } from '../loadPaywallProducts';
+import { identifyRevenueCatUser } from '../config';
+import { syncGoodPartsPostHogUser } from '../../services/posthog';
 import type { PaywallProductsResult } from '../loadPaywallProducts';
 import type { RevenueCatErrorDetails } from '../errors';
 
@@ -13,6 +15,9 @@ jest.mock('react-native-purchases', () => ({
   __esModule: true,
   default: {
     getCustomerInfo: jest.fn(),
+    getAppUserID: jest.fn(),
+    isAnonymous: jest.fn(),
+    logOut: jest.fn(),
     invalidateCustomerInfoCache: jest.fn(),
     getStorefront: jest.fn(),
     purchasePackage: jest.fn(),
@@ -34,13 +39,28 @@ jest.mock('../loadPaywallProducts', () => ({
   loadPaywallProducts: jest.fn(),
 }));
 jest.mock('../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
+jest.mock('../../services/posthog', () => ({ syncGoodPartsPostHogUser: jest.fn(() => true) }));
+const mockJournalSession = {
+  uid: null as string | null,
+  isAnonymous: false,
+  sessionEpoch: 0,
+  posthogAliasPrevious: false,
+};
 jest.mock('../../store/journalStore', () => ({
-  useJournalStore: (select: (s: { uid: string | null }) => unknown) => select({ uid: null }),
+  useJournalStore: Object.assign(
+    (select: (s: { uid: string | null; isAnonymous: boolean; sessionEpoch: number }) => unknown) => select(mockJournalSession),
+    { getState: () => ({ ...mockJournalSession }) },
+  ),
 }));
 
 const mockLoad = loadPaywallProducts as jest.Mock;
+const mockIdentify = identifyRevenueCatUser as jest.Mock;
+const mockSyncPostHog = syncGoodPartsPostHogUser as jest.Mock;
 const mockPurchases = Purchases as unknown as {
   getCustomerInfo: jest.Mock;
+  getAppUserID: jest.Mock;
+  isAnonymous: jest.Mock;
+  logOut: jest.Mock;
   invalidateCustomerInfoCache: jest.Mock;
   getStorefront: jest.Mock;
   purchasePackage: jest.Mock;
@@ -89,6 +109,7 @@ const sellable: PaywallProductsResult = {
 };
 
 let ctx: ReturnType<typeof useRevenueCat> | null = null;
+let rerenderProvider: (() => Promise<void>) | null = null;
 function Probe() {
   ctx = useRevenueCat();
   return null;
@@ -125,11 +146,12 @@ async function mountExhausted(error: RevenueCatErrorDetails) {
 }
 
 async function mount() {
-  await render(
+  const view = await render(
     <RevenueCatProvider>
       <Probe />
     </RevenueCatProvider>,
   );
+  rerenderProvider = () => view.rerender(<RevenueCatProvider><Probe /></RevenueCatProvider>);
   await advance(0);
 }
 
@@ -137,11 +159,41 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
   ctx = null;
+  rerenderProvider = null;
+  Object.assign(mockJournalSession, { uid: null, isAnonymous: false, sessionEpoch: 0, posthogAliasPrevious: false });
+  mockIdentify.mockResolvedValue(null);
   mockPurchases.getCustomerInfo.mockResolvedValue({ entitlements: { active: {} } });
+  mockPurchases.getAppUserID.mockResolvedValue('persisted-user');
+  mockPurchases.isAnonymous.mockResolvedValue(true);
+  mockPurchases.logOut.mockResolvedValue({ entitlements: { active: {} } });
   mockPurchases.getStorefront.mockResolvedValue({ countryCode: 'USA' });
 });
 
 afterEach(() => jest.useRealTimers());
+
+describe('RevenueCatProvider PostHog identity', () => {
+  it('resets an anonymous boot identity before aliasing the journal uid', async () => {
+    Object.assign(mockJournalSession, {
+      uid: 'anonymous-user', isAnonymous: true, sessionEpoch: 1, posthogAliasPrevious: true,
+    });
+
+    await mount();
+
+    expect(mockSyncPostHog).toHaveBeenNthCalledWith(1, null);
+    expect(mockSyncPostHog).toHaveBeenCalledWith('anonymous-user', true);
+  });
+
+  it('syncs PostHog identity even when RevenueCat bootstrap fails', async () => {
+    Object.assign(mockJournalSession, { uid: 'user-1', isAnonymous: false, sessionEpoch: 1 });
+    mockPurchases.getCustomerInfo.mockRejectedValue(new Error('bootstrap down'));
+
+    await mount();
+
+    expect(current().error).toContain('bootstrap down');
+    expect(mockSyncPostHog).toHaveBeenCalledWith('user-1', false);
+    expect(mockPurchases.logOut).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('RevenueCatProvider product loading', () => {
   it('reports once at exhaustion with the store reason, storefront and fingerprint', async () => {
@@ -458,11 +510,51 @@ describe('RevenueCatProvider purchase failures', () => {
     });
   });
 
+  it('does not report an expected restore guard error when bootstrap failed', async () => {
+    mockPurchases.getCustomerInfo.mockRejectedValueOnce(new Error('not configured'));
+    await mount();
+    (Sentry.captureException as jest.Mock).mockClear();
+
+    await expect(current().restorePurchases()).rejects.toThrow('unavailable');
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
   it('still leaves a cancelled purchase unreported', async () => {
     mockPurchases.purchasePackage.mockRejectedValue({ userCancelled: true });
     await mount();
     await expect(current().purchasePackage(annual as never)).rejects.toEqual({ userCancelled: true });
     expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('clears old entitlements on account switch and discards an in-flight purchase result', async () => {
+    const active = { entitlements: { active: { 'GoodParts Pro': { isActive: true } } } };
+    const purchase = deferred<{ customerInfo: typeof active }>();
+    mockPurchases.getCustomerInfo.mockResolvedValue(active);
+    mockPurchases.purchasePackage.mockReturnValue(purchase.promise);
+    mockIdentify.mockResolvedValue({ entitlements: { active: {} } });
+    await mount();
+    expect(current().isPro).toBe(true);
+
+    let purchaseResult!: Promise<unknown>;
+    await act(async () => {
+      purchaseResult = current().purchasePackage(annual as never);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockPurchases.purchasePackage).toHaveBeenCalledTimes(1);
+    Object.assign(mockJournalSession, { uid: 'new-account', isAnonymous: false, sessionEpoch: 1 });
+    await act(async () => {
+      await rerenderProvider?.();
+      await Promise.resolve();
+    });
+    expect(current().customerInfo).toBeNull();
+
+    await act(async () => {
+      purchase.resolve({ customerInfo: active });
+      await expect(purchaseResult).rejects.toThrow('Auth session changed');
+      await Promise.resolve();
+    });
+    expect(current().isPro).toBe(false);
   });
 });
 

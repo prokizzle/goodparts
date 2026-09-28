@@ -147,6 +147,20 @@ it('restarts against the live account instead of painting its predecessor’s ti
   expect(state().isLoading).toBe(false);
 });
 
+it('preserves initialize loading while adopting a different Firebase account', () => {
+  useJournalStore.setState({ uid: 'previous', isLoading: true });
+  state().syncAuthSession('next', 'SIGNED_IN', false, true);
+  expect(state().uid).toBe('next');
+  expect(state().isLoading).toBe(true);
+});
+
+it('clears prior PostHog alias intent when an anonymous account is linked in place', () => {
+  useJournalStore.setState({ uid: 'anon-user', isAnonymous: true, posthogAliasPrevious: true });
+  state().syncAuthSession('anon-user', 'USER_UPDATED', false);
+  expect(state().isAnonymous).toBe(false);
+  expect(state().posthogAliasPrevious).toBe(false);
+});
+
 it('also bounds legacy Firebase startup and ignores its late journal result', async () => {
   const firebase = jest.requireMock('../../firebase/config');
   const firestore = jest.requireMock('firebase/firestore');

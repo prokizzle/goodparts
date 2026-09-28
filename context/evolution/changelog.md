@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-09-27 — PostHog v1 taxonomy and RevenueCat identity alignment (GOO-775)
+
+- Added decision `030-posthog-v1-taxonomy-and-identity-alignment.md` as the canonical GoodParts
+  PostHog v1 taxonomy record: exactly eight snake_case funnel events, each with finite
+  event-specific properties, and Hermes's metrics naming cited as non-binding reference only.
+- `src/services/posthogEvents.ts` now owns the typed event list and allowed values, and
+  `src/services/posthogCapture.ts` validates against that per-event schema while still refusing
+  transcript / journal / part / reflection style keys.
+- PostHog identity now follows the same app uid RevenueCat uses. `src/services/posthogIdentity.ts`
+  plans alias-vs-identify-vs-reset, `src/services/posthog.ts` exposes the shared sync entry point,
+  and `src/revenuecat/provider.tsx` applies it alongside RevenueCat `logIn` / `logOut` across
+  anonymous bootstrap, claim-to-existing-account, and sign-out.
+- Added focused tests for the taxonomy and identity rules in
+  `src/services/__tests__/posthogCapture.test.ts`, `posthog.test.ts`, `posthogIdentity.test.ts`,
+  and `src/revenuecat/__tests__/providerIdentity.test.tsx`.
+- Anonymous PostHog aliasing waits on the identity queue, and the reset runs again when auth
+  loading finishes. A permanent session that is not a claim logs out an anonymous RevenueCat
+  customer before `logIn`. A restore abandoned because the session changed is not reported.
+- A claim identifies the permanent PostHog id before aliasing the anonymous one, so the merge
+  attaches the anonymous history to the permanent person. Initialize keeps its spinner up when
+  it adopts a different account, instead of painting the cleared journal first.
+
 ## 2026-09-27 — Detail loaders share their session-return guard
 
 - `loadForCurrentSession` now owns the common result-or-empty branch used by entry parts,

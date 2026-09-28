@@ -4,6 +4,30 @@ import Purchases, { CustomerInfo, PurchasesPackage, PurchasesStoreProduct } from
 import { addAppBreadcrumb } from '../services/sentry';
 import { toError } from '../utils/errors';
 import { configureRevenueCat, identifyRevenueCatUser, ENTITLEMENT_ID } from './config';
+
+/** Whether the SDK customer has to be logged out before this journal session may call logIn. */
+export function revenueCatNeedsLogout(input: {
+  sdkIsAnonymous: boolean | null;
+  sdkAppUserId: string | null;
+  previousUid: string | null;
+  uid: string | null;
+  isAnonymous: boolean;
+  aliasPrevious: boolean;
+}): boolean {
+  const journalIsAnonymous = input.uid === null || input.isAnonymous;
+  if (input.sdkIsAnonymous === true) {
+    if (journalIsAnonymous) return Boolean(input.previousUid && input.previousUid !== input.uid && !input.aliasPrevious);
+    return !input.aliasPrevious;
+  }
+  return journalIsAnonymous || input.sdkAppUserId !== input.uid;
+}
+
+export function isIntentionalIdentityGuard(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return error.message === 'Purchases are unavailable right now. Please try again later.'
+    || error.message === 'RevenueCat identity is not ready.'
+    || error.message.startsWith('Auth session changed');
+}
 import { isPurchaseUserCancelled, isBillingNotAllowedError, isRevenueCatConfigurationError } from './errors';
 import {
   loadPaywallProducts,
@@ -21,6 +45,7 @@ import {
   ProductsUnavailableReason,
 } from './productLoadReport';
 import { buildPurchaseFailureContext } from './purchaseFailureReport';
+import { syncGoodPartsPostHogUser } from '../services/posthog';
 import { useJournalStore } from '../store/journalStore';
 
 interface RCContextValue {
@@ -89,10 +114,29 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
   const [productsUnavailable, setProductsUnavailable] = useState(false);
   const [productsUnavailableReason, setProductsUnavailableReason] = useState<ProductsUnavailableReason | null>(null);
   const uid = useJournalStore((s) => s.uid);
+  const sessionEpoch = useJournalStore((s) => s.sessionEpoch);
+  const isLoading = useJournalStore((s) => s.isLoading);
+  const isAnonymous = useJournalStore((s) => s.isAnonymous);
+  const posthogAliasPrevious = useJournalStore((s) => s.posthogAliasPrevious);
+  const sessionRef = useRef({ uid, sessionEpoch, isAnonymous, isLoading, posthogAliasPrevious });
+  sessionRef.current = { uid, sessionEpoch, isAnonymous, isLoading, posthogAliasPrevious };
   const identifiedUidRef = useRef<string | null>(null);
-  const identifyRef = useRef<{ uid: string; promise: Promise<CustomerInfo> } | null>(null);
+  const desiredUidRef = useRef<string | null>(null);
+  const identityGenerationRef = useRef(0);
+  const identityQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const identifyRef = useRef<{ uid: string; generation: number; promise: Promise<CustomerInfo | null> } | null>(null);
+  const lateIdentifyRef = useRef<(targetUid: string) => Promise<CustomerInfo | null>>(async () => null);
+  const logoutRef = useRef<Promise<CustomerInfo> | null>(null);
+  const configuredRef = useRef(false);
+  const setupIdentityRef = useRef<{ isAnonymous: boolean | null; appUserId: string | null } | null>(null);
+  const needsLogoutRef = useRef(false);
+  const logoutCompleteRef = useRef(false);
+  const posthogResetSucceededRef = useRef(true);
+  const posthogResetSessionEpochRef = useRef<number | null>(null);
   const cancelledRef = useRef(false);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const logoutRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [logoutRetryCount, setLogoutRetryCount] = useState(0);
   // Monotonic token identifying the current load cycle. Starting a new cycle
   // (initial load or Try Again) bumps it, which turns any in-flight load or
   // already-scheduled retry from an older cycle into a no-op — so at most one
@@ -202,12 +246,25 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     cancelledRef.current = false;
+    const setupSession = sessionRef.current;
+    const setupIdentityGeneration = identityGenerationRef.current;
     const setup = async () => {
+      let sdkIsAnonymous: boolean | null = null;
+      let sdkAppUserId: string | null = null;
       try {
         configureRevenueCat();
+        configuredRef.current = true;
+        sdkIsAnonymous = await Purchases.isAnonymous();
+        sdkAppUserId = await Purchases.getAppUserID();
         const info = await Purchases.getCustomerInfo();
         if (cancelledRef.current) return;
-        setCustomerInfo(info);
+        if (
+          sessionRef.current.uid === setupSession.uid
+          && sessionRef.current.sessionEpoch === setupSession.sessionEpoch
+          && identityGenerationRef.current === setupIdentityGeneration
+        ) {
+          setCustomerInfo(info);
+        }
         addAppBreadcrumb('purchases', 'RevenueCat configured');
         // Product loading is deliberately outside the fatal path: configure
         // succeeded, so purchases/identify/restore all work even if the
@@ -234,7 +291,27 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
         }
         if (!cancelledRef.current) setError(String(e));
       } finally {
-        if (!cancelledRef.current) setIsReady(true);
+        if (!cancelledRef.current) {
+          const currentSession = sessionRef.current;
+          setupIdentityRef.current = { isAnonymous: sdkIsAnonymous, appUserId: sdkAppUserId };
+          if (!currentSession.isLoading && (currentSession.uid === null || currentSession.isAnonymous)
+            && posthogResetSessionEpochRef.current !== currentSession.sessionEpoch) {
+            posthogResetSucceededRef.current = syncGoodPartsPostHogUser(null);
+            posthogResetSessionEpochRef.current = currentSession.sessionEpoch;
+          }
+          needsLogoutRef.current = !currentSession.isLoading
+            && !(currentSession.uid && identifiedUidRef.current === currentSession.uid)
+            && revenueCatNeedsLogout({
+            sdkIsAnonymous,
+            sdkAppUserId,
+            previousUid: identifiedUidRef.current ?? identifyRef.current?.uid ?? null,
+            uid: currentSession.uid,
+            isAnonymous: currentSession.isAnonymous,
+            aliasPrevious: currentSession.posthogAliasPrevious,
+          });
+          logoutCompleteRef.current = currentSession.uid === null && sdkIsAnonymous === true;
+          setIsReady(true);
+        }
       }
     };
     setup();
@@ -244,31 +321,178 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     };
   }, [retryLoadProducts]);
 
-  // Aliases the RevenueCat customer to the Firebase uid, de-duplicated: if a
+  // Aliases the RevenueCat customer to the app uid, de-duplicated: if a
   // logIn for this uid is already in flight (e.g. the effect and a purchase race),
   // both await the same promise instead of issuing concurrent logIns. Returns the
   // CustomerInfo from logIn (no extra getCustomerInfo round-trip), or null if the
   // uid is already identified.
-  const runIdentify = useCallback((targetUid: string): Promise<CustomerInfo | null> => {
-    if (identifiedUidRef.current === targetUid) return Promise.resolve(null);
+  const syncPostHogUser = useCallback((targetUid: string, aliasPrevious = false) => {
+    const synced = syncGoodPartsPostHogUser(targetUid, aliasPrevious && posthogResetSucceededRef.current);
+    if (!synced) posthogResetSucceededRef.current = false;
+  }, []);
+
+  const runIdentify = useCallback((targetUid: string, aliasPrevious = false): Promise<CustomerInfo | null> => {
+    const requestedSession = useJournalStore.getState();
+    if (requestedSession.uid !== targetUid) return Promise.resolve(null);
+    const sessionIsCurrent = () => {
+      const currentSession = useJournalStore.getState();
+      return currentSession.uid === targetUid && currentSession.sessionEpoch === requestedSession.sessionEpoch;
+    };
+    const syncCurrentPostHogUser = () => {
+      const currentSession = useJournalStore.getState();
+      syncPostHogUser(targetUid, aliasPrevious && currentSession.posthogAliasPrevious);
+    };
+    logoutCompleteRef.current = false;
+    if (desiredUidRef.current !== targetUid) {
+      desiredUidRef.current = targetUid;
+      identityGenerationRef.current += 1;
+      setCustomerInfo(null);
+    }
+    const generation = identityGenerationRef.current;
+    if (identifiedUidRef.current === targetUid && !identifyRef.current && !logoutRef.current && sessionIsCurrent()) {
+      syncCurrentPostHogUser();
+      return Promise.resolve(null);
+    }
     const inFlight = identifyRef.current;
-    if (inFlight && inFlight.uid === targetUid) return inFlight.promise;
-    const promise = identifyRevenueCatUser(targetUid)
-      .then((info) => { identifiedUidRef.current = targetUid; return info; })
-      .finally(() => { if (identifyRef.current?.uid === targetUid) identifyRef.current = null; });
-    identifyRef.current = { uid: targetUid, promise };
+    if (inFlight?.uid === targetUid && inFlight.generation === generation) return inFlight.promise;
+
+    const operation = identityQueueRef.current.then(async () => {
+      if (generation !== identityGenerationRef.current || desiredUidRef.current !== targetUid || !sessionIsCurrent()) return null;
+      if (identifiedUidRef.current === targetUid) {
+        syncCurrentPostHogUser();
+        return null;
+      }
+      const info = await identifyRevenueCatUser(targetUid);
+      if (generation !== identityGenerationRef.current || desiredUidRef.current !== targetUid || !sessionIsCurrent()) return null;
+      identifiedUidRef.current = targetUid;
+      syncCurrentPostHogUser();
+      return info;
+    });
+    identityQueueRef.current = operation.then(() => undefined, () => undefined);
+    const reconcileLatestIdentity = () => {
+      const desiredUid = desiredUidRef.current;
+      if (desiredUid && desiredUid !== targetUid) {
+        identifiedUidRef.current = null;
+        void lateIdentifyRef.current(desiredUid).catch(() => {});
+      }
+    };
+    void operation.then(reconcileLatestIdentity, reconcileLatestIdentity);
+    const promise = operation.finally(() => {
+      if (identifyRef.current?.generation === generation) identifyRef.current = null;
+    });
+    identifyRef.current = { uid: targetUid, generation, promise };
+    return promise;
+  }, [syncPostHogUser]);
+  lateIdentifyRef.current = runIdentify;
+
+  // PostHog identity is independent of RevenueCat availability; bootstrap errors
+  // must not leave analytics attached to a previous account.
+  useEffect(() => {
+    const sdkIdentity = setupIdentityRef.current;
+    if (!isReady || isLoading || !sdkIdentity) return;
+    needsLogoutRef.current = !(uid && identifiedUidRef.current === uid) && revenueCatNeedsLogout({
+      sdkIsAnonymous: sdkIdentity.isAnonymous,
+      sdkAppUserId: sdkIdentity.appUserId,
+      previousUid: identifiedUidRef.current ?? identifyRef.current?.uid ?? null,
+      uid,
+      isAnonymous,
+      aliasPrevious: posthogAliasPrevious,
+    });
+  }, [isReady, isLoading, uid, sessionEpoch, isAnonymous, posthogAliasPrevious]);
+
+  useEffect(() => {
+    // isLoading is a dependency on purpose. Bootstrap sets the anonymous uid while
+    // auth is still loading; if this effect bails then and is not run again when
+    // loading flips off, the later identify aliases onto the previous person.
+    if (!isReady || isLoading || !uid || !isAnonymous
+      || posthogResetSessionEpochRef.current === sessionEpoch) return;
+    let cancelled = false;
+    const epoch = sessionEpoch;
+    const targetUid = uid;
+    const queued = identityQueueRef.current.then(() => {
+      if (cancelled) return;
+      const session = useJournalStore.getState();
+      if (session.uid !== targetUid || session.sessionEpoch !== epoch || session.isLoading || !session.isAnonymous) return;
+      if (posthogResetSessionEpochRef.current === epoch) return;
+      posthogResetSucceededRef.current = syncGoodPartsPostHogUser(null);
+      posthogResetSessionEpochRef.current = epoch;
+    });
+    identityQueueRef.current = queued.then(() => undefined, () => undefined);
+    return () => { cancelled = true; };
+  }, [isReady, isLoading, uid, sessionEpoch, isAnonymous]);
+
+  const runLogout = useCallback((resetPostHog = true): Promise<CustomerInfo> => {
+    if (desiredUidRef.current !== null) {
+      desiredUidRef.current = null;
+      identityGenerationRef.current += 1;
+    }
+    const inFlight = logoutRef.current;
+    if (inFlight) return inFlight;
+    setCustomerInfo(null);
+    const operation = identityQueueRef.current.then(async () => {
+      if (resetPostHog) posthogResetSucceededRef.current = syncGoodPartsPostHogUser(null);
+      return Purchases.logOut();
+    });
+    identityQueueRef.current = operation.then(() => undefined, () => undefined);
+    const promise = operation
+      .then((info) => {
+        identifiedUidRef.current = null;
+        setupIdentityRef.current = { isAnonymous: true, appUserId: null };
+        needsLogoutRef.current = false;
+        logoutCompleteRef.current = true;
+        setLogoutRetryCount(0);
+        return info;
+      })
+      .finally(() => {
+      if (logoutRef.current === promise) logoutRef.current = null;
+    });
+    logoutRef.current = promise;
     return promise;
   }, []);
 
-  // Once RevenueCat is configured and the Firebase uid is known, alias the
+  useEffect(() => {
+    if (!isReady || isLoading || !uid) return;
+    let cancelled = false;
+    const epoch = sessionEpoch;
+    const targetUid = uid;
+    const alias = posthogAliasPrevious;
+    const anonymous = isAnonymous;
+    const syncAfterReset = () => {
+      if (cancelled) return;
+      const queued = identityQueueRef.current.then(() => {
+        if (cancelled) return;
+        const session = useJournalStore.getState();
+        if (session.uid !== targetUid || session.sessionEpoch !== epoch || session.isLoading) return;
+        if (alias && !session.posthogAliasPrevious) return;
+        // Do not alias until any reset for this identity transition has finished.
+        if (alias && anonymous && posthogResetSessionEpochRef.current !== epoch) return;
+        syncPostHogUser(targetUid, alias);
+      });
+      identityQueueRef.current = queued.then(() => undefined, () => undefined);
+    };
+    const knownIdentityNeedsLogout = !error && setupIdentityRef.current?.isAnonymous != null && needsLogoutRef.current;
+    const reset = knownIdentityNeedsLogout || logoutRef.current
+      ? runLogout(!alias)
+      : Promise.resolve();
+    void reset.then(syncAfterReset, () => {});
+    return () => { cancelled = true; };
+  }, [isReady, isLoading, uid, sessionEpoch, isAnonymous, posthogAliasPrevious, logoutRetryCount, error, syncPostHogUser, runLogout]);
+
+  // Once RevenueCat is configured and the journal uid is known, alias the
   // RevenueCat customer to the uid so webhook app_user_id == our user id.
   useEffect(() => {
     // Skip when bootstrap failed (error set) — Purchases isn't configured, so
     // logIn would throw and only add Sentry noise.
-    if (!isReady || !uid || error) return;
+    if (!isReady || isLoading || !uid || error) return;
     let active = true;
-    runIdentify(uid)
-      .then((info) => { if (active && info) setCustomerInfo(info); })
+    const identitySync = needsLogoutRef.current
+      ? runLogout(!posthogAliasPrevious).then(() => runIdentify(uid, posthogAliasPrevious))
+      : runIdentify(uid, posthogAliasPrevious);
+    identitySync
+      .then((info) => {
+        if (!active) return;
+        if (info) setCustomerInfo(info);
+      })
       .catch((e) => {
         Sentry.captureException(e, {
           tags: {
@@ -280,39 +504,143 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
         });
       });
     return () => { active = false; };
-  }, [isReady, uid, error, runIdentify]);
+  }, [isReady, isLoading, uid, sessionEpoch, error, posthogAliasPrevious, logoutRetryCount, runIdentify, runLogout]);
 
-  // Guarantees the RevenueCat customer is aliased to the Firebase uid before a
+  // Sign-out must clear RevenueCat's app user id instead of leaving the previous
+  // permanent account cached into the next anonymous bootstrap.
+  useEffect(() => {
+    const shouldLogout = uid === null
+      ? !logoutCompleteRef.current && (identifiedUidRef.current !== null || identifyRef.current !== null || needsLogoutRef.current)
+      : needsLogoutRef.current;
+    if (!isReady || isLoading || !configuredRef.current || !shouldLogout) return;
+    let active = true;
+    runLogout(uid === null || !posthogAliasPrevious)
+      .then((info) => { if (active && uid === null && desiredUidRef.current === null) setCustomerInfo(info); })
+      .catch((e) => {
+        Sentry.captureException(e, {
+          tags: {
+            module: 'revenuecat',
+            phase: 'logout',
+            operation: 'log_out',
+            flow: 'revenuecat.logOut',
+          },
+        });
+        if (active && logoutRetryCount < 3) {
+          logoutRetryTimerRef.current = setTimeout(() => setLogoutRetryCount((count) => count + 1), 1000);
+        }
+      });
+    return () => {
+      active = false;
+      if (logoutRetryTimerRef.current) clearTimeout(logoutRetryTimerRef.current);
+    };
+  }, [isReady, isLoading, uid, logoutRetryCount, runLogout]);
+
+  // Guarantees the RevenueCat customer is aliased to the app uid before a
   // purchase — so app_user_id on the purchase (and its webhook) is the uid even
   // if the user buys before the identify effect above has finished.
-  const ensureIdentified = useCallback(async () => {
-    // RevenueCat bootstrap failed → not configured; fail fast instead of letting
-    // logIn / the purchase throw a deep SDK error.
+  const ensureIdentityReady = useCallback(async () => {
     if (error) {
       throw new Error('Purchases are unavailable right now. Please try again later.');
     }
-    if (uid) await runIdentify(uid);
-  }, [uid, error, runIdentify]);
+    if (!isReady || !configuredRef.current || useJournalStore.getState().isLoading) {
+      throw new Error('Purchases are unavailable right now. Please try again later.');
+    }
+    const expectedSession = useJournalStore.getState();
+    if (expectedSession.uid) {
+      if (needsLogoutRef.current) await runLogout(!posthogAliasPrevious);
+      await runIdentify(expectedSession.uid, posthogAliasPrevious);
+    } else if (needsLogoutRef.current || !logoutCompleteRef.current) {
+      await runLogout();
+    }
+    const currentSession = useJournalStore.getState();
+    if (currentSession.uid !== expectedSession.uid || currentSession.sessionEpoch !== expectedSession.sessionEpoch) {
+      throw new Error('Auth session changed before purchase.');
+    }
+    const identityReady = expectedSession.uid
+      ? desiredUidRef.current === expectedSession.uid && identifiedUidRef.current === expectedSession.uid
+      : desiredUidRef.current === null && logoutCompleteRef.current;
+    if (!identityReady) throw new Error('RevenueCat identity is not ready.');
+    return expectedSession;
+  }, [error, isReady, posthogAliasPrevious, runIdentify, runLogout]);
+
+  const purchaseInCurrentSession = useCallback(async (purchase: () => Promise<CustomerInfo>) => {
+    const requestedSession = await ensureIdentityReady();
+    const operation = identityQueueRef.current.then(async () => {
+      const currentSession = useJournalStore.getState();
+      if (currentSession.uid !== requestedSession.uid || currentSession.sessionEpoch !== requestedSession.sessionEpoch) {
+        throw new Error('Auth session changed before purchase.');
+      }
+      const identityReady = requestedSession.uid
+        ? desiredUidRef.current === requestedSession.uid && identifiedUidRef.current === requestedSession.uid
+        : desiredUidRef.current === null && logoutCompleteRef.current;
+      if (!identityReady) throw new Error('RevenueCat identity is not ready.');
+      const info = await purchase();
+      const sessionAfterPurchase = useJournalStore.getState();
+      if (sessionAfterPurchase.uid !== requestedSession.uid || sessionAfterPurchase.sessionEpoch !== requestedSession.sessionEpoch) {
+        throw new Error('Auth session changed during purchase.');
+      }
+      return info;
+    });
+    identityQueueRef.current = operation.then(() => undefined, () => undefined);
+    const info = await operation;
+    const currentSession = useJournalStore.getState();
+    if (currentSession.uid !== requestedSession.uid || currentSession.sessionEpoch !== requestedSession.sessionEpoch) {
+      throw new Error('Auth session changed during purchase.');
+    }
+    setCustomerInfo(info);
+    return info;
+  }, [ensureIdentityReady]);
 
   const isPro = hasActiveEntitlement(customerInfo);
 
   // The one refresh path. `invalidateCache` makes the SDK fetch rather than answer from its cache,
   // which it otherwise keeps for minutes.
   const fetchCustomerInfo = useCallback(async (invalidateCache: boolean): Promise<CustomerInfo> => {
-    try {
+    const requestSession = useJournalStore.getState();
+    const requestGeneration = identityGenerationRef.current;
+    let discarded = false;
+    const isRequestCurrent = () => {
+      const currentSession = useJournalStore.getState();
+      const sessionChanged = currentSession.uid !== requestSession.uid
+        || currentSession.sessionEpoch !== requestSession.sessionEpoch
+        || identityGenerationRef.current !== requestGeneration;
+      const sdkIdentityChanged = requestSession.uid === null
+        ? identifiedUidRef.current !== null || !logoutCompleteRef.current
+        : identifiedUidRef.current !== requestSession.uid;
+      return !currentSession.isLoading && !sessionChanged && !sdkIdentityChanged;
+    };
+    const operation = identityQueueRef.current.then(async () => {
+      if (!isRequestCurrent()) {
+        discarded = true;
+        throw new Error('RevenueCat identity changed while customer info was refreshing.');
+      }
       if (invalidateCache) await Purchases.invalidateCustomerInfoCache();
+      if (!isRequestCurrent()) {
+        discarded = true;
+        throw new Error('RevenueCat identity changed while customer info was refreshing.');
+      }
       const info = await Purchases.getCustomerInfo();
+      if (!isRequestCurrent()) {
+        discarded = true;
+        throw new Error('RevenueCat identity changed while customer info was refreshing.');
+      }
       setCustomerInfo(info);
       return info;
+    });
+    identityQueueRef.current = operation.then(() => undefined, () => undefined);
+    try {
+      return await operation;
     } catch (e) {
-      Sentry.captureException(e, {
-        tags: {
-          module: 'revenuecat',
-          phase: 'refresh',
-          operation: 'get_customer_info',
-          flow: invalidateCache ? 'refreshEntitlement' : 'refreshCustomerInfo',
-        },
-      });
+      if (!discarded) {
+        Sentry.captureException(e, {
+          tags: {
+            module: 'revenuecat',
+            phase: 'refresh',
+            operation: 'get_customer_info',
+            flow: invalidateCache ? 'refreshEntitlement' : 'refreshCustomerInfo',
+          },
+        });
+      }
       throw e;
     }
   }, []);
@@ -330,9 +658,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
 
   const purchasePackage = useCallback(async (pkg: PurchasesPackage) => {
     try {
-      await ensureIdentified();
-      const { customerInfo: info } = await Purchases.purchasePackage(pkg);
-      setCustomerInfo(info); return info;
+      return await purchaseInCurrentSession(async () => (await Purchases.purchasePackage(pkg)).customerInfo);
     } catch (e) {
       // Skip Sentry for user cancellations and for the expected "unavailable"
       // error when bootstrap already failed (avoids low-signal noise per attempt).
@@ -344,13 +670,11 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
       }
       throw e;
     }
-  }, [ensureIdentified, error]);
+  }, [purchaseInCurrentSession, error]);
 
   const purchaseProduct = useCallback(async (product: PurchasesStoreProduct) => {
     try {
-      await ensureIdentified();
-      const { customerInfo: info } = await Purchases.purchaseStoreProduct(product);
-      setCustomerInfo(info); return info;
+      return await purchaseInCurrentSession(async () => (await Purchases.purchaseStoreProduct(product)).customerInfo);
     } catch (e) {
       if (!isPurchaseUserCancelled(e) && !error) {
         Sentry.captureException(e, buildPurchaseFailureContext(e, 'purchase_product', {
@@ -359,22 +683,48 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
       }
       throw e;
     }
-  }, [ensureIdentified, error]);
+  }, [purchaseInCurrentSession, error]);
 
   const restorePurchases = useCallback(async () => {
-    // Fast-fail like ensureIdentified: with bootstrap failed the SDK isn't
-    // configured, so calling into it just produces a deep error + Sentry noise.
-    if (error) {
-      throw new Error('Purchases are unavailable right now. Please try again later.');
-    }
+    let discarded = false;
     try {
-      const info = await Purchases.restorePurchases();
+      const requestedSession = await ensureIdentityReady();
+      const operation = identityQueueRef.current.then(async () => {
+        const currentSession = useJournalStore.getState();
+        if (currentSession.uid !== requestedSession.uid || currentSession.sessionEpoch !== requestedSession.sessionEpoch) {
+          discarded = true;
+          throw new Error('Auth session changed before restoring purchases.');
+        }
+        const ready = requestedSession.uid
+          ? desiredUidRef.current === requestedSession.uid && identifiedUidRef.current === requestedSession.uid
+          : desiredUidRef.current === null && logoutCompleteRef.current;
+        if (!ready) {
+          discarded = true;
+          throw new Error('RevenueCat identity is not ready.');
+        }
+        const info = await Purchases.restorePurchases();
+        const sessionAfterRestore = useJournalStore.getState();
+        if (sessionAfterRestore.uid !== requestedSession.uid || sessionAfterRestore.sessionEpoch !== requestedSession.sessionEpoch) {
+          discarded = true;
+          throw new Error('Auth session changed during purchase restore.');
+        }
+        return info;
+      });
+      identityQueueRef.current = operation.then(() => undefined, () => undefined);
+      const info = await operation;
+      const currentSession = useJournalStore.getState();
+      if (currentSession.uid !== requestedSession.uid || currentSession.sessionEpoch !== requestedSession.sessionEpoch) {
+        discarded = true;
+        throw new Error('Auth session changed during purchase restore.');
+      }
       setCustomerInfo(info); return info;
     } catch (e) {
-      Sentry.captureException(e, buildPurchaseFailureContext(e, 'restore_purchases'));
+      if (!discarded && !isIntentionalIdentityGuard(e)) {
+        Sentry.captureException(e, buildPurchaseFailureContext(e, 'restore_purchases'));
+      }
       throw e;
     }
-  }, [error]);
+  }, [ensureIdentityReady]);
 
   return (
     <RCContext.Provider value={{ customerInfo, isPro, isReady, error, offerings, activeProducts, productsUnavailable, productsUnavailableReason, retryLoadProducts, loadProductsIfUnavailable, refreshCustomerInfo, refreshEntitlement, purchasePackage, purchaseProduct, restorePurchases }}>

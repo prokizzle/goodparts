@@ -1,5 +1,15 @@
 const mockCapture = jest.fn();
-const mockPostHog = jest.fn(() => ({ capture: mockCapture }));
+const mockIdentify = jest.fn();
+const mockAlias = jest.fn();
+const mockReset = jest.fn();
+const mockGetDistinctId = jest.fn(() => 'anon-1');
+const mockPostHog = jest.fn(() => ({
+  capture: mockCapture,
+  identify: mockIdentify,
+  alias: mockAlias,
+  reset: mockReset,
+  getDistinctId: mockGetDistinctId,
+}));
 const testApiKey = 'test';
 
 jest.mock('posthog-react-native', () => ({
@@ -15,6 +25,11 @@ function loadModule(): typeof import('../posthog') {
 beforeEach(() => {
   jest.resetModules();
   mockCapture.mockReset();
+  mockIdentify.mockReset();
+  mockAlias.mockReset();
+  mockReset.mockReset();
+  mockGetDistinctId.mockReset();
+  mockGetDistinctId.mockReturnValue('anon-1');
   mockPostHog.mockClear();
   delete process.env.EXPO_PUBLIC_POSTHOG_API_KEY;
   delete process.env.EXPO_PUBLIC_POSTHOG_HOST;
@@ -70,7 +85,7 @@ describe('configurePostHog', () => {
 });
 
 describe('captureGoodPartsMetric', () => {
-  it('captures only fixed event names and non-string allowlisted properties', async () => {
+  it('captures only fixed event names and only the allowed properties for that event', async () => {
     const { configurePostHog, captureGoodPartsMetric } = loadModule();
     configurePostHog({
       apiKey: 'phc_test_key',
@@ -78,14 +93,14 @@ describe('captureGoodPartsMetric', () => {
     });
 
     expect(
-      captureGoodPartsMetric('app opened', {
-        screen: 1,
-        flow: 'bootstrap',
+      captureGoodPartsMetric('app_opened', {
+        source: 'cold_start',
         isSignedIn: false,
       }),
     ).toBe(true);
 
-    expect(mockCapture).toHaveBeenCalledWith('app opened', {
+    expect(mockCapture).toHaveBeenCalledWith('app_opened', {
+      source: 'cold_start',
       isSignedIn: false,
     });
   });
@@ -98,8 +113,8 @@ describe('captureGoodPartsMetric', () => {
     });
 
     expect(
-      captureGoodPartsMetric('entry screen viewed', {
-        screen: 'entry',
+      captureGoodPartsMetric('paywall_viewed', {
+        source: 'settings',
         transcript: 'private words',
       } as never),
     ).toBe(false);
@@ -114,8 +129,8 @@ describe('captureGoodPartsMetric', () => {
       host: 'https://us.i.posthog.com',
     });
 
-    expect(captureGoodPartsMetric('app opened')).toBe(true);
-    expect(mockCapture).toHaveBeenCalledWith('app opened', undefined);
+    expect(captureGoodPartsMetric('app_opened')).toBe(true);
+    expect(mockCapture).toHaveBeenCalledWith('app_opened', undefined);
   });
 
   it('rejects caller-controlled event names', async () => {
@@ -124,5 +139,57 @@ describe('captureGoodPartsMetric', () => {
 
     expect(captureGoodPartsMetric('private journal text')).toBe(false);
     expect(mockCapture).not.toHaveBeenCalled();
+  });
+});
+
+describe('syncGoodPartsPostHogUser', () => {
+  it('stays a no-op when PostHog never configured', async () => {
+    const { syncGoodPartsPostHogUser } = loadModule();
+
+    expect(syncGoodPartsPostHogUser('user-1')).toBe(false);
+    expect(mockAlias).not.toHaveBeenCalled();
+    expect(mockIdentify).not.toHaveBeenCalled();
+    expect(mockReset).not.toHaveBeenCalled();
+  });
+
+  it('identifies without aliasing when the app user id changes without claim provenance', async () => {
+    const { configurePostHog, syncGoodPartsPostHogUser } = loadModule();
+    configurePostHog({ apiKey: testApiKey, host: 'https://us.i.posthog.com' });
+
+    expect(syncGoodPartsPostHogUser('user-1')).toBe(true);
+    expect(mockAlias).not.toHaveBeenCalled();
+    expect(mockReset).toHaveBeenCalledTimes(1);
+    expect(mockIdentify).toHaveBeenCalledWith('user-1');
+  });
+
+  it('aliases only when the caller confirms an anonymous claim', async () => {
+    const { configurePostHog, syncGoodPartsPostHogUser } = loadModule();
+    configurePostHog({ apiKey: testApiKey, host: 'https://us.i.posthog.com' });
+
+    expect(syncGoodPartsPostHogUser('user-1', true)).toBe(true);
+    expect(mockAlias).toHaveBeenCalledWith('user-1');
+    expect(mockIdentify).toHaveBeenCalledWith('user-1');
+    expect(mockReset).not.toHaveBeenCalled();
+    expect(mockAlias.mock.invocationCallOrder[0]).toBeLessThan(mockIdentify.mock.invocationCallOrder[0]);
+  });
+
+  it('resets the SDK identity on logout', async () => {
+    const { configurePostHog, syncGoodPartsPostHogUser } = loadModule();
+    configurePostHog({ apiKey: testApiKey, host: 'https://us.i.posthog.com' });
+
+    expect(syncGoodPartsPostHogUser(null)).toBe(true);
+    expect(mockReset).toHaveBeenCalledTimes(1);
+    expect(mockAlias).not.toHaveBeenCalled();
+    expect(mockIdentify).not.toHaveBeenCalled();
+  });
+
+  it('fails closed if the identity sync throws inside the SDK wrapper', async () => {
+    const { configurePostHog, syncGoodPartsPostHogUser } = loadModule();
+    configurePostHog({ apiKey: testApiKey, host: 'https://us.i.posthog.com' });
+    mockReset.mockImplementationOnce(() => {
+      throw new Error('reset blew up');
+    });
+
+    expect(syncGoodPartsPostHogUser(null)).toBe(false);
   });
 });

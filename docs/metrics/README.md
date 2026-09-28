@@ -17,15 +17,16 @@ If the API key or host is absent, GoodParts leaves PostHog disabled and startup 
 ## What v1 may collect
 
 Only low-sensitivity operational metadata through `src/services/posthogCapture.ts`. Event names
-must come from its fixed allowlist; runtime-provided names are rejected. String-valued dimensions
-are currently suppressed until a finite per-key enum is approved, so counters and booleans are the
-only property values captured in v1:
+must come from its fixed allowlist; runtime-provided names are rejected. The detailed v1 funnel,
+its exact eight event names, and the allowed finite enum values live in
+`context/decisions/030-posthog-v1-taxonomy-and-identity-alignment.md`.
 
-- screen / source / surface / flow / action
-- status / reason / error code / network
+Only approved finite enums, booleans, and numeric counters/durations survive:
+
+- source
 - subscription or trial state
 - booleans such as `isSignedIn`
-- small counters and durations
+- small durations
 
 The allowlist is deliberate. Adding a new property key is a code change, not a dashboard edit.
 
@@ -39,9 +40,8 @@ No journal content or content-derived payloads:
 - no arrays or nested objects copied from content screens
 - no session replay
 
-The only capture helper refuses forbidden keys, drops strings and unknown values, and rejects event
-names outside the allowlist before they can reach the SDK. Add approved finite value enums before
-enabling string dimensions.
+The only capture helper refuses forbidden keys, drops unknown values, and rejects event names
+outside the allowlist before they can reach the SDK.
 
 ## ATT / privacy-label implications
 

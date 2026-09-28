@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from '../services/sentry';
 import { collection, query, orderBy, limit, getDocs, getDoc, doc, updateDoc, Timestamp } from 'firebase/firestore';
-import { abandonFirebaseAuth, db, ensureAuthenticated } from '../firebase/config';
+import { abandonFirebaseAuth, auth, db, ensureAuthenticated } from '../firebase/config';
 import { USE_SUPABASE, abandonSupabaseBootstrap, ensureSupabaseAuth, startFreshSession, supabase } from '../supabase/config';
 import { redeemPendingMergeClaim } from '../supabase/auth';
 import * as sb from '../supabase/journal';
@@ -94,7 +94,7 @@ let bootstrapGeneration = 0;
 let loadMoreGeneration = 0;
 
 export const useJournalStore = create<JournalState>((set, get) => ({
-  uid: null, isAuthenticated: false, isLoading: true,
+  uid: null, isAuthenticated: false, isLoading: true, isAnonymous: false, posthogAliasPrevious: false,
   loadsApplied: 0,
   sessionEpoch: 0,
   accountDataGeneration: 0,
@@ -145,27 +145,33 @@ export const useJournalStore = create<JournalState>((set, get) => ({
 
   markAccountDataChanged: () => set({ accountDataGeneration: get().accountDataGeneration + 1 }),
 
-  syncAuthSession: (sessionUserId, event) => {
-    const transition = authSessionTransition(get().uid, sessionUserId, event);
+  syncAuthSession: (sessionUserId, event, sessionIsAnonymous = false, preserveLoading = false) => {
+    const transition = authSessionTransition(get().uid, sessionUserId, event, get().isAnonymous, sessionIsAnonymous);
     if (transition.kind === 'none') return;
+    if (transition.kind === 'update-anonymous') {
+      set({ isAnonymous: transition.isAnonymous, posthogAliasPrevious: false });
+      return;
+    }
     // Every transition advances the epoch, so a scope captured before it can never read as
     // current again — including after A -> B -> A, where the uid alone would match.
     const sessionEpoch = get().sessionEpoch + 1;
     if (transition.kind === 'signed-out') {
       get().clearAccountScopedState();
-      set({ uid: null, isAuthenticated: false, isLoading: false, sessionEpoch });
+      set({ uid: null, isAuthenticated: false, isLoading: false, sessionEpoch, isAnonymous: false, posthogAliasPrevious: false });
       return;
     }
     if (transition.clear) get().clearAccountScopedState();
-    // `isLoading: false` because any load still running belongs to the previous account: its
-    // scope no longer matches, so its own `isLoading: false` will be dropped and nothing else
-    // would clear the spinner. A load for the new account cannot have started yet — it needs
-    // this uid to start.
+    // Keep initialize's loading state across its own account swap. Setting false here paints
+    // the cleared journal before that bootstrap starts the new account's load. Subscription
+    // swaps still clear the flag: the previous account's load will drop its own
+    // `isLoading: false`, and nothing else would clear a spinner those callers do not own.
     set({
       uid: transition.uid,
       isAuthenticated: true,
+      isAnonymous: transition.isAnonymous,
+      posthogAliasPrevious: transition.aliasPrevious,
       sessionEpoch,
-      ...(transition.clear ? { isLoading: false } : {}),
+      ...(transition.clear && !preserveLoading ? { isLoading: false } : {}),
     });
   },
 
@@ -175,7 +181,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // subscribers while it holds its session lock, so an awaited supabase call from here would
     // deadlock the very sign-in that fired it. It only moves store state.
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
-      get().syncAuthSession(session?.user?.id ?? null, event);
+      get().syncAuthSession(session?.user?.id ?? null, event, session?.user?.is_anonymous === true);
     });
     return () => data.subscription.unsubscribe();
   },
@@ -196,6 +202,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     set({
       uid: null,
       isAuthenticated: false,
+      isAnonymous: false,
+      posthogAliasPrevious: false,
       sessionEpoch: get().sessionEpoch + 1,
       // Cleared here because a load in flight at sign-out no longer clears it: that load's
       // writes are now dropped by its session scope (GOO-556), including the `isLoading:
@@ -255,10 +263,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           return;
         }
       } else if (get().uid !== null && get().uid !== uid) {
-        // The Firestore path has no auth subscription, so a different uid is cleared, and the
-        // transition recorded, here.
-        get().clearAccountScopedState();
-        set({ sessionEpoch: get().sessionEpoch + 1 });
+        // The Firestore path has no auth subscription; adopt the resolved Firebase identity
+        // here, including anonymity so PostHog can alias only a proven anonymous session.
+        get().syncAuthSession(uid, 'SIGNED_IN', auth?.currentUser?.isAnonymous === true, true);
+      } else if (!USE_SUPABASE) {
+        get().syncAuthSession(uid, 'SIGNED_IN', auth?.currentUser?.isAnonymous === true, true);
       }
       set({ uid, isAuthenticated: true });
       addAppBreadcrumb('auth', USE_SUPABASE ? 'Supabase auth ready' : 'Firebase auth ready');

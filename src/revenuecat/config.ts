@@ -25,7 +25,7 @@ export function configureRevenueCat(): void {
 }
 
 /**
- * Aliases the current RevenueCat customer to the Firebase uid so that
+ * Aliases the current RevenueCat customer to the app uid so that
  * `app_user_id` on webhook events equals our user id — the join key the backend
  * uses to write subscription status. Must run after configureRevenueCat().
  */

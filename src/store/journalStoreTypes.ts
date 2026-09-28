@@ -93,6 +93,11 @@ export interface FSEntry {
 
 export interface JournalState {
   uid: string | null; isAuthenticated: boolean; isLoading: boolean;
+  isAnonymous: boolean;
+  /** True when a new permanent identity should alias the prior anonymous PostHog ID, including
+   * bootstrap. Consumed by PostHog identity sync.
+   */
+  posthogAliasPrevious: boolean;
   /** Advanced on every session transition; see SessionIdentity. */
   sessionEpoch: number;
   /**
@@ -176,7 +181,7 @@ export interface JournalState {
   clearAccountScopedState: () => void;
   sessionIdentity: () => SessionIdentity;
   markAccountDataChanged: () => void;
-  syncAuthSession: (sessionUserId: string | null, event: string) => void;
+  syncAuthSession: (sessionUserId: string | null, event: string, sessionIsAnonymous?: boolean, preserveLoading?: boolean) => void;
   watchAuthSession: () => () => void;
   loadMoreEntries: () => Promise<void>;
   watchPipeline: (entryId: string) => () => void;

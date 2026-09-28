@@ -25,7 +25,8 @@ export type AuthSessionTransition =
    * store held no account at all — the first anonymous sign-in at launch — where there is
    * nothing to discard, and clearing would drop pending transcription cards being restored.
    */
-  | { kind: 'adopt'; uid: string; clear: boolean }
+  | { kind: 'adopt'; uid: string; clear: boolean; isAnonymous: boolean; aliasPrevious: boolean }
+  | { kind: 'update-anonymous'; isAnonymous: boolean }
   /** The session is gone and the store still holds an account. */
   | { kind: 'signed-out' };
 
@@ -34,13 +35,25 @@ export function authSessionTransition(
   sessionUserId: string | null,
   /** The auth-js event name. Only `SIGNED_OUT` is treated specially. */
   event: string,
+  storeIsAnonymous = false,
+  sessionIsAnonymous = false,
 ): AuthSessionTransition {
   // A sign-out is always a transition, even when the store already holds no account. At launch
   // the store is still null while a bootstrap reads a persisted session; if SIGNED_OUT arrives
   // then, comparing uids sees null -> null and records nothing, so the bootstrap's read of the
   // now-gone session would look current and reinstate it (GOO-556).
   if (event === 'SIGNED_OUT') return { kind: 'signed-out' };
-  if (sessionUserId === storeUid) return { kind: 'none' };
+  if (sessionUserId === storeUid) {
+    return storeIsAnonymous === sessionIsAnonymous
+      ? { kind: 'none' }
+      : { kind: 'update-anonymous', isAnonymous: sessionIsAnonymous };
+  }
   if (sessionUserId === null) return { kind: 'signed-out' };
-  return { kind: 'adopt', uid: sessionUserId, clear: storeUid !== null };
+  return {
+    kind: 'adopt',
+    uid: sessionUserId,
+    clear: storeUid !== null,
+    isAnonymous: sessionIsAnonymous,
+    aliasPrevious: (storeUid === null && sessionIsAnonymous) || (storeIsAnonymous && !sessionIsAnonymous),
+  };
 }
