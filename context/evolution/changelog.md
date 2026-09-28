@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-09-27 — Detail loaders share their session-return guard
+
+- `loadForCurrentSession` now owns the common result-or-empty branch used by entry parts,
+  entry people, appearances and related-parts loaders. Their backend calls and failure reporting
+  are unchanged; a session swap still drops the result before a detail screen can render it.
+
 ## 2026-09-27 — PostHog v1 lands with replay off and content-safe capture (GOO-773)
 
 - Added `posthog-react-native` to GoodParts for the next native binary and wired cold-start

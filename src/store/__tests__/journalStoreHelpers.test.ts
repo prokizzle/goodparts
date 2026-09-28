@@ -1,4 +1,5 @@
 import {
+  loadForCurrentSession,
   locallyReadInsightIds,
   rethrowUnlessStale,
   sessionUnreadableFrom,
@@ -63,6 +64,24 @@ describe('rethrowUnlessStale', () => {
   it('resolves empty when the session moved while the request was in flight', () => {
     expect(rethrowUnlessStale(new Error('offline'), scope(false), [])).toEqual([]);
     expect(rethrowUnlessStale(new Error('offline'), scope(false), null)).toBeNull();
+  });
+});
+
+describe('loadForCurrentSession', () => {
+  it('returns a loader result while the requesting session is still current', async () => {
+    await expect(loadForCurrentSession(() => Promise.resolve(['part']), scope(true), [])).resolves.toEqual(['part']);
+  });
+
+  it('drops a loader result when the session changes while the load is in flight', async () => {
+    let isCurrent = true;
+    let resolveLoad!: (value: string[]) => void;
+    const session = { ...scope(true), isCurrent: () => isCurrent };
+    const result = loadForCurrentSession(() => new Promise<string[]>((resolve) => { resolveLoad = resolve; }), session, []);
+
+    isCurrent = false;
+    resolveLoad(['part']);
+
+    await expect(result).resolves.toEqual([]);
   });
 });
 

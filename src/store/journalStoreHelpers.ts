@@ -73,6 +73,20 @@ export function rethrowUnlessStale<T>(error: unknown, session: SessionScope, emp
   throw error;
 }
 
+/**
+ * Return a detail-loader result only to the session that started its read. These loaders hand
+ * rows straight to a screen, so writing no store state is not enough to prevent a session swap
+ * from rendering another account's data (GOO-556).
+ */
+export async function loadForCurrentSession<T>(
+  load: () => Promise<T>,
+  session: SessionScope,
+  empty: T,
+): Promise<T> {
+  const result = await load();
+  return session.isCurrent() ? result : empty;
+}
+
 /** What the empty state needs to know about a bootstrap failure that was an unreadable session. */
 export function sessionUnreadableFrom(error: unknown): JournalState['sessionUnreadable'] {
   return error instanceof SessionUnreadableError ? { offerFreshStart: error.offerFreshStart } : null;

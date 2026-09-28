@@ -37,6 +37,7 @@ import {
 } from './entrySubmitFlow';
 import {
   BOOTSTRAP_TIMEOUT_MS,
+  loadForCurrentSession,
   locallyReadInsightIds,
   MAX_RELOAD,
   PAGE_SIZE,
@@ -1040,9 +1041,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
       try {
-        const rows = await sb.loadEntryParts(entryId);
-        // Dropped, not returned: the session moved while this was in flight (GOO-556).
-        return session.isCurrent() ? rows : [];
+        return await loadForCurrentSession(
+          () => sb.loadEntryParts(entryId),
+          session,
+          [],
+        );
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadEntryParts', entryId } });
         return rethrowUnlessStale(e, session, []);
@@ -1081,9 +1084,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
       try {
-        const rows = await sb.loadEntryPersons(entryId);
-        // Dropped, not returned: the session moved while this was in flight (GOO-556).
-        return session.isCurrent() ? rows : [];
+        return await loadForCurrentSession(
+          () => sb.loadEntryPersons(entryId),
+          session,
+          [],
+        );
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadEntryPersons', entryId } });
         return rethrowUnlessStale(e, session, []);
@@ -1114,9 +1119,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
       try {
-        const rows = await sb.loadPartAppearances(partId, limit);
-        // Dropped, not returned: the session moved while this was in flight (GOO-556).
-        return session.isCurrent() ? rows : [];
+        return await loadForCurrentSession(
+          () => sb.loadPartAppearances(partId, limit),
+          session,
+          [],
+        );
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadPartAppearances', partId } });
         return rethrowUnlessStale(e, session, []);
@@ -1171,9 +1178,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
       try {
-        const rows = await sb.loadMentionAppearances(personId, limit);
-        // Dropped, not returned: the session moved while this was in flight (GOO-556).
-        return session.isCurrent() ? rows : [];
+        return await loadForCurrentSession(
+          () => sb.loadMentionAppearances(personId, limit),
+          session,
+          [],
+        );
       } catch (e) {
         Sentry.captureException(toError(e), { tags: { flow: 'loadMentionAppearances', personId } });
         return rethrowUnlessStale(e, session, []);
@@ -1188,9 +1197,11 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!uid || !USE_SUPABASE) return [];
     const session = captureSession(() => get().sessionIdentity());
     try {
-      const rows = await sb.loadRelatedParts(personId);
-      // Dropped, not returned: the session moved while this was in flight (GOO-556).
-      return session.isCurrent() ? rows : [];
+      return await loadForCurrentSession(
+        () => sb.loadRelatedParts(personId),
+        session,
+        [],
+      );
     } catch (e) {
       Sentry.captureException(toError(e), { tags: { flow: 'loadRelatedParts', personId } });
       return rethrowUnlessStale(e, session, []);
