@@ -18,6 +18,12 @@
 - Added `docs/metrics/README.md` as the in-repo privacy note for env placeholders, ATT posture,
   and the reminder that App Store privacy-label work stays in GOO-778.
 
+## 2026-09-27 — Remove unused Eyes-closed session state machine
+
+- The live recording hooks are the sole Eyes-closed lifecycle implementation. Removed the
+  unreachable duplicate state machine and its isolated tests; the shared mode type now lives
+  beside those hooks. Recording behavior and its production lifecycle coverage are unchanged.
+
 ## 2026-09-26 — Durable transcription startup rules separated
 
 - `transcriptionQueueStartup.ts` now owns the pure rehydration, stale-WAV-path recovery, and

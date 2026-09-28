@@ -61,7 +61,7 @@ import { cloudAssemblyAITranscriber } from './transcription/cloudAssemblyAI';
 import { withTimeout } from './recordingAsync';
 import { createWhisperTranscriber, isWhisperModelDownloaded, isContextInitializing } from './whisperModel';
 import { isEyesClosedRecordingEnabled } from './eyesClosedMode';
-import type { TakeMode } from './eyesClosedSession';
+import type { TakeMode } from './recordingLiveHooks';
 export { isWhisperModelDownloaded, isContextInitializing };
 import { whisperCacheDir, wavPathForJob } from './recordingPaths';
 import {

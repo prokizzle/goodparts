@@ -8,7 +8,6 @@ import {
 } from './audioFocus';
 import type { AutoStopReason } from './recordingFlowMessages';
 import type { LiveTakeCallbacks, RecordingState } from './recording';
-import type { TakeMode } from './eyesClosedSession';
 import {
   RECORDING_MAX_DURATION_SEC,
   classifyRecordingDuration,
@@ -18,6 +17,9 @@ import {
   focusStopReason,
   liveTakeDeadline,
 } from './recordingUtils';
+
+/** The recording lifecycle policy selected at take start. */
+export type TakeMode = 'normal' | 'eyes-closed';
 
 export interface LiveHookDeps {
   mode: TakeMode;
