@@ -61,6 +61,7 @@
 import type { SessionScope } from '../store/sessionScope';
 import {
   decideClaimNotice,
+  provesMergeCommitted,
   reloadOwedAfter,
   type ObservableClaimFailure,
   type OwedClaimNotice,
@@ -109,7 +110,12 @@ export interface MergeClaimRetry {
    * followed put the journal on screen: rows that moved but did not load are owed a reload, as
    * after this module's own attempts. Counts as a trigger: the backoff restarts.
    */
-  scheduleAfter: (outcome: PendingClaimOutcome, uid: string, loadLanded: boolean) => void;
+  scheduleAfter: (
+    outcome: PendingClaimOutcome,
+    uid: string,
+    loadLanded: boolean,
+    onAnonymousClaimed?: (uid: string) => void | Promise<void>,
+  ) => void;
   /** Cancels a scheduled follow-up, if there is one. */
   cancel: () => void;
 }
@@ -162,6 +168,8 @@ interface Attempt {
  */
 interface Chain {
   followUps: number;
+  uid?: string;
+  onAnonymousClaimed?: (uid: string) => void | Promise<void>;
 }
 
 export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetry {
@@ -171,6 +179,7 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
   let reloadOwedFor: string | null = null;
   /** claim_not_found notices waiting for the reload owed to each account. */
   let owedNotices: OwedClaimNotice[] = [];
+  let pendingPurchaseSync: { uid: string; callback: (uid: string) => void | Promise<void> } | null = null;
   /** Outcomes the notice has already been given. */
   const noticed = new WeakSet<PendingClaimOutcome>();
 
@@ -223,10 +232,15 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
     }
   };
 
-  const attempt = async (): Promise<Attempt> => {
+  const attempt = async (
+    onAnonymousClaimed?: (uid: string) => void | Promise<void>,
+    callbackUid?: string,
+  ): Promise<Attempt> => {
     const scope = deps.captureScope();
     const uid = scope.uid;
+    if (pendingPurchaseSync && pendingPurchaseSync.uid !== uid) pendingPurchaseSync = null;
     if (uid === null) return { result: 'no-session', followUp: false };
+    const purchaseSync = callbackUid === uid ? onAnonymousClaimed : undefined;
     if (reloadOwedFor !== uid) {
       reloadOwedFor = null;
       owedNotices = [];
@@ -242,9 +256,21 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
       return { result: 'failed', followUp: owed };
     }
     if (deps.currentUid() !== uid) {
+      if (pendingPurchaseSync?.uid === uid) pendingPurchaseSync = null;
       reloadOwedFor = null;
       owedNotices = [];
       return { result: 'destination-not-current', followUp: false };
+    }
+    if (provesMergeCommitted(outcome)) {
+      try {
+        await purchaseSync?.(uid);
+      } catch {
+        // Purchase reconciliation is best-effort after the journal merge has committed.
+      } finally {
+        if (pendingPurchaseSync?.uid === uid && pendingPurchaseSync.callback === purchaseSync) {
+          pendingPurchaseSync = null;
+        }
+      }
     }
     if (!owed && !reloadOwedAfter(outcome)) {
       settleNotices(uid, outcome, null);
@@ -280,24 +306,50 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
 
   const execute = async (chain: Chain): Promise<MergeRetryResult> => {
     clearFollowUp();
-    const { result, followUp } = await attempt();
+    const { result, followUp } = await attempt(chain.onAnonymousClaimed, chain.uid);
     // Cleared again: an overlapping attempt may have scheduled a follow-up while this one ran, and
     // this attempt's answer is the newer one.
     clearFollowUp();
+    if (!followUp && chain.uid && pendingPurchaseSync?.uid === chain.uid
+      && pendingPurchaseSync.callback === chain.onAnonymousClaimed) pendingPurchaseSync = null;
     if (followUp) scheduleNext(chain);
     return result;
   };
 
   return {
-    run: () => execute({ followUps: 0 }),
-    scheduleAfter: (outcome, uid, loadLanded) => {
+    run: () => {
+      const uid = deps.captureScope().uid ?? undefined;
+      const pending = pendingPurchaseSync?.uid === uid ? pendingPurchaseSync : null;
+      return execute({ followUps: 0, uid, onAnonymousClaimed: pending?.callback });
+    },
+    scheduleAfter: (outcome, uid, loadLanded, onAnonymousClaimed) => {
       // The newest answer replaces any chain in progress, as in execute.
       clearFollowUp();
+      const followUpNeeded = (reloadOwedAfter(outcome) && !loadLanded) || needsFollowUp(outcome);
+      if (pendingPurchaseSync && pendingPurchaseSync.uid !== uid) pendingPurchaseSync = null;
+      if (followUpNeeded && onAnonymousClaimed) pendingPurchaseSync = { uid, callback: onAnonymousClaimed };
+      else if (!followUpNeeded && pendingPurchaseSync?.uid === uid) {
+        if (provesMergeCommitted(outcome)) {
+          const callback = onAnonymousClaimed ?? pendingPurchaseSync.callback;
+          const scope = deps.captureScope();
+          void Promise.resolve().then(() => {
+            if (scope.uid === uid && scope.isCurrent() && deps.currentUid() === uid) return callback(uid);
+            return undefined;
+          }).catch(() => {});
+        }
+        pendingPurchaseSync = null;
+      }
       if (reloadOwedAfter(outcome) && !loadLanded) reloadOwedFor = uid;
       else if (loadLanded && reloadOwedFor === uid) reloadOwedFor = null;
       settleNotices(uid, outcome, loadLanded);
-      if (reloadOwedFor === uid || needsFollowUp(outcome)) scheduleNext({ followUps: 0 });
+      if (reloadOwedFor === uid || needsFollowUp(outcome)) {
+        const pending = pendingPurchaseSync?.uid === uid ? pendingPurchaseSync : null;
+        scheduleNext({ followUps: 0, uid, onAnonymousClaimed: pending?.callback });
+      }
     },
-    cancel: clearFollowUp,
+    cancel: () => {
+      clearFollowUp();
+      pendingPurchaseSync = null;
+    },
   };
 }

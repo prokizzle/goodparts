@@ -177,6 +177,7 @@ export function reloadOwedAfter(outcome: PendingClaimOutcome): boolean {
  * (`consumed`). A `repeat` of either still counts: re-owning is idempotent.
  */
 export function provesMergeCommitted(outcome: PendingClaimOutcome): boolean {
+  if (outcome.outcomes) return outcome.outcomes.some(provesMergeCommitted);
   if (outcome.kind === 'merged') return true;
   return outcome.kind === 'spent' && outcome.reason === 'claim_not_found' && outcome.consumed === true;
 }

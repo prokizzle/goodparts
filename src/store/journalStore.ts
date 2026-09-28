@@ -26,6 +26,7 @@ import { createLoadSequencer } from './loadSequence';
 import { createMergeClaimRetry } from '../services/mergeClaimRetry';
 import {
   handsOverBeforeLoad,
+  provesMergeCommitted,
   type ObservableClaimFailure,
   type PendingClaimOutcome,
 } from '../services/mergeClaimOutcome';
@@ -213,7 +214,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     });
   },
 
-  initialize: async () => {
+  initialize: async (callbacks = {}) => {
     addAppBreadcrumb('auth', 'Journal store bootstrap started');
     const generation = ++bootstrapGeneration;
     let active = true;
@@ -259,7 +260,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           // sign-out auth-js performs on its own at launch, after a failed token refresh, has
           // no caller waiting to reload. Starting over reads the session that is live now.
           addAppBreadcrumb('auth', 'Stale bootstrap restarted after a session change');
-          void get().initialize();
+          void get().initialize(callbacks);
           return;
         }
       } else if (get().uid !== null && get().uid !== uid) {
@@ -286,7 +287,17 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // account the rows moved into (GOO-523).
       const bootstrapSession = captureSession(() => get().sessionIdentity());
       failureSession = bootstrapSession;
+      const scheduleClaimRetry = (
+        outcome: PendingClaimOutcome,
+        targetUid: string,
+        loadLanded: boolean,
+        onAnonymousClaimed?: (uid: string) => void | Promise<void>,
+      ) => {
+        if (onAnonymousClaimed) mergeClaimRetry.scheduleAfter(outcome, targetUid, loadLanded, onAnonymousClaimed);
+        else mergeClaimRetry.scheduleAfter(outcome, targetUid, loadLanded);
+      };
       let claim: PendingClaimOutcome | null = null;
+      let claimCallbackHandled = false;
       if (USE_SUPABASE) {
         claim = await redeemPendingMergeClaim(() => isCurrent() && bootstrapSession.isCurrent(), uid, 'bootstrap');
         if (!isCurrent()) {
@@ -301,11 +312,22 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           // account that is already gone must not schedule work against whichever account is live
           // now (GOO-556). scheduleAfter itself ignores outcomes that need neither a reload nor a
           // notice, so an aborted redeem costs nothing here.
-          if (bootstrapSession.isCurrent()) mergeClaimRetry.scheduleAfter(claim, uid, false);
+          if (bootstrapSession.isCurrent()) {
+            scheduleClaimRetry(claim, uid, false, callbacks.onAnonymousClaimed);
+          }
           return;
         }
-        if (claim.kind === 'merged') {
+        if (provesMergeCommitted(claim)) {
           addAppBreadcrumb('auth', 'Pending account merge completed');
+          if (bootstrapSession.isCurrent()) {
+            try {
+              await callbacks.onAnonymousClaimed?.(uid);
+            } catch {
+              // Purchase sync is best-effort; it must not prevent the reclaimed journal loading.
+            } finally {
+              claimCallbackHandled = true;
+            }
+          }
         } else if (claim.kind === 'busy') {
           addAppBreadcrumb('auth', 'Pending account merge left to the claim gate holder');
         }
@@ -316,7 +338,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // would ever bootstrap the new session (GOO-556).
       if (!bootstrapSession.isCurrent()) {
         addAppBreadcrumb('auth', 'Bootstrap restarted after a session change during claim redemption');
-        void get().initialize();
+        void get().initialize(callbacks);
         return;
       }
       // Registered before the load as well as after it, for an outcome that cannot wait for the load
@@ -326,7 +348,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // keeps the two loads from overwriting each other; the hand-over after the load settles or
       // keeps the debt (GOO-523). A spent claim's notice is not lost with such a load either:
       // not_anonymous shows from this hand-over, and claim_not_found is owed with the debt (GOO-524).
-      if (claim && handsOverBeforeLoad(claim)) mergeClaimRetry.scheduleAfter(claim, uid, false);
+      if (claim && handsOverBeforeLoad(claim)) {
+        scheduleClaimRetry(claim, uid, false,
+          claimCallbackHandled ? undefined : callbacks.onAnonymousClaimed);
+      }
       await get().loadAll(isCurrent);
       if (!isCurrent()) return;
       // And after the load. If the session moved while it was in flight, loadAll dropped its
@@ -334,7 +359,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // brand-new user and seed the new session while its journal was never loaded (GOO-556).
       if (!bootstrapSession.isCurrent()) {
         addAppBreadcrumb('auth', 'Bootstrap restarted after a session change during load');
-        void get().initialize();
+        void get().initialize(callbacks);
         return;
       }
       // Rows can arrive in this account under the same uid: the sign-in before this bootstrap
@@ -352,7 +377,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // first one, and claim_not_found once a load for this account lands, this one or a later
       // follow-up's. It recognises the same outcome handed over before the load, so the notice shows
       // once (GOO-524).
-      if (claim) mergeClaimRetry.scheduleAfter(claim, uid, !get().error);
+      if (claim) scheduleClaimRetry(claim, uid, !get().error,
+        claimCallbackHandled ? undefined : callbacks.onAnonymousClaimed);
       // Fire-and-forget after data loads (entry count is known): a brand-new user
       // gets backend-personalized prompts. Best-effort — must not block or fail
       // bootstrap; client-templated prompts already cover the gap. Gate on a
@@ -377,7 +403,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       else abandonFirebaseAuth();
       if (!isCurrent()) return;
       if (!failureSession.isCurrent()) {
-        void get().initialize();
+        void get().initialize(callbacks);
         return;
       }
       addAppBreadcrumb('auth', 'Journal store bootstrap failed', undefined, 'warning');

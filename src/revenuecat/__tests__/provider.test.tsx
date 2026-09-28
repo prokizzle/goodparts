@@ -23,6 +23,7 @@ jest.mock('react-native-purchases', () => ({
     purchasePackage: jest.fn(),
     purchaseStoreProduct: jest.fn(),
     restorePurchases: jest.fn(),
+    syncPurchases: jest.fn(),
   },
 }));
 jest.mock('../config', () => ({
@@ -66,6 +67,7 @@ const mockPurchases = Purchases as unknown as {
   purchasePackage: jest.Mock;
   purchaseStoreProduct: jest.Mock;
   restorePurchases: jest.Mock;
+  syncPurchases: jest.Mock;
 };
 const EXHAUST_MS = PRODUCT_RETRY_DELAYS_MS.reduce((sum, ms) => sum + ms, 0);
 
@@ -167,6 +169,7 @@ beforeEach(() => {
   mockPurchases.isAnonymous.mockResolvedValue(true);
   mockPurchases.logOut.mockResolvedValue({ entitlements: { active: {} } });
   mockPurchases.getStorefront.mockResolvedValue({ countryCode: 'USA' });
+  mockPurchases.syncPurchases.mockResolvedValue({ entitlements: { active: {} } });
 });
 
 afterEach(() => jest.useRealTimers());
@@ -643,5 +646,224 @@ describe('RevenueCatProvider refreshEntitlement', () => {
     expect(Sentry.captureException).toHaveBeenCalledWith(offline, {
       tags: expect.objectContaining({ flow: 'refreshCustomerInfo' }),
     });
+  });
+});
+
+// GOO-770. After an anonymous journal is claimed, RevenueCat has to re-sync purchases under the
+// new app user id. These cover the session guards, the timeout, and the queue fence around a
+// timed-out identity call.
+describe('RevenueCatProvider purchase sync', () => {
+  it('discards initial customer info when the auth session changes during setup', async () => {
+    Object.assign(mockJournalSession, { uid: 'anon-1', sessionEpoch: 0 });
+    const staleInfo = { entitlements: { active: { 'GoodParts Pro': { isActive: true } } } };
+    const initialRead = deferred<typeof staleInfo>();
+    const identifyRead = deferred<{ entitlements: { active: Record<string, never> } }>();
+    mockPurchases.getCustomerInfo.mockReturnValueOnce(initialRead.promise);
+    mockIdentify.mockReturnValueOnce(identifyRead.promise);
+    const view = await render(<RevenueCatProvider><Probe /></RevenueCatProvider>);
+    await advance(0);
+
+    Object.assign(mockJournalSession, { uid: 'user-1', sessionEpoch: 1 });
+    await act(async () => view.rerender(<RevenueCatProvider><Probe /></RevenueCatProvider>));
+    await act(async () => { initialRead.resolve(staleInfo); });
+    await advance(0);
+    expect(mockIdentify).toHaveBeenCalledWith('user-1');
+    expect(current().isPro).toBe(false);
+    await act(async () => { identifyRead.resolve({ entitlements: { active: {} } }); });
+    await advance(0);
+    expect(current().isPro).toBe(false);
+  });
+
+  it('reports a missing entitlement without raising a warning', async () => {
+    await mount();
+
+    await act(async () => {
+      await current().syncPurchases();
+    });
+
+    expect(mockPurchases.syncPurchases).toHaveBeenCalledTimes(1);
+    expect(Sentry.captureMessage).toHaveBeenCalledWith(
+      'RevenueCat purchase sync returned no active entitlement',
+      expect.objectContaining({
+        level: 'info',
+        tags: expect.objectContaining({ phase: 'sync' }),
+      }),
+    );
+  });
+
+  it('rejects a purchase sync target that does not match the current account', async () => {
+    Object.assign(mockJournalSession, { uid: 'current-user' });
+    await mount();
+
+    await expect(current().syncPurchases('old-user')).rejects.toThrow('Auth session changed before RevenueCat purchase sync.');
+
+    expect(mockIdentify).not.toHaveBeenCalledWith('old-user');
+    expect(mockPurchases.syncPurchases).not.toHaveBeenCalled();
+  });
+
+  it('does not publish a completed sync result after another account becomes current', async () => {
+    await mount();
+    Object.assign(mockJournalSession, { uid: 'user-a', sessionEpoch: 1 });
+    const customerInfo = { entitlements: { active: { 'GoodParts Pro': { isActive: true } } } };
+    const pendingCustomerInfo = deferred<typeof customerInfo>();
+    const pendingNextIdentity = deferred<{ entitlements: { active: Record<string, never> } }>();
+    mockPurchases.getCustomerInfo.mockReturnValueOnce(pendingCustomerInfo.promise);
+    mockIdentify.mockResolvedValueOnce({ entitlements: { active: {} } });
+    mockIdentify.mockReturnValueOnce(pendingNextIdentity.promise);
+
+    let first!: Promise<unknown>;
+    let second!: Promise<unknown>;
+    let firstRejection!: Promise<unknown>;
+    await act(async () => {
+      first = current().syncPurchases('user-a');
+      firstRejection = first.catch((error) => error);
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+      Object.assign(mockJournalSession, { uid: 'user-b', sessionEpoch: 2 });
+      second = current().syncPurchases('user-b');
+    });
+    await act(async () => {
+      pendingCustomerInfo.resolve(customerInfo);
+      await firstRejection;
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    });
+
+    // Depending on how the two queued syncs interleave, the first is rejected by the
+    // pre-SDK identity check or the post-SDK session check. Both are intentional guards,
+    // and neither may publish the completed result from the superseded account.
+    expect([
+      'Auth session changed during RevenueCat purchase sync.',
+      'RevenueCat identity changed before purchase sync.',
+    ]).toContain((await firstRejection as Error).message);
+    expect(current().isPro).toBe(false);
+    await act(async () => {
+      pendingNextIdentity.resolve({ entitlements: { active: {} } });
+      await second;
+    });
+  });
+
+  it('rejects a sync result when the journal session changes during the SDK request', async () => {
+    Object.assign(mockJournalSession, { uid: 'user-a' });
+    await mount();
+    const info = { entitlements: { active: { 'GoodParts Pro': { isActive: true } } } };
+    const pendingInfo = deferred<typeof info>();
+    mockPurchases.getCustomerInfo.mockReturnValueOnce(pendingInfo.promise);
+    mockPurchases.syncPurchases.mockResolvedValue(undefined);
+    let sync!: Promise<unknown>;
+    let rejection!: Promise<unknown>;
+    await act(async () => {
+      sync = current().syncPurchases('user-a');
+      rejection = sync.catch((error) => error);
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+    });
+    expect(mockPurchases.getCustomerInfo).toHaveBeenCalled();
+
+    Object.assign(mockJournalSession, { uid: 'user-b', sessionEpoch: 1 });
+    await act(async () => rerenderProvider?.());
+    await act(async () => { pendingInfo.resolve(info); });
+    expect(await rejection).toEqual(new Error('Auth session changed during RevenueCat purchase sync.'));
+    expect(current().isPro).toBe(false);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('does not publish after the session changes as the SDK request settles', async () => {
+    Object.assign(mockJournalSession, { uid: 'user-a' });
+    await mount();
+    const info = { entitlements: { active: { 'GoodParts Pro': { isActive: true } } } };
+    const pendingInfo = deferred<typeof info>();
+    mockPurchases.getCustomerInfo.mockReturnValueOnce(pendingInfo.promise);
+    mockPurchases.syncPurchases.mockResolvedValue(undefined);
+    let sync!: Promise<unknown>;
+    let rejection!: Promise<unknown>;
+    await act(async () => {
+      sync = current().syncPurchases('user-a');
+      rejection = sync.catch((error) => error);
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+    });
+    const changeSessionAfterSdkRead = pendingInfo.promise.then(() => {
+      Object.assign(mockJournalSession, { uid: 'user-b', sessionEpoch: 1 });
+    });
+
+    await act(async () => {
+      pendingInfo.resolve(info);
+      await changeSessionAfterSdkRead;
+      await rejection;
+    });
+    expect(await rejection).toEqual(new Error('Auth session changed during RevenueCat purchase sync.'));
+    expect(current().isPro).toBe(false);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('times out a purchase sync that never settles', async () => {
+    Object.assign(mockJournalSession, { uid: 'permanent-user' });
+    await mount();
+    mockPurchases.syncPurchases.mockReturnValue(new Promise(() => {}));
+    const sync = current().syncPurchases('permanent-user');
+    const rejection = expect(sync).rejects.toThrow('RevenueCat purchase sync timed out');
+
+    await advance(10_000);
+
+    await rejection;
+    expect(Sentry.captureException).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'RevenueCat purchase sync timed out' }),
+      expect.objectContaining({ tags: expect.objectContaining({ phase: 'sync' }) }),
+    );
+  });
+
+  it('keeps a timed-out identity call fenced until its late completion before syncing another user', async () => {
+    await mount();
+    Object.assign(mockJournalSession, { uid: 'anonymous-user', sessionEpoch: 1 });
+    const pendingIdentity = deferred<{ entitlements: { active: Record<string, never> } }>();
+    mockIdentify.mockReturnValueOnce(pendingIdentity.promise);
+    const first = current().syncPurchases('anonymous-user');
+    await Promise.resolve();
+    const rejection = expect(first).rejects.toThrow('RevenueCat purchase sync timed out');
+
+    await advance(10_000);
+    await rejection;
+    let nextSync!: Promise<unknown>;
+    await act(async () => {
+      Object.assign(mockJournalSession, { uid: 'permanent-user', sessionEpoch: 2 });
+      nextSync = current().syncPurchases('permanent-user');
+      await Promise.resolve();
+    });
+    expect(mockIdentify).toHaveBeenCalledTimes(1);
+    expect(mockPurchases.syncPurchases).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pendingIdentity.resolve({ entitlements: { active: {} } });
+      await nextSync;
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    });
+
+    expect(mockIdentify).toHaveBeenCalledWith('permanent-user');
+    expect(mockPurchases.syncPurchases).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates a cached UID when a different identity call times out', async () => {
+    Object.assign(mockJournalSession, { uid: 'user-a' });
+    await mount();
+    await act(async () => { await current().syncPurchases('user-a'); });
+    const pendingIdentity = deferred<{ entitlements: { active: Record<string, never> } }>();
+    mockIdentify.mockReturnValueOnce(pendingIdentity.promise);
+    Object.assign(mockJournalSession, { uid: 'user-b', sessionEpoch: 1 });
+    const switchToB = current().syncPurchases('user-b');
+    const rejection = expect(switchToB).rejects.toThrow('RevenueCat purchase sync timed out');
+    await advance(10_000);
+    await rejection;
+
+    let syncUserA!: Promise<unknown>;
+    await act(async () => {
+      Object.assign(mockJournalSession, { uid: 'user-a', sessionEpoch: 2 });
+      syncUserA = current().syncPurchases('user-a');
+      await Promise.resolve();
+    });
+    expect(mockIdentify).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      pendingIdentity.resolve({ entitlements: { active: {} } });
+      await syncUserA;
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+    });
+    expect(mockIdentify).toHaveBeenCalledWith('user-a');
   });
 });

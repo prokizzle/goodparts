@@ -12,6 +12,7 @@ const mockBack = jest.fn();
 const mockSignIn = jest.fn();
 const mockInitialize = jest.fn();
 const mockHasPendingMergeClaim = jest.fn();
+const mockSyncPurchases = jest.fn();
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: mockBack }) }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -65,7 +66,10 @@ jest.mock('../../../services/anonymousDataGuard', () => {
   };
 });
 jest.mock('../../../store/journalStore', () => ({
-  useJournalStore: { getState: () => ({ initialize: () => mockInitialize() }) },
+  useJournalStore: { getState: () => ({ initialize: (callbacks: unknown) => mockInitialize(callbacks) }) },
+}));
+jest.mock('../../../revenuecat/provider', () => ({
+  useRevenueCat: () => ({ syncPurchases: mockSyncPurchases }),
 }));
 // The screen asks whether a merge claim is still waiting (GOO-523). The real module pulls in
 // secure storage and AsyncStorage, which have no native side under jest.
@@ -124,7 +128,8 @@ let order: string[];
 
 beforeEach(() => {
   order = [];
-  for (const mock of [mockBack, mockSignIn, mockInitialize, mockHasPendingMergeClaim]) mock.mockReset();
+  for (const mock of [mockBack, mockSignIn, mockInitialize, mockHasPendingMergeClaim, mockSyncPurchases]) mock.mockReset();
+  mockSyncPurchases.mockResolvedValue({});
   mockInitialize.mockImplementation(async () => {
     order.push('initialize');
   });
@@ -198,6 +203,36 @@ describe('SignInScreen sign-in flow', () => {
     await render(<SignInScreen />);
     await tapGoogle();
     expect(order).toEqual(['initialize', 'back']);
+  });
+
+  it('syncs purchases once after an anonymous claim even when re-bootstrap reports it again', async () => {
+    mockSignIn.mockImplementation(async (_provider, callbacks) => {
+      await callbacks.onAnonymousClaimed('permanent-user');
+      return { signedIn: true, uid: 'permanent-user', anonymousDataClaimed: true };
+    });
+    mockInitialize.mockImplementationOnce(async (callbacks) => {
+      order.push('initialize');
+      await callbacks.onAnonymousClaimed('permanent-user');
+    });
+    await render(<SignInScreen />);
+    await tapGoogle();
+    expect(mockSyncPurchases).toHaveBeenCalledWith('permanent-user');
+    expect(mockSyncPurchases).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['initialize', 'back']);
+  });
+
+  it('does not show sign-in failure when post-claim purchase sync fails', async () => {
+    mockSignIn.mockImplementation(async (_provider, callbacks) => {
+      await callbacks.onAnonymousClaimed('permanent-user');
+      return { signedIn: true, uid: 'permanent-user', anonymousDataClaimed: true };
+    });
+    mockSyncPurchases.mockRejectedValue(new Error('RevenueCat sync unavailable'));
+    await render(<SignInScreen />);
+    await tapGoogle();
+    expect(mockInitialize).toHaveBeenCalledTimes(1);
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(SIGN_IN_FAILED)).toBeNull();
+    expect(screen.queryByText(/Google title/)).toBeNull();
   });
 
   it('still re-bootstraps, but does not navigate, when the sign-in succeeds after Close', async () => {

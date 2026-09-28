@@ -153,7 +153,7 @@ export interface JournalState {
   pendingMergeFailureNotice: (AnonymousDataWarning & { reason: ObservableClaimFailure }) | null;
   pendingMergeFailureNoticeQueue: Array<AnonymousDataWarning & { reason: ObservableClaimFailure }>;
 
-  initialize: () => Promise<void>;
+  initialize: (callbacks?: { onAnonymousClaimed?: (uid: string) => void | Promise<void> }) => Promise<void>;
   startFresh: () => Promise<void>;
   reset: () => void;
   maybeSeedOnboardingPrompts: () => Promise<void>;

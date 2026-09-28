@@ -388,6 +388,185 @@ describe('createMergeClaimRetry: follow-ups', () => {
     expect(redeem).toHaveBeenCalledTimes(1);
   });
 
+  it('runs the purchase reconciliation callback when a follow-up completes the merge', async () => {
+    const onAnonymousClaimed = jest.fn();
+    const redeem = jest.fn(async (): Promise<PendingClaimOutcome> => ({ kind: 'merged' }));
+    const { retry } = setup({ redeem });
+
+    retry.scheduleAfter({ kind: 'busy' }, 'user-b', true, onAnonymousClaimed);
+    await jest.advanceTimersByTimeAsync(MERGE_RETRY_FOLLOW_UP_DELAYS_MS[0]);
+
+    expect(onAnonymousClaimed).toHaveBeenCalledWith('user-b');
+  });
+
+  it('clears the purchase callback after the claim completes', async () => {
+    const onAnonymousClaimed = jest.fn().mockRejectedValue(new Error('sync unavailable'));
+    const { retry } = setup();
+
+    retry.scheduleAfter({ kind: 'busy' }, 'user-b', true, onAnonymousClaimed);
+    await jest.advanceTimersByTimeAsync(MERGE_RETRY_FOLLOW_UP_DELAYS_MS[0]);
+    await retry.run();
+
+    expect(onAnonymousClaimed).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reuse a pending callback for a different account', async () => {
+    const onAnonymousClaimed = jest.fn();
+    const holder: { setStoreUid?: (uid: string | null) => void } = {};
+    const redeem = jest.fn(async (): Promise<PendingClaimOutcome> => {
+      holder.setStoreUid!('user-c');
+      return { kind: 'merged' };
+    });
+    const { retry, setStoreUid } = setup({ redeem });
+    holder.setStoreUid = setStoreUid;
+
+    retry.scheduleAfter({ kind: 'busy' }, 'user-b', true, onAnonymousClaimed);
+    await jest.advanceTimersByTimeAsync(MERGE_RETRY_FOLLOW_UP_DELAYS_MS[0]);
+
+    expect(onAnonymousClaimed).not.toHaveBeenCalled();
+  });
+
+  it('drops a pending callback when a retry starts on another account', async () => {
+    const onAnonymousClaimed = jest.fn();
+    const { retry, setStoreUid } = setup();
+
+    retry.scheduleAfter({ kind: 'busy' }, 'user-b', true, onAnonymousClaimed);
+    setStoreUid('user-c');
+    await retry.run();
+
+    expect(onAnonymousClaimed).not.toHaveBeenCalled();
+  });
+
+  it('replaces callbacks by account and clears them for terminal outcomes', async () => {
+    const oldCallback = jest.fn();
+    const currentCallback = jest.fn();
+    const { retry } = setup();
+
+    retry.scheduleAfter({ kind: 'busy' }, 'user-b', true, oldCallback);
+    retry.scheduleAfter({ kind: 'busy' }, 'user-c', true, currentCallback);
+    retry.scheduleAfter({ kind: 'none' }, 'user-c', true);
+    await retry.run();
+
+    expect(oldCallback).not.toHaveBeenCalled();
+    expect(currentCallback).not.toHaveBeenCalled();
+  });
+
+  it('clears the callback when reload debt ends without a committed merge', async () => {
+    const onAnonymousClaimed = jest.fn();
+    const redeem = jest.fn<Promise<PendingClaimOutcome>, [() => boolean, string]>()
+      .mockResolvedValue({ kind: 'none' });
+    const reload = jest.fn<Promise<boolean>, []>().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const { retry } = setup({ redeem, reload });
+
+    retry.scheduleAfter({ kind: 'merged' }, 'user-b', false, onAnonymousClaimed);
+    await jest.advanceTimersByTimeAsync(MERGE_RETRY_FOLLOW_UP_DELAYS_MS[0]);
+    await jest.advanceTimersByTimeAsync(MERGE_RETRY_FOLLOW_UP_DELAYS_MS[1]);
+    await retry.run();
+
+    expect(onAnonymousClaimed).not.toHaveBeenCalled();
+  });
+
+  it('does not clear a newer callback when an older claim finishes late', async () => {
+    const olderOutcome = deferred<PendingClaimOutcome>();
+    const olderCallback = jest.fn();
+    const newerCallback = jest.fn();
+    const redeem = jest.fn()
+      .mockReturnValueOnce(olderOutcome.promise)
+      .mockResolvedValue({ kind: 'merged' });
+    const { retry } = setup({ redeem });
+
+    retry.scheduleAfter({ kind: 'busy' }, 'user-b', true, olderCallback);
+    await jest.advanceTimersByTimeAsync(MERGE_RETRY_FOLLOW_UP_DELAYS_MS[0]);
+    retry.scheduleAfter({ kind: 'busy' }, 'user-b', true, newerCallback);
+    olderOutcome.resolve({ kind: 'merged' });
+    await Promise.resolve();
+    await Promise.resolve();
+    await retry.run();
+
+    expect(olderCallback).toHaveBeenCalledTimes(1);
+    expect(newerCallback).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the callback when a later bootstrap replaces the follow-up and the claim was consumed', async () => {
+    const onAnonymousClaimed = jest.fn();
+    const redeem = jest.fn(async (): Promise<PendingClaimOutcome> => ({
+      kind: 'spent',
+      reason: 'claim_not_found',
+      consumed: true,
+    }));
+    const { retry } = setup({ redeem });
+
+    retry.scheduleAfter({ kind: 'busy' }, 'user-b', true, onAnonymousClaimed);
+    retry.scheduleAfter({ kind: 'busy' }, 'user-b', true);
+    await jest.advanceTimersByTimeAsync(MERGE_RETRY_FOLLOW_UP_DELAYS_MS[0]);
+
+    expect(onAnonymousClaimed).toHaveBeenCalledWith('user-b');
+  });
+
+  it.each<PendingClaimOutcome>([
+    { kind: 'merged' },
+    { kind: 'spent', reason: 'claim_not_found', consumed: true },
+  ])('runs a pending purchase callback when a later bootstrap settles with %o', async (outcome) => {
+    const onAnonymousClaimed = jest.fn();
+    const { retry } = setup();
+
+    retry.scheduleAfter({ kind: 'busy' }, 'user-b', true, onAnonymousClaimed);
+    retry.scheduleAfter(outcome, 'user-b', true);
+    await Promise.resolve();
+
+    expect(onAnonymousClaimed).toHaveBeenCalledWith('user-b');
+    retry.cancel();
+  });
+
+  it('does not dispatch a completed bootstrap callback after its account signs out', async () => {
+    const callback = jest.fn();
+    const { retry, setStoreUid } = setup();
+    retry.scheduleAfter({ kind: 'merged' }, 'user-b', true, callback);
+    setStoreUid(null);
+    await Promise.resolve();
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a different uid is current', 'user-c', true],
+    ['the captured scope is stale', 'user-b', false],
+  ])('does not dispatch a completed bootstrap callback when %s', async (_reason, currentUid, scopeIsCurrent) => {
+    const callback = jest.fn();
+    const { isCurrent, retry, setStoreUid } = setup();
+    retry.scheduleAfter({ kind: 'busy' }, 'user-b', true, callback);
+    setStoreUid(currentUid);
+    isCurrent.mockReturnValue(scopeIsCurrent);
+    retry.scheduleAfter({ kind: 'merged' }, 'user-b', true);
+    await Promise.resolve();
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it('drops a retained callback when a retry observes no session', async () => {
+    const callback = jest.fn();
+    const { retry, setStoreUid } = setup();
+    retry.scheduleAfter({ kind: 'busy' }, 'user-b', true, callback);
+    setStoreUid(null);
+    await expect(retry.run()).resolves.toBe('no-session');
+    setStoreUid('user-b');
+    retry.scheduleAfter({ kind: 'merged' }, 'user-b', true);
+    await Promise.resolve();
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it('keeps the committed merge when a pending purchase callback rejects', async () => {
+    const onAnonymousClaimed = jest.fn().mockRejectedValue(new Error('sync unavailable'));
+    const { retry } = setup();
+
+    retry.scheduleAfter({ kind: 'busy' }, 'user-b', true, onAnonymousClaimed);
+    retry.scheduleAfter({ kind: 'merged' }, 'user-b', true);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onAnonymousClaimed).toHaveBeenCalledWith('user-b');
+    await retry.run();
+    expect(onAnonymousClaimed).toHaveBeenCalledTimes(1);
+  });
+
   it('ends a chain in progress when a bootstrap outcome needs no follow-up', async () => {
     const redeem = jest.fn(async (): Promise<PendingClaimOutcome> => kept);
     const { retry } = setup({ redeem });

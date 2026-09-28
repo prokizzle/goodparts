@@ -68,6 +68,16 @@
   its live worker transitions. Existing 100%-covered recovery tests moved with their exports;
   behavior and the persistence format are unchanged.
 
+## 2026-09-26 — Re-attribute anonymous purchases after sign-in
+
+- After a successful anonymous journal claim, the app syncs RevenueCat purchases under the
+  permanent account so an anonymous subscription follows the account across renewals. A sync
+  without an active entitlement is reported separately rather than treated as a sign-in failure.
+- If claim redemption succeeds during bootstrap recovery after a lost RPC response, that path now
+  triggers the same best-effort RevenueCat sync.
+- The reconciliation is bounded and runs after the merge gate is released; interrupted bootstrap
+  retries preserve their purchase-sync callback instead of losing it.
+
 ## 2026-09-26 — expo-document-picker ships in build 99, ahead of the import screen (GOO-621)
 
 - `expo-document-picker` `~57.0.2`, the SDK 57 pin, installed with `npx expo install`. Nothing

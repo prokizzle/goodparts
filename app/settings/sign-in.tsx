@@ -31,6 +31,7 @@ import { hasPendingMergeClaim } from '../../src/supabase/auth';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { Radius, Spacing, hitSlopToReach } from '../../src/design-tokens/spacing';
 import { InlineError } from '../../src/components/primitives';
+import { useRevenueCat } from '../../src/revenuecat/provider';
 
 const SIGN_IN_FAILED_MESSAGE = 'We couldn’t sign you in. Please try again.';
 
@@ -38,6 +39,7 @@ export default function SignInScreen() {
   // `resolved`, not `scheme`: scheme stays 'system' on a dark device, and the brand buttons
   // must match the palette actually in use.
   const { colors, resolved, type } = useTheme();
+  const { syncPurchases } = useRevenueCat();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [pending, setPending] = useState<AuthProvider | null>(null);
@@ -73,8 +75,23 @@ export default function SignInScreen() {
     // loaded that account's journal yet (GOO-556). Every exit re-bootstraps; this only avoids
     // doing it twice on the paths that already did.
     let reBootstrapped = false;
+    const syncedClaimUids = new Set<string>();
+    const syncClaimedPurchases = async (uid: string) => {
+      // Claimed synchronously so two callers in the same tick cannot both sync, but
+      // released on failure so a later hand-off can retry a transient sync failure
+      // (offline, timeout) instead of leaving the purchase stuck on the anonymous customer.
+      if (syncedClaimUids.has(uid)) return;
+      syncedClaimUids.add(uid);
+      try {
+        await syncPurchases(uid);
+      } catch {
+        syncedClaimUids.delete(uid);
+      }
+    };
     try {
-      const account = await signIn(provider);
+      const account = await signIn(provider, {
+        onAnonymousClaimed: syncClaimedPurchases,
+      });
       // signIn resolves without throwing even if the session didn't end up
       // permanent (deriveAccount → signed-out). Don't navigate away as if it
       // worked — surface a failure and stay put.
@@ -86,7 +103,7 @@ export default function SignInScreen() {
       // the store from the now-permanent session to surface the account's data.
       // initialize() handles its own errors (captures to Sentry, sets store.error,
       // never rethrows), so no catch is needed here.
-      await useJournalStore.getState().initialize();
+      await useJournalStore.getState().initialize({ onAnonymousClaimed: syncClaimedPurchases });
       reBootstrapped = true;
       if (mounted.current) router.back();
     } catch (e) {
@@ -106,7 +123,7 @@ export default function SignInScreen() {
       // below, on every return to the foreground, when the network comes back, and at the next
       // launch (GOO-523).
       if (e instanceof AnonymousDataMergeDeferredError) {
-        await useJournalStore.getState().initialize();
+        await useJournalStore.getState().initialize({ onAnonymousClaimed: syncClaimedPurchases });
         reBootstrapped = true;
         // That re-bootstrap often finishes the merge itself: an earlier response that was lost, or
         // an abort after the server had committed. Say the entries have not moved only while a
@@ -148,7 +165,9 @@ export default function SignInScreen() {
       // Cheap on the paths that never switched (a cancelled sheet, a refused sign-in): it
       // re-reads the session already in place. On the paths that DID switch and then failed,
       // it is the only thing that loads the account the store has already switched to.
-      if (!reBootstrapped) await useJournalStore.getState().initialize();
+      if (!reBootstrapped) {
+        await useJournalStore.getState().initialize({ onAnonymousClaimed: syncClaimedPurchases });
+      }
     }
   };
 

@@ -36,6 +36,7 @@ const mockPendingTakeCount = jest.fn();
 const mockRecordingHold = jest.fn();
 const mockRecordingRelease = jest.fn();
 const mockCaptureMessage = jest.fn();
+const mockCaptureException = jest.fn();
 const mockAppleSignIn = jest.fn();
 const mockSupabase = {
   auth: {
@@ -58,7 +59,7 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
   statusCodes: {},
 }));
 jest.mock('@sentry/react-native', () => ({
-  captureException: () => {},
+  captureException: (...args: unknown[]) => mockCaptureException(...args),
   captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
 }));
 jest.mock('expo-secure-store', () => ({
@@ -97,6 +98,14 @@ function loadAuth(): Auth {
     auth = require('../auth');
   });
   return auth;
+}
+
+function supersedeActiveSignIn(auth: Auth): void {
+  const now = Date.now.bind(Date);
+  const dateSpy = jest.spyOn(Date, 'now').mockImplementation(() => now() + 10_000_000);
+  mockAppleSignIn.mockImplementation(() => new Promise(() => {}));
+  void auth.nativeSignIn('apple').catch(() => {});
+  dateSpy.mockRestore();
 }
 
 function storedClaims(): readonly PendingMergeClaim[] {
@@ -355,8 +364,10 @@ describe('a sign-in into an existing account that carries the anonymous journal'
     existingAccountSignIn();
     mockClaimAnonymousData.mockResolvedValue(undefined);
     const auth = loadAuth();
+    const onAnonymousClaimed = jest.fn();
 
-    await expect(auth.nativeSignIn('apple')).resolves.toEqual(PERM_B);
+    await expect(auth.nativeSignIn('apple', { onAnonymousClaimed })).resolves.toEqual(PERM_B);
+    expect(onAnonymousClaimed).toHaveBeenCalledTimes(1);
 
     expect(mockAdoptOwnerlessTakesFor.mock.calls).toEqual([['anon-a']]);
     expect(mockAdoptMergedTakes.mock.calls).toEqual([[PAIR]]);
@@ -366,6 +377,83 @@ describe('a sign-in into an existing account that carries the anonymous journal'
     expect(at('switch')).toBeLessThan(at('adopt merged'));
     expect(at('adopt merged')).toBeLessThan(mockOrder.lastIndexOf(`native set ${CLAIMS_KEY}`));
     expect(storedClaims()).toEqual([]);
+  });
+
+  it('waits for post-claim work before completing native sign-in', async () => {
+    existingAccountSignIn();
+    mockClaimAnonymousData.mockResolvedValue(undefined);
+    const auth = loadAuth();
+    const callbackError = new Error('post-claim work failed');
+    const onAnonymousClaimed = jest.fn().mockRejectedValue(callbackError);
+
+    await expect(auth.nativeSignIn('apple', { onAnonymousClaimed })).resolves.toEqual(PERM_B);
+    expect(onAnonymousClaimed).toHaveBeenCalledWith('perm-b');
+    expect(mockCaptureException).toHaveBeenCalledWith(
+      callbackError,
+      { tags: { flow: 'postClaimPurchaseSync' } },
+    );
+  });
+
+  it('returns the claimed user if a newer sign-in supersedes it after the claim callback', async () => {
+    existingAccountSignIn();
+    mockClaimAnonymousData.mockResolvedValue(undefined);
+    const auth = loadAuth();
+    const onAnonymousClaimed = jest.fn(() => supersedeActiveSignIn(auth));
+
+    await expect(auth.nativeSignIn('apple', { onAnonymousClaimed })).resolves.toEqual(PERM_B);
+    expect(onAnonymousClaimed).toHaveBeenCalledWith('perm-b');
+  });
+
+  it('still rejects a superseded link when no anonymous claim completed', async () => {
+    mockAppleSignIn.mockResolvedValue({ identityToken: 'id-token', fullName: null });
+    const auth = loadAuth();
+    mockSupabase.auth.linkIdentity.mockImplementationOnce(async () => {
+      return {
+        data: {
+          get user() {
+            supersedeActiveSignIn(auth);
+            return PERM_B;
+          },
+        },
+        error: null,
+      };
+    });
+
+    await expect(auth.nativeSignIn('apple')).rejects.toMatchObject({ name: 'SignInSupersededError' });
+  });
+
+  it('returns the claimed user if superseded after the authoritative user read', async () => {
+    existingAccountSignIn();
+    mockAppleSignIn.mockResolvedValue({ identityToken: 'id-token', fullName: { givenName: 'Nick', familyName: 'P' } });
+    mockSupabase.auth.signInWithIdToken.mockResolvedValue({
+      data: { user: { id: 'perm-b', is_anonymous: true, user_metadata: {} } },
+      error: null,
+    });
+    mockClaimAnonymousData.mockResolvedValue(undefined);
+    const auth = loadAuth();
+    const onAnonymousClaimed = jest.fn();
+    mockSupabase.auth.getUser.mockImplementationOnce(async () => {
+      supersedeActiveSignIn(auth);
+      return { data: { user: { id: 'perm-b', is_anonymous: false, user_metadata: {} } }, error: null };
+    });
+
+    await expect(auth.nativeSignIn('apple', { onAnonymousClaimed })).resolves.toMatchObject({ id: 'perm-b' });
+    expect(onAnonymousClaimed).toHaveBeenCalledWith('perm-b');
+  });
+
+  it('still rejects a superseded profile update when no anonymous claim completed', async () => {
+    mockAppleSignIn.mockResolvedValue({ identityToken: 'id-token', fullName: { givenName: 'Nick', familyName: 'P' } });
+    mockSupabase.auth.linkIdentity.mockResolvedValue({
+      data: { user: { id: 'perm-b', is_anonymous: true, user_metadata: {} } },
+      error: null,
+    });
+    const auth = loadAuth();
+    mockSupabase.auth.getUser.mockImplementationOnce(async () => {
+      supersedeActiveSignIn(auth);
+      return { data: { user: { id: 'perm-b', is_anonymous: false, user_metadata: {} } }, error: null };
+    });
+
+    await expect(auth.nativeSignIn('apple')).rejects.toMatchObject({ name: 'SignInSupersededError' });
   });
 
   it('re-owns the takes when a later attempt in this process finds the deferred claim consumed', async () => {

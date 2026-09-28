@@ -557,7 +557,10 @@ async function currentSessionEntryCount(): Promise<number | null> {
  * newer flow has replaced this one: a superseded flow never switches the device to its account,
  * mints, or renames whatever account is live.
  */
-export async function nativeSignIn(provider: NativeProvider): Promise<User | null> {
+export async function nativeSignIn(
+  provider: NativeProvider,
+  callbacks: { onAnonymousClaimed?: (uid: string) => void | Promise<void> } = {},
+): Promise<User | null> {
   // Decided and recorded before the first await, so a second call in the same tick is refused too.
   const now = Date.now();
   const admission = signInAdmission(
@@ -584,7 +587,7 @@ export async function nativeSignIn(provider: NativeProvider): Promise<User | nul
         tags: { flow: 'nativeSignIn' },
       });
     }
-    return await signInWithNativeToken(provider, step);
+    return await signInWithNativeToken(provider, step, callbacks);
   } finally {
     // Only its own record: a superseded flow that finishes late must not clear the one that
     // replaced it.
@@ -597,7 +600,9 @@ async function signInWithNativeToken(
   provider: NativeProvider,
   /** Marks progress, and throws if a newer sign-in has superseded this one; see nativeSignIn. */
   step: () => void,
+  callbacks: { onAnonymousClaimed?: (uid: string) => void | Promise<void> },
 ): Promise<User | null> {
+  let anonymousClaimed = false;
   const { token, accessToken, fullName } =
     provider === 'apple' ? await appleToken() : await googleToken();
   // The sheet can take as long as the user needs; that is progress, not a stall.
@@ -617,7 +622,16 @@ async function signInWithNativeToken(
   step();
   if (linkError) {
     if (!isIdentityAlreadyLinked(linkError)) throw linkError;
-    user = await signInToExistingAccount(provider, token, accessToken, step);
+    const result = await signInToExistingAccount(provider, token, accessToken, step);
+    user = result.user;
+    if (result.claimedUid) {
+      anonymousClaimed = true;
+      try {
+        await callbacks.onAnonymousClaimed?.(result.claimedUid);
+      } catch (e) {
+        Sentry.captureException(toError(e), { tags: { flow: 'postClaimPurchaseSync' } });
+      }
+    }
   } else {
     // Runtime returns { user, session } for the id-token path (the declared
     // OAuth-web return type doesn't cover it), so read defensively.
@@ -631,7 +645,12 @@ async function signInWithNativeToken(
   //
   // Checked first: a superseded flow must not re-read, and then rename, whatever account the newer
   // flow left live.
-  step();
+  try {
+    step();
+  } catch (e) {
+    if (anonymousClaimed) return user;
+    throw e;
+  }
   if (!user || user.is_anonymous) {
     const { data } = await supabase.auth.getUser();
     user = data.user;
@@ -640,7 +659,12 @@ async function signInWithNativeToken(
   // Persist the display name Apple/Google only surface on first authorization.
   if (fullName && user && !hasName(user)) {
     // Again after the user read above, which can outlast the stale window.
-    step();
+    try {
+      step();
+    } catch (e) {
+      if (anonymousClaimed) return user;
+      throw e;
+    }
     const { data } = await supabase.auth.updateUser({ data: { full_name: fullName } });
     user = data.user ?? user;
   }
@@ -663,7 +687,7 @@ async function signInToExistingAccount(
   token: string,
   accessToken: string | undefined,
   step: () => void,
-): Promise<User | null> {
+): Promise<{ user: User | null; claimedUid?: string }> {
   const release = await mergeClaimGate.acquire(MERGE_CLAIM_GATE_WAIT_MS);
   if (!release) {
     // Held by a superseded sign-in that is still stalled, or by a merge retry. The copy says which.
@@ -709,10 +733,10 @@ async function signInToExistingAccount(
     // behind for good (GOO-547). But when nothing is at stake the claim is housekeeping, and no
     // failure of it may refuse the sign-in or report a journal that did not move.
     const carrying = shouldBlockExistingAccountSignIn(strandedCount, strandedTakes);
-    const signInWithoutClaim = async (): Promise<User | null> => {
+    const signInWithoutClaim = async (): Promise<{ user: User | null }> => {
       const { data, error } = await supabase.auth.signInWithIdToken(credentials);
       if (error) throw error;
-      return data.user;
+      return { user: data.user };
     };
 
     // No session means no anonymous account to delete, so there is nothing to mint for.
@@ -841,7 +865,7 @@ async function signInToExistingAccount(
       // the ledger holds its source.
       await settleMergedTakes({ kind: 'merged' }, claimToken, user.id, null);
       await claimTokens.settleAndClear(claimToken, () => removeClaim(claimToken));
-      return user;
+      return { user, claimedUid: user.id };
     }
     // Not reported when the server refused because the session already moved on: the claim
     // is untouched and stays pending for the account that is live (GOO-557).
@@ -855,7 +879,7 @@ async function signInToExistingAccount(
     // empty account is left behind, as it was before this path minted.
     if (!carrying) {
       await removeClaim(claimToken);
-      return user;
+      return { user };
     }
     // Signed in, but the journal has not moved. Nothing is lost — the claim is
     // unconsumed and the anonymous account is intact — but the user's entries are

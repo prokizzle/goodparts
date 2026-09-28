@@ -426,6 +426,7 @@ describe('provesMergeCommitted (GOO-526)', () => {
     [{ kind: 'merged' }, true],
     [{ kind: 'spent', reason: 'claim_not_found', consumed: true }, true],
     [{ kind: 'spent', reason: 'claim_not_found', repeat: true, consumed: true }, true],
+    [{ kind: 'kept', reason: 'error', outcomes: [{ kind: 'none' }, { kind: 'spent', reason: 'claim_not_found', consumed: true }] }, true],
     [{ kind: 'spent', reason: 'claim_not_found' }, false],
     [{ kind: 'spent', reason: 'claim_not_found', repeat: true }, false],
     [{ kind: 'spent', reason: 'not_anonymous' }, false],

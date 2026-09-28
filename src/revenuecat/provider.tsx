@@ -47,6 +47,7 @@ import {
 import { buildPurchaseFailureContext } from './purchaseFailureReport';
 import { syncGoodPartsPostHogUser } from '../services/posthog';
 import { useJournalStore } from '../store/journalStore';
+import { withTimeout } from '../services/recordingAsync';
 
 interface RCContextValue {
   customerInfo: CustomerInfo | null;
@@ -75,12 +76,14 @@ interface RCContextValue {
    * server's trial refusal (GOO-764). Rejects when RevenueCat cannot be asked.
    */
   refreshEntitlement: () => Promise<boolean>;
+  syncPurchases: (targetUid?: string) => Promise<CustomerInfo>;
   purchasePackage: (pkg: PurchasesPackage) => Promise<CustomerInfo>;
   purchaseProduct: (product: PurchasesStoreProduct) => Promise<CustomerInfo>;
   restorePurchases: () => Promise<CustomerInfo>;
 }
 
 const RCContext = createContext<RCContextValue | null>(null);
+const SYNC_PURCHASES_TIMEOUT_MS = 10_000;
 
 function hasActiveEntitlement(info: CustomerInfo | null): boolean {
   return info?.entitlements.active[ENTITLEMENT_ID]?.isActive ?? false;
@@ -329,6 +332,17 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
   const syncPostHogUser = useCallback((targetUid: string, aliasPrevious = false) => {
     const synced = syncGoodPartsPostHogUser(targetUid, aliasPrevious && posthogResetSucceededRef.current);
     if (!synced) posthogResetSucceededRef.current = false;
+  }, []);
+
+  // Raw SDK logIn with no queue of its own, for callers that already hold the identity
+  // queue (syncPurchases). Queuing runIdentify from inside a queued task would deadlock.
+  const identifyNow = useCallback((targetUid: string): Promise<CustomerInfo | null> => {
+    if (identifiedUidRef.current === targetUid) return Promise.resolve(null);
+    const promise = identifyRevenueCatUser(targetUid).then((info) => {
+      if (desiredUidRef.current === targetUid) identifiedUidRef.current = targetUid;
+      return info;
+    });
+    return promise;
   }, []);
 
   const runIdentify = useCallback((targetUid: string, aliasPrevious = false): Promise<CustomerInfo | null> => {
@@ -726,8 +740,90 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     }
   }, [ensureIdentityReady]);
 
+  // The anonymous-claim path: after a journal claim switches the account, force RevenueCat
+  // to re-sync purchases under the new app user id. Queued behind identity work so a late
+  // logIn cannot switch identity mid-sync, and time-boxed so a stuck SDK call cannot hang
+  // the claim forever.
+  const syncPurchases = useCallback((targetUid?: string) => {
+    const syncSession = useJournalStore.getState();
+    const syncUid = targetUid ?? syncSession.uid;
+    if (syncUid !== syncSession.uid) {
+      return Promise.reject(new Error('Auth session changed before RevenueCat purchase sync.'));
+    }
+    const sessionIsCurrent = () => {
+      const currentSession = useJournalStore.getState();
+      return currentSession.uid === syncSession.uid && currentSession.sessionEpoch === syncSession.sessionEpoch;
+    };
+    if (syncUid) desiredUidRef.current = syncUid;
+    const sdkOperation = identityQueueRef.current.then(async () => {
+      if (error) throw new Error('Purchases are unavailable right now. Please try again later.');
+      if (!sessionIsCurrent()) throw new Error('Auth session changed before RevenueCat purchase sync.');
+      if (syncUid) await identifyNow(syncUid);
+      if (!sessionIsCurrent()) throw new Error('Auth session changed before RevenueCat purchase sync.');
+      if (syncUid && desiredUidRef.current !== syncUid) {
+        throw new Error('RevenueCat identity changed before purchase sync.');
+      }
+      await Purchases.syncPurchases();
+      const info = await Purchases.getCustomerInfo();
+      if (!sessionIsCurrent()) throw new Error('Auth session changed during RevenueCat purchase sync.');
+      return info;
+    });
+    const bounded = withTimeout(sdkOperation, SYNC_PURCHASES_TIMEOUT_MS, 'RevenueCat purchase sync timed out')
+      .catch((syncError) => {
+        identifiedUidRef.current = null;
+        throw syncError;
+      });
+    // A timeout bounds the caller, not the native SDK operation; keep later identity
+    // changes queued until that operation has actually settled.
+    identityQueueRef.current = sdkOperation.then(() => undefined, () => undefined);
+    void sdkOperation.then(() => {
+      const desiredUid = desiredUidRef.current;
+      if (desiredUid && desiredUid !== syncUid) {
+        identifiedUidRef.current = null;
+        void lateIdentifyRef.current(desiredUid).catch(() => {});
+      }
+    }, () => {});
+    const operation = bounded
+      .then((info) => {
+        if (!sessionIsCurrent()) {
+          throw new Error('Auth session changed during RevenueCat purchase sync.');
+        }
+        if ((syncUid ?? null) !== desiredUidRef.current) return info;
+        setCustomerInfo(info);
+        if (!info.entitlements.active[ENTITLEMENT_ID]?.isActive) {
+          Sentry.captureMessage('RevenueCat purchase sync returned no active entitlement', {
+            level: 'info',
+            tags: { module: 'revenuecat', phase: 'sync', operation: 'sync_purchases' },
+          });
+        }
+        return info;
+      })
+      .catch((e) => {
+        if (!isIntentionalIdentityGuard(e)) {
+          Sentry.captureException(e, {
+            tags: {
+              module: 'revenuecat',
+              phase: 'sync',
+              operation: 'sync_purchases',
+              flow: 'syncPurchasesAfterAnonymousClaim',
+            },
+          });
+        }
+        // A failed or timed-out sync for the account that is still desired leaves the
+        // previous (anonymous) customer's cached entitlement in place, which would keep
+        // `isPro` true for the permanent account until a later sync. Drop it when the
+        // identity did not land. A session-changed guard means a newer account is
+        // current, whose own bootstrap/identify owns the cache.
+        if (syncUid && desiredUidRef.current === syncUid && identifiedUidRef.current !== syncUid) {
+          setCustomerInfo(null);
+        }
+        throw e;
+      });
+    return operation;
+  }, [error, identifyNow]);
+
   return (
-    <RCContext.Provider value={{ customerInfo, isPro, isReady, error, offerings, activeProducts, productsUnavailable, productsUnavailableReason, retryLoadProducts, loadProductsIfUnavailable, refreshCustomerInfo, refreshEntitlement, purchasePackage, purchaseProduct, restorePurchases }}>
+    <RCContext.Provider value={{ customerInfo, isPro, isReady, error, offerings, activeProducts, productsUnavailable, productsUnavailableReason, retryLoadProducts, loadProductsIfUnavailable, refreshCustomerInfo, refreshEntitlement, syncPurchases, purchasePackage, purchaseProduct, restorePurchases }}>
       {children}
     </RCContext.Provider>
   );

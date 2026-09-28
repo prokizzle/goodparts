@@ -158,7 +158,31 @@ describe('signIn', () => {
     const { mod, auth } = load(true);
     auth.nativeSignIn.mockResolvedValue(mkUser({ identities: [{ provider: 'google' }] as never, user_metadata: {} }));
     expect(await mod.signIn('google')).toEqual({ signedIn: true, provider: 'google', name: null });
-    expect(auth.nativeSignIn).toHaveBeenCalledWith('google');
+    expect(auth.nativeSignIn).toHaveBeenCalledWith('google', expect.any(Object));
+  });
+
+  it('marks the account when the native flow claims anonymous data', async () => {
+    const { mod, auth } = load(true);
+    auth.nativeSignIn.mockImplementation(async (_provider, { onAnonymousClaimed }) => {
+      await onAnonymousClaimed('permanent-user');
+      return mkUser({ id: 'permanent-user', identities: [{ provider: 'google' }] as never, user_metadata: {} });
+    });
+    expect(await mod.signIn('google')).toEqual({
+      signedIn: true, provider: 'google', name: null, uid: 'permanent-user', anonymousDataClaimed: true,
+    });
+  });
+
+  it('awaits the post-claim callback before returning the account', async () => {
+    const { mod, auth } = load(true);
+    const onAnonymousClaimed = jest.fn().mockResolvedValue(undefined);
+    auth.nativeSignIn.mockImplementation(async (_provider, callbacks) => {
+      await callbacks.onAnonymousClaimed('permanent-user');
+      return mkUser({ id: 'permanent-user', identities: [{ provider: 'google' }] as never, user_metadata: {} });
+    });
+    await expect(mod.signIn('google', { onAnonymousClaimed })).resolves.toMatchObject({
+      uid: 'permanent-user', anonymousDataClaimed: true,
+    });
+    expect(onAnonymousClaimed).toHaveBeenCalledWith('permanent-user');
   });
 
   it('is signed out when the native flow returns no user', async () => {

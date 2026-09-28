@@ -29,6 +29,8 @@ export interface Account {
   signedIn: boolean;
   provider: AuthProvider | null;
   name: string | null;
+  /** True when this sign-in successfully moved an anonymous journal into the account. */
+  anonymousDataClaimed?: boolean;
   /** True when getUser() failed — identity is from local session only and may be stale. */
   identityUnknown?: boolean;
   /** The Supabase user this was read from, anonymous or not; absent when there is no user. A delete
@@ -100,11 +102,21 @@ export function accountDeleteBlockedReason(account: Account): string | null {
   return null;
 }
 
-export async function signIn(provider: AuthProvider): Promise<Account> {
+export async function signIn(
+  provider: AuthProvider,
+  callbacks: { onAnonymousClaimed?: (uid: string) => void | Promise<void> } = {},
+): Promise<Account> {
   if (!USE_SUPABASE) {
     throw new Error('Sign-in requires the Supabase backend');
   }
-  return deriveAccount(await nativeSignIn(provider));
+  let anonymousDataClaimed = false;
+  const account = deriveAccount(await nativeSignIn(provider, {
+    onAnonymousClaimed: async (uid) => {
+      anonymousDataClaimed = true;
+      await callbacks.onAnonymousClaimed?.(uid);
+    },
+  }));
+  return anonymousDataClaimed ? { ...account, anonymousDataClaimed: true } : account;
 }
 
 export async function signOut(): Promise<Account> {

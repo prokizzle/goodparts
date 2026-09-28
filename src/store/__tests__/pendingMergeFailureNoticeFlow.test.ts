@@ -108,6 +108,31 @@ describe('pending merge failure notice, through the real retry', () => {
     expect(noticeNow()).toEqual(claimNotFoundNotice);
   });
 
+  it('notifies the caller when bootstrap completes a deferred account claim', async () => {
+    mockAuth.redeemPendingMergeClaim.mockResolvedValueOnce({ kind: 'merged' });
+    const onAnonymousClaimed = jest.fn().mockResolvedValue(undefined);
+
+    await useJournalStore.getState().initialize({ onAnonymousClaimed });
+
+    expect(onAnonymousClaimed).toHaveBeenCalledWith('user-b');
+  });
+
+  it('skips the purchase callback when the session changes after claim redemption', async () => {
+    let resolveClaim!: (value: { kind: 'merged' }) => void;
+    mockAuth.redeemPendingMergeClaim.mockReturnValueOnce(
+      new Promise<{ kind: 'merged' }>((resolve) => { resolveClaim = resolve; }),
+    ).mockResolvedValueOnce({ kind: 'none' });
+    const onAnonymousClaimed = jest.fn();
+    const bootstrap = useJournalStore.getState().initialize({ onAnonymousClaimed });
+    await flushUntil(() => typeof resolveClaim === 'function');
+
+    useJournalStore.setState((state) => ({ sessionEpoch: state.sessionEpoch + 1 }));
+    resolveClaim({ kind: 'merged' });
+    await bootstrap;
+
+    expect(onAnonymousClaimed).not.toHaveBeenCalled();
+  });
+
   it('waits for the reload a failed bootstrap load still owes, then shows the notice once', async () => {
     jest.useFakeTimers();
     mockAuth.redeemPendingMergeClaim.mockResolvedValueOnce({ kind: 'spent', reason: 'claim_not_found' });
@@ -134,9 +159,11 @@ describe('pending merge failure notice, through the real retry', () => {
       consumed: true,
     });
 
-    await useJournalStore.getState().initialize();
+    const onAnonymousClaimed = jest.fn().mockResolvedValue(undefined);
+    await useJournalStore.getState().initialize({ onAnonymousClaimed });
 
     expect(noticeNow()).toBeNull();
+    expect(onAnonymousClaimed).toHaveBeenCalledWith('user-b');
   });
 
   it('shows a bootstrap not_anonymous while its load never settles', async () => {
