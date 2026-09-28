@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-09-28 — Isolate Whisper native-context initialization
+
+- `whisperModel.ts` now keeps the public single-flight cache wrapper separate from the native
+  preparation sequence: waiting for a prior teardown, loading the validated model, retrying native
+  startup, and rejecting an invalid native context. The shared context and in-flight slots remain
+  owned by `ensureContext`, so concurrent callers and release behavior are unchanged.
+
 ## 2026-09-28 — Transcription queue ownership rules separated
 
 - Moved the queue's account ownership, legacy adoption, and proven-merge re-stamping rules into

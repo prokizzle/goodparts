@@ -442,61 +442,75 @@ async function ensureModelDownloaded(
   }
 }
 
+/**
+ * Let a replacement wait briefly for the old native model to free. A timeout is reported but does
+ * not block progress: releaseWhisperContext has already removed the old context from JS state.
+ */
+async function awaitPendingWhisperRelease(): Promise<void> {
+  if (!releaseInFlight) return;
+  try {
+    await withTimeout(releaseInFlight, RELEASE_WAIT_TIMEOUT_MS, 'Whisper release wait timed out');
+  } catch (waitError) {
+    // releaseInFlight itself never rejects (its own .catch swallows the
+    // native error), so the only way to land here is withTimeout's own
+    // timeout rejection — always an Error. Proceed anyway: `context` was
+    // already dropped by releaseWhisperContext(), so a new init is the
+    // only path forward regardless of whether the OLD native teardown
+    // ever actually finishes.
+    Sentry.captureException(waitError as Error, {
+      tags: { flow: 'ensureContext', operation: 'awaitReleaseInFlight' },
+    });
+  }
+}
+
+/** Complete the native half of preparation; the public wrapper owns shared context state. */
+async function initializeWhisperContext(
+  onDownloadProgress?: (fraction: number) => void,
+): Promise<WhisperContext> {
+  await awaitPendingWhisperRelease();
+  const filePath = await ensureModelDownloaded(onDownloadProgress);
+  // Size validation above owns corrupt-file cleanup. Native init errors are
+  // opaque (including memory pressure), not evidence that validated bytes are bad.
+  let ctx: unknown;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      ctx = await initWhisper({ filePath });
+      break;
+    } catch (initError) {
+      if (attempt >= 2) throw initError;
+    }
+  }
+  if (
+    !ctx ||
+    typeof ctx !== 'object' ||
+    typeof (ctx as { transcribe?: unknown }).transcribe !== 'function'
+  ) {
+    // Log the technical detail to Sentry, surface a friendly message
+    // to the user — `normalizeRecordingError` uses Error.message
+    // verbatim, so the throw text becomes UI copy.
+    Sentry.captureMessage('initWhisper returned an object without transcribe()', {
+      tags: { flow: 'ensureContext' },
+      level: 'error',
+    });
+    throw new Error('Could not start transcription. Please try again.');
+  }
+  return ctx as WhisperContext;
+}
+
 export async function ensureContext(
   onDownloadProgress?: (fraction: number) => void
 ): Promise<WhisperContext> {
   if (context) return context;
   if (contextInFlight) return contextInFlight;
 
-  contextInFlight = (async () => {
-    try {
-      if (releaseInFlight) {
-        try {
-          await withTimeout(releaseInFlight, RELEASE_WAIT_TIMEOUT_MS, 'Whisper release wait timed out');
-        } catch (waitError) {
-          // releaseInFlight itself never rejects (its own .catch swallows the
-          // native error), so the only way to land here is withTimeout's own
-          // timeout rejection — always an Error. Proceed anyway: `context` was
-          // already dropped by releaseWhisperContext(), so a new init is the
-          // only path forward regardless of whether the OLD native teardown
-          // ever actually finishes.
-          Sentry.captureException(waitError as Error, {
-            tags: { flow: 'ensureContext', operation: 'awaitReleaseInFlight' },
-          });
-        }
-      }
-      const filePath = await ensureModelDownloaded(onDownloadProgress);
-      // Size validation above owns corrupt-file cleanup. Native init errors are
-      // opaque (including memory pressure), not evidence that validated bytes are bad.
-      let ctx: unknown;
-      for (let attempt = 1; ; attempt++) {
-        try {
-          ctx = await initWhisper({ filePath });
-          break;
-        } catch (initError) {
-          if (attempt >= 2) throw initError;
-        }
-      }
-      if (
-        !ctx ||
-        typeof ctx !== 'object' ||
-        typeof (ctx as { transcribe?: unknown }).transcribe !== 'function'
-      ) {
-        // Log the technical detail to Sentry, surface a friendly message
-        // to the user — `normalizeRecordingError` uses Error.message
-        // verbatim, so the throw text becomes UI copy.
-        Sentry.captureMessage('initWhisper returned an object without transcribe()', {
-          tags: { flow: 'ensureContext' },
-          level: 'error',
-        });
-        throw new Error('Could not start transcription. Please try again.');
-      }
-      context = ctx as WhisperContext;
-      return context;
-    } finally {
+  contextInFlight = initializeWhisperContext(onDownloadProgress)
+    .then((initializedContext) => {
+      context = initializedContext;
+      return initializedContext;
+    })
+    .finally(() => {
       contextInFlight = null;
-    }
-  })();
+    });
 
   return contextInFlight;
 }
