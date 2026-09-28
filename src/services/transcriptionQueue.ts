@@ -13,7 +13,27 @@
  */
 
 import type { ReflectSubjectRef } from '../data/reflectSubject';
-import { ownerAfterMerge, type MergedTakeOwner } from './mergedTakeOwners';
+import {
+  adoptOwnerlessJobs,
+  hasTakeOwner,
+  isDrainableBy,
+  jobOwnershipAction,
+  pendingTakeCountForOwner,
+  restampMergedJobs,
+  restampMergedSnapshots,
+} from './transcriptionQueueOwnership';
+import type { JobOwnershipAction } from './transcriptionQueueOwnership';
+
+export {
+  adoptOwnerlessJobs,
+  hasTakeOwner,
+  isDrainableBy,
+  jobOwnershipAction,
+  pendingTakeCountForOwner,
+  restampMergedJobs,
+  restampMergedSnapshots,
+} from './transcriptionQueueOwnership';
+export type { JobOwnershipAction } from './transcriptionQueueOwnership';
 
 export interface TranscriptionJob {
   /**
@@ -189,40 +209,6 @@ export function defer(state: QueueState, jobId: string): QueueState {
 }
 
 /**
- * Whether this take's `uid` names an owner at all.
- *
- * A take can be ownerless in three spellings: the field is absent (persisted by a build from
- * before it existed), explicitly null, or an empty string. Every rule that asks the question has
- * to give the same answer, or a take is ownerless to one and foreign to another — which is how
- * the sign-in safety count came to skip the very legacy takes {@link adoptOwnerlessJobs} then
- * adopts into whichever account just signed in (GOO-591).
- */
-export function hasTakeOwner(uid: TranscriptionJob['uid']): uid is string {
-  return typeof uid === 'string' && uid.length > 0;
-}
-
-/**
- * Count only takes this session would strand by switching to another account.
- *
- * With no active account there is no owner to filter by, so every durable job counts: nothing
- * here is provably someone else's, and the conservative answer is all of them.
- *
- * An ownerless take counts in every spelling (see {@link hasTakeOwner}). It is exactly the take
- * {@link adoptOwnerlessJobs} would hand to whichever account signs in next, so letting it drop
- * out of the count would let the sign-in skip the guard and then adopt the recording.
- */
-export function pendingTakeCountForOwner(
-  jobs: readonly TranscriptionJob[],
-  uid: string | null,
-  mergedOwners: readonly MergedTakeOwner[],
-): number {
-  return uid === null
-    ? jobs.length
-    : jobs.filter((job) => !hasTakeOwner(job.uid) || ownerAfterMerge(job.uid, mergedOwners) === uid)
-        .length;
-}
-
-/**
  * Runtime queue after enqueue + durable persist. When persistence fails, roll back the
  * in-memory enqueue so the worker never sees a job with no durable record.
  */
@@ -306,82 +292,6 @@ export function shouldRecoverMergedSubject(job: TranscriptionJob, error: unknown
 
 
 /**
- * Whether the worker may transcribe and submit this job right now.
- *
- * The leak this closes is structural rather than remedial: a foreign job is never
- * eligible, so nothing has to be deleted to keep it from being admitted under the wrong
- * account. That matters because the alternative — purging the queue on sign-out — destroys
- * takes the app has explicitly told the user it is holding for them (the trial-gate
- * failure path says "subscribe, then tap Retry to save this one"), and it destroys them
- * before the sign-out that justified it is known to have succeeded.
- *
- * A job whose owner is unknown (`undefined`) is NOT drainable here. Ownership is assigned
- * once, at hydrate, by {@link adoptOwnerlessJobs} — keeping this predicate a pure question
- * about a stamped job rather than a place where a missing owner silently becomes the
- * current one.
- *
- * A null `currentUid` (signed out, or before bootstrap) drains nothing: there is no
- * account to admit into.
- */
-export function isDrainableBy(
-  job: Pick<TranscriptionJob, 'uid'>,
-  currentUid: string | null,
-): boolean {
-  if (!currentUid) return false;
-  if (!hasTakeOwner(job.uid)) return false;
-  return job.uid === currentUid;
-}
-
-/** What the drain should do when a long-running step finishes under a different session. */
-export type JobOwnershipAction = 'proceed' | 'park' | 'defer';
-
-/**
- * Re-check job ownership after an await. The drain validates at the head of each iteration,
- * but transcription and upload can take tens of seconds — long enough for sign-out or account
- * switch. Submitting under the wrong account is irreversible; parking keeps the WAV for the
- * owner without surfacing a false error card.
- */
-export function jobOwnershipAction(
-  jobUid: TranscriptionJob['uid'],
-  currentUid: string | null,
-): JobOwnershipAction {
-  if (!currentUid) return 'defer';
-  if (!isDrainableBy({ uid: jobUid }, currentUid)) return 'park';
-  return 'proceed';
-}
-
-/**
- * One-time ownership migration, applied at hydrate.
- *
- * Jobs persisted by a build without the `uid` field carry no owner, and a predicate that
- * refused them outright would strand every take queued across the upgrade — including the
- * failed ones the app is holding for Retry. Assigning the CURRENT uid is the safe
- * direction: in the overwhelming case no sign-out happened across the upgrade, so the
- * current session is the one that recorded them.
- *
- * The residual is narrow and strictly no worse than the behaviour being replaced: if the
- * user signed out between recording and upgrading, one pre-existing take is adopted by
- * the new account — exactly what the old code did for every take, once, for jobs that
- * predate the field. Every job stamped from here on is scoped correctly.
- *
- * Also used, with the anonymous uid a merge claim is minted from, to stamp ownerless jobs
- * before a sign-in can switch accounts (GOO-526). A take stamped that way moves to the
- * permanent account only through {@link restampMergedJobs}, after a proven merge, and
- * never merely because that account is the one live when the queue is next read.
- *
- * Returns the same array identity when nothing needs adopting, so a hydrate that changes
- * nothing does not trigger a persistence write.
- */
-export function adoptOwnerlessJobs(
-  jobs: TranscriptionJob[],
-  currentUid: string | null,
-): TranscriptionJob[] {
-  if (!currentUid) return jobs;
-  if (!jobs.some((job) => !hasTakeOwner(job.uid))) return jobs;
-  return jobs.map((job) => (hasTakeOwner(job.uid) ? job : { ...job, uid: currentUid }));
-}
-
-/**
  * Remove a job from the RUNTIME queue while KEEPING its WAV and persisted record.
  *
  * Structurally identical to {@link fail} and {@link complete}, and kept a distinct export
@@ -432,49 +342,6 @@ export function revertJobPatch(current: QueueState, before: QueueState, jobId: s
   const original = before.queue.find((job) => job.jobId === jobId);
   if (!original) return current;
   return { ...current, queue: current.queue.map((job) => (job.jobId === jobId ? original : job)) };
-}
-
-/**
- * Re-own the jobs of every merged source to its destination (GOO-526).
- *
- * Only an exact `job.uid === from` moves, never "the previous uid" or "whatever cannot drain", and
- * only the owner changes, with `mergedFrom` recording the account it moved from (for its consent,
- * GOO-654): the budget, the submitted entry, the subject and the timestamps carry over,
- * so a take that already admitted finishes its handoff instead of submitting again. Ownerless jobs
- * are left to {@link adoptOwnerlessJobs}. Returns the same array when no job moves, so a pass with
- * nothing to do writes nothing, and a second pass is a no-op.
- */
-export function restampMergedJobs(
-  jobs: TranscriptionJob[],
-  owners: readonly MergedTakeOwner[],
-): TranscriptionJob[] {
-  if (!jobs.some((job) => ownerAfterMerge(job.uid, owners) !== job.uid)) return jobs;
-  return jobs.map((job) => {
-    if (!hasTakeOwner(job.uid)) return job;
-    const uid = ownerAfterMerge(job.uid, owners);
-    return uid === job.uid ? job : { ...job, uid, mergedFrom: job.uid };
-  });
-}
-
-/**
- * {@link restampMergedJobs} applied to the runtime queue and the durable set together, like
- * {@link patchJobInSnapshots}. The runtime queue is patched too because it can hold a job the durable
- * set's resume would never re-enqueue over (enqueue keeps the copy already queued), such as a take
- * deferred offline. `activeId` is untouched. Each snapshot keeps its identity when nothing in it
- * moved, and `changed` says whether either did.
- */
-export function restampMergedSnapshots(
-  queue: QueueState,
-  persisted: TranscriptionJob[],
-  owners: readonly MergedTakeOwner[],
-): { queue: QueueState; persisted: TranscriptionJob[]; changed: boolean } {
-  const nextPersisted = restampMergedJobs(persisted, owners);
-  const nextJobs = restampMergedJobs(queue.queue, owners);
-  return {
-    queue: nextJobs === queue.queue ? queue : { ...queue, queue: nextJobs },
-    persisted: nextPersisted,
-    changed: nextPersisted !== persisted || nextJobs !== queue.queue,
-  };
 }
 
 /**

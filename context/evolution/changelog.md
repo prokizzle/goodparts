@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-09-28 — Transcription queue ownership rules separated
+
+- Moved the queue's account ownership, legacy adoption, and proven-merge re-stamping rules into
+  `transcriptionQueueOwnership.ts`. The FIFO module continues to re-export the existing API, so
+  recording and drain callers keep their contracts while queue mechanics no longer carry account
+  lifecycle logic. The existing 100%-covered ownership assertions now import the focused module
+  directly; persisted-job behavior is unchanged.
+
 ## 2026-09-27 — PostHog v1 taxonomy and RevenueCat identity alignment (GOO-775)
 
 - Added decision `030-posthog-v1-taxonomy-and-identity-alignment.md` as the canonical GoodParts
@@ -21,7 +29,6 @@
 - A claim identifies the permanent PostHog id before aliasing the anonymous one, so the merge
   attaches the anonymous history to the permanent person. Initialize keeps its spinner up when
   it adopts a different account, instead of painting the cleared journal first.
-
 ## 2026-09-27 — Detail loaders share their session-return guard
 
 - `loadForCurrentSession` now owns the common result-or-empty branch used by entry parts,
