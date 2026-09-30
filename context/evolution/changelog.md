@@ -141,7 +141,6 @@
   `recordingUtils.ts` into `recordingTakeLifecycle.ts`. Native wiring continues to use the same
   exports, so the 30-minute cap, Android grace period, and interruption behavior are unchanged;
   the existing 100%-covered assertions now exercise the focused policy module directly.
-||||||| parent of 88dd474a (chore(deps): finish the SDK 57 patch alignment (GOO-790))
 ## 2026-09-28 — Whisper model download stages separated
 
 - `whisperModel.ts` now names the completed-cache, destination preparation, disk-admission, and
