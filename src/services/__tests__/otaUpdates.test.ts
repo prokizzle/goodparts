@@ -232,7 +232,6 @@ describe('startOtaMonitoring', () => {
   function freshStart(): (isDev?: boolean) => () => void {
     let start!: (isDev?: boolean) => () => void;
     jest.isolateModules(() => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
       start = require('../otaUpdates').startOtaMonitoring;
     });
     return start;

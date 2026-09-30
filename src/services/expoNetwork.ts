@@ -11,7 +11,6 @@ export type ExpoNetworkModule = typeof import('expo-network');
 
 export function loadExpoNetwork(): ExpoNetworkModule | null {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require('expo-network') as ExpoNetworkModule;
   } catch {
     return null;

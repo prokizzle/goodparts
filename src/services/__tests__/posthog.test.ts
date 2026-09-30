@@ -18,7 +18,6 @@ jest.mock('posthog-react-native', () => ({
 }));
 
 function loadModule(): typeof import('../posthog') {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   return require('../posthog');
 }
 

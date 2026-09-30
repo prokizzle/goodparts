@@ -10,7 +10,6 @@ import { drainTranscriptions } from './drainLoop';
  */
 export function loadNetwork(): typeof import('expo-network') | null {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require('expo-network');
   } catch {
     return null;
