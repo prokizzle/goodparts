@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-09-29 — Journal-refugee export parsers: Rosebud, Day One, Reflection (GOO-781)
+
+- `src/services/journalImport/` turns a picked export file (text or UTF-8 bytes, no I/O) into
+  seed entry units `{ text, occurredAt, sourceFormat, parseWarnings }` through one entry point,
+  `parseJournalExport`. v1 reads Day One's JSON (the `.json` inside its zip), Reflection's CSV,
+  and Rosebud's Markdown export. Nothing imports it yet. The Day-Zero review step
+  (GOO-621 / GOO-784) will.
+- Success always carries at least one entry. Empty input, invalid UTF-8, unreadable or cut-off
+  JSON, a CSV cut off before its first row, an unrecognised structure, and a file that yields
+  no entry are all structured failures, never `{ ok: true, entries: [] }`. A CSV cut off
+  mid-row keeps its complete rows and says `truncated_tail_dropped`. Skipped entries (empty,
+  photo-only, malformed rows) are listed as result warnings.
+- `occurredAt` is always a UTC instant the import RPC accepts (decision 017): a date alone is
+  placed at local noon (`time_assumed`), a zone-less time is read at the device offset the
+  caller passes (`timezone_assumed`), and a date before 2000 or after now is dropped to undated
+  (`date_out_of_range`) rather than letting the RPC refuse the whole batch. Undated entries
+  stay, with `occurredAt: null`. That one offset applies to every date, so a zone-less time
+  from across a DST change is an hour off and can move a late-night entry to the next day.
+- Rosebud is a guided chat, so turns labelled as Rosebud's are dropped before anything reaches
+  the analyzer (decision 017's user-turns-only rule) and the entry says
+  `assistant_turns_removed`. When only Rosebud's turns are labelled, its turn ends at the next
+  blank line, so the writer's unlabelled replies are kept. Only headings and `Date:` lines
+  start a Rosebud entry; a date or a long number alone in the body stays the writer's text.
+  Rosebud's layout is not published. Reflection's import CSV schema is, and the parser assumes
+  its export uses the same columns. Each parser's header comment records what it assumes.
+- Bad input never throws: a numeric HTML entity that names no character stays as written, a
+  stray quote inside an unquoted CSV field is literal, and Day One JSON is `truncated` only
+  when closing what it left open would make it parse (otherwise `malformed`).
+- The CSV reader is in-repo rather than a dependency, so the lockfile and the Expo fingerprint
+  are unchanged. Pure JS under `src/`: OTA-safe.
+
 ## 2026-09-29 — Grounded recall retrieval and gates (GOO-783)
 
 - Added `src/services/groundedRecall.ts`, the pure half of "ask your journal" (GOO-650). It scores

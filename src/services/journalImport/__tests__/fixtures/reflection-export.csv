@@ -1,0 +1,6 @@
+text,type,date,platform,source_id,tags,created_at
+"<p>Today was a great day! I felt grateful &amp; calm.</p><p><br /></p><p>Key insights:<br />- Consistency beats intensity</p>",free write,2024-01-15T14:30:00Z,web,A1,"reflection,gratitude",1705331400
+"Plain text, with a comma
+and a second line.",free write,2024-02-01,ios,A2,,1706788800
+"<p>No usable date column here.</p>",free write,,web,A3,,1707000000
+"",free write,2024-02-05,web,A4,,1707120000
