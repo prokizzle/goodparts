@@ -129,6 +129,12 @@
 - The insights list and detail readers now use one compatibility path for independently deployed
   schema versions: omit `detail_body` first, then unresolved joins, while preserving every other
   PostgREST error. Their queries, response mapping, and existing 100%-covered fallback cases are unchanged.
+## 2026-09-28 — Transcription startup/resume extracted from recording
+
+- Moved `ensureTranscriptionStartup`, the one-time launch sweep, and
+  `resumeTranscriptionForSession` into `recordingTranscriptionStartup.ts`, matching the earlier
+  split of merged take-owner persistence. `recording.ts` still re-exports the resume entry point
+  for RecordingProvider; live capture lifecycle is unchanged.
 
 ## 2026-09-28 — Isolate Whisper native-context initialization
 

@@ -3,7 +3,7 @@
  *
  * Kept beside, but separate from, the runtime FIFO reducer: these decisions run
  * only while reconstructing the queue after launch and must fail closed before
- * deleting any recording. The I/O boundary remains in recording.ts.
+ * deleting any recording. The I/O boundary lives in recordingTranscriptionStartup.ts.
  */
 
 import type { QueueState, TranscriptionJob } from './transcriptionQueue';
