@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-09-29 — Grounded recall retrieval and gates (GOO-783)
+
+- Added `src/services/groundedRecall.ts`, the pure half of "ask your journal" (GOO-650). It scores
+  candidate entries, parts, people and situations against a question's content words, orders them
+  by score and then id, and copies cite ids only from the candidates passed in. It never builds an
+  id.
+- Gates: an empty or whitespace question is an error, and a second ask inside
+  `RECALL_COOLDOWN_MS` is refused, using a `now` the caller passes in. Fewer than
+  `RECALL_MIN_ENTRY_EVIDENCE` matched completed entries gives a `thin` verdict with no evidence
+  and an empty cite list. Only entries whose status `STATUS_TO_STATE` maps to `done` (`enriched`)
+  count, so a take that is still live or partial is never evidence. Candidates are deduped by id
+  and the first occurrence wins.
+- A candidate counts as evidence only when it contains at least `RECALL_MIN_TERM_COVERAGE` of
+  the question's content words, and the framing words of a recall question ("feel", "remember",
+  "think", "this week") are stopwords, so two entries that share only "feel" with "How do I feel
+  about my sister?" give `thin`. The evidence cap always keeps the best
+  `RECALL_MIN_ENTRY_EVIDENCE` entries, so higher-scoring parts or people cannot push out the
+  entries the verdict rests on and leave an answer cited only to derived records.
+- Candidates are checked at runtime because they come from database rows: a non-string question
+  is `empty_question`, a non-array candidate list is empty, and a candidate that is malformed or
+  whose kind is outside `RECALL_CANDIDATE_KINDS` is dropped and never cited. An entry may carry
+  its live pipeline `liveStatus`, which wins over the stored status as in
+  `firstCompletionHandoff`, so an entry being re-analysed is not evidence.
+- Answer composition is not part of this change. Tests are in
+  `src/services/__tests__/groundedRecall.test.ts` and cover the module at 100%.
+
 ## 2026-09-29 — Unsent letters: addressee validation helper (GOO-782)
 
 - Added `src/services/unsentLetterAddressee.ts`, the pure boundary check for an unsent letter's
