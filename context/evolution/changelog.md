@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-09-30 — Android source maps upload to goodparts-android (GOO-498)
+
+- `plugins/withSentryAndroidProject.js` (new), registered in `app.json` after
+  `@sentry/react-native` with `{ "project": "goodparts-android" }`, rewrites `defaults.project`
+  in the generated `android/sentry.properties`. The Sentry plugin writes one project into both
+  platforms, so Android release bundles had been uploading their source maps to `goodparts-ios`
+  while their events went to `goodparts-android`. iOS keeps `goodparts-ios`; URL, org and the
+  `SENTRY_AUTH_TOKEN` fallback are untouched. It is a finalized mod because dangerous mods run
+  last-registered-first and Sentry writes the file from one.
+- Verified by `expo prebuild --clean` into a scratch copy: `android/sentry.properties` reads
+  `defaults.project=goodparts-android`, `ios/sentry.properties` reads `goodparts-ios`.
+- `src/__tests__/sentrySourceMapProjectContract.test.ts` (new) holds the plugin order and both
+  projects, and tests the rewrite against the Sentry plugin's exact output.
+- Native change: the Expo fingerprint moves on both platforms (iOS
+  `b44c6995…` → `3c55007e…`, Android `bc2f8f05…` → `c52c8091…`; the new plugin file and
+  `expoConfig`). It cannot go out as an OTA and ships with store build 100 (GOO-816).
+
 ## 2026-09-30 — Ask your journal is on (GOO-788 follow-up)
 
 - `ASK_JOURNAL_ENABLED` is now `true`: the recall-answer edge function is deployed to prod, so the

@@ -50,6 +50,16 @@ non-breaking rather than a convenience — an Android build without the new vari
 to `goodparts-ios` exactly as before, instead of resolving to nothing and tripping the gate
 described directly above.
 
+**Android source maps upload to that project too.** The `@sentry/react-native` config plugin
+takes one `project` and writes it into both `ios/sentry.properties` and
+`android/sentry.properties`, so app.json keeps it at `goodparts-ios` and
+`./plugins/withSentryAndroidProject` (registered after it, `{ "project": "goodparts-android" }`)
+rewrites only Android's `defaults.project`. URL, org and the `SENTRY_AUTH_TOKEN` fallback are
+left as the Sentry plugin wrote them. The rewrite is a finalized mod, not a dangerous one:
+dangerous mods run last-registered-first, so a dangerous mod listed after Sentry's would run
+before Sentry's own write and be overwritten. `sentrySourceMapProjectContract.test.ts` holds
+the plugin order and options (GOO-498).
+
 **Breadcrumbs are replaced, not configured.** `buildSentryIntegrations` filters
 the default `Breadcrumbs` integration out of the defaults array and installs its
 own with `console: __DEV__`. `beforeBreadcrumb` then runs `filterAppBreadcrumb`,
@@ -143,10 +153,11 @@ form that can be asserted in a test — the option form cannot.
 - The dev-only `beforeSend` filters keep stale-dev-build noise out of the issue
   stream (GOODPARTS-IOS-P / -T) without hiding the production version of the same
   crash class.
-- Android crash reports file under `goodparts-android` once
-  `EXPO_PUBLIC_SENTRY_DSN_ANDROID` is set in the EAS production environment; until then
-  both platforms share `goodparts-ios` and Android events keep arriving as
-  `GOODPARTS-IOS-*` (GOO-498, 2026-09-13).
+- Android crash reports file under `goodparts-android`: `EXPO_PUBLIC_SENTRY_DSN_ANDROID` is
+  set in the EAS production environment (GOO-498, 2026-09-13). Android release source maps
+  follow them there from store build 100 (GOO-816) onwards; builds before it uploaded
+  Android maps to `goodparts-ios`, so their Android frames in `goodparts-android` do not
+  symbolicate (GOO-498, 2026-09-30).
 - Sentry breadcrumbs are also used deliberately as flow markers via
   `addAppBreadcrumb` — auth bootstrap, journal load, save — so an error event
   arrives with the sequence that produced it.
@@ -167,3 +178,8 @@ form that can be asserted in a test — the option form cannot.
 - **Created**: 2026-07-29 (Phase: Intent)
 - **Status**: Accepted
 - **Note**: Documented from existing implementation
+- **Updated**: 2026-09-13 — Android events report to `goodparts-android` via
+  `EXPO_PUBLIC_SENTRY_DSN_ANDROID` (GOO-498)
+- **Updated**: 2026-09-30 — Android source maps upload to `goodparts-android` via
+  `plugins/withSentryAndroidProject.js`; iOS stays on `goodparts-ios`. Moves the Expo
+  fingerprint on both platforms, so it ships with store build 100 (GOO-816), not OTA (GOO-498)

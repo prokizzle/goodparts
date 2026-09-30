@@ -73,6 +73,12 @@
           "organization": "feeling-mindful"
         }
       ],
+      [
+        "./plugins/withSentryAndroidProject",
+        {
+          "project": "goodparts-android"
+        }
+      ],
       "expo-sharing",
       "expo-apple-authentication",
       [
