@@ -13,7 +13,15 @@
 
 import { SESSION_MISMATCH } from '../../supabase/expectedCaller';
 
-/** Enough of the proxy's or our function's error text to recognise it; never user content. */
+/**
+ * Enough of the proxy's or our function's error text to recognise it; never user content.
+ *
+ * The one raw response body allowed into Sentry (GOO-865). The content scrubber filters any key
+ * ending in `body`, and `bodySnippet` escapes that on purpose: the `transcribe` function's error
+ * bodies are fixed codes (`{"error":"transcription failed"}` and the like), never the transcript,
+ * and a proxy's HTML error page is exactly what this is for. If that function ever echoes content
+ * in an error, this key has to be filtered.
+ */
 export const TRANSCRIBE_BODY_SNIPPET_CHARS = 300;
 
 export interface TranscribeHttpDiagnostics {

@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/react-native';
 import type { Breadcrumb, Event } from '@sentry/core';
-import { filterAppBreadcrumb, sanitizeBreadcrumbUrl, beforeBreadcrumb, addAppBreadcrumb, buildSentryIntegrations, isDevOnlyNativeModuleError, resolveSentryDsn, shouldReportToSentry } from '../sentry';
+import { filterAppBreadcrumb, sanitizeBreadcrumbUrl, beforeBreadcrumb, beforeSendEvent, beforeSendTransactionEvent, addAppBreadcrumb, buildSentryIntegrations, isDevOnlyNativeModuleError, resolveSentryDsn, shouldReportToSentry, SENTRY_SAMPLE_RATES } from '../sentry';
+import { FILTERED } from '../sentryScrub';
 
 jest.mock('@sentry/react-native', () => ({
   addBreadcrumb: jest.fn(),
@@ -99,6 +100,170 @@ describe('beforeBreadcrumb', () => {
     };
     expect(beforeBreadcrumb(breadcrumb)).toEqual(breadcrumb);
   });
+
+  it('scrubs content from a breadcrumb it keeps (GOO-865)', () => {
+    const breadcrumb: Breadcrumb = {
+      category: 'sentry.exception',
+      message: 'insert failed [code=23502 details=Failing row contains (my private words)]',
+      data: { flow: 'submit', transcript: 'my private words' },
+    };
+
+    expect(beforeBreadcrumb(breadcrumb)).toEqual({
+      category: 'sentry.exception',
+      message: `insert failed [code=23502] [details ${FILTERED}]`,
+      data: { flow: 'submit', transcript: FILTERED },
+    });
+  });
+
+  it('drops a breadcrumb it cannot scrub instead of throwing (GOO-865)', () => {
+    const data = {
+      get boom(): string {
+        throw new Error('getter');
+      },
+    };
+    const hostile = new Proxy(data, {
+      ownKeys() {
+        throw new Error('trap');
+      },
+    });
+
+    expect(() => beforeBreadcrumb({ category: 'app', data: hostile })).not.toThrow();
+    expect(beforeBreadcrumb({ category: 'app', data: hostile })).toBeNull();
+    expect(beforeBreadcrumb({ category: 'app', data })).toEqual({ category: 'app', data: { boom: FILTERED } });
+  });
+
+  it('still drops what filterAppBreadcrumb drops', () => {
+    const scope = globalThis as { __DEV__?: boolean };
+    scope.__DEV__ = false;
+    expect(beforeBreadcrumb({ category: 'console', message: 'hello' })).toBeNull();
+    scope.__DEV__ = origDev;
+  });
+});
+
+describe('beforeSendEvent (GOO-865)', () => {
+  const event: Event = {
+    exception: { values: [{ type: 'Error', value: 'save failed [code=23514 details=my private words]' }] },
+    extra: { details: 'my private words', hint: 'a hint', code: '23514' },
+  };
+
+  it('scrubs a production event before it is sent', () => {
+    expect(beforeSendEvent(event, false)).toEqual({
+      exception: { values: [{ type: 'Error', value: `save failed [code=23514] [details ${FILTERED}]` }] },
+      extra: { details: FILTERED, hint: FILTERED, code: '23514' },
+    });
+  });
+
+  it('drops a development event unless reporting was opted into', () => {
+    expect(beforeSendEvent(event, true)).toBeNull();
+    expect(beforeSendEvent(event, true, '1')?.extra).toEqual({
+      details: FILTERED,
+      hint: FILTERED,
+      code: '23514',
+    });
+  });
+});
+
+describe('beforeSendEvent when scrubbing fails (GOO-865)', () => {
+  it('sends a fail-closed event instead of throwing or losing the error', () => {
+    const hostile = new Proxy({}, {
+      ownKeys() {
+        throw new Error('trap');
+      },
+    });
+    const event: Event = {
+      event_id: 'abc',
+      level: 'error',
+      message: 'my private words',
+      exception: {
+        values: [
+          {
+            type: 'TypeError',
+            value: 'my private words',
+            stacktrace: { frames: [{ function: 'save' }] },
+            mechanism: { type: 'generic', handled: true, data: { note: 'my private words' } },
+          },
+        ],
+      },
+      extra: { hostile },
+    };
+
+    const sent = beforeSendEvent(event, false);
+
+    expect(sent).toEqual({
+      event_id: 'abc',
+      level: 'error',
+      message: FILTERED,
+      exception: {
+        values: [
+          {
+            type: 'TypeError',
+            value: FILTERED,
+            stacktrace: { frames: [{ function: 'save' }] },
+            mechanism: { type: 'generic', handled: true },
+          },
+        ],
+      },
+    });
+  });
+
+  it('drops the event only when even the fail-closed copy cannot be built', () => {
+    const exception = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error('trap');
+        },
+      },
+    );
+    const event = { exception, extra: new Proxy({}, { ownKeys: () => { throw new Error('x'); } }) } as Event;
+
+    expect(beforeSendEvent(event, false)).toBeNull();
+  });
+
+  it('keeps an event without exceptions or a message fail-closed too', () => {
+    const event: Event = { event_id: 'e', extra: new Proxy({}, { ownKeys: () => { throw new Error('x'); } }) };
+
+    expect(beforeSendEvent(event, false)).toEqual({ event_id: 'e' });
+  });
+});
+
+describe('beforeSendTransactionEvent (GOO-865)', () => {
+  it('scrubs a transaction, which beforeSend never sees', () => {
+    const transaction: Event = {
+      type: 'transaction',
+      transaction: '/entries/[id]',
+      extra: { note: 'my private words' },
+      tags: { flow: 'submit', note: 'my private words' },
+      contexts: { trace: { trace_id: 't', span_id: 's', data: { summary: 'my private words' } } },
+    };
+
+    expect(beforeSendTransactionEvent(transaction)).toEqual({
+      type: 'transaction',
+      transaction: '/entries/[id]',
+      extra: { note: FILTERED },
+      tags: { flow: 'submit', note: FILTERED },
+      contexts: { trace: { trace_id: 't', span_id: 's', data: { summary: FILTERED } } },
+    });
+  });
+
+  it('sends a transaction with no content as it came', () => {
+    const transaction: Event = { type: 'transaction', transaction: '/home' };
+
+    expect(beforeSendTransactionEvent(transaction)).toBe(transaction);
+  });
+});
+
+describe('SENTRY_SAMPLE_RATES (GOO-865)', () => {
+  it('turns session replay off in both modes', () => {
+    expect(SENTRY_SAMPLE_RATES.replaysSessionSampleRate).toBe(0);
+    expect(SENTRY_SAMPLE_RATES.replaysOnErrorSampleRate).toBe(0);
+  });
+
+  it('samples traces and profiles at no more than 5%', () => {
+    expect(SENTRY_SAMPLE_RATES.tracesSampleRate).toBeGreaterThan(0);
+    expect(SENTRY_SAMPLE_RATES.tracesSampleRate).toBeLessThanOrEqual(0.05);
+    expect(SENTRY_SAMPLE_RATES.profilesSampleRate).toBeLessThanOrEqual(0.05);
+  });
 });
 
 describe('addAppBreadcrumb', () => {
@@ -151,8 +316,19 @@ describe('buildSentryIntegrations', () => {
     expect(result.some((i) => i.name === 'SomeOtherIntegration')).toBe(true);
     // Custom ReactNavigation integration is added
     expect(result.some((i) => i.name === 'ReactNavigation')).toBe(true);
-    // Custom MobileReplay integration is added
-    expect(result.some((i) => i.name === 'MobileReplay')).toBe(true);
+    // Session replay is not registered at all (GOO-865): a replay of a journaling app is a
+    // recording of the user's private writing, however well masked.
+    expect(result.some((i) => i.name === 'MobileReplay')).toBe(false);
+    expect(Sentry.mobileReplayIntegration).not.toHaveBeenCalled();
+  });
+
+  it('filters out the MobileReplay the SDK adds whenever a replay rate is a number (GOO-865)', () => {
+    // @sentry/react-native 7.11 getDefaultIntegrations pushes mobileReplayIntegration() when
+    // either replay rate option is a number, and SENTRY_SAMPLE_RATES sets both to 0.
+    const result = buildSentryIntegrations([{ name: 'MobileReplay' }, { name: 'Dedupe' }]);
+
+    expect(result.some((i) => i.name === 'MobileReplay')).toBe(false);
+    expect(result.some((i) => i.name === 'Dedupe')).toBe(true);
   });
 
   it('keeps integrations that are not Breadcrumbs', () => {

@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-09-30 — Sentry events carry no journal content (GOO-865)
+
+- `beforeSend` and `beforeBreadcrumb` now scrub every event and breadcrumb through
+  `src/services/sentryScrub.ts` (GOO-666 finding E5). A PostgREST `details`/`hint` suffix on an
+  exception value keeps its code and loses the rest, since `details` quotes the failing row. Any
+  `extra`, context or breadcrumb key on the content denylist (transcripts, summaries, prompts,
+  questions and answers, letters and addressees, part and person names and descriptions, bodies,
+  `details`, `hint`) becomes `[Filtered]`, and `extra` and breadcrumb strings stop at 256
+  characters. `SENTRY_SAMPLE_RATES` sets traces and profiles to 0.05 (was 1.0) and both replay
+  rates to 0. The SDK's default `MobileReplay` is filtered out of the integrations too, since the
+  SDK adds it whenever either replay rate is a number, 0 included.
+- The denylist also covers `title`, `themes`, `emotions`, `feelings`, `label`, `display_name`,
+  plural name lists, `where` and `internal_query`; a bare `name` is filtered everywhere but
+  contexts and tags. Quoted fields with any denylisted key are filtered in error text, as are
+  Postgres `DETAIL:`/`HINT:` lines. The text patterns are linear (the first version's quoted
+  pattern was exponential on a run of backslashes) and scan at most 16 KB of a string. Tags,
+  `logentry` and transactions (`beforeSendTransaction`) are scrubbed as well, and both hooks
+  fail closed instead of throwing: a breadcrumb that cannot be scrubbed is dropped, an event is
+  cut down to its exception types and stacks.
+- JS only, so OTA-safe. Native crashes do not pass through `beforeSend`; the Sentry project's
+  server-side scrubbers (owner checklist A4) cover them.
+
 ## 2026-09-30 — Detail-loader session and error boundary is shared
 
 - The five Supabase detail loaders for entry parts, entry people, part appearances, mention

@@ -36,9 +36,12 @@ import { useNetworkStatus } from "../src/hooks/useNetworkStatus";
 import {
   addAppBreadcrumb,
   beforeBreadcrumb,
+  beforeSendEvent,
+  beforeSendTransactionEvent,
   buildSentryIntegrations,
   navigationIntegration,
   resolveSentryDsn,
+  SENTRY_SAMPLE_RATES,
   shouldReportToSentry,
 } from "../src/services/sentry";
 import { configurePostHog } from "../src/services/posthog";
@@ -77,12 +80,11 @@ Sentry.init({
   environment: __DEV__ ? "development" : "production",
   enableAutoSessionTracking: true,
   sessionTrackingIntervalMillis: 30000,
-  tracesSampleRate: 1.0,
-  profilesSampleRate: 1.0,
+  // Traces and profiles at 5%, replay off in both modes (GOO-865); SENTRY_SAMPLE_RATES says why.
+  ...SENTRY_SAMPLE_RATES,
   // Never attach a screenshot to error events — this is a mental-health journaling
   // app, so a crash on an entry screen would ship the user's private writing to a
-  // third party (Sentry). Session-replay masking is enforced separately in
-  // buildSentryIntegrations (maskAllText/maskAllImages).
+  // third party (Sentry). Session replay is off for the same reason.
   attachScreenshot: false,
   attachStacktrace: true,
   enableNativeCrashHandling: sentryEnabled,
@@ -95,10 +97,14 @@ Sentry.init({
   // by a path that re-enables the client, still has to pass the same rule. This replaces two
   // narrower dev-only drops — a Jest guard and the stale-dev-build "native module missing"
   // crashes (GOODPARTS-IOS-P / -T) — each of which was this rule applied to one symptom.
+  // Every event that passes is scrubbed of content first (GOO-865): PostgREST `details` and
+  // `hint`, and any key on the content denylist in src/services/sentryScrub.ts.
   beforeSend(event) {
-    return shouldReportToSentry(__DEV__, process.env.EXPO_PUBLIC_SENTRY_ENABLE_IN_DEV)
-      ? event
-      : null;
+    return beforeSendEvent(event, __DEV__, process.env.EXPO_PUBLIC_SENTRY_ENABLE_IN_DEV);
+  },
+  // Transactions skip beforeSend; at a 5% trace rate some are sent, so they are scrubbed too.
+  beforeSendTransaction(event) {
+    return beforeSendTransactionEvent(event);
   },
 });
 

@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/react-native';
 import type { Breadcrumb, BreadcrumbHint, Integration, Event } from '@sentry/core';
 import type { PlatformOSType } from 'react-native';
 import { isRunningInExpoGo } from 'expo';
+import { scrubBreadcrumbSafely, scrubEventSafely } from './sentryScrub';
 
 const SENSITIVE_QUERY_KEYS = new Set([
   'token',
@@ -95,33 +96,61 @@ export function filterAppBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
   return breadcrumb;
 }
 
+/**
+ * Breadcrumbs pass the app filter and then the content scrubber (GOO-865). The SDK's own
+ * `sentry.exception` breadcrumb repeats each captured exception's value, so it has to be
+ * scrubbed here as well as in `beforeSend`. The SDK does not catch a throw from this hook, so
+ * the scrub cannot throw: a breadcrumb it cannot scrub is dropped.
+ */
 export function beforeBreadcrumb(
   breadcrumb: Breadcrumb,
   _hint?: BreadcrumbHint,
 ): Breadcrumb | null {
-  return filterAppBreadcrumb(breadcrumb);
+  const kept = filterAppBreadcrumb(breadcrumb);
+  return kept && scrubBreadcrumbSafely(kept);
 }
 
+/**
+ * Default integrations this app replaces or refuses. `Breadcrumbs` is re-added below with its own
+ * options. `MobileReplay` is refused (GOO-865): the SDK adds it to the defaults whenever either
+ * replay rate option is a number, 0 included, so SENTRY_SAMPLE_RATES pinning both to 0 does not
+ * keep it out. The zero rates are the second safeguard, and they still reach the native side.
+ */
+const REMOVED_DEFAULT_INTEGRATIONS: ReadonlySet<string> = new Set(['Breadcrumbs', 'MobileReplay']);
+
 export function buildSentryIntegrations(defaults: Integration[]): Integration[] {
-  const withoutBreadcrumbs = defaults.filter((integration) => integration.name !== 'Breadcrumbs');
+  const kept = defaults.filter((integration) => !REMOVED_DEFAULT_INTEGRATIONS.has(integration.name));
 
   return [
-    ...withoutBreadcrumbs,
+    ...kept,
     Sentry.breadcrumbsIntegration({
       console: __DEV__,
       xhr: true,
       sentry: true,
     }),
     navigationIntegration,
-    // Mask all text + images in session replay: this is a mental-health journaling
-    // app, so replays must never carry the user's private entries, parts, or
-    // people to a third party (Sentry). Pair with attachScreenshot:false in init.
-    Sentry.mobileReplayIntegration({
-      maskAllText: true,
-      maskAllImages: true,
-    }),
+    // No mobileReplayIntegration (GOO-865). It used to be registered here with masking but no
+    // sample rates, so whether it recorded was left to the SDK's defaults. A replay of this app
+    // is a recording of someone's private writing, masked or not. The SDK's own copy is filtered
+    // out of the defaults above; SENTRY_SAMPLE_RATES pins both replay rates to 0 as well.
   ];
 }
+
+/**
+ * Sampling for `Sentry.init` (GOO-865, GOO-666 finding E5).
+ *
+ * Replay is off in both modes. Traces and profiles were sampled at 1.0, which sent a trace of
+ * every navigation and request of every session. 5% still shows performance trends once there
+ * are users, and a trace carries route names and URLs with ids, never content. Profiles are
+ * sampled relative to traces, so 0.05 of 0.05 profiles one session in four hundred: profiles
+ * are stack samples, rarely needed, and the cheapest thing to give up.
+ */
+export const SENTRY_SAMPLE_RATES = {
+  tracesSampleRate: 0.05,
+  profilesSampleRate: 0.05,
+  replaysSessionSampleRate: 0,
+  replaysOnErrorSampleRate: 0,
+} as const;
 
 // Signatures of a "native module missing from the binary" crash. These come from a
 // STALE DEV BUILD (JS ahead of the native binary — a package added without a fresh
@@ -178,6 +207,24 @@ export const SENTRY_DEV_OPT_IN_VALUES = ['1', 'true'];
 export function shouldReportToSentry(isDev: boolean, devOptIn?: string): boolean {
   if (!isDev) return true;
   return SENTRY_DEV_OPT_IN_VALUES.includes((devOptIn ?? '').trim());
+}
+
+/**
+ * The app's `beforeSend`: drop what `shouldReportToSentry` rules out, and scrub content from the
+ * rest (GOO-865). Native crashes are sent by the native SDK and never pass through here; the
+ * project's server-side scrubbers cover those. Never throws: an event that cannot be scrubbed is
+ * cut down to its type and stack rather than sent as it is or lost.
+ */
+export function beforeSendEvent<E extends Event>(event: E, isDev: boolean, devOptIn?: string): E | null {
+  return shouldReportToSentry(isDev, devOptIn) ? scrubEventSafely(event) : null;
+}
+
+/**
+ * The app's `beforeSendTransaction` (GOO-865). Transactions skip `beforeSend`, so without this a
+ * sampled trace would carry the scope's extra, tags and contexts unscrubbed.
+ */
+export function beforeSendTransactionEvent<E extends Event>(event: E): E | null {
+  return scrubEventSafely(event);
 }
 
 export type AppBreadcrumbLevel = 'debug' | 'info' | 'warning' | 'error';
