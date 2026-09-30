@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-09-30 — Detail-loader session and error boundary is shared
+
+- The five Supabase detail loaders for entry parts, entry people, part appearances, mention
+  appearances and related parts now use `loadForCurrentSessionWithMonitoring`. It preserves their
+  existing Sentry tags, rethrows a current-session outage so each screen can offer Retry, and
+  returns the established empty result after an account switch. The covered helper prevents those
+  coupled rules from drifting across five store methods.
+
 ## 2026-09-30 — OTA source-map artifact hand-off finds dist (GOO-819)
 
 - The first two publishes after GOO-819 (EAS runs `01a0f383`, `01a0f384`) shipped the OTA but

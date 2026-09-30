@@ -1,12 +1,16 @@
 import {
   loadForCurrentSession,
+  loadForCurrentSessionWithMonitoring,
   locallyReadInsightIds,
   rethrowUnlessStale,
   sessionUnreadableFrom,
   withStoreTimeout,
 } from '../journalStoreHelpers';
+import * as Sentry from '@sentry/react-native';
 import { SessionUnreadableError } from '../../services/sessionUnreadableEscape';
 import type { SessionScope } from '../sessionScope';
+
+jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 
 function scope(isCurrent: boolean): SessionScope {
   return {
@@ -82,6 +86,34 @@ describe('loadForCurrentSession', () => {
     resolveLoad(['part']);
 
     await expect(result).resolves.toEqual([]);
+  });
+});
+
+describe('loadForCurrentSessionWithMonitoring', () => {
+  it('reports a failed current-session read before rethrowing it', async () => {
+    const failure = new Error('offline');
+
+    await expect(loadForCurrentSessionWithMonitoring(
+      () => Promise.reject(failure),
+      scope(true),
+      [],
+      { flow: 'loadEntryParts', entryId: 'e1' },
+    )).rejects.toBe(failure);
+
+    expect(Sentry.captureException).toHaveBeenCalledWith(failure, {
+      tags: { flow: 'loadEntryParts', entryId: 'e1' },
+    });
+  });
+
+  it('reports but drops a failed read after its session changes', async () => {
+    const failure = new Error('offline');
+
+    await expect(loadForCurrentSessionWithMonitoring(
+      () => Promise.reject(failure),
+      scope(false),
+      [],
+      { flow: 'loadEntryParts', entryId: 'e1' },
+    )).resolves.toEqual([]);
   });
 });
 

@@ -1,3 +1,5 @@
+import * as Sentry from '@sentry/react-native';
+import { toError } from '../utils/errors';
 import type { SessionScope } from './sessionScope';
 import { SessionUnreadableError } from '../services/sessionUnreadableEscape';
 import type { JournalState } from './journalStoreTypes';
@@ -85,6 +87,25 @@ export async function loadForCurrentSession<T>(
 ): Promise<T> {
   const result = await load();
   return session.isCurrent() ? result : empty;
+}
+
+/**
+ * Detail loaders report a genuine failed read, but discard any answer once its account changes.
+ * Keeping that ordering here stops individual loaders drifting into treating an outage as an
+ * empty screen or returning an old account's error to the new one (GOO-556).
+ */
+export async function loadForCurrentSessionWithMonitoring<T>(
+  load: () => Promise<T>,
+  session: SessionScope,
+  empty: T,
+  tags: Record<string, string>,
+): Promise<T> {
+  try {
+    return await loadForCurrentSession(load, session, empty);
+  } catch (error) {
+    Sentry.captureException(toError(error), { tags });
+    return rethrowUnlessStale(error, session, empty);
+  }
 }
 
 /** What the empty state needs to know about a bootstrap failure that was an unreadable session. */

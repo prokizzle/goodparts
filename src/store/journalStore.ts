@@ -42,6 +42,7 @@ import {
 import {
   BOOTSTRAP_TIMEOUT_MS,
   loadForCurrentSession,
+  loadForCurrentSessionWithMonitoring,
   locallyReadInsightIds,
   MAX_RELOAD,
   PAGE_SIZE,
@@ -1085,16 +1086,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // the same reason loadInsight is, and the answer is dropped rather than returned (GOO-556).
     const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
-      try {
-        return await loadForCurrentSession(
-          () => sb.loadEntryParts(entryId),
-          session,
-          [],
-        );
-      } catch (e) {
-        Sentry.captureException(toError(e), { tags: { flow: 'loadEntryParts', entryId } });
-        return rethrowUnlessStale(e, session, []);
-      }
+      return loadForCurrentSessionWithMonitoring(
+        () => sb.loadEntryParts(entryId),
+        session,
+        [],
+        { flow: 'loadEntryParts', entryId },
+      );
     }
     try {
       const snap = await getDocs(collection(db, 'users', uid, 'entries', entryId, 'parts'));
@@ -1128,16 +1125,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!uid) return [];
     const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
-      try {
-        return await loadForCurrentSession(
-          () => sb.loadEntryPersons(entryId),
-          session,
-          [],
-        );
-      } catch (e) {
-        Sentry.captureException(toError(e), { tags: { flow: 'loadEntryPersons', entryId } });
-        return rethrowUnlessStale(e, session, []);
-      }
+      return loadForCurrentSessionWithMonitoring(
+        () => sb.loadEntryPersons(entryId),
+        session,
+        [],
+        { flow: 'loadEntryPersons', entryId },
+      );
     }
     try {
       const snap = await getDocs(collection(db, 'users', uid, 'entries', entryId, 'persons'));
@@ -1163,16 +1156,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!uid) return [];
     const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
-      try {
-        return await loadForCurrentSession(
-          () => sb.loadPartAppearances(partId, limit),
-          session,
-          [],
-        );
-      } catch (e) {
-        Sentry.captureException(toError(e), { tags: { flow: 'loadPartAppearances', partId } });
-        return rethrowUnlessStale(e, session, []);
-      }
+      return loadForCurrentSessionWithMonitoring(
+        () => sb.loadPartAppearances(partId, limit),
+        session,
+        [],
+        { flow: 'loadPartAppearances', partId },
+      );
     }
     // Firestore has no efficient reverse entry_parts lookup (would scan every
     // entry's parts subcollection); appearances are a Supabase-only feature.
@@ -1222,16 +1211,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!uid) return [];
     const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
-      try {
-        return await loadForCurrentSession(
-          () => sb.loadMentionAppearances(personId, limit),
-          session,
-          [],
-        );
-      } catch (e) {
-        Sentry.captureException(toError(e), { tags: { flow: 'loadMentionAppearances', personId } });
-        return rethrowUnlessStale(e, session, []);
-      }
+      return loadForCurrentSessionWithMonitoring(
+        () => sb.loadMentionAppearances(personId, limit),
+        session,
+        [],
+        { flow: 'loadMentionAppearances', personId },
+      );
     }
     // No efficient reverse entry_persons lookup in Firestore — Supabase-only.
     return [];
@@ -1241,16 +1226,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     const { uid } = get();
     if (!uid || !USE_SUPABASE) return [];
     const session = captureSession(() => get().sessionIdentity());
-    try {
-      return await loadForCurrentSession(
-        () => sb.loadRelatedParts(personId),
-        session,
-        [],
-      );
-    } catch (e) {
-      Sentry.captureException(toError(e), { tags: { flow: 'loadRelatedParts', personId } });
-      return rethrowUnlessStale(e, session, []);
-    }
+    return loadForCurrentSessionWithMonitoring(
+      () => sb.loadRelatedParts(personId),
+      session,
+      [],
+      { flow: 'loadRelatedParts', personId },
+    );
   },
 
   loadMention: async (personId: string) => {
