@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-09-29 — Unsent letters: addressee validation helper (GOO-782)
+
+- Added `src/services/unsentLetterAddressee.ts`, the pure boundary check for an unsent letter's
+  addressee (parent GOO-741). Five kinds: `to_part` and `from_part` take a roster `partId` or a
+  `pendingPartName` suggestion; `to_person` takes a roster `personId` XOR a free-text
+  `personName`; `to_self_past` and `to_self_future` take nothing. Strings are trimmed and
+  whitespace-only values rejected; the result is a typed, frozen ok/error union.
+- Self is not a part (decision 017): Self has no part row, so no roster `partId` can name it;
+  the GOO-786/787 callers must resolve `partId` against the user's own parts roster. As a
+  defensive backstop against hand-built payloads, the literal `self` id and a pending
+  suggestion that names Self (compared letters-only: `Myself`, `Self.`, `"Self"`) are rejected.
+  A past/future-self letter is its own kind with no part identity.
+- A key whose value is `undefined` counts as absent for the addressee fields, matching the
+  type; a delivery or unknown key is rejected even when undefined.
+- Letters are never sent. The type has no delivery field, and at runtime any send, share,
+  recipient, email, phone, SMS, notify or deliver-shaped key is rejected before anything else,
+  as is every other unknown key. No UI or persistence yet; GOO-786 and GOO-787 consume it.
+
 ## 2026-09-28 — Isolate Whisper native-context initialization
 
 - `whisperModel.ts` now keeps the public single-flight cache wrapper separate from the native
