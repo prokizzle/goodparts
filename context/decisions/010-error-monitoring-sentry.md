@@ -60,6 +60,25 @@ dangerous mods run last-registered-first, so a dangerous mod listed after Sentry
 before Sentry's own write and be overwritten. `sentrySourceMapProjectContract.test.ts` holds
 the plugin order and options (GOO-498).
 
+**OTA bundles upload by debug ID, per platform (GOO-819).** `metro.config.js` uses
+`getSentryExpoConfig`, so every exported Hermes bundle registers the debug ID its `.hbc.map`
+carries. `publish-production-update.yml` sets `upload_sentry_sourcemaps: false` on the update
+job, because EAS's built-in step failed silently and could target only one project. Its
+`after_update` hook hands the published `dist` to a separate `upload_sourcemaps` job. That job
+runs `scripts/upload-ota-sourcemaps.mjs`, which uploads `ios` to `goodparts-ios` and `android`
+to `goodparts-android` with `sentry-cli sourcemaps upload --debug-id-reference`. Org and project
+are passed per command, and `SENTRY_AUTH_TOKEN` comes from the production EAS environment. Maps
+carry no release or dist on purpose. An OTA event keeps its store binary's `release`
+(`<bundleId>@<version>+<build>`) and `dist` (`<build>`), adds `contexts.ota_updates.update_id`,
+and resolves by debug ID. The job depends on the publish, and nothing depends on it, so an
+upload failure turns the run red without affecting the published update. The hook's hand-off
+step sets `ignore_error`, so an artifact-service failure leaves `publish_update` green (it
+shipped) and surfaces as a red `upload_sourcemaps`; re-running `publish_update` or the workflow
+would publish the commit again. `updates_json` is read for the log only: unreadable, it is a
+warning; a roll back to embedded is fatal. ci.yml runs the same
+script's `check` mode on every PR's export, so a Metro change that stops registering the ID
+fails before merge.
+
 **Breadcrumbs are replaced, not configured.** `buildSentryIntegrations` filters
 the default `Breadcrumbs` integration out of the defaults array and installs its
 own with `console: __DEV__`. `beforeBreadcrumb` then runs `filterAppBreadcrumb`,
@@ -158,6 +177,10 @@ form that can be asserted in a test — the option form cannot.
   follow them there from store build 100 (GOO-816) onwards; builds before it uploaded
   Android maps to `goodparts-ios`, so their Android frames in `goodparts-android` do not
   symbolicate (GOO-498, 2026-09-30).
+- OTA-delivered events symbolicate against the update's own maps, by debug ID, from the first
+  publish after GOO-819. The first real proof is possible only from store build 100 (GOO-816),
+  since OTAs from main reach no earlier build; until then the evidence is the
+  `upload_sourcemaps` job log (project and debug ID per platform).
 - Sentry breadcrumbs are also used deliberately as flow markers via
   `addAppBreadcrumb` — auth bootstrap, journal load, save — so an error event
   arrives with the sequence that produced it.
@@ -183,3 +206,5 @@ form that can be asserted in a test — the option form cannot.
 - **Updated**: 2026-09-30 — Android source maps upload to `goodparts-android` via
   `plugins/withSentryAndroidProject.js`; iOS stays on `goodparts-ios`. Moves the Expo
   fingerprint on both platforms, so it ships with store build 100 (GOO-816), not OTA (GOO-498)
+- **Updated**: 2026-09-30 — OTA source maps upload per platform by debug ID; Sentry Metro
+  plugin (GOO-819)

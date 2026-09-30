@@ -34,6 +34,12 @@
 # with strict:false a PR may pass against a stale base and merge anyway, and the
 # post-merge `ci` run races this workflow rather than gating it. Only a job inside
 # this run, with `needs`, can actually block the publish.
+#
+# Source maps (GOO-819, decision 010). Each publish also uploads its two Hermes bundles and
+# their maps to Sentry, ios to goodparts-ios and android to goodparts-android, matched by debug
+# ID. The update job's own Sentry step is turned off (upload_sentry_sourcemaps: false); its
+# after_update hook hands the published dist to upload_sourcemaps, which runs
+# scripts/upload-ota-sourcemaps.mjs after the publish and cannot block or undo it.
 name: Publish production OTA update
 
 on:
@@ -93,6 +99,56 @@ jobs:
     environment: production
     params:
       channel: production
+      # GOO-819: turn off EAS's implicit single-project Sentry step. Unset, it runs
+      # `sentry-expo-upload-sourcemaps dist`, which failed on every run (it looks for a plugin
+      # named '@sentry/react-native/expo'; app.json registers '@sentry/react-native') and still
+      # reported success. Even if it worked it would push both platforms into one project.
+      # Uploads happen per platform in upload_sourcemaps below.
+      upload_sentry_sourcemaps: false
+    hooks:
+      # Runs after "Publish update": the OTA is already live. This hook only hands the published
+      # bytes to the next job (dist exists only on this worker, and the debug IDs are content
+      # hashes, so a re-export could differ). Keep it to this one step.
+      # ignore_error: an artifact-service failure is logged here and publish_update stays green,
+      # because the update shipped; upload_sourcemaps then fails visibly at eas/download_artifact.
+      # (@expo/build-tools uploadArtifact; an unmatched path glob only warns.)
+      # If publish_update is ever red AFTER the "Publish update" step succeeded, the OTA IS live:
+      # do NOT re-run publish_update or the workflow, either one publishes this commit to
+      # production again. The only thing lost is this update's source maps.
+      after_update:
+        - name: Hand published bundles and source maps to upload_sourcemaps
+          uses: eas/upload_artifact
+          with:
+            type: other
+            name: ota-dist
+            ignore_error: true
+            path: |
+              dist/metadata.json
+              dist/_expo/static/js/**/*
+
+  # GOO-819. Uploads each platform's published Hermes bundle and source map to its own Sentry
+  # project (decision 010). Nothing depends on this job, so it cannot block or undo a publish;
+  # it runs only after a successful one. A failure turns this job (and so the run) red and logs
+  # `OTA SOURCE MAP UPLOAD FAILED [<platform>]: ...`: the OTA IS live, and the fix is to re-run
+  # THIS job only. Re-running the whole workflow publishes the update again.
+  # Org and project are passed per command by the script. Do not add SENTRY_ORG /
+  # SENTRY_PROJECT to the EAS environment: they would override the per-platform split, here
+  # and in the store-build sentry-cli.
+  upload_sourcemaps:
+    name: Upload OTA source maps to Sentry
+    needs: [publish_update]
+    environment: production # provides SENTRY_AUTH_TOKEN (secret); nothing else is read from it
+    steps:
+      - uses: eas/checkout
+      - uses: eas/install_node_modules # lockfile-pinned @sentry/cli; no npx -y
+      - uses: eas/download_artifact
+        id: dl
+        with:
+          name: ota-dist
+      - name: Upload per platform (ios -> goodparts-ios, android -> goodparts-android)
+        env:
+          UPDATES_JSON: ${{ needs.publish_update.outputs.updates_json }}
+        run: node scripts/upload-ota-sourcemaps.mjs upload "${{ steps.dl.outputs.artifact_path }}"
 
 # Not added, and why:
 #
@@ -115,3 +171,15 @@ jobs:
 # publishes, so a canary on an every-merge trigger blocks the following merge. It also
 # buys little pre-launch: 10% of a handful of testers is a rounding error. Revisit at
 # launch, together with a require-approval job, since the two only work as a pair.
+#
+# Sentry upload inside the after_update hook — rejected (GOO-819). A failing upload would turn
+# the publish job red for an update that shipped, and swallowing the failure would leave it
+# visible only in a log nobody reads. A separate job fails on its own and can be re-run alone.
+# (The hook's hand-off step does swallow its error, but only because the loss still surfaces:
+# upload_sourcemaps goes red when the artifact is missing.)
+#
+# A custom `eas update` job instead of `type: update` — rejected (GOO-819). It would give the
+# upload the dist directly, at the cost of rewriting the production publish path itself.
+#
+# If the hook's artifact hand-off ever proves unworkable (size or format), the fallback is to
+# run the script in the hook and exit 0 on failure: log-only, weaker than a red job.

@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-09-30 — OTA source maps upload to Sentry per platform (GOO-819)
+
+- The production OTA workflow never uploaded source maps. With `upload_sentry_sourcemaps` unset,
+  EAS ran its implicit `sentry-expo-upload-sourcemaps dist` step, which failed on every run
+  ("Could not fetch '@sentry/react-native' plugin properties from expo config": it looks for a
+  plugin named `@sentry/react-native/expo`, app.json registers `@sentry/react-native`) and still
+  reported success. It would also have sent both platforms to one project.
+- `metro.config.js` now uses `getSentryExpoConfig` from `@sentry/react-native/metro`. Before, the
+  `.hbc.map` had a debug ID the `.hbc` never registered, so events carried no `debug_meta` and
+  OTA frames resolved by release/dist against the store build's map (wrong lines). Measured: a
+  main export fails the new check on both platforms, the branch export passes.
+- `publish-production-update.yml`: `upload_sentry_sourcemaps: false`; an `after_update` hook
+  uploads `dist/metadata.json` and `dist/_expo/static/js/**` as the `ota-dist` artifact; a new
+  `upload_sourcemaps` job (needs `publish_update`, nothing needs it) downloads it and runs
+  `scripts/upload-ota-sourcemaps.mjs upload`: ios to `goodparts-ios`, android to
+  `goodparts-android`, `--debug-id-reference`, no release/dist. Logic is in
+  `scripts/lib/ota-sourcemaps.mjs`, tested by `scripts/ota-sourcemaps.test.mjs` (node:test).
+- The hand-off step sets `ignore_error: true`: a failed artifact upload cannot turn a shipped
+  publish red (which invites a re-run, i.e. a second production publish); `upload_sourcemaps`
+  fails at the download instead. An unreadable `updates_json` only warns (ids are log-only);
+  a roll back to embedded still refuses the upload.
+- ci.yml (required `ci` job) runs that test file and, after the existing `expo export`, the
+  script's `check` mode, so losing debug-ID registration fails the PR.
+- No fingerprint movement (iOS `3c55007e0593fa59cd00af818fbcf51c5e10cd7d`, Android
+  `c52c8091ebe3029cdf90226427003712631ad825`, before and after), so it ships by OTA. No
+  package.json, lockfile or app.json change.
+- No symbolicated OTA event can exist before store build 100 (GOO-816). Until then the evidence is
+  the `upload_sourcemaps` job log of the first publish after merge.
+
 ## 2026-09-30 — Android source maps upload to goodparts-android (GOO-498)
 
 - `plugins/withSentryAndroidProject.js` (new), registered in `app.json` after
