@@ -1,4 +1,5 @@
 import { deleteAccountCopy } from '../deleteAccountCopy';
+import accountDeletionScope from '../../../data/account-deletion-scope.json';
 
 // GOO-376. Apple requires in-app deletion to remove the user's DATA, not just their login
 // (Guideline 5.1.1(v)), and "Delete account" never said the second part. These assertions
@@ -88,5 +89,65 @@ describe('both variants', () => {
     expect(deleteAccountCopy(false).failureMessage).not.toMatch(/account/i);
     expect(deleteAccountCopy(false).failureMessage).toMatch(/your data/i);
     expect(deleteAccountCopy(true).failureMessage).toMatch(/your account/i);
+  });
+});
+
+// GOO-849. delete_account deletes the auth user, and every app's rows cascade with it: the
+// dialog that listed only GoodParts' journal promised less than the button does. The scope is
+// generated from backend/supabase/manifests/account-deletion-scope.json, which the backend's
+// tests hold equal to every foreign key on auth.users. A new app's table lands there first,
+// and this then fails until the dialog names the app and what it holds.
+describe('deleteAccountCopy — whole-account scope (GOO-849)', () => {
+  const { dialogMessage } = deleteAccountCopy(true);
+  // A clause is the unit an app's nouns and qualifier have to share: a noun elsewhere in the
+  // message may belong to a different app (BecomingOne and Shanks both hold "reflections").
+  const clauses = dialogMessage.split(/;|\. /);
+  const clauseNaming = (app: string) => clauses.find((clause) => clause.includes(app));
+
+  it('says the whole Feeling Mindful account goes, not only GoodParts', () => {
+    expect(dialogMessage).toMatch(/Feeling Mindful account/);
+  });
+
+  it.each(accountDeletionScope.apps.map((app) => [app.app, app] as const))(
+    'names %s and everything it holds, in the same clause',
+    (_name, app) => {
+      const clause = clauseNaming(app.app);
+      expect(clause).toBeDefined();
+      for (const noun of app.holds) {
+        expect(clause).toContain(noun);
+      }
+    },
+  );
+
+  it('claims another app only for what was saved to this account', () => {
+    // The shipped BecomingOne and Simple Rituals builds keep their data in Firebase, which
+    // delete_account never reaches; only rows saved under this Supabase account cascade.
+    const qualified = accountDeletionScope.apps.filter((a) => a.onlyWhatWasSavedToThisAccount);
+    expect(qualified.map((a) => a.app).sort()).toEqual(
+      accountDeletionScope.apps.filter((a) => a.app !== 'GoodParts').map((a) => a.app).sort(),
+    );
+    for (const app of qualified) {
+      expect(clauseNaming(app.app)).toContain('saved to this account');
+    }
+  });
+
+  it('says data those apps keep in their own storage is not affected', () => {
+    expect(dialogMessage).toMatch(/data those apps keep in their own storage is not affected/i);
+    expect(dialogMessage).toMatch(/delete it in that app/i);
+  });
+
+  it('is honest that backups outlive the delete, for as long as the policy says', () => {
+    // The Consumer Health Data Privacy Policy: backup copies go no later than six months.
+    expect(dialogMessage).toMatch(/backup copies are erased within six months/i);
+  });
+
+  it('keeps the signed-out copy to the journal on this device without a backup promise', () => {
+    // An anonymous session lives in one app's storage on one device, so no other app can
+    // have written under it; naming them would describe data the user cannot have.
+    const signedOut = deleteAccountCopy(false).dialogMessage;
+    for (const app of accountDeletionScope.apps.filter((a) => a.app !== 'GoodParts')) {
+      expect(signedOut).not.toContain(app.app);
+    }
+    expect(signedOut).not.toMatch(/backup copies/i);
   });
 });

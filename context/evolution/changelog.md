@@ -8,6 +8,23 @@
   returns the established empty result after an account switch. The covered helper prevents those
   coupled rules from drifting across five store methods.
 
+## 2026-09-30 — The delete dialog names every app the delete erases (GOO-849)
+
+- `delete_account` deletes the auth user and every row saved to it cascades, but the signed-in
+  dialog listed only the GoodParts journal. It now says the Feeling Mindful account and everything
+  saved to it goes: GoodParts entries, parts, people and insights, plus any reflections and
+  meditation history saved to this account in Shanks Awareness Training or BecomingOne and any
+  rituals and completion history saved to it in Simple Rituals. It adds that data those apps keep
+  in their own storage is not affected, because the shipped BecomingOne and Simple Rituals builds
+  sync to Firebase, which the delete never reaches. The signed-in variant says backup copies are
+  erased within six months, as the Consumer Health Data Privacy Policy states. The signed-out
+  variant stays short, makes no retention claim, and still names only the journal. Behaviour is
+  unchanged.
+- The test reads `src/data/account-deletion-scope.json`, generated from the backend manifest, and
+  fails when an app there is missing from the dialog, when one of its nouns is not in the same
+  clause as its name, or when an app flagged `onlyWhatWasSavedToThisAccount` lacks that qualifier.
+- Copy in `src/` only: no fingerprint input moves, so it ships as an OTA.
+
 ## 2026-09-30 — OTA source-map artifact hand-off finds dist (GOO-819)
 
 - The first two publishes after GOO-819 (EAS runs `01a0f383`, `01a0f384`) shipped the OTA but

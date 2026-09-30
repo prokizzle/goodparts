@@ -24,7 +24,7 @@ export interface DeleteAccountCopy {
   rowTitle: string;
   /** Confirmation dialog heading. */
   dialogTitle: string;
-  /** Confirmation dialog body — must enumerate what is destroyed. */
+  /** Confirmation dialog body — must enumerate what is destroyed, in every app. */
   dialogMessage: string;
   /** Label on the destructive button in the dialog. */
   confirmLabel: string;
@@ -68,6 +68,23 @@ export interface DeleteAccountCopy {
  * Both messages name the specific nouns the app shows elsewhere (entries, parts, people,
  * insights) rather than saying "your data". Someone who has spent months naming their parts
  * should see that word before they tap.
+ *
+ * The signed-in message names every app, not only GoodParts (GOO-849), and claims each other
+ * app only for what was saved to this account. delete_account deletes the Supabase auth user
+ * and every row under it cascades, so Shanks Awareness Training's, BecomingOne's and Simple
+ * Rituals' data goes when it was saved to this account. The shipped BecomingOne and Simple
+ * Rituals builds keep their data in Firebase, which the delete never reaches, so the message
+ * says data those apps keep in their own storage is not affected: promising more than the
+ * button does is as misleading as promising less. The apps, their nouns and that qualifier
+ * come from backend/supabase/manifests/account-deletion-scope.json (generated into src/data/),
+ * and the test fails when an app there is missing here. The signed-out message stays with the
+ * journal: an anonymous session lives in this app's storage on this device, so no other app
+ * can have written under it.
+ *
+ * The signed-in message says backups outlive the delete, for the six months the Consumer
+ * Health Data Privacy Policy allows. The signed-out message stays short and makes no
+ * retention claim either way; the policies' six-month backup window applies to anonymous
+ * data too, since it lives in the same database.
  */
 export function deleteAccountCopy(signedIn: boolean): DeleteAccountCopy {
   if (signedIn) {
@@ -75,7 +92,7 @@ export function deleteAccountCopy(signedIn: boolean): DeleteAccountCopy {
       rowTitle: 'Delete My Account and Data',
       dialogTitle: 'Delete your account and data?',
       dialogMessage:
-        'This permanently deletes your account and everything in it: your entries, parts, the people you have mentioned, and your insights. It cannot be undone.',
+        'This permanently deletes your Feeling Mindful account and everything saved to it: your GoodParts entries, parts, the people you have mentioned, and your insights; any reflections and meditation history saved to this account in Shanks Awareness Training or BecomingOne; and any rituals and completion history saved to this account in Simple Rituals. Data those apps keep in their own storage is not affected; delete it in that app. Backup copies are erased within six months. It cannot be undone.',
       confirmLabel: 'Delete Everything',
       partialTitle: 'Account deleted',
       partialMessage:
