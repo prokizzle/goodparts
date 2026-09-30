@@ -136,7 +136,8 @@ export function isAlreadySubmitted(job: Pick<TranscriptionJob, 'submittedEntryId
 - `src/components/recording/recordModelStatus.ts` ← `src/components/recording/RecordModal.tsx`
 - `src/components/navigation/tabBarUtils.ts`, `tabConfig.ts`, `tabBarMetrics.ts` ←
   `NativeTabBar.ios.tsx` / `NativeTabBar.android.tsx`
-- `src/services/recordingFlowMessages.ts`, `src/services/recordingUtils.ts` ←
+- `src/services/recordingFlowMessages.ts`, `src/services/recordingUtils.ts`,
+  `src/services/recordingTakeLifecycle.ts` ←
   `src/hooks/useRecordingFlow.ts` (coverage-excluded)
 - `src/services/transcriptionQueue.ts`, `src/store/pendingTranscriptions.ts` ←
   `src/services/recording.ts` and `src/store/journalStore.ts` (only the store remains coverage-excluded)

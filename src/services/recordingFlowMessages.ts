@@ -1,4 +1,4 @@
-import { RECORDING_MAX_DURATION_SEC } from './recordingUtils';
+import { RECORDING_MAX_DURATION_SEC } from './recordingTakeLifecycle';
 
 /** The hint and error the recording flow shows. */
 export interface RecordingFlowMessage {

@@ -42,11 +42,9 @@ import {
 export { resumeTranscriptionForSession };
 import {
   PCM_SAMPLE_RATE,
-  elapsedSeconds,
-  focusStopReason,
-  startAppStateBaseline,
   normalizeRecordingError,
 } from './recordingUtils';
+import { elapsedSeconds, focusStopReason, startAppStateBaseline } from './recordingTakeLifecycle';
 import type { Transcriber } from './transcription/types';
 import { activeTranscriberId } from './transcription/registry';
 import { cloudAssemblyAITranscriber } from './transcription/cloudAssemblyAI';

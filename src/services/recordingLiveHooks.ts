@@ -16,7 +16,7 @@ import {
   audioFocusStopAction,
   focusStopReason,
   liveTakeDeadline,
-} from './recordingUtils';
+} from './recordingTakeLifecycle';
 
 /** The recording lifecycle policy selected at take start. */
 export type TakeMode = 'normal' | 'eyes-closed';
@@ -117,7 +117,7 @@ export function subscribeAppStateAutoStop(deps: LiveHookDeps): { remove: () => v
 /**
  * Apply the app state at the commit, as the listener would have had it been installed: the
  * take went live after start() resolved, so leaving the app while it started raised no event
- * here. The comparison is with the start's baseline (recordingUtils' `startAppStateBaseline`): the
+ * here. The comparison is with the start's baseline (recordingTakeLifecycle's `startAppStateBaseline`): the
  * state at the tap, so a departure at any point of the start counts, unless the app was still
  * coming back from the permission prompt (GOO-747).
  */

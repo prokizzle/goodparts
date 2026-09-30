@@ -6,12 +6,7 @@ import {
   WHISPER_DOWNLOAD_MAX_ATTEMPTS,
   WHISPER_DOWNLOAD_BACKOFF_BASE_MS,
   WHISPER_DOWNLOAD_BACKOFF_MAX_MS,
-  RECORDING_MAX_DURATION_SEC,
-  RECORDING_WARN_THRESHOLD_SEC,
   clampFraction,
-  classifyRecordingDuration,
-  secondsUntilCap,
-  shouldStopRecordingOnAppState,
   PCM_SAMPLE_RATE,
   ANDROID_PCM_BUFFER_BYTES,
   ANDROID_PCM_STOP_DRAIN_MS,
@@ -19,19 +14,11 @@ import {
   PCM_INIT_FAILED_MESSAGE,
   pcmBufferDurationMs,
   pcmCaptureTuning,
-  ANDROID_AUTO_STOP_GRACE_MS,
-  appStateAutoStopGraceMs,
-  appStateAutoStopAction,
-  elapsedSeconds,
-  liveTakeDeadline,
   normalizeRecordingError,
   extractTranscription,
   stripNonSpeechMarkers,
   isTransientHttpStatus,
   isRetryableDownloadError,
-  audioFocusStopAction,
-  focusStopReason,
-  startAppStateBaseline,
   hasEnoughDiskForModelDownload,
   isStorageError,
   MODEL_STORAGE_MESSAGE,
@@ -39,6 +26,21 @@ import {
   shouldResumeIncompleteDownload,
   whisperDownloadBackoffMs,
 } from '../recordingUtils';
+import {
+  ANDROID_AUTO_STOP_GRACE_MS,
+  RECORDING_MAX_DURATION_SEC,
+  RECORDING_WARN_THRESHOLD_SEC,
+  appStateAutoStopAction,
+  appStateAutoStopGraceMs,
+  audioFocusStopAction,
+  classifyRecordingDuration,
+  elapsedSeconds,
+  focusStopReason,
+  liveTakeDeadline,
+  secondsUntilCap,
+  shouldStopRecordingOnAppState,
+  startAppStateBaseline,
+} from '../recordingTakeLifecycle';
 
 describe('WHISPER_MODEL_FILENAME', () => {
   it('is the base English Whisper model', () => {
@@ -717,4 +719,3 @@ it('still passes an ordinary error message through unchanged', () => {
   expect(normalizeRecordingError(new Error('Network request failed'), 'fallback'))
     .toBe('Network request failed');
 });
-

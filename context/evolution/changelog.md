@@ -135,6 +135,12 @@
   `resumeTranscriptionForSession` into `recordingTranscriptionStartup.ts`, matching the earlier
   split of merged take-owner persistence. `recording.ts` still re-exports the resume entry point
   for RecordingProvider; live capture lifecycle is unchanged.
+## 2026-09-29 — Live-take lifecycle policy separated
+
+- Moved the pure duration, AppState interruption, deadline, and audio-focus rules out of
+  `recordingUtils.ts` into `recordingTakeLifecycle.ts`. Native wiring continues to use the same
+  exports, so the 30-minute cap, Android grace period, and interruption behavior are unchanged;
+  the existing 100%-covered assertions now exercise the focused policy module directly.
 
 ## 2026-09-28 — Isolate Whisper native-context initialization
 

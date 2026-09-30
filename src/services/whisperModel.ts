@@ -15,7 +15,6 @@ import {
   WHISPER_MODEL_BYTES,
   WHISPER_DOWNLOAD_STATE,
   WHISPER_DOWNLOAD_MAX_ATTEMPTS,
-  RECORDING_MAX_DURATION_SEC,
   extractTranscription,
   isTransientHttpStatus,
   isRetryableDownloadError,
@@ -27,6 +26,7 @@ import {
   whisperDownloadBackoffMs,
   type WhisperTranscriptionResult,
 } from './recordingUtils';
+import { RECORDING_MAX_DURATION_SEC } from './recordingTakeLifecycle';
 import { LOCAL_TRANSCRIBE_TIMEOUT_MESSAGE } from './transcriptionRetryPolicy';
 
 // A whisper.rn context, used for file transcription: transcribe(path) returns a

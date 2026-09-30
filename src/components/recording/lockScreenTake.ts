@@ -4,7 +4,7 @@ import {
   formatRecordingDuration,
   type AutoStopReason,
 } from '../../services/recordingFlowMessages';
-import { RECORDING_MAX_DURATION_SEC } from '../../services/recordingUtils';
+import { RECORDING_MAX_DURATION_SEC } from '../../services/recordingTakeLifecycle';
 import { RECORDING_OPENING_MESSAGE, recordingSheetAccessibilityLabel } from './recordingSheetState';
 
 /**

@@ -1,13 +1,13 @@
 // GOO-500: JS face of the modules/audio-focus local Expo module (Android only).
 //
 // Coverage-excluded like the other native-touching services: everything testable
-// lives in recordingUtils.audioFocusStopAction; this file is platform/availability
+// lives in recordingTakeLifecycle.audioFocusStopAction; this file is platform/availability
 // guards around the native calls. iOS never loads the module — the PCM stream's
 // PlayAndRecord session already pauses other audio and handles interruptions.
 import { Platform } from 'react-native';
 import { requireNativeModule, type NativeModule } from 'expo-modules-core';
 import * as Sentry from '@sentry/react-native';
-import type { AudioFocusChangeType } from './recordingUtils';
+import type { AudioFocusChangeType } from './recordingTakeLifecycle';
 
 // SDK 57: native modules ARE event emitters — the events map types addListener.
 declare class AudioFocusNativeModule extends NativeModule<{

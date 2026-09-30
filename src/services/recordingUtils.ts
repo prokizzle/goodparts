@@ -149,42 +149,6 @@ export function isStorageError(error: unknown): boolean {
 export const MODEL_STORAGE_MESSAGE =
   'Not enough free space for the voice model. Free up about 200 MB and tap the mic to retry.';
 
-// ---------------------------------------------------------------------------
-// GOO-500 — Android audio focus during capture. The AudioFocus local module
-// emits these change types; this decides what the running take does about them.
-// ---------------------------------------------------------------------------
-
-/** Focus change types emitted by modules/audio-focus (Android only). */
-export type AudioFocusChangeType =
-  | 'loss'
-  | 'transient-loss'
-  | 'transient-loss-duck'
-  | 'gain'
-  | 'silenced';
-
-/**
- * What a running take should do on an audio-focus change. A phone call DURING a
- * take surfaces as transient loss and a media app grabbing full focus as loss —
- * both silence the mic at the HAL, so keeping the take running would only
- * produce a silent WAV with no explanation. 'silenced' is the recording-config
- * callback reporting our capture client silenced (API 29+): it covers the
- * call-BEFORE-take ordering, where the focus request is denied outright and no
- * loss event can ever fire. Ducking affects playback volume, not capture, and
- * gain means focus came back; neither ends the take.
- */
-export function audioFocusStopAction(type: string): 'stop' | 'none' {
-  return type === 'loss' || type === 'transient-loss' || type === 'silenced' ? 'stop' : 'none';
-}
-
-/**
- * Why a stop-worthy focus change ended a take. Android 10+ silences the mic of an app the user
- * left, so a 'silenced' while a departure is marked is the user leaving. A call or another
- * app's focus loss stays an interruption, departed or not (GOO-742).
- */
-export function focusStopReason(type: string, departed: boolean): 'backgrounded' | 'interrupted' {
-  return type === 'silenced' && departed ? 'backgrounded' : 'interrupted';
-}
-
 /**
  * Keep only a genuine partial download for a range resume. Empty or oversized
  * files cannot be continued safely and must restart from zero.
@@ -243,45 +207,9 @@ export function whisperDownloadBackoffMs(
   return Math.floor(clampFraction(random()) * capped);
 }
 
-/** Hard upper bound for a single recording. Whisper memory + transcription
- * latency degrade past this point, and journal entries longer than this are
- * almost always an unattended-recorder scenario. */
-export const RECORDING_MAX_DURATION_SEC = 30 * 60;
-
-/** When to surface a soft warning to the user so they can wrap up before
- * the hard cap auto-stops them. */
-export const RECORDING_WARN_THRESHOLD_SEC = 25 * 60;
-
 /** Clamp a fraction to [0,1]. */
 export function clampFraction(fraction: number): number {
   return Math.min(Math.max(fraction, 0), 1);
-}
-
-export type RecordingDurationState = 'ok' | 'warning' | 'capped';
-
-/**
- * Classify a recording's running duration so the UI and timer can decide
- * whether to keep going, warn, or hard-stop. Pure — no native deps.
- */
-export function classifyRecordingDuration(
-  durationSec: number,
-  warnAt: number = RECORDING_WARN_THRESHOLD_SEC,
-  capAt: number = RECORDING_MAX_DURATION_SEC
-): RecordingDurationState {
-  if (durationSec >= capAt) return 'capped';
-  if (durationSec >= warnAt) return 'warning';
-  return 'ok';
-}
-
-/**
- * Seconds remaining until the hard cap kicks in. Floors at 0 so the UI
- * never shows a negative remaining-time.
- */
-export function secondsUntilCap(
-  durationSec: number,
-  capAt: number = RECORDING_MAX_DURATION_SEC
-): number {
-  return Math.max(0, capAt - durationSec);
 }
 
 /** Mic capture format: 16 kHz, 16-bit, mono — what the WAV is built at and what
@@ -337,129 +265,6 @@ export function pcmCaptureTuning(os: string): PcmCaptureTuning {
  */
 export const PCM_INIT_FAILED_MESSAGE =
   'Could not start recording. The microphone is unavailable right now. Please try again.';
-
-export type AppStateLike = 'active' | 'background' | 'inactive' | string;
-
-/**
- * Decide whether an AppState transition should auto-stop an in-flight
- * recording. Backgrounding while recording almost always means the user
- * forgot — flush the buffer and transcribe what we have rather than
- * losing the entry entirely.
- *
- * Gates on `next` (not `prev`) — `AppState.currentState` can be `'unknown'`
- * on Android during cold start, and requiring `prev === 'active'` would
- * skip the very first background transition and silently lose the
- * recording. The `isRecording` guard alone is enough to prevent stray
- * fires while idle; the `prev !== next` check suppresses no-op repeats.
- */
-export function shouldStopRecordingOnAppState(
-  prev: AppStateLike,
-  next: AppStateLike,
-  isRecording: boolean
-): boolean {
-  if (!isRecording) return false;
-  if (next === prev) return false;
-  return next === 'background' || next === 'inactive';
-}
-
-/**
- * How long Android's 'background' must persist before a take is ended.
- *
- * RN Android emits 'background' from `onHostPause`, which fires for ANY Activity
- * pause — a runtime-permission dialog, the Google Sign-In account picker, the Play
- * Billing purchase sheet, the share sheet — and Android never emits 'inactive'. A
- * paused-but-visible app is still capturing, so stopping on the first 'background'
- * ended takes that were never left (the Play pre-launch crawler hit this three
- * times at 17–20 s; GOO-482).
- *
- * 10 s is long enough to answer a dialog (the owner's call, GOO-742). A dialog left up
- * longer ends the take like leaving does: AppState cannot tell the two apart. A real
- * departure may end sooner on Android 10+, where the platform silences the mic of an app
- * the user can no longer see and the 'silenced' focus event stops the take (per the
- * platform docs; not yet confirmed on a device). The same `onHostPause` also pauses JS
- * timers (RN 0.86 source), so this window is measured on the PCM stream's clock, not by
- * a timer (see {@link liveTakeDeadline}).
- */
-export const ANDROID_AUTO_STOP_GRACE_MS = 10_000;
-
-/**
- * Grace window for the auto-stop on a given OS. Only Android gets one: iOS
- * distinguishes 'inactive' (control centre, incoming call) from 'background' and
- * both already meant "stop now" under Decision 013 — unchanged here. Pure: the
- * caller passes `Platform.OS`.
- */
-export function appStateAutoStopGraceMs(os: string): number {
-  return os === 'android' ? ANDROID_AUTO_STOP_GRACE_MS : 0;
-}
-
-export type AutoStopAction = 'none' | 'stop' | 'arm' | 'cancel';
-
-/**
- * What the AppState listener should do on a transition, given whether a deferred
- * stop is already armed, how long the grace window is, and how long the app has been
- * away since that stop was armed.
- *
- * - `stop`   — end the take now: no grace window, or the app is back only after the
- *              whole window passed. Android pauses JS timers while the app is away, so
- *              the armed timer never fired and the return is the first chance to act.
- * - `arm`    — mark the departure; the take ends if the app stays away for the window.
- * - `cancel` — the app came back inside the window: forget the departure.
- * - `none`   — nothing to do (not recording, no-op repeat, or a departure is already armed).
- *
- * Kept pure so the debounce is covered by tests rather than only by a device.
- */
-export function appStateAutoStopAction(
-  prev: AppStateLike,
-  next: AppStateLike,
-  isRecording: boolean,
-  hasPendingStop: boolean,
-  graceMs: number,
-  awayMs: number,
-): AutoStopAction {
-  if (hasPendingStop && next === 'active') return awayMs >= graceMs ? 'stop' : 'cancel';
-  if (!shouldStopRecordingOnAppState(prev, next, isRecording)) return 'none';
-  if (graceMs <= 0) return 'stop';
-  return hasPendingStop ? 'none' : 'arm';
-}
-
-/**
- * The app state a starting take's commit compares the current one with. Record is tapped in
- * the app, so it is the state at the tap: an app that left while the start was preparing or
- * opening the mic has left, even though no take listener was installed to hear it (GOO-747).
- * The one exception is an app still 'inactive' once the start has prepared, which is iOS
- * coming back from the microphone permission prompt the start itself raised (the prompt is
- * never 'background'). It is compared from there, so its return is not taken for a departure.
- */
-export function startAppStateBaseline<T extends AppStateLike>(atTap: T, afterPrepare: T): T {
-  return afterPrepare === 'inactive' ? afterPrepare : atTap;
-}
-
-/** Whole seconds between two wall-clock times; 0 if the clock was set backwards. */
-export function elapsedSeconds(fromMs: number, toMs: number): number {
-  return Math.max(0, Math.floor((toMs - fromMs) / 1000));
-}
-
-export type LiveTakeDeadline = 'none' | 'departed' | 'capped';
-
-/**
- * Whether a live take has outlasted its departure grace or its duration cap, by the wall
- * clock. Checked on every PCM chunk: when Android pauses JS timers (the app is away, or an
- * Eyes-closed take's screen is off), the stream keeps delivering, so it is the clock that
- * still runs and the grace and the cap stay enforced (GOO-742). Whichever deadline falls first
- * is the reason; a take ended either way is still cut where the app was left, if it was.
- */
-export function liveTakeDeadline(
-  nowMs: number,
-  startedAtMs: number,
-  departedAtMs: number | null,
-  graceMs: number,
-): LiveTakeDeadline {
-  const capDue = startedAtMs + RECORDING_MAX_DURATION_SEC * 1000;
-  // A clock set backwards only delays this; it never counts as time away.
-  const departureDue = departedAtMs === null ? Infinity : departedAtMs + graceMs;
-  if (nowMs < Math.min(capDue, departureDue)) return 'none';
-  return departureDue <= capDue ? 'departed' : 'capped';
-}
 
 /**
  * Narrow an unknown caught value to a user-facing string. Falls back to
