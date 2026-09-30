@@ -70,7 +70,6 @@
   when closing what it left open would make it parse (otherwise `malformed`).
 - The CSV reader is in-repo rather than a dependency, so the lockfile and the Expo fingerprint
   are unchanged. Pure JS under `src/`: OTA-safe.
-||||||| parent of af9ba32d (chore(deps): finish the SDK 57 patch alignment (GOO-790))
 
 ## 2026-09-29 — Grounded recall retrieval and gates (GOO-783)
 
@@ -115,7 +114,6 @@
 - Letters are never sent. The type has no delivery field, and at runtime any send, share,
   recipient, email, phone, SMS, notify or deliver-shaped key is rejected before anything else,
   as is every other unknown key. No UI or persistence yet; GOO-786 and GOO-787 consume it.
-||||||| parent of 88dd474a (chore(deps): finish the SDK 57 patch alignment (GOO-790))
 
 ## 2026-09-28 — Isolate Whisper native-context initialization
 
