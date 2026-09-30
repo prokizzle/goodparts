@@ -77,6 +77,8 @@
   triggers the same best-effort RevenueCat sync.
 - The reconciliation is bounded and runs after the merge gate is released; interrupted bootstrap
   retries preserve their purchase-sync callback instead of losing it.
+- Failed or timed-out post-claim sync clears cached entitlement state for the still-current auth
+  session; an older same-UID session cannot clear newer state.
 
 ## 2026-09-26 — expo-document-picker ships in build 99, ahead of the import screen (GOO-621)
 

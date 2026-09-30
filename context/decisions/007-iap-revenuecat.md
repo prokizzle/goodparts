@@ -139,7 +139,9 @@ with the import that uses it (`packageDependenciesContract.test.ts` pins the abs
 - After a successful anonymous-data claim, the sign-in flow calls `syncPurchases()` once under the
   permanent uid. This relies on RevenueCat Restore Behavior being **Transfer to new App User ID**;
   if the sync returns no active entitlement, the app reports that outcome without undoing the
-  completed sign-in (GOO-770).
+  completed sign-in (GOO-770). A failed or timed-out sync clears cached customer info only while
+  its captured auth session is still current, so stale same-UID work cannot clear newer session
+  data.
 
 - `isPro` is the single entitlement read in the app; `RecordingProvider` combines it with
   the backend's `subscriptionStatus` (`active` / `inGracePeriod`) so a user is unblocked by

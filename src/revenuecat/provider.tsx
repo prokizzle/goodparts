@@ -809,12 +809,10 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
             },
           });
         }
-        // A failed or timed-out sync for the account that is still desired leaves the
-        // previous (anonymous) customer's cached entitlement in place, which would keep
-        // `isPro` true for the permanent account until a later sync. Drop it when the
-        // identity did not land. A session-changed guard means a newer account is
-        // current, whose own bootstrap/identify owns the cache.
-        if (syncUid && desiredUidRef.current === syncUid && identifiedUidRef.current !== syncUid) {
+        // A failed or timed-out post-claim sync can leave the previous customer's cached
+        // entitlement visible even after identity setup succeeded. Drop it while this is
+        // still the desired account; a newer account owns its own cache.
+        if (syncUid && desiredUidRef.current === syncUid && sessionIsCurrent()) {
           setCustomerInfo(null);
         }
         throw e;
