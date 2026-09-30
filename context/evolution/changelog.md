@@ -119,6 +119,11 @@
 - `RecordingProvider` now sends both an ordinary mic tap and a cloud-consent-resumed take through
   one dispatch sequence. Prompt attribution, card-outcome reset, haptic mode, callback timing and
   native-start cleanup therefore cannot diverge between those two routes.
+## 2026-09-29 — Share full journal-load success transition
+
+- `journalLoadUpdate.ts` now owns the ordered success-state transition shared by the Supabase and
+  Firestore `loadAll` paths. Both backends continue to reset pagination, honor the load sequencer,
+  and preserve their existing account-data behavior; the focused helper is 100%-covered.
 
 ## 2026-09-28 — Isolate Whisper native-context initialization
 

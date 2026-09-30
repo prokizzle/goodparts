@@ -23,6 +23,7 @@ import { captureSession } from './sessionScope';
 import { authSessionTransition } from './authSessionSync';
 import { isStaleBootstrapAfterAuthRead } from './bootstrapSessionCheck';
 import { createLoadSequencer } from './loadSequence';
+import { journalLoadSuccessUpdate } from './journalLoadUpdate';
 import { createMergeClaimRetry } from '../services/mergeClaimRetry';
 import {
   handsOverBeforeLoad,
@@ -649,18 +650,18 @@ export const useJournalStore = create<JournalState>((set, get) => ({
             set({ isLoading: false });
             return;
           }
-          set({
+          set(journalLoadSuccessUpdate({
             entries: sbEntries.sort(sortByCreatedAtDesc),
-            parts: sbParts, mentions: sbMentions, insights: sbInsights,
-            trialEntriesUsed: prof.trialEntriesUsed,
-            subscriptionStatus: prof.subscriptionStatus,
-            serverPrompts: prompts,
+            parts: sbParts,
+            mentions: sbMentions,
+            insights: sbInsights,
             hasMoreEntries: hasMore,
-            isLoadingMore: false, entriesPageError: null,
-            isLoading: false,
-            loadsApplied: get().loadsApplied + 1,
-            ...(write === 'apply' ? { error: null } : {}),
-          });
+            account: {
+              trialEntriesUsed: prof.trialEntriesUsed,
+              subscriptionStatus: prof.subscriptionStatus,
+              serverPrompts: prompts,
+            },
+          }, write, get().loadsApplied));
         });
         return;
       }
@@ -684,14 +685,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           set({ isLoading: false });
           return;
         }
-        set({
-          entries: entries.sort(sortByCreatedAtDesc), parts, mentions, insights,
+        set(journalLoadSuccessUpdate({
+          entries: entries.sort(sortByCreatedAtDesc),
+          parts,
+          mentions,
+          insights,
           // The legacy Firestore path loads a single page and does not paginate.
-          hasMoreEntries: false, isLoadingMore: false, entriesPageError: null,
-          isLoading: false,
-          loadsApplied: get().loadsApplied + 1,
-          ...(write === 'apply' ? { error: null } : {}),
-        });
+          hasMoreEntries: false,
+        }, write, get().loadsApplied));
       });
     } catch (e) {
       if (!isCurrent()) return;
