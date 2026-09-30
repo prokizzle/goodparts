@@ -22,12 +22,12 @@ Exact versions (`package.json`):
 
 | Package | Version |
 |---|---|
-| `expo` | `~57.0.13` |
-| `react-native` | `0.86.2` |
+| `expo` | `~57.0.26` |
+| `react-native` | `0.86.3` |
 | `react` / `react-dom` | `19.2.3` |
 | `typescript` (dev) | `~6.0.3` |
-| `jest` / `jest-expo` (dev) | `^29.7.0` / `~57.0.4` |
-| `@react-native/jest-preset` (dev) | `0.86.2` |
+| `jest` / `jest-expo` (dev) | `^29.7.0` / `57.0.5` (exact) |
+| `@react-native/jest-preset` (dev) | `0.86.3` |
 
 `tsconfig.json` extends `expo/tsconfig.base` and adds only `"strict": true` and
 `"types": ["jest", "node"]`. There are no per-file strictness escapes.

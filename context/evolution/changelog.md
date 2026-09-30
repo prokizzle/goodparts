@@ -1,5 +1,45 @@
 # Changelog
 
+## 2026-09-29 — Finish the SDK 57 patch alignment (GOO-790)
+
+- Move to the versions expo 57.0.26's `bundledNativeModules.json` pins. React Native and
+  `@react-native/jest-preset` go to 0.86.3, and `jest-expo` stays an exact pin, now `57.0.5`,
+  for the reason GOO-564 gives. Expo goes to ~57.0.26, with @expo/ui, expo-background-fetch,
+  expo-build-properties, expo-constants, expo-document-picker, expo-linking, expo-notifications,
+  expo-router, expo-sharing, expo-task-manager, expo-updates and expo-widgets on their SDK patches.
+  TypeScript stays ~6.0.3. `expo install --check` reports nothing outdated, and the `deps` gate
+  finds nothing misaligned against main's expo 57.0.24 baseline. The optional
+  react-native-purchases and posthog-react-native ride-alongs were left out.
+- React Native 0.86.3 brings Hermes 250829098.0.17. That is the bump for the Hermes V1 memory
+  regression the SDK 57 changelog warns about in apps importing reanimated or worklets, and this
+  app imports both. The release also fixes a use-after-free in
+  EventEmitter.cpp, Modal parentNode propagation, a getInitialURL
+  ConcurrentModificationException and custom-font fontWeight.
+- Refresh ten build and dev tools in the lockfile only: @xmldom/xmldom, brace-expansion,
+  browserslist, baseline-browser-mapping, js-yaml, fast-uri, hono, ip-address, qs and
+  update-browserslist-db. They were updated by name, not with `npm audit fix`, which would also
+  move expo and expo-router within their ranges. 18 lock entries move and package.json does not.
+  `npm audit --package-lock-only` drops from 13 findings to 4: decode-uri-component,
+  query-string, expo-router and image-size.
+- Re-key the licence sweep to the installed versions. @expo/ui 57.0.21, expo-router 57.0.24
+  and expo-updates 57.0.24 point at their npm gitHead `ad1efa3f`. hermes-compiler
+  250829098.0.17 points at `3477757e`. Nine @react-native/* captures move to v0.86.3, and six
+  0.86.2 duplicates are retired. Each ref was fetched along with a package.json version check,
+  and the texts and holders are unchanged. Notices cover 910 of 920 packages, and the same 10
+  as main have no text.
+- iOS fingerprint: `69ad1930d0b8d77840ba178829ab63e7386b6587` (241 sources) →
+  `b44c6995ed89c0a3400307a3a4127a70eb28b157` (241). Android:
+  `473dbbc0f868e07e6c3f39f587bbad9332a1a55b` (242) → `bc2f8f0536c210649860911ba190451539ac4fd0`
+  (242). Both were measured per platform with the installed `@expo/fingerprint` 0.20.13, on main
+  and on this branch. The resulting pair is the state to compare builds against. **New store
+  builds are required on both platforms.** Native packages move, and every lockfile version feeds
+  the `bundled-license-notices` extraSource, so even the lockfile-only refresh would have moved
+  the runtime version. Submit both store builds before any OTA targets the new runtime.
+- Expo check, deps gate, typecheck, 5,748 tests at 100% coverage, both Metro exports, the licence
+  gate and both notices checks all pass. Still pending: a device smoke on iOS and Android
+  covering recording, transcription and save, notifications, a cold-start deep link, modals and
+  bottom sheets, and background fetch.
+
 ## 2026-09-29 — Journal-refugee export parsers: Rosebud, Day One, Reflection (GOO-781)
 
 - `src/services/journalImport/` turns a picked export file (text or UTF-8 bytes, no I/O) into
@@ -30,6 +70,7 @@
   when closing what it left open would make it parse (otherwise `malformed`).
 - The CSV reader is in-repo rather than a dependency, so the lockfile and the Expo fingerprint
   are unchanged. Pure JS under `src/`: OTA-safe.
+||||||| parent of af9ba32d (chore(deps): finish the SDK 57 patch alignment (GOO-790))
 
 ## 2026-09-29 — Grounded recall retrieval and gates (GOO-783)
 
@@ -74,6 +115,7 @@
 - Letters are never sent. The type has no delivery field, and at runtime any send, share,
   recipient, email, phone, SMS, notify or deliver-shaped key is rejected before anything else,
   as is every other unknown key. No UI or persistence yet; GOO-786 and GOO-787 consume it.
+||||||| parent of 88dd474a (chore(deps): finish the SDK 57 patch alignment (GOO-790))
 
 ## 2026-09-28 — Isolate Whisper native-context initialization
 
@@ -789,6 +831,11 @@
   baseline, so the `deps` gate rejects it and npm cannot resolve the tree with 0.86.2 alone. A
   caret-or-tilde range re-admits 57.0.5 the moment it exists, so the range is what drifted the
   trio off-baseline in the first place. Off-pin upgrades wait for the next SDK.
+- **Correction (GOO-790):** 0.86.3 is not off the SDK 57 baseline. The gate compared this PR
+  against its base, expo 57.0.13, whose `bundledNativeModules.json` pins React Native 0.86.2 and
+  `jest-expo` ~57.0.4. But expo 57.0.24, which this entry installs, pins React Native 0.86.3 and
+  `jest-expo` ~57.0.5. The pins above therefore held the trio one patch *behind* the SDK they ship
+  with. GOO-790 moves them to 0.86.3 and exactly 57.0.5.
 - Review audio, notifications, file-system, secure-store and updates changelogs; no app API
   changes needed. Re-fetch version-pinned upstream licence texts and regenerate notices. Both
   metro 0.84.4 and 0.84.5 ship — `@expo/metro` pins 0.84.5 exactly — so the 0.84.5 texts are swept
