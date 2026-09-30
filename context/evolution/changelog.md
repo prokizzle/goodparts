@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-09-30 — Ask your journal is on (GOO-788 follow-up)
+
+- `ASK_JOURNAL_ENABLED` is now `true`: the recall-answer edge function is deployed to prod, so the
+  journal row and the `/ask` route open. Ships with store build 100 (GOO-816).
+
 ## 2026-09-30 — Ask your journal: the cited answer screen and its answer path (GOO-788)
 
 - `backend/supabase/functions/recall-answer/` (new edge function) composes a short answer from
