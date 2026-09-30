@@ -285,158 +285,147 @@ async function requireWifiForDownload(): Promise<void> {
   }
 }
 
-async function ensureModelDownloaded(
-  onDownloadProgress?: (fraction: number) => void
-): Promise<string> {
+async function completeCachedModelPath(
+  cached: string,
+  onDownloadProgress?: (fraction: number) => void,
+): Promise<string | null> {
+  const info = await FileSystem.getInfoAsync(cached);
+  if (!info.exists || info.size !== WHISPER_MODEL_BYTES) return null;
+
+  await clearDownloadPauseState();
+  // Sweep a scratch file the previous run could not clean up. attemptModelDownload deletes
+  // it in a finally, but a process killed between appending the LAST validated range and
+  // reaching that finally leaves the model already at its exact expected size with up to
+  // 8 MiB of scratch beside it. Every later launch then takes this branch and returns
+  // immediately, so nothing would ever revisit it — the leak is permanent rather than
+  // transient, which is what makes it worth a call on the fast path. Best-effort and awaited
+  // but never thrown: a cached, complete model must not fail to prepare because cleanup did.
+  await FileSystem.deleteAsync(`${cached}.part`, { idempotent: true }).catch(() => {});
+  emitDownloadProgress(1);
+  if (onDownloadProgress) notifyDownloadProgressListener(onDownloadProgress, lastDownloadProgress);
+  return cached;
+}
+
+async function prepareDownloadDestination(cached: string, info: FileSystem.FileInfo): Promise<boolean> {
+  await requireWifiForDownload();
+  await FileSystem.makeDirectoryAsync(whisperCacheDir(), { intermediates: true }).catch(
+    async (e) => {
+      // Kotlin's mkdirs() swallows ENOSPC and expo throws a message with no storage keyword,
+      // so isStorageError cannot see it. Disambiguate with the probe: a failed mkdir on a disk
+      // too small for the model gets the storage copy (the gate below would block with it
+      // anyway); anything else propagates untouched.
+      const free = await FileSystem.getFreeDiskStorageAsync().catch(() => null);
+      if (isStorageError(e) || (free != null && !hasEnoughDiskForModelDownload(free, 0))) {
+        throw new Error(MODEL_STORAGE_MESSAGE);
+      }
+      throw e;
+    },
+  );
+  await purgeStaleModels();
+  await clearDownloadPauseState();
+  await FileSystem.deleteAsync(`${cached}.part`, { idempotent: true });
+  // Keep plausible prefixes even when the process died before writing resume metadata — but
+  // "plausible" means more than "non-empty and undersized". The old downloader could leave an
+  // HTML or JSON error page here; appending real bytes would reach the expected size with a
+  // corrupt model. A genuine prefix starts with the ggml magic, and unreadable takes the safe,
+  // fresh-download path.
+  if (info.exists && !(await retainedPrefixIsModel(cached, info.size))) {
+    await FileSystem.deleteAsync(cached, { idempotent: true });
+  }
+  return (await FileSystem.getInfoAsync(cached)).exists;
+}
+
+async function assertDownloadHasDiskSpace(
+  info: FileSystem.FileInfo,
+  resumable: boolean,
+): Promise<void> {
+  // GOO-501: check before moving bytes. A retained prefix is already spent, so reserve only
+  // the remainder; a probe failure fails open so the write can surface the real shortage.
+  // `resumable` prevents a rejected prefix from reducing the reservation.
+  const freeBytes = await FileSystem.getFreeDiskStorageAsync().catch(() => null);
+  const partialBytes =
+    resumable && info.exists && shouldResumeIncompleteDownload(info.size, WHISPER_MODEL_BYTES)
+      ? info.size
+      : 0;
+  if (freeBytes !== null && !hasEnoughDiskForModelDownload(freeBytes, partialBytes)) {
+    addAppBreadcrumb(
+      'whisper.download',
+      'Blocked whisper model download: not enough free disk space',
+      { freeBytes, partialBytes },
+      'warning',
+    );
+    throw new Error(MODEL_STORAGE_MESSAGE);
+  }
+}
+
+async function downloadModelWithRetry(cached: string): Promise<string> {
+  // Hugging Face's CDN throws transient 5xx/timeouts under load (GOODPARTS-IOS-12); each
+  // bounded retry continues from retained bytes, and invalid bodies stay in scratch storage.
+  let lastError: unknown = new Error('The voice model download failed. Please try again on Wi-Fi.');
+  let attemptsMade = 0;
+  let lastFailureRetryable = false;
+  for (let attempt = 1; attempt <= WHISPER_DOWNLOAD_MAX_ATTEMPTS; attempt++) {
+    if (attempt > 1) await requireWifiForDownload();
+    attemptsMade = attempt;
+    const outcome = await attemptModelDownload(cached);
+    if (outcome.ok) {
+      await clearDownloadPauseState();
+      emitDownloadProgress(1);
+      return outcome.uri;
+    }
+    lastError = outcome.error;
+    lastFailureRetryable = outcome.retryable;
+    if (!outcome.retryable || attempt >= WHISPER_DOWNLOAD_MAX_ATTEMPTS) break;
+    addAppBreadcrumb(
+      'whisper.download',
+      'Retrying whisper model download after a transient failure',
+      {
+        attempt,
+        maxAttempts: WHISPER_DOWNLOAD_MAX_ATTEMPTS,
+        resuming: (await modelPrefixBytes(cached)) > 0,
+      },
+      'warning',
+    );
+    await sleep(whisperDownloadBackoffMs(attempt));
+  }
+
+  // Keep retained bytes, report the diagnostic, and surface stable card copy rather than a raw
+  // native/network string. Exhausted transient failures and terminal failures need different
+  // copy, so a 404 or disk-full failure does not tell someone to check their connection.
+  const finalError = lastError instanceof Error ? lastError : new Error(String(lastError));
+  Sentry.captureException(finalError, {
+    tags: { flow: 'downloadResume', attempts: attemptsMade, terminal: !lastFailureRetryable },
+  });
+  throw new Error(
+    isStorageError(finalError)
+      ? MODEL_STORAGE_MESSAGE
+      : lastFailureRetryable
+        ? 'The voice model download keeps failing. Please check your connection and try again.'
+        : 'The voice model could not be prepared. Please try again later.',
+  );
+}
+
+async function ensureModelDownloaded(onDownloadProgress?: (fraction: number) => void): Promise<string> {
   // ensureContext owns the single-flight lock for download and native initialization.
   try {
     const cached = modelCachePath();
+    const cachedModel = await completeCachedModelPath(cached, onDownloadProgress);
+    if (cachedModel) return cachedModel;
+
     const info = await FileSystem.getInfoAsync(cached);
-    if (info.exists && info.size === WHISPER_MODEL_BYTES) {
-      await clearDownloadPauseState();
-      // Sweep a scratch file the previous run could not clean up. attemptModelDownload deletes
-      // it in a finally, but a process killed between appending the LAST validated range and
-      // reaching that finally leaves the model already at its exact expected size with up to
-      // 8 MiB of scratch beside it. Every later launch then takes this branch and returns
-      // immediately, so nothing would ever revisit it — the leak is permanent rather than
-      // transient, which is what makes it worth a call on the fast path.
-      //
-      // Best-effort and awaited but never thrown: a cached, complete model must not fail to
-      // prepare because a cleanup did.
-      await FileSystem.deleteAsync(`${cached}.part`, { idempotent: true }).catch(() => {});
-      emitDownloadProgress(1);
-      if (onDownloadProgress) {
-        notifyDownloadProgressListener(onDownloadProgress, lastDownloadProgress);
-      }
-      return cached;
-    }
-    emitDownloadProgress(info.exists && shouldResumeIncompleteDownload(info.size, WHISPER_MODEL_BYTES)
-      ? info.size / WHISPER_MODEL_BYTES : 0);
+    emitDownloadProgress(
+      info.exists && shouldResumeIncompleteDownload(info.size, WHISPER_MODEL_BYTES)
+        ? info.size / WHISPER_MODEL_BYTES
+        : 0,
+    );
     if (onDownloadProgress) {
       downloadProgressListeners.add(onDownloadProgress);
       notifyDownloadProgressListener(onDownloadProgress, lastDownloadProgress);
     }
 
-    await requireWifiForDownload();
-    await FileSystem.makeDirectoryAsync(whisperCacheDir(), { intermediates: true }).catch(
-      async (e) => {
-        // Kotlin's mkdirs() swallows ENOSPC and expo throws a message with no
-        // storage keyword, so isStorageError can't see it. Disambiguate with
-        // the probe: a failed mkdir on a disk too small for the model gets the
-        // storage copy (the gate below would block with it anyway); anything
-        // else propagates untouched.
-        const free = await FileSystem.getFreeDiskStorageAsync().catch(() => null);
-        if (isStorageError(e) || (free != null && !hasEnoughDiskForModelDownload(free, 0))) {
-          throw new Error(MODEL_STORAGE_MESSAGE);
-        }
-        throw e;
-      }
-    );
-    await purgeStaleModels();
-    await clearDownloadPauseState();
-    await FileSystem.deleteAsync(`${cached}.part`, { idempotent: true });
-    // Keep plausible prefixes even when the process died before writing any resume metadata —
-    // but "plausible" has to mean more than "non-empty and undersized". The old downloader wrote
-    // whatever the response body held, so a run that died before its status check could leave an
-    // HTML or JSON error page here. Resuming from its length appends real model bytes after it
-    // and reaches EXACTLY the expected size with a corrupt file, which the final size check
-    // cannot catch: it surfaces later as an unexplained native init failure.
-    //
-    // A genuine prefix starts with the ggml magic; an error page does not. A read failure is
-    // treated as "not a model" so the safe direction is a fresh start, never resuming onto
-    // something unreadable.
-    if (info.exists && !(await retainedPrefixIsModel(cached, info.size))) {
-      await FileSystem.deleteAsync(cached, { idempotent: true });
-    }
-    const resumable = (await FileSystem.getInfoAsync(cached)).exists;
-
-    // GOO-501: free-space pre-check BEFORE any bytes move. A device without
-    // room for the ~148 MB model previously failed mid-write with ENOSPC and
-    // the copy blamed Wi-Fi. A RESUMABLE partial only needs its remaining
-    // bytes (its own size is already spent from `freeBytes`); a probe failure
-    // fails open (the write still surfaces a real shortage below).
-    const freeBytes = await FileSystem.getFreeDiskStorageAsync().catch(() => null);
-    // Keyed off `resumable`, not off the stale `info`: a prefix just rejected as not-a-model has
-    // been deleted, so its bytes are free again and reserving only the remainder would under-ask.
-    const partialBytes =
-      resumable && info.exists && shouldResumeIncompleteDownload(info.size, WHISPER_MODEL_BYTES)
-        ? info.size
-        : 0;
-    if (freeBytes !== null && !hasEnoughDiskForModelDownload(freeBytes, partialBytes)) {
-      addAppBreadcrumb(
-        'whisper.download',
-        'Blocked whisper model download: not enough free disk space',
-        { freeBytes, partialBytes },
-        'warning'
-      );
-      throw new Error(MODEL_STORAGE_MESSAGE);
-    }
-
-    // Bounded retry with exponential backoff + jitter. Hugging Face's CDN throws
-    // transient 5xx/timeouts under load (GOODPARTS-IOS-12); a single attempt then
-    // dead-ends onboarding. Each attempt continues from the retained file length.
-    // Invalid response bodies stay in scratch storage and never enter the prefix.
-    let lastError: unknown = new Error(
-      'The voice model download failed. Please try again on Wi-Fi.'
-    );
-    let attemptsMade = 0;
-    // Whether the LAST failure was transient (loop exhausted its retries) vs
-    // terminal (broke early on a non-retryable error). Drives which user-facing
-    // message we surface — a 404 / disk-full shouldn't tell the user to check
-    // their connection.
-    let lastFailureRetryable = false;
-    for (let attempt = 1; attempt <= WHISPER_DOWNLOAD_MAX_ATTEMPTS; attempt++) {
-      if (attempt > 1) await requireWifiForDownload();
-      attemptsMade = attempt;
-      const outcome = await attemptModelDownload(cached);
-      if (outcome.ok) {
-        await clearDownloadPauseState();
-        emitDownloadProgress(1);
-        return outcome.uri;
-      }
-      lastError = outcome.error;
-      lastFailureRetryable = outcome.retryable;
-      if (!outcome.retryable || attempt >= WHISPER_DOWNLOAD_MAX_ATTEMPTS) break;
-      addAppBreadcrumb(
-        'whisper.download',
-        'Retrying whisper model download after a transient failure',
-        {
-          attempt,
-          maxAttempts: WHISPER_DOWNLOAD_MAX_ATTEMPTS,
-          resuming: (await modelPrefixBytes(cached)) > 0,
-        },
-        'warning'
-      );
-      await sleep(whisperDownloadBackoffMs(attempt));
-    }
-
-    // Every attempt failed. Completed prefixes remain on disk. Capture the REAL error
-    // (which may be a raw NSError/network string) to Sentry — tagged with the ACTUAL attempts made, not the max, so an early break
-    // on a fatal error is visible — but throw a STABLE user-facing message. The
-    // recording/transcription flow feeds a thrown error's `.message` straight into
-    // card copy via normalizeRecordingError, so surfacing "Network request failed"
-    // verbatim would leak a technical string; this keeps the diagnostic in Sentry.
-    // Distinguish an exhausted TRANSIENT outage (retry-worthy → suggest connection)
-    // from a TERMINAL failure (404 / disk-full → don't blame the network) so the
-    // copy stays honest and terminal errors aren't masked as connection blips.
-    const finalError =
-      lastError instanceof Error ? lastError : new Error(String(lastError));
-    Sentry.captureException(finalError, {
-      tags: {
-        flow: 'downloadResume',
-        attempts: attemptsMade,
-        terminal: !lastFailureRetryable,
-      },
-    });
-    // GOO-501: a disk-full failure gets the storage message — "try again
-    // later" (let alone Wi-Fi copy upstream) points the user at the wrong fix.
-    throw new Error(
-      isStorageError(finalError)
-        ? MODEL_STORAGE_MESSAGE
-        : lastFailureRetryable
-          ? 'The voice model download keeps failing. Please check your connection and try again.'
-          : 'The voice model could not be prepared. Please try again later.'
-    );
+    const resumable = await prepareDownloadDestination(cached, info);
+    await assertDownloadHasDiskSpace(info, resumable);
+    return await downloadModelWithRetry(cached);
   } finally {
     if (onDownloadProgress) downloadProgressListeners.delete(onDownloadProgress);
   }
