@@ -427,6 +427,29 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     if (!recording && !startPending) setHapticOnly(false);
   }, [recording, startPending]);
 
+  // A normal tap and a consent-held tap both dispatch the same take. Keeping the mutable
+  // prompt state beside that one dispatch prevents one path from saving a differently-attributed
+  // take or leaving the previous card's outcome visible.
+  const dispatchStart = useCallback(
+    (promptId: string | null, opts?: BeginRecordOptions | null) => {
+      setStartPending(true);
+      setHapticOnly(opts?.hapticOnly ?? isEyesClosedRecordingEnabled());
+      // Always assign, never conditionally: a free take must CLEAR the prompt a previous
+      // prompted take left behind, or the sheet would echo a prompt this take is not
+      // answering, and its stop would retire a prompt it never answered.
+      activePromptIdRef.current = promptId;
+      setActivePromptText(opts?.promptText);
+      setActivePromptKey(opts?.promptKey ?? null);
+      // Here, where the start is dispatched, never beside clearStatus above: a tap the gates
+      // refuse must leave the last take's failed save standing (GOO-731).
+      setTakeOutcomes((o) => forgetTakeOutcome(o, opts?.promptKey ?? null));
+      opts?.onStart?.();
+      // Release after native startup settles, even if it never became recording.
+      void handleMic(promptId, opts?.subject ?? null, opts?.promptKey ?? null).finally(() => setStartPending(false));
+    },
+    [handleMic, setStartPending],
+  );
+
   const beginRecord = useCallback(
     (promptId: string | null, opts?: BeginRecordOptions): boolean => {
       if (recording) {
@@ -502,23 +525,10 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         opts?.onRefused?.('consent');
         return false;
       }
-      setStartPending(true);
-      setHapticOnly(opts?.hapticOnly ?? isEyesClosedRecordingEnabled());
-      // Always assign, never conditionally: a free take must CLEAR the prompt a previous
-      // prompted take left behind, or the sheet would echo a prompt this take is not
-      // answering, and its stop would retire a prompt it never answered.
-      activePromptIdRef.current = promptId;
-      setActivePromptText(opts?.promptText);
-      setActivePromptKey(opts?.promptKey ?? null);
-      // Here, where the start is dispatched, never beside clearStatus above: a tap the gates
-      // refuse must leave the last take's failed save standing (GOO-731).
-      setTakeOutcomes((o) => forgetTakeOutcome(o, opts?.promptKey ?? null));
-      opts?.onStart?.();
-      // Release after native startup settles, even if it never became recording.
-      void handleMic(promptId, opts?.subject ?? null, opts?.promptKey ?? null).finally(() => setStartPending(false));
+      dispatchStart(promptId, opts);
       return true;
     },
-    [recording, rcReady, rcError, productsUnavailable, trialEntriesUsed, subscribed, handleMic, clearStatus, model.ready, model.error, retryModel],
+    [recording, rcReady, rcError, productsUnavailable, trialEntriesUsed, subscribed, clearStatus, model.ready, model.error, retryModel, dispatchStart],
   );
 
   // Only one take at a time: don't open the reflect modal over an in-flight
@@ -560,19 +570,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     const opts = pendingOptsRef.current;
     pendingPromptIdRef.current = null;
     pendingOptsRef.current = null;
-    setStartPending(true);
-    // The held take is dispatched here, so its prompt is recorded here, as beginRecord does.
-    activePromptIdRef.current = promptId;
-    setActivePromptText(opts?.promptText);
-    setActivePromptKey(opts?.promptKey ?? null);
-    setTakeOutcomes((o) => forgetTakeOutcome(o, opts?.promptKey ?? null));
-    opts?.onStart?.();
-    // Same arguments as the normal dispatch above, subject included: the held take is
-    // resumed here, so anything read off `opts` there has to be read off it here too or
-    // a reflection that happened to trip the consent gate would save unattributed.
-    setHapticOnly(opts?.hapticOnly ?? isEyesClosedRecordingEnabled());
-    void handleMic(promptId, opts?.subject ?? null, opts?.promptKey ?? null).finally(() => setStartPending(false));
-  }, [handleMic]);
+    dispatchStart(promptId, opts);
+  }, [dispatchStart]);
 
   const handleConsentDecline = useCallback(() => {
     if (queuedConsentUidRef.current !== null) {

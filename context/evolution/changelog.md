@@ -114,6 +114,11 @@
 - Letters are never sent. The type has no delivery field, and at runtime any send, share,
   recipient, email, phone, SMS, notify or deliver-shaped key is rejected before anything else,
   as is every other unknown key. No UI or persistence yet; GOO-786 and GOO-787 consume it.
+## 2026-09-29 — Recording starts share one dispatch boundary
+
+- `RecordingProvider` now sends both an ordinary mic tap and a cloud-consent-resumed take through
+  one dispatch sequence. Prompt attribution, card-outcome reset, haptic mode, callback timing and
+  native-start cleanup therefore cannot diverge between those two routes.
 
 ## 2026-09-28 — Isolate Whisper native-context initialization
 
