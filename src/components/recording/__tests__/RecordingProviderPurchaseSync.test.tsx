@@ -9,6 +9,7 @@ import { queueRuntime } from '../../../services/transcriptionQueueRuntime';
 import { initialQueueState } from '../../../services/transcriptionQueue';
 import { discardTranscription, retryTranscription } from '../../../services/recording';
 import { RecordingProvider, useRecording } from '../RecordingProvider';
+import { LETTER_COPY } from '../../letter/letterCopy';
 
 // GOO-764. A first purchase unlocks the app through the RevenueCat SDK at once; the server hears
 // of it when the webhook reaches the worker. A take admitted in between is refused with
@@ -596,18 +597,29 @@ describe.each<Path>(['short', 'long'])('a %s unsent-letter take', (path) => {
     expect(admit.mock.calls[0][3]).toMatchObject({ addressee: null });
   });
 
-  it('saves the take without its addressee once the server refuses it, the recording kept throughout', async () => {
+  // GOO-787 review: never saved as a plain take behind the user's back. The card waits with a line
+  // that says so, and Retry (or the next launch's requeue) saves it without the addressee.
+  it('holds the take for the user once the server refuses its addressee, and Retry saves it plain', async () => {
     const admit = admitFor(path);
     admit
       .mockRejectedValueOnce(fromPostgrestError({ message: 'letter_part_not_owned', code: '42501', details: null, hint: null }))
       .mockResolvedValueOnce('entry-1');
     await mountWithQueuedTake(path, { addressee });
+    await until(() => mockStore.failPendingTranscription.mock.calls.length === 1);
+    expect(mockStore.failPendingTranscription).toHaveBeenCalledWith('1', LETTER_COPY.failedRecordingAddressee);
+    expect(admit).toHaveBeenCalledTimes(1);
+    expect(admit.mock.calls[0][3]).toMatchObject({ addressee });
+    expect(mockStore.resolvePendingTranscription).not.toHaveBeenCalled();
+    expect(persistedJobs().map((j) => j.jobId)).toEqual(['1']);
+
+    await act(async () => {
+      await expect(retryTranscription('1')).resolves.toBe('retrying');
+    });
     await until(() => mockStore.resolvePendingTranscription.mock.calls.length === 1);
     expect(admit).toHaveBeenCalledTimes(2);
-    expect(admit.mock.calls[0][3]).toMatchObject({ addressee });
     expect(admit.mock.calls[1][3]).toMatchObject({ addressee: null });
-    expect(mockStore.failPendingTranscription).not.toHaveBeenCalled();
     expect(mockDeleteEntryAudio).not.toHaveBeenCalled();
     expect(paywallShown()).toBe(false);
+    await until(() => persistedJobs().length === 0);
   });
 });

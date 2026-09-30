@@ -1,4 +1,18 @@
 // GoodParts V2 — Data model
+import type { UnsentLetterAddresseeKind } from '../services/unsentLetterAddressee';
+
+/**
+ * An unsent letter's addressee as stored on its entry (GOO-786, read back by GOO-787): the kind,
+ * the name snapshot the server took, and the roster id it named, if any. Never a delivery field:
+ * a letter is private and never sent (backend decision 019).
+ */
+export interface EntryLetter {
+  kind: UnsentLetterAddresseeKind;
+  /** The roster name when the letter named an id, the typed name otherwise. Absent for a self kind. */
+  name?: string;
+  partId?: string;
+  personId?: string;
+}
 
 export interface JournalEntry {
   id: string;
@@ -22,6 +36,8 @@ export interface JournalEntry {
     reflection?: string;
   };
   analysisError?: string;
+  /** Set only for an unsent letter (GOO-787). */
+  letter?: EntryLetter;
 }
 
 export interface Part {

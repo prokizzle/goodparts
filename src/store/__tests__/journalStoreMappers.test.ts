@@ -118,6 +118,13 @@ describe('journalStoreMappers', () => {
     });
   });
 
+  // GOO-787: the feed card and entry detail read the letter off the store's FSEntry.
+  it('carries an unsent letter into the store entry, and adds none to a plain one', () => {
+    const letter = { kind: 'to_part' as const, name: 'The Critic', partId: 'p1' };
+    expect(toFSEntry({ id: 'e1', transcript: 'hi', status: 'enriched', partsCount: 0, letter }).letter).toEqual(letter);
+    expect('letter' in toFSEntry({ id: 'e2', transcript: 'hi', status: 'enriched', partsCount: 0 })).toBe(false);
+  });
+
   // GOO-763: the entry screen reads the reflection off the store's FSEntry, so the store
   // mapping must carry it, not just the loader's JournalEntry.
   it('carries the reflection from the loaded entry into the store entry', () => {

@@ -1,5 +1,7 @@
 import {
   composeShareText,
+  contentMenuTriggerHint,
+  contentMenuTriggerLabel,
   defaultShareFields,
   entryFields,
   GENERATED_NOTE,
@@ -215,5 +217,23 @@ describe('defaultShareFields', () => {
     const shared = defaultShareFields(fields);
     shared.pop();
     expect(fields).toHaveLength(1);
+  });
+});
+
+describe('the menu trigger (GOO-787)', () => {
+  it('says copy and share for shareable content', () => {
+    expect(contentMenuTriggerLabel(true, true, 'entry')).toBe('Copy or share this entry');
+    expect(contentMenuTriggerHint(true, true)).toBe('Opens a menu of things you can copy or share');
+  });
+
+  it('says copy only for content that is never shared', () => {
+    expect(contentMenuTriggerLabel(true, false, 'entry')).toBe('Copy from this entry');
+    expect(contentMenuTriggerHint(true, false)).toBe('Opens a menu of things you can copy');
+  });
+
+  it('says actions when there is nothing to copy', () => {
+    expect(contentMenuTriggerLabel(false, true, 'prompt')).toBe('Options for this prompt');
+    expect(contentMenuTriggerLabel(false, false, 'prompt')).toBe('Options for this prompt');
+    expect(contentMenuTriggerHint(false, false)).toBe('Opens a menu of actions');
   });
 });

@@ -29,6 +29,10 @@ const mockVisitButton = jest.fn((_props: unknown) => null);
 const mockRecentVisits = jest.fn((_props: unknown) => null);
 jest.mock('../../visit/VisitButton', () => ({ VisitButton: (props: unknown) => mockVisitButton(props) }));
 jest.mock('../../visit/RecentVisits', () => ({ RecentVisits: (props: unknown) => mockRecentVisits(props) }));
+const mockLetterButton = jest.fn((_props: unknown) => null);
+const mockRecentLetters = jest.fn((_props: unknown) => null);
+jest.mock('../../letter/LetterButton', () => ({ LetterButton: (props: unknown) => mockLetterButton(props) }));
+jest.mock('../../letter/RecentLetters', () => ({ RecentLetters: (props: unknown) => mockRecentLetters(props) }));
 
 const mockStore = useJournalStore as unknown as jest.Mock;
 const part = {
@@ -160,5 +164,29 @@ describe('PartDetail', () => {
     await render(<PartDetail />);
     expect(screen.getAllByLabelText('Loading').length).toBeGreaterThan(0);
     expect(screen.queryByText('Part not found')).toBeNull();
+  });
+});
+
+describe('unsent letters on part detail (GOO-787)', () => {
+  it('offers a letter to this part, and lists its letters as rows beside the Visits', async () => {
+    mountStore();
+    await render(<PartDetail />);
+    await waitFor(() => expect(mockLetterButton).toHaveBeenCalled());
+    expect(mockLetterButton).toHaveBeenLastCalledWith({ kind: 'part', partId: 'part-1', name: 'The Planner' });
+    expect(mockRecentLetters).toHaveBeenLastCalledWith({ partId: 'part-1' });
+  });
+
+  // Self is not a part (decision 017), and the server refuses a letter to or from one named so.
+  it.each(['Self', 'Myself'])('offers no letter on a part named %s', async (name) => {
+    mountStore({ parts: [{ ...part, name, canonicalName: name }] });
+    await render(<PartDetail />);
+    await waitFor(() => expect(mockRecentLetters).toHaveBeenCalled());
+    expect(mockLetterButton).not.toHaveBeenCalled();
+  });
+
+  it('adds no letter count to the stats', async () => {
+    mountStore();
+    await render(<PartDetail />);
+    expect(screen.queryByText(/letters?\b/i)).toBeNull();
   });
 });

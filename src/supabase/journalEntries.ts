@@ -3,7 +3,7 @@ import * as Sentry from '@sentry/react-native';
 import { supabase, requireSupabaseSession } from './config';
 import { SESSION_MISMATCH, withExpectedCaller } from './expectedCaller';
 import { letterRpcArgs } from './letterRpcArgs';
-import { isMissingRpcError } from './schemaErrors';
+import { isMissingLetterColumnError, isMissingRpcError } from './schemaErrors';
 import { fromPostgrestError } from '../utils/errors';
 import { rowToEntry, type EntryRow } from './mappers';
 import type { JournalEntry } from '../data/model';
@@ -275,18 +275,34 @@ export async function submitAudioEntry(
 // can match paged-in entries (GOO-311). supabase-js infers the to-one `parts`
 // embed as an array; PostgREST returns a single object at runtime (entry_parts →
 // parts is many-to-one), which EntryRow models — hence the cast-through-unknown.
-const ENTRIES_SELECT =
+const LEGACY_ENTRIES_SELECT =
   'id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,reflection,created_at,updated_at,entry_parts(parts(role_category,name))';
+/** The unsent letter's addressee (GOO-787), so the feed and entry detail can show it. */
+const ENTRIES_SELECT = `${LEGACY_ENTRIES_SELECT},letter_kind,letter_part_id,letter_person_id,letter_addressee_name`;
+
+type EntriesSelect = (columns: string) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
+
+/**
+ * Reads entries with the letter columns, and again without them only while the database has not
+ * run the letter migration (isMissingLetterColumnError): the journal still loads, with no letter
+ * shown. Every other error surfaces.
+ */
+async function selectEntriesWithLetterFallback(select: EntriesSelect): Promise<JournalEntry[]> {
+  let { data, error } = await select(ENTRIES_SELECT);
+  if (error && isMissingLetterColumnError(error)) ({ data, error } = await select(LEGACY_ENTRIES_SELECT));
+  if (error) throw fromPostgrestError(error);
+  return (data as unknown as EntryRow[]).map(rowToEntry);
+}
 
 export async function loadEntries(limit = 50): Promise<JournalEntry[]> {
   await requireSupabaseSession();
-  const { data, error } = await supabase
-    .from('entries')
-    .select(ENTRIES_SELECT)
-    .order('created_at', { ascending: false })
-    .limit(limit);
-  if (error) throw fromPostgrestError(error);
-  return (data as unknown as EntryRow[]).map(rowToEntry);
+  return selectEntriesWithLetterFallback((columns) =>
+    supabase
+      .from('entries')
+      .select(columns)
+      .order('created_at', { ascending: false })
+      .limit(limit),
+  );
 }
 
 /** Next page for the feed's infinite scroll: entries strictly older than the
@@ -295,14 +311,14 @@ export async function loadEntries(limit = 50): Promise<JournalEntry[]> {
  *  window the way an offset would. */
 export async function loadMoreEntries(beforeCreatedAt: string, limit = 20): Promise<JournalEntry[]> {
   await requireSupabaseSession();
-  const { data, error } = await supabase
-    .from('entries')
-    .select(ENTRIES_SELECT)
-    .lt('created_at', beforeCreatedAt)
-    .order('created_at', { ascending: false })
-    .limit(limit);
-  if (error) throw fromPostgrestError(error);
-  return (data as unknown as EntryRow[]).map(rowToEntry);
+  return selectEntriesWithLetterFallback((columns) =>
+    supabase
+      .from('entries')
+      .select(columns)
+      .lt('created_at', beforeCreatedAt)
+      .order('created_at', { ascending: false })
+      .limit(limit),
+  );
 }
 
 /** Re-run the pipeline for an existing entry (resets status + re-enqueues, server-side). */

@@ -1,5 +1,6 @@
 import {
   rowToEntry,
+  rowToLetter,
   rowToPart,
   rowToMention,
   normalizeMentionKind,
@@ -25,7 +26,34 @@ const baseEntry: EntryRow = {
   updated_at: '2026-06-21T01:00:00.000Z',
 };
 
+describe('rowToLetter (GOO-787)', () => {
+  it('reads each kind with its snapshot name and roster id', () => {
+    expect(rowToLetter({ letter_kind: 'to_part', letter_part_id: 'p1', letter_addressee_name: 'The Critic' }))
+      .toEqual({ kind: 'to_part', partId: 'p1', name: 'The Critic' });
+    expect(rowToLetter({ letter_kind: 'to_person', letter_person_id: 'm1', letter_addressee_name: 'Maya' }))
+      .toEqual({ kind: 'to_person', personId: 'm1', name: 'Maya' });
+    expect(rowToLetter({ letter_kind: 'to_person', letter_addressee_name: 'Sam' })).toEqual({ kind: 'to_person', name: 'Sam' });
+    expect(rowToLetter({ letter_kind: 'to_self_future', letter_part_id: null, letter_person_id: null, letter_addressee_name: null }))
+      .toEqual({ kind: 'to_self_future' });
+  });
+
+  it('reads no letter from a plain take, a missing column or a kind this bundle does not know', () => {
+    expect(rowToLetter({})).toBeUndefined();
+    expect(rowToLetter({ letter_kind: null })).toBeUndefined();
+    expect(rowToLetter({ letter_kind: 'to_the_moon', letter_addressee_name: 'Moon' })).toBeUndefined();
+  });
+
+  it('treats an empty name or id as absent', () => {
+    expect(rowToLetter({ letter_kind: 'from_part', letter_part_id: '', letter_addressee_name: '' })).toEqual({ kind: 'from_part' });
+  });
+});
+
 describe('rowToEntry', () => {
+  it('carries the letter only for a letter entry (GOO-787)', () => {
+    expect(rowToEntry({ ...baseEntry, letter_kind: 'to_self_past' }).letter).toEqual({ kind: 'to_self_past' });
+    expect('letter' in rowToEntry(baseEntry)).toBe(false);
+  });
+
   it('prefers cleaned transcript and maps analysis + dates', () => {
     const e = rowToEntry(baseEntry);
     expect(e.transcript).toBe('cleaned');

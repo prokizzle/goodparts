@@ -34,6 +34,7 @@ import {
 import { mergeClaimFailureWarning } from '../services/anonymousDataGuard';
 import {
   finalizeSubmittedEntry,
+  placeholderLetter,
   submitEntryWithTimeout,
   submitFirebaseTextEntry,
   supabaseSubmitOptions,
@@ -522,6 +523,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     return finalizeSubmittedEntry(submitDeps, entryId, hooks, {
       transcript: trimmed,
       status: 'received',
+      letter: placeholderLetter(hooks?.addressee, USE_SUPABASE),
     });
   },
 
@@ -553,6 +555,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     return finalizeSubmittedEntry(submitDeps, entryId, hooks, {
       transcript: '',
       status: 'transcribing',
+      letter: placeholderLetter(hooks?.addressee, true),
     });
   },
 

@@ -3,6 +3,7 @@ import { addDoc, collection, Timestamp } from 'firebase/firestore';
 import {
   captureSubmitFailure,
   finalizeSubmittedEntry,
+  placeholderLetter,
   submitEntryWithTimeout,
   submitFirebaseTextEntry,
   supabaseSubmitOptions,
@@ -272,5 +273,40 @@ describe('supabaseSubmitOptions', () => {
     ['a null addressee', { addressee: null }],
   ])('is undefined for %s', (_label, hooks) => {
     expect(supabaseSubmitOptions(hooks)).toBeUndefined();
+  });
+});
+
+// GOO-787 review: a letter whose reload missed its row still reads as a letter, so the feed shows
+// its tag at once and entry detail stays copy-only, never offering the share sheet.
+describe('a letter\'s placeholder', () => {
+  it('carries the letter it was submitted as', async () => {
+    const entries: FSEntry[] = [];
+    const letter = { kind: 'to_part' as const, partId: 'p1' };
+    await finalizeSubmittedEntry(depsOver(entries), 'e1', undefined, { transcript: '', status: 'transcribing', letter });
+    expect(entries).toEqual([{ id: 'e1', transcript: '', status: 'transcribing', createdAt: expect.any(Date), letter }]);
+  });
+
+  it('adds no letter to a plain take\'s placeholder', async () => {
+    const entries: FSEntry[] = [];
+    await finalizeSubmittedEntry(depsOver(entries), 'e1', undefined, { transcript: 'hi', status: 'received' });
+    expect('letter' in entries[0]).toBe(false);
+  });
+
+  it.each([
+    ['a part by id', { kind: 'to_part', partId: 'p1' }, { kind: 'to_part', partId: 'p1' }],
+    ['a part not yet on the roster', { kind: 'from_part', pendingPartName: 'The Worrier' }, { kind: 'from_part', name: 'The Worrier' }],
+    ['a person by id', { kind: 'to_person', personId: 'm1' }, { kind: 'to_person', personId: 'm1' }],
+    ['a person by name', { kind: 'to_person', personName: 'Sam' }, { kind: 'to_person', name: 'Sam' }],
+    ['a past self', { kind: 'to_self_past' }, { kind: 'to_self_past' }],
+  ] as const)('reads %s as the letter the server stores', (_label, addressee, letter) => {
+    expect(placeholderLetter(addressee, true)).toEqual(letter);
+  });
+
+  it.each([
+    ['no addressee', undefined, true],
+    ['a null addressee', null, true],
+    ['the Firebase fallback, which stores a plain take', { kind: 'to_self_future' } as const, false],
+  ])('is no letter for %s', (_label, addressee, lettersStored) => {
+    expect(placeholderLetter(addressee, lettersStored)).toBeUndefined();
   });
 });

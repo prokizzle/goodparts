@@ -196,3 +196,18 @@ export function composeShareText(
 export function defaultShareFields(fields: readonly CopyableField[]): CopyableField[] {
   return [...fields];
 }
+
+/**
+ * The menu trigger's accessible name. It says what the sheet holds: copy and share, copy only for
+ * content that is never shared (an unsent letter, GOO-787), or actions when there is nothing to copy.
+ */
+export function contentMenuTriggerLabel(hasFields: boolean, shareable: boolean, contentLabel: string): string {
+  if (!hasFields) return `Options for this ${contentLabel}`;
+  return shareable ? `Copy or share this ${contentLabel}` : `Copy from this ${contentLabel}`;
+}
+
+/** The trigger's hint, matching what the sheet actually contains. */
+export function contentMenuTriggerHint(hasFields: boolean, shareable: boolean): string {
+  if (!hasFields) return 'Opens a menu of actions';
+  return shareable ? 'Opens a menu of things you can copy or share' : 'Opens a menu of things you can copy';
+}

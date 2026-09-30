@@ -392,6 +392,33 @@ describe('loadEntries', () => {
     mockFake.on(table('entries'), { data: null, error: PG_ERROR });
     await expect(loadEntries()).rejects.toThrow('permission denied [code=42501]');
   });
+
+  // GOO-787: the feed shows an unsent letter's addressee.
+  it('reads the letter columns and maps a letter entry', async () => {
+    mockFake.on(table('entries'), {
+      data: [{ ...ROW, letter_kind: 'to_part', letter_part_id: 'p1', letter_person_id: null, letter_addressee_name: 'The Critic' }],
+      error: null,
+    });
+    const [entry] = await loadEntries();
+    expect(opArgs(onlyCall(), 'select')?.[0]).toMatch(/,letter_kind,letter_part_id,letter_person_id,letter_addressee_name$/);
+    expect(entry.letter).toEqual({ kind: 'to_part', partId: 'p1', name: 'The Critic' });
+  });
+
+  it('reads again without the letter columns while the database has none, so the journal still loads', async () => {
+    mockFake.once(table('entries'), { data: null, error: { message: 'column entries.letter_kind does not exist', code: '42703' } });
+    mockFake.on(table('entries'), { data: [ROW], error: null });
+    const entries = await loadEntries();
+    expect(mockFake.calls).toHaveLength(2);
+    expect(opArgs(mockFake.calls[1], 'select')?.[0]).not.toContain('letter_');
+    expect(opArgs(mockFake.calls[1], 'limit')).toEqual([50]);
+    expect(entries.map((e) => e.id)).toEqual(['e1']);
+  });
+
+  it('surfaces any other missing column rather than hiding it', async () => {
+    mockFake.on(table('entries'), { data: null, error: { message: 'column entries.title does not exist', code: '42703' } });
+    await expect(loadEntries()).rejects.toThrow('column entries.title does not exist');
+    expect(mockFake.calls).toHaveLength(1);
+  });
 });
 
 describe('loadMoreEntries', () => {
@@ -414,6 +441,14 @@ describe('loadMoreEntries', () => {
   it('surfaces a read error', async () => {
     mockFake.on(table('entries'), { data: null, error: { message: 'timeout', hint: 'retry' } });
     await expect(loadMoreEntries('cursor')).rejects.toThrow('timeout [hint=retry]');
+  });
+
+  it('pages again without the letter columns while the database has none (GOO-787)', async () => {
+    mockFake.once(table('entries'), { data: null, error: { message: 'column entries.letter_kind does not exist', code: '42703' } });
+    mockFake.on(table('entries'), { data: [ROW], error: null });
+    await expect(loadMoreEntries('cursor', 3)).resolves.toHaveLength(1);
+    expect(opArgs(mockFake.calls[1], 'lt')).toEqual(['created_at', 'cursor']);
+    expect(opArgs(mockFake.calls[1], 'limit')).toEqual([3]);
   });
 });
 

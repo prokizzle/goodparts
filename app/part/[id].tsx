@@ -26,6 +26,9 @@ import { ContentMenu } from '../../src/components/ContentMenu';
 import { ReflectButton } from '../../src/components/ReflectButton';
 import { VisitButton } from '../../src/components/visit/VisitButton';
 import { RecentVisits } from '../../src/components/visit/RecentVisits';
+import { LetterButton } from '../../src/components/letter/LetterButton';
+import { RecentLetters } from '../../src/components/letter/RecentLetters';
+import { isSelfName } from '../../src/services/unsentLetterAddressee';
 import { partSubject } from '../../src/data/reflectSubject';
 import { partFields } from '../../src/services/contentActions';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
@@ -207,6 +210,9 @@ export default function PartDetail() {
         <View style={styles.invitations}>
           <ReflectButton subject={partSubject(part)} />
           <VisitButton partId={part.id} partName={part.name} roleCategory={part.roleCategory} />
+          {/* An unsent letter to this part (GOO-787), a neutral pill beside the Visit. Never on a
+              part named Self: Self is not a part (decision 017), and the letter door refuses it. */}
+          {isSelfName(part.name) ? null : <LetterButton kind="part" partId={part.id} name={part.name} />}
         </View>
 
         <View style={styles.statsRow}>
@@ -232,6 +238,8 @@ export default function PartDetail() {
 
         {/* Rows only, and nothing at all until there is a Visit: no count joins the stats. */}
         <RecentVisits partId={part.id} />
+        {/* Letters to or from this part (GOO-787): rows only, and no count joins the stats. */}
+        <RecentLetters partId={part.id} />
 
         <SectionHead title="Where it showed up" style={styles.section} />
         {appearanceLoad.view.status === 'loading' ? (

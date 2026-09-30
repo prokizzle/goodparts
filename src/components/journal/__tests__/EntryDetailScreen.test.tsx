@@ -25,7 +25,9 @@ jest.mock('../../../theme/ThemeContext', () => {
   const { Colors: palette, makeRoles } = jest.requireActual('../../../design-tokens/colors');
   return { useTheme: () => ({ colors: palette, roles: makeRoles(palette), type: makeTypography(palette) }) };
 });
-jest.mock('../../ContentMenu', () => ({ ContentMenu: () => null }));
+// Records its props, so a letter can be held to copy-only (GOO-787).
+const mockContentMenu = jest.fn((_props: unknown) => null);
+jest.mock('../../ContentMenu', () => ({ ContentMenu: (props: unknown) => mockContentMenu(props) }));
 jest.mock('../../ReflectButton', () => ({ ReflectButton: () => null }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../../services/firstCompletionSeen', () => ({ markFirstCompletionSeen: jest.fn() }));
@@ -347,5 +349,29 @@ describe('EntryDetail', () => {
       expect(screen.getByText(CRISIS_RESOURCES.heading)).toBeTruthy();
       expect(screen.queryByText(CRISIS_RESOURCES.fallback)).toBeNull();
     });
+  });
+});
+
+// GOO-787: an unsent letter says who it is to, and never leaves through the share sheet.
+describe('EntryDetail, an unsent letter', () => {
+  const letterEntry = { ...entry('entry-1', 'enriched'), letter: { kind: 'to_part', partId: 'p1', name: 'The Critic' } };
+
+  it('names who the letter is to, by the part’s current name', async () => {
+    mountStore({ entries: [letterEntry], parts: [{ id: 'p1', name: 'The Inner Critic' }], mentions: [] });
+    await render(<EntryDetail />);
+    expect(screen.getByText('Unsent letter · To The Inner Critic')).toBeTruthy();
+  });
+
+  it('offers copy but never share', async () => {
+    mountStore({ entries: [letterEntry], parts: [], mentions: [] });
+    await render(<EntryDetail />);
+    expect(mockContentMenu).toHaveBeenLastCalledWith(expect.objectContaining({ shareable: false }));
+  });
+
+  it('leaves a plain entry shareable, with no letter line', async () => {
+    mountStore();
+    await render(<EntryDetail />);
+    expect(mockContentMenu).toHaveBeenLastCalledWith(expect.objectContaining({ shareable: true }));
+    expect(screen.queryByText(/Unsent letter/)).toBeNull();
   });
 });

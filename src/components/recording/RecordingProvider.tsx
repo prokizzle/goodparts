@@ -80,8 +80,8 @@ interface BeginRecordOptions {
   /**
    * Who this take is addressed to when it is an unsent letter (GOO-786). Captured at dispatch and
    * carried on the persisted job to the letter RPC, exactly as {@link subject} is. Validate it with
-   * validateUnsentLetterAddressee first; the drain re-validates and drops anything invalid. No
-   * screen sets it yet (the compose flow is GOO-787).
+   * validateUnsentLetterAddressee first; the drain re-validates and drops anything invalid. The
+   * unsent-letter screen (app/letter.tsx, GOO-787) sets it.
    */
   addressee?: UnsentLetterAddressee | null;
   /** Use the compact, non-waveform recording surface for eyes-closed entry points. */

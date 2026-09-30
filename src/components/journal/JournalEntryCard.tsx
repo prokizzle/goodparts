@@ -6,6 +6,8 @@ import { FontFamilies } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { PressableSurface, SurfaceCard } from '../primitives';
 import { formatEntryDate, entrySnippet, entryStatusHint } from './journalEntrySelectors';
+import { LetterTag, useLetterLabel } from '../letter/LetterTag';
+import { LETTER_LABELS } from '../letter/letterCopy';
 
 interface JournalEntryCardProps {
   entry: JournalEntry;
@@ -22,6 +24,8 @@ export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
   const hint = entryStatusHint(entry.status);
   // errorText, not error: `error` is the fill colour and fails AA as copy.
   const hintColor = hint?.tone === 'error' ? colors.errorText : colors.textMuted;
+  // An unsent letter says who it is to (GOO-787), on the card and in its spoken name.
+  const letterLabel = useLetterLabel(entry.letter);
   const body = (
     <>
       <View style={styles.entryMetaRow}>
@@ -35,6 +39,7 @@ export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
         )}
         {onPress && <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />}
       </View>
+      {letterLabel ? <LetterTag label={letterLabel} style={styles.letterTag} /> : null}
       {entry.title ? (
         <Text style={styles.entryTitle} numberOfLines={1}>
           {entry.title}
@@ -63,7 +68,11 @@ export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
       elevated={false}
       style={styles.entryCard}
       accessibilityLabel={
-        entry.title ? `${entry.title}, journal entry from ${fmt.date}` : `Journal entry from ${fmt.date}`
+        letterLabel
+          ? LETTER_LABELS.card(letterLabel, fmt.date)
+          : entry.title
+            ? `${entry.title}, journal entry from ${fmt.date}`
+            : `Journal entry from ${fmt.date}`
       }
     >
       {body}
@@ -101,6 +110,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       fontSize: 11.5,
       fontWeight: '600',
     },
+    letterTag: { marginTop: Spacing.sm },
     entryTitle: {
       marginTop: Spacing.sm,
       fontFamily: FontFamilies.sansBold,

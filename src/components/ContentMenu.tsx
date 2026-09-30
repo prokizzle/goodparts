@@ -11,6 +11,8 @@ import { GoodPartsIcon } from './GoodPartsIcon';
 import { ActiveOpacity } from '../design-tokens/interaction';
 import {
   composeShareText,
+  contentMenuTriggerHint,
+  contentMenuTriggerLabel,
   defaultShareFields,
   type CopyableField,
 } from '../services/contentActions';
@@ -61,6 +63,11 @@ interface ContentMenuProps {
   triggerLabel?: string;
   /** Dims the trigger and ignores taps, for a moment when the menu's actions must not run. */
   disabled?: boolean;
+  /**
+   * False for content that must never leave the app through the share sheet: an unsent letter
+   * (GOO-787, backend decision 019). The menu then offers copy only, and says so.
+   */
+  shareable?: boolean;
 }
 
 export function ContentMenu({
@@ -70,6 +77,7 @@ export function ContentMenu({
   actions = [],
   triggerLabel,
   disabled = false,
+  shareable = true,
 }: ContentMenuProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
@@ -119,16 +127,11 @@ export function ContentMenu({
         accessibilityState={{ disabled }}
         style={styles.trigger}
         accessibilityRole="button"
-        accessibilityLabel={
-          triggerLabel ??
-          (fields.length > 0 ? `Copy or share this ${contentLabel}` : `Options for this ${contentLabel}`)
-        }
+        accessibilityLabel={triggerLabel ?? contentMenuTriggerLabel(fields.length > 0, shareable, contentLabel)}
         // Three dots read as "dot dot dot" without this. The hint has to match what the
         // sheet actually contains — promising copy and share to someone whose only option
         // is an action is worse than saying nothing.
-        accessibilityHint={
-          fields.length > 0 ? 'Opens a menu of things you can copy or share' : 'Opens a menu of actions'
-        }
+        accessibilityHint={contentMenuTriggerHint(fields.length > 0, shareable)}
       >
         <GoodPartsIcon name="more" size={18} color={disabled ? colors.textMuted : colors.textSecondary} />
       </TouchableOpacity>
@@ -164,7 +167,7 @@ export function ContentMenu({
                 </TouchableOpacity>
               ))}
 
-              {fields.length > 0 && (
+              {fields.length > 0 && shareable && (
                 <TouchableOpacity activeOpacity={ActiveOpacity}
                   style={[styles.row, styles.shareRow]}
                   onPress={() => void share()}

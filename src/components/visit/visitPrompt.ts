@@ -101,3 +101,16 @@ export function visitPromptChoice(
   const offered = unblendingPromptsFor(visitRoleKey(roleCategory)).find((p) => allowed || !p.exileForward);
   return offered ? { kind: 'ready', prompt: offered } : UNAVAILABLE;
 }
+
+/** A read that grants nothing, for a surface that reads no consent. */
+const NO_GRANT: ConsentRead = { kind: 'settled', status: null };
+
+/**
+ * Whether a part's role has a Visit prompt that asks no go-deeper consent: no for an exile, whose
+ * one prompt turns toward the hurt. A surface that reads no consent offers only such parts, and the
+ * part detail stays the only door to an exile (the self-finding handoff GOO-707, the letter picker
+ * GOO-787).
+ */
+export function roleOpenWithoutConsent(roleCategory: string | null | undefined): boolean {
+  return visitPromptChoice(roleCategory, NO_GRANT).kind === 'ready';
+}

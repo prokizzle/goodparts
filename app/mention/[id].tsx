@@ -26,6 +26,8 @@ import { useTheme } from '../../src/theme/ThemeContext';
 import type { RelatedPart } from '../../src/supabase/journal';
 import { ContentMenu } from '../../src/components/ContentMenu';
 import { ReflectButton } from '../../src/components/ReflectButton';
+import { LetterButton } from '../../src/components/letter/LetterButton';
+import { RecentLetters } from '../../src/components/letter/RecentLetters';
 import { mentionSubject } from '../../src/data/reflectSubject';
 import { mentionFields } from '../../src/services/contentActions';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
@@ -388,7 +390,14 @@ export default function MentionDetail() {
             .catch(() => Alert.alert('Could not update', 'The relationship change did not save. Please try again.'));
         }}
       />
-        {!editing && <ReflectButton subject={mentionSubject(mention)} style={styles.reflect} />}
+        {!editing && (
+          <View style={styles.invitations}>
+            <ReflectButton subject={mentionSubject(mention)} />
+            {/* An unsent letter to this person (GOO-787). People only: a letter is never to a
+                pet, a place or a situation, and the letter door refuses one. */}
+            {mention.type === 'person' ? <LetterButton kind="person" personId={mention.id} name={mention.name} /> : null}
+          </View>
+        )}
 
         <View style={styles.statsRow}>
           {mention.frequency != null && (
@@ -410,6 +419,9 @@ export default function MentionDetail() {
             </View>
           )}
         </View>
+
+        {/* Letters to this person (GOO-787): rows only, and no count joins the stats. */}
+        {mention.type === 'person' ? <RecentLetters personId={mention.id} /> : null}
 
         {relatedLoad.view.status === 'error' && (
           <>
@@ -543,7 +555,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
     },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
     card: { padding: Spacing.cardPadding, marginTop: Spacing.lg },
-    reflect: { marginTop: Spacing.lg, alignSelf: 'flex-start' },
+    invitations: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.sm, marginTop: Spacing.lg },
     statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xl, marginTop: Spacing.lg },
     stat: { gap: 2 },
     // Counts and dates: tabular so the stats sit on even digit widths.

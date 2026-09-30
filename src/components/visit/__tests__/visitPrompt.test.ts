@@ -3,6 +3,7 @@ import {
   consentReadWithChange,
   mayOfferExileForward,
   roleOffersExileForward,
+  roleOpenWithoutConsent,
   visitConsentNeeded,
   visitPromptChoice,
   visitRoleKey,
@@ -121,6 +122,16 @@ describe('mayOfferExileForward', () => {
     expect(mayOfferExileForward(settled(null))).toBe(false);
     expect(mayOfferExileForward(LOADING)).toBe(false);
     expect(mayOfferExileForward(NOT_NEEDED)).toBe(false);
+  });
+});
+
+describe('roleOpenWithoutConsent', () => {
+  it('is no for an exile and yes for every other role, known or not', () => {
+    expect(roleOpenWithoutConsent('exile')).toBe(false);
+    expect(roleOpenWithoutConsent(' EXILE ')).toBe(false);
+    for (const role of ['manager', 'firefighter', 'protector', 'unknown', 'something new', null, undefined]) {
+      expect(roleOpenWithoutConsent(role)).toBe(true);
+    }
   });
 });
 

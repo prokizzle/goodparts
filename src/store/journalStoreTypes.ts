@@ -1,3 +1,4 @@
+import type { EntryLetter } from '../data/model';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
 import type { UnsentLetterAddressee } from '../services/unsentLetterAddressee';
 import type { PendingTranscription } from './pendingTranscriptions';
@@ -96,6 +97,8 @@ export interface FSEntry {
   createdAtIso?: string;
   updatedAt?: Date;
   analysisError?: string;
+  /** Set only for an unsent letter (GOO-787). */
+  letter?: EntryLetter;
 }
 
 export interface JournalState {

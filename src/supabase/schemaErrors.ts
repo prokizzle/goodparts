@@ -35,6 +35,17 @@ export function isMissingInsightDetailColumnError(error: unknown): boolean {
 }
 
 /**
+ * True only while the app is ahead of the migration that adds the unsent-letter columns
+ * (20260930000001, GOO-786). The migration applies on merge, so the window is minutes, but a
+ * select naming a missing column fails whole and would blank the journal.
+ */
+export function isMissingLetterColumnError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  return code === '42703' && typeof message === 'string' && message.includes('letter_');
+}
+
+/**
  * PostgREST's answer when a function is not in its schema cache, and Postgres' own
  * undefined_function for a request that gets past it. Either one means this bundle is
  * talking to a database that has not run the migration creating the function.

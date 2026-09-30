@@ -1,7 +1,9 @@
 // Pure mappers: Supabase (snake_case Postgres) rows → the app's model types.
 // Kept separate from the network client so they're unit-testable + covered.
 
+import { UNSENT_LETTER_ADDRESSEE_KINDS, type UnsentLetterAddresseeKind } from '../services/unsentLetterAddressee';
 import type {
+  EntryLetter,
   JournalEntry,
   Part,
   Mention,
@@ -28,6 +30,35 @@ export interface EntryRow {
   // linked part's role (null when the part was deleted — FK SET NULL). Drives
   // both partsCount (row count) and per-entry role filtering.
   entry_parts?: { parts: { role_category: string; name: string } | null }[] | null;
+  /** GOO-786/787. Optional: a select that falls back without them (or predates them) omits them. */
+  letter_kind?: string | null;
+  letter_part_id?: string | null;
+  letter_person_id?: string | null;
+  letter_addressee_name?: string | null;
+}
+
+/** The letter columns of an entries row, as a read that wants to know a letter's addressee. */
+export type EntryLetterColumns = Pick<
+  EntryRow,
+  'letter_kind' | 'letter_part_id' | 'letter_person_id' | 'letter_addressee_name'
+>;
+
+function isLetterKind(value: unknown): value is UnsentLetterAddresseeKind {
+  return (UNSENT_LETTER_ADDRESSEE_KINDS as readonly unknown[]).includes(value);
+}
+
+/**
+ * An entry's unsent letter (GOO-787), or undefined for a plain take. A kind this bundle does not
+ * know reads as a plain take rather than a letter it cannot label. Empty strings are absent.
+ */
+export function rowToLetter(r: EntryLetterColumns): EntryLetter | undefined {
+  if (!isLetterKind(r.letter_kind)) return undefined;
+  return {
+    kind: r.letter_kind,
+    ...(r.letter_addressee_name ? { name: r.letter_addressee_name } : {}),
+    ...(r.letter_part_id ? { partId: r.letter_part_id } : {}),
+    ...(r.letter_person_id ? { personId: r.letter_person_id } : {}),
+  };
 }
 
 export interface PartRow {
@@ -124,7 +155,13 @@ export function rowToEntry(r: EntryRow): JournalEntry {
           }
         : undefined,
     analysisError: r.analysis_error ?? undefined,
+    ...letterField(r),
   };
+}
+
+function letterField(r: EntryLetterColumns): { letter?: EntryLetter } {
+  const letter = rowToLetter(r);
+  return letter ? { letter } : {};
 }
 
 export function rowToPart(r: PartRow): Part {

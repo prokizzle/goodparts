@@ -1,5 +1,6 @@
 import {
   MAX_ADDRESSEE_NAME_CHARS,
+  isSelfName,
   UNSENT_LETTER_ADDRESSEE_KINDS,
   validateUnsentLetterAddressee,
   type UnsentLetterAddressee,
@@ -254,5 +255,15 @@ describe('validateUnsentLetterAddressee — never sent', () => {
     // @ts-expect-error — person kind is id XOR name, never both
     const both: UnsentLetterAddressee = { kind: 'to_person', personId: 'm1', personName: 'Rose' };
     expect([letter, withSend, both]).toHaveLength(3);
+  });
+});
+
+describe('isSelfName (GOO-787: the compose picker leaves such a part out)', () => {
+  it.each(['Self', 'self', 'The Self', 'Myself', 'Self.', '"Self"', 'the-self'])('reads %s as Self', (name) => {
+    expect(isSelfName(name)).toBe(true);
+  });
+
+  it.each(['The Critic', 'Selfish One', 'Herself', ''])('reads %s as a part name', (name) => {
+    expect(isSelfName(name)).toBe(false);
   });
 });

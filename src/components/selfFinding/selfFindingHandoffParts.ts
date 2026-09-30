@@ -15,13 +15,10 @@
 
 import type { FSPart } from '../../store/journalStoreTypes';
 import { detectCrisisSignal } from '../../services/crisisSignal';
-import { visitPromptChoice, type ConsentRead } from '../visit/visitPrompt';
+import { roleOpenWithoutConsent } from '../visit/visitPrompt';
 
 /** A short list: the parts seen most recently. The part list in Settings has the rest. */
 export const HANDOFF_PART_LIMIT = 5;
-
-/** The practice reads no consent, so it offers only what a Visit may ask without one. */
-const NO_GRANT: ConsentRead = { kind: 'settled', status: null };
 
 /** Undated parts sort last. Zero, not a subtraction, for two of them: -Infinity minus itself is NaN. */
 const seenAt = (part: FSPart): number => part.lastSeen?.getTime() ?? Number.NEGATIVE_INFINITY;
@@ -30,7 +27,7 @@ const newestFirst = (a: FSPart, b: FSPart): number => (seenAt(a) === seenAt(b) ?
 export function handoffParts(parts: readonly FSPart[], limit: number = HANDOFF_PART_LIMIT): FSPart[] {
   // filter returns a new array, so the sort never reorders the store's.
   return parts
-    .filter((part) => visitPromptChoice(part.roleCategory, NO_GRANT).kind === 'ready')
+    .filter((part) => roleOpenWithoutConsent(part.roleCategory))
     .sort(newestFirst)
     .slice(0, limit);
 }

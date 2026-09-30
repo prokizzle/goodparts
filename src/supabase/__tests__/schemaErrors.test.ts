@@ -1,6 +1,7 @@
 import {
   isMissingEmbedError,
   isMissingInsightDetailColumnError,
+  isMissingLetterColumnError,
   isMissingRpcError,
   PGRST_MISSING_RELATIONSHIP,
 } from '../schemaErrors';
@@ -67,6 +68,17 @@ describe('isMissingInsightDetailColumnError', () => {
     expect(isMissingInsightDetailColumnError({ code: '42703' })).toBe(false);
     expect(isMissingInsightDetailColumnError({ code: '42501', message: 'detail_body' })).toBe(false);
     expect(isMissingInsightDetailColumnError(null)).toBe(false);
+  });
+});
+
+describe('isMissingLetterColumnError (GOO-787)', () => {
+  it('matches only an undefined letter column', () => {
+    expect(isMissingLetterColumnError({ code: '42703', message: 'column entries.letter_kind does not exist' })).toBe(true);
+    expect(isMissingLetterColumnError({ code: '42703', message: 'column entries.title does not exist' })).toBe(false);
+    expect(isMissingLetterColumnError({ code: '42703' })).toBe(false);
+    expect(isMissingLetterColumnError({ code: '42501', message: 'letter_kind' })).toBe(false);
+    expect(isMissingLetterColumnError(null)).toBe(false);
+    expect(isMissingLetterColumnError('letter_kind')).toBe(false);
   });
 });
 

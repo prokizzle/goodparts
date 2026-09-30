@@ -26,6 +26,7 @@ import {
   TranscribeOwnershipMismatchError,
 } from '../transcription/cloudAssemblyAI';
 import { normalizeRecordingError } from '../recordingUtils';
+import { LETTER_COPY } from '../../components/letter/letterCopy';
 import { drainStepForOwnership } from './ownership';
 import { notifyFailed } from './notifications';
 import { registerReconnectDrain } from './network';
@@ -56,7 +57,7 @@ export async function handleTranscriptionFailure(job: TranscriptionJob, e: unkno
     return 'continue';
   }
   if (shouldDropLetterAddressee(e) && addresseeForJob(job) !== null) {
-    return dropLetterAddresseeAndRetry(job, e);
+    return holdRefusedLetter(job, e);
   }
   const gated = isExpectedGateRejection(e);
   if (__DEV__) {
@@ -102,31 +103,33 @@ export async function handleTranscriptionFailure(job: TranscriptionJob, e: unkno
 
 /**
  * The server refused this take's letter addressee (GOO-786): the part or person is no longer the
- * user's, or the shape is one it will not store. The recording is what matters, so the addressee is
- * dropped durably and the take goes straight back to the head of the queue to save as a plain take.
- * Never a loop: the retried job carries no addressee, so it cannot reach this branch again. The
- * uploaded audio was kept (no letter code proves no entry row), and the retry re-uploads to the
- * same key.
+ * user's, or the shape is one it will not store. The take is not saved as a plain one behind the
+ * user's back, since the letter screen told them a letter was on its way (GOO-787 review). The
+ * addressee is dropped durably and the take waits on its card, with a line that says it will be
+ * saved as a journal entry rather than a letter. The user's Retry saves it that way, and so does the
+ * next launch: startup hydration requeues every persisted job whose WAV survives, failed ones
+ * included, and this one no longer carries an addressee. As with a merged subject, the audio stays
+ * throughout: no letter code proves an entry row, and either path re-uploads to the same key.
  */
-async function dropLetterAddresseeAndRetry(job: TranscriptionJob, e: unknown): Promise<DrainIteration> {
+async function holdRefusedLetter(job: TranscriptionJob, e: unknown): Promise<DrainIteration> {
   const ownership = drainStepForOwnership(job);
   if (ownership !== 'proceed') return ownership;
   const dropped = await persistDroppedAddresseeFallback(job.jobId);
   Sentry.addBreadcrumb({
     category: 'transcription',
     level: 'info',
-    message: 'saving a letter take without the addressee the server refused',
+    message: 'holding a letter take whose addressee the server refused',
     data: { jobId: job.jobId, dropped, reason: (e as Error).message },
   });
-  if (queueRuntime.discardsInFlight.has(job.jobId)) {
-    queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
-    return 'continue';
+  if (!queueRuntime.discardsInFlight.has(job.jobId)) {
+    notifyFailed(
+      job.jobId,
+      dropped
+        ? LETTER_COPY.failedRecordingAddressee
+        : 'Your recording is safe, but we could not prepare it for retry. Please try again.',
+      job.uid,
+    );
   }
-  if (dropped) {
-    queueRuntime.queueState = deferJob(queueRuntime.queueState, job.jobId);
-    return 'continue';
-  }
-  notifyFailed(job.jobId, 'Your recording is safe, but we could not prepare it for retry. Please try again.', job.uid);
   queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
   return 'continue';
 }

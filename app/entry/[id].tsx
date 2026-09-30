@@ -15,6 +15,7 @@ import { useJournalStore } from '../../src/store/journalStore';
 import { isRunningStatus, stageLabelForStatus } from '../../src/data/pipelineUtils';
 import { formatEntryDate, statusBadge } from '../../src/components/journal/journalEntrySelectors';
 import { ContentMenu } from '../../src/components/ContentMenu';
+import { LetterTag, useLetterLabel } from '../../src/components/letter/LetterTag';
 import { ReflectButton } from '../../src/components/ReflectButton';
 import { SelectableReflectText } from '../../src/components/SelectableReflectText';
 import { entrySubject } from '../../src/data/reflectSubject';
@@ -127,6 +128,8 @@ export default function EntryDetail() {
   const rows = analysisRows.view.status === 'ready' ? analysisRows.view.value : null;
   const parts = rows?.parts ?? [];
   const persons = rows?.persons ?? [];
+  // Who an unsent letter is to (GOO-787), by the live roster name when the store still holds it.
+  const letterLabel = useLetterLabel(entry?.letter);
 
   if (!entry) {
     return (
@@ -204,10 +207,12 @@ export default function EntryDetail() {
         </View>
         {/* Renders nothing until there is something to copy — an entry still
             transcribing has no fields (GOO-366). */}
+        {/* An unsent letter is copy-only: it never leaves through the share sheet (GOO-787). */}
         <ContentMenu
           fields={entryFields(entry)}
           shareHeading={entry.title || fmt.date}
           contentLabel="entry"
+          shareable={!entry.letter}
         />
       </View>
 
@@ -219,6 +224,7 @@ export default function EntryDetail() {
         <Text style={[type.subheadline, styles.dateLine]}>
           {entry.title ? `${fmt.date} · ${fmt.time}` : fmt.time}
         </Text>
+        {letterLabel ? <LetterTag label={letterLabel} style={styles.letterTag} /> : null}
 
         {isProcessing && (
           <SurfaceCard style={styles.statusCard}>
@@ -442,6 +448,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   body: { paddingHorizontal: Spacing.screenHorizontal },
   // Date and time: tabular so digits don't jitter between entries.
   dateLine: { marginTop: Spacing.xs, fontVariant: ['tabular-nums'] },
+  letterTag: { marginTop: Spacing.sm },
   reflect: { marginTop: Spacing.xxl, alignSelf: 'flex-start' },
   // GOO-449: grouping is SHOWN by spacing, not asserted by the heading — a
   // section separates from the previous group by 32 and binds to its own

@@ -24,6 +24,11 @@ jest.mock('../../ContentMenu', () => ({ ContentMenu: () => null }));
 jest.mock('../../ReflectButton', () => ({ ReflectButton: () => null }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../RelationshipPicker', () => ({ RelationshipPicker: () => null }));
+// Stubs that record the props they render with (GOO-787).
+const mockLetterButton = jest.fn((_props: unknown) => null);
+const mockRecentLetters = jest.fn((_props: unknown) => null);
+jest.mock('../../letter/LetterButton', () => ({ LetterButton: (props: unknown) => mockLetterButton(props) }));
+jest.mock('../../letter/RecentLetters', () => ({ RecentLetters: (props: unknown) => mockRecentLetters(props) }));
 jest.mock('../mentionRename', () => ({
   isRenameDirty: () => true,
   planRename: () => ({ action: 'collision', collisionId: 'm2', existingLabel: 'Sam' }),
@@ -238,5 +243,28 @@ describe('MentionDetail', () => {
     expect(mergePersons).toHaveBeenCalledTimes(2);
     expect(mockBack).not.toHaveBeenCalled();
     alertSpy.mockRestore();
+  });
+});
+
+describe('unsent letters on person detail (GOO-787)', () => {
+  beforeEach(() => {
+    mockLetterButton.mockClear();
+    mockRecentLetters.mockClear();
+  });
+
+  it('offers a letter to a person, and lists their letters', async () => {
+    mountStore();
+    await render(<MentionDetail />);
+    await waitFor(() => expect(mockLetterButton).toHaveBeenCalled());
+    expect(mockLetterButton).toHaveBeenLastCalledWith({ kind: 'person', personId: 'm1', name: 'Sammy' });
+    expect(mockRecentLetters).toHaveBeenLastCalledWith({ personId: 'm1' });
+  });
+
+  it('offers no letter to a pet, a place or a situation', async () => {
+    mountStore({ mentions: [{ ...mention, type: 'pet' }] });
+    await render(<MentionDetail />);
+    await screen.findByText('Sammy');
+    expect(mockLetterButton).not.toHaveBeenCalled();
+    expect(mockRecentLetters).not.toHaveBeenCalled();
   });
 });

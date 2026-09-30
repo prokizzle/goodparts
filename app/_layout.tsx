@@ -327,6 +327,12 @@ function RootLayout() {
                       name="ask"
                       options={{ animation: "slide_from_right" }}
                     />
+                    {/* An unsent letter (GOO-787), from home, part or person detail. Pushed, like
+                    the Visit: its Record opens the recording sheet over it. */}
+                    <Stack.Screen
+                      name="letter"
+                      options={{ animation: "slide_from_right" }}
+                    />
                     {/* Settings sub-screens are nested route names (no settings/_layout
                     or settings/index, which would collide with the (tabs)/settings
                     route that owns /settings). */}

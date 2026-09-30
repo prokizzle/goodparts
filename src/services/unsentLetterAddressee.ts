@@ -103,9 +103,18 @@ function isDeliveryKey(key: string): boolean {
   return DELIVERY_KEY_PATTERN.test(key.toLowerCase().replace(/[^a-z0-9]/g, ''));
 }
 
+/**
+ * Whether a name spells Self, compared letters-only (`Myself`, `Self.`, `"Self"`). The compose
+ * flow (GOO-787) leaves such a roster part out of its picker, since the server refuses a letter to
+ * or from it (`letter_self_is_not_a_part`).
+ */
+export function isSelfName(name: string): boolean {
+  return SELF_NAMES.includes(name.toLowerCase().replace(/[^a-z]/g, ''));
+}
+
 function namesSelf(field: AddresseeField, value: string): boolean {
   if (field === 'partId') return value.toLowerCase() === RESERVED_SELF_PART_ID;
-  return SELF_NAMES.includes(value.toLowerCase().replace(/[^a-z]/g, ''));
+  return isSelfName(value);
 }
 
 /**

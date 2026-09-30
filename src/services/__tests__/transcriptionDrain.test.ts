@@ -2,6 +2,7 @@ import { fromPostgrestError } from '../../utils/errors';
 import { DAILY_LIMIT_MESSAGE, SAVE_GATE_MESSAGE } from '../recordingFlowMessages';
 import type { TranscriptionJob } from '../transcriptionQueue';
 import type { TranscriptionCallbacks } from '../recording';
+import { LETTER_COPY } from '../../components/letter/letterCopy';
 
 const mockInfo = jest.fn();
 const mockUpload = jest.fn();
@@ -519,22 +520,31 @@ it('submits a stored addressee that no longer validates as a plain take', async 
   await run();
   expect(callbacks.onTranscribed.mock.calls[0][7]).toBeNull();
 });
+// GOO-787 review: a refused addressee never turns a letter into a plain take behind the user's back.
+// The take waits on its card with a line that says so; Retry (or the next launch's requeue) saves it plain.
 it.each([
   [10, 'letter_part_not_owned', '42501'],
   [1000, 'letter_self_is_not_a_part', '22023'],
-] as const)('drops a refused addressee and saves the take at %s seconds (%s)', async (durationSec, message, code) => {
+] as const)('holds a refused letter for the user at %s seconds (%s), and Retry saves it plain', async (durationSec, message, code) => {
   queue({ durationSec, addressee: { kind: 'to_part', partId: LETTER_PART } });
   const submit = durationSec === 10 ? callbacks.onTranscribed : callbacks.onAudioUploaded;
   const addresseeIndex = durationSec === 10 ? 7 : 6;
   submit.mockRejectedValueOnce(fromPostgrestError({ message, code, details: '', hint: '' }));
   await run();
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(callbacks.onFailed).toHaveBeenCalledWith('1', LETTER_COPY.failedRecordingAddressee);
+  expect(runtime.queueState.queue).toEqual([]);
+  expect(runtime.persistedJobs).toHaveLength(1);
+  expect(runtime.persistedJobs[0].addressee).toBeNull();
+  expect(mockDeleteAudio).not.toHaveBeenCalled();
+  expect(mockDeleteWav).not.toHaveBeenCalled();
+  // Retry reads the patched durable record: the same take, now without the addressee.
+  runtime.queueState = { activeId: null, queue: [...runtime.persistedJobs] };
+  await run();
   expect(submit).toHaveBeenCalledTimes(2);
   expect(submit.mock.calls[0][addresseeIndex]).toEqual({ kind: 'to_part', partId: LETTER_PART });
   expect(submit.mock.calls[1][addresseeIndex]).toBeNull();
-  // The same take: the idempotency identity does not change.
   expect(submit.mock.calls[0][3]).toBe(submit.mock.calls[1][3]);
-  expect(callbacks.onFailed).not.toHaveBeenCalled();
-  expect(mockDeleteAudio).not.toHaveBeenCalled();
   expect(runtime.persistedJobs).toEqual([]);
 });
 it('keeps the addressee and fails the card for Retry when the drop cannot be persisted', async () => {
@@ -546,7 +556,7 @@ it('keeps the addressee and fails the card for Retry when the drop cannot be per
   expect(callbacks.onFailed).toHaveBeenCalledWith('1', expect.stringContaining('could not prepare it for retry'));
   expect(mockDeleteWav).not.toHaveBeenCalled();
 });
-it('does not retry a letter take discarded while its addressee drop was written', async () => {
+it('does not fail a letter take discarded while its addressee drop was written', async () => {
   queue({ addressee: { kind: 'to_person', personName: 'Sam' } });
   callbacks.onTranscribed.mockRejectedValue(new Error('letter_person_not_owned'));
   require('@react-native-async-storage/async-storage').setItem.mockImplementationOnce(async () => {

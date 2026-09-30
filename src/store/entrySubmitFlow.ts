@@ -4,6 +4,8 @@ import { db } from '../firebase/config';
 import { isExpectedGateRejection } from '../data/trial';
 import { isSessionMismatch } from '../supabase/expectedCaller';
 import type { SubmitEntryOptions } from '../supabase/journalEntries';
+import type { EntryLetter } from '../data/model';
+import type { UnsentLetterAddressee } from '../services/unsentLetterAddressee';
 import { toError } from '../utils/errors';
 import { sortByCreatedAtDesc } from './dateHelpers';
 import type { EntrySubmitOptions, FSEntry } from './journalStoreTypes';
@@ -32,6 +34,8 @@ export interface SubmitEntryRequest {
 export interface EntryPlaceholder {
   transcript: string;
   status: string;
+  /** The unsent letter the entry was submitted as (GOO-787), so the placeholder reads as one. */
+  letter?: EntryLetter;
 }
 
 /** Captures unexpected submit failures to Sentry; expected gate/session rejections are skipped. */
@@ -82,11 +86,43 @@ export async function finalizeSubmittedEntry(
   await withStoreTimeout(deps.loadAll(), RELOAD_TIMEOUT_MS, 'Reload timed out').catch(() => {});
   if (deps.session.isCurrent() && !deps.getEntries().some((e) => e.id === entryId)) {
     deps.setEntries((entries) => [
-      { id: entryId, transcript: placeholder.transcript, status: placeholder.status, createdAt: new Date() },
+      {
+        id: entryId,
+        transcript: placeholder.transcript,
+        status: placeholder.status,
+        createdAt: new Date(),
+        ...(placeholder.letter ? { letter: placeholder.letter } : {}),
+      },
       ...entries,
     ].sort(sortByCreatedAtDesc));
   }
   return entryId;
+}
+
+/**
+ * The letter a submitted entry was stored as, for its placeholder (GOO-787): the kind, the roster id
+ * it named, or the typed name as the server's name snapshot. Undefined for a plain take, and when
+ * letters are not stored at all (the Firebase fallback saves a plain take). Without it, a letter
+ * whose reload timed out would lose its tag in the feed and offer the share sheet on entry detail.
+ */
+export function placeholderLetter(
+  addressee: UnsentLetterAddressee | null | undefined,
+  lettersStored: boolean,
+): EntryLetter | undefined {
+  if (!addressee || !lettersStored) return undefined;
+  const { partId, pendingPartName, personId, personName } = addressee as {
+    partId?: string;
+    pendingPartName?: string;
+    personId?: string;
+    personName?: string;
+  };
+  const name = pendingPartName ?? personName;
+  return {
+    kind: addressee.kind,
+    ...(name !== undefined ? { name } : {}),
+    ...(partId !== undefined ? { partId } : {}),
+    ...(personId !== undefined ? { personId } : {}),
+  };
 }
 
 /**
