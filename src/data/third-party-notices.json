@@ -5,7 +5,7 @@
     "withText": 910,
     "withoutText": 10,
     "uniqueTexts": 321,
-    "platformSpecific": 19,
+    "platformSpecific": 20,
     "notices": 1,
     "vendored": 8
   },
@@ -105,6 +105,15 @@
       "cpu": [
         "x64"
       ]
+    },
+    {
+      "name": "fsevents",
+      "version": "2.3.3",
+      "license": "MIT",
+      "os": [
+        "darwin"
+      ],
+      "cpu": null
     },
     {
       "name": "lightningcss-android-arm64",
@@ -2721,7 +2730,7 @@
     },
     {
       "name": "@revenuecat/purchases-js-hybrid-mappings",
-      "version": "19.2.0",
+      "version": "19.3.1",
       "license": "MIT",
       "notice": null,
       "text": "70991dd0f2f075f2",
@@ -2730,7 +2739,7 @@
     },
     {
       "name": "@revenuecat/purchases-typescript-internal",
-      "version": "19.2.0",
+      "version": "19.3.1",
       "license": "MIT",
       "notice": null,
       "text": "70991dd0f2f075f2",
@@ -7200,7 +7209,7 @@
     },
     {
       "name": "react-native-purchases",
-      "version": "10.10.1",
+      "version": "10.10.2",
       "license": "MIT",
       "notice": null,
       "text": "875b11256a7673aa",

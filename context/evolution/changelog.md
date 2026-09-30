@@ -7,6 +7,18 @@
   existing Sentry tags, rethrows a current-session outage so each screen can offer Retry, and
   returns the established empty result after an account switch. The covered helper prevents those
   coupled rules from drifting across five store methods.
+## 2026-09-30 — GoodParts RevenueCat 10.10.2 license notices
+
+- Updated `react-native-purchases` from 10.10.1 to 10.10.2 and its two RevenueCat JS packages
+  from 19.2.0 to 19.3.1. Verified both package versions at the upstream 19.3.1 tag; its MIT
+  license text and copyright are unchanged. Re-keyed the license sweep and regenerated the
+  checked-in acknowledgements.
+- Measured with the lockfile-pinned `@expo/fingerprint` 0.20.13: iOS
+  `3c55007e0593fa59cd00af818fbcf51c5e10cd7d` (242 sources) →
+  `697f86bbf92460c37a049078307ef30afa538917` (242); Android
+  `c52c8091ebe3029cdf90226427003712631ad825` (243) →
+  `923b75937ff0b0ef788cdeccd097d19c5f01ecd9` (243). Both runtime fingerprints move; ship
+  matching iOS and Android store builds before publishing an OTA to this runtime.
 
 ## 2026-09-30 — The delete dialog names every app the delete erases (GOO-849)
 
