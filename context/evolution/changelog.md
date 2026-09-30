@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-09-30 — OTA source-map artifact hand-off finds dist (GOO-819)
+
+- The first two publishes after GOO-819 (EAS runs `01a0f383`, `01a0f384`) shipped the OTA but
+  handed over no artifact: the hook logged `Did not find any paths matching "dist/metadata.json`
+  and "Failed to upload other. Ignoring error.", and `upload_sourcemaps` failed at
+  `eas/download_artifact` with 404 `EAS_WORKFLOWS_ARTIFACT_NOT_FOUND`, turning each run red.
+- Cause: `eas/upload_artifact` resolves `path` from the repo checkout root
+  (`/home/expo/workingdir/build`), not the job's working directory (`apps/goodparts`, where
+  `eas update` exported `dist`). Fix: the paths are now `apps/goodparts/dist/...`. The script's
+  `metadata.json` discovery already accepts any archive layout, so it is unchanged.
+- Workflow YAML only: no fingerprint input moves.
+
 ## 2026-09-30 — OTA source maps upload to Sentry per platform (GOO-819)
 
 - The production OTA workflow never uploaded source maps. With `upload_sentry_sourcemaps` unset,

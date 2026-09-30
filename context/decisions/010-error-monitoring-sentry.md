@@ -64,7 +64,9 @@ the plugin order and options (GOO-498).
 `getSentryExpoConfig`, so every exported Hermes bundle registers the debug ID its `.hbc.map`
 carries. `publish-production-update.yml` sets `upload_sentry_sourcemaps: false` on the update
 job, because EAS's built-in step failed silently and could target only one project. Its
-`after_update` hook hands the published `dist` to a separate `upload_sourcemaps` job. That job
+`after_update` hook hands the published `dist` to a separate `upload_sourcemaps` job (its
+`eas/upload_artifact` paths are relative to the repo root, so they read `apps/goodparts/dist/...`).
+That job
 runs `scripts/upload-ota-sourcemaps.mjs`, which uploads `ios` to `goodparts-ios` and `android`
 to `goodparts-android` with `sentry-cli sourcemaps upload --debug-id-reference`. Org and project
 are passed per command, and `SENTRY_AUTH_TOKEN` comes from the production EAS environment. Maps

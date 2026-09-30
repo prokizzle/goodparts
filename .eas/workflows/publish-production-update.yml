@@ -112,6 +112,10 @@ jobs:
       # ignore_error: an artifact-service failure is logged here and publish_update stays green,
       # because the update shipped; upload_sourcemaps then fails visibly at eas/download_artifact.
       # (@expo/build-tools uploadArtifact; an unmatched path glob only warns.)
+      # `path` is resolved from the REPO ROOT (projectTargetDirectory), not this job's working
+      # directory (apps/goodparts, where `eas update` wrote dist), and `working_directory:` is
+      # ignored by upload_artifact. Hence the apps/goodparts/ prefix; bare `dist/...` matched
+      # nothing in the first two runs (GOO-819).
       # If publish_update is ever red AFTER the "Publish update" step succeeded, the OTA IS live:
       # do NOT re-run publish_update or the workflow, either one publishes this commit to
       # production again. The only thing lost is this update's source maps.
@@ -123,8 +127,8 @@ jobs:
             name: ota-dist
             ignore_error: true
             path: |
-              dist/metadata.json
-              dist/_expo/static/js/**/*
+              apps/goodparts/dist/metadata.json
+              apps/goodparts/dist/_expo/static/js/**/*
 
   # GOO-819. Uploads each platform's published Hermes bundle and source map to its own Sentry
   # project (decision 010). Nothing depends on this job, so it cannot block or undo a publish;
