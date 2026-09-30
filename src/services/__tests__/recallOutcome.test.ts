@@ -5,7 +5,15 @@ import {
 } from '../groundedRecall';
 import { CONSENT_WITHDRAWN_MARKER } from '../consentGate';
 import type { RecallRosterItem } from '../recallAnswerGate';
-import { type RecallFetch, type RecallOutcome, recallOutcome, recallPreflight } from '../recallOutcome';
+import {
+  type RecallFetch,
+  type RecallOutcome,
+  SERVER_REPLIES,
+  holdsCooldown,
+  recallOutcome,
+  recallPreflight,
+} from '../recallOutcome';
+import recallContract from '../recall-contract.json';
 
 // GOO-789: what one ask comes to. A refusal, a failure and an answer are told apart, and nothing
 // that went wrong ever reads as an empty answer.
@@ -118,8 +126,25 @@ describe('recallOutcome', () => {
     expect(outcome({ fetch: ok({ reason: 'withdrawn' }) })).toEqual({ kind: 'withdrawn' });
   });
 
-  it.each(['lookup_failed', 'invalid_input'])('turns a %s reply into a retryable failure', (reason) => {
-    expect(outcome({ fetch: ok({ reason }) })).toEqual(FAILED_RETRY);
+  it('turns a lookup_failed reply into a retryable failure', () => {
+    expect(outcome({ fetch: ok({ reason: 'lookup_failed' }) })).toEqual(FAILED_RETRY);
+  });
+
+  // GOO-788: the server refused the question as written. Its own state, never a retry.
+  it('turns an invalid_input reply into an invalid question, not a failure', () => {
+    expect(outcome({ fetch: ok({ reason: 'invalid_input' }) })).toEqual({ kind: 'invalid_question' });
+  });
+
+  it('turns a rate_limited reply into its own state, not the cooldown', () => {
+    expect(outcome({ fetch: ok({ reason: 'rate_limited' }) })).toEqual({ kind: 'rate_limited' });
+  });
+
+  it('turns an ungrounded reply into a failure without a retry', () => {
+    expect(outcome({ fetch: ok({ reason: 'ungrounded' }) })).toEqual(FAILED_FINAL);
+  });
+
+  it('knows exactly the reply reasons the recall contract lists', () => {
+    expect(Object.keys(SERVER_REPLIES).sort()).toEqual([...recallContract.replyReasons].sort());
   });
 
   it.each([
@@ -192,5 +217,24 @@ describe('recallOutcome', () => {
         expect(key).not.toMatch(/share|export|persist|save|copy/i);
       }
     }
+  });
+});
+
+// GOO-788: only an ask that composed an answer keeps the cooldown; every other ask answered
+// nothing, so asking again straight away (a rephrased question, say) is not refused.
+describe('holdsCooldown', () => {
+  it.each([
+    [{ kind: 'answered', text: 'You wrote about it.', citeIds: ['e1'] }, true],
+    [{ kind: 'support' }, true],
+    [{ kind: 'failed', canRetry: false }, true],
+    [{ kind: 'failed', canRetry: true }, false],
+    [{ kind: 'invalid_question' }, false],
+    [{ kind: 'thin' }, false],
+    [{ kind: 'withdrawn' }, false],
+    [{ kind: 'rate_limited' }, false],
+    [{ kind: 'cooldown' }, false],
+    [{ kind: 'empty_question' }, false],
+  ] as [RecallOutcome, boolean][])('%o holds it: %s', (outcome, holds) => {
+    expect(holdsCooldown(outcome)).toBe(holds);
   });
 });

@@ -1,7 +1,8 @@
 /**
  * The crisis resources card on the entry detail screen (GOO-649, decision 019).
  *
- * Renders nothing unless detectCrisisSignal flags one of `texts`. It cannot be dismissed and
+ * Renders nothing unless detectCrisisSignal flags one of `texts` (CrisisResourcesPanel renders
+ * the same resources unconditionally). It cannot be dismissed and
  * nothing is stored, counted or reported. Do NOT add a `sentry-label` prop or a
  * `displayName` here: either would put a name into Sentry's touch breadcrumbs.
  */
@@ -21,6 +22,16 @@ interface CrisisResourcesCardProps {
 }
 
 export function CrisisResourcesCard({ texts }: CrisisResourcesCardProps) {
+  if (!detectCrisisSignal(texts).detected) return null;
+  return <CrisisResourcesPanel />;
+}
+
+/**
+ * The resources themselves, shown unconditionally. For a caller that has already decided they
+ * belong on screen, such as recall's support outcome (GOO-788), whose crisis signal may have come
+ * from a composed answer that must not be passed here as text.
+ */
+export function CrisisResourcesPanel() {
   const { colors, type } = useTheme();
   const [openFailed, setOpenFailed] = useState(false);
   const [linkTaps] = useState(() => createLinkTaps(openCrisisResource));
@@ -29,8 +40,6 @@ export function CrisisResourcesCard({ texts }: CrisisResourcesCardProps) {
   // can't turn the fallback on over a tap that already succeeded. Nothing is written after
   // unmount either, so a pending open resolving after the screen goes away is a no-op.
   useEffect(() => linkTaps.cancel, [linkTaps]);
-
-  if (!detectCrisisSignal(texts).detected) return null;
 
   const open = (url: string) => {
     setOpenFailed(false);

@@ -18,7 +18,9 @@
  *      - the text names a roster part, person or situation that is not held: as whole words, in
  *        any letter case, and with a plural or possessive `s`/`es` on the name's last word. A
  *        roster item is held when it is in the evidence, or when its name occurs in the text of
- *        an entry the answer cites, so a person that cited entry mentions is not a fabrication;
+ *        an entry the answer cites, so a person that cited entry mentions is not a fabrication.
+ *        A `withheld` item (an EXILE part) is never held, even when a cited entry names it, so an
+ *        answer that names one is always refused (decision 031);
  *      - the text says "<Name> part(s)" with a capitalised name that no held part carries. This
  *        catches a part the model invents that is not on the roster at all.
  *      Neither rule can catch an invented person, or an invented part written in lower case;
@@ -35,6 +37,8 @@ export type RecallRosterItem = {
   readonly id: string;
   readonly kind: 'part' | 'person' | 'situation';
   readonly name: string;
+  /** Never held, so an answer may never name it: an EXILE part (decision 031). */
+  readonly withheld?: boolean;
 };
 
 export type RecallAnswerRejection =
@@ -137,7 +141,8 @@ function namedRoster(
     .map((item) => {
       const itemWords = nameWords(item.name);
       const inCitedEntry = citedEntryWords.some((text) => occurrences(text, itemWords).length > 0);
-      return { kind: item.kind, held: evidenceIds.has(item.id) || inCitedEntry, words: itemWords };
+      const held = item.withheld !== true && (evidenceIds.has(item.id) || inCitedEntry);
+      return { kind: item.kind, held, words: itemWords };
     })
     .filter((item) => item.words.length > 0);
 }

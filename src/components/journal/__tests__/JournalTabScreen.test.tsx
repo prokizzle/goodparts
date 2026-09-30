@@ -47,6 +47,7 @@ jest.mock('../../../hooks/useHomePromptOptions', () => require('./journalTabMock
 jest.mock('../../../services/onboardingProfile', () => require('./journalTabMocks').journalTabModuleMocks.onboardingProfile());
 jest.mock('../../../store/onboardingSeedGate', () => require('./journalTabMocks').journalTabModuleMocks.onboardingSeedGate());
 jest.mock('../../../supabase/config', () => require('./journalTabMocks').journalTabModuleMocks.supabaseConfig());
+jest.mock('../../recall/askJournalFlag', () => require('./journalTabMocks').journalTabModuleMocks.askJournalFlag());
 
 beforeEach(beforeEachJournalTab);
 
@@ -631,5 +632,45 @@ describe('the self-finding entry', () => {
     await render(<JournalTab />);
 
     expect(screen.queryByText(FIND_CALM)).toBeNull();
+  });
+});
+
+// GOO-788: "Ask your journal", under the self-finding row. Hidden until recall-answer is deployed.
+describe('the ask-your-journal entry', () => {
+  const FIND_CALM = 'Find some calm first';
+  const ASK = 'Ask your journal';
+
+  it('sits under the self-finding row and opens the ask screen', async () => {
+    mockHome.useSupabase = true;
+    mockHome.askJournal = true;
+    await render(<JournalTab />);
+
+    const texts = textsInOrder();
+    expect(texts.indexOf(ASK)).toBeGreaterThan(texts.indexOf(FIND_CALM));
+    expect(texts.indexOf(FIND_CALM)).toBeGreaterThan(texts.indexOf(SPEAK_FREELY));
+    const row = screen.getByRole('button', { name: ASK });
+    expect(StyleSheet.flatten(row.props.style).minHeight).toBeGreaterThanOrEqual(HitTarget);
+    await fireEvent.press(row);
+    expect(mockPush).toHaveBeenCalledWith('/ask');
+  });
+
+  it('stays available during a take', async () => {
+    mockHome.useSupabase = true;
+    mockHome.askJournal = true;
+    mockHome.recording = { ...IDLE_RECORDING, recording: true, takeInFlight: true };
+    await render(<JournalTab />);
+
+    expect(screen.getByRole('button', { name: ASK })).not.toBeDisabled();
+  });
+
+  it('is hidden while the release flag is off, and on the Firebase fallback', async () => {
+    mockHome.useSupabase = true;
+    await render(<JournalTab />);
+    expect(screen.queryByText(ASK)).toBeNull();
+
+    mockHome.useSupabase = false;
+    mockHome.askJournal = true;
+    await render(<JournalTab />);
+    expect(screen.queryByText(ASK)).toBeNull();
   });
 });

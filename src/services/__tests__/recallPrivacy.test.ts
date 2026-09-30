@@ -87,6 +87,11 @@ describe('recall privacy', () => {
         join('services', 'recallAnswerGate.ts'),
         join('services', 'recallOutcome.ts'),
         join('components', 'recall', 'recallCopy.ts'),
+        // GOO-788: the answer path's I/O, the screen, and the route that mounts it.
+        join('services', 'recallClient.ts'),
+        join('components', 'recall', 'AskJournalScreen.tsx'),
+        join('components', 'recall', 'AskJournalResult.tsx'),
+        join('..', 'app', 'ask.tsx'),
       ]),
     );
   });

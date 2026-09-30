@@ -1,5 +1,44 @@
 # Changelog
 
+## 2026-09-30 — Ask your journal: the cited answer screen and its answer path (GOO-788)
+
+- `backend/supabase/functions/recall-answer/` (new edge function) composes a short answer from
+  the evidence the app selected. It checks the caller (and the expected-caller header), refuses
+  a malformed request as `invalid_input`, refuses a withdrawn account, and re-checks every id in
+  the table for its claimed kind as the caller: completed entries with a summary and an allowed
+  provenance, non-exile parts, and mentions whose kind matches. Fewer than two surviving entries
+  is `thin`. A hard daily cap (30, `rate_limits` bucket `recall`, compare-and-swap, fails closed)
+  is reserved before the model call. The gateway call carries ZDR and the provider allowlist,
+  runs under one 22-second deadline, and records an `llm_calls` row with no text. The answer is
+  checked again on the server: empty is `thin`, and an out-of-set cite, no entry cite, an overlong
+  text or a link, email or phone number is `ungrounded`. Nothing the user wrote is logged.
+- `backend/supabase/manifests/recall-contract.json` (new) is generated into the app and the
+  function; the app, function and worker tests hold their constants to it.
+- `src/services/recallOutcome.ts`: `invalid_input` is now its own `invalid_question` outcome and
+  `rate_limited` its own outcome, neither retried; `ungrounded` is `failed` without a retry.
+  `recallCopy.ts` gains their lines and the screen's copy.
+- New pure modules, fully tested: `recallCandidates.ts` (store records to candidates, roster and
+  entry texts; exiles withheld from candidates, kept on the roster), `recallRequest.ts`,
+  `recallAskClock.ts` (the cooldown's last ask, in module memory, cleared with the account),
+  `recallView.ts` (no answer without an entry chip) and `components/recall/recallCitations.ts`.
+  `recallClient.ts` invokes the function with a 30-second timer.
+- `app/ask.tsx` and `AskJournalScreen`: one question, the answer as plain text, citation links
+  to `/entry`, `/part` and `/mention`, a retry only where nothing was answered, and the crisis
+  resources on `support` (`CrisisResourcesPanel`, split out of `CrisisResourcesCard`). No share,
+  copy, count or history. A home row sits under the self-finding row.
+- Review fixes: an answer may never name an EXILE part, even when a cited entry names it (the
+  roster marks exiles `withheld`; the server reads the caller's exile names and refuses such an
+  answer as `ungrounded`). Only an ask that composed an answer holds the cooldown
+  (`holdsCooldown`), so a rephrase after `invalid_question` or `thin` goes straight out, and the
+  cooldown line no longer mentions an answer. A cooldown or empty-question refusal keeps an answer
+  on screen and shows under it (`viewAfterPreflight`). A compose that answers nothing gives its
+  quota slot back; a lost compare-and-swap is `lookup_failed`, not the daily cap. The
+  `invalid_question` line no longer blames the wording. An answer whose entries left the device
+  has its own line (`sourceGone`). The citation chips' spoken labels live in `RECALL_COPY`, and
+  the question field is multiline.
+- Both are behind `ASK_JOURNAL_ENABLED = false`: this OTA reaches installed builds at once and the
+  function is deployed by hand. Flip it in a follow-up after the deploy, before build 100.
+
 ## 2026-09-30 — Grounded recall refuses thin data and shows failures (GOO-789)
 
 - `src/services/recallAnswerGate.ts` (new, pure) gates a composed recall answer and fails closed.

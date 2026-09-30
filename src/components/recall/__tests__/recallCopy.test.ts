@@ -68,10 +68,14 @@ describe('RECALL_COPY', () => {
       RECALL_COPY.thin,
       RECALL_COPY.failed,
       RECALL_COPY.failedFinal,
+      RECALL_COPY.sourceGone,
       RECALL_COPY.cooldown,
       RECALL_COPY.emptyQuestion,
       RECALL_COPY.withdrawn,
       RECALL_COPY.support,
+      RECALL_COPY.invalidQuestion,
+      RECALL_COPY.rateLimited,
+      RECALL_COPY.unavailable,
     ];
     expect(new Set(lines).size).toBe(lines.length);
   });
@@ -79,6 +83,30 @@ describe('RECALL_COPY', () => {
   it('says a failure answered nothing, so it cannot read as an empty answer', () => {
     expect(RECALL_COPY.failed).toContain('nothing was answered');
     expect(RECALL_COPY.failedFinal).toContain('isn’t shown');
+  });
+
+  // GOO-788: an invalid question and the daily cap are refusals with no retry, so neither line may
+  // read like the retryable failure or the momentary cooldown.
+  it('keeps the invalid question and the daily cap apart from failure and cooldown', () => {
+    expect(RECALL_COPY.invalidQuestion).toContain('nothing was answered');
+    expect(RECALL_COPY.invalidQuestion).not.toBe(RECALL_COPY.failed);
+    expect(RECALL_COPY.rateLimited).toContain('tomorrow');
+    expect(RECALL_COPY.rateLimited).not.toMatch(/moment/i);
+  });
+
+  // No answer is on screen when the cooldown shows over a refusal, so it must not mention one.
+  it('keeps the cooldown about waiting, never about an answer', () => {
+    expect(RECALL_COPY.cooldown).not.toMatch(/answer/i);
+    expect(RECALL_COPY.invalidQuestion).not.toMatch(/another way|as written/i);
+  });
+
+  it('names each citation kind in its spoken label', () => {
+    expect([
+      RECALL_COPY.citationEntry,
+      RECALL_COPY.citationPart,
+      RECALL_COPY.citationPerson,
+      RECALL_COPY.citationSituation,
+    ]).toEqual(['Open entry', 'Open part', 'Open person', 'Open situation']);
   });
 
   it('says thin data is about the journal, not the user', () => {

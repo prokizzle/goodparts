@@ -177,6 +177,29 @@ describe('gateRecallAnswer', () => {
     ).toEqual({ ok: false, reason: 'unlisted_mention' });
   });
 
+  // Decision 031: an exile is withheld in the output too. A cited entry that names it does not make
+  // it held, and neither does its id in the evidence.
+  it('refuses an answer naming a withheld part, even when a cited entry names it', () => {
+    const roster: readonly RecallRosterItem[] = [
+      ...ROSTER,
+      { id: 'p1', kind: 'part', name: 'Little One', withheld: true },
+    ];
+    const entryTexts = { e1: 'work deadlines again, and Little One came up', e2: 'the work deadlines piled up' };
+    for (const text of ['Little One showed up around the deadlines.', 'The little ones were there.']) {
+      expect(
+        gateRecallAnswer({ selection: ENOUGH, answer: { text, citeIds: ['e1', 'e2', 'p1'] }, roster, entryTexts }),
+      ).toEqual({ ok: false, reason: 'unlisted_mention' });
+    }
+    expect(
+      gateRecallAnswer({
+        selection: ENOUGH,
+        answer: { text: 'The deadlines came up again.', citeIds: ['e1', 'e2'] },
+        roster,
+        entryTexts,
+      }),
+    ).toEqual({ ok: true, text: 'The deadlines came up again.', citeIds: ['e1', 'e2'] });
+  });
+
   it('ignores a roster name with no words in it', () => {
     const roster: readonly RecallRosterItem[] = [
       { id: 'z1', kind: 'situation', name: ' — ' },

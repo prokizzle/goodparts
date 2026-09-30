@@ -56,6 +56,7 @@ jest.mock('../../services/mergeClaimRetry', () => {
 });
 
 import { useJournalStore } from '../journalStore';
+import { markAsked, readLastAskedAt } from '../../services/recallAskClock';
 
 const mockConfig = jest.requireMock('../../supabase/config') as { ensureSupabaseAuth: jest.Mock };
 const mockAuth = jest.requireMock('../../supabase/auth') as { redeemPendingMergeClaim: jest.Mock };
@@ -197,5 +198,14 @@ describe('pending merge failure notice', () => {
     useJournalStore.getState().clearAccountScopedState();
 
     expect(noticeNow()).toBeNull();
+  });
+
+  // GOO-788: the recall cooldown's last ask is account memory too.
+  it('forgets the last recall ask with the rest of the account-scoped state', () => {
+    markAsked(1_000);
+
+    useJournalStore.getState().clearAccountScopedState();
+
+    expect(readLastAskedAt()).toBeNull();
   });
 });

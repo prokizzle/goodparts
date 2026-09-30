@@ -34,6 +34,8 @@ const homeDefaults = () => ({
   // The Supabase flag, read by the self-finding entry under "Or just speak freely" (GOO-706). Off
   // by default, so the suites that list home's texts in order are unchanged by the row.
   useSupabase: false,
+  // The ask-your-journal release flag (GOO-788), off like the shipped constant.
+  askJournal: false,
 });
 /** What a test changes between renders. An object rather than `let`s, since a suite cannot
  *  assign to an imported binding. */
@@ -178,6 +180,11 @@ export const journalTabModuleMocks = {
   }),
   onboardingSeedGate: () => ({ onboardingSeedFor: () => null }),
   // The real config builds a Supabase client on AsyncStorage, which Jest has no native module for.
+  askJournalFlag: () => ({
+    get ASK_JOURNAL_ENABLED() {
+      return mockHome.askJournal;
+    },
+  }),
   supabaseConfig: () => ({
     get USE_SUPABASE() {
       return mockHome.useSupabase;

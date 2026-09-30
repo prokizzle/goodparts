@@ -71,6 +71,7 @@ import type {
 import { createPipelineWatcher } from './pipelineWatcher';
 import { createReflectionWatcher } from './reflectionWatcher';
 import { withEntryReflection } from './entryReflection';
+import { resetRecallClock } from '../services/recallAskClock';
 
 export type {
   EntrySubmitOptions,
@@ -119,6 +120,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   // that drift (GOO-556).
   clearAccountScopedState: () => {
     locallyReadInsightIds.clear();
+    // The recall cooldown's last ask belongs to the account that asked (GOO-788).
+    resetRecallClock();
     set({
       entries: [],
       parts: [],
