@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026-09-30 — Grounded recall refuses thin data and shows failures (GOO-789)
+
+- `src/services/recallAnswerGate.ts` (new, pure) gates a composed recall answer and fails closed.
+  It refuses a thin selection whatever the answer holds. It rejects the whole answer, never
+  stripping a cite, when the answer is malformed, cites nothing, cites anything outside the
+  selection, cites only derived records (no entry), or names a roster part, person or situation
+  that is not held. A name matches in any case, with a plural or possessive `s`/`es`, in NFC or
+  NFD; a roster item is held when it is in the evidence or named in a cited entry's text. A
+  capitalised "<Name> part" that no held part carries is rejected too, so an invented part off
+  the roster is caught. Cite ids come back deduped in first-seen order.
+- `src/services/recallOutcome.ts` (new, pure) maps an ask to one outcome: `answered`, `thin`,
+  `failed { canRetry }`, `cooldown`, `empty_question`, `withdrawn` or `support`. Crisis language
+  in the question is checked first and gives `support`, and an answer that itself carries crisis
+  language gives `support` too. A missing result, a thrown error of any shape, a reply that is
+  not an answer (null, an unknown reason) and a `lookup_failed` or `invalid_input` reply are
+  `failed` with a retry, never an empty answer. An answer that fails the gate is `failed`
+  without one. A `thin` reply from the server is `thin`. Thin and failed never merge.
+  `recallPreflight` says before any network call whether to fetch, so a crisis, empty, cooling
+  down or thin ask never reaches the model.
+- `src/components/recall/recallCopy.ts` (new) holds the refuse copy, one distinct line per
+  outcome. `recallCopy.test.ts` enforces the rules: nothing clinical or overconfident, no
+  digits (018), curly apostrophes, and no gestures in hints.
+- `recallPrivacy.test.ts` (new) reads the recall sources (`services/recall*.ts`,
+  `groundedRecall.ts`, `components/recall/`, and any `app/` route whose path names recall or
+  ask) and fails on any import of `ContentMenu`, `contentActions`, React Native's `Share` or
+  `Clipboard`, `expo-sharing`, `expo-clipboard`, `@react-native-clipboard`, `expo-file-system`,
+  `expo-print`, Sentry or PostHog, and on a `.Share`, `.Clipboard` or `selectable` use in the
+  body. This makes "no share or export on Q&A in v1" a CI check.
+- `groundedRecall.ts` splits words the same way as the gate: NFC first, combining marks kept.
+- The worker gains `readRecallEvidence` (backend `worker/src/recallEvidence.ts`). It is a tagged
+  evidence read (provenance allowlist, `enriched` only, `withdrawn` and `lookup_failed` kept
+  apart from an empty result, and `thin` when fewer than two entries sit within its distance
+  floor), with unit and integration tests. It has no caller until the answer path lands.
+- Decision 031 records the outcome union, the fail-closed rules, the refuse copy, the privacy
+  boundary (no share, no stored Q&A, no Q&A text in logs or analytics) and the provenance
+  allowlist. No migration; `src/` and `context/` only, so this is OTA-safe.
+
 ## 2026-09-30 — Unsent letters carry their addressee to the server (GOO-786)
 
 - A take can now carry an unsent letter's addressee (`BeginRecordOptions.addressee`), captured at

@@ -73,8 +73,11 @@ const STOPWORDS: ReadonlySet<string> = new Set([
   'weeks', 'year', 'years',
 ]);
 
-/** Anything that is not a letter or digit separates words; accented letters stay intact. */
-const WORD_SEPARATOR = /[^\p{L}\p{N}]+/u;
+/**
+ * Anything that is not a letter, combining mark or digit separates words, so accented letters
+ * stay intact in NFC and NFD alike (recallAnswerGate.ts splits the same way).
+ */
+const WORD_SEPARATOR = /[^\p{L}\p{M}\p{N}]+/u;
 
 export type RecallEntryCandidate = {
   readonly kind: 'entry';
@@ -151,7 +154,7 @@ const EMPTY_QUESTION: RecallQuestionError = Object.freeze({ ok: false, error: 'e
 const KINDS: ReadonlySet<string> = new Set(RECALL_CANDIDATE_KINDS);
 
 function words(text: string): string[] {
-  return text.toLowerCase().split(WORD_SEPARATOR);
+  return text.normalize('NFC').toLowerCase().split(WORD_SEPARATOR);
 }
 
 /** The question's distinct content words, in first-seen order. */
