@@ -113,3 +113,36 @@ it('does not resurrect a runtime discard while the fallback write is pending', a
   expect(await persistence.persistMergedSubjectFallback(mergedReflection, unowned)).toBe(true);
   expect(runtime.queueState.queue).toEqual([]);
 });
+
+// GOO-786: the server refused a letter's addressee, so the take is saved without it.
+const letter = { ...job, addressee: { kind: 'to_person' as const, personName: 'Sam' } };
+function seedLetter() {
+  runtime.persistedJobs = [letter];
+  runtime.queueState = enqueue(initialQueueState(), letter);
+}
+it('drops a refused addressee durably, then from the runtime queue, changing nothing else', async () => {
+  seedLetter();
+  expect(await persistence.persistDroppedAddresseeFallback('1')).toBe(true);
+  const expected = { ...letter, addressee: null };
+  expect(runtime.persistedJobs).toEqual([expected]);
+  expect(runtime.queueState.queue).toEqual([expected]);
+  expect(JSON.parse(storage.setItem.mock.calls[0][1])).toEqual([expected]);
+  expect(fs.deleteAsync).not.toHaveBeenCalled();
+});
+it('keeps the addressee everywhere when the drop cannot be persisted', async () => {
+  seedLetter(); storage.setItem.mockRejectedValue(new Error('disk'));
+  expect(await persistence.persistDroppedAddresseeFallback('1')).toBe(false);
+  expect(runtime.persistedJobs).toEqual([letter]);
+  expect(runtime.queueState.queue).toEqual([letter]);
+});
+it('writes nothing for a job that is no longer persisted', async () => {
+  seedLetter(); runtime.persistedJobs = [];
+  expect(await persistence.persistDroppedAddresseeFallback('1')).toBe(false);
+  expect(storage.setItem).not.toHaveBeenCalled();
+});
+it('does not resurrect a runtime discard while the addressee drop is being written', async () => {
+  seedLetter();
+  storage.setItem.mockImplementationOnce(async () => { runtime.queueState = initialQueueState(); });
+  expect(await persistence.persistDroppedAddresseeFallback('1')).toBe(true);
+  expect(runtime.queueState.queue).toEqual([]);
+});

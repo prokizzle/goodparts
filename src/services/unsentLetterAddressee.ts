@@ -6,6 +6,12 @@
  * Self. Callers (GOO-786/787) must resolve `partId` against the user's own parts roster, which
  * by 017 never contains Self. Letters to one's past or future self are their own kinds, with no
  * part identity.
+ *
+ * The server mirrors this at the door (GOO-786): `public.assert_letter_addressee` in
+ * backend/supabase/migrations/20260930000001_entry_letter_addressee.sql resolves `partId` and
+ * `personId` against the caller's OWN roster, re-applies the SELF_NAMES backstop below
+ * (letters-only, `letter_self_is_not_a_part`), and caps a name at 120 characters. Keep the two
+ * lists in step.
  */
 
 export const UNSENT_LETTER_ADDRESSEE_KINDS = Object.freeze([
@@ -81,6 +87,8 @@ const DELIVERY_KEY_PATTERN = /send|share|recipient|mail|phone|deliver|sms|notif/
  * named Self. Names are compared letters-only, so `Myself`, `Self.` and `"Self"` all match.
  */
 const RESERVED_SELF_PART_ID = 'self';
+/** The server's bound on an addressee name (assert_letter_addressee), after trimming. */
+export const MAX_ADDRESSEE_NAME_CHARS = 120;
 const SELF_NAMES: readonly string[] = ['self', 'theself', 'myself'];
 
 function fail(code: UnsentLetterAddresseeErrorCode, field?: string): UnsentLetterAddresseeResult {
@@ -139,6 +147,9 @@ function readAddressee(
   if (typeof raw !== 'string') return fail('invalid_field', field);
   const trimmed = raw.trim();
   if (trimmed.length === 0) return fail('blank_addressee', field);
+  // Past the server's bound the letter door refuses it, and the drain would save a plain take.
+  // Counted in code points, as Postgres's char_length counts them.
+  if (Array.from(trimmed).length > MAX_ADDRESSEE_NAME_CHARS) return fail('invalid_field', field);
   if (kind !== 'to_person' && namesSelf(field, trimmed)) return fail('self_is_not_a_part', field);
   return { ok: true, value: Object.freeze({ kind, [field]: trimmed }) as UnsentLetterAddressee };
 }

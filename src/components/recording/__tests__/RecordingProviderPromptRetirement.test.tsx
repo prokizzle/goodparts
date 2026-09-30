@@ -164,7 +164,7 @@ beforeEach(() => {
 it('retires the answered prompt once when its take stops', async () => {
   await render(<RecordingProvider><Controls /></RecordingProvider>);
   await press('Answer s1');
-  expect(mockHandleMic).toHaveBeenCalledWith('s1', null, null);
+  expect(mockHandleMic).toHaveBeenCalledWith('s1', null, null, null);
 
   await act(async () => mockSetRecording(true));
   expect(mockRetire).not.toHaveBeenCalled();
@@ -206,7 +206,7 @@ it('retires the prompt of a take held for cloud consent and started on accept', 
   expect(mockHandleMic).not.toHaveBeenCalled();
 
   await press('Accept');
-  expect(mockHandleMic).toHaveBeenCalledWith('s1', null, null);
+  expect(mockHandleMic).toHaveBeenCalledWith('s1', null, null, null);
   await recordThenStop();
   expect(mockRetire).toHaveBeenCalledTimes(1);
   expect(mockRetire).toHaveBeenCalledWith('s1');
@@ -233,7 +233,7 @@ describe('a blocked start does not consume its prompt, even when a later free ta
 
     mockTrialBlocked = false;
     await press('Speak freely');
-    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null);
+    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null, null);
     await recordThenStop();
     expect(mockRetire).not.toHaveBeenCalled();
   });
@@ -247,7 +247,7 @@ describe('a blocked start does not consume its prompt, even when a later free ta
     mockModelPhase = 'ready';
     await screen.rerender(<RecordingProvider><Controls /></RecordingProvider>);
     await press('Speak freely');
-    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null);
+    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null, null);
     await recordThenStop();
     expect(mockRetire).not.toHaveBeenCalled();
   });
@@ -262,7 +262,7 @@ describe('a blocked start does not consume its prompt, even when a later free ta
     // The free take asks again, and is accepted.
     await press('Speak freely');
     await press('Accept');
-    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null);
+    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null, null);
     await recordThenStop();
     expect(mockRetire).not.toHaveBeenCalled();
   });
@@ -402,7 +402,7 @@ describe('the prompt the take in flight answers', () => {
 
     await press('Accept');
 
-    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, 's1');
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, 's1', null);
     expect(activeKey()).toBe('s1');
   });
 
@@ -513,7 +513,7 @@ describe('onStart runs exactly when a start is dispatched', () => {
 
     expect(dispatched).toBe(true);
     expect(onStart).toHaveBeenCalledTimes(1);
-    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, null);
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, null, null);
   });
 
   it('does not run for a start the single-start guard refuses, or for a stop', async () => {
@@ -555,7 +555,7 @@ describe('onStart runs exactly when a start is dispatched', () => {
 
     await press('Accept');
 
-    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, null);
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, null, null);
     expect(onStart).toHaveBeenCalledTimes(1);
   });
 
@@ -570,7 +570,7 @@ describe('onStart runs exactly when a start is dispatched', () => {
     await press('Record without a callback');
     await press('Accept');
 
-    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null);
+    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null, null);
     expect(onStart).not.toHaveBeenCalled();
   });
 });
@@ -728,7 +728,7 @@ describe('takeOutcomes', () => {
   it('records each take\'s save under its own card key: a clean stop, a failed save', async () => {
     await render(<RecordingProvider><OutcomeControls /></RecordingProvider>);
     await press('Card s1');
-    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, 's1');
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, 's1', null);
     await settle('s1', false);
     expect(outcomes()).toEqual({ s1: 'failed' });
     // A clean stop for another prompt, or a free take, leaves s1's failure standing.
@@ -747,7 +747,7 @@ describe('takeOutcomes', () => {
     mockModelPhase = 'ready';
     await view.rerender(<RecordingProvider><OutcomeControls /></RecordingProvider>);
     await press('Card s1');
-    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, 's1');
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, 's1', null);
     expect(outcomes()).toEqual({});
   });
 
@@ -758,7 +758,7 @@ describe('takeOutcomes', () => {
     await press('Card s1'); // held behind the consent sheet: not a dispatch
     expect(outcomes()).toEqual({ s1: 'failed' });
     await press('Accept');
-    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, 's1');
+    expect(mockHandleMic).toHaveBeenCalledWith('s1', null, 's1', null);
     expect(outcomes()).toEqual({});
   });
 
@@ -768,5 +768,30 @@ describe('takeOutcomes', () => {
     mockStore.uid = 'someone-else';
     await view.rerender(<RecordingProvider><OutcomeControls /></RecordingProvider>);
     expect(outcomes()).toEqual({});
+  });
+});
+
+// GOO-786: a letter's addressee rides beginRecord's options to the flow, on the direct dispatch
+// and on the one the cloud-consent sheet resumes, exactly as the subject does.
+describe('an unsent letter\'s addressee', () => {
+  const addressee = { kind: 'to_self_future' as const };
+  function LetterControls() {
+    const { beginRecord } = useRecording();
+    return <Button title="Write letter" onPress={() => beginRecord(null, { addressee })} />;
+  }
+
+  it('reaches handleMic when the start is dispatched at once', async () => {
+    await render(<RecordingProvider><LetterControls /></RecordingProvider>);
+    await press('Write letter');
+    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null, addressee);
+  });
+
+  it('reaches handleMic when cloud consent held the take and Accept starts it', async () => {
+    mockEngine = 'cloudAssemblyAI';
+    await render(<RecordingProvider><LetterControls /></RecordingProvider>);
+    await press('Write letter');
+    expect(mockHandleMic).not.toHaveBeenCalled();
+    await press('Accept');
+    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null, addressee);
   });
 });

@@ -27,6 +27,7 @@ import {
 } from '../services/recordingFlowMessages';
 import type { PendingTranscription } from '../store/pendingTranscriptions';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
+import type { UnsentLetterAddressee } from '../services/unsentLetterAddressee';
 
 interface UseRecordingFlowOptions {
   /**
@@ -48,6 +49,8 @@ interface UseRecordingFlowOptions {
     /** The account that recorded the take, from the job. Same provenance again, and for the
      *  same reason: the save must name this account, not the live one (GOO-557). */
     ownerUid: string | null,
+    /** Who an unsent letter is addressed to, from the job; null for any other take (GOO-786). */
+    addressee: UnsentLetterAddressee | null,
   ) => Promise<unknown>;
   /**
    * Store action: admit an audio-first entry from an already-uploaded WAV (a
@@ -62,6 +65,8 @@ interface UseRecordingFlowOptions {
     subject: ReflectSubjectRef | null,
     /** See saveEntry's `ownerUid`. */
     ownerUid: string | null,
+    /** See saveEntry's `addressee`. */
+    addressee: UnsentLetterAddressee | null,
   ) => Promise<unknown>;
   /** Store action: add/upsert the optimistic pending card when a job is enqueued. */
   addPendingTranscription: (pending: PendingTranscription) => void;
@@ -100,9 +105,14 @@ interface RecordingFlow {
   partialTranscript: string;
   hint: string | null;
   error: string | null;
-  /** Toggle the mic. On a fresh start, `promptId` and `subject` are stashed onto the
-   *  take for save attribution, and `takeKey` names it in onTakeSettled. */
-  handleMic: (promptId?: string | null, subject?: ReflectSubjectRef | null, takeKey?: string | null) => Promise<void>;
+  /** Toggle the mic. On a fresh start, `promptId`, `subject` and a letter's `addressee` are
+   *  stashed onto the take for save attribution, and `takeKey` names it in onTakeSettled. */
+  handleMic: (
+    promptId?: string | null,
+    subject?: ReflectSubjectRef | null,
+    takeKey?: string | null,
+    addressee?: UnsentLetterAddressee | null,
+  ) => Promise<void>;
   /** Drop the hint and error the last take or start left (an auto-stop, the time-limit
    *  warning, a failed save), as a new attempt begins. A fresh start does this itself. */
   clearStatus: () => void;
@@ -220,12 +230,12 @@ export function useRecordingFlow({
           createdAt,
           status,
         }),
-      onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject, ownerUid) => {
+      onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee) => {
         // Resolve-after-insert: saveEntry inserts the real entry (submit_entry +
         // loadAll) and only THEN do we drop the pending card — same macrotask, no
         // awaited I/O between the two store writes — so React 18 batches "entry
         // present + card gone" into a single render (no double-show, no gap).
-        await wiring.current.saveEntry(text, durationSec, promptId, jobId, clientKey, subject, ownerUid);
+        await wiring.current.saveEntry(text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee ?? null);
         wiring.current.resolvePendingTranscription(jobId);
       },
       onFailed: (jobId, err) => wiring.current.failPendingTranscription(jobId, err),
@@ -241,7 +251,7 @@ export function useRecordingFlow({
         await wiring.current.reloadEntries();
         wiring.current.resolvePendingTranscription(jobId);
       },
-      onAudioUploaded: async (storagePath, durationSec, promptId, jobId, subject, ownerUid) => {
+      onAudioUploaded: async (storagePath, durationSec, promptId, jobId, subject, ownerUid, addressee) => {
         // Same resolve-after-insert shape as onTranscribed: admit the
         // audio-first entry (submit_audio_entry + loadAll) first, THEN drop the
         // pending card — the entry is already in local `entries` by the time it
@@ -249,7 +259,7 @@ export function useRecordingFlow({
         // Realtime itself (that would leak a channel it can never unsubscribe);
         // `usePipelineJobs` ref-counts the subscription for this entry off its
         // 'transcribing' status, exactly as for every other running entry.
-        await wiring.current.submitAudioEntry(storagePath, durationSec, promptId, jobId, subject, ownerUid);
+        await wiring.current.submitAudioEntry(storagePath, durationSec, promptId, jobId, subject, ownerUid, addressee ?? null);
         wiring.current.resolvePendingTranscription(jobId);
       },
     });
@@ -325,7 +335,12 @@ export function useRecordingFlow({
   }, [applyState]);
 
   const handleMic = useCallback(
-    async (promptId: string | null = null, subject: ReflectSubjectRef | null = null, takeKey: string | null = null) => {
+    async (
+      promptId: string | null = null,
+      subject: ReflectSubjectRef | null = null,
+      takeKey: string | null = null,
+      addressee: UnsentLetterAddressee | null = null,
+    ) => {
       if (isRecording) {
         // Fast stop: recording.ts writes the WAV, enqueues the job, and frees the
         // mic immediately. Transcription + save run in the background worker (wired
@@ -337,7 +352,7 @@ export function useRecordingFlow({
       clearStatus();
       setDuration(0);
 
-      await startRecording(applyState, takeCallbacks, promptId, subject, takeKey);
+      await startRecording(applyState, takeCallbacks, promptId, subject, takeKey, addressee);
     },
     [isRecording, applyState, clearStatus, takeCallbacks],
   );

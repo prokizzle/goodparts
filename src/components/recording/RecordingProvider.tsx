@@ -8,6 +8,7 @@ import { PaywallView } from '../PaywallView';
 import { shouldBlockRecordingForTrial } from '../../data/trial';
 import { admitWhilePurchaseSyncs, type PurchaseSyncDeps } from '../../services/purchaseSyncAdmission';
 import type { ReflectSubject, ReflectSubjectRef } from '../../data/reflectSubject';
+import type { UnsentLetterAddressee } from '../../services/unsentLetterAddressee';
 import type { PendingTranscription } from '../../store/pendingTranscriptions';
 import { useWhisperModelPreparation } from '../../hooks/useWhisperModelPreparation';
 import { recordModelStatus } from './recordModelStatus';
@@ -76,6 +77,13 @@ interface BeginRecordOptions {
    * the take outlives the modal that knew the subject (GOO-375).
    */
   subject?: ReflectSubjectRef | null;
+  /**
+   * Who this take is addressed to when it is an unsent letter (GOO-786). Captured at dispatch and
+   * carried on the persisted job to the letter RPC, exactly as {@link subject} is. Validate it with
+   * validateUnsentLetterAddressee first; the drain re-validates and drops anything invalid. No
+   * screen sets it yet (the compose flow is GOO-787).
+   */
+  addressee?: UnsentLetterAddressee | null;
   /** Use the compact, non-waveform recording surface for eyes-closed entry points. */
   hapticOnly?: boolean;
 }
@@ -316,6 +324,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       clientKey: string,
       subject: ReflectSubjectRef | null,
       ownerUid: string | null,
+      addressee: UnsentLetterAddressee | null,
     ) =>
       admitWhilePurchaseSyncs(
         () =>
@@ -323,6 +332,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
             onEntrySubmitted: (entryId) => markJobSubmitted(jobId, entryId),
             clientKey,
             subject,
+            addressee,
             // The account that recorded the take, so the server refuses the save if the
             // session has since moved to a different one (GOO-557).
             expectedUid: ownerUid,
@@ -347,12 +357,14 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       jobId: string,
       subject: ReflectSubjectRef | null,
       ownerUid: string | null,
+      addressee: UnsentLetterAddressee | null,
     ) =>
       admitWhilePurchaseSyncs(
         () =>
           storeSubmitAudioEntry(storagePath, audioDuration, promptId, {
             onEntrySubmitted: (entryId) => markJobSubmitted(jobId, entryId),
             subject,
+            addressee,
             expectedUid: ownerUid,
           }),
         purchaseSync,
@@ -445,7 +457,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       setTakeOutcomes((o) => forgetTakeOutcome(o, opts?.promptKey ?? null));
       opts?.onStart?.();
       // Release after native startup settles, even if it never became recording.
-      void handleMic(promptId, opts?.subject ?? null, opts?.promptKey ?? null).finally(() => setStartPending(false));
+      void handleMic(promptId, opts?.subject ?? null, opts?.promptKey ?? null, opts?.addressee ?? null)
+        .finally(() => setStartPending(false));
     },
     [handleMic, setStartPending],
   );

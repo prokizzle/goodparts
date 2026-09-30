@@ -116,7 +116,7 @@ it('surfaces the auto-stop hint on the adopting mount', async () => {
 it('starts a take under its card key and reports that take\'s save outcome under it (GOO-731)', async () => {
   const { result } = await renderHook(() => useRecordingFlow(options));
   await act(async () => { await result.current.handleMic('prompt-1', null, 's1'); });
-  expect(start).toHaveBeenCalledWith(expect.any(Function), expect.any(Object), 'prompt-1', null, 's1');
+  expect(start).toHaveBeenCalledWith(expect.any(Function), expect.any(Object), 'prompt-1', null, 's1', null);
   const callbacks = start.mock.calls[0][1] as Required<StartRecordingCallbacks>;
   callbacks.onSaveSettled('s1', false);
   expect(options.onTakeSettled).toHaveBeenCalledWith('s1', false);
@@ -216,5 +216,33 @@ describe('a save that fails after its provider has unmounted', () => {
     const remount = await renderHook(() => useRecordingFlow(next));
     expect(remount.result.current.error).toBeNull();
     expect(next.onTakeSettled).not.toHaveBeenCalled();
+  });
+});
+
+// GOO-786: a letter's addressee is stashed at start like the subject, and handed from the drain's
+// callbacks to the provider's saves. useRecordingFlow is coverage-excluded, so the wiring is pinned here.
+describe('unsent-letter addressee wiring', () => {
+  const addressee = { kind: 'to_person' as const, personName: 'Sam' };
+
+  it('passes the addressee to startRecording, and null when the tap has none', async () => {
+    const { result } = await renderHook(() => useRecordingFlow(options));
+    await act(async () => { await result.current.handleMic('prompt-1', null, 's1', addressee); });
+    expect(start).toHaveBeenLastCalledWith(expect.any(Function), expect.any(Object), 'prompt-1', null, 's1', addressee);
+  });
+
+  it('hands the drain\'s addressee to saveEntry and submitAudioEntry, and null for a plain take', async () => {
+    const { configureTranscription } = jest.requireMock('../../services/recording') as { configureTranscription: jest.Mock };
+    await renderHook(() => useRecordingFlow(options));
+    const callbacks = configureTranscription.mock.calls.at(-1)[0];
+    await act(async () => {
+      await callbacks.onTranscribed('text', 10, null, 'j1', 'k1', null, 'u1', addressee);
+      await callbacks.onTranscribed('text', 10, null, 'j2', 'k2', null, 'u1');
+      await callbacks.onAudioUploaded('u1/a.wav', 600, null, 'j3', null, 'u1', addressee);
+      await callbacks.onAudioUploaded('u1/b.wav', 600, null, 'j4', null, 'u1');
+    });
+    expect(options.saveEntry).toHaveBeenNthCalledWith(1, 'text', 10, null, 'j1', 'k1', null, 'u1', addressee);
+    expect(options.saveEntry).toHaveBeenNthCalledWith(2, 'text', 10, null, 'j2', 'k2', null, 'u1', null);
+    expect(options.submitAudioEntry).toHaveBeenNthCalledWith(1, 'u1/a.wav', 600, null, 'j3', null, 'u1', addressee);
+    expect(options.submitAudioEntry).toHaveBeenNthCalledWith(2, 'u1/b.wav', 600, null, 'j4', null, 'u1', null);
   });
 });

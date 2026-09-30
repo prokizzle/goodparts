@@ -5,6 +5,7 @@ import {
   finalizeSubmittedEntry,
   submitEntryWithTimeout,
   submitFirebaseTextEntry,
+  supabaseSubmitOptions,
   type SubmitEntryDeps,
 } from '../entrySubmitFlow';
 import type { FSEntry } from '../journalStoreTypes';
@@ -256,5 +257,20 @@ describe('entrySubmitFlow', () => {
     (addDoc as jest.Mock).mockRejectedValue(new Error('firestore down'));
 
     await expect(submitFirebaseTextEntry('u1', 'typed', undefined, undefined)).rejects.toThrow('firestore down');
+  });
+});
+
+// GOO-786: only a letter take carries submit options; everything else calls the RPC as before.
+describe('supabaseSubmitOptions', () => {
+  it('carries a letter\'s addressee', () => {
+    expect(supabaseSubmitOptions({ addressee: { kind: 'to_self_past' } })).toEqual({ addressee: { kind: 'to_self_past' } });
+  });
+
+  it.each([
+    ['no hooks', undefined],
+    ['no addressee', {}],
+    ['a null addressee', { addressee: null }],
+  ])('is undefined for %s', (_label, hooks) => {
+    expect(supabaseSubmitOptions(hooks)).toBeUndefined();
   });
 });

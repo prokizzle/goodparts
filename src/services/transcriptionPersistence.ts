@@ -163,6 +163,27 @@ export async function persistMergedSubjectFallback(job: TranscriptionJob, error:
   return saved;
 }
 
+/**
+ * Drop a take's letter addressee, durably, after the server refused it (GOO-786). The take itself is
+ * what matters: a retry then saves it as a plain take. Mirrors {@link persistMergedSubjectFallback},
+ * and like it writes storage first and patches the runtime queue's CURRENT members only after, so a
+ * failed write leaves the addressee on the job and a discard is never resurrected. Resolves false
+ * when the job is gone or the write failed.
+ */
+export async function persistDroppedAddresseeFallback(jobId: string): Promise<boolean> {
+  let saved = false;
+  await serializePersist(async () => {
+    if (!queueRuntime.persistedJobs.some((candidate) => candidate.jobId === jobId)) return;
+    const patch = { addressee: null };
+    const patched = patchJobInSnapshots(queueRuntime.queueState, queueRuntime.persistedJobs, jobId, patch);
+    saved = await writePersistedJobs(patched.persisted);
+    if (!saved) return;
+    queueRuntime.persistedJobs = patched.persisted;
+    queueRuntime.queueState = patchJobInSnapshots(queueRuntime.queueState, [], jobId, patch).queue;
+  });
+  return saved;
+}
+
 /** Resolves false (after reporting) when the file could not be deleted; never rejects. */
 export async function deleteWav(wavUri: string): Promise<boolean> {
   try {

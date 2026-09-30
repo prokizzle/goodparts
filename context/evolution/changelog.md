@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-09-30 — Unsent letters carry their addressee to the server (GOO-786)
+
+- A take can now carry an unsent letter's addressee (`BeginRecordOptions.addressee`), captured at
+  start and persisted on the transcription job beside the subject. It is submitted through the
+  new `submit_letter_entry` / `submit_audio_letter_entry` RPCs (`letterRpcArgs.ts`). A take with
+  no addressee sends exactly the request it sent before. No screen sets an addressee yet: the
+  compose flow is GOO-787.
+- The drain re-validates a stored addressee (`addresseeForJob`) and submits anything invalid, or
+  a roster id that is not a uuid, as a plain take. When the server refuses the addressee (the
+  five `letter_*` codes), the addressee is dropped durably and the take goes straight back to
+  the queue to save without it. The uploaded audio is kept. Against a database without the letter
+  RPCs (PGRST202/42883), the submit falls back to the plain RPC. The Firebase fallback drops the
+  addressee, as it drops the subject.
+- The validator refuses an addressee name over the server's 120-character bound
+  (`MAX_ADDRESSEE_NAME_CHARS`, code points), so the compose UI can say so instead of the drain
+  quietly saving a plain take.
+- All changes are in `src/`. `package.json`, the lockfile and `app.json` are untouched, so the
+  fingerprint does not move and this ships over the air.
+
 ## 2026-09-29 — Finish the SDK 57 patch alignment (GOO-790)
 
 - Move to the versions expo 57.0.26's `bundledNativeModules.json` pins. React Native and
@@ -39,7 +58,6 @@
   gate and both notices checks all pass. Still pending: a device smoke on iOS and Android
   covering recording, transcription and save, notifications, a cold-start deep link, modals and
   bottom sheets, and background fetch.
-
 ## 2026-09-29 — Journal-refugee export parsers: Rosebud, Day One, Reflection (GOO-781)
 
 - `src/services/journalImport/` turns a picked export file (text or UTF-8 bytes, no I/O) into

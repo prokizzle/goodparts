@@ -36,6 +36,7 @@ import {
   finalizeSubmittedEntry,
   submitEntryWithTimeout,
   submitFirebaseTextEntry,
+  supabaseSubmitOptions,
 } from './entrySubmitFlow';
 import {
   BOOTSTRAP_TIMEOUT_MS,
@@ -511,6 +512,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           hooks?.clientKey,
           hooks?.subject,
           hooks?.expectedUid ?? uid,
+          supabaseSubmitOptions(hooks),
         ),
       })
       : await submitFirebaseTextEntry(uid, trimmed, audioDuration, promptId);
@@ -540,6 +542,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         promptId,
         hooks?.subject,
         hooks?.expectedUid ?? uid,
+        supabaseSubmitOptions(hooks),
       ),
     });
     // Deliberately NOT calling get().watchPipeline(entryId) here — live tracking is owned by

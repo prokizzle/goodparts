@@ -2,6 +2,7 @@ import { pcm16Level, type RecordingLevel } from './recordingLevel';
 import { onTranscriptionPreferenceLanded } from './transcriptionPreference';
 import { setAudioModeAsync } from 'expo-audio';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
+import type { UnsentLetterAddressee } from './unsentLetterAddressee';
 import { AppState, type AppStateStatus } from 'react-native';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Sentry from '@sentry/react-native';
@@ -190,6 +191,9 @@ export interface TranscriptionCallbacks {
      * make the server accept the previous account's transcript into the new one (GOO-557).
      */
     ownerUid: string | null,
+    /** Who the take is addressed to when it is an unsent letter, re-validated from the job
+     *  (addresseeForJob); null for every other take (GOO-786). */
+    addressee?: UnsentLetterAddressee | null,
   ) => Promise<void>;
   /** Fired on transcribe error, timeout, empty/no-speech, OR save failure. */
   onFailed: (jobId: string, error: string) => void;
@@ -222,6 +226,8 @@ export interface TranscriptionCallbacks {
     subject: ReflectSubjectRef | null,
     /** See onTranscribed's `ownerUid`. */
     ownerUid: string | null,
+    /** See onTranscribed's `addressee`. */
+    addressee?: UnsentLetterAddressee | null,
   ) => Promise<void>;
   /** Fired when a persisted job already has `submittedEntryId` — finish handoff
    *  without re-transcribing or re-submitting. Must load the entry before it
@@ -248,6 +254,8 @@ async function enqueueTranscription(
   owns: () => boolean,
   /** The account captured when this take STARTED; see activeOwnerUid. */
   ownerUid: string | null,
+  /** The letter addressee captured when this take STARTED; see activeAddressee. */
+  addressee: UnsentLetterAddressee | null,
 ): Promise<boolean> {
   // Only a capture that retained its first non-empty PCM buffer can be finalized.
   const wavChunks = wavFileChunks(chunks, PCM_SAMPLE_RATE)!;
@@ -291,7 +299,8 @@ async function enqueueTranscription(
   // Stamped through restampMergedJobs rather than ownerAfterMerge alone, so a re-owned take also
   // records the account it was recorded under, whose consent covers it (GOO-654).
   const [job] = restampMergedJobs(
-    [{ jobId, wavUri, durationSec, promptId, subject, createdAt, uid: ownerUid ?? activeUid() }],
+    // The addressee key is written only for a letter, so every other job persists as it always did.
+    [{ jobId, wavUri, durationSec, promptId, subject, ...(addressee ? { addressee } : {}), createdAt, uid: ownerUid ?? activeUid() }],
     queueRuntime.mergedOwners,
   );
   const persisted = await persistAddJob(job);
@@ -600,6 +609,9 @@ let activePromptId: string | null = null;
 /** The subject the LIVE take is reflecting on, captured at start beside
  *  {@link activePromptId} and cleared with it. Null for a free take (GOO-375). */
 let activeSubject: ReflectSubjectRef | null = null;
+/** Who the LIVE take is addressed to when it is an unsent letter, captured at start beside
+ *  {@link activeSubject} and cleared with it. Null for every other take (GOO-786). */
+let activeAddressee: UnsentLetterAddressee | null = null;
 /**
  * The account the LIVE take belongs to, captured when the user started recording and cleared
  * with {@link activePromptId}. Stamped onto the job at stop instead of reading the live uid
@@ -765,6 +777,7 @@ function resetRecorderState(): void {
   warnFired = false;
   activePromptId = null;
   activeSubject = null;
+  activeAddressee = null;
   activeOwnerUid = null;
   activeTakeMode = 'normal';
   appStateLast = 'active';
@@ -825,6 +838,7 @@ async function finalizeRecording(
   ownerUid: string | null,
   ui: TakeUi,
   ending: TakeEnding,
+  addressee: UnsentLetterAddressee | null,
 ): Promise<boolean> {
   finalizationsInFlight += 1;
   let saved = false;
@@ -842,7 +856,7 @@ async function finalizeRecording(
     // new live recording). The transcription enqueue below proceeds regardless.
     if (owns()) await restoreAudioSession();
 
-    saved = await enqueueTranscription(chunks, capturedDuration, promptId, subject, onStateChange, owns, ownerUid);
+    saved = await enqueueTranscription(chunks, capturedDuration, promptId, subject, onStateChange, owns, ownerUid, addressee);
   } catch (e) {
     const err = e as { message?: string; code?: string };
     if (__DEV__) {
@@ -904,6 +918,7 @@ function detachRunningCapture(): {
   gen: number;
   promptId: string | null;
   subject: ReflectSubjectRef | null;
+  addressee: UnsentLetterAddressee | null;
   ownerUid: string | null;
   ui: TakeUi;
   ending: TakeEnding;
@@ -917,6 +932,7 @@ function detachRunningCapture(): {
     gen: recordingGeneration,
     promptId: activePromptId,
     subject: activeSubject,
+    addressee: activeAddressee,
     ownerUid: activeOwnerUid,
     // A live capture was committed by the start that set this box, and a newer start replaces
     // the capture synchronously with its own box, so the box here is always this take's.
@@ -953,6 +969,7 @@ async function triggerAutoStop(
     detached.ownerUid,
     detached.ui,
     detached.ending,
+    detached.addressee,
   ).then((settled) => {
     saved = settled;
   }).finally(() => {
@@ -1005,6 +1022,8 @@ export async function startRecording(
   promptId: string | null = null,
   subject: ReflectSubjectRef | null = null,
   takeKey: string | null = null,
+  /** Who this take is addressed to when it is an unsent letter (GOO-786). */
+  addressee: UnsentLetterAddressee | null = null,
 ): Promise<void> {
   // Single-flight: bail synchronously (BEFORE the first await) if a start is
   // already running. The UI's isRecording guard can't catch a fast double-tap
@@ -1148,6 +1167,7 @@ export async function startRecording(
     capture = active;
     activePromptId = promptId;
     activeSubject = subject;
+    activeAddressee = addressee;
     activeOwnerUid = ownerAtStart;
     if (screenAwakeHeld) releaseScreenAwake();
     activeTakeMode = takeMode;
@@ -1264,6 +1284,7 @@ export async function stopRecording(
     detached.ownerUid,
     detached.ui,
     detached.ending,
+    detached.addressee,
   );
   return null;
 }

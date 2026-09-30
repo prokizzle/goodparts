@@ -1,11 +1,46 @@
 /** Entries: submitting takes (text and audio), the entry-audio upload, listing entries, reanalyzing. Split out of journal.ts (GOO-743); import from './journal'. */
+import * as Sentry from '@sentry/react-native';
 import { supabase, requireSupabaseSession } from './config';
 import { SESSION_MISMATCH, withExpectedCaller } from './expectedCaller';
+import { letterRpcArgs } from './letterRpcArgs';
+import { isMissingRpcError } from './schemaErrors';
 import { fromPostgrestError } from '../utils/errors';
 import { rowToEntry, type EntryRow } from './mappers';
 import type { JournalEntry } from '../data/model';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
+import type { UnsentLetterAddressee } from '../services/unsentLetterAddressee';
 
+/** What a submit may carry beyond its positional arguments. */
+export interface SubmitEntryOptions {
+  /**
+   * Who the take is addressed to when it is an unsent letter (GOO-786). Present, the submit goes
+   * to the letter RPC; absent or null, the request is exactly what it was before letters existed.
+   */
+  addressee?: UnsentLetterAddressee | null;
+}
+
+type RpcResult = { data: unknown; error: { message: string; code?: string | null } | null };
+
+/**
+ * Send a letter take through its letter RPC, and fall back to the plain one when the database has
+ * not run the letter migration yet (PGRST202/42883): the take is saved, as a plain take, rather
+ * than failed over metadata. The migration applies on merge, so the window is minutes.
+ */
+async function withLetterFallback(
+  flow: string,
+  letter: () => PromiseLike<RpcResult>,
+  plain: () => PromiseLike<RpcResult>,
+): Promise<RpcResult> {
+  const first = await letter();
+  if (!first.error || !isMissingRpcError(first.error)) return first;
+  Sentry.addBreadcrumb({
+    category: 'submit',
+    level: 'warning',
+    message: 'letter RPC missing; saving the take without its addressee',
+    data: { flow, code: first.error.code },
+  });
+  return plain();
+}
 /** Server-side admit: gate + atomic create + enqueue. Returns the new entry id. */
 export async function submitEntry(
   transcript: string,
@@ -28,6 +63,7 @@ export async function submitEntry(
   /** The account this take was recorded under. The server rejects the call with
    *  `session_mismatch` if the request arrives under a different one (GOO-557). */
   expectedUid?: string | null,
+  options?: SubmitEntryOptions,
 ): Promise<string> {
   const trimmed = transcript.trim();
   if (trimmed.length === 0) throw new Error('Cannot submit an empty entry');
@@ -45,7 +81,7 @@ export async function submitEntry(
   // required one — and Postgres would reject the call outright. When there is a subject
   // to store, send p_client_key explicitly (null is fine; the server treats an empty key
   // as "no idempotency key" exactly as an omitted one) so the 6-arg form is selected.
-  const { data, error } = await withExpectedCaller(
+  const plain = () => withExpectedCaller(
     supabase.rpc('submit_entry', {
       p_transcript: trimmed,
       p_audio_duration: audioDuration ?? null,
@@ -57,6 +93,23 @@ export async function submitEntry(
     }),
     expectedUid,
   );
+  // A letter (GOO-786) goes to submit_letter_entry, which has one signature and no overloads:
+  // every argument up to the letter's is sent by name, nulls included.
+  const addressee = options?.addressee;
+  const { data, error } = addressee
+    ? await withLetterFallback('submitEntry', () => withExpectedCaller(
+      supabase.rpc('submit_letter_entry', {
+        p_transcript: trimmed,
+        p_audio_duration: audioDuration ?? null,
+        p_prompt_id: promptId ?? null,
+        p_client_key: clientKey ?? null,
+        p_subject_kind: subject?.kind ?? null,
+        p_subject_id: subject?.id ?? null,
+        ...letterRpcArgs(addressee),
+      }),
+      expectedUid,
+    ), plain)
+    : await plain();
   if (error) throw fromPostgrestError(error);
   if (typeof data !== 'string' || data.length === 0) {
     throw new Error('submit_entry returned an unexpected response');
@@ -176,6 +229,7 @@ export async function submitAudioEntry(
   subject?: ReflectSubjectRef | null,
   /** The account this upload belongs to; see submitEntry (GOO-557). */
   expectedUid?: string | null,
+  options?: SubmitEntryOptions,
 ): Promise<string> {
   // Submit the trimmed value, matching submitEntry's handling of the transcript
   // — validating one string and sending another would let stray whitespace pass
@@ -187,7 +241,7 @@ export async function submitAudioEntry(
   await requireSupabaseSession();
   // Every parameter after p_storage_path has a default here, so unlike submit_entry
   // there is only one overload and adding the subject cannot change which one is called.
-  const { data, error } = await withExpectedCaller(
+  const plain = () => withExpectedCaller(
     supabase.rpc('submit_audio_entry', {
       p_storage_path: objectPath,
       p_audio_duration: audioDuration ?? null,
@@ -196,6 +250,20 @@ export async function submitAudioEntry(
     }),
     expectedUid,
   );
+  const addressee = options?.addressee;
+  const { data, error } = addressee
+    ? await withLetterFallback('submitAudioEntry', () => withExpectedCaller(
+      supabase.rpc('submit_audio_letter_entry', {
+        p_storage_path: objectPath,
+        p_audio_duration: audioDuration ?? null,
+        p_prompt_id: promptId ?? null,
+        p_subject_kind: subject?.kind ?? null,
+        p_subject_id: subject?.id ?? null,
+        ...letterRpcArgs(addressee),
+      }),
+      expectedUid,
+    ), plain)
+    : await plain();
   if (error) throw fromPostgrestError(error);
   if (typeof data !== 'string' || data.length === 0) {
     throw new Error('submit_audio_entry returned an unexpected response');

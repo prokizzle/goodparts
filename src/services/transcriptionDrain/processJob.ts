@@ -16,6 +16,7 @@ import {
   queueRuntime,
 } from '../transcriptionQueueRuntime';
 import {
+  addresseeForJob,
   complete,
   defer as deferJob,
   fail as failJob,
@@ -98,7 +99,7 @@ async function runAsyncCloudUpload(job: TranscriptionJob, uid: string): Promise<
   ownership = drainStepForOwnership(job);
   if (ownership !== 'proceed') return ownership;
   try {
-    await notifyAudioUploaded(path, job.durationSec, job.promptId, job.jobId, subjectForJob(job), uid);
+    await notifyAudioUploaded(path, job.durationSec, job.promptId, job.jobId, subjectForJob(job), uid, addresseeForJob(job));
   } catch (e) {
     if (shouldDiscardUploadedAudio(e)) {
       await discardUploadedAudio(path);
@@ -144,6 +145,7 @@ async function submitLocalTranscript(
     storageObjectKey(job),
     subjectForJob(job),
     uid,
+    addresseeForJob(job),
   );
   queueRuntime.queueState = complete(queueRuntime.queueState, job.jobId);
   await persistRemoveJob(job.jobId);

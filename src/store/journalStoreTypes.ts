@@ -1,4 +1,5 @@
 import type { ReflectSubjectRef } from '../data/reflectSubject';
+import type { UnsentLetterAddressee } from '../services/unsentLetterAddressee';
 import type { PendingTranscription } from './pendingTranscriptions';
 import type { SessionIdentity } from './sessionScope';
 import type * as sb from '../supabase/journal';
@@ -29,6 +30,12 @@ export interface EntrySubmitOptions {
    * reflection saved there records the entry, just not what prompted it.
    */
   subject?: ReflectSubjectRef | null;
+  /**
+   * Who the take is addressed to when it is an unsent letter (GOO-786), from the transcription
+   * job. Supabase only, like {@link subject}: the Firebase fallback drops it, and the entry is
+   * saved as a plain take.
+   */
+  addressee?: UnsentLetterAddressee | null;
   /**
    * The account the entry belongs to, sent to the server so it refuses the submit if the
    * request arrives under a different session (GOO-557). A transcription job supplies the uid

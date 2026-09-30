@@ -5,6 +5,9 @@
  */
 import { createFakeSupabase, rpc, table, bucket, opArgs, type FakeCall } from './fakeSupabaseClient';
 import { EXPECTED_CALLER_HEADER, SESSION_MISMATCH } from '../expectedCaller';
+import * as Sentry from '@sentry/react-native';
+
+jest.mock('@sentry/react-native', () => ({ addBreadcrumb: jest.fn() }));
 
 const mockFake = createFakeSupabase();
 /** The uid requireSupabaseSession resolves to. */
@@ -116,6 +119,126 @@ describe('submitEntry', () => {
   ])('rejects %s instead of returning it as an entry id', async (_label, data) => {
     mockFake.on(rpc('submit_entry'), { data, error: null });
     await expect(submitEntry('take')).rejects.toThrow('submit_entry returned an unexpected response');
+  });
+});
+
+// GOO-786: an unsent letter goes to its own RPC; everything else is byte-identical to before.
+const PART_ID = '5b1c0f7e-3c1a-4c7e-9a52-0e3f4c2b8d11';
+const MISSING_RPC = { message: 'Could not find the function', code: 'PGRST202', details: null, hint: null };
+
+describe('submitEntry with a letter addressee', () => {
+  it('sends a take with no addressee (absent or null) exactly as before', async () => {
+    mockFake.on(rpc('submit_entry'), { data: 'entry-1', error: null });
+    await submitEntry('take', 42, 'prompt-9', 'job-1-123', null, 'uid-a', { addressee: null });
+    await submitEntry('take', 42, 'prompt-9', 'job-1-123', null, 'uid-a', {});
+    for (const call of mockFake.calls) {
+      expect(call.target).toBe('submit_entry');
+      expect(call.args).toEqual([
+        { p_transcript: 'take', p_audio_duration: 42, p_prompt_id: 'prompt-9', p_client_key: 'job-1-123' },
+      ]);
+    }
+  });
+
+  it('calls submit_letter_entry with every argument named, the client key and subject pair included', async () => {
+    mockFake.on(rpc('submit_letter_entry'), { data: 'entry-l', error: null });
+    await expect(submitEntry('dear critic', 12, null, 'job-2-9', { kind: 'part', id: 'part-7' }, 'uid-a', {
+      addressee: { kind: 'to_part', partId: PART_ID },
+    })).resolves.toBe('entry-l');
+    const call = onlyCall();
+    expect(call.target).toBe('submit_letter_entry');
+    expect(call.args).toEqual([{
+      p_transcript: 'dear critic',
+      p_audio_duration: 12,
+      p_prompt_id: null,
+      p_client_key: 'job-2-9',
+      p_subject_kind: 'part',
+      p_subject_id: 'part-7',
+      p_letter_kind: 'to_part',
+      p_letter_part_id: PART_ID,
+    }]);
+    expect(headerOf(call)).toBe('uid-a');
+  });
+
+  it('sends explicit nulls for an absent client key and subject', async () => {
+    mockFake.on(rpc('submit_letter_entry'), { data: 'entry-l', error: null });
+    await submitEntry('to future me', undefined, undefined, undefined, null, null, { addressee: { kind: 'to_self_future' } });
+    expect(onlyCall().args).toEqual([{
+      p_transcript: 'to future me',
+      p_audio_duration: null,
+      p_prompt_id: null,
+      p_client_key: null,
+      p_subject_kind: null,
+      p_subject_id: null,
+      p_letter_kind: 'to_self_future',
+    }]);
+  });
+
+  it('falls back to submit_entry without the addressee when the server has no letter RPC yet', async () => {
+    mockFake.on(rpc('submit_letter_entry'), { data: null, error: MISSING_RPC });
+    mockFake.on(rpc('submit_entry'), { data: 'entry-plain', error: null });
+    await expect(submitEntry('dear dana', 5, null, 'job-3', null, 'uid-a', {
+      addressee: { kind: 'to_person', personName: 'Dana' },
+    })).resolves.toBe('entry-plain');
+    expect(mockFake.calls.map((c) => c.target)).toEqual(['submit_letter_entry', 'submit_entry']);
+    expect(mockFake.calls[1].args).toEqual([
+      { p_transcript: 'dear dana', p_audio_duration: 5, p_prompt_id: null, p_client_key: 'job-3' },
+    ]);
+    expect(headerOf(mockFake.calls[1])).toBe('uid-a');
+    expect(Sentry.addBreadcrumb).toHaveBeenCalledWith(expect.objectContaining({
+      data: { flow: 'submitEntry', code: 'PGRST202' },
+    }));
+  });
+
+  it('surfaces a letter rejection rather than falling back', async () => {
+    mockFake.on(rpc('submit_letter_entry'), {
+      data: null, error: { message: 'letter_part_not_owned', code: '42501', details: null, hint: null },
+    });
+    await expect(submitEntry('take', 1, null, 'k', null, null, { addressee: { kind: 'to_part', partId: PART_ID } }))
+      .rejects.toThrow('letter_part_not_owned [code=42501]');
+    expect(onlyCall().target).toBe('submit_letter_entry');
+  });
+});
+
+describe('submitAudioEntry with a letter addressee', () => {
+  it('sends a take with no addressee exactly as before', async () => {
+    mockFake.on(rpc('submit_audio_entry'), { data: 'entry-a', error: null });
+    await submitAudioEntry('uid/k.wav', 120, null, null, 'uid-a', { addressee: null });
+    expect(onlyCall().args).toEqual([{ p_storage_path: 'uid/k.wav', p_audio_duration: 120, p_prompt_id: null }]);
+  });
+
+  it('calls submit_audio_letter_entry with every argument named', async () => {
+    mockFake.on(rpc('submit_audio_letter_entry'), { data: 'entry-al', error: null });
+    await expect(submitAudioEntry(' uid/k.wav ', 120, 'prompt-1', { kind: 'mention', id: 'm-1' }, 'uid-a', {
+      addressee: { kind: 'from_part', pendingPartName: 'The Tidier' },
+    })).resolves.toBe('entry-al');
+    const call = onlyCall();
+    expect(call.target).toBe('submit_audio_letter_entry');
+    expect(call.args).toEqual([{
+      p_storage_path: 'uid/k.wav',
+      p_audio_duration: 120,
+      p_prompt_id: 'prompt-1',
+      p_subject_kind: 'mention',
+      p_subject_id: 'm-1',
+      p_letter_kind: 'from_part',
+      p_letter_name: 'The Tidier',
+    }]);
+    expect(headerOf(call)).toBe('uid-a');
+  });
+
+  it('sends null subject arguments when there is no subject', async () => {
+    mockFake.on(rpc('submit_audio_letter_entry'), { data: 'entry-al', error: null });
+    await submitAudioEntry('uid/k.wav', undefined, undefined, null, null, { addressee: { kind: 'to_self_past' } });
+    expect(onlyCall().args[0]).toMatchObject({ p_subject_kind: null, p_subject_id: null, p_audio_duration: null });
+  });
+
+  it('falls back to submit_audio_entry when the server has no letter RPC yet (42883)', async () => {
+    mockFake.on(rpc('submit_audio_letter_entry'), { data: null, error: { ...MISSING_RPC, code: '42883' } });
+    mockFake.on(rpc('submit_audio_entry'), { data: 'entry-a', error: null });
+    await expect(submitAudioEntry('uid/k.wav', 30, null, null, null, {
+      addressee: { kind: 'to_person', personId: PART_ID },
+    })).resolves.toBe('entry-a');
+    expect(mockFake.calls.map((c) => c.target)).toEqual(['submit_audio_letter_entry', 'submit_audio_entry']);
+    expect(mockFake.calls[1].args).toEqual([{ p_storage_path: 'uid/k.wav', p_audio_duration: 30, p_prompt_id: null }]);
   });
 });
 

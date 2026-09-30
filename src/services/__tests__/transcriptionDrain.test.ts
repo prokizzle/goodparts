@@ -500,3 +500,75 @@ it.each([
   expect(runtime.persistedJobs).toHaveLength(1);
   expect(mockDeleteWav).not.toHaveBeenCalled();
 });
+
+// GOO-786: a letter take hands its addressee to the save, and a refused addressee is dropped so the
+// take saves as a plain one, on both admit paths, without deleting the uploaded audio.
+const LETTER_PART = '5b1c0f7e-3c1a-4c7e-9a52-0e3f4c2b8d11';
+it.each([10, 1000])('hands a letter take its addressee at %s seconds, and a plain take null', async (durationSec) => {
+  const submit = durationSec === 10 ? callbacks.onTranscribed : callbacks.onAudioUploaded;
+  const addresseeIndex = durationSec === 10 ? 7 : 6;
+  queue({ durationSec, addressee: { kind: 'to_part', partId: LETTER_PART } });
+  await run();
+  expect(submit.mock.calls[0][addresseeIndex]).toEqual({ kind: 'to_part', partId: LETTER_PART });
+  queue({ durationSec });
+  await run();
+  expect(submit.mock.calls[1][addresseeIndex]).toBeNull();
+});
+it('submits a stored addressee that no longer validates as a plain take', async () => {
+  queue({ addressee: { kind: 'to_part', pendingPartName: 'Self' } });
+  await run();
+  expect(callbacks.onTranscribed.mock.calls[0][7]).toBeNull();
+});
+it.each([
+  [10, 'letter_part_not_owned', '42501'],
+  [1000, 'letter_self_is_not_a_part', '22023'],
+] as const)('drops a refused addressee and saves the take at %s seconds (%s)', async (durationSec, message, code) => {
+  queue({ durationSec, addressee: { kind: 'to_part', partId: LETTER_PART } });
+  const submit = durationSec === 10 ? callbacks.onTranscribed : callbacks.onAudioUploaded;
+  const addresseeIndex = durationSec === 10 ? 7 : 6;
+  submit.mockRejectedValueOnce(fromPostgrestError({ message, code, details: '', hint: '' }));
+  await run();
+  expect(submit).toHaveBeenCalledTimes(2);
+  expect(submit.mock.calls[0][addresseeIndex]).toEqual({ kind: 'to_part', partId: LETTER_PART });
+  expect(submit.mock.calls[1][addresseeIndex]).toBeNull();
+  // The same take: the idempotency identity does not change.
+  expect(submit.mock.calls[0][3]).toBe(submit.mock.calls[1][3]);
+  expect(callbacks.onFailed).not.toHaveBeenCalled();
+  expect(mockDeleteAudio).not.toHaveBeenCalled();
+  expect(runtime.persistedJobs).toEqual([]);
+});
+it('keeps the addressee and fails the card for Retry when the drop cannot be persisted', async () => {
+  queue({ addressee: { kind: 'to_person', personName: 'Sam' } });
+  callbacks.onTranscribed.mockRejectedValue(new Error('letter_addressee_invalid'));
+  require('@react-native-async-storage/async-storage').setItem.mockRejectedValueOnce(new Error('disk'));
+  await run();
+  expect(runtime.persistedJobs[0].addressee).toEqual({ kind: 'to_person', personName: 'Sam' });
+  expect(callbacks.onFailed).toHaveBeenCalledWith('1', expect.stringContaining('could not prepare it for retry'));
+  expect(mockDeleteWav).not.toHaveBeenCalled();
+});
+it('does not retry a letter take discarded while its addressee drop was written', async () => {
+  queue({ addressee: { kind: 'to_person', personName: 'Sam' } });
+  callbacks.onTranscribed.mockRejectedValue(new Error('letter_person_not_owned'));
+  require('@react-native-async-storage/async-storage').setItem.mockImplementationOnce(async () => {
+    runtime.discardsInFlight.set('1', Promise.resolve('discarded'));
+    runtime.queueState = { activeId: null, queue: [] };
+  });
+  await run();
+  expect(callbacks.onTranscribed).toHaveBeenCalledTimes(1);
+  expect(callbacks.onFailed).not.toHaveBeenCalled();
+  expect(runtime.queueState.queue).toEqual([]);
+});
+it.each([null, 'other'])('leaves a letter take alone after the active account becomes %s', async (nextUid) => {
+  queue({ addressee: { kind: 'to_person', personName: 'Sam' } });
+  callbacks.onTranscribed.mockImplementationOnce(async () => { uid = nextUid; throw new Error('letter_person_not_owned'); });
+  await run();
+  expect(runtime.persistedJobs[0].addressee).toEqual({ kind: 'to_person', personName: 'Sam' });
+  expect(callbacks.onFailed).not.toHaveBeenCalled();
+});
+it('treats a letter rejection on a take with no addressee as an ordinary failure', async () => {
+  queue();
+  callbacks.onTranscribed.mockRejectedValue(new Error('letter_part_not_owned'));
+  await run();
+  expect(callbacks.onTranscribed).toHaveBeenCalledTimes(1);
+  expect(callbacks.onFailed).toHaveBeenCalledTimes(1);
+});

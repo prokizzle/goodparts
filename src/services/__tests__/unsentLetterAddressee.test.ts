@@ -1,4 +1,5 @@
 import {
+  MAX_ADDRESSEE_NAME_CHARS,
   UNSENT_LETTER_ADDRESSEE_KINDS,
   validateUnsentLetterAddressee,
   type UnsentLetterAddressee,
@@ -98,6 +99,26 @@ describe('validateUnsentLetterAddressee — hard rejects', () => {
     [{ kind: 'to_person', personName: '    ' }, 'personName'],
   ])('rejects a whitespace-only addressee %p', (input, field) => {
     expectError(input, 'blank_addressee', field);
+  });
+
+  // GOO-786: assert_letter_addressee refuses a name past 120 characters, and the drain would then
+  // save the take without its addressee. Refuse it here, where the compose UI can say so.
+  it('matches the server bound of 120 characters', () => {
+    expect(MAX_ADDRESSEE_NAME_CHARS).toBe(120);
+  });
+
+  it.each([
+    [{ kind: 'to_person', personName: 'n'.repeat(121) }, 'personName'],
+    [{ kind: 'from_part', pendingPartName: 'p'.repeat(121) }, 'pendingPartName'],
+  ])('rejects an addressee name longer than the server allows %#', (input, field) => {
+    expectError(input, 'invalid_field', field);
+  });
+
+  it('accepts a name of exactly 120 characters once trimmed, counted in code points', () => {
+    expect(validateUnsentLetterAddressee({ kind: 'to_person', personName: `  ${'n'.repeat(120)}  ` }).ok).toBe(true);
+    // 120 emoji are 240 UTF-16 units but 120 characters to Postgres's char_length.
+    expect(validateUnsentLetterAddressee({ kind: 'to_person', personName: '🌿'.repeat(120) }).ok).toBe(true);
+    expectError({ kind: 'to_person', personName: '🌿'.repeat(121) }, 'invalid_field', 'personName');
   });
 
   it.each([

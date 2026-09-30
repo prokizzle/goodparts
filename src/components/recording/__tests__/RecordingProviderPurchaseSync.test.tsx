@@ -142,14 +142,14 @@ jest.mock('../../../hooks/useRecordingFlow', () => ({
       const callbacks: TranscriptionCallbacks = {
         onPending: (jobId, durationSec, promptId, createdAt, status = 'transcribing') =>
           void opts().addPendingTranscription({ jobId, durationSec, promptId, createdAt, status }),
-        onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject, ownerUid) => {
-          await opts().saveEntry(text, durationSec, promptId, jobId, clientKey, subject, ownerUid);
+        onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee) => {
+          await opts().saveEntry(text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee ?? null);
           opts().resolvePendingTranscription(jobId);
         },
         onFailed: (jobId, error) => void opts().failPendingTranscription(jobId, error),
         onOffline: (jobId) => void opts().markOfflineTranscription(jobId),
-        onAudioUploaded: async (storagePath, durationSec, promptId, jobId, subject, ownerUid) => {
-          await opts().submitAudioEntry(storagePath, durationSec, promptId, jobId, subject, ownerUid);
+        onAudioUploaded: async (storagePath, durationSec, promptId, jobId, subject, ownerUid, addressee) => {
+          await opts().submitAudioEntry(storagePath, durationSec, promptId, jobId, subject, ownerUid, addressee ?? null);
           opts().resolvePendingTranscription(jobId);
         },
         onAlreadySubmitted: async (jobId) => {
@@ -243,11 +243,11 @@ const tree = () => (
 );
 
 /** One take already on disk from an earlier session. The startup sweep drains it on mount. */
-async function mountWithQueuedTake(path: Path): Promise<void> {
+async function mountWithQueuedTake(path: Path, extra: Record<string, unknown> = {}): Promise<void> {
   mockStorage.set(
     QUEUE_KEY,
     JSON.stringify([
-      { jobId: '1', wavUri: WAV, durationSec: path === 'short' ? 20 : 600, promptId: null, createdAt: 1000, uid: 'u1' },
+      { jobId: '1', wavUri: WAV, durationSec: path === 'short' ? 20 : 600, promptId: null, createdAt: 1000, uid: 'u1', ...extra },
     ]),
   );
   await render(tree());
@@ -570,5 +570,44 @@ describe.each<Path>(['short', 'long'])('a %s take discarded while it waits for t
     // The refusal proves no entry references the long take's object; the drain frees it, once.
     if (path === 'long') expect(mockDeleteEntryAudio.mock.calls).toEqual([[OBJECT_PATH]]);
     else expect(mockDeleteEntryAudio).not.toHaveBeenCalled();
+  });
+});
+
+// GOO-786: a letter take's addressee travels from the persisted job, through the drain and this
+// provider's saves, to the store action's options, on both admit paths.
+describe.each<Path>(['short', 'long'])('a %s unsent-letter take', (path) => {
+  const PART_ID = '5b1c0f7e-3c1a-4c7e-9a52-0e3f4c2b8d11';
+  const addressee = { kind: 'to_part', partId: PART_ID };
+
+  it('hands its addressee to the store action, beside the subject and owner', async () => {
+    const admit = admitFor(path);
+    admit.mockResolvedValue('entry-1');
+    await mountWithQueuedTake(path, { addressee });
+    await until(() => mockStore.resolvePendingTranscription.mock.calls.length === 1);
+    expect(admit).toHaveBeenCalledTimes(1);
+    expect(admit.mock.calls[0][3]).toMatchObject({ addressee, subject: null, expectedUid: 'u1' });
+  });
+
+  it('hands a plain take no addressee', async () => {
+    const admit = admitFor(path);
+    admit.mockResolvedValue('entry-1');
+    await mountWithQueuedTake(path);
+    await until(() => mockStore.resolvePendingTranscription.mock.calls.length === 1);
+    expect(admit.mock.calls[0][3]).toMatchObject({ addressee: null });
+  });
+
+  it('saves the take without its addressee once the server refuses it, the recording kept throughout', async () => {
+    const admit = admitFor(path);
+    admit
+      .mockRejectedValueOnce(fromPostgrestError({ message: 'letter_part_not_owned', code: '42501', details: null, hint: null }))
+      .mockResolvedValueOnce('entry-1');
+    await mountWithQueuedTake(path, { addressee });
+    await until(() => mockStore.resolvePendingTranscription.mock.calls.length === 1);
+    expect(admit).toHaveBeenCalledTimes(2);
+    expect(admit.mock.calls[0][3]).toMatchObject({ addressee });
+    expect(admit.mock.calls[1][3]).toMatchObject({ addressee: null });
+    expect(mockStore.failPendingTranscription).not.toHaveBeenCalled();
+    expect(mockDeleteEntryAudio).not.toHaveBeenCalled();
+    expect(paywallShown()).toBe(false);
   });
 });

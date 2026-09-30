@@ -96,6 +96,18 @@ it('records PCM and duration, closes the WAV, and preserves start-time attributi
   expect(mockAudioMode).toHaveBeenLastCalledWith({ allowsRecording: false, playsInSilentMode: true });
   expect(mockAppRemove).toHaveBeenCalled(); expect(mockFocusRemove).toHaveBeenCalled();
 });
+// GOO-786: a letter's addressee is captured at start and persisted on the job; a plain take's job
+// carries no addressee key at all, exactly as before letters existed.
+it('persists a letter take\'s start-time addressee, and no addressee key on a plain take', async () => {
+  await rec.startRecording(notify, {}, null, null, null, { kind: 'to_person', personName: 'Sam' });
+  mockPcm('AAECAw=='); await jest.advanceTimersByTimeAsync(1000);
+  await stop();
+  expect(runtime.persistedJobs[0]).toMatchObject({ addressee: { kind: 'to_person', personName: 'Sam' } });
+  await rec.startRecording(notify);
+  mockPcm('AAECAw=='); await jest.advanceTimersByTimeAsync(1000);
+  await stop();
+  expect(runtime.persistedJobs[1]).not.toHaveProperty('addressee');
+});
 it('keeps the final Android buffer while stopping and ignores events after removal', async () => {
   mockOs = 'android'; await rec.startRecording(notify);
   mockStop.mockImplementation(async () => { mockPcm('AAE='); });

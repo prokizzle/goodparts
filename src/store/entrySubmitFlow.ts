@@ -3,6 +3,7 @@ import { addDoc, collection, Timestamp } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { isExpectedGateRejection } from '../data/trial';
 import { isSessionMismatch } from '../supabase/expectedCaller';
+import type { SubmitEntryOptions } from '../supabase/journalEntries';
 import { toError } from '../utils/errors';
 import { sortByCreatedAtDesc } from './dateHelpers';
 import type { EntrySubmitOptions, FSEntry } from './journalStoreTypes';
@@ -88,7 +89,20 @@ export async function finalizeSubmittedEntry(
   return entryId;
 }
 
-/** Firebase fallback path for text entry submission. */
+/**
+ * The options half of a Supabase submit: the letter addressee when the take is an unsent letter
+ * (GOO-786), otherwise nothing, so the call is exactly what it was before letters existed.
+ */
+export function supabaseSubmitOptions(
+  hooks?: Pick<EntrySubmitOptions, 'addressee'>,
+): SubmitEntryOptions | undefined {
+  return hooks?.addressee ? { addressee: hooks.addressee } : undefined;
+}
+
+/**
+ * Firebase fallback path for text entry submission. Carries neither a reflection subject nor a
+ * letter addressee: on this retiring path a letter is saved as a plain take.
+ */
 export async function submitFirebaseTextEntry(
   uid: string,
   trimmed: string,

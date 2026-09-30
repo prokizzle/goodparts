@@ -2,14 +2,17 @@ import * as Sentry from '@sentry/react-native';
 import { gateRejectionMessage, isExpectedGateRejection } from '../../data/trial';
 import { isSessionMismatch } from '../../supabase/expectedCaller';
 import {
+  persistDroppedAddresseeFallback,
   persistNetworkAttempt,
   persistMergedSubjectFallback,
 } from '../transcriptionPersistence';
 import { queueRuntime } from '../transcriptionQueueRuntime';
 import {
+  addresseeForJob,
   defer as deferJob,
   fail as failJob,
   park as parkJob,
+  shouldDropLetterAddressee,
   shouldRecoverMergedSubject,
   type TranscriptionJob,
 } from '../transcriptionQueue';
@@ -52,6 +55,9 @@ export async function handleTranscriptionFailure(job: TranscriptionJob, e: unkno
     queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
     return 'continue';
   }
+  if (shouldDropLetterAddressee(e) && addresseeForJob(job) !== null) {
+    return dropLetterAddresseeAndRetry(job, e);
+  }
   const gated = isExpectedGateRejection(e);
   if (__DEV__) {
     console.error('[goodparts] background transcription failed:', {
@@ -90,6 +96,37 @@ export async function handleTranscriptionFailure(job: TranscriptionJob, e: unkno
     gateRejectionMessage(e) ?? normalizeRecordingError(e, 'Transcription failed'),
     job.uid,
   );
+  queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
+  return 'continue';
+}
+
+/**
+ * The server refused this take's letter addressee (GOO-786): the part or person is no longer the
+ * user's, or the shape is one it will not store. The recording is what matters, so the addressee is
+ * dropped durably and the take goes straight back to the head of the queue to save as a plain take.
+ * Never a loop: the retried job carries no addressee, so it cannot reach this branch again. The
+ * uploaded audio was kept (no letter code proves no entry row), and the retry re-uploads to the
+ * same key.
+ */
+async function dropLetterAddresseeAndRetry(job: TranscriptionJob, e: unknown): Promise<DrainIteration> {
+  const ownership = drainStepForOwnership(job);
+  if (ownership !== 'proceed') return ownership;
+  const dropped = await persistDroppedAddresseeFallback(job.jobId);
+  Sentry.addBreadcrumb({
+    category: 'transcription',
+    level: 'info',
+    message: 'saving a letter take without the addressee the server refused',
+    data: { jobId: job.jobId, dropped, reason: (e as Error).message },
+  });
+  if (queueRuntime.discardsInFlight.has(job.jobId)) {
+    queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
+    return 'continue';
+  }
+  if (dropped) {
+    queueRuntime.queueState = deferJob(queueRuntime.queueState, job.jobId);
+    return 'continue';
+  }
+  notifyFailed(job.jobId, 'Your recording is safe, but we could not prepare it for retry. Please try again.', job.uid);
   queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
   return 'continue';
 }
