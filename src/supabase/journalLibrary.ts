@@ -48,6 +48,35 @@ const INSIGHT_PARTS_EMBED = 'insight_parts(parts(id,name,role_category))';
 const INSIGHT_SELECT = `${INSIGHT_COLUMNS},${INSIGHT_EVIDENCE_EMBED},${INSIGHT_PARTS_EMBED}`;
 const LEGACY_INSIGHT_SELECT = `${LEGACY_INSIGHT_COLUMNS},${INSIGHT_EVIDENCE_EMBED}`;
 
+type InsightSelect<T> = (columns: string) => PromiseLike<{
+  data: T;
+  error: { message: string; code?: string | null; details?: string | null; hint?: string | null } | null;
+}>;
+
+/**
+ * Read insights across independently deployed app and schema versions.
+ *
+ * PostgREST rejects the WHOLE select when it cannot resolve a column or embed, so both the
+ * list and detail readers must make the same narrow fallbacks: first omit `detail_body`, then
+ * omit joins. Any other error still reaches the caller rather than being mistaken for a
+ * deployment-order mismatch.
+ */
+async function selectInsightsWithSchemaFallback<T>(select: InsightSelect<T>): Promise<T> {
+  let { data, error } = await select(INSIGHT_SELECT);
+  let legacyColumns = false;
+
+  if (error && isMissingInsightDetailColumnError(error)) {
+    legacyColumns = true;
+    ({ data, error } = await select(LEGACY_INSIGHT_SELECT));
+  }
+
+  if (error && isMissingEmbedError(error)) {
+    ({ data, error } = await select(legacyColumns ? LEGACY_INSIGHT_COLUMNS : INSIGHT_COLUMNS));
+  }
+  if (error) throw fromPostgrestError(error);
+  return data;
+}
+
 export async function loadInsights(limit = 20): Promise<Insight[]> {
   await requireSupabaseSession();
   const nowIso = new Date().toISOString();
@@ -60,26 +89,7 @@ export async function loadInsights(limit = 20): Promise<Insight[]> {
       .order('created_at', { ascending: false })
       .limit(limit);
 
-  let { data, error } = await select(INSIGHT_SELECT);
-  let legacyColumns = false;
-
-  if (error && isMissingInsightDetailColumnError(error)) {
-    legacyColumns = true;
-    ({ data, error } = await select(LEGACY_INSIGHT_SELECT));
-  }
-
-  // The client and the schema ship from different repos, so this reader can be
-  // ahead of the database. PostgREST rejects the WHOLE select when it cannot
-  // resolve an embed (PGRST200) rather than returning the columns it could, so
-  // an undeployed join table takes the entire insights read down with it — and
-  // via Promise.all in journalStore.initialize, the entries/parts/mentions read
-  // with it. Retry without the evidence join instead: insights render, the
-  // evidence block is already conditional on a non-empty array, and it starts
-  // appearing on its own once the migration lands. No cross-repo coordination.
-  if (error && isMissingEmbedError(error)) {
-    ({ data, error } = await select(legacyColumns ? LEGACY_INSIGHT_COLUMNS : INSIGHT_COLUMNS));
-  }
-  if (error) throw fromPostgrestError(error);
+  const data = await selectInsightsWithSchemaFallback(select);
   // isInsightActive guards the edge where expiry passes between query and render.
   // `as unknown as` for the same reason as the entry loaders above: supabase-js cannot
   // type an embedded relation from a runtime select string.
@@ -91,17 +101,7 @@ export async function loadInsight(insightId: string): Promise<Insight | null> {
   await requireSupabaseSession();
   const select = (columns: string) =>
     supabase.from('insights').select(columns).eq('id', insightId).maybeSingle();
-  let { data, error } = await select(INSIGHT_SELECT);
-  let legacyColumns = false;
-
-  if (error && isMissingInsightDetailColumnError(error)) {
-    legacyColumns = true;
-    ({ data, error } = await select(LEGACY_INSIGHT_SELECT));
-  }
-  if (error && isMissingEmbedError(error)) {
-    ({ data, error } = await select(legacyColumns ? LEGACY_INSIGHT_COLUMNS : INSIGHT_COLUMNS));
-  }
-  if (error) throw fromPostgrestError(error);
+  const data = await selectInsightsWithSchemaFallback(select);
   if (!data) return null;
   const row = data as unknown as InsightRow;
   return isInsightActive(row) ? rowToInsight(row) : null;

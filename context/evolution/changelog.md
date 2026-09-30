@@ -124,6 +124,11 @@
 - `journalLoadUpdate.ts` now owns the ordered success-state transition shared by the Supabase and
   Firestore `loadAll` paths. Both backends continue to reset pagination, honor the load sequencer,
   and preserve their existing account-data behavior; the focused helper is 100%-covered.
+## 2026-09-29 — Share insight schema fallback
+
+- The insights list and detail readers now use one compatibility path for independently deployed
+  schema versions: omit `detail_body` first, then unresolved joins, while preserving every other
+  PostgREST error. Their queries, response mapping, and existing 100%-covered fallback cases are unchanged.
 
 ## 2026-09-28 — Isolate Whisper native-context initialization
 
