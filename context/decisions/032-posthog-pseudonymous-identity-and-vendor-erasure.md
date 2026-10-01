@@ -138,6 +138,24 @@ The worker drain already has the outbox, the retry ceiling and the confirmation 
 - **Deleting the RevenueCat customer cancels nothing.** The subscription lives at Apple, Google
   or Stripe. Both delete confirmations (`deleteAccountCopy`) say that deleting does not cancel a
   subscription, and to cancel it first.
+- **RevenueCat erasure covers one project, `projbf601b57`, and that is complete** (checked
+  2026-10-01, GOO-884). The account has a second project, "GoodParts ChatGPT App"
+  (`proj87df0bb5`). It creates no customers keyed by the Supabase uid:
+  - Read-only RevenueCat API checks on 2026-10-01 found zero customers in `proj87df0bb5` (no
+    pagination cursor at limit 100), so there are no uuid, `$RCAnonymousID` or grant-created ids.
+    The project has one app, a Test Store app created 2026-08-06, and no RevenueCat Billing,
+    Stripe, App Store or Play app. It has no webhook integration, and its audit log records no
+    configuration change since 2026-08-01.
+  - Nothing on main names `proj87df0bb5`, its app or its entitlement ("GoodParts ChatGPT App
+    Pro"). Every uid-keyed customer comes from a path that goes to `projbf601b57`: the mobile
+    `logIn(uid)`, web `/upgrade` (`@revenuecat/purchases-js` in
+    `apps/goodparts-web/src/app/(service)/upgrade/page.tsx`, which checks the "GoodParts Pro"
+    entitlement from `src/lib/subscription.ts`, an entitlement only `projbf601b57` has), and the
+    worker's one webhook. Supabase edge functions do not call RevenueCat.
+  - The worker erases only in `REVENUECAT_PROJECT_ID` (`backend/worker/service.yaml`,
+    `revenueCatErasureFrom` in `src/config.ts`). If a surface is ever pointed at `proj87df0bb5`,
+    erasure must first become a list of (project, key) pairs, or that project's customers would
+    survive account deletion.
 - **Open:**
   - After a claim handoff, the anonymous uid's RevenueCat customer is not deleted. Fixing that
     means recording the source against the destination at claim time (GOO-881).

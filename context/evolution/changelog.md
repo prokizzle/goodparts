@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-10-01 — The ChatGPT App RevenueCat project holds no uid customers (GOO-884)
+
+- Decision 032 records that RevenueCat erasure covers `projbf601b57` only, and that this is
+  complete. The second project, "GoodParts ChatGPT App" (`proj87df0bb5`), has zero customers,
+  one Test Store app, no webhook and no configuration change since 2026-08-01. Nothing on main
+  points at it. Every uid-keyed customer (mobile `logIn`, web `/upgrade`, the worker webhook)
+  lives in `projbf601b57`, the project the worker's v2 erasure targets.
+- Docs only: no code, package or `app.json` change, so the fingerprint does not move.
+
 ## 2026-10-01 — In-app and store privacy copy matches the GOO-868 web wording (GOO-878)
 
 - GOO-666 finding E10: the BAA's training opt-out does not reach AssemblyAI's de-identified use,
