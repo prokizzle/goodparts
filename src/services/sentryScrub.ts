@@ -16,9 +16,11 @@
  * - Anything a future capture site adds. A denylist at the boundary catches the key names content
  *   travels under, whoever writes the call.
  *
- * Pure and dependency-free (types only), so it is tested directly. The worker keeps its own copy
- * in `backend/worker/src/sentry-scrub.ts`; below the header the two are identical but for quote
- * style, which the worker's parity test checks.
+ * Pure and dependency-free (types only), so it is tested directly. This is the authority; two
+ * copies follow it, since the monorepo has no shared package: the worker's in
+ * `backend/worker/src/sentry-scrub.ts` and BecomingOne's (which Shanks Awareness shares) in
+ * `apps/becomingone/src/observability/sentryScrub.ts`. Below the header all three are identical
+ * but for quote style, which each copy's parity test checks.
  *
  * Every function returns its input unchanged (the same reference) when there was nothing to
  * scrub, and a new object otherwise. Nothing is mutated.
@@ -126,20 +128,35 @@ const CONTENT_KEYS: ReadonlySet<string> = new Set([
   'systemprompt',
   'body',
   'rawbody',
+  // The meditation apps (BecomingOne and Shanks Awareness, BOI-25): the moods on a reflection, the
+  // intentions chosen in onboarding and a dialogue with a part. Reflections, meditation and
+  // session notes and journal prompts are caught by the suffixes below.
+  'mood',
+  'moods',
+  'intention',
+  'intentions',
+  'dialogue',
+  'dialogues',
 ]);
 
 /**
  * Suffixes that mark a key as content however it is prefixed (`short_summary`, `part_description`,
- * `response_body`). Deliberately not `text`, which would catch `context`.
+ * `response_body`, `lesson_reflection`, `session_notes`, `journal_prompts`). Deliberately not
+ * `text`, which would catch `context`.
  */
 const CONTENT_KEY_SUFFIXES: readonly string[] = [
   'transcript',
   'summary',
   'description',
   'prompt',
+  'prompts',
   'question',
   'answer',
   'body',
+  'reflection',
+  'reflections',
+  'note',
+  'notes',
 ];
 
 /**

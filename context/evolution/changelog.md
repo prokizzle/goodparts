@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-09-30 — Scrubber denylist covers the meditation apps (BOI-25)
+
+- `src/services/sentryScrub.ts` filters `mood(s)`, `intention(s)` and `dialogue(s)`, and any key
+  ending in `reflection(s)`, `note(s)` or `prompts`. BecomingOne now keeps a copy of this scrubber
+  (Shanks Awareness shares it), checked against this one by its parity test, so a key goes here
+  first. No GoodParts capture site sends a key the additions catch.
+
 ## 2026-09-30 — A tapped entry push opens the newest result, not a named entry (GOO-866)
 
 - The worker's completion push no longer carries `entryId` (GOO-666 finding E4: Expo relays it and
