@@ -169,6 +169,15 @@ is re-prompted for the current disclosure; nothing carries a grant forward acros
 take without its owner's current grant is parked, not failed, and drains when that grant is
 written.
 
+### GOO-878 disclosure amendment, 2026-10-01
+
+The cloud disclosure wording changed to match the GOO-868 web pages:
+- the transcription provider is "AssemblyAI's EU processing endpoint";
+- "our AssemblyAI account is opted out of its model-training program", and we never use your journal to train AI, replacing "never used to train";
+- deletion of our uploaded copy is best-effort.
+
+Grants now persist disclosure version `2026-10-01` (`CLOUD_CONSENT_VERSION`). The exact-match rule above still applies, so a `2026-09-19` grant counts as outdated and the recording-time prompt asks again before the next cloud take. That re-prompt is intended: the disclosure a user agreed to has changed. Takes queued under an old grant are parked, not failed, until the new grant is written.
+
 ### Rollback safety amendment, 2026-09-19
 
 An unbound grant is serialized under its own `unboundCloudConsent` key, never as the legacy

@@ -1,5 +1,5 @@
 /** The cloud disclosure a grant was given against; bump it when `CLOUD_DISCLOSURE` changes. */
-export const CLOUD_CONSENT_VERSION = '2026-09-19';
+export const CLOUD_CONSENT_VERSION = '2026-10-01';
 
 export type TranscriptionChoice = 'cloud' | 'onDevice';
 

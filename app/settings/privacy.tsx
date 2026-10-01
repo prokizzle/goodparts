@@ -28,7 +28,7 @@ const BLOCKS: PrivacyBlock[] = [
   {
     icon: 'mic',
     heading: 'Your recordings',
-    body: 'Cloud recordings go through Supabase to AssemblyAI (EU). Journal text is stored and analysed using Google Cloud, Vercel AI Gateway and its listed inference providers. We do not permit training on your journal content.',
+    body: 'Cloud recordings go through Supabase to AssemblyAI’s EU processing endpoint, and our uploaded copy is deleted after handoff (best-effort). Our AssemblyAI account is opted out of its model-training program. Journal text is stored and analysed using Google Cloud, Vercel AI Gateway and its listed inference providers. We never use your journal to train AI.',
   },
   {
     icon: 'lock',

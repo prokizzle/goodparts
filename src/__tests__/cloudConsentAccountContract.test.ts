@@ -40,7 +40,7 @@ describe('cloud disclosure version', () => {
   it('requires a version change when disclosure copy changes', () => {
     // Update this approved hash/version pair together when CLOUD_DISCLOSURE changes.
     const approved = {
-      '2811b6c15b94590c4b27c8611d8f9013c4fa1a435943345bda656a326e698b88': '2026-09-19',
+      '9368e3d3a9dfdcea64a4df5e17ab955f3041bd51cb193a296269c58512cf0777': '2026-10-01',
     };
     const disclosureSource = readFileSync(join(__dirname, '..', 'services/cloudDisclosure.ts'));
     const hash = createHash('sha256').update(disclosureSource).digest('hex');

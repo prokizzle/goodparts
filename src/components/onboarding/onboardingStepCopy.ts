@@ -48,7 +48,7 @@ export const STEP_COPY: readonly OnboardingStepCopy[] = [
 
 export const HOW_IT_WORKS_STEPS: readonly HowItWorksStep[] = [
   { icon: 'mic', title: 'Record', desc: 'Talk freely, for a minute or an hour.' },
-  { icon: 'pencil', title: 'Transcribe', desc: 'We turn your voice into text. Never used to train AI.' },
+  { icon: 'pencil', title: 'Transcribe', desc: 'We turn your voice into text. We never use it to train AI.' },
   { icon: 'sparkles', title: 'Reflect', desc: 'AI gently names the parts it hears.' },
   { icon: 'book', title: 'Return', desc: 'Revisit them. Get to know them over time.' },
 ];

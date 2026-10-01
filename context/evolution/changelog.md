@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-10-01 — In-app and store privacy copy matches the GOO-868 web wording (GOO-878)
+
+- GOO-666 finding E10: the BAA's training opt-out does not reach AssemblyAI's de-identified use,
+  and EU is its processing endpoint while account metadata and logs may be processed in the US.
+  The app no longer says "AssemblyAI (EU)", "never used to train" or "we do not permit training":
+  - `app/settings/privacy.tsx`: names AssemblyAI's EU processing endpoint, marks deletion of our
+    uploaded copy best-effort, says our AssemblyAI account is opted out of model training and that
+    we never use the journal to train AI.
+  - `onboardingStepCopy.ts`, `permissionsCopy.ts`: "we never use it/the audio to train AI".
+  - `cloudDisclosure.ts`: the same two changes in the consent text, so `CLOUD_CONSENT_VERSION`
+    moves to `2026-10-01` with its approved hash. Every existing cloud grant is stale and the
+    record-time prompt asks again before the next cloud upload.
+- `deleteAccountCopy`: both confirmations name what a delete does not reach, as the consumer
+  health policy does: purchase records at RevenueCat, Stripe and the stores, and error reports
+  already sent to Sentry.
+- New `src/__tests__/privacyCopyClaims.test.ts` fails on any of the old overclaims in `src/` or
+  `app/`.
+- `sentryScrub.ts` header: `user` is the pseudonymous account id `app/_layout.tsx` sets, not
+  "never set". Header only, so the three copies' parity is unaffected.
+- Docs: `docs/app-store/review-notes.txt`, the Play data-safety rows in
+  `docs/android-play-release-runbook.md` (audio, Sentry, deletion exceptions) and the proposed
+  store wording in `apps/goodparts-web/GOO-654-LAUNCH.md`. The store consoles themselves are
+  owner steps.
+- Only `src/`, `app/` and docs changed: no package, `app.json` or plugin change, so the
+  fingerprint does not move and this ships by OTA.
+
 ## 2026-10-01 — Sentry filters `uid`; Play scripts take `--package` (Simple Rituals Android)
 
 - `src/services/sentryScrub.ts` adds `uid` to `CONTENT_KEYS`, beside `email` (GOO-877): an

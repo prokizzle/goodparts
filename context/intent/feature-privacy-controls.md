@@ -51,7 +51,7 @@ irreversible. After deletion the app returns to a clean, usable state rather tha
 showing the deleted user's data until the next launch.
 
 **The privacy explainer.** A dedicated screen states, in the user's own language,
-what happens to their words: voice is transcribed to text and never used to train AI;
+what happens to their words: voice is transcribed to text, our transcription provider account is opted out of model training and we never use journal content to train AI;
 on-device transcription keeps audio on the phone and works offline; entries sync over
 an encrypted connection to a space only their account can read; currently loaded journal data can be
 exported as JSON; and the app is funded by subscriptions, never by ads or

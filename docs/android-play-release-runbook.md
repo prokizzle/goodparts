@@ -116,15 +116,18 @@ Answers below are what the app actually does — check them against
 
 | Data | Collected | Shared | Purpose / note |
 |---|---|---|---|
-| Audio (microphone) | Yes — transient | Transcription provider only when the user chooses cloud transcription | On-device transcription keeps audio on the phone; cloud transcription uploads the WAV and it is deleted after transcription (feature-privacy-controls). Never used for training. |
+| Audio (microphone) | Yes — not ephemeral (best-effort deletion) | No (service provider: AssemblyAI) | The v1 app has no on-device engine (`docs/app-store/review-notes.txt`); cloud transcription uploads the WAV to AssemblyAI's EU processing endpoint, and our uploaded copy is deleted after handoff (best-effort; feature-privacy-controls). Our AssemblyAI account is opted out of its model-training program, and we never use the audio to train AI. |
 | Journal text (transcripts, parts, insights) | Yes | No | App functionality; stored in Supabase (Postgres) keyed to the user's account. User-deletable in-app. |
-| App activity / diagnostics (crash logs, performance) | Yes | Sentry (processor) | Diagnostics. Sensitive query params are sanitised; console breadcrumbs are dev-only (`src/services/sentry.ts`). |
+| App activity / diagnostics (crash logs, performance) | Yes | No (service provider: Sentry) | Diagnostics. Events carry the pseudonymous account ID (`Sentry.setUser` in `app/_layout.tsx`), and performance traces and profiles are sampled at 5%. Fields that can hold journal content are scrubbed before send (`src/services/sentryScrub.ts`); sensitive query params are sanitised; console breadcrumbs are dev-only; session replay and screenshots are off (`src/services/sentry.ts`). |
 | Purchase history | Yes | RevenueCat (processor), Google Play | Entitlement for GoodParts Pro. |
 | Device / push identifiers | Yes | Firebase Cloud Messaging (processor), Expo push service | Pipeline-complete notifications: registration sends the native push token, an installation identifier and app identifiers to Expo for an Expo token; each push carries that token, generic text and a completed/failed outcome, no journal content or entry identifiers (GOO-866). Update checks send Expo the app version, platform, channel and an installation identifier. Reminders are local and send nothing. |
 | Account identifiers | Anonymous Supabase auth by default; Google Sign-In optional | No | Anonymous users are real rows (session durability: GOO-490). |
 
 - **Encrypted in transit:** yes (HTTPS everywhere). **User can request deletion:** yes — the
-  in-app flow deletes the account and everything in it (feature-privacy-controls). Play also
+  in-app flow deletes the account and everything in it (feature-privacy-controls), except
+  subscription and purchase records, which stay with RevenueCat, Stripe and the stores under
+  their own terms, and error reports already sent to Sentry, kept until Sentry's retention
+  period ends (the consumer health policy names the same exceptions). Play also
   requires a **web URL** for deletion requests for any app that supports account creation:
   publish/confirm one alongside the privacy policy before the production submission.
 - **Privacy policy URL:** `https://feelingmindful.com/apps/good-parts/privacy`.

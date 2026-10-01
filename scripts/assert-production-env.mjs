@@ -48,8 +48,8 @@ const REQUIRED = [
   // Presence only, deliberately: this one does not have a correct value, it has a DELIBERATE
   // one. Which value ships is a compliance decision (GOO-652) -- it selects whether a
   // recording is uploaded to AssemblyAI or transcribed on-device, and the site tells users
-  // their audio is never used to train anything, which depends on an opt-out elected in
-  // AssemblyAI's dashboard rather than on anything in this repository.
+  // our transcription provider account is opted out of model training, which depends on an
+  // opt-out elected in AssemblyAI's dashboard rather than on anything in this repository.
   //
   // What was actually wrong was that the state was UNKNOWABLE. .env.local is an untracked
   // snapshot, this script asserted nothing either way, and the answer turned out to be

@@ -141,6 +141,13 @@ describe('deleteAccountCopy — whole-account scope (GOO-849)', () => {
     expect(dialogMessage).toMatch(/backup copies are erased within six months/i);
   });
 
+  it.each([true, false])('names the recipients a delete does not reach (signed in: %s)', (signedIn) => {
+    // The Consumer Health Data Privacy Policy names these exceptions (GOO-868, GOO-878).
+    const message = deleteAccountCopy(signedIn).dialogMessage;
+    expect(message).toMatch(/purchase records stay with RevenueCat, Stripe and the app stores/i);
+    expect(message).toMatch(/error reports already sent to Sentry are kept until Sentry’s retention period ends/i);
+  });
+
   it('keeps the signed-out copy to the journal on this device without a backup promise', () => {
     // An anonymous session lives in one app's storage on one device, so no other app can
     // have written under it; naming them would describe data the user cannot have.
