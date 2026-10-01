@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-01 — Play data-safety row for push identifiers matches the Expo disclosure (GOO-876)
+
+- `docs/android-play-release-runbook.md`: the "Device / push identifiers" row now says what Expo
+  receives: the native token, an installation identifier and app identifiers at registration;
+  the token, generic text and a completed or failed outcome per push (GOO-866); and version,
+  platform, channel and an installation identifier on update checks. Reminders are local. Docs
+  only; no app code changed.
+
 ## 2026-09-30 — Scrubber sanitizes spans and the transaction request; `email` is content (GOO-877)
 
 - `src/services/sentryScrub.ts` (the authority) now also scrubs a transaction's spans: each span's description and attributes, the trace context's root-span

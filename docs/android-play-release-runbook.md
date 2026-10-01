@@ -120,7 +120,7 @@ Answers below are what the app actually does — check them against
 | Journal text (transcripts, parts, insights) | Yes | No | App functionality; stored in Supabase (Postgres) keyed to the user's account. User-deletable in-app. |
 | App activity / diagnostics (crash logs, performance) | Yes | Sentry (processor) | Diagnostics. Sensitive query params are sanitised; console breadcrumbs are dev-only (`src/services/sentry.ts`). |
 | Purchase history | Yes | RevenueCat (processor), Google Play | Entitlement for GoodParts Pro. |
-| Device / push identifiers | Yes | Firebase Cloud Messaging (processor), Expo push service | Pipeline-complete and reminder notifications. |
+| Device / push identifiers | Yes | Firebase Cloud Messaging (processor), Expo push service | Pipeline-complete notifications: registration sends the native push token, an installation identifier and app identifiers to Expo for an Expo token; each push carries that token, generic text and a completed/failed outcome, no journal content or entry identifiers (GOO-866). Update checks send Expo the app version, platform, channel and an installation identifier. Reminders are local and send nothing. |
 | Account identifiers | Anonymous Supabase auth by default; Google Sign-In optional | No | Anonymous users are real rows (session durability: GOO-490). |
 
 - **Encrypted in transit:** yes (HTTPS everywhere). **User can request deletion:** yes — the
