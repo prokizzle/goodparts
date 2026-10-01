@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-10-01 — A swept anonymous account's PostHog person is erased when nothing live owns it (GOO-882)
+
+- Decision 032's §4 table gains `posthog_person_if_orphan`. Its new subsection covers the lookup,
+  the ownership rule, deleting by uuid and the covered settlement. "Why an inbox" now explains
+  the admit by kind. GOO-882 moves from Open to Outcomes. Open now lists the pending-claim sweep
+  and the PostHog backoff split across two kinds. The PostHog key's owner item is `person:read` +
+  `person:write`.
+- No app code changes.
+
 ## 2026-10-01 — A claimed anonymous journal's RevenueCat customer goes with its destination (GOO-881)
 
 - Decision 032 states the rule: a claimed source's RevenueCat customer lives exactly as long as

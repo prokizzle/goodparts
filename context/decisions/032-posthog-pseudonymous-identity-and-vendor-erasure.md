@@ -73,6 +73,27 @@ What it registers:
 | `revenuecat_subscriber` | each `claimed_revenuecat_customers` row naming this account as destination | Every removal, on any path (GOO-881). |
 | `posthog_person` | `analytics_id` | A profile exists, and the account is permanent or deleting itself. |
 | `posthog_person` | each `claimed_analytics_ids` row naming this account as destination | Same condition. |
+| `posthog_person_if_orphan` | `analytics_id`, and each `claimed_analytics_ids` row naming this account as destination | An anonymous account removed with no JWT and no `account_merge_claims` row for it: an operator sweep (GOO-882, `20261001000006`). |
+
+**Swept anonymous accounts (GOO-882).** An anonymous account's analytics id may have been aliased
+into an account the device later signed in to, so the person it resolves to can be a live
+account's merged person. That is why `posthog_person` skips it. The conditional kind lets the
+drain decide at erase time instead:
+
+- It looks the person up (`GET /api/projects/{id}/persons/?distinct_id=`, scope `person:read`).
+- An id is **owned** when it is a live `profiles.analytics_id` or a `claimed_analytics_ids` row
+  (`analytics_ids_owned`, SQL so pgTAP holds the rule). The owner's own deletion will register it.
+- No owned id: delete the person by its **uuid** (`bulk_delete` with `ids`), so the person
+  deleted is the one inspected even if a merge lands in between.
+- An owned id: settle the row as covered. `erased_at` is set, so `erased_at is null` keeps
+  meaning "still owed" everywhere, and `deletion_register.settled_as = 'covered'` says nothing was
+  deleted.
+- No person: settled as erased; there is nothing to delete.
+- More than one person, no uuid, a person without the swept id, or 100 distinct ids or more: an
+  attempt is charged and nothing is deleted. Deleting a live person cannot be undone.
+
+A 403 on the lookup (a key without `person:read`) suspends only this kind; `posthog_person`
+keeps draining.
 
 **Claimed anonymous ids.** The app aliases an anonymous analytics id into the account it signs in
 to, but PostHog refuses that merge when the destination person is already identified (an account
@@ -112,10 +133,15 @@ one-off operator decision, not a migration.
 the new kinds ships only when someone deploys it. The worker already running reads
 `deletion_register` oldest first, 25 rows a pass, and skips unknown kinds without charging an
 attempt. Vendor rows written straight into the register would fill that batch after about a dozen
-deletions and stop Storage and AssemblyAI erasure until the redeploy. Only
-`admit_vendor_erasures()` reads the inbox, and only the new worker calls it, at the start of every
-drain pass. It moves rows into `deletion_register` with their `recorded_at`. Deploying the worker is
-what turns vendor erasure on, and no row is lost before then.
+deletions and stop Storage and AssemblyAI erasure until the redeploy. Only the admit functions
+read the inbox, and only a worker calls them, at the start of every drain pass. They move rows
+into `deletion_register` with their `recorded_at`. Deploying the worker is what turns vendor
+erasure on, and no row is lost before then.
+
+The admit is by kind (GOO-882). `admit_vendor_erasures()` moves only `posthog_person` and
+`revenuecat_subscriber`, the kinds a GOO-867-era worker can erase. The current worker calls
+`admit_vendor_erasure_kinds(kinds)` with the kinds it knows. A kind a later migration adds waits
+in the inbox until a worker that knows it is deployed, so it can never starve an older one.
 
 The rows land after `delete_account` counts residue, so the client's "confirmed / recorded for
 erasure" copy is unchanged.
@@ -183,6 +209,10 @@ The worker drain already has the outbox, the retry ceiling and the confirmation 
 - **Outcomes:**
   - A claim handoff no longer orphans the anonymous uid's RevenueCat customer: it is recorded
     against the destination and erased with it (GOO-881, `20261001000005`).
+  - An operator sweep of an anonymous account with no claim no longer keeps its PostHog person:
+    the drain deletes it when nothing live owns it, and settles it as covered when something
+    does (GOO-882, `20261001000006`). It needs the worker redeployed and `person:read` on the
+    key; until then the rows wait in the inbox.
 - **Open:**
   - A server-side transfer of the source's purchase to the destination (v2
     `actions/transfer`) would also carry renewals and refunds, GOO-765's NOT COVERED list. It
@@ -190,10 +220,29 @@ The worker drain already has the outbox, the retry ceiling and the confirmation 
     It would also remove a residue erasure leaves: deleting a source customer that still owns an
     un-transferred store subscription cancels nothing at the store, so a later renewal or
     receipt post can recreate the customer under the source uid, and nothing registers it again.
-  - An anonymous account an operator sweeps with no claim behind it keeps its PostHog person
-    (GOO-882).
+  - An anonymous account an operator sweeps while an unconsumed claim names it registers no
+    PostHog row, even when that claim expired long ago. GOO-882 scoped it out ("no merge
+    claim"). The drain's ownership check would make including it safe; GOO-890 tracks it.
+  - Residual race in `posthog_person_if_orphan`: the delete is queued at PostHog, so a swept
+    device that comes back and aliases a new permanent account into the inspected person in the
+    seconds between the lookup and the queued delete loses that account's fresh person too. A
+    person merged away before the delete runs answers `persons_found: 0`, which settles as
+    `absent`, not `erased`.
+  - Do not roll the worker back past GOO-882 once it has admitted `posthog_person_if_orphan`
+    rows into `deletion_register`. Older workers read that kind, skip it without charging an
+    attempt, and 25 or more such rows at the head of the oldest-first batch would stop their
+    Storage and AssemblyAI erasure. To roll back, first move those rows back to
+    `vendor_erasure_inbox` or settle them.
+  - PostHog API, checked against PostHog's source (`posthog/api/person.py`): the lookup
+    `GET /api/projects/{id}/persons/?distinct_id=` needs `person:read` and returns `[]` or one
+    person with up to 1000 distinct ids; `persons/bulk_delete/` takes person uuids in `ids`
+    (the `uuid` field), needs `person:write`, and answers 202. Confirm with one read-only GET on
+    a test person before the worker deploy.
+  - The two PostHog kinds back off separately, though PostHog's rate limits are
+    organisation-wide. At 25 rows a pass this stays far inside them.
 - **Owner items before any build ships `EXPO_PUBLIC_POSTHOG_*`:**
-  - Set the secrets: `POSTHOG_PERSONAL_API_KEY` (scope `person:write` only) and
+  - Set the secrets: `POSTHOG_PERSONAL_API_KEY` (scopes `person:read` and `person:write` only;
+    `person:read` is for the GOO-882 lookup) and
     `REVENUECAT_V2_SECRET_API_KEY` (a V2 key with `customer_information:customers:read_write`;
     GOO-883 replaced the v1 `REVENUECAT_SECRET_API_KEY`).
   - Set the worker env: `POSTHOG_PROJECT_ID`, `POSTHOG_API_HOST` and `REVENUECAT_PROJECT_ID`
