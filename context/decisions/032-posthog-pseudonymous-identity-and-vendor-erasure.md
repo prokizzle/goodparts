@@ -100,10 +100,18 @@ The drain in `backend/worker/src/deletion-register.ts` erases them:
 
 - **PostHog:** `POST /api/projects/{id}/persons/bulk_delete/` with `distinct_ids` and
   `delete_events`.
-- **RevenueCat:** `DELETE /v1/subscribers/{uid}`. A 404 counts as confirmed.
+- **RevenueCat:** `DELETE /v2/projects/{project_id}/customers/{uid}` with a V2 secret key
+  (GOO-883). The uid is URL-encoded; the project id comes from `REVENUECAT_PROJECT_ID`. A 2xx
+  means RevenueCat queued the deletion, and a 404 means the customer is already gone; both
+  count as erased. (Amended 2026-10-01: this was `DELETE /v1/subscribers/{uid}`, but RevenueCat
+  no longer issues v1 secret keys and refuses a v2 key on v1 paths.)
 
-A 2xx is not enough on its own: a PostHog response with a non-empty `deletion_errors`, or a
-RevenueCat body with `deleted: false`, counts as a failure and charges an attempt.
+A PostHog 2xx is not enough on its own: a non-empty `deletion_errors` counts as a failure and
+charges an attempt. RevenueCat failures are answered by status (GOO-883): 401/403 means the key
+is wrong, so the kind stops for the rest of the process, charges no row and alerts once; 429,
+423 and 5xx pause the kind for the `Retry-After` (capped at 15 minutes; a doubling backoff from
+30 seconds without one) and charge one attempt; any other 4xx blocks that row at once. Neither
+the response body nor the key is ever logged.
 
 Each kind is gated on its own credentials. While a kind is unconfigured, its rows are left out of
 the work query, cost no attempt and are logged once per process. Vendor rows are read only after
@@ -137,8 +145,10 @@ The worker drain already has the outbox, the retry ceiling and the confirmation 
     (GOO-882).
 - **Owner items before any build ships `EXPO_PUBLIC_POSTHOG_*`:**
   - Set the secrets: `POSTHOG_PERSONAL_API_KEY` (scope `person:write` only) and
-    `REVENUECAT_SECRET_API_KEY`.
-  - Set the worker env: `POSTHOG_PROJECT_ID` and `POSTHOG_API_HOST`.
+    `REVENUECAT_V2_SECRET_API_KEY` (a V2 key with `customer_information:customers:read_write`;
+    GOO-883 replaced the v1 `REVENUECAT_SECRET_API_KEY`).
+  - Set the worker env: `POSTHOG_PROJECT_ID`, `POSTHOG_API_HOST` and `REVENUECAT_PROJECT_ID`
+    (`projbf601b57`; the worker refuses to boot with the RevenueCat key and a malformed id).
   - Add the `secretKeyRef`s to `service.yaml` and deploy the worker. Until the worker is
     deployed, vendor rows wait in `vendor_erasure_inbox`; the first drain pass of the new worker
     admits them.
