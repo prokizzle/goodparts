@@ -90,7 +90,8 @@ describe('beforeBreadcrumb', () => {
       data: { url: 'https://example.com?token=secret' },
     };
     const result = beforeBreadcrumb(breadcrumb);
-    expect(result?.data?.url).toContain('token=%5Bfiltered%5D');
+    // The app's own sanitizer masks it first; the scrubber's URL pass then masks it again (GOO-877).
+    expect(result?.data?.url).toBe('https://example.com/?token=[Filtered]');
   });
 
   it('passes non-xhr breadcrumbs through unchanged', () => {
@@ -244,6 +245,31 @@ describe('beforeSendTransactionEvent (GOO-865)', () => {
       tags: { flow: 'submit', note: FILTERED },
       contexts: { trace: { trace_id: 't', span_id: 's', data: { summary: FILTERED } } },
     });
+  });
+
+  it('sanitizes the span URLs and data of a transaction (GOO-877)', () => {
+    const transaction: Event = {
+      type: 'transaction',
+      spans: [
+        {
+          span_id: 's',
+          trace_id: 't',
+          start_timestamp: 1,
+          description: 'GET https://h.co/rest/v1/x?user_id=eq.1&select=id',
+          data: { 'http.url': 'https://h.co/a?token=t&page=1', 'http.query': '?apikey=k', email: 'me@example.com' },
+        },
+      ],
+    };
+
+    expect(beforeSendTransactionEvent(transaction)?.spans).toEqual([
+      {
+        span_id: 's',
+        trace_id: 't',
+        start_timestamp: 1,
+        description: `GET https://h.co/rest/v1/x?user_id=${FILTERED}&select=id`,
+        data: { 'http.url': `https://h.co/a?token=${FILTERED}&page=1`, 'http.query': `?apikey=${FILTERED}`, email: FILTERED },
+      },
+    ]);
   });
 
   it('sends a transaction with no content as it came', () => {
