@@ -57,6 +57,10 @@ useful.
 
 ### 3. PostHog identity follows the RevenueCat app user id
 
+> **Superseded for PostHog by 032 (GOO-867).** PostHog now identifies by the account's random
+> `profiles.analytics_id`, never the uid. The transitions below still hold, applied to that id.
+> RevenueCat keeps the uid.
+
 The identity rule is: **PostHog's `distinct_id` should represent the same app user id RevenueCat is
 currently using.** The current app user id is GoodParts' journal uid — anonymous at bootstrap,
 permanent after a successful link or claim.

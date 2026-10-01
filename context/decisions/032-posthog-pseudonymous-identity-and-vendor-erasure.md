@@ -1,0 +1,150 @@
+# 032 — PostHog identifies by a random analytics id; account deletion erases the PostHog person and the RevenueCat customer
+
+**Status:** decided (GOO-867), 2026-10-01. Supersedes 030 §3 for PostHog; RevenueCat is unchanged.
+**Related:** 007 (RevenueCat), 029 (PostHog privacy guardrails), 030 (taxonomy and identity),
+GOO-666 (processor contracts, findings E7, E8, E12), GOO-670 (deletion register), GOO-764
+
+## Context
+
+030 §3 made PostHog's `distinct_id` the RevenueCat `app_user_id`, which is the journal uid. GOO-666
+found three problems with that, and with deletion:
+
+1. **The uid joins across vendors.** RevenueCat holds the uid, and for web billing the email.
+   A PostHog dataset keyed by the same uid joins straight to an email address. For a
+   consumer-health app that is the identifier we least want to hand two vendors.
+2. **GeoIP was on.** `disableGeoip` was never set, and the SDK default (`@posthog/core` 1.55.2) is
+   `false`, so PostHog would enrich every event with a location derived from the device IP.
+3. **Deletion stopped at our database.** `delete_account` removed the account and registered
+   Storage and AssemblyAI residue, but nothing deleted the PostHog person or the RevenueCat
+   customer. PostHog keeps data for up to seven years by default.
+
+No build ships `EXPO_PUBLIC_POSTHOG_*` yet, so the identity can change without migrating anyone.
+
+## Decision
+
+### 1. PostHog's distinct id is `profiles.analytics_id`
+
+- Each profile carries `analytics_id uuid not null default gen_random_uuid()`
+  (`20261001000004_vendor_erasure_on_account_delete.sql`).
+- The app gets its own through `analytics_identity()`. That RPC is SECURITY DEFINER, pinned with
+  `assert_expected_caller`, and creates the profile if it is missing.
+- `src/services/analyticsIdentity.ts` caches the id per uid. `src/services/posthog.ts` maps
+  uid → analytics id inside a serial queue before every alias or identify, so the order of the
+  transitions in 030 §3 holds.
+- The provider still passes the uid. The swap happens in the service.
+- If the lookup fails, PostHog stays on its anonymous device id and the next sync retries. A
+  reset drops any identify still waiting on a lookup.
+
+**Why random, not an HMAC of the uid:**
+
+- **Client-side HMAC:** the key ships in the app, so it is not secret.
+- **Server-side HMAC:** needs a key nobody has set and Vault use this repo does not have yet.
+  Rotating the key would orphan every id the deletion drain must delete by.
+
+A random id has no secret to manage and still joins to the account through our own `profiles`
+table, so the purchase funnel can still be joined to subscription state on our side. A vendor
+cannot make that join.
+
+### 2. RevenueCat keeps the uid
+
+- `app_user_id` is the worker webhook's join key and web billing's customer id.
+- Changing it would need a mapping in the worker.
+- RevenueCat only receives subscription state, so a pseudonym would gain little.
+
+### 3. GeoIP is off
+
+`buildGoodPartsPostHogOptions` sets `disableGeoip: true`, and `assertGeoipDisabled` throws if it
+is ever missing. The project-level settings are owner items (see Consequences).
+
+### 4. Account deletion registers both vendor records; the worker erases them
+
+A BEFORE DELETE trigger on `auth.users`, `register_vendor_erasure_on_user_delete`, writes rows to
+`vendor_erasure_inbox`. It follows the `purge_pgmq_on_user_delete` pattern:
+
+- It sees every removal path.
+- It swallows its own errors, with no uid in the warning.
+- It always returns `old`.
+
+What it registers:
+
+| Kind | Ref | When |
+|---|---|---|
+| `revenuecat_subscriber` | uid | Every removal except the claim handoff. The handoff is a consumed `account_merge_claims` row for `old.id`; a purchase made while anonymous is what the claim carried over. |
+| `posthog_person` | `analytics_id` | A profile exists, and the account is permanent or deleting itself. |
+| `posthog_person` | each `claimed_analytics_ids` row naming this account as destination | Same condition. |
+
+**Claimed anonymous ids.** The app aliases an anonymous analytics id into the account it signs in
+to, but PostHog refuses that merge when the destination person is already identified (an account
+first used on another device). The anonymous id then stays a separate person. The source cannot
+register it itself: `claim_anonymous_data` deletes the source's profile, and its analytics id,
+before it deletes the source user. So a BEFORE DELETE trigger on `profiles`,
+`record_claimed_analytics_id`, writes the id to `claimed_analytics_ids` against the destination
+when a signed-in account other than the owner deletes a profile that an unconsumed claim names.
+That matches `claim_anonymous_data` and `delete_claimed_anonymous_accounts` and nothing else. The
+destination's deletion then registers those ids next to its own. If the merge did happen, both ids
+resolve to the same person, and deleting twice is harmless.
+
+**Why an inbox.** Merging the migration applies it to prod within minutes; the worker that knows
+the new kinds ships only when someone deploys it. The worker already running reads
+`deletion_register` oldest first, 25 rows a pass, and skips unknown kinds without charging an
+attempt. Vendor rows written straight into the register would fill that batch after about a dozen
+deletions and stop Storage and AssemblyAI erasure until the redeploy. Only
+`admit_vendor_erasures()` reads the inbox, and only the new worker calls it, at the start of every
+drain pass. It moves rows into `deletion_register` with their `recorded_at`. Deploying the worker is
+what turns vendor erasure on, and no row is lost before then.
+
+The rows land after `delete_account` counts residue, so the client's "confirmed / recorded for
+erasure" copy is unchanged.
+
+The drain in `backend/worker/src/deletion-register.ts` erases them:
+
+- **PostHog:** `POST /api/projects/{id}/persons/bulk_delete/` with `distinct_ids` and
+  `delete_events`.
+- **RevenueCat:** `DELETE /v1/subscribers/{uid}`. A 404 counts as confirmed.
+
+A 2xx is not enough on its own: a PostHog response with a non-empty `deletion_errors`, or a
+RevenueCat body with `deleted: false`, counts as a failure and charges an attempt.
+
+Each kind is gated on its own credentials. While a kind is unconfigured, its rows are left out of
+the work query, cost no attempt and are logged once per process. Vendor rows are read only after
+15 minutes, so the app's last flush and `Purchases.logOut` cannot recreate what was just deleted.
+`deleteAccount()` also flushes PostHog, resets its identity and empties the SDK's persisted send
+queues before `delete_account`. The queues matter: `reset()` keeps them (`@posthog/core` 1.55.2
+puts `Queue`, `AiQueue`, `AiCaptureQueue` and `LogsQueue` on its keep list), so a batch the
+2-second flush did not send would go out on some later flush, long after the 15-minute settle
+window, and recreate the person. `posthogQueues.test.ts` checks this against the real
+`PostHogCore`.
+
+**Where else it could have run:**
+
+- **pg_net from SQL:** no retry or confirmation bookkeeping.
+- **An edge function:** none touches deletion, and it would need its own deploy.
+
+The worker drain already has the outbox, the retry ceiling and the confirmation rule.
+
+## Consequences
+
+- **What "erased" means for PostHog.** PostHog deletes asynchronously. For `posthog_person`,
+  `erased_at` means PostHog **accepted** the request, which is weaker than the Storage and
+  AssemblyAI confirmations.
+- **Deleting the RevenueCat customer cancels nothing.** The subscription lives at Apple, Google
+  or Stripe. Both delete confirmations (`deleteAccountCopy`) say that deleting does not cancel a
+  subscription, and to cancel it first.
+- **Open:**
+  - After a claim handoff, the anonymous uid's RevenueCat customer is not deleted. Fixing that
+    means recording the source against the destination at claim time (GOO-881).
+  - An anonymous account an operator sweeps with no claim behind it keeps its PostHog person
+    (GOO-882).
+- **Owner items before any build ships `EXPO_PUBLIC_POSTHOG_*`:**
+  - Set the secrets: `POSTHOG_PERSONAL_API_KEY` (scope `person:write` only) and
+    `REVENUECAT_SECRET_API_KEY`.
+  - Set the worker env: `POSTHOG_PROJECT_ID` and `POSTHOG_API_HOST`.
+  - Add the `secretKeyRef`s to `service.yaml` and deploy the worker. Until the worker is
+    deployed, vendor rows wait in `vendor_erasure_inbox`; the first drain pass of the new worker
+    admits them.
+  - In the PostHog project:
+    - discard client IP data;
+    - turn GeoIP enrichment off;
+    - set the shortest retention the plan allows;
+    - use identified-only person profiles;
+    - confirm no RevenueCat → PostHog integration is configured.

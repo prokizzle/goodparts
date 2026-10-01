@@ -65,6 +65,13 @@ jest.mock('expo-secure-store', () => ({
   },
 }));
 jest.mock('../config', () => ({ supabase: mockSupabase }));
+/** The PostHog flush-and-reset, recorded in the same timeline as the RPCs (GOO-867). */
+const mockFlushAndResetPostHog = jest.fn(async () => {
+  mockRpcCalls.push({ name: 'posthog:flushAndReset', args: undefined, caller: null });
+});
+jest.mock('../../services/posthog', () => ({
+  flushAndResetPostHog: () => mockFlushAndResetPostHog(),
+}));
 jest.mock('../journal', () => ({ claimAnonymousData: jest.fn(), createMergeClaim: jest.fn() }));
 jest.mock('../../services/recording', () => ({
   holdRecordingForSignIn: jest.fn(),
@@ -101,6 +108,11 @@ function objects(count: number): { name: string }[] {
   return Array.from({ length: count }, (_, i) => ({ name: `take-${i}.wav` }));
 }
 
+/** The RPCs sent, without the PostHog step recorded beside them. */
+function rpcCalls(): typeof mockRpcCalls {
+  return mockRpcCalls.filter((c) => !c.name.startsWith('posthog:'));
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockNative.clear();
@@ -119,14 +131,14 @@ describe('deleteAccount', () => {
     mockSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
     await expect(loadAuth().deleteAccount()).rejects.toThrow('No account session to delete');
     expect(mockList).not.toHaveBeenCalled();
-    expect(mockRpcCalls).toEqual([]);
+    expect(rpcCalls()).toEqual([]);
   });
 
   it('refuses a session that holds another account than the one confirmed, and touches nothing (GOO-525)', async () => {
     const auth = loadAuth();
     await expect(auth.deleteAccount({ uid: 'someone-else', anonymous: false })).rejects.toBeInstanceOf(auth.AccountSessionChangedError);
     expect(mockList).not.toHaveBeenCalled();
-    expect(mockRpcCalls).toEqual([]);
+    expect(rpcCalls()).toEqual([]);
     expect(mockSupabase.auth.signOut).not.toHaveBeenCalled();
   });
 
@@ -137,7 +149,7 @@ describe('deleteAccount', () => {
       auth.AccountSessionChangedError,
     );
     expect(mockList).not.toHaveBeenCalled();
-    expect(mockRpcCalls).toEqual([]);
+    expect(rpcCalls()).toEqual([]);
   });
 
   it('goes ahead for an anonymous session confirmed as one', async () => {
@@ -146,12 +158,12 @@ describe('deleteAccount', () => {
       error: null,
     });
     await loadAuth().deleteAccount({ uid: UID, anonymous: true });
-    expect(mockRpcCalls).toEqual([{ name: 'delete_account', args: undefined, caller: UID }]);
+    expect(rpcCalls()).toEqual([{ name: 'delete_account', args: undefined, caller: UID }]);
   });
 
   it('goes ahead when the session still holds the confirmed account', async () => {
     const outcome = await loadAuth().deleteAccount({ uid: UID, anonymous: false });
-    expect(mockRpcCalls).toEqual([{ name: 'delete_account', args: undefined, caller: UID }]);
+    expect(rpcCalls()).toEqual([{ name: 'delete_account', args: undefined, caller: UID }]);
     expect(outcome).toMatchObject({ audio: { kind: 'confirmed' } });
   });
 
@@ -161,7 +173,7 @@ describe('deleteAccount', () => {
     const outcome = await loadAuth().deleteAccount();
 
     expect(mockRemove).toHaveBeenCalledWith([`${UID}/take-0.wav`, `${UID}/take-1.wav`]);
-    expect(mockRpcCalls).toEqual([{ name: 'delete_account', args: undefined, caller: UID }]);
+    expect(rpcCalls()).toEqual([{ name: 'delete_account', args: undefined, caller: UID }]);
     expect(mockGoogleSignOut).toHaveBeenCalled();
     expect(mockSupabase.auth.signOut).toHaveBeenCalled();
     expect(outcome).toEqual({ audio: { kind: 'confirmed' }, outstandingArtifacts: 0, residueKnown: true });
@@ -200,7 +212,20 @@ describe('deleteAccount', () => {
     arrange();
     const outcome = await loadAuth().deleteAccount();
     expect(outcome.audio).toEqual({ kind: 'unconfirmed', reason });
-    expect(mockRpcCalls.map((c) => c.name)).toEqual(['delete_account']);
+    expect(rpcCalls().map((c) => c.name)).toEqual(['delete_account']);
+  });
+
+  it('flushes and resets PostHog before delete_account, so nothing recreates the erased person (GOO-867)', async () => {
+    await loadAuth().deleteAccount();
+    expect(mockRpcCalls.map((c) => c.name)).toEqual(['posthog:flushAndReset', 'delete_account']);
+  });
+
+  it('leaves PostHog alone when the deletion is refused before it starts', async () => {
+    const auth = loadAuth();
+    await expect(auth.deleteAccount({ uid: 'someone-else', anonymous: false })).rejects.toBeInstanceOf(
+      auth.AccountSessionChangedError,
+    );
+    expect(mockFlushAndResetPostHog).not.toHaveBeenCalled();
   });
 
   it('fails when delete_account fails, and does not sign out', async () => {
@@ -266,7 +291,7 @@ describe('deleteAccount erasing the anonymous accounts owed to it', () => {
   it('sends nothing when no claim is owed here, and that counts as known', async () => {
     storeClaims([claim('other', 'someone-else')]);
     const outcome = await loadAuth().deleteAccount();
-    expect(mockRpcCalls.map((c) => c.name)).toEqual(['delete_account']);
+    expect(rpcCalls().map((c) => c.name)).toEqual(['delete_account']);
     expect(outcome.residueKnown).toBe(true);
   });
 
@@ -279,13 +304,13 @@ describe('deleteAccount erasing the anonymous accounts owed to it', () => {
     const outcome = await loadAuth().deleteAccount();
     expect(storedTokens()).toEqual(['mine']);
     expect(outcome.residueKnown).toBe(false);
-    expect(mockRpcCalls.map((c) => c.name)).toContain('delete_account');
+    expect(rpcCalls().map((c) => c.name)).toContain('delete_account');
   });
 
   it('reports the residue unknown when the claim store cannot be read, and still deletes', async () => {
     mockNativeReadThrows.value = true;
     const outcome = await loadAuth().deleteAccount();
     expect(outcome.residueKnown).toBe(false);
-    expect(mockRpcCalls.map((c) => c.name)).toEqual(['delete_account']);
+    expect(rpcCalls().map((c) => c.name)).toEqual(['delete_account']);
   });
 });

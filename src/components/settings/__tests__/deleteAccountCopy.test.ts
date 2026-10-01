@@ -151,3 +151,17 @@ describe('deleteAccountCopy — whole-account scope (GOO-849)', () => {
     expect(signedOut).not.toMatch(/backup copies/i);
   });
 });
+
+describe('deleteAccountCopy — subscriptions (GOO-867)', () => {
+  // The deletion drain erases the RevenueCat customer, which cancels nothing at Apple, Google
+  // or Stripe. Once it is gone the app can no longer show or manage the subscription, so the
+  // only moment to say so is before the user confirms.
+  it.each([true, false])('says deleting does not cancel a subscription (signedIn=%s)', (signedIn) => {
+    const { dialogMessage } = deleteAccountCopy(signedIn);
+    expect(dialogMessage).toMatch(/does not cancel a subscription/i);
+    expect(dialogMessage).toMatch(/cancel it first/i);
+    expect(dialogMessage).toMatch(/App Store/);
+    expect(dialogMessage).toMatch(/Google Play/);
+  });
+});
+

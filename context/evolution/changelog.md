@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-10-01 — PostHog uses a random analytics id; account deletion reaches PostHog and RevenueCat (GOO-867)
+
+- `src/services/posthogConfig.ts` sets `disableGeoip: true`. The SDK default was `false`, so
+  GeoIP was on. `assertGeoipDisabled` throws if it ever goes missing.
+- New `src/services/analyticsIdentity.ts`: `resolveAnalyticsId(uid)` calls the
+  `analytics_identity()` RPC pinned to that uid. It caches per uid, shares concurrent lookups,
+  and returns null on any failure, including a session that now holds another account.
+- `src/services/posthog.ts`:
+  - `syncGoodPartsPostHogUser` maps uid → analytics id inside a serial queue, so PostHog's alias
+    and identify get the analytics id and never the uid. A reset applies at once and drops any
+    identify still waiting on its lookup.
+  - New `flushAndResetPostHog()`: flushes for at most 2 s, then resets, clears the cache and
+    empties the SDK's persisted send queues (`src/services/posthogQueues.ts`). `reset()` keeps
+    those queues in `@posthog/core` 1.55.2, so an unsent batch would otherwise go out on a later
+    flush and recreate the deleted person; `posthogQueues.test.ts` checks it against the real
+    `PostHogCore`.
+- `analyticsIdentity.ts`: a lookup still in flight when the cache is cleared no longer writes
+  the deleted account's mapping back.
+- `flushAndResetPostHog()` invalidates queued identifies before the flush, not after it: an
+  identify landing during the flush would miss the batch the flush snapshotted.
+- `src/supabase/auth.ts` `deleteAccount()` calls `flushAndResetPostHog()` before `delete_account`,
+  so nothing recreates the PostHog person the server registers for erasure.
+- `deleteAccountCopy`: both confirmations say deleting does not cancel a subscription, and to
+  cancel it first in the App Store, Google Play, or wherever the user subscribed. The worker now
+  deletes the RevenueCat customer, after which the app can no longer show the subscription.
+- Decision 032 supersedes 030 §3 for PostHog; RevenueCat keeps the uid. `docs/metrics/README.md`
+  is updated.
+- Only `src/` and docs changed: no package, `app.json` or plugin change, so the fingerprint does
+  not move and this is OTA-safe. PostHog stays disabled until `EXPO_PUBLIC_POSTHOG_*` ships,
+  which waits on the owner items in 032.
+
 ## 2026-10-01 — Play data-safety row for push identifiers matches the Expo disclosure (GOO-876)
 
 - `docs/android-play-release-runbook.md`: the "Device / push identifiers" row now says what Expo

@@ -1,4 +1,5 @@
 import {
+  assertGeoipDisabled,
   assertReplayDisabled,
   buildGoodPartsPostHogOptions,
   resolvePostHogBootstrap,
@@ -50,7 +51,23 @@ describe('buildGoodPartsPostHogOptions', () => {
       host: 'https://eu.i.posthog.com',
       enableSessionReplay: false,
       captureAppLifecycleEvents: false,
+      disableGeoip: true,
     });
+  });
+
+  it('turns GeoIP enrichment off (GOO-867)', () => {
+    expect(buildGoodPartsPostHogOptions('https://eu.i.posthog.com').disableGeoip).toBe(true);
+  });
+});
+
+describe('assertGeoipDisabled', () => {
+  it('accepts options with GeoIP disabled', () => {
+    expect(() => assertGeoipDisabled({ disableGeoip: true })).not.toThrow();
+  });
+
+  it('rejects options that leave GeoIP at the SDK default', () => {
+    expect(() => assertGeoipDisabled({})).toThrow('GeoIP');
+    expect(() => assertGeoipDisabled({ disableGeoip: false })).toThrow('GeoIP');
   });
 });
 
@@ -99,6 +116,7 @@ describe('resolvePostHogBootstrap', () => {
         host: 'https://us.i.posthog.com',
         enableSessionReplay: false,
         captureAppLifecycleEvents: false,
+        disableGeoip: true,
       },
     });
   });

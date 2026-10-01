@@ -62,6 +62,7 @@ import {
 } from '../services/pendingMergeClaims';
 import { claimAnonymousData, createMergeClaim } from './journal';
 import { isSessionMismatch, withExpectedCaller } from './expectedCaller';
+import { flushAndResetPostHog } from '../services/posthog';
 
 // Native (id-token) auth integration. This is device-only, side-effecting glue —
 // it acquires an Apple/Google id token, then converts the CURRENT anonymous
@@ -1167,6 +1168,13 @@ export async function deleteAccount(expected?: { uid: string; anonymous: boolean
     artifacts: 0,
     known: false,
   }));
+
+  // Send what PostHog still holds for this account, then drop the identity, before the account
+  // goes (GOO-867). The deletion registers the PostHog person for the worker to erase; an event
+  // flushed or captured under the old analytics id afterwards would recreate it. Bounded at two
+  // seconds and never throws, so analytics cannot hold up a deletion. If the RPC below fails,
+  // the provider re-identifies on the next session change; until then events stay anonymous.
+  await flushAndResetPostHog();
 
   // Pinned to the uid everything above was done under. The audio purge and the claim erasure
   // are both awaited first, and a session change during that window would otherwise have this

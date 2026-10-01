@@ -30,6 +30,19 @@ Only approved finite enums, booleans, and numeric counters/durations survive:
 
 The allowlist is deliberate. Adding a new property key is a code change, not a dashboard edit.
 
+## Identity and deletion (GOO-867)
+
+- PostHog never receives the journal uid. It identifies by the account's random
+  `profiles.analytics_id`, which `src/services/analyticsIdentity.ts` gets from the
+  `analytics_identity()` RPC. RevenueCat keeps the uid.
+- GeoIP enrichment is off in the SDK (`disableGeoip: true`, asserted).
+- Deleting an account flushes and resets PostHog first, and empties the SDK's send queues, which
+  `reset()` keeps. The server then registers the PostHog person and the RevenueCat customer for
+  the worker's deletion drain.
+
+`context/decisions/032-posthog-pseudonymous-identity-and-vendor-erasure.md` has the details,
+including the owner settings that must be live before any build ships `EXPO_PUBLIC_POSTHOG_*`.
+
 ## What v1 must not collect
 
 No journal content or content-derived payloads:

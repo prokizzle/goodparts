@@ -85,6 +85,11 @@ export interface DeleteAccountCopy {
  * Health Data Privacy Policy allows. The signed-out message stays short and makes no
  * retention claim either way; the policies' six-month backup window applies to anonymous
  * data too, since it lives in the same database.
+ *
+ * Both messages say deleting does not cancel a subscription (GOO-867). The deletion drain erases
+ * the RevenueCat customer about fifteen minutes later, which cancels nothing at the store: after
+ * that the app can neither show nor manage the subscription, and the store keeps billing. An
+ * anonymous journal can hold a purchase too, so the signed-out message says it as well.
  */
 export function deleteAccountCopy(signedIn: boolean): DeleteAccountCopy {
   if (signedIn) {
@@ -92,7 +97,7 @@ export function deleteAccountCopy(signedIn: boolean): DeleteAccountCopy {
       rowTitle: 'Delete My Account and Data',
       dialogTitle: 'Delete your account and data?',
       dialogMessage:
-        'This permanently deletes your Feeling Mindful account and everything saved to it: your GoodParts entries, parts, the people you have mentioned, and your insights; any reflections and meditation history saved to this account in Shanks Awareness Training or BecomingOne; and any rituals and completion history saved to this account in Simple Rituals. Data those apps keep in their own storage is not affected; delete it in that app. Backup copies are erased within six months. It cannot be undone.',
+        'This permanently deletes your Feeling Mindful account and everything saved to it: your GoodParts entries, parts, the people you have mentioned, and your insights; any reflections and meditation history saved to this account in Shanks Awareness Training or BecomingOne; and any rituals and completion history saved to this account in Simple Rituals. Data those apps keep in their own storage is not affected; delete it in that app. Backup copies are erased within six months. Deleting does not cancel a subscription: cancel it first in the App Store, Google Play, or wherever you subscribed. It cannot be undone.',
       confirmLabel: 'Delete Everything',
       partialTitle: 'Account deleted',
       partialMessage:
@@ -105,7 +110,7 @@ export function deleteAccountCopy(signedIn: boolean): DeleteAccountCopy {
     rowTitle: 'Delete My Data',
     dialogTitle: 'Delete your data?',
     dialogMessage:
-      'You are not signed in, so there is no account to delete. This device still has a journal stored for it, and this permanently deletes those entries, parts, the people you have mentioned, and your insights. It cannot be undone.',
+      'You are not signed in, so there is no account to delete. This device still has a journal stored for it, and this permanently deletes those entries, parts, the people you have mentioned, and your insights. Deleting does not cancel a subscription: cancel it first in the App Store, Google Play, or wherever you subscribed. It cannot be undone.',
     confirmLabel: 'Delete Everything',
     partialTitle: 'Data deleted',
     partialMessage:

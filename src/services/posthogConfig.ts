@@ -8,6 +8,12 @@ export interface GoodPartsPostHogOptions {
   host: string;
   enableSessionReplay: false;
   captureAppLifecycleEvents: false;
+  /**
+   * PostHog's server-side GeoIP enrichment is on unless this is set: every event would carry a
+   * city and coordinates derived from the device's IP. GoodParts never needs location, so it is
+   * off in the SDK and, as an owner setting, at the project too (GOO-867).
+   */
+  disableGeoip: true;
   sessionReplayConfig?: undefined;
 }
 
@@ -47,12 +53,21 @@ export function assertReplayDisabled<T extends {
   return options;
 }
 
+/** GeoIP enrichment must stay off: a location is not something GoodParts collects (GOO-867). */
+export function assertGeoipDisabled<T extends { disableGeoip?: boolean }>(options: T): T {
+  if (options.disableGeoip !== true) {
+    throw new Error('PostHog GeoIP enrichment must stay disabled in GoodParts.');
+  }
+  return options;
+}
+
 export function buildGoodPartsPostHogOptions(host: string): GoodPartsPostHogOptions {
-  return assertReplayDisabled({
+  return assertGeoipDisabled(assertReplayDisabled({
     host,
     enableSessionReplay: false as const,
     captureAppLifecycleEvents: false as const,
-  });
+    disableGeoip: true as const,
+  }));
 }
 
 export function resolvePostHogBootstrap(env: GoodPartsPostHogEnv): PostHogBootstrap {
