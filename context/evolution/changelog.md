@@ -1,5 +1,32 @@
 # Changelog
 
+## 2026-09-30 — A tapped entry push opens the newest result, not a named entry (GOO-866)
+
+- The worker's completion push no longer carries `entryId` (GOO-666 finding E4: Expo relays it and
+  has no US-state processor terms). Its data is `{ outcome }` only. `src/services/entryPushTapRoute.ts`
+  picks the entry by when it finished, not when it was recorded, because Retry, reanalysis and a
+  long take finishing after a short one all push for an entry that is not the newest. Among loaded
+  entries in the push's terminal state (`enriched` or `failed`), created no later than the push
+  (plus 2 minutes of clock skew), it opens the one whose `updatedAt` is nearest the push, within 24
+  hours. Nearest rather than latest-before, because post-enrichment writes the entry again after
+  the push. Only when none qualifies (a stale snapshot) does it fall back to the oldest entry still
+  running, created within the same window. With neither, the tap opens the Journal. Known limits:
+  a retitle after the push, or an import enriched in the same minutes, can win the tap; it still
+  opens one of the user's own entries.
+- `src/services/entryPushTapRouter.ts` holds the tap wiring that `app/_layout.tsx` used to. A named
+  (legacy) entry opens at once. An outcome-only tap on a cold start waits for the first applied
+  journal load (`loadsApplied > 0`, since a superseded load clears `isLoading` with nothing
+  written), for at most 10 seconds, so a load that lands minutes later never pulls the user off
+  what they opened since. A second tap replaces a pending first. The notification's `date` is
+  seconds on iOS and milliseconds on Android, so `notificationDateMs` infers the unit from its
+  size. A payload that still names its entry opens that entry, as before.
+- Foreground suppression (decision 016) now keys on `outcome: 'completed'` alone, so an in-app
+  completion still shows the handoff and no system banner.
+- Bundles already in the field read `data.entryId` and ignore a tap without one: the app opens
+  where it was, with no navigation and no error. While such a bundle is in the foreground a
+  completion push now shows its generic banner, since its suppression needed the id. JS only, so
+  OTA-safe, but it reaches devices with store build 100 (GOO-816).
+
 ## 2026-09-30 — Sentry events carry no journal content (GOO-865)
 
 - `beforeSend` and `beforeBreadcrumb` now scrub every event and breadcrumb through

@@ -73,16 +73,17 @@ export function buildNotificationHandler(
     ? (content as { data: unknown }).data
     : null;
   return Promise.resolve(
-    completedEntryId(data) ? COMPLETION_NOTIFICATION_BEHAVIOR : DEFAULT_NOTIFICATION_BEHAVIOR,
+    isCompletionPush(data) ? COMPLETION_NOTIFICATION_BEHAVIOR : DEFAULT_NOTIFICATION_BEHAVIOR,
   );
 }
 
-function completedEntryId(data: unknown): string | null {
-  if (!data || typeof data !== 'object') return null;
-  const payload = data as Record<string, unknown>;
-  return payload.outcome === 'completed' && typeof payload.entryId === 'string' && payload.entryId
-    ? payload.entryId
-    : null;
+/**
+ * A worker completion push, with or without an entry id. Since GOO-866 the push names no
+ * entry (Expo relays it and has no US-state processor terms), so the outcome alone decides.
+ */
+function isCompletionPush(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  return (data as Record<string, unknown>).outcome === 'completed';
 }
 
 export function entryNotificationId(data: unknown): string | null {

@@ -26,9 +26,9 @@ import {
   REMINDER_KIND,
   buildNotificationHandler,
   buildReminderRequest,
-  entryNotificationId,
   pluckEntryUpdateData,
 } from './notificationConstants';
+import { entryPushTapFromResponse, type EntryPushTap } from './entryPushTapRoute';
 
 /**
  * Where this install records its last SUCCESSFUL registration.
@@ -195,12 +195,16 @@ export async function setupNotifications() {
   }
 }
 
-/** Route both a cold-start notification and later notification taps through one parser. */
-export function observeEntryNotificationResponses(onEntryId: (entryId: string) => void): () => void {
+/**
+ * Route both a cold-start notification and later notification taps through one parser.
+ * An entry push either names its entry (legacy) or, since GOO-866, only its outcome; see
+ * `entryPushTapRoute.ts` for how the latter picks an entry.
+ */
+export function observeEntryNotificationResponses(onTap: (tap: EntryPushTap) => void): () => void {
   const handle = (response: Notifications.NotificationResponse | null) => {
-    const entryId = entryNotificationId(response?.notification.request.content.data);
-    if (!entryId) return;
-    onEntryId(entryId);
+    const tap = entryPushTapFromResponse(response);
+    if (!tap) return;
+    onTap(tap);
     Notifications.clearLastNotificationResponse();
   };
   handle(Notifications.getLastNotificationResponse());

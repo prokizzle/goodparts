@@ -80,6 +80,14 @@ describe('buildNotificationHandler', () => {
     expect(result).toEqual(COMPLETION_NOTIFICATION_BEHAVIOR);
   });
 
+  it('suppresses the foreground banner for a completion push that names no entry (GOO-866)', async () => {
+    const result = await buildNotificationHandler({
+      request: { content: { data: { outcome: 'completed' } } },
+      date: Date.now(),
+    });
+    expect(result).toEqual(COMPLETION_NOTIFICATION_BEHAVIOR);
+  });
+
   it('keeps failed entry and reminder notifications visible', async () => {
     await expect(buildNotificationHandler({
       request: { content: { data: { entryId: 'entry-1', outcome: 'failed' } } },
@@ -87,6 +95,10 @@ describe('buildNotificationHandler', () => {
     })).resolves.toEqual(DEFAULT_NOTIFICATION_BEHAVIOR);
     await expect(buildNotificationHandler({
       request: { content: { data: { kind: 'goodparts-reminder' } } },
+      date: Date.now(),
+    })).resolves.toEqual(DEFAULT_NOTIFICATION_BEHAVIOR);
+    await expect(buildNotificationHandler({
+      request: { content: { data: { outcome: 'failed' } } },
       date: Date.now(),
     })).resolves.toEqual(DEFAULT_NOTIFICATION_BEHAVIOR);
   });

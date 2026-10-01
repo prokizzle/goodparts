@@ -17,6 +17,7 @@ import { ThemedStatusBar } from "../src/theme/ThemedStatusBar";
 import { RecordingProvider } from "../src/components/recording/RecordingProvider";
 import { HomePromptOptionsProvider } from "../src/components/journal/HomePromptOptionsProvider";
 import { useJournalStore } from "../src/store/journalStore";
+import { createEntryPushTapRouter } from "../src/services/entryPushTapRouter";
 import {
   observeEntryNotificationResponses,
   restoreScheduledReminders,
@@ -221,9 +222,14 @@ function RootLayout() {
 
   useEffect(() => {
     if (!rootNavigationState?.key) return;
-    return observeEntryNotificationResponses((entryId) => {
-      router.push(`/entry/${encodeURIComponent(entryId)}`);
-    });
+    // An outcome-only push (GOO-866) is resolved against the loaded journal; the router
+    // waits (bounded) for a cold start's first load and lets a second tap replace the first.
+    const tapRouter = createEntryPushTapRouter(useJournalStore, (route) => router.push(route));
+    const stopObserving = observeEntryNotificationResponses(tapRouter.route);
+    return () => {
+      tapRouter.dispose();
+      stopObserving();
+    };
   }, [rootNavigationState?.key, router]);
 
   useEffect(() => {
