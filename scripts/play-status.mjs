@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Reads the current Google Play state for GoodParts straight from the Play Developer API.
+ * Reads the current Google Play state for GoodParts (or, with `--package`, another app on the
+ * same Play account, such as Simple Rituals) straight from the Play Developer API.
  *
  * Exists because the answer to "how is the Android beta looking?" was only ever obtainable
  * by logging into Play Console, and the one thing worth knowing — whether a release is a
@@ -31,6 +32,8 @@
  *
  *   node scripts/play-status.mjs            # human summary
  *   node scripts/play-status.mjs --json     # machine-readable
+ *   node scripts/play-status.mjs --package com.feelingmindful.simplerituals
+ *   PLAY_PACKAGE_NAME=com.feelingmindful.simplerituals node scripts/play-status.mjs
  *
  * Exits 0 on a successful read regardless of what it finds; exit 1 means the read itself
  * failed (no key, auth rejected, permission denied, API error). "The beta is stalled" is a
@@ -39,14 +42,13 @@
  */
 import {
   KEY_OVERRIDE,
-  PACKAGE_NAME,
   KEY_PATH,
   TRACK_LABEL,
   TRACK_ORDER,
   callApi,
   fetchAccessToken,
   loadServiceAccount,
-  withEdit,
+  resolvePackageName,
 } from './lib/play-api.mjs';
 
 // A release Play is actually serving. `draft` and `halted` are not; they are the states
@@ -74,7 +76,7 @@ function summarizeRelease(release) {
 
 function describeHuman(report) {
   const lines = [];
-  lines.push(`Google Play — ${PACKAGE_NAME}`);
+  lines.push(`Google Play — ${report.packageName}`);
   lines.push(`uploaded AABs: ${report.uploadedVersionCodes.length === 0 ? '(none)' : report.uploadedVersionCodes.join(', ')}`);
   lines.push('');
 
@@ -146,8 +148,13 @@ function describeHuman(report) {
 }
 
 async function main() {
+  const packageName = resolvePackageName();
+  // Named before anything else, on stderr so `--json` output stays parseable: a read of the
+  // wrong app looks exactly like a read of the right one.
+  console.error(`Reading Play state for ${packageName}`);
   const key = loadServiceAccount(KEY_PATH, { overridden: KEY_OVERRIDE !== undefined });
   const token = await fetchAccessToken(key);
+  const api = (method, path, options = {}) => callApi(token, method, path, { ...options, packageName });
 
   const editsPath = 'edits';
   // Deliberately outside the try/finally. This call is what *produces* the id that the finally
@@ -157,15 +164,15 @@ async function main() {
   // What it needed was for the failure to be loud, which callApi now provides: an unparseable
   // body throws with the status and byte count instead of arriving as `{}` and surfacing as a
   // confusing "did not return an edit id".
-  const edit = await callApi(token, 'POST', editsPath);
+  const edit = await api('POST', editsPath);
   if (typeof edit.id !== 'string') {
     throw new Error('Play did not return an edit id; cannot read track state.');
   }
 
   let report;
   try {
-    const tracksBody = await callApi(token, 'GET', `edits/${edit.id}/tracks`);
-    const bundlesBody = await callApi(token, 'GET', `edits/${edit.id}/bundles`);
+    const tracksBody = await api('GET', `edits/${edit.id}/tracks`);
+    const bundlesBody = await api('GET', `edits/${edit.id}/bundles`);
 
     const tracks = {};
     for (const track of tracksBody.tracks ?? []) {
@@ -183,7 +190,7 @@ async function main() {
     const testersUnread = {};
     for (const track of TRACK_ORDER) {
       try {
-        const body = await callApi(token, 'GET', `edits/${edit.id}/testers/${track}`);
+        const body = await api('GET', `edits/${edit.id}/testers/${track}`);
         testers[track] = body.googleGroups ?? [];
       } catch (cause) {
         if (!NOT_A_TESTING_TRACK.test(cause.message)) testersUnread[track] = cause.message;
@@ -191,7 +198,7 @@ async function main() {
     }
 
     report = {
-      packageName: PACKAGE_NAME,
+      packageName,
       uploadedVersionCodes: (bundlesBody.bundles ?? [])
         .map((b) => Number(b.versionCode))
         .sort((a, b) => a - b),
@@ -217,7 +224,7 @@ async function main() {
     // Abandoning the edit is what keeps this read-only. Reported if it fails, because a
     // silent failure here would quietly leave an edit open on every run.
     try {
-      await callApi(token, 'DELETE', `edits/${edit.id}`, { expectBody: false });
+      await api('DELETE', `edits/${edit.id}`, { expectBody: false });
     } catch (cause) {
       console.error(`WARN: could not abandon Play edit ${edit.id}: ${cause.message}`);
     }

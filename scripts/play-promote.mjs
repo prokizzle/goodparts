@@ -26,6 +26,10 @@
  * Usage:
  *   node scripts/play-promote.mjs --track alpha --version-code 16 --confirm
  *   node scripts/play-promote.mjs --track alpha --version-code 16            # dry run
+ *   node scripts/play-promote.mjs --package com.feelingmindful.simplerituals --track alpha --version-code 3
+ *
+ * `--package` (or PLAY_PACKAGE_NAME) picks the app; it defaults to GoodParts. The package is
+ * printed first, so a dry run shows which app a --confirm would change.
  *
  * Deliberately not an npm script: `package.json`'s `scripts` field is one of the five contents
  * the runtime fingerprint hashes, so adding an entry would move the runtime version and make
@@ -40,6 +44,7 @@ import {
   callApi,
   fetchAccessToken,
   loadServiceAccount,
+  resolvePackageName,
   withEdit,
 } from './lib/play-api.mjs';
 
@@ -58,7 +63,7 @@ function parseArgs() {
 
   if (!track || !versionCode) {
     throw new Error(
-      'Usage: node scripts/play-promote.mjs --track <internal|alpha|beta> ' +
+      'Usage: node scripts/play-promote.mjs [--package <name>] --track <internal|alpha|beta> ' +
         '--version-code <n> [--confirm]',
     );
   }
@@ -74,7 +79,7 @@ function parseArgs() {
   if (!/^\d+$/.test(versionCode)) {
     throw new Error(`--version-code must be a whole number, got "${versionCode}".`);
   }
-  return { track, versionCode, confirm };
+  return { track, versionCode, confirm, packageName: resolvePackageName() };
 }
 
 /** One release as a single line, matching play-status's phrasing so the two agree. */
@@ -90,24 +95,26 @@ function describeTrack(releases) {
 }
 
 async function main() {
-  const { track, versionCode, confirm } = parseArgs();
+  const { track, versionCode, confirm, packageName } = parseArgs();
+  console.log(`Play app: ${packageName}`);
   const key = loadServiceAccount(KEY_PATH, { overridden: KEY_OVERRIDE !== undefined });
   const token = await fetchAccessToken(key);
+  const api = (method, path, options = {}) => callApi(token, method, path, { ...options, packageName });
 
   await withEdit(token, async (editId, state) => {
     // Verify the versionCode exists on the account BEFORE writing a track that names it. Play
     // accepts a track update naming a versionCode it does not have and fails at commit, which
     // reports as a commit error rather than "that build is not uploaded".
-    const bundles = await callApi(token, 'GET', `edits/${editId}/bundles`);
+    const bundles = await api('GET', `edits/${editId}/bundles`);
     const uploaded = (bundles.bundles ?? []).map((bundle) => String(bundle.versionCode));
     if (!uploaded.includes(versionCode)) {
       throw new Error(
-        `versionCode ${versionCode} is not uploaded to this app. Uploaded: ` +
+        `versionCode ${versionCode} is not uploaded to ${packageName}. Uploaded: ` +
           `${uploaded.join(', ') || 'none'}. Build and submit it first.`,
       );
     }
 
-    const tracksBody = await callApi(token, 'GET', `edits/${editId}/tracks`);
+    const tracksBody = await api('GET', `edits/${editId}/tracks`);
     const before = (tracksBody.tracks ?? []).find((entry) => entry.track === track);
 
     console.log(`${TRACK_LABEL[track]} (${track}) before:`);
@@ -125,17 +132,17 @@ async function main() {
       return;
     }
 
-    await callApi(token, 'PUT', `edits/${editId}/tracks/${track}`, {
+    await api('PUT', `edits/${editId}/tracks/${track}`, {
       body: { track, releases: [release] },
     });
-    await callApi(token, 'POST', `edits/${editId}:commit`, { expectBody: false });
+    await api('POST', `edits/${editId}:commit`, { expectBody: false });
     // Committed, so the finally in withEdit must not try to abandon it.
     state.committed = true;
 
     console.log(`\n${TRACK_LABEL[track]} (${track}) after:`);
     console.log(describeTrack([release]));
-    console.log('\nCommitted. Re-read with: node scripts/play-status.mjs');
-  });
+    console.log(`\nCommitted. Re-read with: node scripts/play-status.mjs --package ${packageName}`);
+  }, { packageName });
 }
 
 main().catch((error) => {

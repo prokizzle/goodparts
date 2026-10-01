@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-10-01 — Sentry filters `uid`; Play scripts take `--package` (Simple Rituals Android)
+
+- `src/services/sentryScrub.ts` adds `uid` to `CONTENT_KEYS`, beside `email` (GOO-877): an
+  exact-key match, so `ritualId`, `documentId` and `sourceUid` are untouched, and a `uid` URL
+  parameter was already masked by `SENSITIVE_PARAMS`. Simple Rituals passed the auth uid whole
+  into `extra`; the BecomingOne and worker copies take the same line, as their parity tests
+  require. Tests: `uid`/`UID` are content and `scrubData` filters them.
+- `scripts/lib/play-api.mjs`: `resolvePackageName()` reads `--package <name>` or
+  `--package=<name>`, then `PLAY_PACKAGE_NAME` (blank means unset), then the default
+  `com.feelingmindful.goodparts`, and rejects a malformed name or a valueless `--package`
+  rather than falling back to GoodParts.
+  `callApi` and `withEdit` take `packageName`; a 401/403 hint names the app. `play-status.mjs`
+  prints `Reading Play state for <package>` on stderr (so `--json` stays clean) and reports the
+  package; `play-promote.mjs` prints `Play app: <package>` before the dry run or commit, and
+  still refuses production. Still not npm scripts. New `scripts/play-api.test.mjs` (node:test,
+  offline: fetch stubbed, runs stop at a missing key), run by `ci.yml` beside the OTA source
+  map helper's test.
+- Fingerprint unchanged, measured before and after: iOS `697f86bb`, Android `923b7593`.
+
 ## 2026-10-01 — PostHog uses a random analytics id; account deletion reaches PostHog and RevenueCat (GOO-867)
 
 - `src/services/posthogConfig.ts` sets `disableGeoip: true`. The SDK default was `false`, so
