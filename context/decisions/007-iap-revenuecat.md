@@ -142,6 +142,8 @@ with the import that uses it (`packageDependenciesContract.test.ts` pins the abs
   completed sign-in (GOO-770). A failed or timed-out sync clears cached customer info only while
   its captured auth session is still current, so stale same-UID work cannot clear newer session
   data.
+  Erasure does not depend on that transfer: the anonymous uid's customer is recorded against the
+  permanent account at the claim and deleted when that account is (GOO-881, decision 032).
 
 - `isPro` is the single entitlement read in the app; `RecordingProvider` combines it with
   the backend's `subscriptionStatus` (`active` / `inGracePeriod`) so a user is unblocked by

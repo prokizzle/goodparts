@@ -69,7 +69,8 @@ What it registers:
 
 | Kind | Ref | When |
 |---|---|---|
-| `revenuecat_subscriber` | uid | Every removal except the claim handoff. The handoff is a consumed `account_merge_claims` row for `old.id`; a purchase made while anonymous is what the claim carried over. |
+| `revenuecat_subscriber` | uid | Every removal except the claim handoff. The handoff is a consumed `account_merge_claims` row for `old.id`; it records the source against the destination instead (below). |
+| `revenuecat_subscriber` | each `claimed_revenuecat_customers` row naming this account as destination | Every removal, on any path (GOO-881). |
 | `posthog_person` | `analytics_id` | A profile exists, and the account is permanent or deleting itself. |
 | `posthog_person` | each `claimed_analytics_ids` row naming this account as destination | Same condition. |
 
@@ -83,6 +84,29 @@ when a signed-in account other than the owner deletes a profile that an unconsum
 That matches `claim_anonymous_data` and `delete_claimed_anonymous_accounts` and nothing else. The
 destination's deletion then registers those ids next to its own. If the merge did happen, both ids
 resolve to the same person, and deleting twice is harmless.
+
+**Claimed RevenueCat customers (GOO-881).** The rule: a claimed source's RevenueCat customer
+lives exactly as long as its destination. The app calls `Purchases.logIn(uid)` for the anonymous
+uid too, and `logIn(destination)` after sign-in switches customers without aliasing them, so a
+customer named by the source outlives the source. At the handoff the trigger writes
+`(source uid, auth.uid())` to `claimed_revenuecat_customers`, and the destination's deletion
+registers each recorded source under the destination's uid, next to its own customer. The worker
+deletes a `revenuecat_subscriber` row by its `artifact_ref` alone, so it needed no change. A source
+that was itself a destination hands its recorded customers and its `claimed_analytics_ids` rows on
+to the new destination, so a chain of claims orphans neither a customer nor a PostHog person. A
+failure to record logs its own warning, `claimed revenuecat customer not recorded`, and never
+blocks the claim; nothing can rebuild a lost record afterwards.
+
+The source is not erased at the claim, on purpose. Until a Restore on the destination transfers
+it (the post-claim `syncPurchases`, decision 007), a purchase made while anonymous stays on the
+source's customer, and that sync can fail. Deleting the customer then would cancel nothing at the
+store and take no entitlement from the destination, whose carried access is its `profiles` copy
+(GOO-765). But RevenueCat would stop tracking the orphaned receipt until a Restore. Waiting for the
+destination's deletion costs nothing, because by then there is no access left to protect. Only
+the erase-instead-of-merge path (`delete_claimed_anonymous_accounts`) erases a source at once,
+under its own uid, as before: its claim is never consumed. Claims redeemed before
+`20261001000005` kept no destination and cannot be attributed; cleaning their customers up is a
+one-off operator decision, not a migration.
 
 **Why an inbox.** Merging the migration applies it to prod within minutes; the worker that knows
 the new kinds ships only when someone deploys it. The worker already running reads
@@ -156,9 +180,16 @@ The worker drain already has the outbox, the retry ceiling and the confirmation 
     `revenueCatErasureFrom` in `src/config.ts`). If a surface is ever pointed at `proj87df0bb5`,
     erasure must first become a list of (project, key) pairs, or that project's customers would
     survive account deletion.
+- **Outcomes:**
+  - A claim handoff no longer orphans the anonymous uid's RevenueCat customer: it is recorded
+    against the destination and erased with it (GOO-881, `20261001000005`).
 - **Open:**
-  - After a claim handoff, the anonymous uid's RevenueCat customer is not deleted. Fixing that
-    means recording the source against the destination at claim time (GOO-881).
+  - A server-side transfer of the source's purchase to the destination (v2
+    `actions/transfer`) would also carry renewals and refunds, GOO-765's NOT COVERED list. It
+    needs a key with subscription and purchase scopes and is a follow-up, not part of erasure.
+    It would also remove a residue erasure leaves: deleting a source customer that still owns an
+    un-transferred store subscription cancels nothing at the store, so a later renewal or
+    receipt post can recreate the customer under the source uid, and nothing registers it again.
   - An anonymous account an operator sweeps with no claim behind it keeps its PostHog person
     (GOO-882).
 - **Owner items before any build ships `EXPO_PUBLIC_POSTHOG_*`:**

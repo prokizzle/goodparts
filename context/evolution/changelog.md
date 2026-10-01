@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-10-01 — A claimed anonymous journal's RevenueCat customer goes with its destination (GOO-881)
+
+- Decision 032 states the rule: a claimed source's RevenueCat customer lives exactly as long as
+  the account its journal ended up in. The claim records it in `claimed_revenuecat_customers` and
+  the destination's deletion registers it for the worker's v2 erasure (`20261001000005`). The GOO-881
+  Open item moves to Outcomes; a server-side transfer stays open as a GOO-765 follow-up, and the
+  Open list notes the customer a later renewal can recreate until then. A claim chain hands on
+  claimed PostHog ids as well as customers.
+- Decision 007: erasure does not depend on the post-claim `syncPurchases` transfer.
+- `src/data/account-deletion-scope.json` is regenerated from the backend manifest, which places the
+  new table's `destination_user_id` under account-level rows. Data copy in `src/` only, so the
+  fingerprint does not move.
+
 ## 2026-10-01 — The ChatGPT App RevenueCat project holds no uid customers (GOO-884)
 
 - Decision 032 records that RevenueCat erasure covers `projbf601b57` only, and that this is
