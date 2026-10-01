@@ -44,4 +44,19 @@ describe('Sentry privacy wiring', () => {
   it('never attaches screenshots', () => {
     expect(layout).toContain('attachScreenshot: false');
   });
+
+  it('sends no default PII, stated rather than left to the SDK default (GOO-891)', () => {
+    // @sentry/react-native 7.x has no dataCollection option; sendDefaultPii is the switch for
+    // IP addresses, cookies and request headers. BecomingOne's layout states it the same way.
+    expect(layout).toMatch(/^\s*sendDefaultPii: false,$/m);
+    expect(layout).not.toMatch(/sendDefaultPii: true/);
+  });
+
+  it('names navigation transactions by route pattern, never by URL (GOO-891)', () => {
+    // useFullPathsForNavigationRoutes joins navigator route NAMES (expo-router file patterns
+    // such as entry/[id]), not params or URLs; beforeSendTransactionEvent parameterises any UUID
+    // that reaches the name anyway.
+    expect(service).toMatch(/useFullPathsForNavigationRoutes: true/);
+    expect(service).not.toMatch(/useDispatchedActionData: true/);
+  });
 });

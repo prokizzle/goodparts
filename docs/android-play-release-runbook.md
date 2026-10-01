@@ -124,10 +124,11 @@ Answers below are what the app actually does — check them against
 | Account identifiers | Anonymous Supabase auth by default; Google Sign-In optional | No | Anonymous users are real rows (session durability: GOO-490). |
 
 - **Encrypted in transit:** yes (HTTPS everywhere). **User can request deletion:** yes — the
-  in-app flow deletes the account and everything in it (feature-privacy-controls), except
-  subscription and purchase records, which stay with RevenueCat, Stripe and the stores under
-  their own terms, and error reports already sent to Sentry, kept until Sentry's retention
-  period ends (the consumer health policy names the same exceptions). Play also
+  in-app flow deletes the account and everything in it (feature-privacy-controls), and the
+  RevenueCat customer record soon after, except payment and purchase records, which Stripe and
+  the stores keep under their own terms, and error reports already sent to Sentry, kept until
+  Sentry's retention period ends (the consumer health policy names the same exceptions).
+  Deleting does not cancel a Google Play subscription (GOO-891). Play also
   requires a **web URL** for deletion requests for any app that supports account creation:
   publish/confirm one alongside the privacy policy before the production submission.
 - **Privacy policy URL:** `https://feelingmindful.com/apps/good-parts/privacy`.

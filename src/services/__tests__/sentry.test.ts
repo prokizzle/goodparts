@@ -102,6 +102,41 @@ describe('beforeBreadcrumb', () => {
     expect(beforeBreadcrumb(breadcrumb)).toEqual(breadcrumb);
   });
 
+  it('parameterises a UUID in a navigation breadcrumb (GOO-891)', () => {
+    // The navigation integration records "Navigation to <route>" with from/to; an error later
+    // carries these breadcrumbs, so they need the same backstop as the transaction name.
+    const id = '3f2b8c1e-9a4d-4e7f-b1c2-0d9e8f7a6b5c';
+    const breadcrumb: Breadcrumb = {
+      category: 'navigation',
+      type: 'navigation',
+      message: `Navigation to __root/entry/${id}`,
+      data: { from: `part/${id}`, to: `__root/entry/${id}`, count: 2 },
+    };
+
+    expect(beforeBreadcrumb(breadcrumb)).toEqual({
+      category: 'navigation',
+      type: 'navigation',
+      message: 'Navigation to __root/entry/[id]',
+      data: { from: 'part/[id]', to: '__root/entry/[id]', count: 2 },
+    });
+  });
+
+  it('keeps a navigation breadcrumb that names only route patterns as it came', () => {
+    const breadcrumb: Breadcrumb = {
+      category: 'navigation',
+      message: 'Navigation to __root/settings/part/[id]',
+      data: { from: '__root/(tabs)', to: '__root/settings/part/[id]' },
+    };
+
+    expect(beforeBreadcrumb(breadcrumb)).toBe(breadcrumb);
+  });
+
+  it('parameterises a navigation breadcrumb with no message or data', () => {
+    const breadcrumb: Breadcrumb = { category: 'navigation' };
+
+    expect(beforeBreadcrumb(breadcrumb)).toBe(breadcrumb);
+  });
+
   it('scrubs content from a breadcrumb it keeps (GOO-865)', () => {
     const breadcrumb: Breadcrumb = {
       category: 'sentry.exception',
@@ -274,6 +309,85 @@ describe('beforeSendTransactionEvent (GOO-865)', () => {
 
   it('sends a transaction with no content as it came', () => {
     const transaction: Event = { type: 'transaction', transaction: '/home' };
+
+    expect(beforeSendTransactionEvent(transaction)).toBe(transaction);
+  });
+});
+
+describe('beforeSendTransactionEvent route names (GOO-891)', () => {
+  const UUID_A = '3f2b8c1e-9a4d-4e7f-b1c2-0d9e8f7a6b5c';
+  const UUID_B = 'A1B2C3D4-E5F6-4789-ABCD-EF0123456789';
+
+  it('replaces a UUID in the transaction name with [id]', () => {
+    const transaction: Event = { type: 'transaction', transaction: `__root/entry/${UUID_A}` };
+
+    expect(beforeSendTransactionEvent(transaction)?.transaction).toBe('__root/entry/[id]');
+  });
+
+  it('parameterises every UUID in the route attributes on the trace context', () => {
+    const transaction: Event = {
+      type: 'transaction',
+      transaction: '__root/part',
+      contexts: {
+        trace: {
+          trace_id: 't',
+          span_id: 's',
+          data: { 'route.name': `part/${UUID_B}`, 'previous_route.name': `entry/${UUID_A}/${UUID_B}`, 'route.has_been_seen': false },
+        },
+      },
+    };
+
+    expect(beforeSendTransactionEvent(transaction)?.contexts?.trace?.data).toEqual({
+      'route.name': 'part/[id]',
+      'previous_route.name': 'entry/[id]/[id]',
+      'route.has_been_seen': false,
+    });
+  });
+
+  it('keeps a trace context whose route attributes hold no UUID', () => {
+    const trace = { trace_id: 't', span_id: 's', data: { 'route.name': 'entry/[id]', 'route.key': 7 } };
+    const transaction: Event = { type: 'transaction', transaction: `entry/${UUID_A}`, contexts: { trace } };
+
+    const sent = beforeSendTransactionEvent(transaction);
+    expect(sent?.transaction).toBe('entry/[id]');
+    expect(sent?.contexts?.trace).toBe(trace);
+  });
+
+  it('parameterises the route attributes of a transaction that has no name', () => {
+    const transaction: Event = {
+      type: 'transaction',
+      contexts: { trace: { trace_id: 't', span_id: 's', data: { 'route.name': `visit/${UUID_A}` } } },
+    };
+
+    const sent = beforeSendTransactionEvent(transaction);
+    expect(sent?.transaction).toBeUndefined();
+    expect(sent?.contexts?.trace?.data).toEqual({ 'route.name': 'visit/[id]' });
+  });
+
+  it('parameterises the route an error event was captured on, too', () => {
+    // An error carries the active route as its transaction and on its trace context.
+    const error: Event = {
+      transaction: `__root/entry/${UUID_A}`,
+      contexts: { trace: { trace_id: 't', span_id: 's', data: { 'route.name': `entry/${UUID_A}` } } },
+    };
+
+    const sent = beforeSendEvent(error, false);
+    expect(sent?.transaction).toBe('__root/entry/[id]');
+    expect(sent?.contexts?.trace?.data).toEqual({ 'route.name': 'entry/[id]' });
+  });
+
+  it('still drops an error from a development build before naming anything', () => {
+    expect(beforeSendEvent({ transaction: `entry/${UUID_A}` }, true)).toBeNull();
+  });
+
+  it('leaves the route patterns the navigation integration sends as they are', () => {
+    // What goodparts-ios actually receives: navigator route names, which expo-router takes from
+    // the file names, so a dynamic segment is already written as [id].
+    const transaction: Event = {
+      type: 'transaction',
+      transaction: '__root/settings/part/[id]',
+      contexts: { trace: { trace_id: 't', span_id: 's', data: { 'route.name': '__root/settings/part/[id]' } } },
+    };
 
     expect(beforeSendTransactionEvent(transaction)).toBe(transaction);
   });

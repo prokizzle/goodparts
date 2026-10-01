@@ -144,8 +144,18 @@ describe('deleteAccountCopy — whole-account scope (GOO-849)', () => {
   it.each([true, false])('names the recipients a delete does not reach (signed in: %s)', (signedIn) => {
     // The Consumer Health Data Privacy Policy names these exceptions (GOO-868, GOO-878).
     const message = deleteAccountCopy(signedIn).dialogMessage;
-    expect(message).toMatch(/purchase records stay with RevenueCat, Stripe and the app stores/i);
+    expect(message).toMatch(/payment and purchase records held by Stripe and the app stores are kept under their own terms/i);
     expect(message).toMatch(/error reports already sent to Sentry are kept until Sentry’s retention period ends/i);
+  });
+
+  it.each([true, false])('says the RevenueCat customer record is deleted, not kept (signed in: %s)', (signedIn) => {
+    // GOO-883 / GOO-881: the deletion drain deletes the RevenueCat customer through the v2 API,
+    // for an anonymous journal as for an account. It runs after the delete, not with it, so the
+    // copy says "soon after" and promises no moment.
+    const message = deleteAccountCopy(signedIn).dialogMessage;
+    expect(message).toMatch(/Your RevenueCat customer record is deleted soon after/);
+    expect(message).not.toMatch(/records (?:stay with|held by|are kept by) RevenueCat/i);
+    expect(message).not.toMatch(/RevenueCat, Stripe/);
   });
 
   it('keeps the signed-out copy to the journal on this device without a backup promise', () => {
@@ -159,16 +169,25 @@ describe('deleteAccountCopy — whole-account scope (GOO-849)', () => {
   });
 });
 
-describe('deleteAccountCopy — subscriptions (GOO-867)', () => {
-  // The deletion drain erases the RevenueCat customer, which cancels nothing at Apple, Google
-  // or Stripe. Once it is gone the app can no longer show or manage the subscription, so the
-  // only moment to say so is before the user confirms.
-  it.each([true, false])('says deleting does not cancel a subscription (signedIn=%s)', (signedIn) => {
+describe('deleteAccountCopy — subscriptions (GOO-867, GOO-891)', () => {
+  // The deletion drain deletes the RevenueCat customer. That cancels a RevenueCat Billing (web)
+  // subscription at once, and cancels nothing at Apple or Google: the store keeps billing, and
+  // once the customer is gone the app can no longer show or manage the subscription. The only
+  // moment to say so is before the user confirms. Same wording as the web policy pages.
+  it.each([true, false])('says a store subscription survives and a web one does not (signedIn=%s)', (signedIn) => {
     const { dialogMessage } = deleteAccountCopy(signedIn);
-    expect(dialogMessage).toMatch(/does not cancel a subscription/i);
-    expect(dialogMessage).toMatch(/cancel it first/i);
-    expect(dialogMessage).toMatch(/App Store/);
-    expect(dialogMessage).toMatch(/Google Play/);
+    expect(dialogMessage).toMatch(
+      /does not cancel an App Store or Google Play subscription; a web subscription is cancelled when the RevenueCat customer is deleted\./,
+    );
+    expect(dialogMessage).toMatch(/Cancel a store subscription first in the App Store or Google Play\./);
+  });
+
+  it.each([true, false])('no longer claims that no subscription is cancelled (signedIn=%s)', (signedIn) => {
+    expect(deleteAccountCopy(signedIn).dialogMessage).not.toMatch(/does not cancel a subscription/i);
+  });
+
+  it('says "your account" only where there is one', () => {
+    expect(deleteAccountCopy(true).dialogMessage).toMatch(/Deleting your account does not cancel/);
+    expect(deleteAccountCopy(false).dialogMessage).toMatch(/Deleting your data does not cancel/);
   });
 });
-

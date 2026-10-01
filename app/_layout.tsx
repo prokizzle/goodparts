@@ -87,6 +87,9 @@ Sentry.init({
   // app, so a crash on an entry screen would ship the user's private writing to a
   // third party (Sentry). Session replay is off for the same reason.
   attachScreenshot: false,
+  // No IP address, cookies or request headers on events (GOO-891). Off by default in
+  // @sentry/react-native 7.x, which has no dataCollection option; stated so it cannot drift.
+  sendDefaultPii: false,
   attachStacktrace: true,
   enableNativeCrashHandling: sentryEnabled,
   enableNative: sentryEnabled,

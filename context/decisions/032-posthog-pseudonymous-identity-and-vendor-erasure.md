@@ -185,9 +185,12 @@ The worker drain already has the outbox, the retry ceiling and the confirmation 
 - **What "erased" means for PostHog.** PostHog deletes asynchronously. For `posthog_person`,
   `erased_at` means PostHog **accepted** the request, which is weaker than the Storage and
   AssemblyAI confirmations.
-- **Deleting the RevenueCat customer cancels nothing.** The subscription lives at Apple, Google
-  or Stripe. Both delete confirmations (`deleteAccountCopy`) say that deleting does not cancel a
-  subscription, and to cancel it first.
+- **Deleting the RevenueCat customer cancels only a web subscription.** A RevenueCat Billing
+  (web, Stripe) subscription is cancelled when the customer is deleted; an App Store or Google
+  Play subscription lives at the store and keeps billing. Both delete confirmations
+  (`deleteAccountCopy`) say the RevenueCat customer record is deleted, that deleting does not
+  cancel an App Store or Google Play subscription while a web one is cancelled, and to cancel a
+  store subscription first (GOO-891, correcting GOO-867's "does not cancel a subscription").
 - **RevenueCat erasure covers one project, `projbf601b57`, and that is complete** (checked
   2026-10-01, GOO-884). The account has a second project, "GoodParts ChatGPT App"
   (`proj87df0bb5`). It creates no customers keyed by the Supabase uid:

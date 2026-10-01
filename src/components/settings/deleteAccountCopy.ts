@@ -86,10 +86,18 @@ export interface DeleteAccountCopy {
  * retention claim either way; the policies' six-month backup window applies to anonymous
  * data too, since it lives in the same database.
  *
- * Both messages say deleting does not cancel a subscription (GOO-867). The deletion drain erases
- * the RevenueCat customer about fifteen minutes later, which cancels nothing at the store: after
- * that the app can neither show nor manage the subscription, and the store keeps billing. An
- * anonymous journal can hold a purchase too, so the signed-out message says it as well.
+ * Both messages say the RevenueCat customer record is deleted (GOO-883, GOO-881), and that
+ * Stripe and the app stores keep their payment and purchase records under their own terms. The
+ * delete registers the customer with the worker's deletion drain, which erases it after the
+ * account is gone and retries a failure, so the copy says "soon after" rather than naming a
+ * time. An anonymous journal has a RevenueCat customer too, so the signed-out message says it
+ * as well.
+ *
+ * Deleting that customer cancels a RevenueCat Billing (web) subscription at once, and nothing at
+ * Apple or Google: the store keeps billing, and the app can no longer show or manage the
+ * subscription. So both messages say a store subscription survives the delete and has to be
+ * cancelled first, and that a web one does not (GOO-891, correcting GOO-867's "deleting does not
+ * cancel a subscription"). The sentence is the one the web policy pages use.
  */
 export function deleteAccountCopy(signedIn: boolean): DeleteAccountCopy {
   if (signedIn) {
@@ -97,7 +105,7 @@ export function deleteAccountCopy(signedIn: boolean): DeleteAccountCopy {
       rowTitle: 'Delete My Account and Data',
       dialogTitle: 'Delete your account and data?',
       dialogMessage:
-        'This permanently deletes your Feeling Mindful account and everything saved to it: your GoodParts entries, parts, the people you have mentioned, and your insights; any reflections and meditation history saved to this account in Shanks Awareness Training or BecomingOne; and any rituals and completion history saved to this account in Simple Rituals. Data those apps keep in their own storage is not affected; delete it in that app. Backup copies are erased within six months. Subscription and purchase records stay with RevenueCat, Stripe and the app stores under their own terms, and error reports already sent to Sentry are kept until Sentry’s retention period ends. Deleting does not cancel a subscription: cancel it first in the App Store, Google Play, or wherever you subscribed. It cannot be undone.',
+        'This permanently deletes your Feeling Mindful account and everything saved to it: your GoodParts entries, parts, the people you have mentioned, and your insights; any reflections and meditation history saved to this account in Shanks Awareness Training or BecomingOne; and any rituals and completion history saved to this account in Simple Rituals. Data those apps keep in their own storage is not affected; delete it in that app. Backup copies are erased within six months. Your RevenueCat customer record is deleted soon after; payment and purchase records held by Stripe and the app stores are kept under their own terms, and error reports already sent to Sentry are kept until Sentry’s retention period ends. Deleting your account does not cancel an App Store or Google Play subscription; a web subscription is cancelled when the RevenueCat customer is deleted. Cancel a store subscription first in the App Store or Google Play. It cannot be undone.',
       confirmLabel: 'Delete Everything',
       partialTitle: 'Account deleted',
       partialMessage:
@@ -110,7 +118,7 @@ export function deleteAccountCopy(signedIn: boolean): DeleteAccountCopy {
     rowTitle: 'Delete My Data',
     dialogTitle: 'Delete your data?',
     dialogMessage:
-      'You are not signed in, so there is no account to delete. This device still has a journal stored for it, and this permanently deletes those entries, parts, the people you have mentioned, and your insights. Subscription and purchase records stay with RevenueCat, Stripe and the app stores under their own terms, and error reports already sent to Sentry are kept until Sentry’s retention period ends. Deleting does not cancel a subscription: cancel it first in the App Store, Google Play, or wherever you subscribed. It cannot be undone.',
+      'You are not signed in, so there is no account to delete. This device still has a journal stored for it, and this permanently deletes those entries, parts, the people you have mentioned, and your insights. Your RevenueCat customer record is deleted soon after; payment and purchase records held by Stripe and the app stores are kept under their own terms, and error reports already sent to Sentry are kept until Sentry’s retention period ends. Deleting your data does not cancel an App Store or Google Play subscription; a web subscription is cancelled when the RevenueCat customer is deleted. Cancel a store subscription first in the App Store or Google Play. It cannot be undone.',
     confirmLabel: 'Delete Everything',
     partialTitle: 'Data deleted',
     partialMessage:

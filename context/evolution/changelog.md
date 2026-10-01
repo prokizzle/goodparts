@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-10-01 — Delete-account copy states the RevenueCat customer delete; Sentry sends no default PII (GOO-891)
+
+- GOO-862 gate items 6d and 7. Both delete confirmations (`deleteAccountCopy`) said RevenueCat
+  keeps the subscription records, but the deletion drain deletes the RevenueCat customer
+  (GOO-883, GOO-881). They now say the RevenueCat customer record is deleted soon after (the
+  drain is asynchronous, so no time is promised) and that Stripe and the app stores keep their
+  payment and purchase records under their own terms.
+- GOO-867's "deleting does not cancel a subscription" was wrong for web purchases: deleting the
+  RevenueCat customer cancels a RevenueCat Billing (web) subscription at once. Both messages now
+  say "does not cancel an App Store or Google Play subscription; a web subscription is cancelled
+  when the RevenueCat customer is deleted", the web policy pages' wording, and to cancel a store
+  subscription first. Decision 032 and the Play runbook's data-safety note follow.
+- GOO-862 gate item 4b: `Sentry.init` states `sendDefaultPii: false` (@sentry/react-native 7.11
+  has no `dataCollection` option). Navigation transactions keep `useFullPathsForNavigationRoutes`:
+  the name joins navigator route names, which expo-router takes from file patterns
+  (`__root/settings/part/[id]`), and goodparts-ios's last 30 days hold no UUID in any of them.
+  `beforeSendTransactionEvent` and `beforeSendEvent` now parameterise any UUID in the
+  transaction name and the `route.name` / `previous_route.name` trace attributes as a backstop
+  (an error carries the active route too), and `beforeBreadcrumb` does the same for navigation
+  breadcrumbs' message and `from`/`to`. App-only, in
+  `src/services/sentry.ts`, so the four `sentryScrub` copies are unchanged.
+- `src/` and `app/` only; the fingerprint is unchanged (`fa6ad6bd…`, 286 sources, before and
+  after). Reaches installs by OTA.
+
 ## 2026-10-01 — A swept anonymous account's PostHog person is erased when nothing live owns it (GOO-882)
 
 - Decision 032's §4 table gains `posthog_person_if_orphan`. Its new subsection covers the lookup,

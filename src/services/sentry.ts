@@ -18,7 +18,16 @@ const SENSITIVE_QUERY_KEYS = new Set([
   'authorization',
 ]);
 
-/** Shared navigation integration — register the container ref from the root layout. */
+/**
+ * Shared navigation integration — register the container ref from the root layout.
+ *
+ * `useFullPathsForNavigationRoutes` names a navigation transaction by the chain of navigator
+ * route NAMES (`__root/settings/part/[id]`), never by params or a URL: expo-router takes each
+ * route name from its file, so a dynamic segment arrives already written as `[id]` (checked
+ * against goodparts-ios transactions, GOO-891). `beforeSendTransactionEvent` still
+ * parameterises any UUID that reaches a route name. `useDispatchedActionData` stays off: it
+ * would copy the dispatched action, params included, onto the transaction.
+ */
 export const navigationIntegration = Sentry.reactNavigationIntegration({
   enableTimeToInitialDisplay: !isRunningInExpoGo(),
   useFullPathsForNavigationRoutes: true,
@@ -107,7 +116,25 @@ export function beforeBreadcrumb(
   _hint?: BreadcrumbHint,
 ): Breadcrumb | null {
   const kept = filterAppBreadcrumb(breadcrumb);
-  return kept && scrubBreadcrumbSafely(kept);
+  const scrubbed = kept && scrubBreadcrumbSafely(kept);
+  return scrubbed && parameterizeNavigationBreadcrumb(scrubbed);
+}
+
+/** The breadcrumb data fields the navigation integration fills with a route name. */
+const NAVIGATION_BREADCRUMB_FIELDS = ['from', 'to'] as const;
+
+/**
+ * A navigation breadcrumb ("Navigation to <route>", with `from` and `to`) with UUIDs
+ * parameterised (GOO-891): the same backstop as a transaction's name, since an error carries the
+ * breadcrumbs of the routes before it. Same reference when there was nothing to change.
+ */
+function parameterizeNavigationBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
+  if (breadcrumb.category !== 'navigation') return breadcrumb;
+  const { message, data } = breadcrumb;
+  const parameterizedMessage = typeof message === 'string' ? parameterizeRouteName(message) : message;
+  const parameterizedData = data && parameterizeStringFields(data, NAVIGATION_BREADCRUMB_FIELDS);
+  if (parameterizedMessage === message && parameterizedData === data) return breadcrumb;
+  return { ...breadcrumb, message: parameterizedMessage, data: parameterizedData };
 }
 
 /**
@@ -216,7 +243,9 @@ export function shouldReportToSentry(isDev: boolean, devOptIn?: string): boolean
  * cut down to its type and stack rather than sent as it is or lost.
  */
 export function beforeSendEvent<E extends Event>(event: E, isDev: boolean, devOptIn?: string): E | null {
-  return shouldReportToSentry(isDev, devOptIn) ? scrubEventSafely(event) : null;
+  if (!shouldReportToSentry(isDev, devOptIn)) return null;
+  const scrubbed = scrubEventSafely(event);
+  return scrubbed && parameterizeRouteNames(scrubbed);
 }
 
 /**
@@ -224,7 +253,59 @@ export function beforeSendEvent<E extends Event>(event: E, isDev: boolean, devOp
  * sampled trace would carry the scope's extra, tags and contexts unscrubbed.
  */
 export function beforeSendTransactionEvent<E extends Event>(event: E): E | null {
-  return scrubEventSafely(event);
+  const scrubbed = scrubEventSafely(event);
+  return scrubbed && parameterizeRouteNames(scrubbed);
+}
+
+const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/** The trace-context attributes the navigation integration fills with a route name. */
+const ROUTE_NAME_ATTRIBUTES = ['route.name', 'previous_route.name'] as const;
+
+/** A route name with every UUID (an entry, part or user id) written as `[id]`. */
+export function parameterizeRouteName(name: string): string {
+  return name.replace(UUID_PATTERN, '[id]');
+}
+
+/**
+ * An event's transaction name and route attributes with UUIDs parameterised (GOO-891). Applied
+ * to transactions and to errors, which carry the active route the same way.
+ *
+ * The shared scrubber leaves `transaction` alone because it is a route pattern or a code, and the
+ * navigation integration does send patterns. This is the backstop for the day a route name
+ * carries an id: a UUID there would identify one entry or part in every sampled trace. App-only,
+ * because only the app names transactions after screens, so the four scrubber copies stay as
+ * they are. Returns the same event when there was nothing to change.
+ */
+function parameterizeRouteNames<E extends Event>(event: E): E {
+  const name = event.transaction;
+  const transaction = typeof name === 'string' ? parameterizeRouteName(name) : name;
+  const trace = event.contexts?.trace;
+  const data = trace?.data;
+  const routeData = data && parameterizeStringFields(data, ROUTE_NAME_ATTRIBUTES);
+  if (transaction === name && routeData === data) return event;
+
+  return {
+    ...event,
+    transaction,
+    ...(trace && routeData !== data ? { contexts: { ...event.contexts, trace: { ...trace, data: routeData } } } : {}),
+  };
+}
+
+/** `data` with each listed string field's UUIDs parameterised; same reference if none changed. */
+function parameterizeStringFields(
+  data: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> {
+  const changed = keys.filter((key) => {
+    const value = data[key];
+    return typeof value === 'string' && parameterizeRouteName(value) !== value;
+  });
+  if (changed.length === 0) return data;
+  return {
+    ...data,
+    ...Object.fromEntries(changed.map((key) => [key, parameterizeRouteName(data[key] as string)])),
+  };
 }
 
 export type AppBreadcrumbLevel = 'debug' | 'info' | 'warning' | 'error';
