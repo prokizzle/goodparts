@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-09-30 — Scrubber denylist covers Simple Rituals and Firestore (SIM-237)
+
+- `src/services/sentryScrub.ts` filters `ritual(s)`, `ritualName(s)`, `ritualTitle(s)`, `n`, `sub`, `subtitle(s)`, `document(s)`, `documentData`, `fields`, `stringValue`, `referenceValue` and `customData`, and `scrubText` strips Firestore document paths
+  (`documents/…` and `users/<uid>/…`, cut to `documents/[Filtered]` and `users/[Filtered]`).
+  Simple Rituals now keeps a fourth copy, checked against this one by its parity test. No
+  GoodParts capture site sends a key the additions catch. `src/` only, so OTA-safe.
+  It also filters Firestore's description of a rejected value (`but it was: …`, `Unsupported field
+  value: …`), a bare `Failing row contains (…)` and the value of any `<content key>=`, each to the
+  end of its line; completion notes are left to the `note` suffixes; and a fail-closed event keeps
+  `debug_meta`, so it still symbolicates.
+
 ## 2026-09-30 — Scrubber denylist covers the meditation apps (BOI-25)
 
 - `src/services/sentryScrub.ts` filters `mood(s)`, `intention(s)` and `dialogue(s)`, and any key
