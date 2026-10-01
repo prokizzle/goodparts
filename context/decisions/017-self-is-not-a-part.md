@@ -111,7 +111,9 @@ better: there is no existing branch to hang a guard on.
   reads the category in the one way that hurts. It scores every pair among a user's top parts
   on name-word overlap *plus a same-role bonus of +0.3, suppressed only when the role is
   `UNKNOWN`* (`:64-71`), blends that with embedding cosine, sends pairs at or above
-  `HEURISTIC_THRESHOLD` (0.3) to the model, and writes a `disambiguate` prompt above
+  the gate (`HEURISTIC_THRESHOLD`, 0.3, at the time; since GOO-880 `PART_DUPLICATE_GATE`, 0.3 on
+  text-embedding-3-small and 0.19 on Titan, where the blend weighs the heuristic 0.25 rather
+  than 0.5) to the model, and writes a `disambiguate` prompt above
   `LLM_CONFIDENCE_THRESHOLD`. Its prompt does say that parts with different roles are not
   duplicates (`:120`). The hazard is the opposite of role-blindness: two Self rows would
   collect the full same-role bonus, which alone meets the heuristic floor with no name overlap
