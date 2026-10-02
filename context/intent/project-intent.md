@@ -42,8 +42,9 @@ Three bets sit under the product:
 
 ## Current State
 
-Neither store carries the app yet. On iOS, version 1.0 (build 96) is **waiting for App Store
-review** — the first submission was rejected on 2026-07-16 and resubmitted on 2026-09-16
+Neither store carries the app yet. On iOS, version 1.0 (build 96) is **not waiting for App
+Store review** — the first submission was rejected on 2026-07-16, resubmitted on 2026-09-16,
+and submission 857321d3 was withdrawn on 2026-10-02 so the live description could be corrected
 (`itunes.apple.com/lookup` returns `resultCount: 0`, and App Store Connect holds exactly one
 version). On Android it is live on Google Play's **internal testing** track, with a
 closed-testing release created but never rolled out (no production-track release yet — see

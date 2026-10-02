@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-10-02 — Store-status docs say the 1.0 submission was withdrawn
+
+- `context/intent/project-intent.md` and `docs/android-play-release-runbook.md` no longer say
+  version 1.0/build 96 is waiting for App Store review. They now match the live state: the
+  resubmission was withdrawn on 2026-10-02 so the description could be corrected before any
+  later resubmission.
+
+## 2026-10-02 — App Store description no longer mentions ChatGPT
+
+- The 1.0 en-US description dropped "Connecting ChatGPT is optional and requires separate
+  authorization." The connector is off server-side (`/mcp` returns 503, GOO-862), so the line
+  advertised a feature the app does not offer. App Store Connect was edited first, after
+  withdrawing submission 857321d3; this file now matches the live copy byte for byte.
+
 ## 2026-10-02 — Funnel events behind an analytics consent gate (GOO-776)
 
 - The eight funnel events from 030 are wired: `app_opened` (`src/hooks/useAppOpenedMetric.ts`,

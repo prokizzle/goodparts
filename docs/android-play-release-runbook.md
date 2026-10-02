@@ -4,9 +4,11 @@ Written for GOO-495 from the 2026-08-19 Android readiness audit (tracker GOO-504
 here existed before; the iOS path is documented across `AGENTS.md`, `CLAUDE.md` and
 Decision 008, and Android had inherited its commands without its checks.
 
-**Status (verified 2026-09-16 against the Play Developer API — `node scripts/play-status.mjs`,
-run from the repo root):** On iOS, version 1.0 (build 96) is **waiting for App Store review** —
-the first submission was rejected on 2026-07-16 and resubmitted on 2026-09-16. On Android,
+**Status (verified 2026-10-02 against the Play Developer API and App Store Connect —
+`node scripts/play-status.mjs`, run from the repo root):** On iOS, version 1.0 (build 96) is
+**not waiting for App Store review** — the first submission was rejected on 2026-07-16,
+resubmitted on 2026-09-16, and submission 857321d3 was withdrawn on 2026-10-02 for metadata
+correction. On Android,
 **vC16** — the first binary at the current fingerprint
 `7ac9243084d390ff9292d854452fc418d0c92128` — is `completed` on **internal**, **closed testing**
 and **production**. The production release is awaiting Google review; the store listing still
