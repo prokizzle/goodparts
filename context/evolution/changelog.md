@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-10-02 — Cloud grants are recorded in the server consent ledger (GOO-893)
+
+- A cloud grant now records the surface it was given on (`channel`) and, once the server ledger
+  acknowledges it, `recorded: true`. The stored grant is the outbox: `consentLedger.ts` sends the
+  signed-in account's unacknowledged grant to `grant_consent` under `cloud:<version>:<at>` on every
+  uid change, every return to the foreground, every grant that lands and every cloud take reaching
+  the drain's consent gate. A grant from an older bundle is sent as `device_backfill`. Nothing
+  waits on it: a failed send keeps the grant, an old server is reported once and not called again
+  until the account changes or the app relaunches, a refused disclosure is reported as a release
+  bug, and a withdrawal, or one since reinstated that is newer than the grant, drops the device
+  grant.
+- Sign-in or reinstall restores state from `my_consents()` (`reconcileWithLedger`, pure, in
+  `consentLedgerState.ts`): an active collection withdrawal drops the grant; a live row for exactly
+  `CLOUD_CONSENT_VERSION` restores it; any other version never restores; a grant the server revoked
+  is dropped. It runs again on every return to the foreground, so a withdrawal made on another
+  device stops counting here without a relaunch. The engine choice is never touched.
+- Withdrawing collection on the privacy screen also forgets the device grant, so after a restore
+  the next cloud take asks again (decision 003 amendment).
+- `CLOUD_DISCLOSURE_SHA256` (in `consentLedgerState.ts`) is held by test to the sha256 of
+  `CLOUD_DISCLOSURE` and to the generated registry copy `src/services/consent-disclosures.json`.
+- `src/` only. Fingerprint unchanged: iOS `697f86bb…`, Android `923b7593…` before and after.
+
 ## 2026-10-01 — The day's card stops re-offering the person you just answered (GOO-910)
 
 - Home's daily fallback card read "…with Rowan", then "…with Arlo" after a take on Rowan, then

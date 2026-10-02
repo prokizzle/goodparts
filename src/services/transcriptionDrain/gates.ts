@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 import { hasCloudConsentForTake } from '../transcriptionPreference';
+import { flushConsentOutbox } from '../consentLedger';
 import { withTimeout } from '../recordingAsync';
 import {
   CONTEXT_READY_TIMEOUT_MS,
@@ -47,6 +48,9 @@ export function sessionGateForJob(job: TranscriptionJob): { uid: string } | Drai
 
 export async function cloudConsentGate(job: TranscriptionJob, transcriber: Transcriber): Promise<DrainIteration | 'proceed'> {
   if (transcriber.id !== 'cloudAssemblyAI') return 'proceed';
+  // GOO-893: a cloud take is a cue to send its owner's grant to the server consent ledger if it is
+  // still unacknowledged. Not awaited: an upload never waits on the ledger (decision 003).
+  void flushConsentOutbox(job.uid);
   // hasCloudConsentForTake answers false for BOTH "this take has no consent" and "the
   // withdrawal authority could not be read" (fail-closed). Only the second is retryable, and
   // the two need different queue outcomes, so the reason is captured rather than inferred.

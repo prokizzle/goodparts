@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 
 import PrivacyScreen from '../../../../app/settings/privacy';
 import { getAccount, type Account } from '../../../services/accountAuth';
+import { forgetCloudConsent } from '../../../services/transcriptionPreference';
 import {
   activeProcessingWithdrawals,
   reinstateAccountProcessing,
@@ -23,6 +24,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../../services/accountAuth', () => ({ getAccount: jest.fn() }));
+jest.mock('../../../services/transcriptionPreference', () => ({ forgetCloudConsent: jest.fn() }));
 jest.mock('../../../supabase/journal', () => ({
   activeProcessingWithdrawals: jest.fn(),
   withdrawAccountProcessing: jest.fn(),
@@ -52,6 +54,7 @@ const mockGetAccount = getAccount as jest.Mock;
 const mockActive = activeProcessingWithdrawals as jest.Mock;
 const mockWithdraw = withdrawAccountProcessing as jest.Mock;
 const mockReinstate = reinstateAccountProcessing as jest.Mock;
+const mockForget = forgetCloudConsent as jest.Mock;
 
 function confirmLastAlert() {
   const buttons = (jest.mocked(Alert.alert).mock.calls.at(-1)?.[2] ?? []) as AlertButton[];
@@ -65,6 +68,7 @@ beforeEach(() => {
   mockActive.mockResolvedValue([]);
   mockWithdraw.mockResolvedValue('2026-10-01T00:00:00Z');
   mockReinstate.mockResolvedValue(undefined);
+  mockForget.mockResolvedValue(true);
 });
 
 describe('PrivacyScreen account-wide controls', () => {
@@ -87,6 +91,20 @@ describe('PrivacyScreen account-wide controls', () => {
 
     await waitFor(() => expect(mockWithdraw).toHaveBeenCalledWith('collection', ANON_UID));
     await waitFor(() => expect(mockActive).toHaveBeenCalledTimes(2));
+    // GOO-893: the device grant follows the server's revoke, for the account that withdrew.
+    expect(mockForget).toHaveBeenCalledWith(ANON_UID);
+  });
+
+  it('keeps the cloud grant when only optional sharing is withdrawn', async () => {
+    mockGetAccount.mockResolvedValue(SIGNED_IN);
+    await render(<PrivacyScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Withdraw optional sharing' }));
+
+    confirmLastAlert();
+
+    await waitFor(() => expect(mockWithdraw).toHaveBeenCalledWith('optional_sharing', SIGNED_IN_UID));
+    await waitFor(() => expect(mockActive).toHaveBeenCalledTimes(2));
+    expect(mockForget).not.toHaveBeenCalled();
   });
 
   it('restores an active withdrawal for a signed-in account pinned to its uid', async () => {

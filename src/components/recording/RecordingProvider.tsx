@@ -29,6 +29,7 @@ import {
   saveCloudConsent,
   saveTranscriptionChoice,
 } from '../../services/transcriptionPreference';
+import { syncConsentLedger } from '../../services/consentLedger';
 import { declineCloudConsent } from './consentDecline';
 import { promptToRetire } from './promptRetirement';
 import { forgetTakeOutcome, settleTakeOutcome, type TakeOutcomes } from './takeOutcomes';
@@ -206,6 +207,11 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     // launch after the update, or one given before any session existed. Once, and a no-op after.
     // Not awaited: a take the resume below parks for want of it drains when the bind lands.
     void bindUnboundCloudConsent(uid);
+    // GOO-893: reconcile this account's grant with the server consent ledger (a reinstall or a new
+    // device restores a live grant for the current disclosure; one revoked elsewhere stops counting
+    // here), then send any grant the ledger has not acknowledged. Never awaited: recording and the
+    // drain do not wait on the ledger, and a take a restore unparks drains when the write lands.
+    void syncConsentLedger(uid);
     void resumeTranscriptionForSession();
   }, [uid]);
 
@@ -570,7 +576,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     if (queuedConsentUidRef.current !== null) {
       const owner = queuedConsentUidRef.current;
       if (owner !== useJournalStore.getState().uid) return;
-      void saveCloudConsent(owner, Date.now()).then((saved) => {
+      void saveCloudConsent(owner, Date.now(), 'app_queued_prompt').then((saved) => {
         if (!saved) Alert.alert('Couldn’t save your OK', 'Your recording is still waiting. Please try again.');
       });
       return;
@@ -578,7 +584,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     // Not awaited: the user consented to this take here, and the take goes ahead either way. A
     // write that fails only rolls the stamp back, so the next cloud take asks again.
     // For the account signed in now, which is the one that saw the disclosure (GOO-654).
-    void saveCloudConsent(useJournalStore.getState().uid, Date.now());
+    void saveCloudConsent(useJournalStore.getState().uid, Date.now(), 'app_record_prompt');
     const promptId = pendingPromptIdRef.current;
     const opts = pendingOptsRef.current;
     pendingPromptIdRef.current = null;

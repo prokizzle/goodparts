@@ -3,10 +3,28 @@ export const CLOUD_CONSENT_VERSION = '2026-10-01';
 
 export type TranscriptionChoice = 'cloud' | 'onDevice';
 
-/** One account's consent to cloud transcription: when, and against which disclosure. */
+/**
+ * Where a grant was given, as the server consent ledger records it (GOO-893). A grant written by a
+ * bundle before the ledger has none and is sent as `device_backfill`.
+ */
+export type ConsentChannel = 'app_onboarding' | 'app_settings' | 'app_record_prompt' | 'app_queued_prompt';
+
+const CHANNELS: readonly ConsentChannel[] = ['app_onboarding', 'app_settings', 'app_record_prompt', 'app_queued_prompt'];
+
+/**
+ * One account's consent to cloud transcription: when, and against which disclosure.
+ *
+ * `recorded` is true once the server ledger acknowledged the grant (GOO-893). Absent means not yet:
+ * the stored grant IS the outbox, so a grant written offline, by an older bundle, or before a
+ * rollback and roll-forward is simply sent again under the same key, which is idempotent. An older
+ * bundle reads only `at` and `version` and drops the rest when it rewrites, which leaves the grant
+ * looking unrecorded, the safe direction.
+ */
 export interface CloudConsentGrant {
   readonly at: number;
   readonly version: string;
+  readonly channel?: ConsentChannel;
+  readonly recorded?: true;
 }
 
 /**
@@ -58,11 +76,26 @@ function currentGrant(at: unknown, version: unknown): CloudConsentGrant | null {
   return { at, version };
 }
 
+function isChannel(v: unknown): v is ConsentChannel {
+  return typeof v === 'string' && (CHANNELS as readonly string[]).includes(v);
+}
+
 /** Read a current grant from one stored object, rejecting malformed or stale records. */
 function currentGrantFromRecord(raw: unknown): CloudConsentGrant | null {
   if (typeof raw !== 'object' || raw === null) return null;
-  const { at, version } = raw as { at?: unknown; version?: unknown };
-  return currentGrant(at, version);
+  const { at, version, channel, recorded } = raw as {
+    at?: unknown;
+    version?: unknown;
+    channel?: unknown;
+    recorded?: unknown;
+  };
+  const grant = currentGrant(at, version);
+  if (!grant) return null;
+  return {
+    ...grant,
+    ...(isChannel(channel) ? { channel } : {}),
+    ...(recorded === true ? { recorded: true as const } : {}),
+  };
 }
 
 function parseConsents(raw: unknown): Record<string, CloudConsentGrant> {
@@ -113,7 +146,9 @@ export function serializeTranscriptionPreference(pref: TranscriptionPreference):
   return JSON.stringify({
     choice: pref.choice,
     cloudConsents: pref.cloudConsents,
-    ...(unbound ? { unboundCloudConsent: { at: unbound.at, version: unbound.version } } : {}),
+    ...(unbound
+      ? { unboundCloudConsent: { at: unbound.at, version: unbound.version, channel: unbound.channel } }
+      : {}),
   });
 }
 
@@ -124,12 +159,20 @@ export function setChoice(
   return { ...pref, choice };
 }
 
+/**
+ * At most {@link MAX_CLOUD_CONSENTS}, newest first, but a grant the ledger has not acknowledged
+ * outlasts any it has: the server already holds the evidence of a recorded one, and the device is
+ * the only holder of an unrecorded one until it is sent (GOO-893).
+ */
 function newestConsents(
   consents: Readonly<Record<string, CloudConsentGrant>>,
 ): Readonly<Record<string, CloudConsentGrant>> {
   const entries = Object.entries(consents);
   if (entries.length <= MAX_CLOUD_CONSENTS) return consents;
-  return Object.fromEntries(entries.sort(([, a], [, b]) => b.at - a.at).slice(0, MAX_CLOUD_CONSENTS));
+  const rank = (grant: CloudConsentGrant) => (grant.recorded ? 1 : 0);
+  return Object.fromEntries(
+    entries.sort(([, a], [, b]) => rank(a) - rank(b) || b.at - a.at).slice(0, MAX_CLOUD_CONSENTS),
+  );
 }
 
 function withConsent(
@@ -148,8 +191,9 @@ export function grantConsent(
   pref: TranscriptionPreference,
   uid: string | null,
   at: number,
+  channel?: ConsentChannel,
 ): TranscriptionPreference {
-  const grant: CloudConsentGrant = { at, version: CLOUD_CONSENT_VERSION };
+  const grant: CloudConsentGrant = { at, version: CLOUD_CONSENT_VERSION, ...(channel ? { channel } : {}) };
   if (!isUid(uid)) return { ...pref, unboundCloudConsent: grant };
   return withConsent(pref, uid, grant);
 }
@@ -168,6 +212,59 @@ export function bindUnboundConsent(pref: TranscriptionPreference, uid: string): 
   if (!unbound || !isUid(uid)) return pref;
   const cleared = { ...pref, unboundCloudConsent: null };
   return ownGrant(pref, uid) ? cleared : withConsent(cleared, uid, unbound);
+}
+
+/** `uid`'s own current grant, acknowledged or not, or null. */
+export function cloudConsentFor(pref: TranscriptionPreference, uid: string | null | undefined): CloudConsentGrant | null {
+  return ownGrant(pref, uid);
+}
+
+/** `uid`'s grant when the server ledger has not acknowledged it yet: the outbox (GOO-893). */
+export function unrecordedGrantFor(
+  pref: TranscriptionPreference,
+  uid: string | null | undefined,
+): CloudConsentGrant | null {
+  const grant = ownGrant(pref, uid);
+  return grant && !grant.recorded ? grant : null;
+}
+
+/**
+ * `uid`'s grant stamped `at`, marked acknowledged by the ledger. `pref` itself when the grant has
+ * since been replaced or removed, so an answer about an older grant never marks a newer one.
+ */
+export function markGrantRecorded(pref: TranscriptionPreference, uid: string, at: number): TranscriptionPreference {
+  const grant = ownGrant(pref, uid);
+  if (!grant || grant.at !== at || grant.recorded) return pref;
+  return { ...pref, cloudConsents: { ...pref.cloudConsents, [uid]: { ...grant, recorded: true } } };
+}
+
+/**
+ * `uid`'s grant removed: the server revoked it or a withdrawal is in force (GOO-893). With `at`,
+ * only the grant stamped `at`, so a fresh grant given meanwhile is kept. `pref` itself when there
+ * is nothing to remove. The next cloud take asks again.
+ */
+export function dropGrant(pref: TranscriptionPreference, uid: string, at?: number): TranscriptionPreference {
+  const grant = ownGrant(pref, uid);
+  if (!grant || (at !== undefined && grant.at !== at)) return pref;
+  const { [uid]: _dropped, ...rest } = pref.cloudConsents;
+  return { ...pref, cloudConsents: rest };
+}
+
+/**
+ * `uid`'s grant restored from the ledger's live row for the CURRENT disclosure, stamped with the
+ * server's grant time and already acknowledged (GOO-893). Only the caller decides that the row is
+ * current; this never widens the exact-version rule.
+ */
+export function restoreGrant(pref: TranscriptionPreference, uid: string, at: number): TranscriptionPreference {
+  const existing = ownGrant(pref, uid);
+  if (existing && existing.at === at && existing.recorded) return pref;
+  const channel = existing?.channel;
+  return withConsent(pref, uid, {
+    at,
+    version: CLOUD_CONSENT_VERSION,
+    ...(channel ? { channel } : {}),
+    recorded: true,
+  });
 }
 
 /** When `uid` consented to the current disclosure, or null: the record-time prompt's input. */

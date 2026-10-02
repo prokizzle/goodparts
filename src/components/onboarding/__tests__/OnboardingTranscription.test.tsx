@@ -58,7 +58,7 @@ describe('OnboardingTranscription', () => {
     await fireEvent.press(cta());
 
     await waitFor(() => expect(onNext).toHaveBeenCalledTimes(1));
-    expect(mockSaveCloud).toHaveBeenCalledWith('u1', expect.any(Number));
+    expect(mockSaveCloud).toHaveBeenCalledWith('u1', expect.any(Number), 'app_onboarding');
     expect(mockSaveChoice).not.toHaveBeenCalled();
     expect(mockPrefetch).not.toHaveBeenCalled();
     expect(screen.queryByText(SAVE_FAILED)).toBeNull();
@@ -84,7 +84,7 @@ describe('OnboardingTranscription', () => {
     await render(<OnboardingTranscription onNext={onNext} />);
     await fireEvent.press(cta());
 
-    expect(mockSaveCloud).toHaveBeenCalledWith('u1', expect.any(Number));
+    expect(mockSaveCloud).toHaveBeenCalledWith('u1', expect.any(Number), 'app_onboarding');
     expect(onNext).not.toHaveBeenCalled();
 
     settle(true);

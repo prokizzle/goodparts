@@ -92,7 +92,7 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
     // without the consent. Private: the choice. Both resolve false on a failed write.
     const saved = onDevice
       ? await saveTranscriptionChoice('onDevice')
-      : await saveCloudChoiceWithConsent(useJournalStore.getState().uid, Date.now());
+      : await saveCloudChoiceWithConsent(useJournalStore.getState().uid, Date.now(), 'app_onboarding');
     savingRef.current = false;
     // The on-device model download starts once Private is stored, as in Settings, so it is
     // ready by the time the user records. The choice is stored even if the step has gone.

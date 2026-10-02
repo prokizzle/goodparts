@@ -101,7 +101,7 @@ describe('TranscriptionSettingsScreen, on-device selectable', () => {
     await waitFor(() => expect(mockPrefetch).toHaveBeenCalled());
     await fireEvent.press(option(/Cloud/));
 
-    await waitFor(() => expect(mockSaveCloud).toHaveBeenCalledWith('u1', expect.any(Number)));
+    await waitFor(() => expect(mockSaveCloud).toHaveBeenCalledWith('u1', expect.any(Number), 'app_settings'));
     expect(option(/Cloud/).props.accessibilityState).toEqual({ checked: true });
   });
 

@@ -7,6 +7,7 @@ export * from './journalAccount';
 export * from './journalPrompts';
 export * from './journalLibrary';
 export * from './journalWithdrawals';
+export * from './journalConsents';
 export * from './journalEdits';
 export * from './journalVisits';
 export * from './journalLetters';

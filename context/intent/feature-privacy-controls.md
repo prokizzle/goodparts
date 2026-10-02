@@ -151,3 +151,15 @@ Signed account holders can withdraw or restore future collection and optional sh
 Settings. The server RPCs are authoritative across devices; local cloud consent is only a
 cache, and a failed authority read fails closed for cloud submission. Withdrawal preserves
 existing entries and subscriptions.
+
+### October 2026 server consent ledger (GOO-893)
+
+Each cloud grant is now recorded on the server (`public.consents`) against the exact disclosure
+version and text hash, with the surface it was given on. The device sends it when it can and never
+holds recording or an upload for it; a reinstall or a sign-in on another device restores a live
+grant for the current disclosure only, so a person is never treated as consenting to wording they
+did not see. Withdrawing collection revokes the server record and forgets the device grant; a
+restore asks again. Collection and sharing are separate rows; the app writes collection only, as
+the ChatGPT connector's consent page does not record a sharing grant yet. Decision 003 (GOO-893
+amendment) has the rules.
+

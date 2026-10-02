@@ -69,7 +69,7 @@ export default function TranscriptionSettingsScreen() {
       // its cache to what storage holds, so this rollback matches the runtime.
       const ok =
         next === 'cloud'
-          ? await saveCloudChoiceWithConsent(useJournalStore.getState().uid, Date.now())
+          ? await saveCloudChoiceWithConsent(useJournalStore.getState().uid, Date.now(), 'app_settings')
           : await saveTranscriptionChoice(next);
       if (!ok) throw new Error('transcription choice not saved');
       saved.current = next;

@@ -1,0 +1,306 @@
+/**
+ * The consent ledger's outbox and restore (GOO-893), over the real preference store with storage
+ * and the ledger RPCs mocked.
+ */
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Sentry from '@sentry/react-native';
+import { flushConsentOutbox, resetConsentLedgerForTests, syncConsentLedger } from '../consentLedger';
+import { CLOUD_DISCLOSURE_SHA256 } from '../consentLedgerState';
+import {
+  cachedTranscriptionPreference,
+  loadTranscriptionPreference,
+  saveCloudConsent,
+} from '../transcriptionPreference';
+import {
+  CLOUD_CONSENT_VERSION,
+  DEFAULT_TRANSCRIPTION_PREFERENCE,
+  serializeTranscriptionPreference,
+  type CloudConsentGrant,
+} from '../transcriptionPreferenceState';
+import { activeProcessingWithdrawals, grantConsentRpc, myConsents } from '../../supabase/journal';
+
+jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn(), setItem: jest.fn() }));
+jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
+let mockForeground: ((state: string) => void) | null = null;
+const mockForegroundRemove = jest.fn();
+jest.mock('react-native', () => {
+  const native = jest.requireActual('react-native');
+  return Object.create(native, {
+    AppState: {
+      value: {
+        addEventListener: (_event: string, listener: (state: string) => void) => {
+          mockForeground = listener;
+          return { remove: mockForegroundRemove };
+        },
+      },
+    },
+  });
+});
+jest.mock('../../supabase/journal', () => ({
+  grantConsentRpc: jest.fn(),
+  myConsents: jest.fn(),
+  activeProcessingWithdrawals: jest.fn(),
+  ledgerFailureOf: (e: unknown) => (e as { ledgerFailure?: string } | null)?.ledgerFailure ?? 'transient',
+}));
+
+const V = CLOUD_CONSENT_VERSION;
+const getItem = AsyncStorage.getItem as jest.Mock;
+const setItem = AsyncStorage.setItem as jest.Mock;
+const captureException = Sentry.captureException as jest.Mock;
+const mockGrant = grantConsentRpc as jest.Mock;
+const mockMine = myConsents as jest.Mock;
+const mockWithdrawals = activeProcessingWithdrawals as jest.Mock;
+
+let disk: string | null = null;
+const failure = (ledgerFailure: string) => Object.assign(new Error(ledgerFailure), { ledgerFailure });
+const receipt = (overrides: Record<string, unknown> = {}) => ({
+  id: 1, kind: 'collection', app: 'goodparts', version: V,
+  grantedAt: '2026-10-02T01:00:00Z', revokedAt: null, carried: false, ...overrides,
+});
+
+async function store(consents: Record<string, CloudConsentGrant>) {
+  disk = serializeTranscriptionPreference({ ...DEFAULT_TRANSCRIPTION_PREFERENCE, cloudConsents: consents });
+  await loadTranscriptionPreference();
+}
+
+const grantOf = (uid: string) => cachedTranscriptionPreference().cloudConsents[uid];
+
+beforeEach(async () => {
+  jest.clearAllMocks();
+  resetConsentLedgerForTests();
+  process.env.EXPO_PUBLIC_USE_SUPABASE = 'true';
+  disk = null;
+  getItem.mockImplementation(async () => disk);
+  setItem.mockImplementation(async (_key: string, value: string) => { disk = value; });
+  mockGrant.mockResolvedValue(receipt());
+  mockMine.mockResolvedValue([]);
+  mockWithdrawals.mockResolvedValue([]);
+  await store({});
+});
+
+afterAll(() => {
+  delete process.env.EXPO_PUBLIC_USE_SUPABASE;
+});
+
+describe('flushConsentOutbox', () => {
+  it('does nothing without an account or without the Supabase backend', async () => {
+    await store({ u1: { at: 5, version: V } });
+    await flushConsentOutbox(null);
+    process.env.EXPO_PUBLIC_USE_SUPABASE = 'false';
+    await flushConsentOutbox('u1');
+    expect(mockGrant).not.toHaveBeenCalled();
+  });
+
+  it('sends the account\'s unacknowledged grant and marks it acknowledged', async () => {
+    const at = Date.parse('2026-10-02T01:00:00Z');
+    await store({ u1: { at, version: V, channel: 'app_onboarding' } });
+    await flushConsentOutbox('u1');
+    expect(mockGrant).toHaveBeenCalledWith({
+      kind: 'collection',
+      version: V,
+      disclosureSha256: CLOUD_DISCLOSURE_SHA256,
+      channel: 'app_onboarding',
+      clientKey: `cloud:${V}:${at}`,
+      grantedAt: '2026-10-02T01:00:00.000Z',
+    }, 'u1');
+    expect(grantOf('u1')).toEqual({ at, version: V, channel: 'app_onboarding', recorded: true });
+    expect(JSON.parse(disk as string).cloudConsents.u1.recorded).toBe(true);
+  });
+
+  it('sends a grant an older bundle wrote as a backfill', async () => {
+    await store({ u1: { at: 5, version: V } });
+    await flushConsentOutbox('u1');
+    expect(mockGrant.mock.calls[0][0].channel).toBe('device_backfill');
+  });
+
+  it('sends nothing for an acknowledged grant, another account\'s grant or none', async () => {
+    await store({ u1: { at: 5, version: V, recorded: true }, u2: { at: 6, version: V } });
+    await flushConsentOutbox('u1');
+    await flushConsentOutbox('u3');
+    expect(mockGrant).not.toHaveBeenCalled();
+  });
+
+  it('drops the grant when the receipt shows it was revoked since', async () => {
+    await store({ u1: { at: 5, version: V } });
+    mockGrant.mockResolvedValue(receipt({ revokedAt: '2026-10-03T00:00:00Z' }));
+    await flushConsentOutbox('u1');
+    expect(grantOf('u1')).toBeUndefined();
+  });
+
+  it('drops the grant when a withdrawal is in force', async () => {
+    await store({ u1: { at: 5, version: V } });
+    mockGrant.mockRejectedValue(failure('withdrawn'));
+    await flushConsentOutbox('u1');
+    expect(grantOf('u1')).toBeUndefined();
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('keeps the grant on an old server, reports that once, and stops calling until the account changes', async () => {
+    await store({ u1: { at: 5, version: V }, u2: { at: 6, version: V } });
+    mockGrant.mockRejectedValue(failure('missing_rpc'));
+    await flushConsentOutbox('u1');
+    await flushConsentOutbox('u1');
+    expect(mockGrant).toHaveBeenCalledTimes(1);
+    expect(grantOf('u1')).toEqual({ at: 5, version: V });
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(captureException.mock.calls[0][1]).toEqual({ tags: { flow: 'consentLedger', reason: 'missing_rpc' } });
+    // An account change is a fresh look: the backend may have shipped since.
+    mockMine.mockResolvedValue([]);
+    mockGrant.mockResolvedValue(receipt());
+    await syncConsentLedger('u2');
+    expect(mockMine).toHaveBeenCalledWith('u2');
+    expect(mockGrant).toHaveBeenCalledTimes(2);
+    expect(grantOf('u2')).toEqual({ at: 6, version: V, recorded: true });
+  });
+
+  it('drops a backfilled grant the server refuses because a later withdrawal superseded it', async () => {
+    // Withdrawn and reinstated since the grant was given: the server refuses a grant older than
+    // the withdrawal with the same marker as an active one, and the person is asked again.
+    await store({ u1: { at: 5, version: V } });
+    mockGrant.mockRejectedValue(failure('withdrawn'));
+    await flushConsentOutbox('u1');
+    expect(mockGrant.mock.calls[0][0].channel).toBe('device_backfill');
+    expect(grantOf('u1')).toBeUndefined();
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('keeps and reports a grant the server refuses as a release bug, never blocking on it', async () => {
+    await store({ u1: { at: 5, version: V } });
+    mockGrant.mockRejectedValue(failure('rejected'));
+    await flushConsentOutbox('u1');
+    expect(grantOf('u1')).toEqual({ at: 5, version: V });
+    expect(captureException.mock.calls[0][1]).toEqual({ tags: { flow: 'consentLedger', reason: 'rejected' } });
+  });
+
+  it('keeps the grant quietly on a transient failure, for the next trigger', async () => {
+    await store({ u1: { at: 5, version: V } });
+    mockGrant.mockRejectedValue(new Error('Network request failed'));
+    await flushConsentOutbox('u1');
+    expect(grantOf('u1')).toEqual({ at: 5, version: V });
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('joins a request for the same account that has not started yet', async () => {
+    await store({ u1: { at: 5, version: V } });
+    let release: () => void = () => {};
+    mockGrant.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve(receipt()); }));
+    const first = flushConsentOutbox('u1');
+    const second = flushConsentOutbox('u1');
+    const third = flushConsentOutbox('u1');
+    expect(third).toBe(second);
+    await new Promise((r) => setTimeout(r, 0));
+    release();
+    await Promise.all([first, second, third]);
+    // The second run found the grant already acknowledged.
+    expect(mockGrant).toHaveBeenCalledTimes(1);
+  });
+
+  it('queues a different account behind, without joining it', async () => {
+    await store({ u1: { at: 5, version: V }, u2: { at: 6, version: V } });
+    const first = flushConsentOutbox('u1');
+    const second = flushConsentOutbox('u2');
+    expect(second).not.toBe(first);
+    await Promise.all([first, second]);
+    expect(mockGrant.mock.calls.map(([, uid]) => uid)).toEqual(['u1', 'u2']);
+  });
+});
+
+describe('syncConsentLedger', () => {
+  it('does nothing without an account or without the Supabase backend', async () => {
+    await syncConsentLedger(undefined);
+    process.env.EXPO_PUBLIC_USE_SUPABASE = 'false';
+    await syncConsentLedger('u1');
+    expect(mockMine).not.toHaveBeenCalled();
+  });
+
+  it('restores a live grant for the current disclosure after a reinstall', async () => {
+    mockMine.mockResolvedValue([receipt()]);
+    await syncConsentLedger('u1');
+    expect(mockMine).toHaveBeenCalledWith('u1');
+    expect(mockWithdrawals).toHaveBeenCalledWith('u1');
+    expect(grantOf('u1')).toEqual({ at: Date.parse('2026-10-02T01:00:00Z'), version: V, recorded: true });
+    expect(mockGrant).not.toHaveBeenCalled();
+  });
+
+  it('binds a grant no account holds yet before reconciling, so a server revoke reaches it', async () => {
+    // RecordingProvider binds and syncs without awaiting either: the restore must not read the
+    // account's grant before the bind has assigned it, or a stale grant survives and is sent.
+    disk = serializeTranscriptionPreference({
+      ...DEFAULT_TRANSCRIPTION_PREFERENCE,
+      unboundCloudConsent: { at: Date.parse('2026-10-02T01:00:00Z'), version: V },
+    });
+    await loadTranscriptionPreference();
+    mockMine.mockResolvedValue([receipt({ revokedAt: '2026-10-03T00:00:00Z' })]);
+    await syncConsentLedger('u1');
+    expect(grantOf('u1')).toBeUndefined();
+    expect(cachedTranscriptionPreference().unboundCloudConsent).toBeNull();
+    expect(mockGrant).not.toHaveBeenCalled();
+  });
+
+  it('drops the device grant while collection is withdrawn', async () => {
+    await store({ u1: { at: 5, version: V } });
+    mockWithdrawals.mockResolvedValue([
+      { scope: 'collection', requestedAt: 'x', requestedBy: 'u1', effectiveAt: null, reinstatedAt: null },
+    ]);
+    await syncConsentLedger('u1');
+    expect(grantOf('u1')).toBeUndefined();
+    expect(mockGrant).not.toHaveBeenCalled();
+  });
+
+  it('keeps the device grant on an old server, reports it once, and calls nothing more that session', async () => {
+    await store({ u1: { at: 5, version: V } });
+    mockMine.mockRejectedValue(failure('missing_rpc'));
+    mockGrant.mockRejectedValue(failure('missing_rpc'));
+    await syncConsentLedger('u1');
+    await syncConsentLedger('u1');
+    await flushConsentOutbox('u1');
+    expect(grantOf('u1')).toEqual({ at: 5, version: V });
+    expect(mockMine).toHaveBeenCalledTimes(1);
+    expect(mockGrant).not.toHaveBeenCalled();
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('reconciles again whenever the app returns to the foreground', async () => {
+    // Withdrawn and reinstated on another device while this one stayed resident: the next
+    // foreground drops the acknowledged grant the server no longer holds live.
+    await store({ u1: { at: 5, version: V, recorded: true } });
+    mockMine.mockResolvedValue([receipt()]);
+    await syncConsentLedger('u1');
+    expect(grantOf('u1')?.recorded).toBe(true);
+    mockMine.mockResolvedValue([receipt({ revokedAt: '2026-10-03T00:00:00Z' })]);
+    mockForeground?.('background');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mockMine).toHaveBeenCalledTimes(1);
+    mockForeground?.('active');
+    await new Promise((r) => setTimeout(r, 0));
+    await syncConsentLedger('u1');
+    expect(mockMine).toHaveBeenCalledTimes(3);
+    expect(grantOf('u1')).toBeUndefined();
+  });
+
+  it('stops listening for the foreground when reset', async () => {
+    await syncConsentLedger('u1');
+    mockForegroundRemove.mockClear();
+    resetConsentLedgerForTests();
+    expect(mockForegroundRemove).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a restore it could not complete, once', async () => {
+    mockWithdrawals.mockRejectedValue(new Error('offline'));
+    await syncConsentLedger('u1');
+    await syncConsentLedger('u1');
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(captureException.mock.calls[0][1]).toEqual({ tags: { flow: 'consentLedger', reason: 'restore' } });
+  });
+
+  it('sends each grant that lands afterwards for the account synced last', async () => {
+    await syncConsentLedger('u1');
+    await syncConsentLedger('u2');
+    await saveCloudConsent('u2', 7, 'app_record_prompt');
+    await new Promise((r) => setTimeout(r, 0));
+    await flushConsentOutbox('u2');
+    expect(mockGrant).toHaveBeenCalledTimes(1);
+    expect(mockGrant.mock.calls[0][0].channel).toBe('app_record_prompt');
+    expect(mockGrant.mock.calls[0][1]).toBe('u2');
+  });
+});

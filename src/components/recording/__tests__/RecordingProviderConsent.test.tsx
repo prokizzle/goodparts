@@ -60,7 +60,7 @@ async function review() {
 it('accepts for the queued take’s owner without opening the mic', async () => {
   await review();
   await fireEvent.press(screen.getByText('Accept'));
-  expect(mockSaveConsent).toHaveBeenCalledWith('owner', expect.any(Number));
+  expect(mockSaveConsent).toHaveBeenCalledWith('owner', expect.any(Number), 'app_queued_prompt');
   expect(mockHandleMic).not.toHaveBeenCalled();
 });
 

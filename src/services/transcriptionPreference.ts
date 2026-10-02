@@ -6,8 +6,10 @@ import {
   serializeTranscriptionPreference,
   setChoice,
   grantConsent,
+  dropGrant,
   bindUnboundConsent,
   takeHasCloudConsent,
+  type ConsentChannel,
   type TakeConsentOwner,
   type TranscriptionChoice,
   type TranscriptionPreference,
@@ -96,10 +98,12 @@ export async function saveTranscriptionChoice(choice: TranscriptionChoice): Prom
 /**
  * Records `uid`'s consent to the current cloud disclosure (GOO-654): the account that saw it, not
  * the device. Null `uid` (no session yet) holds it unbound for the first account signed in.
+ * `channel` is the surface it was given on, for the server ledger (GOO-893), which the landing
+ * announcement prompts the outbox to send.
  * Resolves true when the write landed, false when it failed (never rejects).
  */
-export async function saveCloudConsent(uid: string | null, at: number): Promise<boolean> {
-  return announcePreferenceChange(await persist(grantConsent(cache, uid, at)));
+export async function saveCloudConsent(uid: string | null, at: number, channel: ConsentChannel): Promise<boolean> {
+  return announcePreferenceChange(await persist(grantConsent(cache, uid, at, channel)));
 }
 
 /**
@@ -107,8 +111,36 @@ export async function saveCloudConsent(uid: string | null, at: number): Promise<
  * two separate writes could leave storage holding the choice without the consent.
  * Resolves true when the write landed, false when it failed (never rejects).
  */
-export async function saveCloudChoiceWithConsent(uid: string | null, at: number): Promise<boolean> {
-  return announcePreferenceChange(await persist(grantConsent(setChoice(cache, 'cloud'), uid, at)));
+export async function saveCloudChoiceWithConsent(
+  uid: string | null,
+  at: number,
+  channel: ConsentChannel,
+): Promise<boolean> {
+  return announcePreferenceChange(await persist(grantConsent(setChoice(cache, 'cloud'), uid, at, channel)));
+}
+
+/**
+ * Applies a ledger outcome to the stored preference (GOO-893): an acknowledgement, a restore, or a
+ * grant the server revoked. Hydrates first and transforms the cache as it stands after that read,
+ * so a grant saved meanwhile is the one transformed, never overwritten. Resolves true when nothing
+ * needed writing or the write landed (never rejects).
+ */
+export async function applyConsentLedgerUpdate(
+  transform: (pref: TranscriptionPreference) => TranscriptionPreference,
+): Promise<boolean> {
+  await loadTranscriptionPreference();
+  const next = transform(cache);
+  if (next === cache) return true;
+  return announcePreferenceChange(await persist(next));
+}
+
+/**
+ * Forgets `uid`'s cloud grant after it withdrew collection here (GOO-893): the withdrawal revoked
+ * the server's record, the device follows, and after a restore the next cloud take asks again.
+ * Resolves true when nothing needed writing or the write landed (never rejects).
+ */
+export async function forgetCloudConsent(uid: string): Promise<boolean> {
+  return applyConsentLedgerUpdate((pref) => dropGrant(pref, uid));
 }
 
 /**

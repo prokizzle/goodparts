@@ -9,6 +9,7 @@ import { GoodPartsIcon, type GoodPartsIconName } from '../../src/components/Good
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { HEALTH_PRIVACY_URL, PRIVACY_REQUEST_URL } from '../../src/services/cloudDisclosure';
 import { getAccount, type Account } from '../../src/services/accountAuth';
+import { forgetCloudConsent } from '../../src/services/transcriptionPreference';
 import {
   activeProcessingWithdrawal,
   withdrawalActionLabel,
@@ -111,7 +112,12 @@ export default function PrivacyScreen() {
               try {
                 const { reinstateAccountProcessing, withdrawAccountProcessing } = loadJournal();
                 if (action === 'restore') await reinstateAccountProcessing(scope, expectedUid);
-                else await withdrawAccountProcessing(scope, expectedUid);
+                else {
+                  await withdrawAccountProcessing(scope, expectedUid);
+                  // GOO-893: the withdrawal revoked this account's consent in the server ledger;
+                  // the device grant follows, so after a restore the next cloud take asks again.
+                  if (scope === 'collection') await forgetCloudConsent(expectedUid);
+                }
                 await refreshWithdrawals();
               } catch {
                 setWithdrawalError(`Couldn’t ${action} ${withdrawalScopeLabel(scope)}. Nothing was changed on this device.`);

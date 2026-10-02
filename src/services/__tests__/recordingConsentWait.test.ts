@@ -225,7 +225,7 @@ describe('a queued cloud take with no current consent (finding 1: park until re-
 
   it('drains once its owner consents to the current disclosure', async () => {
     const { pref, cb } = await launch([take('1')]);
-    await pref.saveCloudConsent('u1', 5);
+    await pref.saveCloudConsent('u1', 5, 'app_settings');
     await until(() => cb.onTranscribed.mock.calls.length === 1);
     expect(mockTranscribe).toHaveBeenCalledWith(WAV, expect.anything());
     expect(cb.onPending).toHaveBeenLastCalledWith('1', 30, null, 1000, 'transcribing', null);
@@ -236,7 +236,7 @@ describe('a queued cloud take with no current consent (finding 1: park until re-
   it('keeps the consent card and audio when saving consent fails', async () => {
     const { pref, cb } = await launch([take('1')]);
     mockSetItem.mockRejectedValueOnce(new Error('storage unavailable'));
-    await expect(pref.saveCloudConsent('u1', 5)).resolves.toBe(false);
+    await expect(pref.saveCloudConsent('u1', 5, 'app_settings')).resolves.toBe(false);
     await settleAll();
     expect(cb.onPending).toHaveBeenLastCalledWith('1', 30, null, 1000, 'consent', null);
     expect(mockTranscribe).not.toHaveBeenCalled();
@@ -247,7 +247,7 @@ describe('a queued cloud take with no current consent (finding 1: park until re-
 
   it('uploads a long take once its owner consents', async () => {
     const { pref, cb } = await launch([take('1', { durationSec: 180 })]);
-    await pref.saveCloudChoiceWithConsent('u1', 5);
+    await pref.saveCloudChoiceWithConsent('u1', 5, 'app_settings');
     await until(() => cb.onAudioUploaded.mock.calls.length === 1);
     expect(mockUploadAsync).toHaveBeenCalledTimes(1);
     expect(cb.onFailed).not.toHaveBeenCalled();
@@ -257,7 +257,7 @@ describe('a queued cloud take with no current consent (finding 1: park until re-
     storeConsents({ u1: current(5) });
     const { pref, cb } = await launch([take('1')]);
     await until(() => cb.onTranscribed.mock.calls.length === 1);
-    await pref.saveCloudConsent('u1', 6);
+    await pref.saveCloudConsent('u1', 6, 'app_settings');
     await settleAll();
     expect(mockTranscribe).toHaveBeenCalledTimes(1);
   });
@@ -276,14 +276,14 @@ describe('a queued cloud take with no current consent (finding 1: park until re-
     expect(mockTranscribe).toHaveBeenCalledTimes(1);
     expect(mockDeleteAsync).not.toHaveBeenCalled();
 
-    await pref.saveCloudConsent('u1', 6);
+    await pref.saveCloudConsent('u1', 6, 'app_settings');
     await until(() => cb.onTranscribed.mock.calls.length === 1);
   });
 
   it('does not resume a waiting take while it is being discarded', async () => {
     const { rec, pref, cb } = await launch([take('1')]);
     const discarding = rec.discardTranscription('1');
-    await pref.saveCloudConsent('u1', 5);
+    await pref.saveCloudConsent('u1', 5, 'app_settings');
     await expect(discarding).resolves.toBe('discarded');
     await settleAll();
     expect(mockTranscribe).not.toHaveBeenCalled();
@@ -301,7 +301,7 @@ describe('consent belongs to the account that owns the take (finding 2: per acco
 
   it('is not released by another account consenting', async () => {
     const { pref, cb } = await launch([take('1')]);
-    await pref.saveCloudConsent('u2', 5);
+    await pref.saveCloudConsent('u2', 5, 'app_settings');
     await settleAll();
     expect(mockTranscribe).not.toHaveBeenCalled();
     expect(cb.onFailed).not.toHaveBeenCalled();
@@ -310,7 +310,7 @@ describe('consent belongs to the account that owns the take (finding 2: per acco
   it('leaves a waiting take to its owner when a different account is live at the grant', async () => {
     const { rec, pref, cb } = await launch([take('1')]);
     cb.currentUid.mockReturnValue('u2');
-    await pref.saveCloudConsent('u1', 5);
+    await pref.saveCloudConsent('u1', 5, 'app_settings');
     await settleAll();
     expect(mockTranscribe).not.toHaveBeenCalled();
 
@@ -357,7 +357,7 @@ describe('consent belongs to the account that owns the take (finding 2: per acco
     expect(cb.onTranscribed.mock.calls[0][6]).toBe('u1');
     expect(storedQueue()).toEqual([expect.objectContaining({ jobId: '2', uid: 'u1' })]);
 
-    await pref.saveCloudConsent('u1', 6);
+    await pref.saveCloudConsent('u1', 6, 'app_settings');
     await until(() => cb.onTranscribed.mock.calls.length === 2);
   });
 
@@ -367,7 +367,7 @@ describe('consent belongs to the account that owns the take (finding 2: per acco
     expect(mockTranscribe).not.toHaveBeenCalled();
     expect(storedQueue()).toEqual([expect.objectContaining({ uid: 'u1', mergedFrom: 'anon-a' })]);
 
-    await pref.saveCloudConsent('u1', 6);
+    await pref.saveCloudConsent('u1', 6, 'app_settings');
     await until(() => cb.onTranscribed.mock.calls.length === 1);
   });
 });
@@ -488,7 +488,7 @@ describe('the active engine can change between the two gate resolutions (GOO-654
 
     // And it is a real wait, not a stall: granting consent still drains it, now consistently
     // gated and sent under the cloud engine.
-    await pref.saveCloudConsent('u1', 5);
+    await pref.saveCloudConsent('u1', 5, 'app_settings');
     await until(() => cb.onTranscribed.mock.calls.length === 1);
     expect(mockTranscribe).toHaveBeenCalledWith(WAV, expect.anything());
   });

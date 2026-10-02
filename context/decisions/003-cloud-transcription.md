@@ -209,3 +209,60 @@ to an account that has not seen the disclosure.** Reading a legacy `cloudConsent
 is unaffected and stays read-only compatibility for genuinely older storage this build did not
 itself write (a real pre-per-account install, or one written by an even older bundle after a
 rollback past this one) — this build simply never writes that key again.
+
+### Server consent ledger amendment (GOO-893), 2026-10-02
+
+The cloud grant is no longer evidence held only on the device. Backend migration
+`20261002000001_consent_ledger.sql` adds `public.consents` (one row per grant: account, kind,
+app, disclosure version and hash, channel, client-claimed and server times, revocation) and the
+registry `public.consent_disclosures`; backend decision 023 has the server side. On the device:
+
+- **The grant is the outbox.** A grant now records the surface it was given on (`channel`:
+  onboarding, settings, record prompt, queued prompt) and, once the ledger acknowledges it,
+  `recorded: true`. A grant without that mark is sent to `grant_consent` under the key
+  `cloud:<version>:<at>`, derived from the grant itself, so a resend is idempotent and there is no
+  second queue. A grant from a bundle before the ledger is sent as `device_backfill`, with its
+  original time (the server clamps it to the text's publication). Only the signed-in account's
+  grant is sent; another account's waits for that account. Triggers: every uid change and every
+  return to the foreground (`syncConsentLedger`, which restores first), every grant that lands,
+  and every cloud take reaching the drain's consent gate. Eviction past 16 accounts drops acknowledged grants before unacknowledged ones.
+- **Recording and uploads never wait on the ledger.** A failed send keeps the grant and retries on
+  the next trigger; a database without the RPC is reported to Sentry once, and no ledger call is
+  made again until the account changes or the app relaunches. The gate is
+  unchanged: the device grant plus no active collection withdrawal. Making an upload wait for the
+  acknowledgement was considered and left to the owner (PR "Needs Nick", D1).
+- **Precedence.** An active withdrawal, then a server revoke, then a server grant, then a device
+  grant. `processing_withdrawals` stays the only enforcement authority; the ledger is evidence.
+- **Restore on sign-in or reinstall** (`reconcileWithLedger`), after the withdrawals are read:
+  an active collection withdrawal drops the device grant; a live server row for EXACTLY
+  `CLOUD_CONSENT_VERSION` (collection, app `goodparts`, not carried from a claimed journal)
+  restores the grant at the server's time, acknowledged; any other version never restores, so the
+  person is asked again; an acknowledged grant the server no longer holds live is dropped, as is
+  an unacknowledged one a later revoke supersedes; an unacknowledged grant newer than any revoke is
+  kept and sent. The engine `choice` stays device-wide and is never restored.
+- **Withdrawal revokes; reinstatement does not re-grant.** A withdrawal of collection, from any
+  door, revokes the account's live collection rows on the server, and the privacy screen drops the
+  device grant when the person withdraws here. After a restore the next cloud take asks again, a
+  fresh grant and a new row. A grant given before a withdrawal and sent after it (offline, or held
+  unsent by a bundle before the ledger) is refused by the server even once that withdrawal is
+  reinstated, as `processing_withdrawn`, and the device drops it. This changes the earlier
+  behaviour, where the device grant survived a withdraw and restore (owner confirmation: PR "Needs
+  Nick", D2).
+- **Claims.** The anonymous journal's rows stay under its uid and are linked to the destination
+  (`carried_to`); the destination gets no copy. The anonymous grant still covers only its own
+  merged takes (`mergedFrom`), as above. A grant carried to an account that has withdrawn that
+  scope, or that withdraws it later, is revoked on the server like its own. Known gap, accepted
+  for now: a grant still unacknowledged when the claim deletes the anonymous account is never
+  sent, because only the signed-in account's grant is and the anonymous uid is gone
+  (`account_claimed`). Its merged takes still upload on it through `mergedFrom`, with no server
+  evidence. Closing it means flushing the anonymous outbox before the merge claim is minted, a
+  change to `supabase/auth.ts` this amendment leaves alone.
+- **Rollback.** An older bundle reads only `at` and `version` and drops `channel` and `recorded`
+  when it rewrites; after a roll-forward the grant looks unacknowledged and is resent under the same
+  key. No fingerprint input changed.
+- **Hash.** `CLOUD_DISCLOSURE_SHA256` (in `consentLedgerState.ts`, not `cloudDisclosure.ts`, whose
+  whole source the version test hashes) must equal the sha256 of `CLOUD_DISCLOSURE` and the
+  registry row in the generated `src/services/consent-disclosures.json`. Editing the text without
+  a version bump now fails `consentLedgerState.test.ts`, and a new version needs a registry row in
+  a migration before the bundle that grants it ships, or every grant is refused as
+  `unknown_consent_disclosure` (kept and reported, never blocking).

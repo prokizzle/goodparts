@@ -25,7 +25,9 @@ describe('RecordingProvider cloud consent wiring', () => {
   });
 
   it('records an accepted prompt for the signed-in account', () => {
-    expect(provider).toContain('void saveCloudConsent(useJournalStore.getState().uid, Date.now());');
+    expect(provider).toContain(
+      "void saveCloudConsent(useJournalStore.getState().uid, Date.now(), 'app_record_prompt');",
+    );
   });
 
   it('binds an unbound grant to the account on every uid change, before the session resume', () => {
@@ -33,6 +35,15 @@ describe('RecordingProvider cloud consent wiring', () => {
     const bind = effect.indexOf('void bindUnboundCloudConsent(uid);');
     expect(bind).toBeGreaterThan(-1);
     expect(effect.indexOf('void resumeTranscriptionForSession();')).toBeGreaterThan(bind);
+  });
+
+  // GOO-893: the ledger restore runs for the account just signed in, after the bind, so a grant
+  // the bind gave this account is the one reconciled and sent.
+  it('syncs the account\'s grant with the server consent ledger on every uid change, after the bind', () => {
+    const effect = provider.slice(provider.indexOf('if (!uid) return;'), provider.indexOf('}, [uid]);'));
+    expect(effect.indexOf('void syncConsentLedger(uid);')).toBeGreaterThan(
+      effect.indexOf('void bindUnboundCloudConsent(uid);'),
+    );
   });
 });
 
