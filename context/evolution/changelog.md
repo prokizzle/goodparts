@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-10-02 — Disconnect ChatGPT from Settings (GOO-901)
+
+- Privacy & data shows a ChatGPT card only to an account Auth lists at least one ChatGPT grant
+  for. The connector is off (GOO-862) and ChatGPT is out of the App Store copy, so the card must
+  not advertise it: while it checks, when the check fails (no network, or the session moved to
+  another account), and with no grant it renders nothing, no spinner and no copy. Anonymous
+  journals and a missing session never read grants; an email sign-in does.
+  Disconnect ChatGPT asks first, then revokes every OAuth grant on the account through
+  `supabase.auth.oauth.listGrants()` and `revokeGrant({ clientId })` (supabase-js 2.116.0, already
+  shipped). ChatGPT registers itself, so no client id is hard-coded.
+- Auth first, then the ledger: `revoke_connector_sharing`, which sends no time (the server takes
+  its cutoff from Auth). If the ledger call fails, access is already stopped; a note stays on the
+  device and the next load of the card retries it, quietly for no network or a backend without the
+  RPC yet; a refusal for good is reported once and dropped. A disconnect that revoked grants and
+  stamped no row sends a Sentry warning. A grant already gone (404 `oauth_consent_not_found`) is success, so a second
+  disconnect is harmless. The session's uid is checked against the account shown before the list
+  and before each revoke, since Auth's endpoints cannot carry the expected-caller header.
+- Copy says what did and did not change for each outcome: disconnected, disconnected but not yet
+  recorded, partly disconnected, nothing changed, or a different account signed in. After a
+  disconnect the card stays for the rest of the visit to show that message (a live region); the
+  next focus re-reads the grants and, with none left, it is gone. A partial disconnect leaves
+  grants, so the card and Disconnect stay. The rights copy is unchanged. Disconnect is outlined in
+  its label colour (the hairline was far below 3:1) and shows a spinner and `busy` while it runs.
+- New files: `src/services/chatgptConnectionState.ts` (pure), `src/services/chatgptConnection.ts`,
+  `src/supabase/oauthGrants.ts`, `src/components/settings/ChatGptConnectionCard.tsx`;
+  `revokeConnectorSharingRpc` in `journalConsents.ts`. OTA-safe: fingerprint measured unchanged
+  (iOS `697f86bb`, Android `923b7593`).
+
 ## 2026-10-02 — Anonymous accounts are told the 12-month retention rule (GOO-934)
 
 - `ANONYMOUS_RETENTION_NOTE` (`src/components/settings/settingsConfig.ts`): an anonymous account

@@ -5,6 +5,7 @@ import { useTheme } from '../../src/theme/ThemeContext';
 import { Spacing } from '../../src/design-tokens/spacing';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
 import { GoodPartsIcon, type GoodPartsIconName } from '../../src/components/GoodPartsIcon';
+import { ChatGptConnectionCard } from '../../src/components/settings/ChatGptConnectionCard';
 
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { HEALTH_PRIVACY_URL, PRIVACY_REQUEST_URL } from '../../src/services/cloudDisclosure';
@@ -162,6 +163,10 @@ export default function PrivacyScreen() {
           <Text selectable style={[type.caption, { color: colors.textSecondary }]}>privacy@feelingmindful.com</Text>
         </View>
       </SettingsCard>
+      {/* GOO-901: any account that is not anonymous can hold a ChatGPT grant, an email sign-in
+          included (deriveAccount sets signedIn only for Google and Apple). The card renders only
+          when Auth lists a grant for the account. */}
+      {account?.uid && !account.anonymous ? <ChatGptConnectionCard uid={account.uid} /> : null}
       <SettingsCard>
         <View style={styles.cardBody}>
           <Text style={[type.headline, { color: colors.textPrimary }]}>GoodParts controls</Text>

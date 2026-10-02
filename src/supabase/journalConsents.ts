@@ -70,3 +70,20 @@ export async function myConsents(expectedUid: string): Promise<LedgerConsent[]> 
   if (error) throw ledgerError(error);
   return parseLedgerRows(data);
 }
+
+/**
+ * GOO-901: after Settings revokes the ChatGPT OAuth grant through Supabase Auth, close the sharing
+ * grant the web consent page recorded. Not `revoke_consent('sharing')`: that is a GoodParts-wide
+ * withdrawal of optional sharing (decision 023). Sends no time: the server stamps only rows recorded
+ * up to Auth's latest revoke on the account, and nothing while a grant is live, so neither a device
+ * clock nor a later reconnect can mis-stamp a row. Resolves with the rows stamped.
+ */
+export async function revokeConnectorSharingRpc(expectedUid: string): Promise<number> {
+  await requireSupabaseSession();
+  const { data, error } = await withExpectedCaller(
+    supabase.rpc('revoke_connector_sharing', { p_app: CONSENT_APP }),
+    expectedUid,
+  );
+  if (error) throw ledgerError(error);
+  return typeof data === 'number' ? data : 0;
+}

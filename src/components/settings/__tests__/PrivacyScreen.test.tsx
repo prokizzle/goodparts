@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert, type AlertButton } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import PrivacyScreen from '../../../../app/settings/privacy';
 import { getAccount, type Account } from '../../../services/accountAuth';
@@ -32,6 +32,11 @@ jest.mock('../../../services/analyticsConsent', () => ({
 const mockSyncConsentLedger = jest.fn(async (_uid: string) => {});
 jest.mock('../../../services/consentLedger', () => ({
   syncConsentLedger: (uid: string) => mockSyncConsentLedger(uid),
+}));
+const mockLoadChatGpt = jest.fn(async (_uid: string) => [] as unknown[]);
+jest.mock('../../../services/chatgptConnection', () => ({
+  loadChatGptGrants: (uid: string) => mockLoadChatGpt(uid),
+  disconnectChatGpt: jest.fn(),
 }));
 jest.mock('../../../supabase/journal', () => ({
   activeProcessingWithdrawals: jest.fn(),
@@ -196,5 +201,65 @@ describe('PrivacyScreen account-wide controls', () => {
 
     expect(mockPush).toHaveBeenCalledWith('/settings/privacy-request');
     expect(screen.getByRole('link', { name: 'Email a privacy request instead' })).toBeTruthy();
+  });
+});
+
+describe('PrivacyScreen ChatGPT connection (GOO-901)', () => {
+  const GRANT = { clientId: 'c1', clientName: 'ChatGPT', grantedAt: '2026-10-01T10:00:00Z' };
+
+  it('shows the ChatGPT card only to an account holding a grant, read for that account', async () => {
+    mockLoadChatGpt.mockResolvedValueOnce([GRANT]);
+    mockGetAccount.mockResolvedValue(SIGNED_IN);
+    await render(<PrivacyScreen />);
+
+    expect(await screen.findByText(/^Connected since/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Disconnect ChatGPT' })).toBeTruthy();
+    expect(mockLoadChatGpt).toHaveBeenCalledWith(SIGNED_IN_UID);
+  });
+
+  it('shows nothing about ChatGPT to a signed-in account with no grant', async () => {
+    mockGetAccount.mockResolvedValue(SIGNED_IN);
+    await render(<PrivacyScreen />);
+    await waitFor(() => expect(mockLoadChatGpt).toHaveBeenCalledWith(SIGNED_IN_UID));
+    await act(async () => undefined);
+
+    // The card's heading and controls; the rights copy's pre-existing line about ChatGPT's own
+    // settings is not the card.
+    expect(screen.queryByText('ChatGPT')).toBeNull();
+    expect(screen.queryByText(/Connected since|Not connected|ChatGPT connection/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Disconnect ChatGPT' })).toBeNull();
+  });
+
+  it('reads the grants of any account that is not anonymous, an email sign-in included', async () => {
+    // deriveAccount sets signedIn only for Google and Apple, but the web consent page also signs
+    // in by email, and that account can hold a ChatGPT grant too.
+    const EMAIL: Account = { signedIn: false, provider: null, name: null, uid: SIGNED_IN_UID };
+    mockLoadChatGpt.mockResolvedValueOnce([GRANT]);
+    mockGetAccount.mockResolvedValue(EMAIL);
+    await render(<PrivacyScreen />);
+
+    expect(await screen.findByText(/^Connected since/)).toBeTruthy();
+    expect(mockLoadChatGpt).toHaveBeenCalledWith(SIGNED_IN_UID);
+  });
+
+  it('never reads grants for an anonymous journal, or with no session', async () => {
+    mockGetAccount.mockResolvedValue(ANONYMOUS);
+    await render(<PrivacyScreen />);
+    await screen.findByRole('button', { name: 'Withdraw future collection' });
+    expect(screen.queryByText('ChatGPT')).toBeNull();
+
+    mockGetAccount.mockResolvedValue(NO_SESSION);
+    await render(<PrivacyScreen />);
+    await screen.findByText('Sign in to manage account controls');
+    expect(screen.queryByText('ChatGPT')).toBeNull();
+    expect(mockLoadChatGpt).not.toHaveBeenCalled();
+  });
+
+  it('does not point the rights copy at an in-app ChatGPT control', async () => {
+    mockGetAccount.mockResolvedValue(SIGNED_IN);
+    await render(<PrivacyScreen />);
+
+    expect(await screen.findByText(/stop submitting entries and disconnect GoodParts in ChatGPT settings/)).toBeTruthy();
+    expect(screen.queryByText(/ChatGPT control on this screen/)).toBeNull();
   });
 });

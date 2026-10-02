@@ -13,7 +13,7 @@ jest.mock('../config', () => ({
   requireSupabaseSession: () => mockFake.requireSession().then(() => 'u1'),
 }));
 
-import { grantConsentRpc, ledgerFailureOf, myConsents } from '../journalConsents';
+import { grantConsentRpc, ledgerFailureOf, myConsents, revokeConnectorSharingRpc } from '../journalConsents';
 
 function callerHeader(call: FakeCall): unknown {
   return call.ops.find(([m, args]) => m === 'setHeader' && args[0] === EXPECTED_CALLER_HEADER)?.[1][1];
@@ -104,6 +104,30 @@ describe('myConsents', () => {
   it('throws a classified error', async () => {
     mockFake.on(rpc('my_consents'), { error: { message: 'no function', code: '42883' } });
     expect(ledgerFailureOf(await myConsents('u1').catch((e: unknown) => e))).toBe('missing_rpc');
+  });
+});
+
+describe('revokeConnectorSharingRpc', () => {
+  it('stamps the stated account’s connector grants for GoodParts, sending no time of its own', async () => {
+    mockFake.on(rpc('revoke_connector_sharing'), { data: 1 });
+
+    await expect(revokeConnectorSharingRpc('u1')).resolves.toBe(1);
+    const call = onlyCall('revoke_connector_sharing');
+    // The cutoff is Auth's revoke time, read by the server: a device clock never sets it.
+    expect(call.args).toEqual([{ p_app: 'goodparts' }]);
+    expect(callerHeader(call)).toBe('u1');
+  });
+
+  it('reads an answer that is not a count as nothing stamped', async () => {
+    mockFake.on(rpc('revoke_connector_sharing'), { data: null });
+    await expect(revokeConnectorSharingRpc('u1')).resolves.toBe(0);
+  });
+
+  it('throws a classified error, missing_rpc for a backend without it', async () => {
+    mockFake.on(rpc('revoke_connector_sharing'), { error: { message: 'no function', code: 'PGRST202' } });
+    expect(ledgerFailureOf(await revokeConnectorSharingRpc('u1').catch((e: unknown) => e))).toBe(
+      'missing_rpc',
+    );
   });
 });
 
