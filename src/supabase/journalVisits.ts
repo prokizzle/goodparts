@@ -34,6 +34,14 @@ export interface CreatePartVisitInput {
   clientKey: string;
 }
 
+/** The one successful shape create_visit returns for either kind of Visit. */
+function createVisitId(data: unknown): string {
+  if (typeof data !== 'string' || data.length === 0) {
+    throw new Error('create_visit returned an unexpected response');
+  }
+  return data;
+}
+
 /**
  * Stores a part Visit and returns its id. Pinned to `expectedUid`, like the other account-scoped
  * writes: if the session moved to another account, the server refuses with session_mismatch.
@@ -56,10 +64,7 @@ export async function createPartVisit(input: CreatePartVisitInput, expectedUid: 
     p_client_key: input.clientKey,
   }), expectedUid);
   if (error) throw fromPostgrestError(error);
-  if (typeof data !== 'string' || data.length === 0) {
-    throw new Error('create_visit returned an unexpected response');
-  }
-  return data;
+  return createVisitId(data);
 }
 
 /**
@@ -142,10 +147,7 @@ export async function createSelfFindingVisit(
     p_client_key: input.clientKey,
   }), expectedUid);
   if (error) throw fromPostgrestError(error);
-  if (typeof data !== 'string' || data.length === 0) {
-    throw new Error('create_visit returned an unexpected response');
-  }
-  return data;
+  return createVisitId(data);
 }
 
 /**

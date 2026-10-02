@@ -192,6 +192,13 @@
   `app/` only.
   Fingerprint unchanged: `fa6ad6bd` (286 sources) before and after, so it ships over the air.
 
+## 2026-10-01 — Share Visit creation response validation
+
+- `createPartVisit` and `createSelfFindingVisit` now use the same `create_visit` response
+  guard. Their payloads remain separate because a part Visit must omit `p_label`, while a
+  self-finding practice must send no part or stance; only the shared server result contract
+  is centralised. The existing Visit RPC tests cover both successful ids and malformed results.
+
 ## 2026-10-01 — Make a privacy request in the app and get its reference at once (GOO-668)
 
 - New `app/settings/privacy-request.tsx`, linked from Settings, Privacy & data as "Make a privacy
