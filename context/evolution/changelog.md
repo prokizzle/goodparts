@@ -38,6 +38,12 @@
   advertised a feature the app does not offer. App Store Connect was edited first, after
   withdrawing submission 857321d3; this file now matches the live copy byte for byte.
 
+## 2026-10-02 — Shared the durable recovery-patch boundary
+
+- `transcriptionPersistence.ts` now sends the merged-subject and refused-letter recovery paths
+  through one durable-first patch helper. Each path keeps its own admission guard; a failed write
+  leaves both snapshots unchanged, and a runtime discard during the write is still never restored.
+
 ## 2026-10-02 — Funnel events behind an analytics consent gate (GOO-776)
 
 - The eight funnel events from 030 are wired: `app_opened` (`src/hooks/useAppOpenedMetric.ts`,

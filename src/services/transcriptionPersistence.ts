@@ -145,22 +145,45 @@ export async function persistNetworkAttempt(jobId: string, attempts: number): Pr
   });
 }
 
-/** Persist the explicit merged-reflection fallback before telling the user Retry can save it. */
-export async function persistMergedSubjectFallback(job: TranscriptionJob, error: unknown): Promise<boolean> {
+/**
+ * Persist a recovery patch before reflecting it in the runtime queue.
+ *
+ * A recovery lets Retry save the same take with one rejected attachment removed. The durable copy
+ * has to win: applying the patch to the runtime queue first would let a killed app retry with a
+ * fallback that never reached disk; restoring a stale runtime snapshot after the write would put a
+ * take discarded during it back in the queue. Both recovery paths use this boundary so those rules
+ * cannot drift apart.
+ */
+async function persistRecoveryPatch(
+  jobId: string,
+  patch: Partial<TranscriptionJob>,
+  canPersist: () => boolean,
+): Promise<boolean> {
   let saved = false;
   await serializePersist(async () => {
-    const live = queueRuntime.persistedJobs.find((candidate) => candidate.jobId === job.jobId);
-    if (!live || live.uid !== job.uid || live.subject?.id !== job.subject?.id
-      || live.subject?.kind !== job.subject?.kind || !shouldRecoverMergedSubject(live, error)) return;
-    const patch = { subject: null };
-    const patched = patchJobInSnapshots(queueRuntime.queueState, queueRuntime.persistedJobs, job.jobId, patch);
+    if (!canPersist()) return;
+    const patched = patchJobInSnapshots(queueRuntime.queueState, queueRuntime.persistedJobs, jobId, patch);
     saved = await writePersistedJobs(patched.persisted);
     if (!saved) return;
     queueRuntime.persistedJobs = patched.persisted;
     // The queue can change while storage writes: patch its CURRENT members, never resurrect a discard.
-    queueRuntime.queueState = patchJobInSnapshots(queueRuntime.queueState, [], job.jobId, patch).queue;
+    queueRuntime.queueState = patchJobInSnapshots(queueRuntime.queueState, [], jobId, patch).queue;
   });
   return saved;
+}
+
+/** Persist the explicit merged-reflection fallback before telling the user Retry can save it. */
+export async function persistMergedSubjectFallback(job: TranscriptionJob, error: unknown): Promise<boolean> {
+  return persistRecoveryPatch(job.jobId, { subject: null }, () => {
+    const live = queueRuntime.persistedJobs.find((candidate) => candidate.jobId === job.jobId);
+    return Boolean(
+      live
+      && live.uid === job.uid
+      && live.subject?.id === job.subject?.id
+      && live.subject?.kind === job.subject?.kind
+      && shouldRecoverMergedSubject(live, error),
+    );
+  });
 }
 
 /**
@@ -171,17 +194,8 @@ export async function persistMergedSubjectFallback(job: TranscriptionJob, error:
  * when the job is gone or the write failed.
  */
 export async function persistDroppedAddresseeFallback(jobId: string): Promise<boolean> {
-  let saved = false;
-  await serializePersist(async () => {
-    if (!queueRuntime.persistedJobs.some((candidate) => candidate.jobId === jobId)) return;
-    const patch = { addressee: null };
-    const patched = patchJobInSnapshots(queueRuntime.queueState, queueRuntime.persistedJobs, jobId, patch);
-    saved = await writePersistedJobs(patched.persisted);
-    if (!saved) return;
-    queueRuntime.persistedJobs = patched.persisted;
-    queueRuntime.queueState = patchJobInSnapshots(queueRuntime.queueState, [], jobId, patch).queue;
-  });
-  return saved;
+  return persistRecoveryPatch(jobId, { addressee: null }, () =>
+    queueRuntime.persistedJobs.some((candidate) => candidate.jobId === jobId));
 }
 
 /** Resolves false (after reporting) when the file could not be deleted; never rejects. */
