@@ -31,6 +31,7 @@ import { loadParts } from '../../../src/supabase/journal';
 import { ActiveOpacity } from '../../../src/design-tokens/interaction';
 import { accountDataKey, useResetOnAccountChange } from '../../../src/hooks/useResetOnAccountChange';
 import { captureSession, type SessionScope } from '../../../src/store/sessionScope';
+import { useWindowInsets } from '../../../src/components/securityNotice/ModalSafeArea';
 
 type ActionError = { where: 'name' | 'merge' | 'delete'; message: string };
 
@@ -42,6 +43,8 @@ export default function ManagePart() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // The merge picker is a Modal, its own window above any security notice banner (GOO-913).
+  const modalInsets = useWindowInsets();
 
   const parts = useJournalStore((s) => s.parts);
   const loadPart = useJournalStore((s) => s.loadPart);
@@ -382,8 +385,9 @@ export default function ManagePart() {
       <Modal visible={mergeOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setMergeOpen(false)}>
         {/* pageSheet is iOS-only; Android renders this as a full-screen edge-to-edge
             dialog, so without the top inset the title and Close sit under the status
-            bar (GOO-493). Same shape as RecordModal (insets.top + a small nudge). */}
-        <View style={[styles.fill, { paddingTop: insets.top + Spacing.md, paddingBottom: insets.bottom }]}>
+            bar (GOO-493). Same shape as RecordModal (insets.top + a small nudge). The
+            window's insets, not the screen's: under a security notice the screen's top is 0. */}
+        <View style={[styles.fill, { paddingTop: modalInsets.top + Spacing.md, paddingBottom: modalInsets.bottom }]}>
           <View style={styles.modalHead}>
             <Text style={[type.title2, styles.modalTitle, { color: colors.textPrimary }]} numberOfLines={2}>
               Merge into “{part.name}”

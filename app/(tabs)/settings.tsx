@@ -46,6 +46,7 @@ import { isReadPromptsAloudEnabled, subscribeReadPromptsAloud } from '../../src/
 import type { TranscriptionChoice } from '../../src/services/transcriptionPreferenceState';
 import { hitSlopToReach, Radius, Shadow, Spacing } from '../../src/design-tokens/spacing';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
+import { ModalSafeArea } from '../../src/components/securityNotice/ModalSafeArea';
 
 // The back touchable hugs the '‹' glyph, whose advance width (~12pt at fontSize 34)
 // is far narrower than the nominal 34 icon box; height is the 34 lineHeight. The
@@ -479,7 +480,10 @@ export default function SettingsTab() {
         presentationStyle="pageSheet"
         onRequestClose={() => setPaywallVisible(false)}
       >
-        <PaywallView onDismiss={() => setPaywallVisible(false)} />
+        {/* Its own window, above any security notice banner: the real top inset (GOO-913). */}
+        <ModalSafeArea>
+          <PaywallView onDismiss={() => setPaywallVisible(false)} />
+        </ModalSafeArea>
       </Modal>
     </View>
   );

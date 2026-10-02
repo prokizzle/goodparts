@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-10-02 — The in-app security notice banner (GOO-913)
+
+- `src/components/securityNotice/SecurityNoticeFrame.tsx`, mounted in `app/_layout.tsx` inside
+  `RecordingProvider` (so after unlock), puts the live security notice above every screen. The
+  banner takes the safe-area top and the screens below read a top inset of 0, so it covers no
+  control. A React Native `Modal` is its own window above the banner, so `ModalSafeArea.tsx` gives
+  it the window's real insets back: the paywall sheet in Settings is wrapped in `ModalSafeArea`,
+  and the merge picker in `app/settings/part/[id].tsx` pads by `useWindowInsets()` (GOO-493).
+- `SecurityNoticeBanner.tsx`: a fixed "Security notice" label and an error-toned leading edge,
+  the operator's title and plain-text body, an optional "Read the full notice" link (https on our
+  own domains only), and "I’ve read this". There is no other way to dismiss it. The label, title,
+  body and failure line scroll together inside half the window less the safe-area top
+  (`src/services/securityNoticeLayout.ts`); the action row sits below the scroll with its text
+  growth capped at 2x, so the button stays on screen at any Dynamic Type size. Accessibility focus
+  moves to the title once per notice, with no separate announcement, and waits while a take or a
+  recording modal holds the screen (`handoffBlocked`). The failure line is a polite live region.
+- `src/hooks/useSecurityNotice.ts` reads `current_security_notice` on launch, on each account
+  change, on every return to the foreground and on reconnect (never while offline), and records
+  the ack with `ack_security_notice`. An ack that fails, or is tapped offline, keeps the banner
+  with an inline explanation and is retried on the next foreground or reconnect. The notice on
+  screen and an owed ack are kept on the device (`src/services/securityNoticeCache.ts`, one
+  AsyncStorage key for one uid), so an offline launch still shows the banner and an owed ack is
+  sent after a restart; the server's answer always replaces that copy. The rules are a pure
+  reducer, `src/services/securityNoticeState.ts`; the calls are `src/supabase/securityNotices.ts`
+  and `securityNoticeRpc.ts`. An old server (missing RPC), no session or the Firebase fallback
+  show nothing and no error; a dropped connection is a breadcrumb, not a Sentry event.
+- `src/data/account-deletion-scope.json` regenerated (the `why` text only).
+- OTA-safe: `src/` and `app/` only, fingerprint `fa6ad6bd` (286 sources) unchanged.
+
 ## 2026-10-02 — A deleted account's privacy request reads as "account changed" (GOO-912)
 
 - `src/supabase/privacyRequestRpc.ts`: `privacyRequestFailure` maps the server's new

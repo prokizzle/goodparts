@@ -51,6 +51,7 @@ import {
   ForegroundHandoffProvider,
 } from "../src/components/foregroundHandoff/ForegroundHandoff";
 import { PendingMergeFailurePresenter } from "../src/components/mergeClaim/PendingMergeFailurePresenter";
+import { SecurityNoticeFrame } from "../src/components/securityNotice/SecurityNoticeFrame";
 
 // Without a DSN (e.g. running the dev client against local Metro, which doesn't
 // load the EAS-only EXPO_PUBLIC_SENTRY_DSN) the native SDK can't connect and
@@ -286,6 +287,10 @@ function RootLayout() {
                   gets its stop control on the lock screen instead, GOO-738), and inside
                   RevenueCat/SafeArea/Theme because it consumes all three. */}
                   <RecordingProvider>
+                    {/* The in-app security notice (GOO-913) sits above every screen, after
+                    unlock, and takes the safe-area top so nothing below is covered. The toast
+                    presenter is inside it so a handoff sits under the banner, not over it. */}
+                    <SecurityNoticeFrame>
                     {/* Home's prompt options, built once for the app (GOO-725). Around the whole
                     stack, like RecordingProvider, because `prompt` is a root-level screen: home
                     and the prompt screen must read one instance, or a card can open a question
@@ -407,6 +412,7 @@ function RootLayout() {
                     </HomePromptOptionsProvider>
                     <ForegroundHandoffPresenter />
                     <PendingMergeFailurePresenter />
+                    </SecurityNoticeFrame>
                   </RecordingProvider>
                 </AppLockGate>
               </ForegroundHandoffProvider>
