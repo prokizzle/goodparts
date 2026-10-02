@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Share } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sentry from '@sentry/react-native';
@@ -7,45 +7,52 @@ import { Radius, Spacing } from '../../src/design-tokens/spacing';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
 import { InlineError } from '../../src/components/primitives';
 import { useJournalStore } from '../../src/store/journalStore';
+import { useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
+import {
+  ACCOUNT_EXPORT_INCLUDES,
+  EXPORT_WRITE_FAILED,
+  accountExportFailureCopy,
+} from '../../src/services/accountExportCopy';
 
-function pluralize(count: number, singular: string, plural: string): string {
-  return `${count} ${count === 1 ? singular : plural}`;
-}
+// Loaded on use through require, as privacy-request.tsx loads its service: jest cannot evaluate a
+// dynamic import() without --experimental-vm-modules.
+const loadService = () => require('../../src/supabase/accountExport') as typeof import('../../src/supabase/accountExport');
 
+/**
+ * GOO-892: the export is the server's copy of the whole account (export_account_data), written as
+ * it came. It used to serialise the store, which held only what the app had loaded.
+ */
 export default function ExportScreen() {
   const { colors, type } = useTheme();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Subscribe to live counts so the summary reflects current data.
-  const entries = useJournalStore((s) => s.entries);
-  const parts = useJournalStore((s) => s.parts);
-  const mentions = useJournalStore((s) => s.mentions);
-  const insights = useJournalStore((s) => s.insights);
-
-  const summaryRows = [
-    pluralize(entries.length, 'entry', 'entries'),
-    pluralize(parts.length, 'part', 'parts'),
-    pluralize(mentions.length, 'person', 'people'),
-    pluralize(insights.length, 'insight', 'insights'),
-  ];
+  const uid = useJournalStore((s) => s.uid);
+  // Advanced when the session's account changes, as privacy-request.tsx does (GOO-556): an
+  // export started under one account must never be written or shared after the switch.
+  const accountEpoch = useRef(0);
+  const resetForAccountChange = useCallback(() => {
+    accountEpoch.current += 1;
+    setError(null);
+  }, []);
+  useResetOnAccountChange(uid, resetForAccountChange);
 
   async function handleExport() {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      const state = useJournalStore.getState();
-      const payload = {
-        exportedAt: new Date().toISOString(),
-        uid: state.uid,
-        scope: 'loaded-data',
-        entries: state.entries,
-        parts: state.parts,
-        mentions: state.mentions,
-        insights: state.insights,
-      };
-      const json = JSON.stringify(payload, null, 2);
+      if (!uid) {
+        setError(accountExportFailureCopy('no_session'));
+        return;
+      }
+      const epoch = accountEpoch.current;
+      const result = await loadService().fetchAccountExport(uid);
+      if (epoch !== accountEpoch.current) return;
+      if (!result.ok) {
+        setError(accountExportFailureCopy(result.failure));
+        return;
+      }
+      const json = JSON.stringify(result.document, null, 2);
       // Both directories can be null on Android — bail out clearly rather than
       // writing to a "null..." path.
       const dir = FileSystem.documentDirectory ?? FileSystem.cacheDirectory;
@@ -55,6 +62,12 @@ export default function ExportScreen() {
       }
       const uri = dir + 'goodparts-export.json';
       await FileSystem.writeAsStringAsync(uri, json);
+      if (epoch !== accountEpoch.current) {
+        // The account changed while the file was written: the previous account's journal must
+        // not stay on disk where the next share or a file browser could reach it.
+        await FileSystem.deleteAsync(uri, { idempotent: true });
+        return;
+      }
       // expo-sharing is the only path that attaches the file on both platforms.
       // Load it lazily — a static import would crash this screen on an older
       // dev-client binary that lacks the native module. The catch handles that
@@ -87,24 +100,24 @@ export default function ExportScreen() {
         await Share.share({ url: uri, message: `My GoodParts journal export\n${uri}` });
       }
     } catch {
-      setError('Export failed: could not create the export file.');
+      setError(EXPORT_WRITE_FAILED);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <SettingsScreen title="Export your data" subtitle="Currently loaded data, as JSON">
+    <SettingsScreen title="Export your data" subtitle="Your account from our servers, as JSON">
       <SettingsCard style={styles.summaryCard}>
-        {summaryRows.map((row, i) => (
+        {ACCOUNT_EXPORT_INCLUDES.map((row, i) => (
           <View
             key={row}
             style={[
               styles.summaryRow,
-              i < summaryRows.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
+              i < ACCOUNT_EXPORT_INCLUDES.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
             ]}
           >
-            <Text style={[type.body, styles.count, { color: colors.textPrimary }]}>{row}</Text>
+            <Text style={[type.body, { color: colors.textPrimary }]}>{row}</Text>
           </View>
         ))}
       </SettingsCard>
@@ -117,11 +130,11 @@ export default function ExportScreen() {
         accessibilityState={{ busy }}
         activeOpacity={0.85}
         disabled={busy}
-        onPress={handleExport}
+        onPress={() => { void handleExport(); }}
         style={[styles.exportButton, { backgroundColor: colors.primary, opacity: busy ? 0.7 : 1 }]}
       >
         {busy ? (
-          <ActivityIndicator color={colors.textOnPrimary} />
+          <ActivityIndicator testID="export-busy" color={colors.textOnPrimary} />
         ) : (
           <Text style={[type.headline, { color: colors.textOnPrimary }]}>Export</Text>
         )}
@@ -131,7 +144,7 @@ export default function ExportScreen() {
       ) : null}
 
       <Text style={[type.caption, styles.caption, { color: colors.textMuted }]}>
-        Exports only the entries, parts, people, and insights currently loaded in the app. Older or unloaded records may be missing. Audio files are not included.
+        Your account as our servers hold it, not only what this device has loaded. Left out: processing logs, pipeline jobs, rate limits, RevenueCat event and claim records, search indexes, device tokens, audio files, and fields only our operators see.
       </Text>
     </SettingsScreen>
   );
@@ -146,7 +159,6 @@ const styles = StyleSheet.create({
   summaryRow: {
     paddingVertical: Spacing.lg,
   },
-  count: { fontVariant: ['tabular-nums'] },
   exportButton: {
     marginTop: Spacing.xl,
     borderRadius: Radius.xl,

@@ -60,7 +60,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
       { key: 'transcription', icon: 'mic', title: 'Transcription', subtitle: 'Cloud', route: '/settings/transcription' },
       { key: 'sync', icon: 'cloud', title: 'Sync & backup', value: '—' },
       { key: 'applock', icon: 'gear', title: 'App lock', value: 'Off', route: '/settings/app-lock' },
-      { key: 'export', icon: 'layers', title: 'Export your data', subtitle: 'Currently loaded data · JSON', route: '/settings/export' },
+      { key: 'export', icon: 'layers', title: 'Export your data', subtitle: 'Your account from our servers · JSON', route: '/settings/export' },
     ],
   },
   {

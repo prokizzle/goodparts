@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-10-02 — Export your data reads the whole account from the server (GOO-892)
+
+- Settings → Export your data now calls `export_account_data()` (backend migration
+  `20261002000009`) and writes the server's document as `goodparts-export.json`, instead of
+  serialising the store, which held only what the app had loaded. The file now carries every
+  entry, part, person, insight, prompt, visit, suggestion and import, the consent and withdrawal
+  history, the account's privacy requests and acknowledged security notices, the profile and
+  subscription state, and BecomingOne, Shanks and Simple Rituals history on the account.
+  GOO-544 fixed this screen's copy and uid; this closes the completeness gap it left.
+- `src/supabase/accountExportRpc.ts` (pure: parser, error mapping) and `accountExport.ts` (the
+  call, with the expected-caller header). A document naming another account is refused as
+  `session_changed`; a server without the RPC is `unavailable` and reported to Sentry, and the
+  screen says so rather than falling back to the partial local copy.
+- `src/services/accountExportCopy.ts`: the included list and one message per failure. The screen
+  lists what the export holds instead of counts of loaded rows; the Settings row's subtitle reads
+  "Your account from our servers · JSON".
+- OTA-safe: `src/` and `app/` only.
+- The screen keeps an account epoch, as `privacy-request.tsx` does (GOO-556): if the account
+  changes while the export downloads, nothing is written or shared; if it changes while the file
+  is written, the file is deleted and nothing is shared. The press handler no longer returns its
+  promise, so tests can hold a response open.
+- The caption names what the export leaves out: processing logs, pipeline jobs, rate limits,
+  RevenueCat event and claim records, search indexes, device tokens, audio files and
+  operator-only fields. It no longer claims everything the servers hold. The included list adds
+  Simple Rituals.
+
 ## 2026-10-02 — Privacy controls are labelled GoodParts' own (GOO-836)
 
 - Withdrawals of consent are now per app on the server (ADR 021 D3), and the app's withdrawal
@@ -14,7 +40,6 @@
   new copy, its "Account-wide controls" withdraw GoodParts only. Confirm with `eas workflow:runs`.
 - `journalWithdrawals.ts`: the fallback-bound comment names the `(user_id, app, scope)` index and
   the GoodParts-only read that keeps the answer at two active episodes. Comment only.
-
 ## 2026-10-01 — Separate Whisper download policy from recording utilities
 
 - `recordingUtils.ts` mixed PCM capture and transcript helpers with the Whisper model's
