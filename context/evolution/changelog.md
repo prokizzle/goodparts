@@ -7,6 +7,18 @@
   now lives in `whisperDownloadPolicy.ts`; callers and tests import each concern from its
   owning module. Decision 002 now points to the relocated policy. Behavior is unchanged.
 - GoodParts coverage remains at 100%; all 410 suites and 7,010 tests pass, as does typecheck.
+## 2026-10-02 — Android tab bar is a Material 3 NavigationBar (GOO-924)
+
+- `src/components/navigation/NativeTabBar.android.tsx` swaps the `SingleChoiceSegmentedButtonRow`
+  for `@expo/ui`'s `NavigationBar` / `NavigationBarItem`: icon above a one-line label. The
+  segments put icon, gap, label and the selected check mark side by side, so on a 411dp phone
+  "Mentions" wrapped to "Mention / s"; 360dp phones got less room still.
+- `TAB_BAR_HEIGHT.android` is 80 (M3 NavigationBar's height), up from the row's 72, so the Host
+  does not clip the labels. The system-bar inset is still added on top (GOO-481), and
+  RecordingSheet docks against the new height through `tabBarOccupiedHeight`.
+- OTA-safe: the vC17 binary already contains `expo.modules.ui.NavigationBarView`, the change is
+  `src/` only, and no dependency moved. iOS is untouched (`.android.tsx`).
+
 ## 2026-10-02 — Store-status docs say the 1.0 submission was withdrawn
 
 - `context/intent/project-intent.md` and `docs/android-play-release-runbook.md` no longer say

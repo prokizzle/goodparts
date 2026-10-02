@@ -10,16 +10,19 @@ import { Platform } from 'react-native';
  * because it docks above the bar, and a sheet sized against the wrong platform's bar
  * either overlaps it or leaves a gap.
  *
- * Values are unchanged from the variants they were lifted out of — this centralises
- * them, it does not retune the tab bar.
+ * Values were lifted unchanged out of the variants; Android's has since moved to the
+ * Material 3 NavigationBar height (GOO-924).
  */
 export const TAB_BAR_HEIGHT = {
   /** NativeTabBar.tsx — floats, so it also carries a bottom margin. */
   base: 68,
   /** NativeTabBar.ios.tsx */
   ios: 88,
-  /** NativeTabBar.android.tsx — the row only; the system bar inset is added at runtime. */
-  android: 72,
+  /**
+   * NativeTabBar.android.tsx — Material 3 NavigationBar's container height (80dp); the
+   * system bar inset is added at runtime. Was 72 for the segmented row it replaced (GOO-924).
+   */
+  android: 80,
 } as const;
 
 /** The base variant floats above the screen edge; only it has this margin. */

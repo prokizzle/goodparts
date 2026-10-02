@@ -14,7 +14,9 @@ describe('TAB_BAR_HEIGHT', () => {
   it('matches each platform variant as-shipped', () => {
     expect(TAB_BAR_HEIGHT.base).toBe(68);
     expect(TAB_BAR_HEIGHT.ios).toBe(88);
-    expect(TAB_BAR_HEIGHT.android).toBe(72);
+    // GOO-924: Material 3 NavigationBar's container height, not the old segmented row's 72.
+    // A host shorter than 80 clips the labels off the bottom of the bar.
+    expect(TAB_BAR_HEIGHT.android).toBe(80);
   });
 
   it('only the floating base variant carries a bottom margin', () => {
