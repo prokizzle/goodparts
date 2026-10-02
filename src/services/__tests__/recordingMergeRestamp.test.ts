@@ -290,7 +290,7 @@ describe('a queued take after a proven merge', () => {
 
     expect(cb.onPending.mock.calls).toEqual([
       ['1', 0, null, 1000, 'stranded'],
-      ['1', 5, null, 1000, 'transcribing'],
+      ['1', 5, null, 1000, 'transcribing', null],
     ]);
     expect(savedAs(cb)).toEqual([['1', 'perm-b']]);
     expect(cb.onFailed).not.toHaveBeenCalled();
@@ -312,7 +312,7 @@ describe('a queued take after a proven merge', () => {
 
     expect(mockTranscribe.mock.calls.map(([uri]) => uri)).toEqual([wavFor('1')]);
     expect(cb.onPending.mock.calls).toEqual(expect.arrayContaining([
-      ['1', 5, null, 1000, 'transcribing'],
+      ['1', 5, null, 1000, 'transcribing', null],
       ['2', 0, null, 1000, 'stranded'],
       ['3', 0, null, 1000, 'stranded'],
     ]));

@@ -9,6 +9,7 @@ import {
   UNNAMED_PART_PROMPT,
   beforeEachPromptDetail,
   forgetOutcome,
+  homeOption,
   mountStore,
   promptsReplaced,
   recordButton,
@@ -217,7 +218,25 @@ describe('PromptDetail, a take for this prompt', () => {
     expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
   });
 
-  it('keeps a local prompt open after its take, as home keeps its card', async () => {
+  // GOO-910: a take on the day's part or person card retires that subject for the rest of the
+  // day, so home drops the card and this screen reads answered.
+  it("says the day's card about a part was answered once its take stops", async () => {
+    mountStore({ parts: [CRITIC] });
+    const day = pinDay((d) => homeOption(d, 'part:p1', { parts: [CRITIC] }) !== null);
+    mockRoute.key = 'part:p1';
+    await renderScreen();
+    expect(screen.getByRole('header').props.children).toBe(homeOption(day, 'part:p1', { parts: [CRITIC] })!.text);
+
+    await fireEvent.press(recordButton());
+    await takeOpens('part:p1');
+    await takeRecords();
+    await takeStops(null);
+
+    expect(screen.getByText(ANSWERED)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
+  });
+
+  it('keeps the subjectless daily prompt open after its take, as home keeps its card', async () => {
     mountStore();
     mockRoute.key = 'daily';
     pinDay(() => true);

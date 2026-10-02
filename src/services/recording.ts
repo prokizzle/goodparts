@@ -161,6 +161,8 @@ export interface TranscriptionCallbacks {
     promptId: string | null,
     createdAt: number,
     status?: 'transcribing' | 'consent' | 'stranded',
+    /** What the take is about, from its job (GOO-910); null or absent when it names nothing. */
+    subject?: ReflectSubjectRef | null,
   ) => void;
   /**
    * Fired when a job transcribes to non-empty text. RETURNS A PROMISE: the
@@ -319,7 +321,7 @@ async function enqueueTranscription(
     }
     return false;
   }
-  notifyPending(jobId, durationSec, promptId, createdAt, queued.uid);
+  notifyPending(queued);
   void drainTranscriptions();
   return true;
 }
@@ -391,7 +393,7 @@ export async function retryTranscription(jobId: string): Promise<RetryOutcome> {
   if (plan.outcome !== 'retrying') return reportUnretried(jobId, plan.outcome);
   const { job } = plan;
   queueRuntime.queueState = enqueue(queueRuntime.queueState, { ...job, networkAttempts: 0 });
-  notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid);
+  notifyPending(job);
   void drainTranscriptions();
   return 'retrying';
 }

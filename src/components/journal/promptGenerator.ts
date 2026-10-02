@@ -111,9 +111,44 @@ const PERSON_TEMPLATES: ReadonlyArray<(name: string) => string> = [
 ];
 
 /**
+ * A 32-bit FNV-1a hash of `text`, finished with murmur3's fmix32. Not for security: it only has
+ * to spread ids evenly and give the same number for the same text on every device and every
+ * launch, which `Math.random` and object identity cannot.
+ *
+ * The finalizer is there because plain FNV-1a barely mixes the last characters into the high
+ * bits, and the general and seed ids ('general:0'..'general:3') differ only in their last one: their
+ * day ranks moved together, so the four general prompts won about a third of the days instead of
+ * their share. fmix32 is a bijection, so it adds no collisions.
+ */
+function stableHash(text: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x85ebca6b);
+  hash ^= hash >>> 13;
+  hash = Math.imul(hash, 0xc2b2ae35);
+  hash ^= hash >>> 16;
+  return hash >>> 0;
+}
+
+/**
+ * The template a subject gets, chosen from its id (GOO-910). It used to be the subject's index in
+ * the frequency-sorted list, so a take that moved a person up the list changed the wording of
+ * their question, and two people tied on frequency swapped wordings whenever Postgres returned the
+ * tie the other way round.
+ */
+function templateFor<T>(templates: readonly T[], id: string): T {
+  return templates[stableHash(id) % templates.length];
+}
+
+/**
  * Build the prompt library from the user's parts + people. One prompt per part
- * and per person (rotating the template by index for variety), followed by the
- * general fallback prompts. Entries with blank names are skipped.
+ * and per person (the template chosen from its id for variety, see templateFor), followed by the
+ * general fallback prompts. Entries with blank names are skipped. The order is parts, then
+ * people, as given; the daily pick does not depend on it (see pickPrompt).
  *
  * `seed` is an OPTIONAL, NULLABLE onboarding fallback (both `undefined` and
  * `null` mean "no seed"). Real parts/people always win: seed prompts are emitted
@@ -130,10 +165,10 @@ export function generatePrompts(
 ): GeneratedPrompt[] {
   const out: GeneratedPrompt[] = [];
 
-  parts.forEach((p, i) => {
+  parts.forEach((p) => {
     const name = (p.name ?? '').trim();
     if (!name) return;
-    const tpl = PART_TEMPLATES[i % PART_TEMPLATES.length];
+    const tpl = templateFor(PART_TEMPLATES, p.id);
     out.push({
       id: `part:${p.id}`,
       text: tpl(name),
@@ -142,10 +177,10 @@ export function generatePrompts(
     });
   });
 
-  people.forEach((m, i) => {
+  people.forEach((m) => {
     const name = (m.name ?? '').trim();
     if (!name) return;
-    const tpl = PERSON_TEMPLATES[i % PERSON_TEMPLATES.length];
+    const tpl = templateFor(PERSON_TEMPLATES, m.id);
     out.push({
       id: `person:${m.id}`,
       text: tpl(name),
@@ -185,17 +220,49 @@ export function generatePrompts(
   return out;
 }
 
+/** What the daily pick ranks a prompt by: the part or person it names, else its own id. */
+function pickKey(prompt: GeneratedPrompt): string {
+  return prompt.subject ? `${prompt.subject.kind}:${prompt.subject.id}` : prompt.id;
+}
+
 /**
- * Deterministic pick — `seed` (e.g. a day number) rotates the choice but stays
- * stable within the day. Tolerates an empty list and negative seeds.
+ * The day's prompt: of all the prompts, the one whose key hashes lowest together with the day
+ * (GOO-910). Stable within the day, different from one day to the next, and independent of the
+ * order `prompts` arrives in. Tolerates an empty list, and negative or fractional days.
+ *
+ * Why the lowest hash and not `prompts[day % length]`, as it was: the index made the pick a
+ * function of the list's ORDER and LENGTH. The parts and mentions come back sorted by frequency,
+ * a take raises its subject's frequency, and ties come back in no fixed order, so the same day's
+ * index landed on another person after a take, and on the first person again after the next one.
+ * Sorting by id first would fix the order, but not the length: a new part or person, or a merge,
+ * still shifts every index after it. The lowest hash ignores both. Each prompt's rank for the day
+ * is its own, so reordering changes nothing, and a prompt joining the pool moves the pick only if
+ * that prompt itself ranks lowest; one leaving moves it only if it was the pick.
+ *
+ * Known limit: the store loads only the 20 most frequent parts and the 20 most frequent mentions
+ * (loadAll). A take that lifts another subject into a top 20 pushes the 20th out, and if that one
+ * was the day's pick, the card moves to another subject mid-day. Never to one answered today, but
+ * the wording is only stable within the day for as long as its subject stays in the pool.
  */
 export function pickPrompt(
   prompts: readonly GeneratedPrompt[],
   seed: number,
 ): GeneratedPrompt | undefined {
-  if (prompts.length === 0) return undefined;
-  const idx = ((Math.trunc(seed) % prompts.length) + prompts.length) % prompts.length;
-  return prompts[idx];
+  const day = Math.trunc(seed);
+  let best: GeneratedPrompt | undefined;
+  let bestRank = Infinity;
+  let bestKey = '';
+  for (const prompt of prompts) {
+    const key = pickKey(prompt);
+    const rank = stableHash(`${day}|${key}`);
+    // Two keys with the same hash: the lower key wins, so the order still cannot matter.
+    if (rank < bestRank || (rank === bestRank && key < bestKey)) {
+      best = prompt;
+      bestRank = rank;
+      bestKey = key;
+    }
+  }
+  return best;
 }
 
 export interface PromptOption {

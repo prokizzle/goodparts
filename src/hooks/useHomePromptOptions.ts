@@ -5,24 +5,13 @@ import { selectDisplayEntries, selectGeneratedPrompts } from '../store/journalSt
 import { onboardingSeedFor } from '../store/onboardingSeedGate';
 import { getOnboardingProfile, subscribeOnboardingProfile, type OnboardingProfile } from '../services/onboardingProfile';
 import { filterRecordAnswerablePrompts, withoutPendingTakePrompts, type PromptOption } from '../components/journal/promptGenerator';
-import { selectHomePromptOptions } from '../components/journal/homePromptOptions';
+import { selectHomePromptOptions, subjectsAnsweredToday } from '../components/journal/homePromptOptions';
 import { firstSessionPrompt } from '../components/journal/firstSessionPrompt';
+import { localDayNumber, msUntilNextLocalDay } from '../utils/localDay';
 
-const MINUTE_MS = 60_000;
-const DAY_MS = 86_400_000;
-
-/** The day number that rotates the daily prompt. Offset by the local timezone, so the day
- *  turns at local midnight, not UTC. */
-export function localDayNumber(nowMs: number): number {
-  return Math.floor((nowMs - new Date(nowMs).getTimezoneOffset() * MINUTE_MS) / DAY_MS);
-}
-
-/** How long from `nowMs` until the next local midnight, where `localDayNumber` turns. From the
- *  calendar rather than a fixed day length, so a daylight-saving change is counted. */
-export function msUntilNextLocalDay(nowMs: number): number {
-  const now = new Date(nowMs);
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - nowMs;
-}
+// Pure, so the daily-pick modules can read the day without importing React. Re-exported for the
+// callers that have always imported them from here.
+export { localDayNumber, msUntilNextLocalDay };
 
 export interface HomePromptOptions {
   /** One per home card, in the card order (see useHomePromptOptionsSource). */
@@ -120,6 +109,7 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
   const localDay = useLocalDay();
 
   const entries = useJournalStore(selectDisplayEntries);
+  const storedEntries = useJournalStore((s) => s.entries);
   const pipelineStatuses = useJournalStore((s) => s.pipelineStatuses);
   const storedPrompts = useJournalStore((s) => s.serverPrompts);
   const pendingTakes = useJournalStore((s) => s.pendingTranscriptions);
@@ -144,6 +134,10 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
   // renders and names no text: a server prompt's id, the part, person or entry a local prompt is
   // about (the day's pick, or a first-session lead about the entry), or `daily` for a subjectless
   // pick (see promptOptionKey).
-  const options = selectHomePromptOptions({ serverPrompts, generated, localDay, firstSession });
+  // The parts and people answered today, or by a take still pending, which the day's pick does not
+  // name again until tomorrow (GOO-910). Derived here for the same reason as serverPrompts: a take
+  // that starts on the day's card retires it at once, and a discarded one brings it back.
+  const answeredToday = subjectsAnsweredToday({ entries: storedEntries, pendingTakes, localDay });
+  const options = selectHomePromptOptions({ serverPrompts, generated, localDay, firstSession, answeredToday });
   return { options };
 }

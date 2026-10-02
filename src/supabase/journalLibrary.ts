@@ -19,6 +19,8 @@ export async function loadParts(limit = 200): Promise<Part[]> {
     .from('parts')
     .select('id,name,canonical_name,role_category,description,summary,frequency,color,first_seen,last_seen')
     .order('frequency', { ascending: false })
+    // A tiebreak, so equal frequencies come back in one order every time (GOO-910).
+    .order('id', { ascending: true })
     .limit(limit);
   if (error) throw fromPostgrestError(error);
   return (data as PartRow[]).map(rowToPart);
@@ -30,6 +32,8 @@ export async function loadMentions(limit = 200): Promise<Mention[]> {
     .from('persons')
     .select('id,name,canonical_name,relationship,kind,valence,frequency,summary,first_mentioned,last_mentioned')
     .order('frequency', { ascending: false })
+    // A tiebreak, so equal frequencies come back in one order every time (GOO-910).
+    .order('id', { ascending: true })
     .limit(limit);
   if (error) throw fromPostgrestError(error);
   return (data as PersonRow[]).map(rowToMention);

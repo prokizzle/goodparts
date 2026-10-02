@@ -125,6 +125,13 @@ describe('journalStoreMappers', () => {
     expect('letter' in toFSEntry({ id: 'e2', transcript: 'hi', status: 'enriched', partsCount: 0 })).toBe(false);
   });
 
+  // GOO-910: home reads the subject off the store's entries to retire a card answered today.
+  it('carries the subject an entry is about into the store entry, and only when set', () => {
+    const subject = { kind: 'mention' as const, id: 'm1' };
+    expect(toFSEntry({ id: 'e1', transcript: 'hi', status: 'enriched', partsCount: 0, subject }).subject).toEqual(subject);
+    expect('subject' in toFSEntry({ id: 'e2', transcript: 'hi', status: 'enriched', partsCount: 0 })).toBe(false);
+  });
+
   // GOO-763: the entry screen reads the reflection off the store's FSEntry, so the store
   // mapping must carry it, not just the loader's JournalEntry.
   it('carries the reflection from the loaded entry into the store entry', () => {

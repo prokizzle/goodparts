@@ -130,6 +130,8 @@ describe('loadParts', () => {
     expect(call.ops).toEqual([
       ['select', [PART_COLUMNS]],
       ['order', ['frequency', { ascending: false }]],
+      // GOO-910: ties come back in one order every time.
+      ['order', ['id', { ascending: true }]],
       ['limit', [200]],
     ]);
     expect(parts).toEqual([
@@ -160,6 +162,8 @@ describe('loadMentions', () => {
     expect(fromCalls('persons')[0].ops).toEqual([
       ['select', [PERSON_COLUMNS]],
       ['order', ['frequency', { ascending: false }]],
+      // GOO-910: ties come back in one order every time.
+      ['order', ['id', { ascending: true }]],
       ['limit', [200]],
     ]);
     expect(mentions).toEqual([

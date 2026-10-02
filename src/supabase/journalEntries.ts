@@ -275,8 +275,10 @@ export async function submitAudioEntry(
 // can match paged-in entries (GOO-311). supabase-js infers the to-one `parts`
 // embed as an array; PostgREST returns a single object at runtime (entry_parts →
 // parts is many-to-one), which EntryRow models — hence the cast-through-unknown.
+// subject_kind/subject_id (GOO-375, 2026-08) predate the letter columns, so the fallback reads
+// them too. Home retires the day's part or person card answered today from them (GOO-910).
 const LEGACY_ENTRIES_SELECT =
-  'id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,reflection,created_at,updated_at,entry_parts(parts(role_category,name))';
+  'id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,reflection,created_at,updated_at,subject_kind,subject_id,entry_parts(parts(role_category,name))';
 /** The unsent letter's addressee (GOO-787), so the feed and entry detail can show it. */
 const ENTRIES_SELECT = `${LEGACY_ENTRIES_SELECT},letter_kind,letter_part_id,letter_person_id,letter_addressee_name`;
 

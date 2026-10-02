@@ -17,6 +17,8 @@
  * store-decoupled — this module imports NOTHING from the store.
  */
 
+import type { ReflectSubjectRef } from '../data/reflectSubject';
+
 export interface PendingTranscription {
   /** SAME id as the {@link TranscriptionJob} it mirrors — the card key. */
   jobId: string;
@@ -27,6 +29,9 @@ export interface PendingTranscription {
   status: 'transcribing' | 'failed' | 'offline' | 'consent' | 'stranded';
   /** Set only when `status === 'failed'`. */
   error?: string;
+  /** The part, person, entry or insight the take is about, from its job; absent when it names
+   *  nothing. Home retires the day's card about it while the take is pending (GOO-910). */
+  subject?: ReflectSubjectRef;
 }
 
 /**

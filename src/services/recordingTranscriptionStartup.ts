@@ -75,7 +75,7 @@ export async function resumeTranscriptionForSession(): Promise<void> {
       queueRuntime.queueState = enqueue(queueRuntime.queueState, job);
     }
     for (const job of resumeCardCandidates(queueRuntime.persistedJobs, uid, queueRuntime.discardsInFlight)) {
-      notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid);
+      notifyPending(job);
     }
     for (const job of strandedCardCandidates(queueRuntime.persistedJobs, uid, queueRuntime.discardsInFlight)) {
       notifyStranded(job.jobId, job.createdAt);

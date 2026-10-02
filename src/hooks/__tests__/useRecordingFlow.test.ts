@@ -246,3 +246,21 @@ describe('unsent-letter addressee wiring', () => {
     expect(options.submitAudioEntry).toHaveBeenNthCalledWith(2, 'u1/b.wav', 600, null, 'j4', null, 'u1', null);
   });
 });
+
+// GOO-910: the pending card names the subject its take is about, so home retires the day's part or
+// person card the moment the take starts rather than when its entry lands.
+it('puts the take\'s subject on its pending card, and none when it is about nothing', async () => {
+  const { configureTranscription } = jest.requireMock('../../services/recording') as { configureTranscription: jest.Mock };
+  await renderHook(() => useRecordingFlow(options));
+  const { onPending } = configureTranscription.mock.calls.at(-1)[0];
+
+  onPending('j1', 3, null, 10, 'transcribing', { kind: 'mention', id: 'm1' });
+  onPending('j2', 4, 's1', 11);
+  onPending('j3', 5, null, 12, 'consent', null);
+
+  expect(options.addPendingTranscription).toHaveBeenNthCalledWith(1, {
+    jobId: 'j1', durationSec: 3, promptId: null, createdAt: 10, status: 'transcribing', subject: { kind: 'mention', id: 'm1' },
+  });
+  expect(options.addPendingTranscription).toHaveBeenNthCalledWith(2, { jobId: 'j2', durationSec: 4, promptId: 's1', createdAt: 11, status: 'transcribing' });
+  expect(options.addPendingTranscription).toHaveBeenNthCalledWith(3, { jobId: 'j3', durationSec: 5, promptId: null, createdAt: 12, status: 'consent' });
+});

@@ -53,7 +53,7 @@ export function homeOption(
   { parts = [], serverPrompts = [], seed = null }: { parts?: PromptPart[]; serverPrompts?: ServerPromptFixture[]; seed?: PromptSeed | null } = {},
 ): PromptOption | null {
   return findPromptOption(
-    selectHomePromptOptions({ serverPrompts, generated: generatePrompts(parts, [], seed), localDay: day, firstSession: null }),
+    selectHomePromptOptions({ serverPrompts, generated: generatePrompts(parts, [], seed), localDay: day, firstSession: null, answeredToday: [] }),
     key,
   );
 }

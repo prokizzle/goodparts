@@ -276,6 +276,28 @@ describe('supabaseSubmitOptions', () => {
   });
 });
 
+// GOO-910 review: the pending card goes once the submit succeeds, so a placeholder written after a
+// failed or missed reload has to carry the take's subject, or home offers that day's card again.
+describe("a placeholder's subject", () => {
+  it('carries the subject the take answered', async () => {
+    const entries: FSEntry[] = [];
+    const subject = { kind: 'mention' as const, id: 'm1' };
+    await finalizeSubmittedEntry(
+      depsOver(entries, { loadAll: async () => { throw new Error('offline'); } }),
+      'e1',
+      { subject },
+      { transcript: '', status: 'transcribing' },
+    );
+    expect(entries).toEqual([{ id: 'e1', transcript: '', status: 'transcribing', createdAt: expect.any(Date), subject }]);
+  });
+
+  it('adds no subject when the take answered nothing', async () => {
+    const entries: FSEntry[] = [];
+    await finalizeSubmittedEntry(depsOver(entries), 'e1', { subject: null }, { transcript: 'hi', status: 'received' });
+    expect('subject' in entries[0]).toBe(false);
+  });
+});
+
 // GOO-787 review: a letter whose reload missed its row still reads as a letter, so the feed shows
 // its tag at once and entry detail stays copy-only, never offering the share sheet.
 describe('a letter\'s placeholder', () => {

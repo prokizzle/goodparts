@@ -393,6 +393,21 @@ describe('loadEntries', () => {
     await expect(loadEntries()).rejects.toThrow('permission denied [code=42501]');
   });
 
+  // GOO-910: home retires a part or person answered today, so each entry carries its subject. The
+  // columns predate the letter ones, so the fallback read asks for them too.
+  it('reads and maps the subject an entry is about, in the read and its fallback', async () => {
+    mockFake.on(table('entries'), { data: [{ ...ROW, subject_kind: 'mention', subject_id: 'm1' }], error: null });
+    const [entry] = await loadEntries();
+    expect(opArgs(onlyCall(), 'select')?.[0]).toContain(',subject_kind,subject_id');
+    expect(entry.subject).toEqual({ kind: 'mention', id: 'm1' });
+
+    mockFake.reset();
+    mockFake.once(table('entries'), { data: null, error: { message: 'column entries.letter_kind does not exist', code: '42703' } });
+    mockFake.on(table('entries'), { data: [], error: null });
+    await loadEntries();
+    expect(opArgs(mockFake.calls[1], 'select')?.[0]).toContain(',subject_kind,subject_id');
+  });
+
   // GOO-787: the feed shows an unsent letter's addressee.
   it('reads the letter columns and maps a letter entry', async () => {
     mockFake.on(table('entries'), {

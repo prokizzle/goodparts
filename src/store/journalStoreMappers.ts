@@ -18,6 +18,7 @@ export function toFSEntry(x: JournalEntry): FSEntry {
     createdAt: x.createdAt, createdAtIso: x.createdAtIso,
     updatedAt: x.updatedAt, analysisError: x.analysisError,
     ...(x.letter ? { letter: x.letter } : {}),
+    ...(x.subject ? { subject: x.subject } : {}),
   };
 }
 

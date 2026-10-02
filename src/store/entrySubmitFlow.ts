@@ -92,6 +92,9 @@ export async function finalizeSubmittedEntry(
         status: placeholder.status,
         createdAt: new Date(),
         ...(placeholder.letter ? { letter: placeholder.letter } : {}),
+        // The pending card is dropped once this returns, so the placeholder has to keep the
+        // subject the take answered, or home offers that day's card again (GOO-910).
+        ...(hooks?.subject ? { subject: hooks.subject } : {}),
       },
       ...entries,
     ].sort(sortByCreatedAtDesc));

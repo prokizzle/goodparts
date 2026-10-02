@@ -182,19 +182,36 @@ describe('generatePrompts', () => {
     expect(out.filter((p) => p.source === 'general')).toHaveLength(GENERAL_PROMPTS.length);
   });
 
-  it('rotates templates by index for variety', () => {
-    const out = generatePrompts(
-      [
-        { id: 'a', name: 'A' },
-        { id: 'b', name: 'B' },
-        { id: 'c', name: 'C' },
-        { id: 'd', name: 'D' },
-      ],
-      [],
+  // GOO-910: the template used to be `TEMPLATES[i % n]`, so the same person's question changed
+  // wording whenever the frequency sort moved them. It follows the subject's id now.
+  it('chooses each template from the subject id, whatever its position', () => {
+    const rowan = { id: 'a5d3eac2', name: 'Rowan' };
+    const arlo = { id: '8349f6f7', name: 'Arlo' };
+    const kit = { id: 'b1c2d3e4', name: 'Kit' };
+    const textOf = (out: GeneratedPrompt[], id: string) => out.find((p) => p.id === id)?.text;
+
+    const one = generatePrompts([], [kit, arlo, rowan]);
+    const other = generatePrompts([], [rowan, kit, arlo]);
+    const alone = generatePrompts([], [rowan]);
+
+    for (const id of ['person:a5d3eac2', 'person:8349f6f7', 'person:b1c2d3e4']) {
+      expect(textOf(other, id)).toBe(textOf(one, id));
+    }
+    expect(textOf(alone, 'person:a5d3eac2')).toBe(textOf(one, 'person:a5d3eac2'));
+
+    const critic = { id: 'p-critic', name: 'the Critic' };
+    const planner = { id: 'p-planner', name: 'the Planner' };
+    expect(textOf(generatePrompts([planner, critic], []), 'part:p-critic')).toBe(
+      textOf(generatePrompts([critic], []), 'part:p-critic'),
     );
-    const a = out.find((p) => p.id === 'part:a')!.text;
-    const d = out.find((p) => p.id === 'part:d')!.text; // index 3 wraps to template 0
-    expect(a.replace('A', 'X')).toBe(d.replace('D', 'X'));
+  });
+
+  it('still varies the wording across subjects', () => {
+    const people = Array.from({ length: 20 }, (_, i) => ({ id: `m${i}`, name: 'X' }));
+    const parts = Array.from({ length: 20 }, (_, i) => ({ id: `p${i}`, name: 'X' }));
+    const out = generatePrompts(parts, people);
+    expect(new Set(out.filter((p) => p.source === 'person').map((p) => p.text)).size).toBe(2);
+    expect(new Set(out.filter((p) => p.source === 'part').map((p) => p.text)).size).toBe(3);
   });
 
   it('skips blank and missing names', () => {
@@ -235,24 +252,102 @@ describe('generatePrompts subjects', () => {
 });
 
 describe('pickPrompt', () => {
-  const prompts: GeneratedPrompt[] = [
-    { id: 'a', text: 'A', source: 'general', subject: null },
-    { id: 'b', text: 'B', source: 'general', subject: null },
-    { id: 'c', text: 'C', source: 'general', subject: null },
-  ];
+  const person = (id: string, name: string): GeneratedPrompt => ({
+    id: `person:${id}`,
+    text: `about ${name}`,
+    source: 'person',
+    subject: { kind: 'mention', id },
+  });
+  const part = (id: string): GeneratedPrompt => ({
+    id: `part:${id}`,
+    text: `about ${id}`,
+    source: 'part',
+    subject: { kind: 'part', id },
+  });
+  const general = GENERAL_PROMPTS.map((text, i): GeneratedPrompt => ({ id: `general:${i}`, text, source: 'general', subject: null }));
+  const rowan = person('a5d3eac2', 'Rowan');
+  const arlo = person('8349f6f7', 'Arlo');
+  const kit = person('b1c2d3e4', 'Kit');
+  const parts = Array.from({ length: 15 }, (_, i) => part(`p${i}`));
+  const others = Array.from({ length: 16 }, (_, i) => person(`m${i}`, `M${i}`));
+  /** The pool of the GOO-910 report: 15 parts, 19 mentions, 4 general prompts. */
+  const pool = (mentionOrder: GeneratedPrompt[]) => [...parts, ...mentionOrder, ...others, ...general];
 
   it('returns undefined for an empty list', () => {
     expect(pickPrompt([], 5)).toBeUndefined();
   });
 
-  it('rotates deterministically by seed', () => {
-    expect(pickPrompt(prompts, 0)?.id).toBe('a');
-    expect(pickPrompt(prompts, 1)?.id).toBe('b');
-    expect(pickPrompt(prompts, 3)?.id).toBe('a'); // wraps
+  // GOO-910: the pick was `prompts[day % length]`, so a frequency change that reordered the
+  // mentions, or Postgres returning a tie the other way round, put another person under the
+  // same index.
+  it('picks the same prompt whatever order the pool arrives in', () => {
+    for (let day = 20700; day < 20760; day += 1) {
+      const one = pickPrompt(pool([kit, arlo, rowan]), day);
+      expect(pickPrompt(pool([kit, rowan, arlo]), day)).toBe(one);
+      expect(pickPrompt([...pool([rowan, kit, arlo])].reverse(), day)).toBe(one);
+    }
   });
 
-  it('handles negative seeds', () => {
-    expect(pickPrompt(prompts, -1)?.id).toBe('c');
+  it('moves the pick only to a subject that joins the pool, never to another one', () => {
+    for (let day = 20700; day < 20760; day += 1) {
+      const before = pickPrompt(pool([kit, arlo, rowan]), day);
+      for (let n = 0; n < 10; n += 1) {
+        const joined = part(`new-${n}`);
+        // Parts come first in the pool, so the old index pick would shift every subject.
+        const after = pickPrompt([joined, ...pool([kit, arlo, rowan])], day);
+        expect([before, joined]).toContain(after);
+      }
+    }
+  });
+
+  it('keeps the pick when a subject that does not win joins the pool', () => {
+    const day = 20727;
+    const before = pickPrompt(pool([kit, arlo, rowan]), day);
+    const losers = Array.from({ length: 40 }, (_, n) => part(`late-${n}`)).filter(
+      (p) => pickPrompt([p, ...pool([kit, arlo, rowan])], day) !== p,
+    );
+    expect(losers.length).toBeGreaterThan(0);
+    for (const loser of losers) expect(pickPrompt([loser, ...pool([kit, arlo, rowan])], day)).toBe(before);
+  });
+
+  it('turns to another prompt from day to day', () => {
+    const picks = new Set<string>();
+    for (let day = 20700; day < 20760; day += 1) picks.add(pickPrompt(pool([kit, arlo, rowan]), day)!.id);
+    expect(picks.size).toBeGreaterThan(10);
+  });
+
+  it('breaks a hash tie by key, so even a collision ignores the order', () => {
+    // part:a83xil and part:it8x64 hash the same on day 7.
+    const a = part('a83xil');
+    const b = part('it8x64');
+    expect(pickPrompt([a, b], 7)).toBe(a);
+    expect(pickPrompt([b, a], 7)).toBe(a);
+  });
+
+  // GOO-910 review: plain FNV-1a barely mixes the last characters, and the general and seed ids
+  // ('general:0'..'general:3', 'seed:focus:0/1') differ only in their last one, so their day ranks
+  // moved together and the four general prompts won about a third of the days, not two thirds.
+  it('gives every prompt a fair share of days, even ids that differ only in their last character', () => {
+    const small = [part('0b5c1e2a-7d4f-4c3b-9a8e-1f2d3c4b5a69'), person('6e7f8a9b-0c1d-4e2f-8a3b-4c5d6e7f8091', 'Sam'), ...general];
+    const wins = new Map<string, number>();
+    const DAYS = 2000;
+    for (let day = 20000; day < 20000 + DAYS; day += 1) {
+      const id = pickPrompt(small, day)!.id;
+      wins.set(id, (wins.get(id) ?? 0) + 1);
+    }
+    const generalShare = general.reduce((sum, g) => sum + (wins.get(g.id) ?? 0), 0) / DAYS;
+    expect(generalShare).toBeGreaterThan(4 / 6 - 0.05);
+    expect(generalShare).toBeLessThan(4 / 6 + 0.05);
+    for (const prompt of small) {
+      const share = (wins.get(prompt.id) ?? 0) / DAYS;
+      expect(share).toBeGreaterThan(1 / 6 - 0.04);
+      expect(share).toBeLessThan(1 / 6 + 0.04);
+    }
+  });
+
+  it('handles negative and fractional days', () => {
+    expect(pickPrompt(general, -1)).toBe(pickPrompt([...general].reverse(), -1));
+    expect(pickPrompt(general, 3.7)).toBe(pickPrompt(general, 3));
   });
 });
 

@@ -1,5 +1,6 @@
 // GoodParts V2 — Data model
 import type { UnsentLetterAddresseeKind } from '../services/unsentLetterAddressee';
+import type { ReflectSubjectRef } from './reflectSubject';
 
 /**
  * An unsent letter's addressee as stored on its entry (GOO-786, read back by GOO-787): the kind,
@@ -38,6 +39,9 @@ export interface JournalEntry {
   analysisError?: string;
   /** Set only for an unsent letter (GOO-787). */
   letter?: EntryLetter;
+  /** What the entry is about (`entries.subject_kind` / `subject_id`), set only when it names
+   *  something. Home reads it to retire the day's part or person card once answered (GOO-910). */
+  subject?: ReflectSubjectRef;
 }
 
 export interface Part {

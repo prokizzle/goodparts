@@ -6,18 +6,17 @@ import type { TranscriptionJob } from '../transcriptionQueue';
 import { TRANSCRIPTION_HANDLER_UNCONFIGURED } from '../audioCleanupPolicy';
 import { activeUid, cardBelongsToActiveSession } from './activeUid';
 
+/** The fields of a job its pending card shows. */
+export type PendingNotice = Pick<TranscriptionJob, 'jobId' | 'durationSec' | 'promptId' | 'createdAt' | 'uid' | 'subject'>;
+
 export function notifyPending(
-  jobId: string,
-  durationSec: number,
-  promptId: string | null,
-  createdAt: number,
-  ownerUid: TranscriptionJob['uid'],
+  job: PendingNotice,
   status: 'transcribing' | 'consent' | 'stranded' = 'transcribing',
 ): void {
   const cb = queueRuntime.transcriptionCallbacks;
-  if (!cb || !cardBelongsToActiveSession(ownerUid)) return;
+  if (!cb || !cardBelongsToActiveSession(job.uid)) return;
   try {
-    cb.onPending(jobId, durationSec, promptId, createdAt, status);
+    cb.onPending(job.jobId, job.durationSec, job.promptId, job.createdAt, status, job.subject ?? null);
   } catch (e) {
     Sentry.captureException(e, { tags: { flow: 'onPending' } });
   }

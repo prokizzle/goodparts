@@ -99,6 +99,9 @@ export interface FSEntry {
   analysisError?: string;
   /** Set only for an unsent letter (GOO-787). */
   letter?: EntryLetter;
+  /** The part, person, entry or insight the entry is about, set only when it names one. Home
+   *  retires the day's card about a part or person answered today (GOO-910). */
+  subject?: ReflectSubjectRef;
 }
 
 export interface JournalState {

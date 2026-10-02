@@ -6,6 +6,8 @@ import {
   type PromptOption,
   type PromptOptionSource,
 } from './promptGenerator';
+import type { ReflectSubjectRef } from '../../data/reflectSubject';
+import { localDayNumber } from '../../utils/localDay';
 
 /** The daily prompt when nothing could be generated, not even a general one. */
 export const DEFAULT_DAILY_PROMPT = "What's asking for your attention right now?";
@@ -21,18 +23,59 @@ export interface HomePromptInput {
   localDay: number;
   /** `firstSessionPrompt(...)`'s result, promoted to the front when present. */
   firstSession: PromptOption | null;
+  /** `subjectsAnsweredToday(...)`: the parts and people the day's pick must not name again. */
+  answeredToday: readonly ReflectSubjectRef[];
+}
+
+const subjectKey = (subject: ReflectSubjectRef) => `${subject.kind}:${subject.id}`;
+
+/**
+ * The parts and people answered today, which the day's pick retires until tomorrow (GOO-910):
+ * the subject of every entry created since local midnight, and of every pending take, whatever
+ * its day. The pending takes are what retire a card the moment its take stops, the way
+ * withoutPendingTakePrompts retires a server prompt, rather than when processing ends; the entry
+ * takes over once the take is saved and its card goes.
+ *
+ * Reads the store's entries, which hold the newest entries first and at least PAGE_SIZE of them
+ * (loadEntries), so today's are there unless more than a page was recorded today. An entry with no
+ * creation time cannot be placed in a day and retires nothing.
+ */
+export function subjectsAnsweredToday(input: {
+  entries: readonly { createdAt?: Date; subject?: ReflectSubjectRef }[];
+  pendingTakes: readonly { subject?: ReflectSubjectRef | null }[];
+  localDay: number;
+}): ReflectSubjectRef[] {
+  const fromEntries = input.entries
+    .filter((e) => e.createdAt !== undefined && localDayNumber(e.createdAt.getTime()) === input.localDay)
+    .map((e) => e.subject);
+  const fromTakes = input.pendingTakes.map((t) => t.subject);
+  return [...fromEntries, ...fromTakes].filter((s): s is ReflectSubjectRef => !!s);
+}
+
+/**
+ * The pool without the prompts naming a subject answered today. Applied to generatePrompts'
+ * output, after it has decided whether the onboarding seed applies, so a user whose every part and
+ * person is answered gets a general prompt (always in the pool) and never the seed again.
+ */
+function withoutAnsweredSubjects(
+  generated: readonly GeneratedPrompt[],
+  answered: readonly ReflectSubjectRef[],
+): GeneratedPrompt[] {
+  const retired = new Set(answered.map(subjectKey));
+  return generated.filter((p) => !p.subject || !retired.has(subjectKey(p.subject)));
 }
 
 /**
  * Builds the home tab's prompt options. It runs once for the whole app, in
  * HomePromptOptionsProvider (useHomePromptOptionsSource), and home and the prompt detail screen
- * both read that one result, so a key resolves to the same option on both. The input itself
- * moves: the daily prompt is picked from `generated` by `localDay`, so the pick changes when the
- * pool does (the onboarding seed arriving, a part or mention reload, a merge) and at local
- * midnight.
+ * both read that one result, so a key resolves to the same option on both. The daily prompt is
+ * picked from `generated` by `localDay` (pickPrompt), which does not depend on the pool's order:
+ * the pick changes at local midnight, when its subject is answered (`answeredToday`), when it
+ * leaves the pool, or when a prompt that outranks it joins (the onboarding seed arriving, a new
+ * part or mention). A frequency change or a tie returned the other way round moves nothing.
  */
 export function selectHomePromptOptions(input: HomePromptInput): PromptOption[] {
-  const day = pickPrompt(input.generated, input.localDay);
+  const day = pickPrompt(withoutAnsweredSubjects(input.generated, input.answeredToday), input.localDay);
   return buildPromptOptions(
     filterRecordAnswerablePrompts(input.serverPrompts),
     day ? { text: day.text, subject: day.subject } : { text: DEFAULT_DAILY_PROMPT, subject: null },
@@ -45,7 +88,7 @@ export function selectHomePromptOptions(input: HomePromptInput): PromptOption[] 
  * prompt is keyed by its id, which always names the same text. A local prompt is keyed by a
  * slot, not a text: the part, person or entry it names, or `daily` for the subjectless daily
  * prompt. When the daily pick moves (see selectHomePromptOptions), `daily` names the new pick
- * and a subject key can stop resolving. A screen that holds a key across renders, like the
+ * and a subject key can stop resolving: it does as soon as a take on it starts. A screen that holds a key across renders, like the
  * prompt detail screen, must keep the local option it first resolved rather than resolve the key
  * again. It must also store that option with its key and drop it when the key changes, because
  * a route can give the same screen instance a new key. Dropped, not just ignored while the key
@@ -59,13 +102,14 @@ export function promptOptionKey(option: PromptOption): string {
 
 /**
  * True when one take answers `option` for good, so the prompt screen can say it was answered.
- * That covers a server prompt, which the take's submit marks answered, and the first-session
- * lead about the entry itself, which leaves home once the take's entry lands (it needs exactly
- * one entry). Home keeps offering every other local option (the day's pick, with or without a
- * part or mention), so a take never closes those.
+ * That covers a server prompt, which the take's submit marks answered; the first-session lead
+ * about the entry itself, which leaves home once the take's entry lands (it needs exactly one
+ * entry); and the day's pick about a part or person, whose subject the take retires for the rest
+ * of the local day (subjectsAnsweredToday, GOO-910). Only the subjectless daily prompt stays on
+ * offer after a take, so a take never closes that one.
  */
 export function answersOnce(option: PromptOption): boolean {
-  return option.id !== null || option.subject?.kind === 'entry';
+  return option.id !== null || option.subject !== null;
 }
 
 /** The option a key names in `options`, or null: a server prompt that has retired, or a local

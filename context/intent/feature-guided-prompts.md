@@ -17,8 +17,14 @@ each, and every card carries its own Record action.
    you have mentioned** ("What is *the Inner Critic* trying to protect you from?",
    "What's alive in your relationship with *Sam* right now?"). This rotates at local
    midnight and stays the same within the day, so the daily question does not change
-   each time you open the app. It is always present as the last option, so there is
-   never a state with nothing to answer.
+   each time you open the app, nor when a recording reorders your parts and people.
+   The one thing that moves it within the day is answering it: once a take on a part
+   or person stops, that part or person is not the daily question again until the
+   next day, and the card moves to another of them or to a general question. (Known
+   limit: the question is drawn from your 20 most frequent parts and 20 most frequent
+   people, so a recording that pushes the day's subject out of its top 20 also moves
+   the card, though never to someone already answered that day.) It is always present
+   as the last option, so there is never a state with nothing to answer.
 
 **The first one back.** Once a user's very first recording has been analysed, the
 list leads with a prompt that names something found in that entry — a part, or a
@@ -133,7 +139,11 @@ homework.
 - While a generated prompt is showing, a visible option to record a free entry
   instead is available, and using it produces an entry attributed to no prompt.
 - The daily reflective prompt is drawn from the user's own parts and mentioned
-  people where any exist, and does not change within a local calendar day.
+  people where any exist, and does not change within a local calendar day unless
+  its part or person is answered. A part or person answered that day, or with a take
+  on it still pending, is not the daily prompt again until the next local day. When
+  every one of them has been answered, the daily prompt is a general question, never
+  the onboarding seed.
 - A user with no parts and no mentions still sees a prompt shaped by their
   onboarding answers; that seeded prompt disappears once real material exists.
 - The onboarding answer used to seed prompts never appears in the parts catalogue.

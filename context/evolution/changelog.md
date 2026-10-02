@@ -1,5 +1,39 @@
 # Changelog
 
+## 2026-10-01 — The day's card stops re-offering the person you just answered (GOO-910)
+
+- Home's daily fallback card read "…with Rowan", then "…with Arlo" after a take on Rowan, then
+  "…with Rowan" again after a take on Arlo. `pickPrompt` was `generated[localDay % length]` over
+  `loadParts`/`loadMentions`, sorted by frequency with no tiebreak. A take raised its subject's
+  frequency, the list reordered, and the same index landed on another person; the Arlo/Rowan tie
+  then came back Arlo-first and the index landed on Rowan. The wording was `TEMPLATES[i % n]`,
+  so it moved with the position too, and `answersOnce` never retired a local daily card.
+- `pickPrompt` now takes the prompt whose key (`kind:id` of its part or person, else its own id)
+  hashes lowest with the day (FNV-1a finished with murmur3's fmix32, ties to the lower key;
+  without the finalizer the `general:0`..`general:3` ranks moved together and the general prompts
+  won a third of the days instead of their share). That is independent of order and of
+  length: sorting by id would fix the order, but a new or merged part still shifts every index,
+  while with the lowest hash a joining prompt moves the pick only if it wins itself. The template
+  comes from a hash of the subject id.
+- A part or person with an entry since local midnight, or a pending take, is dropped from the
+  pool before the pick, after `generatePrompts` has decided on the onboarding seed, so a fully
+  answered day falls to a general prompt, never the seed. Entries now read and carry
+  `subject_kind`/`subject_id` (both selects; the columns predate the letter ones), and the pending
+  card carries its job's subject (`notifyPending` takes the job), so the card leaves the moment
+  the take stops. `answersOnce` holds for a daily part or person card, so its prompt screen
+  reads answered; the subjectless daily card stays on offer. `loadParts`/`loadMentions` add
+  `.order('id')` as a tiebreak. `localDayNumber` moved to `src/utils/localDay.ts`.
+- Tests first: a replay of the report (day 20727; 15 parts, 19 mentions, 4 general; the card
+  starts on Rowan, moves to Arlo once his take stops, and never comes back to him as Rowan then
+  Arlo go 5→6 with the tie flipped) failed on main with the Rowan card back, and passes now, with
+  invariance to reorder and pool growth, a take-after-take replay, and a fair-share test over
+  2,000 days. Known limit, documented in `pickPrompt`: the pool is the top 20 parts and top 20
+  mentions, so a subject evicted from it mid-day takes the card with it. The card leaves when the
+  take stops (the pending card is created at enqueue), not when recording starts. A placeholder
+  entry written after a missed reload keeps the take's subject, so the card does not come back. `src/` and
+  `app/` only.
+  Fingerprint unchanged: `fa6ad6bd` (286 sources) before and after, so it ships over the air.
+
 ## 2026-10-01 — Make a privacy request in the app and get its reference at once (GOO-668)
 
 - New `app/settings/privacy-request.tsx`, linked from Settings, Privacy & data as "Make a privacy

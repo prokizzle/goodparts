@@ -67,7 +67,7 @@ const PARTS: PromptPart[] = [
 /** The daily card's text for this pool on `day`, or undefined when the day's pick names a part. */
 const dailyText = (day: number, { parts = [], seed = null }: { parts?: PromptPart[]; seed?: PromptSeed | null } = {}) =>
   findPromptOption(
-    selectHomePromptOptions({ serverPrompts: [], generated: generatePrompts(parts, [], seed), localDay: day, firstSession: null }),
+    selectHomePromptOptions({ serverPrompts: [], generated: generatePrompts(parts, [], seed), localDay: day, firstSession: null, answeredToday: [] }),
     'daily',
   )?.text;
 

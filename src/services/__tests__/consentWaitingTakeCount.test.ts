@@ -177,7 +177,7 @@ afterEach(() => {
 describe('consentWaitingTakeCount (GOO-676)', () => {
   it('counts a live waiting take for its own account', async () => {
     const { rec, cb } = await launchWaiting([take('1')]);
-    expect(cb.onPending).toHaveBeenLastCalledWith('1', 30, null, 1000, 'consent');
+    expect(cb.onPending).toHaveBeenLastCalledWith('1', 30, null, 1000, 'consent', null);
     await expect(rec.consentWaitingTakeCount()).resolves.toBe(1);
   });
 

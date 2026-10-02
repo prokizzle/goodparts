@@ -97,14 +97,22 @@ it('defers unauthenticated work and parks another account’s take', async () =>
 it('contains callback failures and never notifies a missing or different session', () => {
   callbacks.onPending.mockImplementation(() => { throw new Error('pending'); });
   callbacks.onFailed.mockImplementation(() => { throw new Error('failed'); });
-  drain.notifyPending('1', 10, null, 100, 'u1');
+  const job = { jobId: '1', durationSec: 10, promptId: null, createdAt: 100, uid: 'u1' };
+  drain.notifyPending(job);
   drain.notifyFailed('1', 'failed', 'u1');
   expect(mockCapture).toHaveBeenCalledTimes(2);
-  uid = 'u2'; drain.notifyPending('1', 10, null, 100, 'u1'); drain.notifyFailed('1', 'failed', 'u1');
+  uid = 'u2'; drain.notifyPending(job); drain.notifyFailed('1', 'failed', 'u1');
   runtime.transcriptionCallbacks = null;
-  drain.notifyPending('1', 10, null, 100, 'u1'); drain.notifyFailed('1', 'failed', 'u1');
+  drain.notifyPending(job); drain.notifyFailed('1', 'failed', 'u1');
   expect(callbacks.onPending).toHaveBeenCalledTimes(1);
   expect(callbacks.onFailed).toHaveBeenCalledTimes(1);
+});
+// GOO-910: the pending card carries the subject the take is about, from the job.
+it('hands the pending card the job\'s subject, and null for a take about nothing', () => {
+  drain.notifyPending({ jobId: '1', durationSec: 10, promptId: null, createdAt: 100, uid: 'u1', subject: { kind: 'part', id: 'p1' } });
+  expect(callbacks.onPending).toHaveBeenLastCalledWith('1', 10, null, 100, 'transcribing', { kind: 'part', id: 'p1' });
+  drain.notifyPending({ jobId: '2', durationSec: 10, promptId: 's1', createdAt: 100, uid: 'u1' }, 'consent');
+  expect(callbacks.onPending).toHaveBeenLastCalledWith('2', 10, 's1', 100, 'consent', null);
 });
 it('shows stranded takes without exposing their metadata and captures callback failures', () => {
   drain.notifyStranded('foreign', 123);
@@ -320,7 +328,7 @@ it('still parks a take that simply has no consent, and arms no reconnect listene
 
   expect(runtime.queueState.queue).toHaveLength(0);
   expect(runtime.consentWaiting.has('1')).toBe(true);
-  expect(callbacks.onPending).toHaveBeenCalledWith('1', 10, null, 100, 'consent');
+  expect(callbacks.onPending).toHaveBeenCalledWith('1', 10, null, 100, 'consent', null);
   expect(mockListen).not.toHaveBeenCalled();
 });
 

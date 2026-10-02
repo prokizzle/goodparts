@@ -418,9 +418,11 @@ describe('PromptDetail, resolving the key', () => {
   });
 
   it('(b) keeps a local part option when the pool changes under it', async () => {
+    // The Planner merges into the Critic and leaves the pool. The pick no longer depends on the
+    // pool's order, so a part leaving is what moves it off the Planner (GOO-910).
     const before = [CRITIC, PLANNER];
-    const after = [...before, { id: 'p3', name: 'The Pleaser', roleCategory: 'protector' }];
-    const day = pinDay((d) => homeOption(d, 'part:p9', { parts: before }) !== null && homeOption(d, 'part:p9', { parts: after }) === null);
+    const after = [CRITIC];
+    const day = pinDay((d) => homeOption(d, 'part:p9', { parts: before }) !== null);
     const p9Text = homeOption(day, 'part:p9', { parts: before })!.text;
     mountStore({ parts: before });
     mockRoute.key = 'part:p9';

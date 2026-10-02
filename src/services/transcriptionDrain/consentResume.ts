@@ -21,7 +21,7 @@ export async function resumeConsentWaitingTakes(): Promise<void> {
   const resumedIds = new Set(resumed.map((job) => job.jobId));
   queueRuntime.consentWaiting = new Set([...queueRuntime.consentWaiting].filter((jobId) => !resumedIds.has(jobId)));
   for (const job of resumed) {
-    notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid);
+    notifyPending(job);
     queueRuntime.queueState = enqueue(queueRuntime.queueState, job);
   }
   void drainTranscriptions();

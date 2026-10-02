@@ -222,13 +222,15 @@ export function useRecordingFlow({
 
   useEffect(() => {
     configureTranscription({
-      onPending: (jobId, durationSec, promptId, createdAt, status = 'transcribing') =>
+      onPending: (jobId, durationSec, promptId, createdAt, status = 'transcribing', subject = null) =>
         wiring.current.addPendingTranscription({
           jobId,
           durationSec,
           promptId,
           createdAt,
           status,
+          // Only when it names something, so a card for a take about nothing has no key for it.
+          ...(subject ? { subject } : {}),
         }),
       onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee) => {
         // Resolve-after-insert: saveEntry inserts the real entry (submit_entry +

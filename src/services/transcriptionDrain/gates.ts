@@ -107,7 +107,7 @@ export async function cloudConsentGate(job: TranscriptionJob, transcriber: Trans
     message: 'take waiting for cloud consent',
     data: { jobId: job.jobId },
   });
-  notifyPending(job.jobId, job.durationSec, job.promptId, job.createdAt, job.uid, 'consent');
+  notifyPending(job, 'consent');
   queueRuntime.consentWaiting = new Set([...queueRuntime.consentWaiting, job.jobId]);
   queueRuntime.queueState = parkJob(queueRuntime.queueState, job.jobId);
   return 'continue';

@@ -49,6 +49,17 @@ describe('rowToLetter (GOO-787)', () => {
 });
 
 describe('rowToEntry', () => {
+  // GOO-910: home retires the day's part or person card once an entry about it lands today.
+  it('carries the subject an entry is about, both halves or none', () => {
+    expect(rowToEntry({ ...baseEntry, subject_kind: 'mention', subject_id: 'm1' }).subject).toEqual({ kind: 'mention', id: 'm1' });
+    expect(rowToEntry({ ...baseEntry, subject_kind: 'part', subject_id: 'p1' }).subject).toEqual({ kind: 'part', id: 'p1' });
+    expect(rowToEntry({ ...baseEntry, subject_kind: 'entry', subject_id: 'e0' }).subject).toEqual({ kind: 'entry', id: 'e0' });
+    expect('subject' in rowToEntry(baseEntry)).toBe(false);
+    expect('subject' in rowToEntry({ ...baseEntry, subject_kind: 'part', subject_id: null })).toBe(false);
+    expect('subject' in rowToEntry({ ...baseEntry, subject_kind: null, subject_id: 'p1' })).toBe(false);
+    expect('subject' in rowToEntry({ ...baseEntry, subject_kind: 'constructor', subject_id: 'p1' })).toBe(false);
+  });
+
   it('carries the letter only for a letter entry (GOO-787)', () => {
     expect(rowToEntry({ ...baseEntry, letter_kind: 'to_self_past' }).letter).toEqual({ kind: 'to_self_past' });
     expect('letter' in rowToEntry(baseEntry)).toBe(false);

@@ -2,6 +2,7 @@
 // Kept separate from the network client so they're unit-testable + covered.
 
 import { UNSENT_LETTER_ADDRESSEE_KINDS, type UnsentLetterAddresseeKind } from '../services/unsentLetterAddressee';
+import type { ReflectSubjectKind, ReflectSubjectRef } from '../data/reflectSubject';
 import type {
   EntryLetter,
   JournalEntry,
@@ -35,6 +36,9 @@ export interface EntryRow {
   letter_part_id?: string | null;
   letter_person_id?: string | null;
   letter_addressee_name?: string | null;
+  /** GOO-375's subject reference; read for GOO-910. Optional, as a select may omit it. */
+  subject_kind?: string | null;
+  subject_id?: string | null;
 }
 
 /** The letter columns of an entries row, as a read that wants to know a letter's addressee. */
@@ -156,7 +160,20 @@ export function rowToEntry(r: EntryRow): JournalEntry {
         : undefined,
     analysisError: r.analysis_error ?? undefined,
     ...letterField(r),
+    ...subjectField(r),
   };
+}
+
+// A Set rather than an object literal: the kind is server data, and an object would answer
+// 'constructor' with something truthy (see reflectSubject's PROMPT_TARGET_SUBJECT_KINDS).
+const SUBJECT_KINDS: ReadonlySet<string> = new Set<ReflectSubjectKind>(['insight', 'part', 'mention', 'entry']);
+
+/** The entry's subject, both halves or none (the database's own constraint), and only a kind this
+ *  bundle knows. */
+function subjectField(r: Pick<EntryRow, 'subject_kind' | 'subject_id'>): { subject?: ReflectSubjectRef } {
+  const kind = r.subject_kind;
+  if (!kind || !r.subject_id || !SUBJECT_KINDS.has(kind)) return {};
+  return { subject: { kind: kind as ReflectSubjectKind, id: r.subject_id } };
 }
 
 function letterField(r: EntryLetterColumns): { letter?: EntryLetter } {

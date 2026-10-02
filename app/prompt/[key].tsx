@@ -108,8 +108,9 @@ interface TakeState {
  *
  * A take for this key is this screen's take, whichever screen started it (the provider names the
  * prompt the take in flight answers). "Answered" is claimed only when it is known:
- * - One take answers the frozen option for good (answersOnce: a server prompt, or the
- *   first-session lead about the entry). Home keeps offering every other local prompt, so it is
+ * - One take answers the frozen option for good (answersOnce: a server prompt, the
+ *   first-session lead about the entry, or the day's pick about a part or person, which home
+ *   retires for the rest of the day). Home keeps offering the subjectless daily prompt, so it is
  *   never answered here.
  * - A take for this key really recorded. A tap is not enough: a blocked start names no prompt,
  *   and a failed or cancelled native start never records. A new start for this key withdraws

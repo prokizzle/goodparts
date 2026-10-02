@@ -61,7 +61,7 @@ const seedFor = (uid: string): OnboardingProfile => ({
 
 /** The options for a store with no parts, mentions, server prompts or entries. */
 const emptyStoreOptions = (day: number, seed: PromptSeed | null) =>
-  selectHomePromptOptions({ serverPrompts: [], generated: generatePrompts([], [], seed), localDay: day, firstSession: null });
+  selectHomePromptOptions({ serverPrompts: [], generated: generatePrompts([], [], seed), localDay: day, firstSession: null, answeredToday: [] });
 
 const dailyText = (day: number, seed: PromptSeed | null = null) => findPromptOption(emptyStoreOptions(day, seed), 'daily')?.text;
 
@@ -144,6 +144,46 @@ describe('useHomePromptOptions', () => {
     expect(findPromptOption(result.current.options, 's1')?.text).toBe(s1.text);
   });
 
+  // GOO-910: the daily card about a part or person leaves the moment a take on it is pending, and
+  // stays gone once the take's entry lands, however the take reorders the frequency-sorted lists.
+  it("drops the day's person card at once when a take on it is pending, and keeps it gone", async () => {
+    const rowan = { id: 'a5d3eac2', name: 'Rowan' };
+    const arlo = { id: '8349f6f7', name: 'Arlo' };
+    const kit = { id: 'b0a0c0a0', name: 'Kit' };
+    const parts = Array.from({ length: 3 }, (_, i) => ({ id: `p${i}`, name: `Part ${i}`, roleCategory: 'manager' }));
+    const mentions = [kit, arlo, rowan];
+    const daily = (options: { subject: unknown }[]) => options.at(-1)!;
+    // A day whose card is about one of the people, so a take on it can be played.
+    const day = pinDay((d) => {
+      const pick = daily(selectHomePromptOptions({ serverPrompts: [], generated: generatePrompts(parts, mentions), localDay: d, firstSession: null, answeredToday: [] }));
+      return (pick.subject as { kind?: string } | null)?.kind === 'mention';
+    });
+    store.setState({ parts, mentions });
+    const { result } = await renderOptions();
+    const first = daily(result.current.options);
+    const subject = first.subject as { kind: 'mention'; id: string };
+    expect(subject.kind).toBe('mention');
+
+    // The take starts on that card: its pending card names the subject.
+    const card = { jobId: 'j1', durationSec: 3, promptId: null, createdAt: 1, status: 'transcribing', subject };
+    await act(async () => { store.setState({ pendingTranscriptions: [card] }); });
+    const replaced = daily(result.current.options);
+    expect(replaced.subject).not.toEqual(subject);
+
+    // The take is saved: its entry lands, the pending card goes, and the person's frequency
+    // moves them up the list. Neither brings the card back, nor moves the replacement.
+    const answered = mentions.find((m) => m.id === subject.id)!;
+    await act(async () => {
+      store.setState({
+        pendingTranscriptions: [],
+        entries: [{ id: 'e1', transcript: 'x', status: 'enriched', createdAt: new Date(Date.now()), subject }],
+        mentions: [answered, ...mentions.filter((m) => m !== answered)].reverse(),
+      });
+    });
+    expect(daily(result.current.options)).toEqual(replaced);
+    expect(localDayNumber(Date.now())).toBe(day);
+  });
+
   it('builds the options the home tab builds from the store', async () => {
     const serverPrompts = [
       { id: 's1', type: 'gap_fill', text: 'When that watchful voice speaks, what does it want?', targetKind: 'part', targetId: 'p1' },
@@ -172,7 +212,7 @@ describe('useHomePromptOptions', () => {
     const { result } = await renderOptions();
 
     expect(result.current.options).toEqual(
-      selectHomePromptOptions({ serverPrompts, generated: generatePrompts(parts, mentions), localDay: day, firstSession }),
+      selectHomePromptOptions({ serverPrompts, generated: generatePrompts(parts, mentions), localDay: day, firstSession, answeredToday: [] }),
     );
     expect(result.current.options.map((o) => o.id)).toEqual(['s1', 's3', null]);
   });

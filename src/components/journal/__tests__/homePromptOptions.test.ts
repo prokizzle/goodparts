@@ -1,5 +1,14 @@
-import { selectHomePromptOptions, promptOptionKey, findPromptOption, answersOnce, DEFAULT_DAILY_PROMPT } from '../homePromptOptions';
-import type { GeneratedPrompt, PromptOption } from '../promptGenerator';
+import {
+  selectHomePromptOptions,
+  subjectsAnsweredToday,
+  promptOptionKey,
+  findPromptOption,
+  answersOnce,
+  DEFAULT_DAILY_PROMPT,
+} from '../homePromptOptions';
+import { generatePrompts, GENERAL_PROMPTS, type GeneratedPrompt, type PromptOption } from '../promptGenerator';
+import type { ReflectSubjectRef } from '../../../data/reflectSubject';
+import { localDayNumber } from '../../../utils/localDay';
 
 const server = [
   { id: 's1', type: 'gap_fill', text: 'When the meeting replays at 2am…', targetKind: 'part', targetId: 'p1' },
@@ -13,13 +22,14 @@ describe('selectHomePromptOptions', () => {
       generated: [{ id: 'part:p9', text: 'What is the Critic…?', source: 'part', subject: { kind: 'part', id: 'p9' } }],
       localDay: 0,
       firstSession: null,
+      answeredToday: [],
     });
     expect(out.map((o) => o.id)).toEqual(['s1', null]);
     expect(out[1].subject).toEqual({ kind: 'part', id: 'p9' });
   });
 
   it('falls back to the default text when nothing was generated', () => {
-    const out = selectHomePromptOptions({ serverPrompts: [], generated: [], localDay: 3, firstSession: null });
+    const out = selectHomePromptOptions({ serverPrompts: [], generated: [], localDay: 3, firstSession: null, answeredToday: [] });
     expect(out).toEqual([{ id: null, text: DEFAULT_DAILY_PROMPT, subject: null }]);
   });
 
@@ -33,7 +43,7 @@ describe('selectHomePromptOptions', () => {
       { id: 's4', type: 'enrich', text: 'What is Sam like when things go well?', targetKind: 'person', targetId: 'm1' },
     ];
     const select = (firstSession: PromptOption) =>
-      selectHomePromptOptions({ serverPrompts: ranked, generated: [], localDay: 0, firstSession });
+      selectHomePromptOptions({ serverPrompts: ranked, generated: [], localDay: 0, firstSession, answeredToday: [] });
 
     it('puts a lead about the entry first, then the server prompts in order, then the daily prompt', () => {
       const lead: PromptOption = { id: null, text: 'What more is there to “A long day”?', subject: { kind: 'entry', id: 'e1' } };
@@ -70,10 +80,15 @@ describe('answersOnce', () => {
     expect(answersOnce({ id: null, text: 'x', subject: { kind: 'entry', id: 'e1' } })).toBe(true);
   });
 
-  it('does not hold for a daily slot home keeps offering', () => {
+  // GOO-910: a take on the day's part or person card retires that subject for the rest of the
+  // local day, so the card is answered, not offered again.
+  it("holds for the day's pick about a part or a person", () => {
+    expect(answersOnce({ id: null, text: 'x', subject: { kind: 'part', id: 'p1' } })).toBe(true);
+    expect(answersOnce({ id: null, text: 'x', subject: { kind: 'mention', id: 'm1' } })).toBe(true);
+  });
+
+  it('does not hold for the subjectless daily slot, which home keeps offering', () => {
     expect(answersOnce({ id: null, text: 'x', subject: null })).toBe(false);
-    expect(answersOnce({ id: null, text: 'x', subject: { kind: 'part', id: 'p1' } })).toBe(false);
-    expect(answersOnce({ id: null, text: 'x', subject: { kind: 'mention', id: 'm1' } })).toBe(false);
   });
 });
 
@@ -105,20 +120,171 @@ describe("the day's pick is keyed by its slot, not its text", () => {
     { id: 'part:p9', text: 'about p9', source: 'part', subject: { kind: 'part', id: 'p9' } },
   ];
   const resolve = (generated: GeneratedPrompt[], localDay: number, key: string) =>
-    findPromptOption(selectHomePromptOptions({ serverPrompts: [], generated, localDay, firstSession: null }), key);
+    findPromptOption(selectHomePromptOptions({ serverPrompts: [], generated, localDay, firstSession: null, answeredToday: [] }), key);
 
   it('resolves daily to another text when the seed arrives or the day turns', () => {
-    expect(resolve(generalPool, 0, 'daily')?.text).toBe('general 0');
-    expect(resolve(seededPool, 0, 'daily')?.text).toBe('seed 0');
-    expect(resolve(generalPool, 1, 'daily')?.text).toBe('general 1');
+    const days = Array.from({ length: 30 }, (_, d) => d);
+    expect(days.some((d) => resolve(seededPool, d, 'daily')?.text === 'seed 0' && resolve(generalPool, d, 'daily')?.text !== 'seed 0')).toBe(true);
+    expect(days.some((d) => resolve(generalPool, d, 'daily')?.text !== resolve(generalPool, d + 1, 'daily')?.text)).toBe(true);
   });
 
   it('stops resolving a subject key once the pick moves off it', () => {
-    const grownPool: GeneratedPrompt[] = [
-      ...partPool,
-      { id: 'part:p3', text: 'about p3', source: 'part', subject: { kind: 'part', id: 'p3' } },
-    ];
-    expect(resolve(partPool, 3, 'part:p9')?.text).toBe('about p9');
-    expect(resolve(grownPool, 3, 'part:p9')).toBeNull();
+    const options = (answeredToday: ReflectSubjectRef[]) =>
+      selectHomePromptOptions({ serverPrompts: [], generated: partPool, localDay: 3, firstSession: null, answeredToday });
+    const picked = options([]).at(-1)!;
+    const key = promptOptionKey(picked);
+    expect(picked.subject).not.toBeNull();
+    expect(resolve(partPool, 3, key)).toEqual(picked);
+    expect(findPromptOption(options([picked.subject!]), key)).toBeNull();
+  });
+});
+
+// GOO-910. A part or person answered today, or with a take still pending, is not the day's card
+// again until tomorrow. Retirement filters the pool after generatePrompts has decided on the
+// onboarding seed, so an established user whose every subject is answered gets a general prompt.
+describe("retiring the day's subjects", () => {
+  const critic = { id: 'p1', name: 'the Critic' };
+  const sara = { id: 'm1', name: 'Sara' };
+  const dailyOf = (generated: GeneratedPrompt[], localDay: number, answeredToday: ReflectSubjectRef[]) =>
+    selectHomePromptOptions({ serverPrompts: [], generated, localDay, firstSession: null, answeredToday }).at(-1)!;
+
+  it('never offers a subject answered today, on any day', () => {
+    const generated = generatePrompts([critic], [sara]);
+    for (let day = 0; day < 60; day += 1) {
+      expect(dailyOf(generated, day, [{ kind: 'part', id: 'p1' }]).subject).not.toEqual({ kind: 'part', id: 'p1' });
+      expect(dailyOf(generated, day, [{ kind: 'mention', id: 'm1' }]).subject).not.toEqual({ kind: 'mention', id: 'm1' });
+    }
+  });
+
+  it('gives a general prompt, never the onboarding seed, when every subject is answered', () => {
+    const seed = { firstPart: 'Inner Critic', focus: 'stress' as const };
+    const generated = generatePrompts([critic], [sara], seed);
+    for (let day = 0; day < 60; day += 1) {
+      const daily = dailyOf(generated, day, [{ kind: 'part', id: 'p1' }, { kind: 'mention', id: 'm1' }]);
+      expect(daily.subject).toBeNull();
+      expect(GENERAL_PROMPTS).toContain(daily.text);
+    }
+  });
+
+  it('ignores answered subjects the pool does not hold, and entry or insight subjects', () => {
+    const generated = generatePrompts([critic], [sara]);
+    for (let day = 0; day < 20; day += 1) {
+      expect(dailyOf(generated, day, [{ kind: 'part', id: 'gone' }, { kind: 'entry', id: 'p1' }, { kind: 'insight', id: 'm1' }])).toEqual(
+        dailyOf(generated, day, []),
+      );
+    }
+  });
+});
+
+describe('subjectsAnsweredToday', () => {
+  const noon = new Date(2026, 9, 1, 12).getTime();
+  const today = localDayNumber(noon);
+  const at = (ms: number) => new Date(ms);
+  const rowan: ReflectSubjectRef = { kind: 'mention', id: 'a5d3eac2' };
+  const critic: ReflectSubjectRef = { kind: 'part', id: 'p1' };
+
+  it("collects today's entry subjects and every pending take's subject", () => {
+    const answered = subjectsAnsweredToday({
+      entries: [
+        { createdAt: at(noon), subject: rowan },
+        { createdAt: at(new Date(2026, 9, 1, 0, 0, 1).getTime()), subject: critic },
+        { createdAt: at(noon) },
+      ],
+      pendingTakes: [{ subject: { kind: 'mention', id: '8349f6f7' } }, { subject: null }, {}],
+      localDay: today,
+    });
+    expect(answered).toEqual([rowan, critic, { kind: 'mention', id: '8349f6f7' }]);
+  });
+
+  it('lets a subject answered yesterday, or at an unknown time, be offered again', () => {
+    expect(
+      subjectsAnsweredToday({
+        entries: [
+          { createdAt: at(new Date(2026, 8, 30, 23, 59, 59).getTime()), subject: rowan },
+          { subject: critic },
+        ],
+        pendingTakes: [],
+        localDay: today,
+      }),
+    ).toEqual([]);
+  });
+});
+
+// The replay from GOO-910. Prod, local day 2026-10-01 (day 20727): 15 parts, 19 mentions and the
+// 4 general prompts. Kit leads at 19; Arlo and Rowan tie at 5 and come back in either order, Arlo
+// first at the start. The person records on the Rowan card, Rowan goes to 6 and above Arlo; then on
+// the Arlo card, Arlo goes to 6 and the tie with Rowan comes back either way round. Before the fix
+// the card read Rowan, Arlo, Rowan. The fixture ids are chosen so the day's card starts on Rowan and
+// moves to Arlo, as it did on the device; the real ids are not in the test.
+describe('GOO-910 replay: Rowan, then Arlo, on one day', () => {
+  const LOCAL_DAY = 20727;
+  const ROWAN = { id: '6a99b44c', name: 'Rowan' };
+  const ARLO = { id: '0006fc96', name: 'Arlo' };
+  const KIT = { id: 'b0a0c0a0', name: 'Kit' };
+  const parts = Array.from({ length: 15 }, (_, i) => ({ id: `part-${i}`, name: `Part ${i}` }));
+  const rest = Array.from({ length: 16 }, (_, i) => ({ id: `person-${i}`, name: `Person ${i}` }));
+  const rowanRef: ReflectSubjectRef = { kind: 'mention', id: ROWAN.id };
+  const arloRef: ReflectSubjectRef = { kind: 'mention', id: ARLO.id };
+
+  /** The pool loadMentions hands back, sorted by frequency, with the ties in the given order. */
+  const pool = (top3: { id: string; name: string }[]) => generatePrompts(parts, [...top3, ...rest]);
+  const daily = (top3: { id: string; name: string }[], answeredToday: ReflectSubjectRef[]) =>
+    selectHomePromptOptions({ serverPrompts: [], generated: pool(top3), localDay: LOCAL_DAY, firstSession: null, answeredToday }).at(-1)!;
+
+  it('moves from Rowan to Arlo and never offers Rowan again once his take is pending or saved', () => {
+    // Before the takes: Kit 19, Arlo 5, Rowan 5. The card is Rowan's, whichever way the tie comes.
+    const start = daily([KIT, ARLO, ROWAN], []);
+    expect(start.subject).toEqual(rowanRef);
+    expect(start.text).toContain('Rowan');
+    expect(daily([KIT, ROWAN, ARLO], [])).toEqual(start);
+
+    // The take stops: pending, Rowan still at 5 and below Arlo. Then it is saved: Rowan at 6, above Arlo.
+    const rowanPending = daily([KIT, ARLO, ROWAN], [start.subject!]);
+    const rowanSaved = daily([KIT, ROWAN, ARLO], [start.subject!]);
+    expect(rowanPending.subject).toEqual(arloRef);
+    expect(rowanSaved).toEqual(rowanPending);
+
+    // Recording on the Arlo card: Arlo at 6 too, and the tie comes back either way round.
+    for (const order of [[KIT, ARLO, ROWAN], [KIT, ROWAN, ARLO]]) {
+      const after = daily(order, [rowanRef, rowanSaved.subject!]);
+      expect(after.subject).not.toEqual(rowanRef);
+      expect(after.subject).not.toEqual(arloRef);
+      expect(after.text).not.toContain('Rowan');
+      expect(after.text).not.toContain('Arlo');
+    }
+    expect(daily([KIT, ARLO, ROWAN], [rowanRef, arloRef])).toEqual(daily([KIT, ROWAN, ARLO], [rowanRef, arloRef]));
+  });
+
+  it('never re-offers a person answered earlier that day, take after take, as the list reorders', () => {
+    let mentions = [KIT, ARLO, ROWAN, ...rest];
+    const answered: ReflectSubjectRef[] = [];
+    for (let take = 0; take < 12; take += 1) {
+      const card = selectHomePromptOptions({
+        serverPrompts: [],
+        generated: generatePrompts(parts, mentions),
+        localDay: LOCAL_DAY,
+        firstSession: null,
+        answeredToday: answered,
+      }).at(-1)!;
+      for (const done of answered) expect(card.subject).not.toEqual(done);
+      // The same card whatever the order of the list.
+      expect(
+        selectHomePromptOptions({
+          serverPrompts: [],
+          generated: generatePrompts([...parts].reverse(), [...mentions].reverse()),
+          localDay: LOCAL_DAY,
+          firstSession: null,
+          answeredToday: answered,
+        }).at(-1),
+      ).toEqual(card);
+      if (!card.subject) break;
+      answered.push(card.subject);
+      // The take raises the subject's frequency, which moves it to the top of its list.
+      if (card.subject.kind === 'mention') {
+        const id = card.subject.id;
+        mentions = [...mentions.filter((m) => m.id === id), ...mentions.filter((m) => m.id !== id)];
+      }
+    }
+    expect(answered.length).toBeGreaterThan(1);
   });
 });
