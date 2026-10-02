@@ -216,6 +216,9 @@ The worker drain already has the outbox, the retry ceiling and the confirmation 
     the drain deletes it when nothing live owns it, and settles it as covered when something
     does (GOO-882, `20261001000006`). It needs the worker redeployed and `person:read` on the
     key; until then the rows wait in the inbox.
+  - An anonymous account deleted with no JWT whose merge claim expired unconsumed (an abandoned
+    sign-in) now registers `posthog_person_if_orphan` too; only a consumed claim or one still
+    inside `merge_claim_ttl()` blocks it (GOO-890, folded into GOO-898's `20261002000013`).
 - **Open:**
   - A server-side transfer of the source's purchase to the destination (v2
     `actions/transfer`) would also carry renewals and refunds, GOO-765's NOT COVERED list. It
@@ -223,9 +226,6 @@ The worker drain already has the outbox, the retry ceiling and the confirmation 
     It would also remove a residue erasure leaves: deleting a source customer that still owns an
     un-transferred store subscription cancels nothing at the store, so a later renewal or
     receipt post can recreate the customer under the source uid, and nothing registers it again.
-  - An anonymous account an operator sweeps while an unconsumed claim names it registers no
-    PostHog row, even when that claim expired long ago. GOO-882 scoped it out ("no merge
-    claim"). The drain's ownership check would make including it safe; GOO-890 tracks it.
   - Residual race in `posthog_person_if_orphan`: the delete is queued at PostHog, so a swept
     device that comes back and aliases a new permanent account into the inspected person in the
     seconds between the lookup and the queued delete loses that account's fresh person too. A
