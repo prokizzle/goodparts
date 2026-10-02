@@ -154,7 +154,9 @@ old/unversioned or invalid timestamps so the recording-time prompt obtains a fre
 This device-local record does not claim account-wide withdrawal or authorize old queued work.
 See the [launch evidence checklist](../../../goodparts-web/GOO-654-LAUNCH.md).
 
-Grants are per account (GOO-654 review). The record holds `cloudConsents` keyed by uid; the engine
+Grants are per account (GOO-654 review), and server grants and withdrawals are per app as well
+(GOO-836): a GoodParts withdrawal revokes GoodParts grants only, and another app's withdrawal
+leaves this app's cloud consent standing. The record holds `cloudConsents` keyed by uid; the engine
 choice stays device-wide. The record-time prompt reads the signed-in account's own grant, so a
 second account on the device sees the disclosure and consents itself, and a queued take goes to
 the cloud only on the grant of the owner stamped on it, never the session's. A take re-owned by a

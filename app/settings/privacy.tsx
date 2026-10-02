@@ -157,8 +157,8 @@ export default function PrivacyScreen() {
       </SettingsCard>
       <SettingsCard>
         <View style={styles.cardBody}>
-          <Text style={[type.headline, { color: colors.textPrimary }]}>Account-wide controls</Text>
-          <Text style={[type.body, { color: colors.textSecondary }]}>These controls are enforced by the server across your devices. Withdrawal stops future activity; it does not delete existing entries or cancel a subscription.</Text>
+          <Text style={[type.headline, { color: colors.textPrimary }]}>GoodParts controls</Text>
+          <Text style={[type.body, { color: colors.textSecondary }]}>These controls are enforced by the server across your devices. They cover GoodParts and do not change our other apps; to withdraw for every app, email us. Withdrawal stops future activity; it does not delete existing entries or cancel a subscription.</Text>
           {loadingWithdrawals ? <ActivityIndicator color={colors.primary} style={styles.loader} /> : null}
           {!loadingWithdrawals && !account?.uid ? (
             <TouchableOpacity accessibilityRole="button" activeOpacity={ActiveOpacity} onPress={() => router.push('/settings/sign-in')} style={styles.actionButton}>

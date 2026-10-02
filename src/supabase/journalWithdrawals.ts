@@ -85,9 +85,10 @@ function unreadableWithdrawalRow(rpc: string): Error {
 /**
  * The most active episodes the fallback will accept as a COMPLETE answer.
  *
- * `processing_withdrawals` carries a partial unique index on `(user_id, scope) where
- * reinstated_at is null` (20260920000020), so an account has at most one active episode per
- * scope — two in all. PostgREST truncates any response at `db-max-rows`
+ * `processing_withdrawals` carries a partial unique index on `(user_id, app, scope) where
+ * reinstated_at is null` (20261002000008, GOO-836; `(user_id, scope)` before it), and
+ * `current_processing_withdrawals()` returns GoodParts' episodes only, so the answer holds at
+ * most one active episode per scope — two in all. PostgREST truncates any response at `db-max-rows`
  * (backend/supabase/config.toml sets `max_rows = 1000`) and says nothing about having done
  * so, which makes a full page indistinguishable from a page that merely ran out of rows.
  * Bounding the request far below that cap turns the ambiguity into an assertion that can

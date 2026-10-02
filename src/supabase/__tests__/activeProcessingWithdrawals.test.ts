@@ -177,8 +177,9 @@ describe('the fallback may not read capped history as a complete answer', () => 
   });
 
   it('refuses an answer that fills the bound, because it may have been truncated', async () => {
-    // The partial unique index on (user_id, scope) where reinstated_at is null caps an
-    // account at two active episodes. Filling the bound means the database is not the shape
+    // The partial unique index on (user_id, app, scope) where reinstated_at is null, read
+    // through the GoodParts-only current_processing_withdrawals(), caps the answer at two
+    // active episodes. Filling the bound means the database is not the shape
     // this code believes in, and a gate must refuse rather than guess which rows are missing.
     fallingBackTo(Array.from({ length: 8 }, (_, i) => activeRow('collection', `2026-09-0${i + 1}T00:00:00.000Z`)));
 

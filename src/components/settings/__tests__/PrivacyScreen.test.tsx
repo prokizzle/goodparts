@@ -90,6 +90,15 @@ describe('PrivacyScreen account-wide controls', () => {
     expect(mockActive).toHaveBeenCalledWith(ANON_UID);
   });
 
+  it('names the controls as GoodParts’ own, since withdrawals are per app (GOO-836)', async () => {
+    mockGetAccount.mockResolvedValue(SIGNED_IN);
+    await render(<PrivacyScreen />);
+
+    expect(await screen.findByText('GoodParts controls')).toBeTruthy();
+    expect(screen.queryByText('Account-wide controls')).toBeNull();
+    expect(screen.getByText(/do not change our other apps/)).toBeTruthy();
+  });
+
   it('withdraws for an anonymous session pinned to the uid the user confirmed', async () => {
     mockGetAccount.mockResolvedValue(ANONYMOUS);
     await render(<PrivacyScreen />);

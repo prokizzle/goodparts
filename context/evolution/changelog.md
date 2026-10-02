@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-10-02 — Privacy controls are labelled GoodParts' own (GOO-836)
+
+- Withdrawals of consent are now per app on the server (ADR 021 D3), and the app's withdrawal
+  RPCs (`withdraw_account_processing(scope)`, `reinstate_account_processing(scope)`,
+  `active_processing_withdrawals(uuid)`) mean GoodParts. The privacy screen's card is renamed from
+  "Account-wide controls" to "GoodParts controls" and says it does not change the other apps;
+  withdrawing for every app is by email. JS only; the fingerprint is unchanged (ios
+  `697f86bb…`, 242 sources; android `923b7593…`, 243 sources, before and after).
+- `src/data/account-deletion-scope.json` is regenerated from the backend manifest (the account
+  group's description now says withdrawals are per app and kept by a per-app delete).
+- Ship the OTA promptly after the migration merges (it auto-applies): until a bundle carries the
+  new copy, its "Account-wide controls" withdraw GoodParts only. Confirm with `eas workflow:runs`.
+- `journalWithdrawals.ts`: the fallback-bound comment names the `(user_id, app, scope)` index and
+  the GoodParts-only read that keeps the answer at two active episodes. Comment only.
+
 ## 2026-10-01 — Separate Whisper download policy from recording utilities
 
 - `recordingUtils.ts` mixed PCM capture and transcript helpers with the Whisper model's
