@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-01 — Separate Whisper download policy from recording utilities
+
+- `recordingUtils.ts` mixed PCM capture and transcript helpers with the Whisper model's
+  download URL, retry, disk-space and resume-integrity policy. The cohesive download policy
+  now lives in `whisperDownloadPolicy.ts`; callers and tests import each concern from its
+  owning module. Decision 002 now points to the relocated policy. Behavior is unchanged.
+- GoodParts coverage remains at 100%; all 410 suites and 7,010 tests pass, as does typecheck.
 ## 2026-10-02 — Store-status docs say the 1.0 submission was withdrawn
 
 - `context/intent/project-intent.md` and `docs/android-play-release-runbook.md` no longer say

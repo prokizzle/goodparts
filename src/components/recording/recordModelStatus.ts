@@ -1,5 +1,5 @@
 import type { WhisperPrepState } from '../../hooks/whisperPrepUtils';
-import { MODEL_STORAGE_MESSAGE } from '../../services/recordingUtils';
+import { MODEL_STORAGE_MESSAGE } from '../../services/whisperDownloadPolicy';
 
 /** Clamp a [0,1] progress fraction to an integer percent. */
 function clampedPercent(progress: number): number {

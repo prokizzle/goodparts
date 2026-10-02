@@ -10,12 +10,15 @@ import { isOnline } from './network';
 import { modelCachePath, whisperCacheDir } from './recordingPaths';
 import type { Transcriber, TranscribeOptions } from './transcription/types';
 import {
+  extractTranscription,
+  type WhisperTranscriptionResult,
+} from './recordingUtils';
+import {
   WHISPER_MODEL_FILENAME,
   WHISPER_MODEL_URL,
   WHISPER_MODEL_BYTES,
   WHISPER_DOWNLOAD_STATE,
   WHISPER_DOWNLOAD_MAX_ATTEMPTS,
-  extractTranscription,
   isTransientHttpStatus,
   isRetryableDownloadError,
   hasEnoughDiskForModelDownload,
@@ -24,8 +27,7 @@ import {
   shouldResumeIncompleteDownload,
   looksLikeModelPrefix,
   whisperDownloadBackoffMs,
-  type WhisperTranscriptionResult,
-} from './recordingUtils';
+} from './whisperDownloadPolicy';
 import { RECORDING_MAX_DURATION_SEC } from './recordingTakeLifecycle';
 import { LOCAL_TRANSCRIBE_TIMEOUT_MESSAGE } from './transcriptionRetryPolicy';
 

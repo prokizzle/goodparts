@@ -11,7 +11,7 @@ a product decision, not just an engineering one.
 Constraints that shaped the choice:
 
 - A take can run up to 30 minutes (`RECORDING_MAX_DURATION_SEC = 30 * 60` in
-  `src/services/recordingUtils.ts`), so whatever transcribes it has to handle long,
+  `src/services/recordingTakeLifecycle.ts`), so whatever transcribes it has to handle long,
   pause-heavy speech without cutting off.
 - Recording is foreground-only (see [013](013-recording-surface.md)), so the engine
   cannot assume a long-lived background session.
@@ -41,7 +41,7 @@ Capture and transcription are two separate stages:
 Model and lifecycle:
 
 - Model is `ggml-base.en.bin`, pinned to an immutable whisper.cpp revision SHA
-  (`WHISPER_MODEL_REVISION` in `src/services/recordingUtils.ts`) rather than `main`.
+  (`WHISPER_MODEL_REVISION` in `src/services/whisperDownloadPolicy.ts`) rather than `main`.
   The download cache is validated by exact byte count
   (`WHISPER_MODEL_BYTES = 147964211`, ~148 MB), and `main` moving would silently
   invalidate every cached copy and re-download on each launch.
@@ -131,8 +131,9 @@ development runs against an `eas build --profile development` dev client.
   model as 488 MB — both predating the current implementation. Corrected in the same
   change that added this file, after Copilot flagged the same drift on
   [PR #187](https://github.com/feeling-mindful/goodparts/pull/187). The stale claim had
-  already propagated into three other docs. `src/services/recording.ts` and
-  `src/services/recordingUtils.ts` remain authoritative over any prose.
+  already propagated into three other docs. `src/services/recording.ts`,
+  `src/services/recordingUtils.ts`, `src/services/whisperDownloadPolicy.ts` and their related
+  modules remain authoritative over any prose.
 
 ## Related
 

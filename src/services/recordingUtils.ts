@@ -1,216 +1,4 @@
 import { CONSENT_WITHDRAWN_MESSAGE, isProcessingWithdrawnRefusal } from './consentGate';
-// base.en (≈148 MB) over small.en (≈488 MB): the large first-run download was the
-// single biggest reliability risk — timeouts + OOM on cellular/low-RAM devices and a
-// dead-end during App Review (Guideline 2.1). base.en downloads ~3.3x faster/more
-// reliably with accuracy that stays strong for English journaling.
-export const WHISPER_MODEL_FILENAME = 'ggml-base.en.bin';
-// Pin to an immutable commit SHA, NOT `main`. whisper.cpp periodically re-uploads
-// its ggml files, which changes their byte size. The download cache is validated
-// by exact size (`info.size === WHISPER_MODEL_BYTES`), so when `main` moves the
-// on-disk file no longer matches and the model silently re-downloads on every
-// launch. Pinning the revision freezes both the URL and the expected bytes.
-export const WHISPER_MODEL_REVISION = '5359861c739e955e79d9a303bcbc70fb988958b1';
-export const WHISPER_MODEL_URL = `https://huggingface.co/ggerganov/whisper.cpp/resolve/${WHISPER_MODEL_REVISION}/${WHISPER_MODEL_FILENAME}`;
-// Exact Content-Length of ggml-base.en.bin at the pinned revision. The download
-// cache + post-download integrity check both validate against this exact value.
-export const WHISPER_MODEL_BYTES = 147964211;
-export const WHISPER_DOWNLOAD_STATE = 'download-state.json';
-
-// --- Whisper model download retry (GOODPARTS-IOS-12) -----------------------
-// Hugging Face's CDN intermittently answers the model GET with a transient 5xx /
-// gateway timeout (a 504 was the observed first-run failure). A single-attempt
-// download then dead-ends the entire onboarding — the exact App Review 2.1 risk.
-// A small BOUNDED retry with exponential backoff + full jitter clears the
-// overwhelming majority of these without hammering the origin.
-
-/** Total download attempts (initial try + retries) before surfacing an error. */
-export const WHISPER_DOWNLOAD_MAX_ATTEMPTS = 4;
-/** First-retry backoff; doubles each attempt, capped at the max below. */
-export const WHISPER_DOWNLOAD_BACKOFF_BASE_MS = 1000;
-/** Ceiling for a single backoff wait so a stuck origin can't wedge onboarding. */
-export const WHISPER_DOWNLOAD_BACKOFF_MAX_MS = 15000;
-
-/**
- * Whether an HTTP status from a COMPLETED download is transient and worth
- * retrying. `downloadAsync()` RESOLVES (does not reject) on non-2xx and writes
- * the error-page body to disk, so the caller must inspect the status itself.
- * Retries gateway/server errors (5xx), request timeout (408), too-early (425),
- * rate-limit (429), and range-not-satisfiable (416); everything else
- * (2xx/3xx/other 4xx) is treated as terminal.
- *
- * 416 is included because it is the signature of a resume sent with stale/invalid
- * resumeData: the caller drops resumeData and restarts fresh on any non-2xx, so a
- * 416 is recoverable by a clean re-download rather than a dead-end.
- */
-export function isTransientHttpStatus(status: number): boolean {
-  if (status === 408 || status === 416 || status === 425 || status === 429) return true;
-  return status >= 500 && status <= 599;
-}
-
-// Substrings that mark a THROWN download rejection as a transient network fault.
-// Matched case-insensitively against the error message. Covers the wrapped
-// NSError descriptions RN surfaces on iOS ("Could not connect to the server.",
-// "A server with the specified hostname could not be found.", "The network
-// connection was lost.") and the java.net forms on Android ("Failed to connect
-// to …", "Unable to resolve host …"). The `connect` STEM (not `connection`) is
-// deliberate: it also matches "could not connect to" / "cannot connect to host".
-const RETRYABLE_DOWNLOAD_ERROR_PATTERNS = [
-  'network request failed',
-  'connect', // connection / could not connect to / cannot connect to host
-  'econnreset',
-  'econnrefused',
-  'socket',
-  'timeout',
-  'timed out',
-  'gateway',
-  'hostname',
-  'resolve host', // Android DNS failure ("Unable to resolve host")
-  'could not be found', // iOS NSURLErrorCannotFindHost
-  'dns',
-  'offline', // "The Internet connection appears to be offline."
-  // A completed-but-wrong-size body: re-downloading fresh usually clears it.
-  'the voice model download was incomplete',
-];
-
-/**
- * Decide whether a THROWN download error (a rejected `downloadAsync()`/native
- * fault) is transient and worth retrying. Unknown/fatal errors (e.g. no disk
- * space) return false so the loop surfaces them immediately instead of looping.
- */
-export function isRetryableDownloadError(error: unknown): boolean {
-  const message = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
-  if (!message) return false;
-  // GOO-501: a disk-full write can wrap a message that also matches a broad
-  // network pattern (e.g. "download failed: No space left on device" contains
-  // "resolve host"-adjacent noise on some OEMs). Storage failures are never
-  // transient — retrying cannot free disk space — so they win outright.
-  if (isStorageError(error)) return false;
-  return RETRYABLE_DOWNLOAD_ERROR_PATTERNS.some((pattern) => message.includes(pattern));
-}
-
-// ---------------------------------------------------------------------------
-// GOO-501 — free-space gate for the ~148 MB whisper model download. Without it
-// an ENOSPC write failed terminally and the copy blamed Wi-Fi.
-// ---------------------------------------------------------------------------
-
-/**
- * Write headroom demanded beyond the model's remaining bytes: temp-file slack,
- * resume bookkeeping, and room so the download doesn't wedge the device at
- * 0 bytes free. With the 148 MB model this puts a fresh download's requirement
- * at ~198 MB — the "about 200 MB" the user-facing copy quotes.
- */
-export const WHISPER_DOWNLOAD_HEADROOM_BYTES = 50 * 1024 * 1024;
-
-/**
- * Whether the device has room to download the rest of the model. Resuming a
- * partial file only needs the REMAINING bytes plus headroom — demanding the
- * full budget again would wrongly block the resume that finishes the last few
- * MB. `freeBytes: null` means the free-space probe itself failed; fail OPEN so
- * a probe error never blocks a download the disk could actually hold (a real
- * shortage still surfaces as ENOSPC from the write, classified below).
- */
-export function hasEnoughDiskForModelDownload(
-  freeBytes: number | null,
-  alreadyDownloadedBytes: number
-): boolean {
-  if (freeBytes == null) return true;
-  const remaining = Math.max(WHISPER_MODEL_BYTES - alreadyDownloadedBytes, 0);
-  return freeBytes >= remaining + WHISPER_DOWNLOAD_HEADROOM_BYTES;
-}
-
-// Platform disk-full signatures: POSIX ENOSPC (errno 28) as Android/Linux and
-// iOS surface it, iOS's NSFileWriteOutOfSpaceError, and the plainer phrasings
-// OEM download stacks wrap around them.
-const STORAGE_ERROR_PATTERNS = [
-  'enospc',
-  'no space left',
-  'out of space',
-  'not enough space',
-  // Also matches MODEL_STORAGE_MESSAGE itself, so the stable copy re-entering
-  // the classifier (a wrapped rethrow) still reads as a storage failure.
-  'not enough free space',
-  'disk full',
-  'storage full',
-  'nsfilewriteoutofspaceerror',
-];
-
-/** Whether a thrown download/write error is a disk-space failure. */
-export function isStorageError(error: unknown): boolean {
-  const message = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
-  if (!message) return false;
-  return STORAGE_ERROR_PATTERNS.some((pattern) => message.includes(pattern));
-}
-
-/**
- * The stable user-facing storage message. recording.ts throws it (pre-check and
- * ENOSPC classification) and recordModelStatus passes it through verbatim so the
- * failure card blames storage instead of Wi-Fi.
- */
-export const MODEL_STORAGE_MESSAGE =
-  'Not enough free space for the voice model. Free up about 200 MB and tap the mic to retry.';
-
-/**
- * Keep only a genuine partial download for a range resume. Empty or oversized
- * files cannot be continued safely and must restart from zero.
- */
-export function shouldResumeIncompleteDownload(
-  downloadedBytes: number,
-  expectedBytes: number,
-): boolean {
-  return downloadedBytes > 0 && downloadedBytes < expectedBytes;
-}
-
-/**
- * The first four bytes of a ggml model, base64-encoded: `6c 6d 67 67` ("lmgg", the ggml magic
- * stored little-endian). Verified against the pinned revision itself with a ranged request
- * rather than taken from documentation.
- */
-export const WHISPER_MODEL_MAGIC_BASE64 = 'bG1nZw==';
-
-/**
- * Whether a retained prefix is plausibly the model rather than something else left at that path.
- *
- * Length alone cannot tell them apart. The OLD downloader wrote whatever the response body
- * contained, so a process that died before its status check could leave an HTML or JSON error
- * page at this URI — non-empty and far under the expected size, which reads as a perfectly good
- * resume prefix. The range downloader would then request the next range from that body's length
- * and append real model bytes after it, reaching EXACTLY the expected size with a corrupt file.
- * The final size check passes, `isWhisperModelDownloaded` reports ready, and the failure surfaces
- * much later as an unexplained native init error.
- *
- * Checking the magic closes that without discarding what the resume is for: a genuine partial
- * download — including an orphan prefix from the old Android downloader — starts with these bytes,
- * and an error page does not.
- *
- * Deliberately NOT a whole-file checksum. The digest of a partial file is unknown by definition,
- * so it could only validate the completed model, which is exactly when it is too late to avoid
- * having downloaded 148 MB onto a bad prefix.
- */
-export function looksLikeModelPrefix(firstBytesBase64: string | null): boolean {
-  return firstBytesBase64 === WHISPER_MODEL_MAGIC_BASE64;
-}
-
-/**
- * Exponential backoff (ms) with FULL jitter for the just-failed 1-indexed
- * attempt. Full jitter (a random point in [0, capped]) de-synchronizes a fleet
- * of first-run installs all recovering from the same HF outage, avoiding a
- * thundering-herd retry spike against the origin.
- */
-export function whisperDownloadBackoffMs(
-  attempt: number,
-  random: () => number = Math.random,
-  base: number = WHISPER_DOWNLOAD_BACKOFF_BASE_MS,
-  max: number = WHISPER_DOWNLOAD_BACKOFF_MAX_MS,
-): number {
-  const exponential = base * 2 ** (attempt - 1);
-  const capped = Math.min(exponential, max);
-  return Math.floor(clampFraction(random()) * capped);
-}
-
-/** Clamp a fraction to [0,1]. */
-export function clampFraction(fraction: number): number {
-  return Math.min(Math.max(fraction, 0), 1);
-}
 
 /** Mic capture format: 16 kHz, 16-bit, mono — what the WAV is built at and what
  *  whisper expects. One sample is two bytes, so bytes ÷ 32 000 = seconds. */
@@ -257,24 +45,14 @@ export function pcmCaptureTuning(os: string): PcmCaptureTuning {
   return { bufferSize: DEFAULT_PCM_BUFFER_BYTES, stopDrainMs: 0 };
 }
 
-/**
- * Shown when the native mic stream cannot be initialised (mic held exclusively by
- * another app, HAL refusal, unsupported config). Before GOO-483 the Android init()
- * rejection was unawaited, so the UI ran a timer for the whole take and then said
- * "Didn't catch any speech".
- */
+/** Shown when the native mic stream cannot be initialised. */
 export const PCM_INIT_FAILED_MESSAGE =
   'Could not start recording. The microphone is unavailable right now. Please try again.';
 
 /**
- * Narrow an unknown caught value to a user-facing string. Falls back to
- * `fallback` when the value can't be coerced to a meaningful message.
- *
- * Server REFUSALS are translated before the raw message is used (GOO-684). This function
- * otherwise passes `error.message` through verbatim, which is right for copy the server wrote
- * for a person but wrong for a policy code: a withdrawn account would be shown the bare token
- * `processing_withdrawn [code=P0001]`. Handled here rather than at each call site because this
- * is the one place every caught recording error is turned into words.
+ * Narrow an unknown caught value to a user-facing string. Falls back when the value
+ * can't be coerced to a meaningful message. Server refusals are translated here so a
+ * withdrawn account does not see the raw policy code.
  */
 export function normalizeRecordingError(error: unknown, fallback: string): string {
   if (isProcessingWithdrawnRefusal(error)) return CONSENT_WITHDRAWN_MESSAGE;
@@ -289,10 +67,8 @@ export interface WhisperTranscriptionResult {
 }
 
 /**
- * Strip whisper.cpp's non-speech annotations. It emits bracketed/parenthesized
- * markers for non-speech audio — e.g. "[BLANK_AUDIO]", "[ Silence ]", "(music)"
- * — which should never become journal content. A transcript that is ONLY such
- * markers means nothing was said, so it collapses to an empty string.
+ * Strip whisper.cpp's non-speech annotations. A transcript that is ONLY such markers
+ * means nothing was said, so it collapses to an empty string.
  */
 export function stripNonSpeechMarkers(text: string): string {
   return text
@@ -302,22 +78,15 @@ export function stripNonSpeechMarkers(text: string): string {
     .trim();
 }
 
-/**
- * Pull the transcription string out of whisper.rn's result shape, which
- * has historically used both `result` and `text` keys depending on the
- * underlying ggml build. Returns the first candidate that has real speech
- * after non-speech markers are stripped — `??` would treat an empty-string
- * `result` as present and drop a valid `text` fallback, and a "[BLANK_AUDIO]"
- * candidate would otherwise be saved as an entry.
- */
+/** Select the first transcription field containing speech after marker removal. */
 export function extractTranscription(
   result: WhisperTranscriptionResult | null | undefined
 ): string {
   if (!result) return '';
   const candidates = [result.result, result.text];
-  for (const c of candidates) {
-    if (typeof c === 'string') {
-      const cleaned = stripNonSpeechMarkers(c);
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string') {
+      const cleaned = stripNonSpeechMarkers(candidate);
       if (cleaned) return cleaned;
     }
   }

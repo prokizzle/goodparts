@@ -1,5 +1,5 @@
 import { recordModelStatus } from '../recordModelStatus';
-import { MODEL_STORAGE_MESSAGE } from '../../../services/recordingUtils';
+import { MODEL_STORAGE_MESSAGE } from '../../../services/whisperDownloadPolicy';
 
 describe('recordModelStatus', () => {
   it('is ready only when prep reaches ready', () => {

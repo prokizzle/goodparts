@@ -1,5 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import { WHISPER_MODEL_FILENAME } from './recordingUtils';
+import { WHISPER_MODEL_FILENAME } from './whisperDownloadPolicy';
 
 /** Base name for per-recording temp WAV files (`recording-<jobId>.wav`). */
 export const RECORDING_WAV_PREFIX = 'recording';

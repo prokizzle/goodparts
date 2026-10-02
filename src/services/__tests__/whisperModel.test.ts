@@ -1,6 +1,6 @@
 import * as FS from 'expo-file-system/legacy';
 import * as Sentry from '@sentry/react-native';
-import { WHISPER_MODEL_BYTES as SIZE, WHISPER_MODEL_URL as URL, WHISPER_MODEL_FILENAME, MODEL_STORAGE_MESSAGE, WHISPER_DOWNLOAD_MAX_ATTEMPTS, WHISPER_DOWNLOAD_HEADROOM_BYTES as HEADROOM } from '../recordingUtils';
+import { WHISPER_MODEL_BYTES as SIZE, WHISPER_MODEL_URL as URL, WHISPER_MODEL_FILENAME, MODEL_STORAGE_MESSAGE, WHISPER_DOWNLOAD_MAX_ATTEMPTS, WHISPER_DOWNLOAD_HEADROOM_BYTES as HEADROOM } from '../whisperDownloadPolicy';
 
 const mockInit = jest.fn();
 const mockFile = jest.fn();

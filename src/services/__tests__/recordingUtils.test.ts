@@ -1,12 +1,4 @@
 import {
-  WHISPER_MODEL_FILENAME,
-  WHISPER_MODEL_URL,
-  WHISPER_MODEL_BYTES,
-  WHISPER_DOWNLOAD_STATE,
-  WHISPER_DOWNLOAD_MAX_ATTEMPTS,
-  WHISPER_DOWNLOAD_BACKOFF_BASE_MS,
-  WHISPER_DOWNLOAD_BACKOFF_MAX_MS,
-  clampFraction,
   PCM_SAMPLE_RATE,
   ANDROID_PCM_BUFFER_BYTES,
   ANDROID_PCM_STOP_DRAIN_MS,
@@ -17,6 +9,16 @@ import {
   normalizeRecordingError,
   extractTranscription,
   stripNonSpeechMarkers,
+} from '../recordingUtils';
+import {
+  WHISPER_MODEL_FILENAME,
+  WHISPER_MODEL_URL,
+  WHISPER_MODEL_BYTES,
+  WHISPER_DOWNLOAD_STATE,
+  WHISPER_DOWNLOAD_MAX_ATTEMPTS,
+  WHISPER_DOWNLOAD_BACKOFF_BASE_MS,
+  WHISPER_DOWNLOAD_BACKOFF_MAX_MS,
+  clampFraction,
   isTransientHttpStatus,
   isRetryableDownloadError,
   hasEnoughDiskForModelDownload,
@@ -25,7 +27,7 @@ import {
   WHISPER_DOWNLOAD_HEADROOM_BYTES,
   shouldResumeIncompleteDownload,
   whisperDownloadBackoffMs,
-} from '../recordingUtils';
+} from '../whisperDownloadPolicy';
 import {
   ANDROID_AUTO_STOP_GRACE_MS,
   RECORDING_MAX_DURATION_SEC,
