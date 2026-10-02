@@ -59,11 +59,16 @@ jest.mock('../SettingsRow', () => {
 });
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../PaywallView', () => ({ PaywallView: () => null }));
+const mockRestorePurchases = jest.fn();
+const mockTrackRestored = jest.fn();
+jest.mock('../../../services/funnelMetrics', () => ({
+  trackPurchaseRestored: (id: string | null) => mockTrackRestored(id),
+}));
 jest.mock('../../../revenuecat/provider', () => ({
   useRevenueCat: () => ({
     isPro: mockIsPro,
     customerInfo: null,
-    restorePurchases: jest.fn(),
+    restorePurchases: mockRestorePurchases,
     refreshCustomerInfo: jest.fn().mockResolvedValue(undefined),
   }),
 }));
@@ -386,6 +391,52 @@ describe('SettingsTab', () => {
       ),
     );
     expect(mockOpenBrowser).not.toHaveBeenCalled();
+  });
+
+  it('runs one restore and counts one purchase_restored for a double tap (GOO-776)', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      let finish: (info: unknown) => void = () => {};
+      mockRestorePurchases.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+      await render(<SettingsTab />);
+      await act(async () => {
+        fireEvent.press(screen.getByText('Restore purchases'));
+        fireEvent.press(screen.getByText('Restore purchases'));
+      });
+      await act(async () => {
+        finish({ entitlements: { active: { pro: { productIdentifier: 'com.feelingmindful.goodparts.monthly' } } } });
+      });
+
+      expect(mockRestorePurchases).toHaveBeenCalledTimes(1);
+      expect(mockTrackRestored).toHaveBeenCalledTimes(1);
+    } finally {
+      alert.mockRestore();
+    }
+  });
+
+  it('counts purchase_restored only when the restore brings the entitlement back (GOO-776)', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      await render(<SettingsTab />);
+      mockRestorePurchases.mockResolvedValueOnce({ entitlements: { active: {} } });
+      await fireEvent.press(screen.getByText('Restore purchases'));
+      await waitFor(() => expect(alert).toHaveBeenCalledWith('No purchases found', expect.any(String)));
+      expect(mockTrackRestored).not.toHaveBeenCalled();
+
+      mockRestorePurchases.mockResolvedValueOnce({
+        entitlements: { active: { pro: { productIdentifier: 'com.feelingmindful.goodparts.monthly' } } },
+      });
+      await fireEvent.press(screen.getByText('Restore purchases'));
+      await waitFor(() => expect(alert).toHaveBeenCalledWith('Restore complete', expect.any(String)));
+      expect(mockTrackRestored.mock.calls).toEqual([['com.feelingmindful.goodparts.monthly']]);
+
+      mockRestorePurchases.mockRejectedValueOnce(new Error('offline'));
+      await fireEvent.press(screen.getByText('Restore purchases'));
+      await waitFor(() => expect(alert).toHaveBeenCalledWith('Restore failed', expect.any(String)));
+      expect(mockTrackRestored).toHaveBeenCalledTimes(1);
+    } finally {
+      alert.mockRestore();
+    }
   });
 
   it('renders the entry and part counts in tabular figures', async () => {

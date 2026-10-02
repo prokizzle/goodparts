@@ -20,6 +20,7 @@ import { isPurchaseUserCancelled } from '../../src/revenuecat/errors';
 import { manageSubscriptionFallback } from '../../src/revenuecat/storeCopy';
 import { createLinkTaps } from '../../src/services/openExternalLink';
 import { PaywallView } from '../../src/components/PaywallView';
+import { trackPurchaseRestored } from '../../src/services/funnelMetrics';
 import { getReminders, formatReminderSummary, DEFAULT_REMINDERS } from '../../src/services/reminderPreferences';
 import { getAppLock, DEFAULT_APP_LOCK } from '../../src/services/appLockPreferences';
 import { getAppearance, DEFAULT_APPEARANCE, type ThemeScheme, type TextSize } from '../../src/services/appearancePreferences';
@@ -192,13 +193,19 @@ export default function SettingsTab() {
     }
   }, [isPro, openStoreLink]);
 
+  // Synchronous: `restoring` lands a render late, and a second tap must not run a second restore.
+  const restoringRef = useRef(false);
   const handleRestore = useCallback(async () => {
+    if (restoringRef.current) return;
+    restoringRef.current = true;
     setRestoring(true);
     try {
       const info = await restorePurchases();
       // restorePurchases resolves even when nothing was restored — only claim
       // success if the entitlement is actually active afterward.
-      if (info.entitlements.active[ENTITLEMENT_ID]) {
+      const restored = info.entitlements.active[ENTITLEMENT_ID];
+      if (restored) {
+        trackPurchaseRestored(restored.productIdentifier);
         Alert.alert('Restore complete', 'Your purchases have been restored.');
       } else {
         Alert.alert('No purchases found', 'No active subscription was found to restore.');
@@ -206,6 +213,7 @@ export default function SettingsTab() {
     } catch (e) {
       if (!isPurchaseUserCancelled(e)) Alert.alert('Restore failed', 'Restore could not be completed. Please try again.');
     } finally {
+      restoringRef.current = false;
       setRestoring(false);
     }
   }, [restorePurchases]);
@@ -482,7 +490,7 @@ export default function SettingsTab() {
       >
         {/* Its own window, above any security notice banner: the real top inset (GOO-913). */}
         <ModalSafeArea>
-          <PaywallView onDismiss={() => setPaywallVisible(false)} />
+          <PaywallView source="settings" onDismiss={() => setPaywallVisible(false)} />
         </ModalSafeArea>
       </Modal>
     </View>

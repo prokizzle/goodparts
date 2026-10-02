@@ -29,7 +29,14 @@ export const CLOUD_DISCLOSURE_SHA256 = 'f5bb9ac42e7c6a790bbd950f11d149997dd3c86a
 /** The app column every GoodParts grant carries until the JWT has an app claim (GOO-857). */
 export const CONSENT_APP = 'goodparts';
 
-export type ConsentKind = 'collection' | 'sharing';
+/**
+ * `analytics` is read for the analytics consent gate (GOO-776, analyticsConsentState.ts). No build
+ * registers an analytics disclosure yet, and the database's kind check does not admit one, so no
+ * such row exists today; reading it now means the gate opens the day one is recorded.
+ */
+export type ConsentKind = 'collection' | 'sharing' | 'analytics';
+
+const KNOWN_KINDS: ReadonlySet<string> = new Set<ConsentKind>(['collection', 'sharing', 'analytics']);
 
 /** One row of `my_consents()` or one receipt of `grant_consent`, as this build reads it. */
 export interface LedgerConsent {
@@ -97,7 +104,7 @@ function toLedgerConsent(rpc: string, row: unknown): LedgerConsent | null {
   if (typeof row !== 'object' || row === null) throw unreadable(rpc);
   const r = row as Record<string, unknown>;
   if (typeof r.kind !== 'string') throw unreadable(rpc);
-  if (r.kind !== 'collection' && r.kind !== 'sharing') return null;
+  if (!KNOWN_KINDS.has(r.kind)) return null;
   if (
     typeof r.id !== 'number' ||
     typeof r.app !== 'string' ||
@@ -109,7 +116,7 @@ function toLedgerConsent(rpc: string, row: unknown): LedgerConsent | null {
   }
   return {
     id: r.id,
-    kind: r.kind,
+    kind: r.kind as ConsentKind,
     app: r.app,
     version: r.version,
     grantedAt: r.granted_at,

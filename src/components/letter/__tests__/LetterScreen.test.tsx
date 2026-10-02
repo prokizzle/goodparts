@@ -298,6 +298,7 @@ describe('a typed letter', () => {
     await fireEvent.press(saveButton());
     expect(await screen.findByText(SAVE_GATE_MESSAGE)).toBeTruthy();
     expect(showPaywall).toHaveBeenCalledTimes(1);
+    expect(showPaywall).toHaveBeenCalledWith('trial_gate');
   });
 
   it('says the account changed when it moved while the save was in flight', async () => {

@@ -1,5 +1,40 @@
 # Changelog
 
+## 2026-10-02 — Funnel events behind an analytics consent gate (GOO-776)
+
+- The eight funnel events from 030 are wired: `app_opened` (`src/hooks/useAppOpenedMetric.ts`,
+  mounted in `app/_layout.tsx`), `onboarding_completed` (`useOnboardingFlow.ts`),
+  `first_session_started` / `first_session_completed` (`RecordingProvider.tsx`),
+  `paywall_viewed` and `purchase_*` (`PaywallView.tsx`, Settings restore). Call sites go through
+  `src/services/funnelMetrics.ts`; once-per-install flags are `src/services/analyticsOnce.ts`.
+- Decision 034 amends 030's properties to product metadata only: `source` enums, and
+  `product_id` / `period` on purchases. `paywall_viewed` gains `upgrade_button` for the top
+  bar's Pro button, so `showPaywall` now takes its source.
+- Analytics consent gate: `src/services/analyticsConsentState.ts` (pure) and
+  `analyticsConsent.ts`, fed by `consentLedger.restore()`, which now reads `analytics` ledger
+  rows. No analytics disclosure is registered, so the state stays `none` and no PostHog client is
+  ever built. Needs Nick: analytics consent disclosure text and UI, then a backend migration
+  widening the ledger's kind check.
+- `posthog.ts` builds the client only on a grant, opts in or out with consent (re-asserting it
+  after every `reset()`), and captures nothing until the account's identify has landed.
+  `posthogConfig.ts` adds `defaultOptIn: false`, identified-only profiles, flags, remote config,
+  surveys and exception autocapture off, a minimal `customAppProperties`, and the allowlisting
+  `before_send` in `src/services/posthogBeforeSend.ts`. `posthogCapture.ts` also refuses the
+  Sentry scrubber's content keys.
+- Review fixes: `cold_start` waits for captures to open (consent and the identify landed, via
+  `onPostHogCaptureOpen`), so a grant that beats the provider's identify no longer loses it. A
+  grant identifies only the account it belongs to. A withdrawal or decline in a process with no
+  client builds one opted out to empty what an earlier process persisted. An unreadable ledger
+  pauses capture without purging. A grant before `configurePostHog()` still builds the client.
+  Restore in the paywall and Settings ignores a second tap while one is running.
+- Second review round: a take before the journal has loaded claims no first-session flag
+  (`journalHistory` is `unknown`). `purchase_started` counts once the provider's preflight passes
+  (`onReachStore`), not on the tap. A withdrawal in Privacy & data closes the analytics gate at
+  once. Sign-out clears the ledger's foreground watch.
+- `syncGoodPartsPostHogUser` reports success when no client exists (nothing to reset), so the
+  provider no longer marks the reset failed before consent and skip a later claim's alias.
+- OTA-safe: `src/` and `app/` only, fingerprint `fa6ad6bd` (286 sources) unchanged.
+
 ## 2026-10-02 — The in-app security notice banner (GOO-913)
 
 - `src/components/securityNotice/SecurityNoticeFrame.tsx`, mounted in `app/_layout.tsx` inside

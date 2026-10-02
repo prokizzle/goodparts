@@ -25,6 +25,14 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../../services/accountAuth', () => ({ getAccount: jest.fn() }));
 jest.mock('../../../services/transcriptionPreference', () => ({ forgetCloudConsent: jest.fn() }));
+const mockNoteAnalyticsWithdrawn = jest.fn();
+jest.mock('../../../services/analyticsConsent', () => ({
+  noteAnalyticsProcessingWithdrawn: (uid: string) => mockNoteAnalyticsWithdrawn(uid),
+}));
+const mockSyncConsentLedger = jest.fn(async (_uid: string) => {});
+jest.mock('../../../services/consentLedger', () => ({
+  syncConsentLedger: (uid: string) => mockSyncConsentLedger(uid),
+}));
 jest.mock('../../../supabase/journal', () => ({
   activeProcessingWithdrawals: jest.fn(),
   withdrawAccountProcessing: jest.fn(),
@@ -107,6 +115,22 @@ describe('PrivacyScreen account-wide controls', () => {
     expect(mockForget).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['collection', 'Withdraw future collection'],
+    ['optional_sharing', 'Withdraw optional sharing'],
+  ])('closes the analytics gate at once on a %s withdrawal, then re-reads the ledger (GOO-776)', async (scope, label) => {
+    mockGetAccount.mockResolvedValue(SIGNED_IN);
+    await render(<PrivacyScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: label }));
+
+    confirmLastAlert();
+
+    await waitFor(() => expect(mockSyncConsentLedger).toHaveBeenCalledWith(SIGNED_IN_UID));
+    expect(mockWithdraw).toHaveBeenCalledWith(scope, SIGNED_IN_UID);
+    expect(mockNoteAnalyticsWithdrawn).toHaveBeenCalledWith(SIGNED_IN_UID);
+    expect(mockWithdraw.mock.invocationCallOrder[0]).toBeLessThan(mockNoteAnalyticsWithdrawn.mock.invocationCallOrder[0]);
+  });
+
   it('restores an active withdrawal for a signed-in account pinned to its uid', async () => {
     mockGetAccount.mockResolvedValue(SIGNED_IN);
     mockActive.mockResolvedValue([
@@ -118,6 +142,9 @@ describe('PrivacyScreen account-wide controls', () => {
     confirmLastAlert();
 
     await waitFor(() => expect(mockReinstate).toHaveBeenCalledWith('optional_sharing', SIGNED_IN_UID));
+    // A reinstatement leaves the gate to the ledger's own answer.
+    await waitFor(() => expect(mockSyncConsentLedger).toHaveBeenCalledWith(SIGNED_IN_UID));
+    expect(mockNoteAnalyticsWithdrawn).not.toHaveBeenCalled();
   });
 
   it('asks a session with no uid to sign in and never reads withdrawals', async () => {
@@ -149,6 +176,7 @@ describe('PrivacyScreen account-wide controls', () => {
     confirmLastAlert();
 
     expect(await screen.findByText(/Couldn’t withdraw optional sharing/)).toBeTruthy();
+    expect(mockNoteAnalyticsWithdrawn).not.toHaveBeenCalled();
   });
 
   it('links to the in-app privacy request beside the email route (GOO-668 C3)', async () => {

@@ -1,0 +1,240 @@
+/**
+ * The funnel's first session and paywall source at the recording provider (GOO-776): the real
+ * once-flags and consent gate, with PostHog and storage mocked, so "fires nothing" means nothing
+ * reached the capture.
+ */
+import React from 'react';
+import { Button, Text } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { RecordingProvider, useRecording } from '../RecordingProvider';
+import { applyLedgerAnalyticsConsent, setAnalyticsConsentAccount } from '../../../services/analyticsConsent';
+
+const mockCapture = jest.fn((_event: string, _props?: unknown) => true);
+jest.mock('../../../services/posthog', () => ({
+  captureGoodPartsMetric: (event: string, props?: unknown) => mockCapture(event, props),
+  postHogIdentitySettled: () => Promise.resolve(),
+}));
+const mockStorage = new Map<string, string>();
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: {
+    getItem: async (key: string) => mockStorage.get(key) ?? null,
+    setItem: async (key: string, value: string) => {
+      mockStorage.set(key, value);
+    },
+  },
+}));
+jest.mock('../../../services/consent-disclosures.json', () => ({
+  disclosures: [{ kind: 'analytics', app: 'goodparts', version: 'v1' }],
+}));
+
+type SaveOptions = { onEntrySubmitted?: (entryId: string) => void };
+const mockAddEntry = jest.fn(async (_t: string, _d: number, _p: string | null, opts: SaveOptions) => {
+  opts.onEntrySubmitted?.('entry-1');
+});
+const mockSubmitAudio = jest.fn(async (_s: string, _d: number, _p: string | null, opts: SaveOptions) => {
+  opts.onEntrySubmitted?.('entry-2');
+});
+const mockStore = {
+  uid: 'owner' as string | null,
+  entries: [] as unknown[],
+  trialEntriesUsed: 0 as number | null,
+  loadsApplied: 1,
+  subscriptionStatus: undefined,
+  clearPendingTranscriptions: jest.fn(),
+  addPendingTranscription: jest.fn(),
+  retireServerPrompt: jest.fn(),
+  addEntry: mockAddEntry,
+  submitAudioEntry: mockSubmitAudio,
+};
+let mockSetRecording: (recording: boolean) => void = () => {};
+let mockFlowOptions: {
+  saveEntry: (...args: unknown[]) => Promise<unknown>;
+  submitAudioEntry: (...args: unknown[]) => Promise<unknown>;
+} | null = null;
+let mockTrialBlocked = false;
+
+jest.mock('../../../store/journalStore', () => ({
+  useJournalStore: Object.assign((selector: (s: typeof mockStore) => unknown) => selector(mockStore), {
+    getState: () => mockStore,
+  }),
+}));
+jest.mock('../../../hooks/useRecordingFlow', () => ({
+  useRecordingFlow: (options: NonNullable<typeof mockFlowOptions>) => {
+    const { useState } = jest.requireActual<typeof import('react')>('react');
+    const [isRecording, setIsRecording] = useState(false);
+    mockSetRecording = setIsRecording;
+    mockFlowOptions = options;
+    return {
+      isRecording, duration: 0, error: null, hint: null, adoptedStartPending: false,
+      handleMic: jest.fn(async () => {}), stop: jest.fn(), clearStatus: jest.fn(),
+    };
+  },
+}));
+jest.mock('../../../services/purchaseSyncAdmission', () => ({
+  admitWhilePurchaseSyncs: (save: () => Promise<unknown>) => save(),
+}));
+jest.mock('../../../hooks/useWhisperModelPreparation', () => ({
+  useWhisperModelPreparation: () => ({ state: { phase: 'ready' }, retry: jest.fn() }),
+}));
+jest.mock('../../../data/trial', () => ({
+  shouldBlockRecordingForTrial: () => mockTrialBlocked,
+  isTrialExhaustedError: () => false,
+}));
+jest.mock('../../../services/recording', () => ({
+  resumeTranscriptionForSession: jest.fn(), markJobSubmitted: jest.fn(), isRecordingActive: () => false,
+  workerJobSignal: () => undefined,
+}));
+jest.mock('../../../services/consentLedger', () => ({ syncConsentLedger: jest.fn() }));
+jest.mock('../../../services/eyesClosedMode', () => ({ isEyesClosedRecordingEnabled: () => false }));
+jest.mock('../../../revenuecat/provider', () => ({ useRevenueCat: () => ({ isPro: false }) }));
+jest.mock('../../../services/transcription/registry', () => ({
+  activeTranscriberId: () => 'whisperOnDevice', ON_DEVICE_TRANSCRIPTION_SELECTABLE: false,
+}));
+jest.mock('../../../services/transcriptionPreference', () => ({
+  bindUnboundCloudConsent: jest.fn(),
+  cachedTranscriptionPreference: () => ({ choice: null, cloudConsents: {} }),
+  saveCloudConsent: jest.fn(async () => true),
+}));
+jest.mock('../../PaywallView', () => ({
+  PaywallView: ({ source }: { source: string }) => {
+    const { Text: RNText } = require('react-native');
+    return <RNText>{`paywall:${source}`}</RNText>;
+  },
+}));
+jest.mock('../RecordModal', () => ({ RecordModal: () => null }));
+jest.mock('../RecordingSheet', () => ({ RecordingSheet: () => null }));
+jest.mock('../TranscriptionConsentModal', () => ({ TranscriptionConsentModal: () => null }));
+
+function Controls() {
+  const { beginRecord, showPaywall } = useRecording();
+  return (
+    <>
+      <Text>controls</Text>
+      <Button title="Answer s1" onPress={() => beginRecord('s1')} />
+      <Button title="Speak freely" onPress={() => beginRecord(null)} />
+      <Button title="Reflect on insight" onPress={() => beginRecord(null, { subject: { kind: 'insight', id: 'i1' } })} />
+      <Button title="Open Pro" onPress={() => showPaywall('upgrade_button')} />
+    </>
+  );
+}
+
+const settle = async () => {
+  await act(async () => {
+    await new Promise((resolve) => setImmediate(resolve));
+  });
+};
+
+async function take(title: string) {
+  await fireEvent.press(screen.getByText(title));
+  await act(async () => mockSetRecording(true));
+  await settle();
+  await act(async () => mockSetRecording(false));
+}
+
+async function save(path: 'cloud' | 'audio') {
+  await act(async () => {
+    if (path === 'cloud') await mockFlowOptions?.saveEntry('words', 12, null, 'job-1', 'key-1', null, 'owner', null);
+    else await mockFlowOptions?.submitAudioEntry('owner/a.m4a', 12, null, 'job-1', null, 'owner', null);
+  });
+  await settle();
+}
+
+const events = () => mockCapture.mock.calls.map(([event, props]) => [event, props]);
+
+beforeAll(() => {
+  setAnalyticsConsentAccount('owner');
+  applyLedgerAnalyticsConsent('owner', {
+    rows: [{ id: 1, kind: 'analytics', app: 'goodparts', version: 'v1', grantedAt: '2026-11-02T00:00:00Z', revokedAt: null, carried: false }],
+    processingWithdrawn: false,
+  });
+});
+
+beforeEach(() => {
+  mockCapture.mockClear();
+  mockStorage.clear();
+  mockStore.entries = [];
+  mockStore.trialEntriesUsed = 0;
+  mockStore.loadsApplied = 1;
+  mockStore.uid = 'owner';
+  mockTrialBlocked = false;
+  mockFlowOptions = null;
+});
+
+it('counts the first take’s start and its save, with the take’s source, and the second take nothing', async () => {
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+
+  await take('Answer s1');
+  await save('cloud');
+  await take('Speak freely');
+  await save('audio');
+
+  expect(events()).toEqual([
+    ['first_session_started', { source: 'prompt' }],
+    ['first_session_completed', { source: 'prompt' }],
+  ]);
+});
+
+it('completes the first session on the long-take audio path too', async () => {
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+
+  await take('Reflect on insight');
+  await save('audio');
+
+  expect(events()).toEqual([
+    ['first_session_started', { source: 'insight' }],
+    ['first_session_completed', { source: 'insight' }],
+  ]);
+});
+
+it('counts nothing for a user who already has entries, then or on a later take', async () => {
+  mockStore.entries = [{ id: 'old' }];
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+
+  await take('Speak freely');
+  await save('cloud');
+  mockStore.entries = [];
+  await take('Speak freely');
+  await save('cloud');
+
+  expect(events()).toEqual([]);
+});
+
+it('classifies nothing for a take that starts before the journal has loaded', async () => {
+  mockStore.trialEntriesUsed = null;
+  mockStore.loadsApplied = 0;
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+
+  await take('Speak freely');
+  await save('cloud');
+  // History arrives: this user was returning all along, and nothing ever counted them as new.
+  mockStore.entries = [{ id: 'old' }];
+  mockStore.loadsApplied = 1;
+  await take('Speak freely');
+  await save('cloud');
+
+  expect(events()).toEqual([]);
+});
+
+it('opens the paywall with the source that opened it', async () => {
+  mockTrialBlocked = true;
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+
+  await fireEvent.press(screen.getByText('Speak freely'));
+  expect(screen.getByText('paywall:trial_gate')).toBeTruthy();
+});
+
+it('opens the paywall from a Pro entry point as upgrade_button', async () => {
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+
+  await fireEvent.press(screen.getByText('Open Pro'));
+  expect(screen.getByText('paywall:upgrade_button')).toBeTruthy();
+});
+
+it('routes sign-out through the consent ledger, which drops the account and its watch', async () => {
+  const { syncConsentLedger } = require('../../../services/consentLedger') as { syncConsentLedger: jest.Mock };
+  syncConsentLedger.mockClear();
+  mockStore.uid = null;
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+  expect(syncConsentLedger).toHaveBeenCalledWith(null);
+});

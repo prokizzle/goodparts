@@ -23,4 +23,11 @@ describe('PostHog bootstrap contract', () => {
   it('boots PostHog during the cold-start initialization effect', () => {
     expect(source).toContain('void configurePostHog();');
   });
+
+  // GOO-776: the funnel's app_opened is wired once, in the root layout. The hook itself is
+  // covered in useAppOpenedMetric.test.ts; this keeps it from being dropped from the layout.
+  it('counts app opens from the root layout', () => {
+    expect(source).toMatch(/import\s+\{\s*useAppOpenedMetric\s*\}\s+from\s+["']\.\.\/src\/hooks\/useAppOpenedMetric["'];/);
+    expect(source).toContain('useAppOpenedMetric();');
+  });
 });

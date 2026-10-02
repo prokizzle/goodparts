@@ -27,6 +27,7 @@ import {
   type LedgerFailure,
 } from './consentLedgerState';
 import { activeProcessingWithdrawal } from './processingWithdrawalState';
+import { applyLedgerAnalyticsConsent, setAnalyticsConsentAccount } from './analyticsConsent';
 
 function supabaseEnabled(): boolean {
   return process.env.EXPO_PUBLIC_USE_SUPABASE === 'true';
@@ -126,8 +127,15 @@ async function restore(uid: string): Promise<void> {
     const { myConsents, activeProcessingWithdrawals } = journal();
     const [rows, withdrawals] = await Promise.all([myConsents(uid), activeProcessingWithdrawals(uid)]);
     const withdrawn = activeProcessingWithdrawal(withdrawals, 'collection') !== null;
+    // Analytics stops for a withdrawal of either scope (decision 034).
+    applyLedgerAnalyticsConsent(uid, {
+      rows,
+      processingWithdrawn: withdrawals.some((row) => row.reinstatedAt === null),
+    });
     await applyConsentLedgerUpdate((pref) => reconcileWithLedger(pref, uid, rows, withdrawn));
   } catch (error) {
+    // Analytics fails closed: an unreadable ledger is no consent (decision 034).
+    applyLedgerAnalyticsConsent(uid, null);
     // No ledger (an older database), or no answer: the device keeps what it holds, as before.
     if (journal().ledgerFailureOf(error) === 'missing_rpc') noteMissingLedger(error);
     else reportOnce('restore', error);
@@ -142,7 +150,14 @@ async function restore(uid: string): Promise<void> {
  * without waiting for a relaunch.
  */
 export function syncConsentLedger(uid: string | null | undefined): Promise<void> {
-  if (!uid || !supabaseEnabled()) return Promise.resolve();
+  // Before anything is read: a different account, or none, has no analytics consent until its
+  // own ledger says so. Without the Supabase backend there is no ledger, so it never does.
+  setAnalyticsConsentAccount(uid && supabaseEnabled() ? uid : null);
+  if (!uid || !supabaseEnabled()) {
+    // Signed out: the foreground watch must not pick the departed account back up.
+    watchedUid = null;
+    return Promise.resolve();
+  }
   // A new account is a fresh look: the backend may have shipped the ledger since.
   if (uid !== watchedUid) ledgerMissing = false;
   watchGrants(uid);

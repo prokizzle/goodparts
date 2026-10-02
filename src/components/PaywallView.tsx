@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRevenueCat } from '../revenuecat/provider';
@@ -6,6 +6,14 @@ import { ENTITLEMENT_ID } from '../revenuecat/config';
 import { isPurchaseUserCancelled } from '../revenuecat/errors';
 import { paywallBillingTerms } from '../revenuecat/storeCopy';
 import { createLinkTaps } from '../services/openExternalLink';
+import { paywallItemProductIdentifier } from '../services/funnelEventProps';
+import {
+  trackPaywallViewed,
+  trackPurchaseCompleted,
+  trackPurchaseRestored,
+  trackPurchaseStarted,
+} from '../services/funnelMetrics';
+import type { PaywallSource } from '../services/posthogEvents';
 import { useTheme } from '../theme/ThemeContext';
 import { PRO_FEATURES, productsUnavailableMessage } from './paywallCopy';
 import { PaywallFeatureRow } from './paywall/PaywallFeatureRow';
@@ -38,9 +46,13 @@ export const LINK_FAILED = "Couldn't open link. Please try again, or visit feeli
 /** Placeholder cards while plans load: the usual monthly + annual pair. */
 const PLAN_SKELETON_COUNT = 2;
 
-interface PaywallViewProps { onDismiss: () => void }
+interface PaywallViewProps {
+  onDismiss: () => void;
+  /** What opened the sheet, for the funnel's `paywall_viewed` (GOO-776). */
+  source: PaywallSource;
+}
 
-export function PaywallView({ onDismiss }: PaywallViewProps) {
+export function PaywallView({ onDismiss, source }: PaywallViewProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
   const { offerings, purchasePackage, purchaseProduct, activeProducts, restorePurchases, isReady, error, productsUnavailable, productsUnavailableReason, retryLoadProducts, loadProductsIfUnavailable } = useRevenueCat();
@@ -63,15 +75,39 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
   // No link outcome is written after the sheet closes.
   useEffect(() => linkTaps.cancel, [linkTaps]);
 
+  // One `paywall_viewed` per showing: the hosts mount this sheet only while it is visible.
+  const viewCountedRef = useRef(false);
+  useEffect(() => {
+    if (viewCountedRef.current) return;
+    viewCountedRef.current = true;
+    trackPaywallViewed(source);
+  }, [source]);
+
+  // Synchronous, unlike `purchasing`: a second tap in the same frame must not start a second
+  // purchase, nor count one.
+  const purchasingRef = useRef(false);
   const handlePurchase = async (item: any) => {
+    if (purchasingRef.current) return;
+    purchasingRef.current = true;
     setPurchasing(true);
     setPurchaseError(null);
+    const productIdentifier = paywallItemProductIdentifier(item);
+    // Counted by the provider once its preflight checks pass, not on the tap: a local refusal
+    // never reached RevenueCat.
+    const reachedStore = () => trackPurchaseStarted(productIdentifier);
     try {
-      if (item.packageType) { await purchasePackage(item); } else { await purchaseProduct(item); }
+      const info = item.packageType
+        ? await purchasePackage(item, reachedStore)
+        : await purchaseProduct(item, reachedStore);
+      // Completed only with the entitlement live: never on a cancel or an error (both throw).
+      if (info?.entitlements?.active?.[ENTITLEMENT_ID]) trackPurchaseCompleted(productIdentifier);
       onDismiss();
     } catch (e: any) {
       if (!isPurchaseUserCancelled(e)) setPurchaseError(PURCHASE_FAILED);
-    } finally { setPurchasing(false); }
+    } finally {
+      purchasingRef.current = false;
+      setPurchasing(false);
+    }
   };
 
   // In-app browser first, then the system browser (GOO-587). openExternalLink never
@@ -84,13 +120,22 @@ export function PaywallView({ onDismiss }: PaywallViewProps) {
     });
   };
 
+  // Synchronous, as purchasingRef: a second tap must not start a second restore, nor count one.
+  const restoringRef = useRef(false);
   const handleRestore = async () => {
+    if (restoringRef.current) return;
+    restoringRef.current = true;
     setRestoreNotice(null);
     try {
       const info = await restorePurchases();
-      if (info.entitlements.active[ENTITLEMENT_ID]) onDismiss();
-      else setRestoreNotice(RESTORE_NONE);
-    } catch { setRestoreNotice(RESTORE_FAILED); }
+      const restored = info.entitlements.active[ENTITLEMENT_ID];
+      if (restored) {
+        trackPurchaseRestored(restored.productIdentifier);
+        onDismiss();
+      } else setRestoreNotice(RESTORE_NONE);
+    } catch { setRestoreNotice(RESTORE_FAILED); } finally {
+      restoringRef.current = false;
+    }
   };
 
   const renderPlans = (plans: any[], keyOf: (p: any) => string, productOf: (p: any) => any) => (

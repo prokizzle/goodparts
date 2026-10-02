@@ -36,6 +36,12 @@ jest.mock('react-native', () => {
     },
   });
 });
+const mockSetAnalyticsAccount = jest.fn();
+const mockApplyAnalyticsLedger = jest.fn();
+jest.mock('../analyticsConsent', () => ({
+  setAnalyticsConsentAccount: (uid: string | null) => mockSetAnalyticsAccount(uid),
+  applyLedgerAnalyticsConsent: (uid: string, ledger: unknown) => mockApplyAnalyticsLedger(uid, ledger),
+}));
 jest.mock('../../supabase/journal', () => ({
   grantConsentRpc: jest.fn(),
   myConsents: jest.fn(),
@@ -302,5 +308,61 @@ describe('syncConsentLedger', () => {
     expect(mockGrant).toHaveBeenCalledTimes(1);
     expect(mockGrant.mock.calls[0][0].channel).toBe('app_record_prompt');
     expect(mockGrant.mock.calls[0][1]).toBe('u2');
+  });
+});
+
+describe('analytics consent (GOO-776)', () => {
+  const analyticsRow = { ...receipt(), id: 9, kind: 'analytics', version: 'v1' };
+
+  it('has no account to grant for without a uid or without the Supabase backend', async () => {
+    await syncConsentLedger(null);
+    expect(mockSetAnalyticsAccount).toHaveBeenLastCalledWith(null);
+    process.env.EXPO_PUBLIC_USE_SUPABASE = 'false';
+    await syncConsentLedger('u1');
+    expect(mockSetAnalyticsAccount).toHaveBeenLastCalledWith(null);
+    expect(mockApplyAnalyticsLedger).not.toHaveBeenCalled();
+  });
+
+  it('names the account before reading, then hands the ledger’s rows to the gate', async () => {
+    mockMine.mockResolvedValue([analyticsRow]);
+    await syncConsentLedger('u1');
+    expect(mockSetAnalyticsAccount).toHaveBeenCalledWith('u1');
+    expect(mockApplyAnalyticsLedger).toHaveBeenCalledWith('u1', { rows: [analyticsRow], processingWithdrawn: false });
+    expect(mockSetAnalyticsAccount.mock.invocationCallOrder[0]).toBeLessThan(
+      mockApplyAnalyticsLedger.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('counts a withdrawal of either scope, but not a reinstated one', async () => {
+    mockWithdrawals.mockResolvedValue([
+      { scope: 'sharing', requestedAt: 'x', requestedBy: 'u1', effectiveAt: null, reinstatedAt: null },
+    ]);
+    await syncConsentLedger('u1');
+    expect(mockApplyAnalyticsLedger).toHaveBeenLastCalledWith('u1', { rows: [], processingWithdrawn: true });
+
+    mockWithdrawals.mockResolvedValue([
+      { scope: 'collection', requestedAt: 'x', requestedBy: 'u1', effectiveAt: null, reinstatedAt: 'y' },
+    ]);
+    await syncConsentLedger('u1');
+    expect(mockApplyAnalyticsLedger).toHaveBeenLastCalledWith('u1', { rows: [], processingWithdrawn: false });
+  });
+
+  it('forgets the watched account on sign-out, so a foreground does not pick it back up', async () => {
+    await syncConsentLedger('u1');
+    await syncConsentLedger(null);
+    mockSetAnalyticsAccount.mockClear();
+    mockMine.mockClear();
+
+    mockForeground?.('active');
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(mockSetAnalyticsAccount.mock.calls).toEqual([[null]]);
+    expect(mockMine).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the ledger cannot be read', async () => {
+    mockMine.mockRejectedValue(new Error('offline'));
+    await syncConsentLedger('u1');
+    expect(mockApplyAnalyticsLedger).toHaveBeenLastCalledWith('u1', null);
   });
 });

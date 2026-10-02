@@ -30,6 +30,9 @@ import {
   saveTranscriptionChoice,
 } from '../../services/transcriptionPreference';
 import { syncConsentLedger } from '../../services/consentLedger';
+import { journalHistory, sessionSourceFor } from '../../services/funnelEventProps';
+import { trackFirstSessionCompleted, trackFirstSessionStarted } from '../../services/funnelMetrics';
+import type { PaywallSource, SessionSource } from '../../services/posthogEvents';
 import { declineCloudConsent } from './consentDecline';
 import { promptToRetire } from './promptRetirement';
 import { forgetTakeOutcome, settleTakeOutcome, type TakeOutcomes } from './takeOutcomes';
@@ -122,8 +125,8 @@ interface RecordingContextValue {
    * taps, which is the bug this pair of values exists to make unrepresentable.
    */
   takeInFlight: boolean;
-  /** Surface the paywall (e.g. from the Pro entry points). */
-  showPaywall: () => void;
+  /** Surface the paywall, saying what opened it (the funnel's `paywall_viewed`, GOO-776). */
+  showPaywall: (source: PaywallSource) => void;
   /**
    * The prompt the LIVE take is answering, captured when it started.
    *
@@ -215,7 +218,18 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     void resumeTranscriptionForSession();
   }, [uid]);
 
+  // No account, no analytics consent (GOO-776), and no account for the ledger's foreground watch
+  // to read again: the next account's ledger decides afresh.
+  useEffect(() => {
+    if (!uid) void syncConsentLedger(null);
+  }, [uid]);
+
   const [paywallVisible, setPaywallVisible] = useState(false);
+  const [paywallSource, setPaywallSource] = useState<PaywallSource>('trial_gate');
+  const openPaywall = useCallback((source: PaywallSource) => {
+    setPaywallSource(source);
+    setPaywallVisible(true);
+  }, []);
   const [reflectSubject, setReflectSubject] = useState<ReflectSubject | null>(null);
   const [consentVisible, setConsentVisible] = useState(false);
   const [hapticOnly, setHapticOnly] = useState(false);
@@ -256,6 +270,10 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // Lives here, not on the screen that started the take, because the take outlives that
   // screen (GOO-719). A ref: nothing renders from it.
   const activePromptIdRef = useRef<string | null>(null);
+  // What the dispatched take answers, for the funnel's first session (GOO-776): read when the
+  // take starts recording, cleared when it stops. Null for a take this mount did not dispatch (one
+  // adopted after App Lock), which counts as `journal`.
+  const dispatchedSourceRef = useRef<SessionSource | null>(null);
   // The card key of the prompt the take answers, written beside activePromptIdRef. State, not a
   // ref: the prompt screen renders from it. Published only while a take is in flight (below), so
   // the value a take leaves behind is never read.
@@ -309,9 +327,9 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     () => ({
       isEntitled: () => isProRef.current,
       refreshEntitlement: () => refreshEntitlementRef.current(),
-      openPaywall: () => setPaywallVisible(true),
+      openPaywall: () => openPaywall('trial_gate'),
     }),
-    [],
+    [openPaywall],
   );
 
   // Backstop: if the client trial pre-check was stale and submit_entry rejects
@@ -335,7 +353,10 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       admitWhilePurchaseSyncs(
         () =>
           addEntry(transcript, audioDuration, promptId, {
-            onEntrySubmitted: (entryId) => markJobSubmitted(jobId, entryId),
+            onEntrySubmitted: (entryId) => {
+              markJobSubmitted(jobId, entryId);
+              void trackFirstSessionCompleted();
+            },
             clientKey,
             subject,
             addressee,
@@ -368,7 +389,10 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       admitWhilePurchaseSyncs(
         () =>
           storeSubmitAudioEntry(storagePath, audioDuration, promptId, {
-            onEntrySubmitted: (entryId) => markJobSubmitted(jobId, entryId),
+            onEntrySubmitted: (entryId) => {
+              markJobSubmitted(jobId, entryId);
+              void trackFirstSessionCompleted();
+            },
             subject,
             addressee,
             expectedUid: ownerUid,
@@ -435,9 +459,17 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // above covers the stops it never sees. Keyed on `recording` alone: a failed start never flips
   // it true, so it cannot retire anything, and the next dispatch overwrites the id it left behind.
   useEffect(() => {
+    // The first take of the install starting to record is the funnel's first session (GOO-776).
+    if (recording && !wasRecordingRef.current) {
+      const history = journalHistory(useJournalStore.getState());
+      void trackFirstSessionStarted(dispatchedSourceRef.current ?? 'journal', history);
+    }
     const id = promptToRetire({ wasRecording: wasRecordingRef.current, promptId: activePromptIdRef.current }, recording);
     if (id) retireServerPrompt(id);
-    if (!recording && wasRecordingRef.current) activePromptIdRef.current = null;
+    if (!recording && wasRecordingRef.current) {
+      activePromptIdRef.current = null;
+      dispatchedSourceRef.current = null;
+    }
     wasRecordingRef.current = recording;
   }, [recording, retireServerPrompt]);
 
@@ -456,6 +488,11 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       // prompted take left behind, or the sheet would echo a prompt this take is not
       // answering, and its stop would retire a prompt it never answered.
       activePromptIdRef.current = promptId;
+      dispatchedSourceRef.current = sessionSourceFor({
+        promptId,
+        promptKey: opts?.promptKey ?? null,
+        subjectKind: opts?.subject?.kind ?? null,
+      });
       setActivePromptText(opts?.promptText);
       setActivePromptKey(opts?.promptKey ?? null);
       // Here, where the start is dispatched, never beside clearStatus above: a tap the gates
@@ -516,7 +553,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
           subscribed,
         })
       ) {
-        setPaywallVisible(true);
+        openPaywall('trial_gate');
         opts?.onRefused?.('paywall');
         return false;
       }
@@ -547,7 +584,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       dispatchStart(promptId, opts);
       return true;
     },
-    [recording, rcReady, rcError, productsUnavailable, trialEntriesUsed, subscribed, clearStatus, model.ready, model.error, retryModel, dispatchStart],
+    [recording, rcReady, rcError, productsUnavailable, trialEntriesUsed, subscribed, clearStatus, model.ready, model.error, retryModel, dispatchStart, openPaywall],
   );
 
   // Only one take at a time: don't open the reflect modal over an in-flight
@@ -563,7 +600,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     },
     [takeInFlight],
   );
-  const showPaywall = useCallback(() => setPaywallVisible(true), []);
+  const showPaywall = openPaywall;
 
   // Resolve the consent modal by starting the held take. Accept stamps consent and
   // records via cloud; decline switches to on-device and records with whisper (the
@@ -703,7 +740,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         presentationStyle="fullScreen"
         onRequestClose={() => setPaywallVisible(false)}
       >
-        <PaywallView onDismiss={() => setPaywallVisible(false)} />
+        <PaywallView source={paywallSource} onDismiss={() => setPaywallVisible(false)} />
       </Modal>
       <RecordModal
         subject={reflectSubject}

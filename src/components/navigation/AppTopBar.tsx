@@ -111,7 +111,7 @@ export function AppTopBar() {
           activityCount={activityCount}
           inFlightCount={inFlightCount}
           failedCount={failedCount}
-          onOpenPro={showPaywall}
+          onOpenPro={() => showPaywall('upgrade_button')}
           onOpenSettings={() => router.push('/settings')}
           // GOO-475: always navigate. The drawer is opened by the peek strip's
           // chevron alone; the button formerly toggled the drawer while the

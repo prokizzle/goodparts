@@ -522,6 +522,37 @@ describe('RevenueCatProvider purchase failures', () => {
     expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 
+  it('tells the caller a purchase reached the store just before the SDK call (GOO-776)', async () => {
+    mockPurchases.purchasePackage.mockResolvedValue({ customerInfo: { entitlements: { active: {} } } });
+    mockPurchases.purchaseStoreProduct.mockResolvedValue({ customerInfo: { entitlements: { active: {} } } });
+    await mount();
+    const reachedPackage = jest.fn();
+    const reachedProduct = jest.fn();
+
+    await act(async () => {
+      await current().purchasePackage(annual as never, reachedPackage);
+      await current().purchaseProduct({ identifier: 'com.feelingmindful.goodparts.monthly' } as never, reachedProduct);
+    });
+
+    expect(reachedPackage).toHaveBeenCalledTimes(1);
+    expect(reachedPackage.mock.invocationCallOrder[0]).toBeLessThan(mockPurchases.purchasePackage.mock.invocationCallOrder[0]);
+    expect(reachedProduct).toHaveBeenCalledTimes(1);
+    expect(reachedProduct.mock.invocationCallOrder[0]).toBeLessThan(mockPurchases.purchaseStoreProduct.mock.invocationCallOrder[0]);
+  });
+
+  it('does not tell the caller when a preflight check refuses the purchase (GOO-776)', async () => {
+    await mount();
+    const reached = jest.fn();
+    Object.assign(mockJournalSession, { isLoading: true });
+    try {
+      await expect(current().purchasePackage(annual as never, reached)).rejects.toThrow('unavailable');
+    } finally {
+      Object.assign(mockJournalSession, { isLoading: false });
+    }
+    expect(reached).not.toHaveBeenCalled();
+    expect(mockPurchases.purchasePackage).not.toHaveBeenCalled();
+  });
+
   it('still leaves a cancelled purchase unreported', async () => {
     mockPurchases.purchasePackage.mockRejectedValue({ userCancelled: true });
     await mount();

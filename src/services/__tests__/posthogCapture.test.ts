@@ -1,6 +1,7 @@
 import {
   FORBIDDEN_POSTHOG_PROPERTY_PATTERNS,
   SAFE_POSTHOG_EVENT_NAMES,
+  isForbiddenPostHogPropertyKey,
   isSafePostHogEventName,
   sanitizePostHogProperties,
 } from '../posthogCapture';
@@ -30,68 +31,43 @@ describe('sanitizePostHogProperties', () => {
     expect(sanitizePostHogProperties('app_opened', undefined)).toEqual({});
   });
 
-  it('keeps only the approved keys and finite values for the given event', () => {
-    expect(
-      sanitizePostHogProperties('paywall_viewed', {
-        source: 'trial_gate',
-        trialState: 'trial_exhausted',
-        subscriptionState: 'free',
-        isSignedIn: false,
-      }),
-    ).toEqual({
-      source: 'trial_gate',
-      trialState: 'trial_exhausted',
-      subscriptionState: 'free',
-      isSignedIn: false,
-    });
-  });
-
-  it('drops properties that are not approved for the event or whose values are outside the finite enum', () => {
-    expect(
-      sanitizePostHogProperties('first_session_completed', {
-        durationMs: 42,
-        source: 'settings',
-        trialState: 'trial_exhausted',
-        unexpected: 'ignored',
-      }),
-    ).toEqual({ durationMs: 42 });
-  });
-
-  it('keeps null for approved properties and drops values with the wrong primitive type', () => {
-    expect(
-      sanitizePostHogProperties('first_session_completed', {
-        durationMs: null,
-        isAnonymous: 1,
-        source: 'journal',
-      } as never),
-    ).toEqual({
-      durationMs: null,
-      source: 'journal',
-    });
-  });
-
-  it('drops enum strings that are outside the approved set for the event', () => {
+  it('keeps the event’s own keys with values from their enums', () => {
+    expect(sanitizePostHogProperties('paywall_viewed', { source: 'trial_gate' })).toEqual({ source: 'trial_gate' });
     expect(
       sanitizePostHogProperties('purchase_completed', {
-        source: 'settings',
-        subscriptionState: 'free',
-      } as never),
+        product_id: 'com.feelingmindful.goodparts.annual',
+        period: 'annual',
+      }),
+    ).toEqual({ product_id: 'com.feelingmindful.goodparts.annual', period: 'annual' });
+  });
+
+  it('drops a key the event does not define, even one another event defines', () => {
+    expect(
+      sanitizePostHogProperties('purchase_started', {
+        product_id: 'other',
+        period: 'other',
+        source: 'paywall',
+        price: 39.99,
+        currency: 'USD',
+        transactionId: 'GPA.1234',
+      }),
+    ).toEqual({ product_id: 'other', period: 'other' });
+  });
+
+  it('drops a string outside the enum, so no free text gets through', () => {
+    expect(sanitizePostHogProperties('first_session_started', { source: 'settings' })).toEqual({});
+    expect(
+      sanitizePostHogProperties('purchase_restored', { product_id: 'com.example.free_text', period: 'weekly' }),
     ).toEqual({});
   });
 
-  it('drops enum properties when the caller passes a non-string value', () => {
-    expect(
-      sanitizePostHogProperties('purchase_completed', {
-        source: 7,
-      } as never),
-    ).toEqual({});
+  it('drops numbers, booleans, null, objects and arrays', () => {
+    for (const value of [7, true, null, { nested: 'journal' }, ['cold_start']]) {
+      expect(sanitizePostHogProperties('app_opened', { source: value })).toEqual({});
+    }
   });
 
-  it('drops non-finite numbers and inherited property names', () => {
-    expect(sanitizePostHogProperties('first_session_completed', {
-      durationMs: Number.NaN,
-      source: 'journal',
-    } as never)).toEqual({ source: 'journal' });
+  it('drops inherited property names', () => {
     expect(sanitizePostHogProperties('app_opened', {
       toString: 'unexpected',
       constructor: 'unexpected',
@@ -109,11 +85,29 @@ describe('sanitizePostHogProperties', () => {
   it('refuses part and summary aliases even when they are not exact matches', () => {
     expect(() =>
       sanitizePostHogProperties('purchase_started', {
-        source: 'paywall',
+        product_id: 'other',
         partName: 'planner',
         entrySummary: 'never send this',
       }),
     ).toThrow('Forbidden PostHog property keys: entrySummary, partName');
+  });
+
+  it('refuses the Sentry scrubber’s content keys as a second list: uid, email, a question', () => {
+    expect(() =>
+      sanitizePostHogProperties('app_opened', { uid: 'u-1', userEmail: 'a@b.c', question: 'how?' }),
+    ).toThrow('Forbidden PostHog property keys: question, uid, userEmail');
+  });
+});
+
+describe('isForbiddenPostHogPropertyKey', () => {
+  it('never refuses a key the taxonomy defines', () => {
+    for (const key of ['source', 'product_id', 'period']) expect(isForbiddenPostHogPropertyKey(key)).toBe(false);
+  });
+
+  it('refuses a key on either list', () => {
+    expect(isForbiddenPostHogPropertyKey('journalText')).toBe(true);
+    expect(isForbiddenPostHogPropertyKey('email')).toBe(true);
+    expect(isForbiddenPostHogPropertyKey('platform')).toBe(false);
   });
 });
 

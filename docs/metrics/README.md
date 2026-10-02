@@ -21,14 +21,22 @@ must come from its fixed allowlist; runtime-provided names are rejected. The det
 its exact eight event names, and the allowed finite enum values live in
 `context/decisions/030-posthog-v1-taxonomy-and-identity-alignment.md`.
 
-Only approved finite enums, booleans, and numeric counters/durations survive:
-
-- source
-- subscription or trial state
-- booleans such as `isSignedIn`
-- small durations
+GOO-776 cut the properties to product metadata (decision 034): `source` enums, and on purchase
+events `product_id` and `period` only. Every value is a string from a closed enum; no booleans,
+numbers, account state or durations.
 
 The allowlist is deliberate. Adding a new property key is a code change, not a dashboard edit.
+
+## Analytics consent (GOO-776)
+
+Nothing reaches PostHog without analytics consent. With none recorded, no client is built and
+nothing is queued. Consent is an `analytics` row in the consent ledger for a disclosure version
+this build registers, and none is registered yet, so production captures nothing until Nick adds
+the disclosure text and UI. A withdrawal or decline opts out, resets and empties the SDK's queues,
+building the client opted out for that alone if this process had none. An unreadable ledger only
+pauses capture. `before_send` drops everything but the funnel and identity events, strips person
+properties, `$ip` and device fields. `context/decisions/034-posthog-funnel-instrumentation-and-analytics-consent-gate.md`
+has the details.
 
 ## Identity and deletion (GOO-867)
 

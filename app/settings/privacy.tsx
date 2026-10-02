@@ -10,6 +10,8 @@ import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { HEALTH_PRIVACY_URL, PRIVACY_REQUEST_URL } from '../../src/services/cloudDisclosure';
 import { getAccount, type Account } from '../../src/services/accountAuth';
 import { forgetCloudConsent } from '../../src/services/transcriptionPreference';
+import { noteAnalyticsProcessingWithdrawn } from '../../src/services/analyticsConsent';
+import { syncConsentLedger } from '../../src/services/consentLedger';
 import {
   activeProcessingWithdrawal,
   withdrawalActionLabel,
@@ -114,11 +116,14 @@ export default function PrivacyScreen() {
                 if (action === 'restore') await reinstateAccountProcessing(scope, expectedUid);
                 else {
                   await withdrawAccountProcessing(scope, expectedUid);
+                  // GOO-776: analytics stops now, not at the next foreground (decision 034).
+                  noteAnalyticsProcessingWithdrawn(expectedUid);
                   // GOO-893: the withdrawal revoked this account's consent in the server ledger;
                   // the device grant follows, so after a restore the next cloud take asks again.
                   if (scope === 'collection') await forgetCloudConsent(expectedUid);
                 }
                 await refreshWithdrawals();
+                void syncConsentLedger(expectedUid);
               } catch {
                 setWithdrawalError(`Couldn’t ${action} ${withdrawalScopeLabel(scope)}. Nothing was changed on this device.`);
               } finally {

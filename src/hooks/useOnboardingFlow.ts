@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { markOnboardingComplete } from '../services/onboardingState';
+import { trackOnboardingCompleted } from '../services/funnelMetrics';
 import { saveOnboardingProfile } from '../services/onboardingProfile';
 import { prefetchWhisperModel } from '../services/recording';
 import { activeTranscriberId, cloudTranscriptionEnabled } from '../services/transcription/registry';
@@ -83,6 +84,12 @@ export function useOnboardingFlow(onComplete?: () => void): {
       .catch(() => {})
       .finally(() => {
         markOnboardingComplete()
+          // Only once it is recorded, and once per install: a double tap on the last step finishes
+          // twice, and the once-flag lets one of them through (GOO-776). Not awaited: leaving
+          // onboarding never waits on analytics.
+          .then(() => {
+            void trackOnboardingCompleted();
+          })
           .catch(() => {})
           .finally(() => {
             if (onComplete) onComplete();

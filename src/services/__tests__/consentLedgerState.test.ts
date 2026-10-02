@@ -110,10 +110,17 @@ describe('parseGrantReceipt', () => {
 
 describe('parseLedgerRows', () => {
   it('reads rows, marks carried ones, and leaves out kinds this build does not know', () => {
-    expect(parseLedgerRows([row(), row({ id: 2, kind: 'sharing', carried: true }), row({ kind: 'sms_verification' })]))
+    expect(parseLedgerRows([
+      row(),
+      row({ id: 2, kind: 'sharing', carried: true }),
+      row({ kind: 'sms_verification' }),
+      row({ id: 3, kind: 'analytics' }),
+    ]))
       .toEqual([
         expect.objectContaining({ id: 1, kind: 'collection', carried: false }),
         expect.objectContaining({ id: 2, kind: 'sharing', carried: true }),
+        // Read for the analytics consent gate (GOO-776).
+        expect.objectContaining({ id: 3, kind: 'analytics' }),
       ]);
   });
 

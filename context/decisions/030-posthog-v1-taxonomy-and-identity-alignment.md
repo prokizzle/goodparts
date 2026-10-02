@@ -25,6 +25,10 @@ snake_case event style where it fits, but keeps its own stricter privacy and ide
 
 ### 1. The v1 taxonomy is exactly eight events
 
+> **Properties amended by 034 (GOO-776).** The events stand; their properties are now product
+> metadata only (`source` enums, and `product_id` / `period` on purchases), and every capture
+> passes an analytics consent gate. 034 has the current table.
+
 No extra operational events are added in this ticket. The v1 list is the core funnel only:
 
 | Event | When it fires | Allowed properties |

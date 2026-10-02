@@ -168,7 +168,7 @@ function LetterSession({ onLeave }: { onLeave: () => void }) {
       setPhase(session.isCurrent() ? SAVED : { kind: 'failed', ...letterSaveFailure(null, false) });
     } catch (e) {
       const failure = letterSaveFailure(e, session.isCurrent());
-      if (failure.refusal === 'gate' && isTrialExhaustedError(e)) showPaywall();
+      if (failure.refusal === 'gate' && isTrialExhaustedError(e)) showPaywall('trial_gate');
       if (mounted.current) setPhase({ kind: 'failed', ...failure });
     } finally {
       busy.current = false;

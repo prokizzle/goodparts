@@ -77,8 +77,12 @@ interface RCContextValue {
    */
   refreshEntitlement: () => Promise<boolean>;
   syncPurchases: (targetUid?: string) => Promise<CustomerInfo>;
-  purchasePackage: (pkg: PurchasesPackage) => Promise<CustomerInfo>;
-  purchaseProduct: (product: PurchasesStoreProduct) => Promise<CustomerInfo>;
+  /**
+   * `onReachStore` runs once every preflight check has passed, just before the SDK call: the
+   * funnel's `purchase_started` (GOO-776), which a local refusal must not count.
+   */
+  purchasePackage: (pkg: PurchasesPackage, onReachStore?: () => void) => Promise<CustomerInfo>;
+  purchaseProduct: (product: PurchasesStoreProduct, onReachStore?: () => void) => Promise<CustomerInfo>;
   restorePurchases: () => Promise<CustomerInfo>;
 }
 
@@ -670,9 +674,12 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     return hasActiveEntitlement(await fetchCustomerInfo(true));
   }, [error, fetchCustomerInfo]);
 
-  const purchasePackage = useCallback(async (pkg: PurchasesPackage) => {
+  const purchasePackage = useCallback(async (pkg: PurchasesPackage, onReachStore?: () => void) => {
     try {
-      return await purchaseInCurrentSession(async () => (await Purchases.purchasePackage(pkg)).customerInfo);
+      return await purchaseInCurrentSession(async () => {
+        onReachStore?.();
+        return (await Purchases.purchasePackage(pkg)).customerInfo;
+      });
     } catch (e) {
       // Skip Sentry for user cancellations and for the expected "unavailable"
       // error when bootstrap already failed (avoids low-signal noise per attempt).
@@ -686,9 +693,12 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     }
   }, [purchaseInCurrentSession, error]);
 
-  const purchaseProduct = useCallback(async (product: PurchasesStoreProduct) => {
+  const purchaseProduct = useCallback(async (product: PurchasesStoreProduct, onReachStore?: () => void) => {
     try {
-      return await purchaseInCurrentSession(async () => (await Purchases.purchaseStoreProduct(product)).customerInfo);
+      return await purchaseInCurrentSession(async () => {
+        onReachStore?.();
+        return (await Purchases.purchaseStoreProduct(product)).customerInfo;
+      });
     } catch (e) {
       if (!isPurchaseUserCancelled(e) && !error) {
         Sentry.captureException(e, buildPurchaseFailureContext(e, 'purchase_product', {

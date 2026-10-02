@@ -46,6 +46,7 @@ import {
   shouldReportToSentry,
 } from "../src/services/sentry";
 import { configurePostHog } from "../src/services/posthog";
+import { useAppOpenedMetric } from "../src/hooks/useAppOpenedMetric";
 import {
   ForegroundHandoffPresenter,
   ForegroundHandoffProvider,
@@ -120,6 +121,9 @@ function RootLayout() {
   const navigationRef = useNavigationContainerRef();
   const rootNavigationState = useRootNavigationState();
   useOTAUpdates();
+  // The funnel's app_opened: a cold start once per process, then each resume (GOO-776). Sent
+  // only with analytics consent; configurePostHog below builds no client without it.
+  useAppOpenedMetric();
 
   useEffect(() => {
     if (navigationRef?.current) {

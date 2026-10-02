@@ -105,14 +105,14 @@ const flushAsync = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 describe('PaywallView', () => {
   it('shows skeleton plan cards, not a spinner, while offerings load', async () => {
     setRevenueCat({ isReady: false, offerings: null });
-    await render(<PaywallView onDismiss={jest.fn()} />);
+    await render(<PaywallView source="trial_gate" onDismiss={jest.fn()} />);
     expect(screen.getByLabelText('Loading')).toBeTruthy();
   });
 
   it('shows a failed purchase inline, under the plans', async () => {
     setRevenueCat({ purchasePackage: jest.fn().mockRejectedValue(new Error('store down')) });
     const onDismiss = jest.fn();
-    await render(<PaywallView onDismiss={onDismiss} />);
+    await render(<PaywallView source="trial_gate" onDismiss={onDismiss} />);
     await pressAsync(screen.getByRole('button', { name: /Subscribe|Monthly/ }));
     expect(screen.getByText(PURCHASE_FAILED)).toBeTruthy();
     expect(onDismiss).not.toHaveBeenCalled();
@@ -121,7 +121,7 @@ describe('PaywallView', () => {
 
   it('stays quiet when the user cancels the purchase sheet', async () => {
     setRevenueCat({ purchasePackage: jest.fn().mockRejectedValue({ userCancelled: true }) });
-    await render(<PaywallView onDismiss={jest.fn()} />);
+    await render(<PaywallView source="trial_gate" onDismiss={jest.fn()} />);
     await pressAsync(screen.getByRole('button', { name: /Subscribe|Monthly/ }));
     expect(screen.queryByText(PURCHASE_FAILED)).toBeNull();
   });
@@ -129,14 +129,14 @@ describe('PaywallView', () => {
   it('dismisses after a successful purchase', async () => {
     setRevenueCat();
     const onDismiss = jest.fn();
-    await render(<PaywallView onDismiss={onDismiss} />);
+    await render(<PaywallView source="trial_gate" onDismiss={onDismiss} />);
     await pressAsync(screen.getByRole('button', { name: /Subscribe|Monthly/ }));
     expect(onDismiss).toHaveBeenCalled();
   });
 
   it('says inline when restore finds nothing', async () => {
     setRevenueCat();
-    await render(<PaywallView onDismiss={jest.fn()} />);
+    await render(<PaywallView source="trial_gate" onDismiss={jest.fn()} />);
     await pressAsync(screen.getByText('Restore'));
     expect(screen.getByText(RESTORE_NONE)).toBeTruthy();
     expect(alertSpy).not.toHaveBeenCalled();
@@ -144,7 +144,7 @@ describe('PaywallView', () => {
 
   it('shows a failed restore inline', async () => {
     setRevenueCat({ restorePurchases: jest.fn().mockRejectedValue(new Error('nope')) });
-    await render(<PaywallView onDismiss={jest.fn()} />);
+    await render(<PaywallView source="trial_gate" onDismiss={jest.fn()} />);
     await pressAsync(screen.getByText('Restore'));
     expect(screen.getByText(RESTORE_FAILED)).toBeTruthy();
   });
@@ -152,7 +152,7 @@ describe('PaywallView', () => {
   it('dismisses when restore finds the entitlement', async () => {
     setRevenueCat({ restorePurchases: jest.fn().mockResolvedValue({ entitlements: { active: { pro: {} } } }) });
     const onDismiss = jest.fn();
-    await render(<PaywallView onDismiss={onDismiss} />);
+    await render(<PaywallView source="trial_gate" onDismiss={onDismiss} />);
     await pressAsync(screen.getByText('Restore'));
     expect(onDismiss).toHaveBeenCalled();
   });
@@ -164,7 +164,7 @@ describe('PaywallView', () => {
     ['Terms of Use', TERMS_URL],
   ])('opens %s in the in-app browser', async (label, url) => {
     setRevenueCat();
-    await render(<PaywallView onDismiss={jest.fn()} />);
+    await render(<PaywallView source="trial_gate" onDismiss={jest.fn()} />);
     await pressAsync(screen.getByText(label));
     await waitFor(() => expect(mockOpenBrowser).toHaveBeenCalledWith(url));
     expect(openURLSpy).not.toHaveBeenCalled();
@@ -174,7 +174,7 @@ describe('PaywallView', () => {
   it('falls back to the system browser when the in-app browser cannot open', async () => {
     setRevenueCat();
     mockOpenBrowser.mockRejectedValue(new Error('No matching browser activity found'));
-    await render(<PaywallView onDismiss={jest.fn()} />);
+    await render(<PaywallView source="trial_gate" onDismiss={jest.fn()} />);
     await pressAsync(screen.getByText('Privacy Policy'));
     await waitFor(() => expect(openURLSpy).toHaveBeenCalledWith(PRIVACY_URL));
     expect(screen.queryByText(LINK_FAILED)).toBeNull();
@@ -184,7 +184,7 @@ describe('PaywallView', () => {
     setRevenueCat();
     mockOpenBrowser.mockRejectedValue(new Error('unavailable'));
     openURLSpy.mockRejectedValue(new Error('no handler'));
-    await render(<PaywallView onDismiss={jest.fn()} />);
+    await render(<PaywallView source="trial_gate" onDismiss={jest.fn()} />);
     await pressAsync(screen.getByText('Terms of Use'));
     expect(await screen.findByText(LINK_FAILED)).toBeTruthy();
     expect(alertSpy).not.toHaveBeenCalled();
@@ -194,7 +194,7 @@ describe('PaywallView', () => {
     setRevenueCat();
     mockOpenBrowser.mockRejectedValue(new Error('unavailable'));
     openURLSpy.mockRejectedValue(new Error('no handler'));
-    await render(<PaywallView onDismiss={jest.fn()} />);
+    await render(<PaywallView source="trial_gate" onDismiss={jest.fn()} />);
     await pressAsync(screen.getByText('Terms of Use'));
     expect(await screen.findByText(LINK_FAILED)).toBeTruthy();
 
@@ -216,7 +216,7 @@ describe('PaywallView', () => {
     const privacySystem = deferred<void>();
     mockOpenBrowser.mockRejectedValueOnce(new Error('unavailable')).mockImplementationOnce(termsBrowser);
     openURLSpy.mockReturnValueOnce(privacySystem.promise);
-    await render(<PaywallView onDismiss={jest.fn()} />);
+    await render(<PaywallView source="trial_gate" onDismiss={jest.fn()} />);
 
     await pressAsync(screen.getByText('Privacy Policy'));
     await waitFor(() => expect(openURLSpy).toHaveBeenCalledWith(PRIVACY_URL));
@@ -233,7 +233,7 @@ describe('PaywallView', () => {
 
   it('offers Try Again when plans could not be loaded', async () => {
     const rc = setRevenueCat({ offerings: [], productsUnavailable: true });
-    await render(<PaywallView onDismiss={jest.fn()} />);
+    await render(<PaywallView source="trial_gate" onDismiss={jest.fn()} />);
     await pressAsync(screen.getByText('Try Again'));
     expect(rc.retryLoadProducts).toHaveBeenCalled();
   });
@@ -244,7 +244,7 @@ describe('PaywallView', () => {
     ['unknown', PLANS_UNAVAILABLE_UNKNOWN],
   ])('explains a %s failure and still offers Try Again', async (reason, copy) => {
     const rc = setRevenueCat({ offerings: [], productsUnavailable: true, productsUnavailableReason: reason });
-    await render(<PaywallView onDismiss={jest.fn()} />);
+    await render(<PaywallView source="trial_gate" onDismiss={jest.fn()} />);
     expect(screen.getByText(copy)).toBeTruthy();
     await pressAsync(screen.getByText('Try Again'));
     expect(rc.retryLoadProducts).toHaveBeenCalledTimes(1);
@@ -252,13 +252,13 @@ describe('PaywallView', () => {
 
   it('does not tell the user to check their connection when the store has nothing to sell', async () => {
     setRevenueCat({ offerings: [], productsUnavailable: true, productsUnavailableReason: 'store' });
-    await render(<PaywallView onDismiss={jest.fn()} />);
+    await render(<PaywallView source="trial_gate" onDismiss={jest.fn()} />);
     expect(screen.queryByText(/connection/i)).toBeNull();
   });
 
   it('asks the provider to reload unavailable plans once, when it opens', async () => {
     const rc = setRevenueCat({ offerings: [], productsUnavailable: true, productsUnavailableReason: 'store' });
-    await render(<PaywallView onDismiss={jest.fn()} />);
+    await render(<PaywallView source="trial_gate" onDismiss={jest.fn()} />);
     expect(rc.loadProductsIfUnavailable).toHaveBeenCalledTimes(1);
     expect(rc.retryLoadProducts).not.toHaveBeenCalled();
   });
