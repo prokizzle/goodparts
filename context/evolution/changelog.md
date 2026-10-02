@@ -19,6 +19,11 @@
 - OTA-safe: the vC17 binary already contains `expo.modules.ui.NavigationBarView`, the change is
   `src/` only, and no dependency moved. iOS is untouched (`.android.tsx`).
 
+## 2026-10-02 — Consolidate edit RPC identity validation
+
+- The merge and undo mutations now share their existing non-empty response-id validation while
+  retaining each RPC's diagnostic. Behavior and malformed-response coverage are unchanged.
+
 ## 2026-10-02 — Store-status docs say the 1.0 submission was withdrawn
 
 - `context/intent/project-intent.md` and `docs/android-play-release-runbook.md` no longer say

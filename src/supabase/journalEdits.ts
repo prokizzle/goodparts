@@ -5,6 +5,13 @@ import { fromPostgrestError } from '../utils/errors';
 import { parseDepthConsentStatus, type DepthConsentStatus } from '../data/depthConsent';
 import { notifyDepthConsentChanged } from '../data/depthConsentChanged';
 
+function requireRpcId(data: unknown, rpc: string): string {
+  if (typeof data !== 'string' || data.length === 0) {
+    throw new Error(`${rpc} returned an unexpected response`);
+  }
+  return data;
+}
+
 /** Result of rename_part. `collision` = the new name maps to a DIFFERENT existing
  *  part; the client should offer to merge into `collisionPartId` instead of a
  *  failed rename. When false, the rename applied. */
@@ -114,10 +121,7 @@ export async function mergeParts(
     p_description: description ?? null,
   }), expectedUid);
   if (error) throw fromPostgrestError(error);
-  if (typeof data !== 'string' || data.length === 0) {
-    throw new Error('merge_parts returned an unexpected response');
-  }
-  return data;
+  return requireRpcId(data, 'merge_parts');
 }
 
 /** Result of rename_person. `collision` = the new name maps to a DIFFERENT existing
@@ -190,10 +194,7 @@ export async function mergePersons(primaryId: string, secondaryId: string, expec
     p_secondary_person_id: secondaryId,
   }), expectedUid);
   if (error) throw fromPostgrestError(error);
-  if (typeof data !== 'string' || data.length === 0) {
-    throw new Error('merge_persons returned an unexpected response');
-  }
-  return data;
+  return requireRpcId(data, 'merge_persons');
 }
 
 /** The most recent still-undoable merge whose survivor is `primaryId`, or null.
@@ -223,10 +224,7 @@ export async function undoMerge(mergeId: string): Promise<string> {
   await requireSupabaseSession();
   const { data, error } = await supabase.rpc('undo_merge', { p_merge_id: mergeId });
   if (error) throw fromPostgrestError(error);
-  if (typeof data !== 'string' || data.length === 0) {
-    throw new Error('undo_merge returned an unexpected response');
-  }
-  return data;
+  return requireRpcId(data, 'undo_merge');
 }
 
 /** A part's go-deeper consent (GOO-745). 'not_yet' where nothing was ever recorded. */
