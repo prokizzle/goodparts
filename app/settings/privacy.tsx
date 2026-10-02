@@ -9,7 +9,6 @@ import { GoodPartsIcon, type GoodPartsIconName } from '../../src/components/Good
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { HEALTH_PRIVACY_URL, PRIVACY_REQUEST_URL } from '../../src/services/cloudDisclosure';
 import { getAccount, type Account } from '../../src/services/accountAuth';
-import { useJournalStore } from '../../src/store/journalStore';
 import {
   activeProcessingWithdrawal,
   withdrawalActionLabel,
@@ -17,6 +16,10 @@ import {
   type ProcessingWithdrawal,
   type WithdrawalScope,
 } from '../../src/services/processingWithdrawalState';
+
+// Loaded on use, as before, but through require: jest cannot evaluate a dynamic import()
+// without --experimental-vm-modules, which left this screen's privacy controls untested.
+const loadJournal = () => require('../../src/supabase/journal') as typeof import('../../src/supabase/journal');
 
 type PrivacyBlock = {
   icon: GoodPartsIconName;
@@ -65,12 +68,14 @@ export default function PrivacyScreen() {
       const nextAccount = await getAccount();
       if (generation !== refreshGeneration.current) return;
       setAccount(nextAccount);
-      if (!nextAccount.signedIn) {
+      // GOO-668: gate on the session's uid, not on signedIn. Anonymous journals are server
+      // accounts too, and their owners hold the same withdrawal right without making an account.
+      if (!nextAccount.uid) {
         setWithdrawals([]);
         return;
       }
-      const { activeProcessingWithdrawals } = await import('../../src/supabase/journal');
-      const nextWithdrawals = await activeProcessingWithdrawals(useJournalStore.getState().uid);
+      const { activeProcessingWithdrawals } = loadJournal();
+      const nextWithdrawals = await activeProcessingWithdrawals(nextAccount.uid);
       if (generation === refreshGeneration.current) setWithdrawals(nextWithdrawals);
     } catch {
       if (generation === refreshGeneration.current) setWithdrawalError('We couldn’t load your account controls. Connect to the internet and try again.');
@@ -85,7 +90,9 @@ export default function PrivacyScreen() {
 
   const changeWithdrawal = (scope: WithdrawalScope, active: boolean) => {
     const action = active ? 'restore' : 'withdraw';
-    const expectedUid = account?.signedIn ? useJournalStore.getState().uid : null;
+    // Pinned to the uid this screen read and showed: the RPC refuses if the session has
+    // since moved to another user (GOO-525), anonymous or not.
+    const expectedUid = account?.uid ?? null;
     Alert.alert(
       `${active ? 'Restore' : 'Withdraw'} ${withdrawalScopeLabel(scope)}?`,
       active
@@ -98,11 +105,11 @@ export default function PrivacyScreen() {
           style: active ? 'default' : 'destructive',
           onPress: () => {
             void (async () => {
-              if (!account?.signedIn || !expectedUid) return;
+              if (!expectedUid) return;
               setActionScope(scope);
               setWithdrawalError(null);
               try {
-                const { reinstateAccountProcessing, withdrawAccountProcessing } = await import('../../src/supabase/journal');
+                const { reinstateAccountProcessing, withdrawAccountProcessing } = loadJournal();
                 if (action === 'restore') await reinstateAccountProcessing(scope, expectedUid);
                 else await withdrawAccountProcessing(scope, expectedUid);
                 await refreshWithdrawals();
@@ -138,12 +145,12 @@ export default function PrivacyScreen() {
           <Text style={[type.headline, { color: colors.textPrimary }]}>Account-wide controls</Text>
           <Text style={[type.body, { color: colors.textSecondary }]}>These controls are enforced by the server across your devices. Withdrawal stops future activity; it does not delete existing entries or cancel a subscription.</Text>
           {loadingWithdrawals ? <ActivityIndicator color={colors.primary} style={styles.loader} /> : null}
-          {!loadingWithdrawals && !account?.signedIn ? (
+          {!loadingWithdrawals && !account?.uid ? (
             <TouchableOpacity accessibilityRole="button" activeOpacity={ActiveOpacity} onPress={() => router.push('/settings/sign-in')} style={styles.actionButton}>
               <Text style={[type.body, { color: colors.primary }]}>Sign in to manage account controls</Text>
             </TouchableOpacity>
           ) : null}
-          {!loadingWithdrawals && !withdrawalError && account?.signedIn ? (['collection', 'optional_sharing'] as const).map((scope) => {
+          {!loadingWithdrawals && !withdrawalError && account?.uid ? (['collection', 'optional_sharing'] as const).map((scope) => {
             const active = activeProcessingWithdrawal(withdrawals, scope) !== null;
             return (
               <View key={scope} style={styles.controlRow}>

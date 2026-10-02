@@ -1,0 +1,135 @@
+import React from 'react';
+import { Alert, type AlertButton } from 'react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+
+import PrivacyScreen from '../../../../app/settings/privacy';
+import { getAccount, type Account } from '../../../services/accountAuth';
+import {
+  activeProcessingWithdrawals,
+  reinstateAccountProcessing,
+  withdrawAccountProcessing,
+} from '../../../supabase/journal';
+
+const mockPush = jest.fn();
+jest.mock('expo-router', () => {
+  const { useEffect } = jest.requireActual('react');
+  return {
+    useRouter: () => ({ push: mockPush, back: jest.fn() }),
+    useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
+  };
+});
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
+jest.mock('../../../services/accountAuth', () => ({ getAccount: jest.fn() }));
+jest.mock('../../../supabase/journal', () => ({
+  activeProcessingWithdrawals: jest.fn(),
+  withdrawAccountProcessing: jest.fn(),
+  reinstateAccountProcessing: jest.fn(),
+}));
+jest.mock('../../../store/journalStore', () => {
+  const state = { uid: 'journal-store-uid' };
+  const store = jest.fn((selector: (s: unknown) => unknown) => selector(state)) as jest.Mock & {
+    getState: () => unknown;
+  };
+  store.getState = () => state;
+  return { useJournalStore: store };
+});
+jest.mock('../../../theme/ThemeContext', () => {
+  const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
+  const { Colors: palette } = jest.requireActual('../../../design-tokens/colors');
+  return { useTheme: () => ({ colors: palette, type: makeTypography(palette) }) };
+});
+
+const ANON_UID = '11111111-1111-4111-8111-111111111111';
+const SIGNED_IN_UID = '22222222-2222-4222-8222-222222222222';
+const ANONYMOUS: Account = { signedIn: false, provider: null, name: null, uid: ANON_UID, anonymous: true };
+const SIGNED_IN: Account = { signedIn: true, provider: 'apple', name: 'Nick', uid: SIGNED_IN_UID };
+const NO_SESSION: Account = { signedIn: false, provider: null, name: null };
+
+const mockGetAccount = getAccount as jest.Mock;
+const mockActive = activeProcessingWithdrawals as jest.Mock;
+const mockWithdraw = withdrawAccountProcessing as jest.Mock;
+const mockReinstate = reinstateAccountProcessing as jest.Mock;
+
+function confirmLastAlert() {
+  const buttons = (jest.mocked(Alert.alert).mock.calls.at(-1)?.[2] ?? []) as AlertButton[];
+  const confirm = buttons.find((button) => button.style !== 'cancel');
+  confirm?.onPress?.();
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  mockActive.mockResolvedValue([]);
+  mockWithdraw.mockResolvedValue('2026-10-01T00:00:00Z');
+  mockReinstate.mockResolvedValue(undefined);
+});
+
+describe('PrivacyScreen account-wide controls', () => {
+  it('shows withdrawal controls to an anonymous session, read for that session uid', async () => {
+    mockGetAccount.mockResolvedValue(ANONYMOUS);
+    await render(<PrivacyScreen />);
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Withdraw future collection' })).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'Withdraw optional sharing' })).toBeTruthy();
+    expect(screen.queryByText('Sign in to manage account controls')).toBeNull();
+    expect(mockActive).toHaveBeenCalledWith(ANON_UID);
+  });
+
+  it('withdraws for an anonymous session pinned to the uid the user confirmed', async () => {
+    mockGetAccount.mockResolvedValue(ANONYMOUS);
+    await render(<PrivacyScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Withdraw future collection' }));
+
+    confirmLastAlert();
+
+    await waitFor(() => expect(mockWithdraw).toHaveBeenCalledWith('collection', ANON_UID));
+    await waitFor(() => expect(mockActive).toHaveBeenCalledTimes(2));
+  });
+
+  it('restores an active withdrawal for a signed-in account pinned to its uid', async () => {
+    mockGetAccount.mockResolvedValue(SIGNED_IN);
+    mockActive.mockResolvedValue([
+      { scope: 'optional_sharing', requestedAt: 'x', requestedBy: 'user', effectiveAt: 'x', reinstatedAt: null },
+    ]);
+    await render(<PrivacyScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Restore optional sharing' }));
+
+    confirmLastAlert();
+
+    await waitFor(() => expect(mockReinstate).toHaveBeenCalledWith('optional_sharing', SIGNED_IN_UID));
+  });
+
+  it('asks a session with no uid to sign in and never reads withdrawals', async () => {
+    mockGetAccount.mockResolvedValue(NO_SESSION);
+    await render(<PrivacyScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Sign in to manage account controls' }));
+
+    expect(mockPush).toHaveBeenCalledWith('/settings/sign-in');
+    expect(mockActive).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Withdraw future collection' })).toBeNull();
+  });
+
+  it('shows the inline error and no controls when withdrawals cannot be read', async () => {
+    mockGetAccount.mockResolvedValue(ANONYMOUS);
+    mockActive.mockRejectedValue(new Error('offline'));
+    await render(<PrivacyScreen />);
+
+    expect(await screen.findByText(/couldn’t load your account controls/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Withdraw future collection' })).toBeNull();
+  });
+
+  it('reports a failed withdrawal without claiming success', async () => {
+    mockGetAccount.mockResolvedValue(ANONYMOUS);
+    mockWithdraw.mockRejectedValue(new Error('expected_caller_mismatch'));
+    await render(<PrivacyScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Withdraw optional sharing' }));
+
+    confirmLastAlert();
+
+    expect(await screen.findByText(/Couldn’t withdraw optional sharing/)).toBeTruthy();
+  });
+});

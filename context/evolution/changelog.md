@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-10-01 — Anonymous journals see the withdrawal controls (GOO-668)
+
+- Settings → Privacy & data gated "Account-wide controls" on `signedIn`, so an anonymous
+  journal saw only "Sign in to manage account controls": withdrawing future collection or
+  optional sharing meant creating an account first. Anonymous journals are server accounts and
+  the withdraw/reinstate RPCs already accept them (`authenticated` role, `auth.uid()`). The
+  screen now gates on the session's `uid`; a session with no uid still gets the sign-in prompt.
+- The read and both actions are pinned to the uid the screen read and showed (`account.uid`)
+  rather than the journal store's uid, so `assert_expected_caller` refuses the request if the
+  session moved after the tap (GOO-525), anonymous or not.
+- The journal module now loads through an inline `require` instead of `import()`, which jest
+  cannot run here; that is why the screen had no tests. New `PrivacyScreen.test.tsx` covers
+  anonymous, signed-in, no-session, read-failure and action-failure paths.
+- `src/` and `app/` only, so the Expo fingerprint is unchanged. Reaches installs by OTA.
+
 ## 2026-10-01 — Delete-account copy states the RevenueCat customer delete; Sentry sends no default PII (GOO-891)
 
 - GOO-862 gate items 6d and 7. Both delete confirmations (`deleteAccountCopy`) said RevenueCat
