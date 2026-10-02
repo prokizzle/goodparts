@@ -77,6 +77,9 @@ describe('privacyRequestFailure', () => {
     [{ message: 'not_authenticated', code: '28000' }, 'no_session'],
     // The anonymous account was claimed into a signed-in one while the screen was open.
     [{ message: 'account_claimed', code: '28000' }, 'session_changed'],
+    // The account was deleted and its session token is still valid (GOO-912): same screen
+    // outcome, the account under it is gone.
+    [{ message: 'account_deleted', code: '28000' }, 'session_changed'],
     [{ message: 'no function', code: '42883' }, 'unavailable'],
     [{ message: 'session_mismatch', code: '28000' }, 'session_changed'],
     [new Error('rights_request_rate_limited [code=P0001]'), 'rate_limited'],

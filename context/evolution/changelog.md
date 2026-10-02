@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-10-02 — A deleted account's privacy request reads as "account changed" (GOO-912)
+
+- `src/supabase/privacyRequestRpc.ts`: `privacyRequestFailure` maps the server's new
+  `account_deleted` refusal (migration `20261002000002`, a request filed with a deleted account's
+  still-valid session) to `session_changed`, as it already maps `account_claimed`. Nothing is
+  filed, and the screen shows "Your account changed". The email fallback for other failures is
+  unchanged. Before this, a build would have shown the generic failure. OTA-safe: `src/` only,
+  fingerprint `fa6ad6bd` (286 sources) unchanged.
+- Older bundles still on devices map `account_deleted` to `failed` until they take this OTA, so
+  for that edge they show the generic failure copy with the email fallback. Accepted: the app
+  signs out after `delete_account`, so the window is a reused token within the hour.
+
 ## 2026-10-02 — Home says what a finished entry found (GOO-911)
 
 - When an entry recorded in this session reaches 'enriched', a "What this entry found" card

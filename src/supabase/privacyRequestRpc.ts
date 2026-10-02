@@ -46,7 +46,7 @@ export interface PrivacyRequestSummary {
  *
  *   unavailable      the server does not have the RPC yet: email instead.
  *   rate_limited     five requests today already.
- *   session_changed  the account changed under the screen; nothing was filed for either.
+ *   session_changed  the account changed or was deleted under the screen; nothing was filed.
  *   no_session       no server account on this device.
  *   failed           anything else, including a response this build cannot read.
  */
@@ -59,6 +59,8 @@ const RATE_LIMITED = 'rights_request_rate_limited';
 const NOT_AUTHENTICATED = 'not_authenticated';
 /** The anonymous account was claimed into a signed-in one (and deleted) after the screen read it. */
 const ACCOUNT_CLAIMED = 'account_claimed';
+/** The account was deleted while this session's token was still valid (GOO-912). */
+const ACCOUNT_DELETED = 'account_deleted';
 
 /** The largest list the server returns; a longer answer is not the RPC this code was written for. */
 export const PRIVACY_REQUEST_LIST_LIMIT = 50;
@@ -77,7 +79,7 @@ export function privacyRequestFailure(error: unknown): PrivacyRequestFailure {
   const message = serverMessage(error);
   if (message === RATE_LIMITED) return 'rate_limited';
   if (message === NOT_AUTHENTICATED) return 'no_session';
-  if (message === ACCOUNT_CLAIMED) return 'session_changed';
+  if (message === ACCOUNT_CLAIMED || message === ACCOUNT_DELETED) return 'session_changed';
   return 'failed';
 }
 
