@@ -376,6 +376,10 @@ function RootLayout() {
                       options={{ animation: "slide_from_right" }}
                     />
                     <Stack.Screen
+                      name="settings/privacy-request"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
                       name="settings/app-lock"
                       options={{ animation: "slide_from_right" }}
                     />

@@ -14,10 +14,13 @@ export function SettingsScreen({
   title,
   subtitle,
   children,
+  scrollRef,
 }: {
   title: string;
   subtitle?: string;
   children: React.ReactNode;
+  /** For a screen that must bring something into view itself, such as a receipt above the fold. */
+  scrollRef?: React.Ref<ScrollView>;
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -41,7 +44,7 @@ export function SettingsScreen({
         </View>
       </View>
       {/* Bottom clearance rides the safe-area inset so the last card clears the home indicator. */}
-      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + Spacing.xxxl * 2 }]}>
+      <ScrollView ref={scrollRef} contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + Spacing.xxxl * 2 }]}>
         {children}
       </ScrollView>
     </View>

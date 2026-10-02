@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-10-01 — Make a privacy request in the app and get its reference at once (GOO-668)
+
+- New `app/settings/privacy-request.tsx`, linked from Settings, Privacy & data as "Make a privacy
+  request in the app", beside the email link (now "Email a privacy request instead"). The person
+  picks what they want (see what we hold, get a copy, delete, correct, stop collection or
+  sharing, appeal) and sends it. The screen then shows the reference, the receipt time, the
+  date we respond by and what happens next; that screen is the acknowledgement. It also lists
+  the account's past requests with where each one stands. The copy states the 45-day timeline
+  and the 45-day extension limit, and says we never need journal entries or a password.
+- Works for anonymous journals, which have no email to write from. A journal with no server
+  account, or a server without the RPCs (`PGRST202`/`42883`), gets the email route instead of
+  the form. The sixth request in a day gets the limit explained and the email route.
+- Review fixes before merge. An anonymous journal is told before and after sending that a copy
+  of its data can't be emailed (no account to confirm the address), and pointed to Export your
+  data in Settings or to signing in; only a signed-in journal is told we reply to its email.
+  The receipt replaces the form, scrolls into view and is announced to screen readers, as are
+  send failures. A ref guard stops a fast double tap filing two requests. When no session can
+  be read at all (`getAccount()` returns identity-unknown with no uid; it never throws) the
+  screen says the account couldn't be read, with a retry, instead of "no journal account".
+  Correct and appeal say before sending that a follow-up email is needed; a withdrawal's
+  receipt states the 15-business-day limit; the options form a labelled radio group.
+- `src/supabase/privacyRequests.ts` makes the two calls, pinned to the uid the screen read, and
+  never throws. `src/supabase/privacyRequestRpc.ts` (parsing and error mapping),
+  `src/services/privacyRequestCopy.ts` and `src/services/privacyRequestScreenState.ts` are pure
+  and at 100% coverage. RNTL wiring tests cover the screen and the new link.
+- `src/` and `app/` only. Fingerprint unchanged: iOS `697f86bb`, Android `923b7593`, combined
+  `fa6ad6bd` (286 sources) before and after. Build 100 may already be cut from `013e9d71`
+  without this screen; its users get it by a later OTA.
+
 ## 2026-10-01 — In-app privacy copy names Amazon Bedrock, not the retired AI Gateway
 
 - GOO-887 retired the Vercel AI Gateway route, but the privacy screen and the cloud disclosure

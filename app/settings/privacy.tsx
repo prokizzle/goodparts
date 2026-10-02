@@ -131,8 +131,12 @@ export default function PrivacyScreen() {
         <View style={styles.cardBody}>
           <Text style={[type.headline, { color: colors.textPrimary }]}>Your privacy rights</Text>
           <Text style={[type.body, { color: colors.textSecondary }]}>Request access, a recipient list, withdrawal of future collection or sharing, deletion, or an appeal. Account-wide requests are handled by our privacy team. Until withdrawal is confirmed, stop submitting entries and disconnect GoodParts in ChatGPT settings. Do not include journal content or passwords in email.</Text>
+          {/* GOO-668 C3: the in-app request, with a reference on the spot; email stays beside it. */}
+          <TouchableOpacity activeOpacity={ActiveOpacity} accessibilityRole="button" onPress={() => router.push('/settings/privacy-request')} style={{ paddingVertical: Spacing.lg }}>
+            <Text style={[type.body, { color: colors.primary }]}>Make a privacy request in the app</Text>
+          </TouchableOpacity>
           <TouchableOpacity activeOpacity={ActiveOpacity} accessibilityRole="link" onPress={() => { void Linking.openURL(PRIVACY_REQUEST_URL).catch(() => Alert.alert('Privacy request', 'Email privacy@feelingmindful.com. Do not include journal content or passwords.')); }} style={{ paddingVertical: Spacing.lg }}>
-            <Text style={[type.body, { color: colors.primary }]}>Request withdrawal or exercise privacy rights</Text>
+            <Text style={[type.body, { color: colors.primary }]}>Email a privacy request instead</Text>
           </TouchableOpacity>
           <TouchableOpacity activeOpacity={ActiveOpacity} accessibilityRole="link" onPress={() => { void Linking.openURL(HEALTH_PRIVACY_URL).catch(() => Alert.alert('Consumer health privacy', HEALTH_PRIVACY_URL)); }} style={{ paddingVertical: Spacing.lg }}>
             <Text style={[type.body, { color: colors.primary }]}>Consumer health data privacy policy</Text>

@@ -132,4 +132,14 @@ describe('PrivacyScreen account-wide controls', () => {
 
     expect(await screen.findByText(/Couldn’t withdraw optional sharing/)).toBeTruthy();
   });
+
+  it('links to the in-app privacy request beside the email route (GOO-668 C3)', async () => {
+    mockGetAccount.mockResolvedValue(ANONYMOUS);
+    await render(<PrivacyScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Make a privacy request in the app' }));
+
+    expect(mockPush).toHaveBeenCalledWith('/settings/privacy-request');
+    expect(screen.getByRole('link', { name: 'Email a privacy request instead' })).toBeTruthy();
+  });
 });
