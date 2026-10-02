@@ -85,3 +85,9 @@ export function resolveSubjectInfo(
   const hit = (kind === 'part' ? parts : mentions).find((r) => r.id === s.id);
   return { kind, name: hit?.name ?? null, frequency: hit?.frequency ?? null };
 }
+
+/** A prompt card body's accessible name: "New." first when the card wears the New chip (GOO-911),
+ *  so a screen reader hears the mark the eye sees. */
+export function promptCardBodyLabel(text: string, provenance: string, isNew: boolean): string {
+  return `${isNew ? 'New. ' : ''}${text}, ${provenance}`;
+}

@@ -13,6 +13,12 @@ export function accountDataKey(uid: string | null, generation: number): string |
   return uid === null ? null : `${uid}#${generation}`;
 }
 
+/** Both keys name the same signed-in account (only the data generation may differ). */
+export function isSameAccount(a: string | null, b: string | null): boolean {
+  if (a === null || b === null) return false;
+  return a.slice(0, a.lastIndexOf('#')) === b.slice(0, b.lastIndexOf('#'));
+}
+
 /**
  * Clears a screen's LOCAL copy of account data when the account changes, or when rows may have
  * moved into it (see {@link accountDataKey}).

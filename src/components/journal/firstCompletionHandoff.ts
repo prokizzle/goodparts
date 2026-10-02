@@ -6,17 +6,12 @@
  * the app open there is no moment at all, so someone who spoke into a box has no idea it just
  * read what they said and found their parts.
  *
- * ## Why this is not a general "done" state
+ * ## Why this navigates only once
  *
- * `context/intent/feature-pipeline-visibility.md` says, deliberately:
- *
- *   > There is deliberately no "done" state on this card — when the work succeeds the card is
- *   > replaced by the real entry, so success is shown by the entry existing rather than by a
- *   > badge claiming it does.
- *
- * That is a good decision and this does not overturn it. It holds for every entry after the
- * first, because by then the user knows what enrichment produces. On entry #1 they do not:
- * the design assumes a mental model that has not been built yet, and this builds it once.
+ * Home's done state for every completion is the "What this entry found" card (decision 033,
+ * `context/decisions/033-home-entry-completion-summary.md`), which never navigates. This goes
+ * further, once: on entry #1 the user does not yet know what enrichment produces, so opening the
+ * entry builds that mental model. After that, the card is enough.
  *
  * ## The flag burns on first COMPLETION, not first attempt
  *

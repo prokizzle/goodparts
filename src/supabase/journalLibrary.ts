@@ -12,6 +12,7 @@ import {
   type InsightRow,
 } from './mappers';
 import type { Part, Mention, Insight } from '../data/model';
+import { rowToEntryFindings, type EntryFindings, type EntryFindingsRow } from './entryFindingsMapper';
 
 export async function loadParts(limit = 200): Promise<Part[]> {
   await requireSupabaseSession();
@@ -202,6 +203,31 @@ export async function loadEntryPersons(
       context: r.context ?? null,
     };
   });
+}
+
+/**
+ * What one entry found, in one request: its parts and people with when each was first seen, the
+ * active insights that cite it, its reflection and subject (GOO-911, decision 033). Home's entry
+ * completion card reads this rather than the store, whose parts and mentions are only the top 20
+ * by frequency, so a part this entry created is usually missing from them. Null when the entry is
+ * gone (deleted, or another account's).
+ */
+const ENTRY_FINDINGS_SELECT = [
+  'id,created_at,occurred_at,source,reflection,subject_kind,subject_id',
+  'entry_parts(part_id,parts(name,first_seen))',
+  'entry_persons(person_id,persons(name,first_mentioned))',
+  'insight_entries(insights(id,expires_at))',
+].join(',');
+
+export async function loadEntryFindings(entryId: string): Promise<EntryFindings | null> {
+  await requireSupabaseSession();
+  const { data, error } = await supabase
+    .from('entries')
+    .select(ENTRY_FINDINGS_SELECT)
+    .eq('id', entryId)
+    .maybeSingle();
+  if (error) throw fromPostgrestError(error);
+  return data ? rowToEntryFindings(data as unknown as EntryFindingsRow) : null;
 }
 
 /**

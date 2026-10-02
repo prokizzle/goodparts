@@ -17,6 +17,7 @@ jest.mock('../config', () => ({
 }));
 
 import {
+  loadEntryFindings,
   loadEntryParts,
   loadEntryPersons,
   loadInsight,
@@ -374,6 +375,58 @@ describe('loadEntryParts', () => {
   it('throws when the read fails', async () => {
     mockFake.on(table('entry_parts'), { data: null, error: { message: 'boom' } });
     await expect(loadEntryParts('e1')).rejects.toThrow('boom');
+  });
+});
+
+// GOO-911: Home's entry completion card reads one entry's findings in one request.
+describe('loadEntryFindings', () => {
+  it('reads the entry with its parts, people and citing insights in one select', async () => {
+    mockFake.on(table('entries'), { data: null, error: null });
+
+    await expect(loadEntryFindings('e1')).resolves.toBeNull();
+
+    expect(fromCalls('entries')[0].ops).toEqual([
+      [
+        'select',
+        [
+          'id,created_at,occurred_at,source,reflection,subject_kind,subject_id,'
+            + 'entry_parts(part_id,parts(name,first_seen)),'
+            + 'entry_persons(person_id,persons(name,first_mentioned)),'
+            + 'insight_entries(insights(id,expires_at))',
+        ],
+      ],
+      ['eq', ['id', 'e1']],
+      ['maybeSingle', []],
+    ]);
+  });
+
+  it('maps the row it gets back', async () => {
+    mockFake.on(table('entries'), {
+      data: {
+        id: 'e1',
+        created_at: '2026-09-24T11:00:00+00:00',
+        reflection: null,
+        subject_kind: null,
+        subject_id: null,
+        entry_parts: [{ part_id: 'p1', parts: { name: 'Critic', first_seen: '2026-09-24T11:00:00+00:00' } }],
+        entry_persons: [],
+        insight_entries: [{ insights: { id: 'i1', expires_at: FUTURE } }],
+      },
+      error: null,
+    });
+
+    const found = await loadEntryFindings('e1');
+
+    expect(found).toMatchObject({
+      entryId: 'e1',
+      parts: [{ id: 'p1', name: 'Critic', firstSeenMs: Date.parse('2026-09-24T11:00:00Z') }],
+      insightIds: ['i1'],
+    });
+  });
+
+  it('throws when the read fails', async () => {
+    mockFake.on(table('entries'), { data: null, error: RLS_DENIED });
+    await expect(loadEntryFindings('e1')).rejects.toThrow('permission denied');
   });
 });
 

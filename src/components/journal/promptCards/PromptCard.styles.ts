@@ -60,6 +60,20 @@ export const makeStyles = (
       marginTop: MENU_TOP_NUDGE,
       marginBottom: MENU_BOTTOM_TUCK,
     },
+    // GOO-911: marks a prompt that arrived since Home was last seen. Record's tint and ink, so
+    // it reads as part of the card rather than as a badge competing with it.
+    newChip: {
+      alignSelf: 'flex-start',
+      marginBottom: Spacing.xs,
+      paddingHorizontal: Spacing.sm,
+      paddingVertical: 2,
+      borderRadius: Radius.pill,
+      backgroundColor: recordPillFill(colors.accent),
+    },
+    newChipLabel: {
+      ...type.badgeLabel,
+      color: colors.accentText,
+    },
     headline: {
       fontFamily: type.title2.fontFamily,
       fontSize: 19,

@@ -30,6 +30,8 @@ export interface PromptCardListProps {
   onDismiss: (promptId: string) => void;
   /** Rendered under the Record of the card with this key, and in no other card. */
   recordStatus?: PromptCardRecordStatus;
+  /** Server ids of the prompts to mark "New" (usePromptNewChips). Marks only; the order stands. */
+  newIds?: ReadonlySet<string>;
 }
 
 /**
@@ -46,6 +48,7 @@ export function PromptCardList({
   onOpen,
   onDismiss,
   recordStatus,
+  newIds,
 }: PromptCardListProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
@@ -66,6 +69,7 @@ export function PromptCardList({
             onOpen={onOpen}
             onDismiss={onDismiss}
             recordStatus={recordStatus?.key === key ? recordStatus.node : undefined}
+            isNew={option.id !== null && newIds?.has(option.id) === true}
           />
         );
       })}

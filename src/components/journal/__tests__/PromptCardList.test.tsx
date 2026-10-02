@@ -239,3 +239,21 @@ it('shows no record status when no card holds its key', async () => {
   await renderList({ recordStatus: { key: 'retired', node: <Text>Voice model is preparing</Text> } });
   expect(screen.queryByText('Voice model is preparing')).toBeNull();
 });
+
+// GOO-911: a server prompt that arrived since Home was last seen wears a "New" chip.
+describe('the New chip', () => {
+  it('marks only the server prompts it is given, in place, and says so first', async () => {
+    await renderList({ newIds: new Set(['s1']) });
+    expect(screen.getAllByText('New')).toHaveLength(1);
+    expect(within(cardFor(options[0].text)).getByText('New')).toBeTruthy();
+    expect(bodyFor(`New. ${options[0].text}`, SERVER_PROVENANCE)).toBeTruthy();
+    expect(bodyFor(options[1].text, LOCAL_PROVENANCE)).toBeTruthy();
+    const texts = textsInOrder();
+    expect(texts.indexOf(options[0].text)).toBeLessThan(texts.indexOf(options[1].text));
+  });
+
+  it('marks nothing without new ids', async () => {
+    await renderList();
+    expect(screen.queryByText('New')).toBeNull();
+  });
+});

@@ -150,6 +150,12 @@ homework.
 - Newly generated prompts become available while the app is open, without a
   relaunch.
 
+**What is new.** A server prompt that arrived since Home was last seen wears a
+small "New" chip, and its card's accessible name starts with "New.". Prompts are
+compared by what they ask rather than by id, because the open set is rewritten
+after every entry and a re-inserted question is not a new one. The chip marks a
+card and never moves it ([decision 033](../decisions/033-home-entry-completion-summary.md)).
+
 ## Related
 
 - [Project intent](./project-intent.md)
@@ -162,6 +168,7 @@ homework.
 - [ADR 004: Supabase over Firebase](../decisions/004-backend-supabase-over-firebase.md) — where generated prompts live and how they arrive live
 - [ADR 005: Zustand for state](../decisions/005-state-management-zustand.md) — how the prompt pool is held client-side
 - [ADR 013: Recording surface](../decisions/013-recording-surface.md) — where a prompt's take runs
+- [ADR 033: Home entry completion summary](../decisions/033-home-entry-completion-summary.md) — the "New" chip and how prompt novelty is judged
 - [Pattern: covered pure helper](../knowledge/patterns/covered-pure-helper.md) — prompt selection and filtering live in tested pure code
 
 ## Status

@@ -124,6 +124,9 @@ export const journalTabModuleMocks = {
       JournalFeedRow: ({ item }: { item: { value: { id: string } } }) => <Text testID="feed-row">{item.value.id}</Text>,
       JournalGreeting: () => null,
       MergeCandidateBanner: () => null,
+      // The real card (GOO-911): its button, its dismiss control and its lines are what the
+      // completion suites check.
+      EntryCompletionCard: jest.requireActual('../EntryCompletionCard').EntryCompletionCard,
       // The real list and row: their Record buttons are what this screen enables and disables.
       PromptCardList: jest.requireActual('../promptCards/PromptCardList').PromptCardList,
       SpeakFreelyRow: jest.requireActual('../SpeakFreelyRow').SpeakFreelyRow,

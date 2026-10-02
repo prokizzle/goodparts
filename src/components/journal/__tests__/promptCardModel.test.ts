@@ -1,5 +1,5 @@
 import type { FSMention, FSPart } from '../../../store/journalStore';
-import { textNames, promptContextLevel, promptProvenanceLabel, resolveSubjectInfo } from '../promptCardModel';
+import { textNames, promptCardBodyLabel, promptContextLevel, promptProvenanceLabel, resolveSubjectInfo } from '../promptCardModel';
 
 const part = { kind: 'part' as const, name: 'the Critic', frequency: 4 };
 
@@ -152,5 +152,17 @@ describe('resolveSubjectInfo', () => {
   it('describes an entry subject without looking anything up', () => {
     const opt = { id: null, text: 'x', subject: { kind: 'entry' as const, id: 'e1' } };
     expect(resolveSubjectInfo(opt, [{ id: 'e1', name: 'not an entry', frequency: 9 }], [])).toEqual({ kind: 'entry', name: null, frequency: null });
+  });
+});
+
+describe('promptCardBodyLabel', () => {
+  it('reads the question and where it comes from', () => {
+    expect(promptCardBodyLabel('What did Rowan say?', 'From your recent entries', false))
+      .toBe('What did Rowan say?, From your recent entries');
+  });
+
+  it('says "New." first on a card wearing the New chip', () => {
+    expect(promptCardBodyLabel('What did Rowan say?', 'From your recent entries', true))
+      .toBe('New. What did Rowan say?, From your recent entries');
   });
 });

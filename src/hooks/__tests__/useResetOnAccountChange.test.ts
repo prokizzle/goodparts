@@ -1,5 +1,5 @@
 import { renderHook } from '@testing-library/react-native';
-import { accountDataKey, useResetOnAccountChange } from '../useResetOnAccountChange';
+import { accountDataKey, isSameAccount, useResetOnAccountChange } from '../useResetOnAccountChange';
 
 describe('useResetOnAccountChange', () => {
   it('does not reset on mount', async () => {
@@ -85,5 +85,14 @@ describe('accountDataKey', () => {
     expect(accountDataKey('user-a', 0)).not.toBe(accountDataKey('user-b', 0));
     expect(accountDataKey('user-a', 0)).not.toBe(accountDataKey('user-a', 1));
     expect(accountDataKey('user-a', 1)).toBe(accountDataKey('user-a', 1));
+  });
+});
+
+describe('isSameAccount', () => {
+  it('is the same account across a data generation, and not across a uid or a sign-out', () => {
+    expect(isSameAccount(accountDataKey('user-a', 0), accountDataKey('user-a', 1))).toBe(true);
+    expect(isSameAccount(accountDataKey('user-a', 0), accountDataKey('user-b', 0))).toBe(false);
+    expect(isSameAccount(accountDataKey('user-a', 0), null)).toBe(false);
+    expect(isSameAccount(null, accountDataKey('user-a', 0))).toBe(false);
   });
 });

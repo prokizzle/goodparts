@@ -1,6 +1,6 @@
 import { ScrollView, StyleSheet, View } from 'react-native';
 import * as Sentry from '@sentry/react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useIsFocused } from 'expo-router';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { useJournalStore } from '../../src/store/journalStore';
@@ -13,6 +13,7 @@ import { pendingCounts } from '../../src/components/navigation/peekSurfaceState'
 import { usePermissions } from '../../src/hooks/usePermissions';
 import { MicrophoneAccess } from '../../src/components/permissions/MicrophoneAccess';
 import {
+  EntryCompletionCard,
   InsightBriefCard,
   JournalFeedRow,
   JournalGreeting,
@@ -39,11 +40,17 @@ import {
   selectLastEntryLabel,
   selectPartitionedJobs,
 } from '../../src/store/journalStoreSelectors';
-import type { PromptOption } from '../../src/components/journal/promptGenerator';
+import { withoutPendingTakePrompts, type PromptOption } from '../../src/components/journal/promptGenerator';
 import { promptOptionKey } from '../../src/components/journal/homePromptOptions';
 import { SPEAK_FREELY_KEY, recordStatusPlacement } from '../../src/components/journal/recordStatusPlacement';
 import { useHomePromptOptions } from '../../src/hooks/useHomePromptOptions';
 import { useBlockedStartAnnouncement } from '../../src/hooks/useBlockedStartAnnouncement';
+import { useEntryCompletionCard } from '../../src/hooks/useEntryCompletionCard';
+import { usePromptNewChips } from '../../src/hooks/usePromptNewChips';
+import { useReduceMotionLive } from '../../src/hooks/useReduceMotionLive';
+import { accountDataKey } from '../../src/hooks/useResetOnAccountChange';
+import { USE_SUPABASE } from '../../src/supabase/config';
+import { loadEntryFindings } from '../../src/supabase/journal';
 
 // Scroll clearance under the floating tab bar, shared by the tab screens' lists.
 const TAB_BAR_CLEARANCE = 120;
@@ -95,6 +102,53 @@ export default function JournalTab() {
 
   const entries = useJournalStore(selectDisplayEntries);
   const pipelineStatuses = useJournalStore((s) => s.pipelineStatuses);
+  // The store's own rows, not the display copies: those drop the entry's subject.
+  const storeEntries = useJournalStore((s) => s.entries);
+  const storedPrompts = useJournalStore((s) => s.serverPrompts);
+  // The prompts Home lists: a pending take's prompt is held back (GOO-730), so the card's
+  // "N new prompts below" and the New chips count only cards that are actually there.
+  // Memoized: the completion card reads again when this list changes identity.
+  const serverPrompts = useMemo(
+    () => withoutPendingTakePrompts(storedPrompts, pendingTranscriptions),
+    [storedPrompts, pendingTranscriptions],
+  );
+  const uid = useJournalStore((s) => s.uid);
+  const accountDataGeneration = useJournalStore((s) => s.accountDataGeneration);
+  const loadsApplied = useJournalStore((s) => s.loadsApplied);
+  const accountKey = accountDataKey(uid, accountDataGeneration);
+  // The cards' provenance lines, and the completion card's subject, name things from the store's rows.
+  const parts = useJournalStore((s) => s.parts);
+  const mentions = useJournalStore((s) => s.mentions);
+  const reduceMotion = useReduceMotionLive();
+
+  // "What this entry found" (GOO-911, decision 033): an entry finishing in this session, at the
+  // top of Home. Supabase only, like the letter and self-finding rows.
+  const completion = useEntryCompletionCard({
+    enabled: USE_SUPABASE,
+    entries: storeEntries,
+    pipelineStatuses,
+    serverPrompts,
+    parts,
+    mentions,
+    accountKey,
+    isFocused,
+    takeInFlight,
+    loadFindings: loadEntryFindings,
+  });
+  const { card: completionCard, dismiss: dismissCompletion, dismissEntry: dismissCompletionEntry } = completion;
+  // Opening the card's entry from Home, by any route, is having seen it.
+  const openEntry = (id: string) => {
+    dismissCompletionEntry(id);
+    router.push({ pathname: '/entry/[id]', params: { id } });
+  };
+  // Server prompts that arrived since Home was last seen wear a "New" chip.
+  const newPromptIds = usePromptNewChips({
+    enabled: USE_SUPABASE,
+    isFocused,
+    loaded: loadsApplied > 0,
+    serverPrompts,
+    accountKey,
+  });
 
   // The one-time handoff the first time the pipeline finishes (GOO-381).
   //
@@ -155,9 +209,10 @@ export default function JournalTab() {
         return;
       }
       setSeenFirstCompletion(true);
+      dismissCompletionEntry(target);
       router.push({ pathname: '/entry/[id]', params: { id: target } });
     })();
-  }, [entries, pipelineStatuses, recording, isFocused, seenFirstCompletion, router]);
+  }, [entries, pipelineStatuses, recording, isFocused, seenFirstCompletion, router, dismissCompletionEntry]);
 
   const insight = useJournalStore(selectTopInsight);
   const lastEntryLabel = useJournalStore(selectLastEntryLabel);
@@ -171,9 +226,6 @@ export default function JournalTab() {
   // One app-wide instance (HomePromptOptionsProvider) that the prompt detail screen reads too,
   // so a card's key resolves to the same option there.
   const { options: promptOptions } = useHomePromptOptions();
-  // The cards' provenance lines name the subject from the store's own rows.
-  const parts = useJournalStore((s) => s.parts);
-  const mentions = useJournalStore((s) => s.mentions);
 
   // The Recent strip: the newest rows of the same feed History shows, unfiltered. One list for
   // entries in either state: still in the pipeline (job joined to its entry by id) and
@@ -263,6 +315,15 @@ export default function JournalTab() {
           todayLabel={formatTodayLabel()}
           lastEntryLabel={lastEntryLabel}
         />
+        {completionCard && (
+          <EntryCompletionCard
+            key={completionCard.entryId}
+            summary={completionCard.summary}
+            onOpen={() => openEntry(completionCard.entryId)}
+            onDismiss={dismissCompletion}
+            reduceMotion={reduceMotion}
+          />
+        )}
         {/* Surfaces a "these parts might be the same" merge candidate here so it's
             actionable without opening Parts management (GOO-305). */}
         <MergeCandidateBanner />
@@ -301,6 +362,7 @@ export default function JournalTab() {
           onOpen={(key) => router.push({ pathname: '/prompt/[key]', params: { key } })}
           onDismiss={onDismissPrompt}
           recordStatus={statusAt.at === 'card' ? { key: statusAt.key, node: cardRecordStatus } : undefined}
+          newIds={newPromptIds}
         />
         {dismissFailedId !== null && (
           <InlineError
@@ -331,7 +393,7 @@ export default function JournalTab() {
             <JournalFeedRow
               key={item.key}
               item={item}
-              onOpenEntry={(id) => router.push({ pathname: '/entry/[id]', params: { id } })}
+              onOpenEntry={openEntry}
             />
           ))
         ) : isLoading ? (

@@ -6,6 +6,7 @@ import { ContentMenu } from '../../ContentMenu';
 import { GoodPartsIcon } from '../../GoodPartsIcon';
 import { PressableSurface, confirmDestructive } from '../../primitives';
 import { promptOptionKey } from '../homePromptOptions';
+import { promptCardBodyLabel } from '../promptCardModel';
 import type { PromptOption } from '../promptGenerator';
 import { RECORD_HIT_SLOP, makeStyles } from './PromptCard.styles';
 
@@ -27,6 +28,8 @@ export interface PromptCardProps {
   /** The recording flow's error or hint, when this card's Record raised it. Shown under
    *  Record, because a blocked start opens no sheet and this is its only feedback. */
   recordStatus?: ReactNode;
+  /** Arrived since Home was last seen (GOO-911): a small "New" chip marks it. Never reorders. */
+  isNew?: boolean;
 }
 
 /** One prompt on the home tab: the question, where it comes from, and a Record action. */
@@ -39,6 +42,7 @@ export function PromptCard({
   onOpen,
   onDismiss,
   recordStatus,
+  isNew = false,
 }: PromptCardProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
@@ -49,6 +53,11 @@ export function PromptCard({
   // The question leads and the provenance line sits under it (spec, "Prompt card").
   const bodyText = (
     <>
+      {isNew && (
+        <View style={styles.newChip}>
+          <Text style={styles.newChipLabel}>New</Text>
+        </View>
+      )}
       <Text style={styles.headline}>{option.text}</Text>
       <Text style={styles.provenance} numberOfLines={2}>
         {provenance}
@@ -68,7 +77,7 @@ export function PromptCard({
           <Pressable
             onPress={() => onOpen(promptOptionKey(option))}
             accessibilityRole="button"
-            accessibilityLabel={`${option.text}, ${provenance}`}
+            accessibilityLabel={promptCardBodyLabel(option.text, provenance, isNew)}
             accessibilityHint="Opens where this question comes from"
             style={({ pressed }) => [styles.body, pressed && styles.bodyPressed]}
           >

@@ -9,8 +9,21 @@ feature is everything the app shows about that gap.
 **In the app chrome, immediately.** The moment a recording stops, the top-bar
 peek accounts for it from every tab. It states which of three things is true:
 still being turned into text, saved but waiting because there is no connection,
-or unable to finish. There is deliberately no "done" state on this surface —
-when the work succeeds the real entry and its pipeline job replace it.
+or unable to finish. There is deliberately no "done" state on the peek —
+when the work succeeds the real entry and its pipeline job replace it. Home is
+the exception, below.
+
+**What this entry found, on Home.** When an entry recorded in this session
+finishes, a card at the top of Home, under the greeting, says what it found:
+"Your entry about Rowan is ready", with how many people and parts it noticed and
+which are new. Over the next two minutes it fills in what arrives late: a new
+insight, new prompts, the reflection, and possible matches such as "Possible
+match: Rowan and Ellison". Tapping it opens the entry; it goes on ×, when the next
+take starts, or once it has been seen. An import, a backdated entry, or an entry
+finishing while a take is in flight gets no card. It covers the latest entry only and is never
+stored. On a focused Home it gives one haptic and one VoiceOver announcement of
+counts, never names; server prompt cards that arrived since Home was last seen
+wear a small "New" chip ([decision 033](../decisions/033-home-entry-completion-summary.md)).
 
 **Recovery wherever the take is shown.** A take that could not finish explains
 what went wrong in plain language, states that the recording itself is safe, and
@@ -134,6 +147,18 @@ wants it.
 - Completion pushes remain visible in the background, are suppressed in the
   foreground, and route notification taps to the matching entry. Android builds
   initialize the configured Firebase application and EAS has an FCM V1 sender.
+- When an entry recorded in this session finishes, Home shows what it found at the
+  top, with its people and parts counted as new or updated, within a second of
+  'enriched'. Entries already done at launch, imports and backdated entries never
+  show it, and nothing buzzes or speaks while a take is in flight.
+- The card fills in a late insight, new prompts, the reflection and possible
+  matches within about two minutes, and leaves out what never arrives.
+- Tapping the card opens the entry; ×, the next take, or a blur after it has been
+  seen removes it.
+- Its haptic and VoiceOver announcement each fire once, only on a focused Home,
+  and the announcement names nothing. With Reduce Motion on, nothing animates.
+- New server prompt cards wear a "New" chip until Home is left (another screen,
+  or the app backgrounded on Home), and the list does not reorder.
 - Entries with no recorded progress information are presented as finished, not as
   perpetually pending.
 - An entry in an unrecognised state is presented as needing attention.
@@ -155,6 +180,7 @@ wants it.
 - [ADR 006: expo-router navigation](../decisions/006-navigation-expo-router.md) — the activity and job-detail routes
 - [ADR 010: Sentry for error monitoring](../decisions/010-error-monitoring-sentry.md) — failures the user sees are also reported
 - [ADR 016: foreground analysis handoff](../decisions/016-foreground-analysis-handoff.md) — completion signal, dedupe, accessibility, and notification behavior
+- [ADR 033: Home entry completion summary](../decisions/033-home-entry-completion-summary.md) — Home's done state: what a finished entry found
 - [Pattern: durable transcription queue](../knowledge/patterns/durable-transcription-queue.md) — why a pending card survives a relaunch
 - [Pattern: resolve after insert](../knowledge/patterns/resolve-after-insert.md) — how a pending card hands off to the real entry
 - [Pattern: covered pure helper](../knowledge/patterns/covered-pure-helper.md) — stage maths, grouping, and copy live in tested pure code

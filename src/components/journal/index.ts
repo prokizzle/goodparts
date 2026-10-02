@@ -1,3 +1,4 @@
+export { EntryCompletionCard } from './EntryCompletionCard';
 export { FilterChip } from './FilterChip';
 export { InsightBriefCard } from './InsightBriefCard';
 export { JournalDayHeader } from './JournalDayHeader';

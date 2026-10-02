@@ -1,5 +1,44 @@
 # Changelog
 
+## 2026-10-02 — Home says what a finished entry found (GOO-911)
+
+- When an entry recorded in this session reaches 'enriched', a "What this entry found" card
+  appears under Home's greeting: "Your entry about Rowan is ready", then "1 person · 2 parts
+  (1 new)" or "No parts or people this time". Over a 2-minute window it adds "New insight",
+  "3 new prompts below", "Reflection ready" and merge lines such as "Possible match: Rowan and
+  Ellison" (each once). Tap opens the entry; it goes on ×, when the next take starts, when Home opens the
+  entry another way, on an account change, or on a blur after it was seen with the window closed.
+  Session-scoped, latest entry only. Decision 033 supersedes the "no done state" rule for Home.
+- The trigger is decision 016's transition rule (`findNewlyEnriched`), so entries done at launch
+  never show a card. New versus updated is `first_seen` / `first_mentioned` at or after the
+  entry's effective date (GOO-620), read by one entry-scoped request, `loadEntryFindings`, because
+  the store's top-20 parts and people usually miss what a new entry created. Reads: on appearing,
+  on each prompt sync and reflection change, at +30/75/120 s; single-flight, at most 8 per card,
+  none in the background or after the window.
+- Takes only: no card for an import or an entry with `occurred_at` (the first read, now carrying
+  `entries.source`, drops it before it shows), none for an entry finishing while a take is in
+  flight, and nothing buzzes or speaks during one. A data-generation bump in the same account
+  keeps the status baseline, so an entry in flight across a deferred merge claim still gets its
+  card. A backdated entry never claims "new".
+- Reads: the first one always runs (a completion found after its window shows closed rather than
+  stuck loading); none start in the background, a queued one included; a slow read from an
+  earlier completion of the same entry is dropped. The late-item announcement's quiet period
+  restarts when a count changes, not only when a category appears.
+- One success haptic and one VoiceOver announcement of counts ("Entry ready. 1 person, 2 parts
+  noticed."), only when Home is focused and the app active; late items are spoken once, coalesced
+  after 3 s, at most twice; items already there at the first read join the first announcement.
+  The card's label includes "Still looking for more" while the window is open. No names, no focus moves. Reduce Motion skips the `Motion.gentle`
+  entrance.
+- Server prompt cards that arrived since Home was last seen wear a "New" chip, judged by content
+  (`type|targetKind|targetId|targetId2|text`) because suggest-prompts re-inserts the open set
+  after every entry. Leaving Home, including backgrounding the app on it, clears them. The card's
+  prompt count and the chips leave out a prompt held back for a pending take (GOO-730). Marks
+  only; the order is unchanged.
+- No analytics, no breadcrumbs; a failed read goes to Sentry tagged `flow:
+  entryCompletionFindings` without the entry id. Supabase only.
+- `src/`, `app/` and `context/` only. Fingerprint unchanged: iOS `697f86bb…`, Android
+  `923b7593…` before and after.
+
 ## 2026-10-02 — Cloud grants are recorded in the server consent ledger (GOO-893)
 
 - A cloud grant now records the surface it was given on (`channel`) and, once the server ledger
