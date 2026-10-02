@@ -178,6 +178,22 @@ The cloud disclosure wording changed to match the GOO-868 web pages:
 
 Grants now persist disclosure version `2026-10-01` (`CLOUD_CONSENT_VERSION`). The exact-match rule above still applies, so a `2026-09-19` grant counts as outdated and the recording-time prompt asks again before the next cloud take. That re-prompt is intended: the disclosure a user agreed to has changed. Takes queued under an old grant are parked, not failed, until the new grant is written.
 
+### Bedrock disclosure correction, 2026-10-01 (version kept)
+
+The disclosure's analysis sentence named "Vercel AI Gateway and its listed inference providers".
+The gateway was retired the same day (GOO-887), so it now names Supabase (storage), Google Cloud (our processing worker) and Amazon Bedrock
+in us-east-1, with Bedrock's no-retention and no-invocation-logging settings in the web
+subprocessor list's words.
+
+`CLOUD_CONSENT_VERSION` stays `2026-10-01`; the text was corrected in place. That version had
+reached no device: on 2026-10-01 the EAS `production` branch carried the GOO-878 text only in
+updates for runtimes `697f86bb…` (iOS, group `01d602a0`) and `923b7593…` (Android, group
+`7ca1ba75`), and the newest builds were iOS build 99 (runtime `90008b87…`, 2026-09-26) and
+Android versionCode 16 (`7ac92430…`, 2026-09-16), so no binary could load those updates. No
+user can have granted `2026-10-01` against the gateway wording, and build 100 brings one
+re-prompt, not two. Had any build or reachable update shipped that wording, the version would
+have been bumped instead.
+
 ### Rollback safety amendment, 2026-09-19
 
 An unbound grant is serialized under its own `unboundCloudConsent` key, never as the legacy

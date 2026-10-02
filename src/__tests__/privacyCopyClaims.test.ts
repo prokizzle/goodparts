@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative } from 'path';
+import { CLOUD_DISCLOSURE } from '../services/cloudDisclosure';
 
 /**
  * The app's privacy claims stay inside what the published policy says (GOO-868, GOO-878).
@@ -26,6 +27,20 @@ const OVERCLAIMS: readonly RegExp[] = [
   /never used for training/i,
   /permit (model )?training/i,
   /AssemblyAI \(EU\)/,
+  // GOO-887 retired the gateway; analysis runs on Amazon Bedrock in us-east-1.
+  /AI Gateway/i,
+  /inference providers/i,
+  /OpenRouter/i,
+  /DeepInfra/i,
+  // The web subprocessor list (GOO-885) says Bedrock refuses retaining models and our account
+  // keeps no copy; it makes no flat claim that AWS stores nothing.
+  /(not|never) (stored|retained|kept) by (AWS|Amazon)/i,
+  /(AWS|Amazon|Bedrock) (does not|doesn't|never) (store|retain|keep)s?/i,
+  // Journal text is stored by Supabase; Google Cloud only runs our processing worker
+  // (subprocessors.json: Supabase "database and file storage"; Google Cloud "hosts the processing worker").
+  /stored (and processed )?(using|on|in|by) Google Cloud/i,
+  // Refusal is conditional on our account's retention-mode setting, not unconditional Bedrock behaviour.
+  /(?<!under which )Bedrock refuses/,
 ];
 
 describe('in-app privacy claims', () => {
@@ -63,4 +78,38 @@ describe('store privacy claims', () => {
       expect(hits.map((file) => relative(ROOT, file))).toEqual([]);
     },
   );
+});
+
+/** Where journal text is analysed, in the GOO-885 web wording (subprocessors.json). */
+describe('Amazon Bedrock analysis disclosure', () => {
+  const BEDROCK_CLAIMS: readonly RegExp[] = [
+    /Amazon Bedrock in the AWS US East \(N\. Virginia\) region, us-east-1/,
+    /data retention mode to none, under which Bedrock refuses any model that would need to store prompts or outputs/,
+    /model invocation logging is off, so our AWS account keeps no copy of them/,
+  ];
+  const surfaces = {
+    'privacy screen': readFileSync(join(ROOT, 'app', 'settings', 'privacy.tsx'), 'utf8'),
+    'cloud disclosure': CLOUD_DISCLOSURE,
+  };
+
+  it.each(Object.entries(surfaces))('the %s names Bedrock, its region and its settings', (_label, text) => {
+    for (const claim of BEDROCK_CLAIMS) expect(text).toMatch(claim);
+  });
+
+  it.each(Object.entries(surfaces))('the %s says Supabase stores journal text and Google Cloud runs the worker', (_label, text) => {
+    expect(text).toMatch(/stored by Supabase/);
+    expect(text).toMatch(/processed by our worker on Google Cloud/);
+  });
+
+  it('the privacy screen repeats AWS’s own training statement, attributed to AWS', () => {
+    expect(surfaces['privacy screen']).toMatch(
+      /AWS states that Amazon Bedrock does not use prompts or outputs to train models/,
+    );
+  });
+
+  it('the App Review notes name Bedrock and us-east-1', () => {
+    const notes = readFileSync(join(ROOT, 'docs', 'app-store', 'review-notes.txt'), 'utf8');
+    expect(notes).toMatch(/Amazon Bedrock/);
+    expect(notes).toMatch(/us-east-1/);
+  });
 });

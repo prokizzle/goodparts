@@ -1,5 +1,9 @@
 # 015 — Analysis Runs in the Cloud, and Privacy Is Bought at the Provider
 
+> **Current routing, 2026-10-01:** analysis no longer goes through OpenRouter or Vercel AI
+> Gateway. The worker calls Amazon Bedrock in us-east-1 directly (GOO-875, GOO-887); see
+> "Update — 2026-10-01" at the end. The OpenRouter and gateway sections below are history.
+
 ## Context
 
 [002](002-on-device-transcription.md) transcribes on-device, and privacy is one of its
@@ -293,3 +297,17 @@ copy contradicts; adding an affirmative "processed in US-jurisdiction infrastruc
 claim is deliberately NOT done, because the allowlist vets operators, not data-center
 locations, and copy should not promise more than the mechanism enforces (the exact
 failure mode the GOO-385 amendment corrected).
+
+## Update — 2026-10-01: Amazon Bedrock replaces the gateway (GOO-875, GOO-887)
+
+Background analysis, embeddings, part-name suggestions and recall answers go to Amazon Bedrock
+in the AWS US East (N. Virginia) region, us-east-1, with no intermediary. The gateway route and
+its key are gone (GOO-887), so the ZDR flag and provider allowlist above no longer apply to any
+request. The privacy mechanism is now our AWS account's settings, stated as the web
+subprocessor list (`apps/goodparts-web/src/lib/subprocessors.json`) states them: Bedrock's data
+retention mode is none, under which Bedrock refuses any model that would need to store prompts
+or outputs, and model invocation logging is off, so our AWS account keeps no copy of them. AWS
+states that Amazon Bedrock does not use prompts or outputs to train models or share them with
+model providers. The app's privacy screen, its cloud disclosure and the App Review notes say
+the same and no more; `src/__tests__/privacyCopyClaims.test.ts` holds them to it. As before, the
+copy does not claim that nothing is stored by AWS.

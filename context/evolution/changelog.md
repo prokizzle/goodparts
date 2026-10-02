@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-10-01 — In-app privacy copy names Amazon Bedrock, not the retired AI Gateway
+
+- GOO-887 retired the Vercel AI Gateway route, but the privacy screen and the cloud disclosure
+  still said journal text goes through "Vercel AI Gateway and its listed inference providers".
+  Both now say it is analysed on Amazon Bedrock in the AWS US East (N. Virginia) region,
+  us-east-1, in the web subprocessor list's (GOO-885) words: Bedrock refuses any model that
+  would need to store prompts or outputs, and model invocation logging is off, so our AWS
+  account keeps no copy of them. The privacy screen also carries AWS's own no-training
+  statement, attributed to AWS. No flat "AWS stores nothing" claim.
+- `CLOUD_CONSENT_VERSION` stays `2026-10-01`, corrected in place: the GOO-878 text reached no
+  device (its EAS updates target runtimes no build has; newest builds are iOS 99 and Android
+  16). The disclosure-hash guard in `cloudConsentAccountContract.test.ts` now approves the new
+  text for that version. Decision 003 records the evidence; decision 015 gains a current-routing note.
+- App Review notes (`docs/app-store/review-notes.txt`) and the GOO-654 launch checklist's
+  paste-ready copy follow; the notes must be re-pasted into App Store Connect.
+- `privacyCopyClaims.test.ts` now rejects "AI Gateway", "inference providers", OpenRouter,
+  DeepInfra and flat AWS no-storage claims in app sources and store text, and pins the Bedrock
+  wording on the privacy screen, the disclosure and the review notes.
+- `src/`, `app/` and docs only; the fingerprint is unchanged (iOS `697f86bb`, Android `923b7593`). No shipped binary has either runtime, so the correction first reaches users in build 100 (GOO-816), not by an OTA to current installs.
+
 ## 2026-10-01 — Anonymous journals see the withdrawal controls (GOO-668)
 
 - Settings → Privacy & data gated "Account-wide controls" on `signedIn`, so an anonymous
