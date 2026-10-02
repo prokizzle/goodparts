@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-10-02 — Anonymous accounts are told the 12-month retention rule (GOO-934)
+
+- `ANONYMOUS_RETENTION_NOTE` (`src/components/settings/settingsConfig.ts`): an anonymous account
+  and its journal are deleted after 12 months without use, the same way as a self-serve account
+  deletion, including asking service providers to delete their copies; opening GoodParts or
+  signing in keeps it. It is the GOO-898 sweep's published notice.
+- Shown to an anonymous user in Settings, appended to the "not linked to a sign-in" notice, and to
+  everyone as an "Accounts that aren't signed in" card on Privacy & data.
+- JS only: the Android runtime stays `923b75937ff0b0ef788cdeccd097d19c5f01ecd9` (measured before and
+  after), so it ships over the air.
+
 ## 2026-10-02 — Export your data reads the whole account from the server (GOO-892)
 
 - Settings → Export your data now calls `export_account_data()` (backend migration

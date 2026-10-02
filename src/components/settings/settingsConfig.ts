@@ -99,6 +99,14 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
  * the fetch lands would tell a linked user their journal is "not linked to a sign-in" and then
  * take it back a moment later. Say nothing until the answer is in.
  */
+/**
+ * The anonymous-account retention rule (GOO-934). The GOO-898 sweep deletes an anonymous account
+ * after 12 months without use, through the same path as a self-serve account deletion. Published
+ * here and on goodparts.ai/privacy at least 30 days before the sweep's first live run.
+ */
+export const ANONYMOUS_RETENTION_NOTE =
+  "If you haven't signed in, your account is anonymous. We delete an anonymous account and its journal after 12 months without use, the same way as deleting your account yourself, including asking our service providers to delete their copies. Opening GoodParts, or signing in, keeps it.";
+
 export function accountBackupStatus(
   account: { signedIn: boolean; identityUnknown?: boolean },
   uid: string | null,
@@ -111,6 +119,8 @@ export function accountBackupStatus(
   if (account.signedIn) return { value: uid ? 'On' : 'Off', notice: null };
   return {
     value: uid ? 'Sign in' : 'Off',
-    notice: 'Your journal is not linked to a sign-in. Sign in to keep access if you lose this session or change devices.',
+    notice: uid
+      ? `Your journal is not linked to a sign-in. Sign in to keep access if you lose this session or change devices. ${ANONYMOUS_RETENTION_NOTE}`
+      : 'Your journal is not linked to a sign-in. Sign in to keep access if you lose this session or change devices.',
   };
 }

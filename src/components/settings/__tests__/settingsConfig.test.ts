@@ -1,4 +1,4 @@
-import { accountBackupStatus, SETTINGS_SECTIONS } from '../settingsConfig';
+import { accountBackupStatus, ANONYMOUS_RETENTION_NOTE, SETTINGS_SECTIONS } from '../settingsConfig';
 import { APP_STANCE_NOTE } from '../../../data/appStance';
 
 describe('SETTINGS_SECTIONS', () => {
@@ -73,5 +73,28 @@ it.each([
 describe('the app\'s standing statement (GOO-711)', () => {
   it('closes the Support section with the stance note', () => {
     expect(SETTINGS_SECTIONS.find((s) => s.title === 'Support')?.footer).toBe(APP_STANCE_NOTE);
+  });
+});
+
+// GOO-934: anonymous accounts unused for 12 months are deleted (GOO-898). The rule is stated
+// where an anonymous user sees their account status, and on Privacy & data for everyone.
+describe('anonymous account retention notice', () => {
+  it('states the 12-month rule, that it deletes the journal like account deletion, and how to keep it', () => {
+    expect(ANONYMOUS_RETENTION_NOTE).toContain('12 months');
+    expect(ANONYMOUS_RETENTION_NOTE).toContain('journal');
+    expect(ANONYMOUS_RETENTION_NOTE).toContain('same way as deleting your account');
+    expect(ANONYMOUS_RETENTION_NOTE).toContain('service providers');
+    expect(ANONYMOUS_RETENTION_NOTE).toMatch(/Opening GoodParts, or signing in, keeps it/);
+  });
+
+  it('is added to the not-linked notice an anonymous user sees', () => {
+    const status = accountBackupStatus({ signedIn: false }, 'anonymous');
+    expect(status.notice).toContain('not linked to a sign-in');
+    expect(status.notice).toContain('12 months');
+  });
+
+  it('is not shown to a signed-in user, or before the account is known', () => {
+    expect(accountBackupStatus({ signedIn: true }, 'user').notice).toBeNull();
+    expect(accountBackupStatus({ signedIn: false }, 'anonymous', false).notice).toBeNull();
   });
 });

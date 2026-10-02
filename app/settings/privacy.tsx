@@ -12,6 +12,7 @@ import { getAccount, type Account } from '../../src/services/accountAuth';
 import { forgetCloudConsent } from '../../src/services/transcriptionPreference';
 import { noteAnalyticsProcessingWithdrawn } from '../../src/services/analyticsConsent';
 import { syncConsentLedger } from '../../src/services/consentLedger';
+import { ANONYMOUS_RETENTION_NOTE } from '../../src/components/settings/settingsConfig';
 import {
   activeProcessingWithdrawal,
   withdrawalActionLabel,
@@ -45,6 +46,12 @@ const BLOCKS: PrivacyBlock[] = [
     icon: 'sparkles',
     heading: 'Your data, your call',
     body: 'You can export currently loaded journal data as JSON from Settings, then Export your data. Older or unloaded records may be missing.',
+  },
+  {
+    // GOO-934: the GOO-898 retention rule, shown to everyone, since anyone can be anonymous.
+    icon: 'hourglass',
+    heading: 'Accounts that aren’t signed in',
+    body: ANONYMOUS_RETENTION_NOTE,
   },
   {
     icon: 'alert',
