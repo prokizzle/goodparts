@@ -32,6 +32,7 @@ function row(overrides: Record<string, unknown> = {}) {
     target_id_2: null,
     payload: null,
     priority: 5,
+    created_at: '2026-10-01T12:00:00Z',
     ...overrides,
   };
 }
@@ -84,7 +85,7 @@ describe('loadPrompts', () => {
     const [call] = mockFake.calls;
     expect(call).toMatchObject({ kind: 'from', target: 'prompts' });
     expect(call.ops).toEqual([
-      ['select', ['id,type,text,target_kind,target_id,target_id_2,payload,priority']],
+      ['select', ['id,type,text,target_kind,target_id,target_id_2,payload,priority,created_at']],
       ['eq', ['status', 'open']],
       ['order', ['priority', { ascending: false }]],
       ['order', ['created_at', { ascending: false }]],
@@ -123,6 +124,7 @@ describe('loadPrompts', () => {
         targetId2: null,
         payload: null,
         priority: 5,
+        createdAt: '2026-10-01T12:00:00Z',
       },
       {
         id: 'p2',
@@ -133,8 +135,27 @@ describe('loadPrompts', () => {
         targetId2: 'part-2',
         payload: { suggestedName: 'Inner Critic', confidence: 0.8, reason: 'same voice' },
         priority: 9,
+        createdAt: '2026-10-01T12:00:00Z',
       },
     ]);
+  });
+
+  it('reads a payload stored as a JSON string scalar, the pre-GOO-939 shape (GOO-941)', async () => {
+    mockFake.on(table('prompts'), {
+      data: [row({ payload: JSON.stringify({ suggestedName: 'Quinn Avery Stone', reason: 'Both go numb.' }) })],
+    });
+
+    const [prompt] = await loadPrompts();
+
+    expect(prompt.payload).toEqual({ suggestedName: 'Quinn Avery Stone', reason: 'Both go numb.' });
+  });
+
+  it('maps a missing created_at to null rather than inventing a date', async () => {
+    mockFake.on(table('prompts'), { data: [row({ created_at: undefined })] });
+
+    const [prompt] = await loadPrompts();
+
+    expect(prompt.createdAt).toBeNull();
   });
 
   it('drops a payload that is not a plain object (string, number, array)', async () => {

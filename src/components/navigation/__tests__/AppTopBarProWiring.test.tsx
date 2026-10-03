@@ -30,7 +30,14 @@ jest.mock('../../recording/RecordingProvider', () => ({
 }));
 jest.mock('../../../store/journalStore', () => ({
   useJournalStore: (select: (state: unknown) => unknown) =>
-    select({ pendingTranscriptions: [], resolvePendingTranscription: jest.fn() }),
+    select({
+      pendingTranscriptions: [],
+      resolvePendingTranscription: jest.fn(),
+      serverPrompts: [],
+      parts: [],
+      mentions: [],
+      loadsApplied: 1,
+    }),
 }));
 jest.mock('../../../services/recording', () => ({ discardTranscription: jest.fn(), retryTranscription: jest.fn() }));
 jest.mock('../PipelineJobsProvider', () => ({ usePipelineJobsContext: () => [] }));

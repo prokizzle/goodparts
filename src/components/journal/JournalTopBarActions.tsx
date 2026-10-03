@@ -6,13 +6,15 @@ import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { IconButton } from '../primitives';
 import { ProcessingRing } from './ProcessingRing';
-import { activityBadgeCopy } from './journalTopBarSelectors';
+import { activityBadgeCopy, activityBadgeNumber } from './journalTopBarSelectors';
 
 interface JournalTopBarActionsProps {
   isPro: boolean;
   activityCount: number;
   inFlightCount: number;
   failedCount: number;
+  /** Open "Needs you" decisions (GOO-941); counted on the badge with failures. */
+  needsYouCount?: number;
   onOpenPro: () => void;
   onOpenSettings: () => void;
   onOpenActivity: () => void;
@@ -23,12 +25,14 @@ export function JournalTopBarActions({
   activityCount,
   inFlightCount,
   failedCount,
+  needsYouCount = 0,
   onOpenPro,
   onOpenSettings,
   onOpenActivity,
 }: JournalTopBarActionsProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
+  const badge = activityBadgeNumber(needsYouCount, failedCount);
   return (
     <>
       {!isPro && (
@@ -56,11 +60,20 @@ export function JournalTopBarActions({
         <IconButton
           icon="activity"
           onPress={onOpenActivity}
-          label={activityBadgeCopy(activityCount, inFlightCount, failedCount)}
+          label={activityBadgeCopy(activityCount, inFlightCount, failedCount, needsYouCount)}
         >
-          {failedCount > 0 && (
-            <View style={styles.iconBadge}>
-              <Text style={styles.iconBadgeText}>{failedCount}</Text>
+          {/* A calm number, no alarm colour: what is owed a tap. The button's label already
+              says it in words, so the badge itself is hidden from assistive tech. */}
+          {badge !== 0 && (
+            <View
+              style={styles.iconBadge}
+              accessible={false}
+              importantForAccessibility="no-hide-descendants"
+              accessibilityElementsHidden
+            >
+              <Text style={styles.iconBadgeText} maxFontSizeMultiplier={BADGE_MAX_FONT_SCALE}>
+                {badge}
+              </Text>
             </View>
           )}
         </IconButton>
@@ -68,6 +81,10 @@ export function JournalTopBarActions({
     </>
   );
 }
+
+// The badge grows sideways with its text (minWidth, no fixed width) but sits on a 44pt control,
+// so its text stops scaling at 1.3x rather than covering the icon.
+const BADGE_MAX_FONT_SCALE = 1.3;
 
 // GOO-439: the pill's measured visual (~54 x 36) — the dense top bar can't grow the box.
 const PRO_PILL_SLOP = hitSlopToReach(54, 36);
@@ -86,7 +103,7 @@ const makeStyles = (
       top: -1,
       right: -1,
       minWidth: 17,
-      height: 17,
+      minHeight: 17,
       borderRadius: Radius.pill,
       paddingHorizontal: Spacing.xs,
       backgroundColor: colors.accent,

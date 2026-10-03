@@ -11,29 +11,33 @@ describe('offerMergeUndo', () => {
   it('does nothing when there is no undoable merge', async () => {
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const undoMerge = jest.fn();
-    await offerMergeUndo('p1', { getUndoableMerge: async () => null, undoMerge });
+    await expect(offerMergeUndo('p1', { getUndoableMerge: async () => null, undoMerge })).resolves.toBe(false);
     expect(alertSpy).not.toHaveBeenCalled();
     expect(undoMerge).not.toHaveBeenCalled();
   });
 
   it('stays silent when the lookup fails (undo is best-effort)', async () => {
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    await offerMergeUndo('p1', {
-      getUndoableMerge: async () => {
-        throw new Error('network');
-      },
-      undoMerge: jest.fn(),
-    });
+    await expect(
+      offerMergeUndo('p1', {
+        getUndoableMerge: async () => {
+          throw new Error('network');
+        },
+        undoMerge: jest.fn(),
+      }),
+    ).resolves.toBe(false);
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
   it('shows an Undo alert and reverses the merge when Undo is tapped', async () => {
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const undoMerge = jest.fn().mockResolvedValue(undefined);
-    await offerMergeUndo('p1', {
-      getUndoableMerge: async () => ({ mergeId: 'm1', secondaryName: 'The Critic' }),
-      undoMerge,
-    });
+    await expect(
+      offerMergeUndo('p1', {
+        getUndoableMerge: async () => ({ mergeId: 'm1', secondaryName: 'The Critic' }),
+        undoMerge,
+      }),
+    ).resolves.toBe(true);
     expect(alertSpy).toHaveBeenCalledTimes(1);
     const [title, message, buttons] = alertSpy.mock.calls[0];
     expect(title).toBe('Parts merged');

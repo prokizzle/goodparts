@@ -9,15 +9,16 @@ export interface MergeUndoDeps {
 /** After a successful merge, offer a one-tap Undo (GOO-312). Looks up the undoable
  *  merge for the surviving part and, if there is one, shows an alert whose Undo
  *  action reverses it. Best-effort: if the lookup fails or there's nothing to undo,
- *  it no-ops silently — the merge itself already succeeded, undo is a bonus. */
-export async function offerMergeUndo(primaryId: string, deps: MergeUndoDeps): Promise<void> {
+ *  it no-ops silently — the merge itself already succeeded, undo is a bonus. Resolves whether
+ *  the alert showed: it says "Parts merged", so callers skip their own announcement (GOO-941). */
+export async function offerMergeUndo(primaryId: string, deps: MergeUndoDeps): Promise<boolean> {
   let undoable: UndoableMerge | null;
   try {
     undoable = await deps.getUndoableMerge(primaryId);
   } catch {
-    return;
+    return false;
   }
-  if (!undoable) return;
+  if (!undoable) return false;
   const { mergeId, secondaryName } = undoable;
   const message = secondaryName
     ? `Merged “${secondaryName}” in. You can undo this.`
@@ -33,4 +34,5 @@ export async function offerMergeUndo(primaryId: string, deps: MergeUndoDeps): Pr
       },
     },
   ]);
+  return true;
 }

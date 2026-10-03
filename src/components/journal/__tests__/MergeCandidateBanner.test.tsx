@@ -10,6 +10,8 @@ import {
 } from '../MergeCandidateBanner';
 import { useJournalStore } from '../../../store/journalStore';
 
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 jest.mock('../../../theme/ThemeContext', () => {
@@ -50,7 +52,7 @@ const disambiguate = {
 };
 
 const MERGE = 'Merge The Critic and Inner Critic';
-const DISMISS = 'Dismiss this suggestion';
+const DISMISS = 'Keep separate: The Critic and Inner Critic. You won’t be asked again.';
 
 let state: Record<string, unknown>;
 let alertSpy: jest.SpyInstance;
@@ -58,6 +60,7 @@ let alertSpy: jest.SpyInstance;
 function setState(over: Record<string, unknown> = {}) {
   state = {
     parts: [primary, secondary],
+    mentions: [],
     serverPrompts: [disambiguate],
     mergeParts: jest.fn().mockResolvedValue(undefined),
     resolvePrompt: jest.fn().mockResolvedValue(undefined),
@@ -218,5 +221,38 @@ describe('MergeCandidateBanner', () => {
     await press(DISMISS);
     expect(Sentry.captureException).not.toHaveBeenCalled();
     expect(screen.queryByText(DISMISS_FAILED_MESSAGE)).toBeNull();
+  });
+
+  it('labels the dismissal as final, because a kept-separate pair is never asked again (decision 024)', async () => {
+    await render(<MergeCandidateBanner />);
+    expect(screen.getByText('Keep separate')).toBeTruthy();
+    expect(screen.queryByText('Not now')).toBeNull();
+  });
+
+  it('shows the model’s reason when the payload has one (GOO-941)', async () => {
+    setState({ serverPrompts: [{ ...disambiguate, payload: { reason: 'Both step in when you feel judged.' } }] });
+    await render(<MergeCandidateBanner />);
+    expect(screen.getByText('Both step in when you feel judged.')).toBeTruthy();
+  });
+
+  it('renders as before when there is no reason or no payload at all', async () => {
+    setState({ serverPrompts: [{ ...disambiguate, payload: null }] });
+    await render(<MergeCandidateBanner />);
+    expect(screen.getByText(/The Critic/)).toBeTruthy();
+    expect(screen.queryByText(/judged/)).toBeNull();
+  });
+
+  it('hides "View all" when this is the only decision', async () => {
+    await render(<MergeCandidateBanner />);
+    expect(screen.queryByText(/View all/)).toBeNull();
+  });
+
+  it('"View all N" opens the activity screen at the Needs you inbox', async () => {
+    const rename = { ...disambiguate, id: 'rn', type: 'rename', targetId2: null, payload: { suggestedName: 'The Judge' } };
+    setState({ serverPrompts: [disambiguate, rename] });
+    await render(<MergeCandidateBanner />);
+    expect(screen.getByText('View all 2')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('View all 2 decisions that need you'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/activity', params: { focus: 'needs-you' } });
   });
 });

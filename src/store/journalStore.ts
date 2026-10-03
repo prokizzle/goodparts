@@ -636,7 +636,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
             };
           }),
           // Prompts are non-critical; keep the current set on a fetch failure.
-          sb.loadPrompts(20).catch(() => get().serverPrompts),
+          sb.loadPrompts(sb.OPEN_PROMPTS_LIMIT).catch(() => get().serverPrompts),
         ]);
         if (!isCurrent()) return;
         // More pages remain iff the probe row came back; trim it before mapping.
@@ -819,7 +819,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // which account asked.
       const gen = ++reqGen;
       const session = captureSession(() => get().sessionIdentity());
-      void sb.loadPrompts(20)
+      void sb.loadPrompts(sb.OPEN_PROMPTS_LIMIT)
         .then((prompts) => {
           if (!cancelled && gen === reqGen) session.write(() => set({ serverPrompts: prompts }));
         })

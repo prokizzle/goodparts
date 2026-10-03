@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Sentry from '@sentry/react-native';
+import { useRouter } from 'expo-router';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 import { FontFamilies } from '../../design-tokens/typography';
@@ -8,22 +9,37 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useJournalStore } from '../../store/journalStore';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { InlineError } from '../primitives/InlineError';
-import { selectMergeCandidates, mergeCandidateName } from '../part/mergeCandidates';
-import { offerMergeUndo } from '../part/mergeUndo';
+import { SectionLink } from '../primitives/SectionHead';
+import { selectMergeCandidates } from '../part/mergeCandidates';
+import { DISMISS_FAILED, PART_MERGE_FAILED, partMergeActionOptions } from '../part/mergeActionOptions';
 import { useMergeCandidateActions } from '../part/useMergeCandidateActions';
+import {
+  KEEP_SEPARATE,
+  NEEDS_YOU_FOCUS,
+  keepSeparateLabel,
+  promptReason,
+  showViewAll,
+  viewAllLabel,
+  viewAllText,
+} from '../activity/needsYou/needsYouCopy';
+import { useNeedsYouCount } from '../activity/needsYou/useNeedsYouCount';
+import { useAnnounceError } from '../../hooks/useAnnounceError';
 
-export const MERGE_FAILED_MESSAGE = 'We couldn’t merge these parts. Please try again.';
-export const DISMISS_FAILED_MESSAGE = 'We couldn’t dismiss this suggestion. Please try again.';
+export const MERGE_FAILED_MESSAGE = PART_MERGE_FAILED;
+export const DISMISS_FAILED_MESSAGE = DISMISS_FAILED;
 
 /** Surfaces the top "these two parts look like the same one" merge candidate on the
  *  home tab, above the insight and the prompt cards (GOO-305), so it's actionable
- *  without opening Parts management. Merge folds them (with a one-tap Undo); Dismiss retires the
- *  prompt. Renders nothing when there are no candidates. A failure shows inline,
- *  directly above the two actions, instead of a system alert.
+ *  without opening Parts management. Merge folds them (with a one-tap Undo); Keep separate
+ *  retires the prompt for good (decision 024). Renders nothing when there are no candidates.
+ *  A failure shows inline, directly above the two actions, instead of a system alert.
+ *  A shortcut to the same prompt row as the "Needs you" inbox, which "View all" opens and
+ *  which also shows where the suggestion came from (GOO-941).
  */
 export function MergeCandidateBanner() {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
+  const router = useRouter();
   const parts = useJournalStore((s) => s.parts);
   const serverPrompts = useJournalStore((s) => s.serverPrompts);
   const mergeParts = useJournalStore((s) => s.mergeParts);
@@ -37,24 +53,21 @@ export function MergeCandidateBanner() {
   // can come back empty — so confirm first, like every other merge surface.
   const actions = useMergeCandidateActions(
     candidate
-      ? {
-          promptId: candidate.prompt.id,
-          confirmTitle: 'Merge parts?',
-          confirmMessage: `Keep “${mergeCandidateName(candidate)}” and move every entry from “${candidate.primary.name}” and “${candidate.secondary.name}” onto it.`,
-          merge: (expectedUid) =>
-            mergeParts(candidate.primary.id, candidate.secondary.id, mergeCandidateName(candidate), expectedUid),
-          afterMerge: () => void offerMergeUndo(candidate.primary.id, { getUndoableMerge, undoMerge }),
-          mergeFailedMessage: MERGE_FAILED_MESSAGE,
-          dismissFailedMessage: DISMISS_FAILED_MESSAGE,
-          reportMergeFailure: Sentry.captureException,
-          reportDismissFailure: Sentry.captureException,
-        }
+      ? partMergeActionOptions(candidate, {
+          mergeParts,
+          getUndoableMerge,
+          undoMerge,
+          report: Sentry.captureException,
+        })
       : null,
   );
+  const needsYouCount = useNeedsYouCount();
+  useAnnounceError(actions.error);
   if (!candidate) return null;
 
   const { primary, secondary } = candidate;
   const { busy, error, onMerge, onDismiss } = actions;
+  const reason = promptReason(candidate.prompt);
 
   return (
     <View style={styles.banner}>
@@ -66,10 +79,25 @@ export function MergeCandidateBanner() {
         <Text style={[type.captionLabel, styles.eyebrow]} numberOfLines={1}>
           THESE MIGHT BE THE SAME PART
         </Text>
+        {/* In the eyebrow row, away from the final Keep separate, and only when there is more
+            than this one decision to see (GOO-941). */}
+        {showViewAll(needsYouCount) ? (
+          <SectionLink
+            label={viewAllText(needsYouCount)}
+            accessibilityLabel={viewAllLabel(needsYouCount)}
+            onPress={() => router.push({ pathname: '/activity', params: { focus: NEEDS_YOU_FOCUS } })}
+            style={styles.viewAll}
+          />
+        ) : null}
       </View>
       <Text style={styles.names} numberOfLines={2}>
         {primary.name} <Text style={styles.dot}>·</Text> {secondary.name}
       </Text>
+      {reason ? (
+        <Text style={[type.callout, styles.reason]} numberOfLines={3}>
+          {reason}
+        </Text>
+      ) : null}
       {error ? <InlineError message={error} style={styles.error} /> : null}
       <View style={styles.actions}>
         <TouchableOpacity
@@ -79,6 +107,7 @@ export function MergeCandidateBanner() {
           activeOpacity={ActiveOpacity}
           accessibilityLabel={`Merge ${primary.name} and ${secondary.name}`}
           accessibilityRole="button"
+          accessibilityState={{ disabled: busy !== null, busy: busy === 'merge' }}
         >
           {busy === 'merge' ? (
             <ActivityIndicator size="small" color={colors.textOnPrimary} />
@@ -91,10 +120,11 @@ export function MergeCandidateBanner() {
           disabled={busy !== null}
           style={styles.dismissBtn}
           activeOpacity={ActiveOpacity}
-          accessibilityLabel="Dismiss this suggestion"
+          accessibilityLabel={keepSeparateLabel(primary.name, secondary.name)}
           accessibilityRole="button"
+          accessibilityState={{ disabled: busy !== null }}
         >
-          <Text style={[styles.dismissText, busy !== null && styles.disabled]}>Not now</Text>
+          <Text style={[styles.dismissText, busy !== null && styles.disabled]}>{KEEP_SEPARATE}</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -117,10 +147,12 @@ const makeStyles = (
     },
     head: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
     eyebrow: { color: colors.textSecondary, flexShrink: 1 },
+    viewAll: { marginLeft: 'auto' },
     names: { marginTop: Spacing.sm, ...type.title3 },
     dot: { color: colors.textMuted },
+    reason: { marginTop: Spacing.sm, color: colors.textSecondary },
     error: { marginTop: Spacing.md },
-    actions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginTop: Spacing.lg },
+    actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.md, marginTop: Spacing.lg },
     mergeBtn: {
       minWidth: 84,
       minHeight: HitTarget,

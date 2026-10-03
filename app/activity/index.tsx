@@ -1,7 +1,14 @@
-import { useState } from 'react';
-import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import {
+  ScrollView,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { STATUS_FILTERS, StatusFilter } from '../../src/design-tokens/colors';
 import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
 import { FontFamilies, Typography } from '../../src/design-tokens/typography';
@@ -22,14 +29,57 @@ import {
   discardPendingTake,
   retryPendingTake,
 } from '../../src/components/navigation/pendingTakeActions';
+import { NeedsYouSection } from '../../src/components/activity/needsYou/NeedsYouSection';
+import { NEEDS_YOU_FOCUS, QUEUE_TITLE } from '../../src/components/activity/needsYou/needsYouCopy';
+import { needsYouScrollY } from '../../src/components/activity/needsYou/needsYouFocus';
+import { useNeedsYouCount } from '../../src/components/activity/needsYou/useNeedsYouCount';
+import { emptyQueueCopy } from '../../src/components/activity/activityEmptyState';
+import { useReduceMotionLive } from '../../src/hooks/useReduceMotionLive';
+import { focusAccessibilityLater } from '../../src/utils/accessibilityFocus';
+
 
 // Single activity screen: the grouped Working / Waiting / Complete queue. Reached
 // from the journal (top-bar button + pipeline banner); job cards open the detail.
 // The pipeline-status filter lives here (moved off the journal feed, GOO-310) —
 // tracking a job's progress is what it's actually for.
+// "Needs you" (GOO-941) sits above the queue: the decisions jobs produced, kept visually apart so
+// the status screen does not turn into a to-do list. `?focus=needs-you` (the banners' "View all")
+// scrolls to it once per arrival, as soon as it has laid out with content, and moves
+// screen-reader focus to its heading, again when the push transition ends (VoiceOver otherwise
+// moves focus to the new screen's first element then). The queue has its own heading, so the
+// screen reads as two peer sections.
+
+type TransitionEvents = { addListener: (event: 'transitionEnd', cb: () => void) => () => void };
+
+const focusLater = (ref: RefObject<View | null>) => void focusAccessibilityLater(ref);
+
 export default function ActivityScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { focus } = useLocalSearchParams<{ focus?: string }>();
+  const scrollRef = useRef<ScrollView>(null);
+  const needsYouHeadingRef = useRef<View>(null);
+  const queueHeadingRef = useRef<View>(null);
+  const focusedNeedsYou = useRef(false);
+  const reduceMotion = useReduceMotionLive();
+  // The stack's own event, which the untyped root navigation does not list.
+  const navigation = useNavigation() as unknown as TransitionEvents;
+  const needsYouCount = useNeedsYouCount();
+  const onNeedsYouLayout = (e: LayoutChangeEvent) => {
+    const { y, height } = e.nativeEvent.layout;
+    if (focus !== NEEDS_YOU_FOCUS || focusedNeedsYou.current || height === 0) return;
+    focusedNeedsYou.current = true;
+    scrollRef.current?.scrollTo({ y: needsYouScrollY(y, insets.top, Spacing.sm), animated: reduceMotion === false });
+    focusLater(needsYouHeadingRef);
+  };
+  useEffect(
+    () =>
+      navigation.addListener('transitionEnd', () => {
+        if (focusedNeedsYou.current) focusLater(needsYouHeadingRef);
+      }),
+    [navigation],
+  );
+  const onNeedsYouEmptied = useCallback(() => focusLater(queueHeadingRef), []);
   const jobs = usePipelineJobs();
   const pending = useJournalStore((s) => s.pendingTranscriptions);
   const resolvePendingTranscription = useJournalStore((s) => s.resolvePendingTranscription);
@@ -38,6 +88,7 @@ export default function ActivityScreen() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const items = buildActivityQueueItems(jobs, pending);
   const filteredItems = filterJobsByStatus(items, statusFilter);
+  const empty = emptyQueueCopy(statusFilter !== 'all', needsYouCount);
   const onRetryPending = (jobId: string) => {
     void retryPendingTake(jobId, retryTranscription, resolvePendingTranscription);
   };
@@ -47,6 +98,7 @@ export default function ActivityScreen() {
 
   return (
     <ScrollView
+      ref={scrollRef}
       contentContainerStyle={{ paddingTop: insets.top + Spacing.sm, paddingBottom: Spacing.xxxl }}
       style={{ backgroundColor: colors.background }}
     >
@@ -77,6 +129,12 @@ export default function ActivityScreen() {
         <Text style={[type.display, styles.title]}>What&apos;s tending</Text>
       </View>
 
+      <NeedsYouSection ref={needsYouHeadingRef} onLayout={onNeedsYouLayout} onEmptiedAfterAction={onNeedsYouEmptied} />
+
+      <View ref={queueHeadingRef} accessible accessibilityRole="header" style={styles.queueHead}>
+        <Text style={[type.title2, { color: colors.textPrimary }]}>{QUEUE_TITLE}</Text>
+      </View>
+
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -97,23 +155,22 @@ export default function ActivityScreen() {
 
       {!hasAnyQueuedJobs(filteredItems) && (
         <View style={styles.emptyState}>
-          <Text style={styles.emptyTitle}>All settled</Text>
-          <Text style={styles.emptyBody}>
-            {statusFilter === 'all'
-              ? 'Nothing is being processed and no entries have completed today.'
-              : 'Nothing here right now.'}
-          </Text>
-          {/* Exactly one way forward: widen a filtered view, or go home from an empty one. */}
-          <TouchableOpacity
-            activeOpacity={ActiveOpacity}
-            onPress={statusFilter === 'all' ? () => router.replace('/journal') : () => setStatusFilter('all')}
-            style={styles.emptyAction}
-            accessibilityRole="button"
-          >
-            <Text style={styles.emptyActionText}>
-              {statusFilter === 'all' ? 'Back to journal' : 'Show all'}
-            </Text>
-          </TouchableOpacity>
+          <Text style={styles.emptyTitle}>{empty.title}</Text>
+          <Text style={styles.emptyBody}>{empty.body}</Text>
+          {/* At most one way forward: widen a filtered view, or go home from an empty screen.
+              None while decisions above still need the user (GOO-941). */}
+          {empty.action ? (
+            <TouchableOpacity
+              activeOpacity={ActiveOpacity}
+              onPress={empty.action === 'journal' ? () => router.replace('/journal') : () => setStatusFilter('all')}
+              style={styles.emptyAction}
+              accessibilityRole="button"
+            >
+              <Text style={styles.emptyActionText}>
+                {empty.action === 'journal' ? 'Back to journal' : 'Show all'}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       )}
 
@@ -148,6 +205,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     headerButtonText: { fontFamily: FontFamilies.sansBold, fontSize: 14, color: colors.primary, fontWeight: '600' },
     titleSection: { paddingHorizontal: Spacing.xxl, paddingBottom: Spacing.md },
     title: { fontSize: 32, marginTop: Spacing.sm },
+    queueHead: { paddingHorizontal: Spacing.screenHorizontal + Spacing.xs, paddingBottom: Spacing.md },
     filterRail: {
       paddingHorizontal: Spacing.screenHorizontal,
       paddingBottom: Spacing.md,

@@ -2,6 +2,7 @@
 import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
 import { fromPostgrestError } from '../utils/errors';
+import { parsePromptPayload, type PromptPayload } from './promptPayload';
 
 export async function seedPrompts(
   firstPart: string | null,
@@ -20,12 +21,8 @@ export async function seedPrompts(
   if (error) throw fromPostgrestError(error);
 }
 
-/** Payload carried by a `disambiguate` prompt (the duplicate-part suggestion). */
-export interface DisambiguatePayload {
-  suggestedName?: string;
-  confidence?: number;
-  reason?: string;
-}
+/** Payload carried by a `disambiguate` or `rename` prompt; see promptPayload.ts. */
+export type DisambiguatePayload = PromptPayload;
 
 /** Server-generated typed prompt (the prompt-driven data-quality loop). */
 export interface ServerPrompt {
@@ -39,26 +36,24 @@ export interface ServerPrompt {
   /** Free-form jsonb; for `disambiguate` it's a DisambiguatePayload. */
   payload: DisambiguatePayload | null;
   priority: number;
+  /** When the prompt was raised (ISO string): the "Noticed <date>" provenance (GOO-941).
+   *  Optional so locally built prompts need not invent one. */
+  createdAt?: string | null;
 }
 
-function toPayload(value: unknown): DisambiguatePayload | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  // Normalize per-field so a malformed jsonb (e.g. suggestedName: 123) can't
-  // reach the UI and crash on `.trim()`; downstream code can trust the types.
-  const v = value as Record<string, unknown>;
-  return {
-    suggestedName: typeof v.suggestedName === 'string' ? v.suggestedName : undefined,
-    confidence: typeof v.confidence === 'number' ? v.confidence : undefined,
-    reason: typeof v.reason === 'string' ? v.reason : undefined,
-  };
-}
+/**
+ * How many open prompts the store keeps. The "Needs you" inbox lists every open decision, not
+ * the top one, so the cap must not hide any: merge and rename prompts rank above reflections
+ * (priority 4 vs 2) and the largest open set seen in production is 7 (GOO-941).
+ */
+export const OPEN_PROMPTS_LIMIT = 50;
 
 /** The user's open server prompts, highest priority first. */
 export async function loadPrompts(limit = 20): Promise<ServerPrompt[]> {
   await requireSupabaseSession();
   const { data, error } = await supabase
     .from('prompts')
-    .select('id,type,text,target_kind,target_id,target_id_2,payload,priority')
+    .select('id,type,text,target_kind,target_id,target_id_2,payload,priority,created_at')
     .eq('status', 'open')
     .order('priority', { ascending: false })
     .order('created_at', { ascending: false })
@@ -74,6 +69,7 @@ export async function loadPrompts(limit = 20): Promise<ServerPrompt[]> {
       target_id_2: string | null;
       payload: unknown;
       priority: number;
+      created_at?: string | null;
     }[]
   ).map((r) => ({
     id: r.id,
@@ -82,8 +78,9 @@ export async function loadPrompts(limit = 20): Promise<ServerPrompt[]> {
     targetKind: r.target_kind,
     targetId: r.target_id,
     targetId2: r.target_id_2,
-    payload: toPayload(r.payload),
+    payload: parsePromptPayload(r.payload),
     priority: r.priority,
+    createdAt: r.created_at ?? null,
   }));
 }
 

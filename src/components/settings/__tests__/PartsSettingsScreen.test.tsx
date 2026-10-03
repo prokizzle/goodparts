@@ -15,7 +15,10 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../part/mergeUndo', () => ({ offerMergeUndo: jest.fn().mockResolvedValue(undefined) }));
-jest.mock('../../part/mergeCandidates', () => ({ selectMergeCandidates: jest.fn() }));
+jest.mock('../../part/mergeCandidates', () => ({
+  ...jest.requireActual('../../part/mergeCandidates'),
+  selectMergeCandidates: jest.fn(),
+}));
 jest.mock('../renamePrompts', () => ({ selectRenameSuggestions: jest.fn() }));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
 jest.mock('../../../theme/ThemeContext', () => {
@@ -30,6 +33,8 @@ mockStore.getState = () => ({ sessionIdentity: () => identity });
 const a = { id: 'a', name: 'The Planner', roleCategory: 'manager' };
 const b = { id: 'b', name: 'The Organizer', roleCategory: 'manager' };
 const prompt = { id: 'p1', payload: { suggestedName: 'The Planner' } };
+const KEEP_SEPARATE_LABEL = 'Keep separate: The Planner and The Organizer. You won’t be asked again.';
+const KEEP_NAME_LABEL = 'Keep this name: The Organizer. You won’t be asked again.';
 
 let actions: Record<string, jest.Mock>;
 
@@ -75,7 +80,7 @@ describe('PartsSettingsScreen', () => {
     expect(actions.mergeParts).not.toHaveBeenCalled();
     expect(buttonsOf(spy)[1]).toEqual(expect.objectContaining({ text: 'Merge', style: 'destructive' }));
     await act(async () => buttonsOf(spy)[1].onPress?.());
-    await waitFor(() => expect(actions.mergeParts).toHaveBeenCalledWith('a', 'b', 'The Planner'));
+    await waitFor(() => expect(actions.mergeParts).toHaveBeenCalledWith('a', 'b', 'The Planner', 'u1'));
     spy.mockRestore();
   });
 
@@ -97,8 +102,8 @@ describe('PartsSettingsScreen', () => {
     setup([a, b], { duplicates: [{ prompt, primary: a, secondary: b }] });
     actions.resolvePrompt.mockRejectedValue(new Error('rpc'));
     await render(<PartsSettingsScreen />);
-    await fireEvent.press(screen.getByRole('button', { name: 'Dismiss duplicate suggestion' }));
-    await waitFor(() => expect(screen.getByText(/Couldn’t dismiss this suggestion/)).toBeTruthy());
+    await fireEvent.press(screen.getByRole('button', { name: KEEP_SEPARATE_LABEL }));
+    await waitFor(() => expect(screen.getByText('We couldn’t save that. Please try again.')).toBeTruthy());
   });
 
   it('marks the rename-collision merge destructive and reports its failure inline', async () => {
@@ -212,5 +217,61 @@ describe('PartsSettingsScreen', () => {
     await render(<PartsSettingsScreen />);
     await fireEvent.press(screen.getByRole('button', { name: 'Rename The Organizer to The Planner' }));
     await waitFor(() => expect(screen.getByText(/couldn’t rename this part/)).toBeTruthy());
+  });
+
+  it('labels both dismissals as final (decision 024) and shows each reason (GOO-941)', async () => {
+    const withReason = { id: 'p2', payload: { suggestedName: 'The Planner', reason: 'Both keep lists.' } };
+    setup([a, b], {
+      duplicates: [{ prompt: withReason, primary: a, secondary: b }],
+      renames: [{ prompt: { id: 'p3', payload: { reason: 'Too generic.' } }, part: b, suggestedName: 'The Planner' }],
+    });
+    await render(<PartsSettingsScreen />);
+
+    expect(screen.getByRole('button', { name: KEEP_SEPARATE_LABEL })).toHaveTextContent('Keep separate');
+    expect(screen.getByRole('button', { name: KEEP_NAME_LABEL })).toHaveTextContent('Keep this name');
+    expect(screen.queryByText('Not now')).toBeNull();
+    expect(screen.getByText('Both keep lists.')).toBeTruthy();
+    expect(screen.getByText('Too generic.')).toBeTruthy();
+  });
+
+  it('puts the primary action first in every row, as the inbox and banners do (GOO-941)', async () => {
+    setup([a, b], {
+      duplicates: [{ prompt, primary: a, secondary: b }],
+      renames: [{ prompt: { id: 'p3', payload: null }, part: b, suggestedName: 'The Planner' }],
+    });
+    await render(<PartsSettingsScreen />);
+    const order = screen.getAllByRole('button').map((btn) => btn.props.accessibilityLabel as string);
+    const at = (label: string) => order.indexOf(label);
+    expect(at('Merge The Planner and The Organizer')).toBeLessThan(at(KEEP_SEPARATE_LABEL));
+    expect(at('Rename The Organizer to The Planner')).toBeLessThan(at(KEEP_NAME_LABEL));
+  });
+
+  it('heads a rename row with the proposal itself, read as its question', async () => {
+    setup([b], { renames: [{ prompt, part: b, suggestedName: 'The Planner' }] });
+    await render(<PartsSettingsScreen />);
+    expect(screen.getByLabelText('Rename The Organizer to The Planner?')).toHaveTextContent('The Organizer to The Planner');
+    expect(screen.getByText('A name that might fit better.')).toBeTruthy();
+  });
+
+  it('keeps a rename suggestion for good, bound to the account that dismissed it', async () => {
+    setup([b], { renames: [{ prompt, part: b, suggestedName: 'The Planner' }] });
+    await render(<PartsSettingsScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: KEEP_NAME_LABEL }));
+    await waitFor(() => expect(actions.resolvePrompt).toHaveBeenCalledWith('p1', 'dismissed', 'u1'));
+  });
+
+  it('backs out of the rename-collision dialog with Cancel, leaving the suggestion open', async () => {
+    const spy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    setup([a, b], { renames: [{ prompt, part: b, suggestedName: 'The Planner' }] });
+    actions.renamePart.mockResolvedValue({ collision: true, collisionPartId: 'a' });
+    await render(<PartsSettingsScreen />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Rename The Organizer to The Planner' }));
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(buttonsOf(spy)[0]).toEqual(expect.objectContaining({ text: 'Cancel', style: 'cancel' }));
+    await act(async () => buttonsOf(spy)[0].onPress?.());
+    expect(actions.resolvePrompt).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: KEEP_NAME_LABEL })).not.toBeDisabled();
+    spy.mockRestore();
   });
 });

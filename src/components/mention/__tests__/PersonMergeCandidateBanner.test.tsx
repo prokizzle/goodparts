@@ -5,6 +5,8 @@ import { render, screen, fireEvent, act } from '@testing-library/react-native';
 import { DISMISS_FAILED, MERGE_FAILED, PersonMergeCandidateBanner } from '../PersonMergeCandidateBanner';
 import { useJournalStore } from '../../../store/journalStore';
 
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 jest.mock('../../../theme/ThemeContext', () => {
@@ -49,6 +51,7 @@ let alertSpy: jest.SpyInstance;
 function setState(over: Record<string, unknown> = {}) {
   state = {
     mentions,
+    parts: [],
     serverPrompts: [prompt],
     mergePersons: jest.fn().mockResolvedValue(undefined),
     resolvePrompt: jest.fn().mockResolvedValue(undefined),
@@ -174,7 +177,7 @@ describe('PersonMergeCandidateBanner', () => {
 
   it('dismisses by retiring the prompt, without asking', async () => {
     await render(<PersonMergeCandidateBanner />);
-    await press('Dismiss this suggestion');
+    await press('Keep separate: Mom and my mother. You won’t be asked again.');
     expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'dismissed', 'u1');
     expect(state.mergePersons).not.toHaveBeenCalled();
     expect(alertSpy).not.toHaveBeenCalled();
@@ -183,8 +186,37 @@ describe('PersonMergeCandidateBanner', () => {
   it('shows a failed dismiss inline', async () => {
     setState({ resolvePrompt: jest.fn().mockRejectedValue(new Error('boom')) });
     await render(<PersonMergeCandidateBanner />);
-    await press('Dismiss this suggestion');
+    await press('Keep separate: Mom and my mother. You won’t be asked again.');
     expect(screen.getByText(DISMISS_FAILED)).toBeTruthy();
     expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it('labels the dismissal as final (decision 024)', async () => {
+    await render(<PersonMergeCandidateBanner />);
+    expect(screen.getByText('Keep separate')).toBeTruthy();
+    expect(screen.queryByText('Not now')).toBeNull();
+  });
+
+  it('shows the reason a relationship-guard prompt carries (GOO-941)', async () => {
+    setState({
+      serverPrompts: [{ ...prompt, payload: { reason: 'Both are your mother.', source: 'relationship_guard' } }],
+    });
+    await render(<PersonMergeCandidateBanner />);
+    expect(screen.getByText('Both are your mother.')).toBeTruthy();
+  });
+
+  it('hides "View all" when this is the only decision', async () => {
+    await render(<PersonMergeCandidateBanner />);
+    expect(screen.queryByText(/View all/)).toBeNull();
+  });
+
+  it('"View all N" opens the activity screen at the Needs you inbox', async () => {
+    setState({
+      mentions: [...mentions, { id: 'c', name: 'Dad' }, { id: 'd', name: 'my father' }],
+      serverPrompts: [prompt, { ...prompt, id: 'dp2', targetId: 'c', targetId2: 'd' }],
+    });
+    await render(<PersonMergeCandidateBanner />);
+    await fireEvent.press(screen.getByLabelText('View all 2 decisions that need you'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/activity', params: { focus: 'needs-you' } });
   });
 });

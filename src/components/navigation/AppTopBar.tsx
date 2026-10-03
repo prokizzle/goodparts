@@ -21,6 +21,8 @@ import { shouldShowPeek } from './activityDrawerState';
 import { activityCounts, resolvePeekSurface } from './peekSurfaceState';
 import { useAppTopBarInset } from './AppTopBarInsetContext';
 import { discardPendingTake, retryPendingTake } from './pendingTakeActions';
+import { useNeedsYouCount } from '../activity/needsYou/useNeedsYouCount';
+import { useDecisionArrivalAnnouncement } from '../../hooks/useDecisionArrivalAnnouncement';
 
 /**
  * The persistent app header. Rendered ONCE above <Tabs> so it never remounts on a
@@ -43,6 +45,10 @@ export function AppTopBar() {
   const pending = useJournalStore((s) => s.pendingTranscriptions);
   const resolvePendingTranscription = useJournalStore((s) => s.resolvePendingTranscription);
   const { inFlightCount, failedCount, activityCount } = activityCounts(partitioned, pending);
+  // Open "Needs you" decisions (GOO-941): the same visible-card count the activity screen shows.
+  const storeLoaded = useJournalStore((s) => s.loadsApplied > 0);
+  const needsYouCount = useNeedsYouCount();
+  useDecisionArrivalAnnouncement(needsYouCount, storeLoaded);
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Published to the screens underneath, which pad by it (GOO-368).
   const { setPeekHeight } = useAppTopBarInset();
@@ -111,6 +117,7 @@ export function AppTopBar() {
           activityCount={activityCount}
           inFlightCount={inFlightCount}
           failedCount={failedCount}
+          needsYouCount={needsYouCount}
           onOpenPro={() => showPaywall('upgrade_button')}
           onOpenSettings={() => router.push('/settings')}
           // GOO-475: always navigate. The drawer is opened by the peek strip's

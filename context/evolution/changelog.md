@@ -1,5 +1,60 @@
 # Changelog
 
+## 2026-10-03 — "Needs you" inbox on Background activity (GOO-941)
+
+- The activity screen opens with a **Needs you** section above the unchanged job queue: every open
+  merge-parts, same-person (duplicate stage and relationship guard) and rename prompt, grouped in
+  that order, each card with both names (or the current and suggested name), the model's `reason`
+  when there is one (or the question itself: "These look like the same part." / "These might be
+  the same person."), what the action does, provenance, and the action plus a final dismiss. A
+  rename card is headed by the proposal, "Fixer to The Fixer", the joining word muted (read "Rename Fixer to The Fixer?"),
+  as Settings > Parts' rename row now is too. Titles and reasons are never clamped in the inbox.
+  Hidden when nothing is open. The queue below gets its own **In the background** heading; while
+  decisions are open its empty card says "Nothing processing" with no "Back to journal", instead
+  of "All settled" under three unsettled decisions.
+- One source of truth: the inbox reads `journalStore.serverPrompts` through the same selectors
+  (`selectNeedsYou` wraps `selectMergeCandidates` and `selectRenameSuggestions`) and the same action
+  hooks as the Home and Mentions banners and Settings > Parts. Merge options are built once in
+  `part/mergeActionOptions.ts`; the rename flow (collision → merge) moved into
+  `settings/useRenameSuggestionActions.tsx`. Settings > Parts' duplicate row now runs on
+  `useMergeCandidateActions`, so it gained the `expectedUid` session pin; its rename row pins
+  `resolvePrompt` and the collision merge too. A test drives the real store: dismissing in the
+  inbox or the banner makes one `resolve_prompt` call and clears both.
+- Final dismiss per decision 024: "Not now" is now **Keep separate** (both banners, the Parts
+  duplicate row, the inbox) and **Keep this name** (rename row, inbox). Accessible names start with
+  the visible label ("Keep separate: Fixer and The Protector. You won't be asked again."), so voice
+  control finds them, and the inbox says visibly that both are final. Every surface orders the
+  primary action first, then the dismiss (Settings > Parts used to put the dismiss first). The
+  rename-collision dialog's "Not now" is **Cancel**: it backs out, not a dismissal. Both banners
+  show `reason` and, when more than one decision is open, a **View all N** link in the eyebrow row
+  (away from Keep separate) to `/activity?focus=needs-you`, which scrolls the section heading clear
+  of the status bar (animated unless Reduce Motion) and moves screen-reader focus to it, again when
+  the push transition ends.
+- `prompts.payload` is read by `supabase/promptPayload.ts`, which also parses the JSON *string*
+  scalars every pre-GOO-939 merge row holds, so reasons and suggested names appear before the
+  repair lands. Bad JSON, arrays and mistyped fields still read as no payload. `loadPrompts`
+  selects `created_at`; the store keeps up to 50 open prompts (was 20). Home's prompt list reads
+  the same array and has no cap of its own, so it can grow with it (the most any production user
+  has open is 7).
+- Provenance: prompts have no entry column and no payload carries an entry id yet (GOO-939's worker
+  does not write one), so a card says "Came up on Oct 1" (no link). When the worker writes `payload.entryId` it becomes "From your entry
+  on Sep 30", a link to the entry. It never guesses the entry from timestamps (wrong about half
+  the time in production).
+- The top-bar activity button's badge counts open decisions plus failed jobs (a calm number,
+  capped at 99+, hidden from assistive tech) and its label names them first ("Activity, 2
+  decisions waiting, 1 needs attention"). A rise is announced once, debounced, after the store
+  has loaded; a sign-out or account switch resets that baseline, and a fall lowers it at once so
+  a decision arriving right after a dismissal is still announced. The section is not a live
+  region (Android re-read every card on each spinner). A merge, rename or dismissal announces its
+  outcome, except a part merge whose Undo alert already says "Parts merged"; a failure is spoken
+  on iOS too, where the inline error is not a live region. When an inbox card goes after an action
+  there, focus moves to the section heading, or to the queue heading when it was the last; a card
+  cleared from another device leaves focus alone.
+- A part merge refused with `merged_name_collision` says another part already uses the name
+  instead of inviting a retry that cannot succeed.
+- JS only under `app/` and `src/`; fingerprint unchanged (`01c5b7317820715f299512a0cc3bb56f34c91772`
+  before and after).
+
 ## 2026-10-02 — Owner-scoped store writes share their session-pin guard
 
 - `expectedUidForSession()` now owns the pre-RPC caller-pin check used by part merges,
