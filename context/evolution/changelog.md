@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-02 — Rollback runbook (GOO-908)
+
+- `docs/rollback-runbook.md` covers rolling back a bad OTA group (`eas update:rollback`,
+  `update:republish`, `update:roll-back-to-embedded`) and a bad store build, with the worker and
+  migration steps beside them. Docs only; fingerprint unchanged.
+
 ## 2026-10-02 — Disconnect ChatGPT from Settings (GOO-901)
 
 - Privacy & data shows a ChatGPT card only to an account Auth lists at least one ChatGPT grant
