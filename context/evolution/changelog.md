@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-02 — Owner-scoped store writes share their session-pin guard
+
+- `expectedUidForSession()` now owns the pre-RPC caller-pin check used by part merges,
+  person merges and server-prompt resolution. An omitted pin still uses the captured session;
+  an explicit `null` still rejects a live account, so all three writes keep the same account
+  boundary and `session_mismatch` behavior.
+
 ## 2026-10-02 — Rollback runbook (GOO-908)
 
 - `docs/rollback-runbook.md` covers rolling back a bad OTA group (`eas update:rollback`,

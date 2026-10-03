@@ -1,4 +1,4 @@
-import { captureSession, type SessionIdentity } from '../sessionScope';
+import { captureSession, expectedUidForSession, type SessionIdentity } from '../sessionScope';
 
 /** A stand-in for the store's session identity. `transition` models what the store does. */
 function session(initial: string | null) {
@@ -79,5 +79,23 @@ describe('captureSession', () => {
     expect(scope.isCurrent()).toBe(false);
     identity = { uid: 'user-a', epoch: 3 };
     expect(scope.isCurrent()).toBe(true);
+  });
+});
+
+describe('expectedUidForSession', () => {
+  it.each([
+    ['uses the captured uid when a caller did not pin one', 'user-a', undefined, 'user-a'],
+    ['keeps a matching caller pin', 'user-a', 'user-a', 'user-a'],
+    ['keeps the unowned session when neither has a uid', null, undefined, null],
+  ])('%s', (_name, sessionUid, expectedUid, result) => {
+    expect(expectedUidForSession(sessionUid, expectedUid)).toBe(result);
+  });
+
+  it('refuses a write pinned to another account before it can reach the RPC', () => {
+    expect(() => expectedUidForSession('user-a', 'user-b')).toThrow('session_mismatch');
+  });
+
+  it('distinguishes an explicit null pin from an omitted one', () => {
+    expect(() => expectedUidForSession('user-a', null)).toThrow('session_mismatch');
   });
 });

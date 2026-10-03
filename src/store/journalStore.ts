@@ -19,7 +19,7 @@ import {
   resolve as resolvePending,
 } from './pendingTranscriptions';
 import { pendingTranscriptionsAfterSessionChange } from './pendingTranscriptionSession';
-import { captureSession } from './sessionScope';
+import { captureSession, expectedUidForSession } from './sessionScope';
 import { authSessionTransition } from './authSessionSync';
 import { isStaleBootstrapAfterAuthRead } from './bootstrapSessionCheck';
 import { createLoadSequencer } from './loadSequence';
@@ -939,8 +939,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   mergeParts: async (primaryId, secondaryId, name, expectedUid) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
     const session = captureSession(() => get().sessionIdentity());
-    if (expectedUid !== undefined && session.uid !== expectedUid) throw new Error('session_mismatch');
-    await sb.mergeParts(primaryId, secondaryId, name ?? null, null, expectedUid ?? session.uid);
+    await sb.mergeParts(primaryId, secondaryId, name ?? null, null, expectedUidForSession(session.uid, expectedUid));
     if (session.isCurrent()) await get().loadAll();
   },
   renamePerson: async (personId, name) => {
@@ -959,8 +958,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   mergePersons: async (primaryId, secondaryId, expectedUid) => {
     if (!USE_SUPABASE) throw new Error('Merging people requires the Supabase backend');
     const session = captureSession(() => get().sessionIdentity());
-    if (expectedUid !== undefined && session.uid !== expectedUid) throw new Error('session_mismatch');
-    await sb.mergePersons(primaryId, secondaryId, expectedUid ?? session.uid);
+    await sb.mergePersons(primaryId, secondaryId, expectedUidForSession(session.uid, expectedUid));
     if (session.isCurrent()) await get().loadAll();
   },
   getUndoableMerge: async (primaryId) => {
@@ -980,8 +978,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   resolvePrompt: async (promptId, status, expectedUid) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
     const session = captureSession(() => get().sessionIdentity());
-    if (expectedUid !== undefined && session.uid !== expectedUid) throw new Error('session_mismatch');
-    await sb.resolvePrompt(promptId, status, expectedUid ?? session.uid);
+    await sb.resolvePrompt(promptId, status, expectedUidForSession(session.uid, expectedUid));
     // Both the RPC and local removal belong only to the session that started them.
     session.write(() => {
       set((state) => ({ serverPrompts: state.serverPrompts.filter((p) => p.id !== promptId) }));

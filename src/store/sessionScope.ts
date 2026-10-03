@@ -47,6 +47,21 @@ export interface SessionScope {
 }
 
 /**
+ * The uid an owner-scoped RPC is allowed to name from this session.
+ *
+ * An omitted pin adopts the uid captured with the request. An explicit `null` remains a pin:
+ * collapsing it before the comparison would let a caller that captured signed-out state send a
+ * write for a later account (GOO-556).
+ */
+export function expectedUidForSession(
+  sessionUid: string | null,
+  expectedUid?: string | null,
+): string | null {
+  if (expectedUid !== undefined && sessionUid !== expectedUid) throw new Error('session_mismatch');
+  return expectedUid ?? sessionUid;
+}
+
+/**
  * Captures the current session.
  *
  * Takes a reader rather than a value so the comparison is always against the store's identity
