@@ -106,6 +106,20 @@ describe.each(loaders)('$name (Supabase)', ({ name, call, empty }) => {
   });
 });
 
+describe.each([
+  ['loadPart', () => store().loadPart('p1'), { id: 'p1', color: null }],
+  ['loadMention', () => store().loadMention('m1'), { id: 'm1', name: 'Mina' }],
+])('%s (Supabase)', (name, call, row) => {
+  it('drops a successful result when the session changed before it arrived', async () => {
+    sbMock(name).mockImplementationOnce(async () => {
+      moveSession();
+      return row;
+    });
+
+    await expect(call()).resolves.toBeNull();
+  });
+});
+
 describe.each(firestoreLoaders)('$name (Firestore)', ({ name, call, empty }) => {
   const read = () => (docReads.includes(name) ? (getDoc as jest.Mock) : (getDocs as jest.Mock));
 

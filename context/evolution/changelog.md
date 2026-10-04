@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-03 — Unify detail-loader monitoring
+
+- `loadInsight`, `loadPart`, and `loadMention` now use the same monitored, session-scoped loader
+  already used by the other detail reads. The rows retain their existing mapping and insight cache
+  behavior; one helper now owns the stale-session drop, Sentry reporting, and real-error rethrow
+  contract for every Supabase detail loader.
+
 ## 2026-10-03 — "Needs you" inbox on Background activity (GOO-941)
 
 - The activity screen opens with a **Needs you** section above the unchanged job queue: every open

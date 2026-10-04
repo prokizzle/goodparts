@@ -1021,24 +1021,24 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!uid) return null;
     const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
-      try {
-        const insight = await sb.loadInsight(insightId);
-        if (!insight) return null;
-        const mapped = toFSInsight(insight);
-        // Scoped like loadAll (GOO-556). Returning null rather than the insight is part of
-        // the guard: the caller is a detail screen belonging to the session that asked, and
-        // handing it another account's row to render would leak it even though the store was
-        // never written.
-        if (!session.write(() => set((state) => state.insights.some((item) => item.id === mapped.id)
-          ? state
-          : { insights: [...state.insights, mapped] }))) return null;
-        return mapped;
-      } catch (e) {
-        Sentry.captureException(toError(e), { tags: { flow: 'loadInsight', insightId } });
-        // Rejected, not null: null is how the insight screen knows the row is gone, so a
-        // swallowed outage read as "no longer available" and its Retry never showed.
-        return rethrowUnlessStale(e, session, null);
-      }
+      const mapped = await loadForCurrentSessionWithMonitoring(
+        async () => {
+          const insight = await sb.loadInsight(insightId);
+          return insight ? toFSInsight(insight) : null;
+        },
+        session,
+        null,
+        { flow: 'loadInsight', insightId },
+      );
+      if (!mapped) return null;
+      // Scoped like loadAll (GOO-556). Returning null rather than the insight is part of
+      // the guard: the caller is a detail screen belonging to the session that asked, and
+      // handing it another account's row to render would leak it even though the store was
+      // never written.
+      if (!session.write(() => set((state) => state.insights.some((item) => item.id === mapped.id)
+        ? state
+        : { insights: [...state.insights, mapped] }))) return null;
+      return mapped;
     }
     try {
       const snap = await getDoc(doc(db, 'users', uid, 'insights', insightId));
@@ -1170,16 +1170,16 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!uid) return null;
     const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
-      try {
-        const part = await sb.loadPart(partId);
-        // Same drop as the list loaders above (GOO-556).
-        if (!part || !session.isCurrent()) return null;
-        // Part.color is string | null (GOO-437); FSPart keeps `color?: string`.
-        return { ...part, color: part.color ?? undefined };
-      } catch (e) {
-        Sentry.captureException(toError(e), { tags: { flow: 'loadPart', partId } });
-        return rethrowUnlessStale(e, session, null);
-      }
+      return loadForCurrentSessionWithMonitoring(
+        async () => {
+          const part = await sb.loadPart(partId);
+          // Part.color is string | null (GOO-437); FSPart keeps `color?: string`.
+          return part ? { ...part, color: part.color ?? undefined } : null;
+        },
+        session,
+        null,
+        { flow: 'loadPart', partId },
+      );
     }
     try {
       const snap = await getDoc(doc(db, 'users', uid, 'parts', partId));
@@ -1236,27 +1236,28 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (!uid) return null;
     const session = captureSession(() => get().sessionIdentity());
     if (USE_SUPABASE) {
-      try {
-        const m = await sb.loadMention(personId);
-        if (!session.isCurrent()) return null;
-        return m
-          ? {
-              id: m.id,
-              name: m.name,
-              canonicalName: m.canonicalName || m.name,
-              type: m.type,
-              relationship: m.relationship,
-              valence: m.valence,
-              frequency: m.frequency,
-              firstMentioned: m.firstMentioned,
-              lastMentioned: m.lastMentioned,
-              summary: m.summary,
-            }
-          : null;
-      } catch (e) {
-        Sentry.captureException(toError(e), { tags: { flow: 'loadMention', personId } });
-        return rethrowUnlessStale(e, session, null);
-      }
+      return loadForCurrentSessionWithMonitoring(
+        async () => {
+          const m = await sb.loadMention(personId);
+          return m
+            ? {
+                id: m.id,
+                name: m.name,
+                canonicalName: m.canonicalName || m.name,
+                type: m.type,
+                relationship: m.relationship,
+                valence: m.valence,
+                frequency: m.frequency,
+                firstMentioned: m.firstMentioned,
+                lastMentioned: m.lastMentioned,
+                summary: m.summary,
+              }
+            : null;
+        },
+        session,
+        null,
+        { flow: 'loadMention', personId },
+      );
     }
     try {
       const snap = await getDoc(doc(db, 'users', uid, 'persons', personId));
