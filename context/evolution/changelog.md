@@ -290,10 +290,10 @@
 ## 2026-10-02 — Home says what a finished entry found (GOO-911)
 
 - When an entry recorded in this session reaches 'enriched', a "What this entry found" card
-  appears under Home's greeting: "Your entry about Rowan is ready", then "1 person · 2 parts
+  appears under Home's greeting: "Your entry about Teddy is ready", then "1 person · 2 parts
   (1 new)" or "No parts or people this time". Over a 2-minute window it adds "New insight",
-  "3 new prompts below", "Reflection ready" and merge lines such as "Possible match: Rowan and
-  Ellison" (each once). Tap opens the entry; it goes on ×, when the next take starts, when Home opens the
+  "3 new prompts below", "Reflection ready" and merge lines such as "Possible match: Teddy and
+  Theodore" (each once). Tap opens the entry; it goes on ×, when the next take starts, when Home opens the
   entry another way, on an account change, or on a blur after it was seen with the window closed.
   Session-scoped, latest entry only. Decision 033 supersedes the "no done state" rule for Home.
 - The trigger is decision 016's transition rule (`findNewlyEnriched`), so entries done at launch
@@ -350,11 +350,11 @@
 
 ## 2026-10-01 — The day's card stops re-offering the person you just answered (GOO-910)
 
-- Home's daily fallback card read "…with Rowan", then "…with Arlo" after a take on Rowan, then
-  "…with Rowan" again after a take on Arlo. `pickPrompt` was `generated[localDay % length]` over
+- Home's daily fallback card read "…with Teddy", then "…with Marisol" after a take on Teddy, then
+  "…with Teddy" again after a take on Marisol. `pickPrompt` was `generated[localDay % length]` over
   `loadParts`/`loadMentions`, sorted by frequency with no tiebreak. A take raised its subject's
-  frequency, the list reordered, and the same index landed on another person; the Arlo/Rowan tie
-  then came back Arlo-first and the index landed on Rowan. The wording was `TEMPLATES[i % n]`,
+  frequency, the list reordered, and the same index landed on another person; the Marisol/Teddy tie
+  then came back Marisol-first and the index landed on Teddy. The wording was `TEMPLATES[i % n]`,
   so it moved with the position too, and `answersOnce` never retired a local daily card.
 - `pickPrompt` now takes the prompt whose key (`kind:id` of its part or person, else its own id)
   hashes lowest with the day (FNV-1a finished with murmur3's fmix32, ties to the lower key;
@@ -372,8 +372,8 @@
   reads answered; the subjectless daily card stays on offer. `loadParts`/`loadMentions` add
   `.order('id')` as a tiebreak. `localDayNumber` moved to `src/utils/localDay.ts`.
 - Tests first: a replay of the report (day 20727; 15 parts, 19 mentions, 4 general; the card
-  starts on Rowan, moves to Arlo once his take stops, and never comes back to him as Rowan then
-  Arlo go 5→6 with the tie flipped) failed on main with the Rowan card back, and passes now, with
+  starts on Teddy, moves to Marisol once his take stops, and never comes back to him as Teddy then
+  Marisol go 5→6 with the tie flipped) failed on main with the Teddy card back, and passes now, with
   invariance to reorder and pool growth, a take-after-take replay, and a fair-share test over
   2,000 days. Known limit, documented in `pickPrompt`: the pool is the top 20 parts and top 20
   mentions, so a subject evicted from it mid-day takes the card with it. The card leaves when the

@@ -49,15 +49,15 @@ describe('phase2ItemsFor', () => {
 
   it('counts insights, new prompts and merge prompts, naming the pair from the store or the findings', () => {
     const items = phase2ItemsFor(input({
-      card: card({ findings: findings({ insightIds: ['i1'], people: [{ id: 'm2', name: 'Ellison', firstSeenMs: AT }] }) }),
+      card: card({ findings: findings({ insightIds: ['i1'], people: [{ id: 'm2', name: 'Theodore', firstSeenMs: AT }] }) }),
       serverPrompts: [
         prompt('old'),
         prompt('n1'),
         prompt('n2', { type: 'disambiguate', targetKind: 'person', targetId: 'm1', targetId2: 'm2' }),
       ],
-      mentions: [{ id: 'm1', name: 'Rowan' }],
+      mentions: [{ id: 'm1', name: 'Teddy' }],
     }));
-    expect(items).toEqual({ insightCount: 1, promptCount: 1, reflectionReady: false, mergeLines: ['Possible match: Rowan and Ellison'] });
+    expect(items).toEqual({ insightCount: 1, promptCount: 1, reflectionReady: false, mergeLines: ['Possible match: Teddy and Theodore'] });
   });
 
   it('lists a possible match once, however many prompts say the same', () => {
@@ -82,9 +82,9 @@ describe('completionSummaryFor', () => {
   it('names the subject the read carries', () => {
     const summary = completionSummaryFor(input({
       card: card({ findings: findings({ subject: { kind: 'mention', id: 'm1' } }) }),
-      mentions: [{ id: 'm1', name: 'Rowan' }],
+      mentions: [{ id: 'm1', name: 'Teddy' }],
     }));
-    expect(summary.title).toBe('Your entry about Rowan is ready');
+    expect(summary.title).toBe('Your entry about Teddy is ready');
     expect(summary.pendingLine).not.toBeNull();
   });
 

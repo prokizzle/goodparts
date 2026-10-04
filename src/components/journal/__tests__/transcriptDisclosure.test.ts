@@ -10,7 +10,7 @@ const short = 'A short one.';
 describe('transcriptDisclosure — long transcript', () => {
   it('clamps to a peek rather than hiding the text entirely', () => {
     // A bare "Show transcript" row would hide the one thing people come here to check:
-    // whether the transcriber heard them right. GOO-372's "Kit" was found by reading this.
+    // whether the transcriber heard them right. GOO-372's "Kora" was found by reading this.
     const d = transcriptDisclosure(long, false);
     expect(d.collapsible).toBe(true);
     expect(d.numberOfLines).toBe(TRANSCRIPT_PEEK_LINES);

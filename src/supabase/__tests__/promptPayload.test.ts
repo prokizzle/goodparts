@@ -13,8 +13,8 @@ describe('parsePromptPayload', () => {
   });
 
   it('reads a relationship-guard payload without confidence, keeping its source', () => {
-    expect(parsePromptPayload({ suggestedName: 'Rowan', reason: 'Same brother.', source: 'relationship_guard' })).toEqual({
-      suggestedName: 'Rowan',
+    expect(parsePromptPayload({ suggestedName: 'Teddy', reason: 'Same brother.', source: 'relationship_guard' })).toEqual({
+      suggestedName: 'Teddy',
       reason: 'Same brother.',
       source: 'relationship_guard',
     });
@@ -28,9 +28,9 @@ describe('parsePromptPayload', () => {
   });
 
   it('parses a JSON string scalar, the shape every pre-GOO-939 merge row has', () => {
-    const scalar = JSON.stringify({ suggestedName: 'Quinn Avery Stone', confidence: 0.7, reason: 'Both go numb.' });
+    const scalar = JSON.stringify({ suggestedName: 'The Unplugged Part', confidence: 0.7, reason: 'Both go numb.' });
     expect(parsePromptPayload(scalar)).toEqual({
-      suggestedName: 'Quinn Avery Stone',
+      suggestedName: 'The Unplugged Part',
       confidence: 0.7,
       reason: 'Both go numb.',
     });

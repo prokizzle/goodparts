@@ -68,8 +68,8 @@ const partRow = {
 
 const personRow = {
   id: 'm1',
-  name: 'Kit',
-  canonical_name: 'kit',
+  name: 'Cora',
+  canonical_name: 'cora',
   relationship: ' sister ',
   kind: 'person',
   valence: 0.5,
@@ -168,7 +168,7 @@ describe('loadMentions', () => {
       ['limit', [200]],
     ]);
     expect(mentions).toEqual([
-      expect.objectContaining({ id: 'm1', name: 'Kit', type: 'person', relationship: 'sister' }),
+      expect.objectContaining({ id: 'm1', name: 'Cora', type: 'person', relationship: 'sister' }),
     ]);
   });
 
@@ -445,14 +445,14 @@ describe('loadEntryPersons', () => {
   it('shows a rename made after analysis, whichever shape the embed comes back in (GOO-372)', async () => {
     mockFake.on(table('entry_persons'), {
       data: [
-        { person_id: 'm1', name: 'Kit', context: 'called her', persons: { name: 'Kit' } },
+        { person_id: 'm1', name: 'Kora', context: 'called her', persons: { name: 'Cora' } },
         { person_id: 'm2', name: 'Bob', context: undefined, persons: [{ name: 'Robert' }] },
       ],
       error: null,
     });
 
     await expect(loadEntryPersons('e1')).resolves.toEqual([
-      { personId: 'm1', name: 'Kit', context: 'called her' },
+      { personId: 'm1', name: 'Cora', context: 'called her' },
       { personId: 'm2', name: 'Robert', context: null },
     ]);
   });

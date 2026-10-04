@@ -61,7 +61,7 @@ function nameOf(id: string | null, sources: readonly NameSource[]): string | nul
   return sources.find((s) => s.id === id)?.name ?? null;
 }
 
-/** "Possible match: Rowan and Ellison", or a nameless line when either name is not known here.
+/** "Possible match: Teddy and Theodore", or a nameless line when either name is not known here.
  *  A statement, not a question: the card only opens the entry, and the merge action stays in
  *  MergeCandidateBanner below it. */
 export function mergeLine(

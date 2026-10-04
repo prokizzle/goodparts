@@ -142,12 +142,12 @@ describe('loadPrompts', () => {
 
   it('reads a payload stored as a JSON string scalar, the pre-GOO-939 shape (GOO-941)', async () => {
     mockFake.on(table('prompts'), {
-      data: [row({ payload: JSON.stringify({ suggestedName: 'Quinn Avery Stone', reason: 'Both go numb.' }) })],
+      data: [row({ payload: JSON.stringify({ suggestedName: 'The Unplugged Part', reason: 'Both go numb.' }) })],
     });
 
     const [prompt] = await loadPrompts();
 
-    expect(prompt.payload).toEqual({ suggestedName: 'Quinn Avery Stone', reason: 'Both go numb.' });
+    expect(prompt.payload).toEqual({ suggestedName: 'The Unplugged Part', reason: 'Both go numb.' });
   });
 
   it('maps a missing created_at to null rather than inventing a date', async () => {

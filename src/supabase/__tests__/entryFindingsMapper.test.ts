@@ -75,8 +75,8 @@ describe('rowToEntryFindings', () => {
           { part_id: 'p1', parts: { name: 'Critic', first_seen: '2026-09-01T00:00:00+00:00' } },
         ],
         entry_persons: [
-          { person_id: 'm1', persons: [{ name: 'Rowan', first_mentioned: '2026-10-01T11:58:00.123456+00:00' }] },
-          { person_id: 'm2', persons: { name: 'Ellison', first_mentioned: null } },
+          { person_id: 'm1', persons: [{ name: 'Teddy', first_mentioned: '2026-10-01T11:58:00.123456+00:00' }] },
+          { person_id: 'm2', persons: { name: 'Theodore', first_mentioned: null } },
         ],
       },
       NOW,
@@ -86,8 +86,8 @@ describe('rowToEntryFindings', () => {
       { id: 'p2', name: 'Helper', firstSeenMs: null },
     ]);
     expect(found.people).toEqual([
-      { id: 'm1', name: 'Rowan', firstSeenMs: Date.parse('2026-10-01T11:58:00.123Z') },
-      { id: 'm2', name: 'Ellison', firstSeenMs: null },
+      { id: 'm1', name: 'Teddy', firstSeenMs: Date.parse('2026-10-01T11:58:00.123Z') },
+      { id: 'm2', name: 'Theodore', firstSeenMs: null },
     ]);
   });
 
@@ -101,7 +101,7 @@ describe('rowToEntryFindings', () => {
           { part_id: 'p2', parts: [] },
           { part_id: 'p3', parts: { name: null, first_seen: null } },
         ],
-        entry_persons: [{ person_id: null, persons: { name: 'Rowan', first_mentioned: null } }],
+        entry_persons: [{ person_id: null, persons: { name: 'Teddy', first_mentioned: null } }],
       },
       NOW,
     );

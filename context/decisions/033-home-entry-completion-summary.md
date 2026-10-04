@@ -41,11 +41,11 @@ that date is one this entry created.
   the card; within the same account (a data-generation bump, such as a deferred merge claim
   landing, GOO-523) the current statuses stay the baseline so an entry in flight still finishes
   into a card, while a different account starts from nothing.
-- **Phase 1**, at 'enriched': "Your entry about Rowan is ready" (the subject's name, from the store
+- **Phase 1**, at 'enriched': "Your entry about Teddy is ready" (the subject's name, from the store
   and then from the read) with "1 person · 2 parts (1 new)", or "No parts or people this time".
   A failed first read keeps the title and says "Couldn't load what it found".
 - **Phase 2**, inside a 2-minute watch window: "New insight", "3 new prompts below", "Reflection
-  ready", and "Possible match: Rowan and Ellison" for a new merge prompt (each distinct line once,
+  ready", and "Possible match: Teddy and Theodore" for a new merge prompt (each distinct line once,
   two at most, then "+1 more possible match"). A merge line is a statement, not a question: the
   card only opens the entry, and the merge action stays in `MergeCandidateBanner` below it. A
   muted "Still looking for more…" shows until the window closes, and the card's accessibility

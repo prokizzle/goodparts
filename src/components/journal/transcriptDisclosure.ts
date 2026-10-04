@@ -21,7 +21,7 @@
  *
  * Not zero, and that is the load-bearing choice. A bare "Show transcript" row would hide the
  * one thing people come to this section to check — whether the transcriber heard them
- * correctly. The misspelling behind GOO-372 ("Kit" for "Kit") was found by reading exactly
+ * correctly. The misspelling behind GOO-372 ("Kora" for "Cora") was found by reading exactly
  * this text. Two lines is enough to recognise the opening of your own sentence and to catch a
  * name that came out wrong, without reinstating the wall.
  */

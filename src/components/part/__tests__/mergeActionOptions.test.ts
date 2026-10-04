@@ -79,11 +79,11 @@ describe('personMergeActionOptions', () => {
     const mergePersons = jest.fn().mockResolvedValue(undefined);
     const report = jest.fn();
     const o = personMergeActionOptions(
-      { prompt: prompt(null), primary: { id: 'm1', name: 'Rowan' }, secondary: { id: 'm2', name: 'Ellison' } },
+      { prompt: prompt(null), primary: { id: 'm1', name: 'Teddy' }, secondary: { id: 'm2', name: 'Theodore' } },
       { mergePersons, report },
     );
     expect(o.confirmTitle).toBe('Merge these people?');
-    expect(o.confirmMessage).toBe('Ellison will be folded into Rowan. This can’t be undone.');
+    expect(o.confirmMessage).toBe('Theodore will be folded into Teddy. This can’t be undone.');
     await o.merge('u1');
     expect(mergePersons).toHaveBeenCalledWith('m1', 'm2', 'u1');
     expect(o.afterMerge()).toBe(false);

@@ -157,12 +157,12 @@ describe('resolveSubjectInfo', () => {
 
 describe('promptCardBodyLabel', () => {
   it('reads the question and where it comes from', () => {
-    expect(promptCardBodyLabel('What did Rowan say?', 'From your recent entries', false))
-      .toBe('What did Rowan say?, From your recent entries');
+    expect(promptCardBodyLabel('What did Teddy say?', 'From your recent entries', false))
+      .toBe('What did Teddy say?, From your recent entries');
   });
 
   it('says "New." first on a card wearing the New chip', () => {
-    expect(promptCardBodyLabel('What did Rowan say?', 'From your recent entries', true))
-      .toBe('New. What did Rowan say?, From your recent entries');
+    expect(promptCardBodyLabel('What did Teddy say?', 'From your recent entries', true))
+      .toBe('New. What did Teddy say?, From your recent entries');
   });
 });

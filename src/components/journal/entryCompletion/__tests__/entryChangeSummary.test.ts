@@ -50,7 +50,7 @@ describe('classifyFindings', () => {
   it('counts parts and people, and which of each are new', () => {
     const counts = classifyFindings(findings({
       parts: [finding('p1', 'Critic', AT), finding('p2', 'Judge', BEFORE)],
-      people: [finding('m1', 'Rowan', BEFORE)],
+      people: [finding('m1', 'Teddy', BEFORE)],
     }));
     expect(counts).toEqual({ parts: { total: 2, fresh: 1 }, people: { total: 1, fresh: 0 } });
   });
@@ -67,13 +67,13 @@ describe('phase1Line', () => {
   it('reads people then parts, with how many are new', () => {
     expect(phase1Line(findings({
       parts: [finding('p1', 'Critic', AT), finding('p2', 'Judge', BEFORE)],
-      people: [finding('m1', 'Rowan', BEFORE)],
+      people: [finding('m1', 'Teddy', BEFORE)],
     }))).toBe('1 person · 2 parts (1 new)');
   });
 
   it('says "new" up front when every one is new', () => {
     expect(phase1Line(findings({ parts: [finding('p1', 'A', AT), finding('p2', 'B', AT)] }))).toBe('2 new parts');
-    expect(phase1Line(findings({ people: [finding('m1', 'Rowan', AT)] }))).toBe('1 new person');
+    expect(phase1Line(findings({ people: [finding('m1', 'Teddy', AT)] }))).toBe('1 new person');
   });
 
   it('pluralizes people and parts', () => {
@@ -93,17 +93,17 @@ describe('phase1Line', () => {
 });
 
 describe('resolveSubjectName', () => {
-  const sources = { parts: [{ id: 'p1', name: 'Critic' }], mentions: [{ id: 'm1', name: 'Rowan' }] };
+  const sources = { parts: [{ id: 'p1', name: 'Critic' }], mentions: [{ id: 'm1', name: 'Teddy' }] };
 
   it('names a part or person from the store first', () => {
     expect(resolveSubjectName({ kind: 'part', id: 'p1' }, sources, null)).toBe('Critic');
-    expect(resolveSubjectName({ kind: 'mention', id: 'm1' }, sources, null)).toBe('Rowan');
+    expect(resolveSubjectName({ kind: 'mention', id: 'm1' }, sources, null)).toBe('Teddy');
   });
 
   it('falls back to the names the findings carry, for one outside the store top 20', () => {
-    const found = findings({ parts: [finding('p9', 'Helper', AT)], people: [finding('m9', 'Arlo', AT)] });
+    const found = findings({ parts: [finding('p9', 'Helper', AT)], people: [finding('m9', 'Marisol', AT)] });
     expect(resolveSubjectName({ kind: 'part', id: 'p9' }, sources, found)).toBe('Helper');
-    expect(resolveSubjectName({ kind: 'mention', id: 'm9' }, sources, found)).toBe('Arlo');
+    expect(resolveSubjectName({ kind: 'mention', id: 'm9' }, sources, found)).toBe('Marisol');
   });
 
   it('names nothing it cannot find, and never an entry or an insight', () => {
@@ -116,8 +116,8 @@ describe('resolveSubjectName', () => {
 
 describe('phase2Lines', () => {
   it('lists each late arrival on its own line', () => {
-    expect(phase2Lines({ insightCount: 1, promptCount: 3, reflectionReady: true, mergeLines: ['Possible match: Rowan and Ellison'] }))
-      .toEqual(['New insight', '3 new prompts below', 'Reflection ready', 'Possible match: Rowan and Ellison']);
+    expect(phase2Lines({ insightCount: 1, promptCount: 3, reflectionReady: true, mergeLines: ['Possible match: Teddy and Theodore'] }))
+      .toEqual(['New insight', '3 new prompts below', 'Reflection ready', 'Possible match: Teddy and Theodore']);
   });
 
   it('pluralizes, and leaves out what never arrived', () => {
@@ -134,17 +134,17 @@ describe('phase2Lines', () => {
 describe('buildSummary', () => {
   it('titles the card with its subject and reads every line in its label', () => {
     const summary = buildSummary({
-      subjectName: 'Rowan',
-      findings: findings({ people: [finding('m1', 'Rowan', BEFORE)] }),
+      subjectName: 'Teddy',
+      findings: findings({ people: [finding('m1', 'Teddy', BEFORE)] }),
       loadState: 'ready',
       phase2: { ...NO_PHASE2, insightCount: 1 },
       watching: true,
     });
     expect(summary).toEqual({
-      title: 'Your entry about Rowan is ready',
+      title: 'Your entry about Teddy is ready',
       lines: ['1 person', 'New insight'],
       pendingLine: 'Still looking for more…',
-      accessibilityLabel: 'Your entry about Rowan is ready. 1 person. New insight. Still looking for more',
+      accessibilityLabel: 'Your entry about Teddy is ready. 1 person. New insight. Still looking for more',
     });
   });
 
@@ -176,13 +176,13 @@ describe('buildSummary', () => {
 });
 
 describe('announcements', () => {
-  const NAMES = ['Rowan', 'Ellison', 'Critic'];
+  const NAMES = ['Teddy', 'Theodore', 'Critic'];
   const noNames = (text: string) => NAMES.forEach((name) => expect(text).not.toContain(name));
 
   it('speaks counts only when the entry is ready', () => {
     const text = phase1Announcement(findings({
-      people: [finding('m1', 'Rowan', BEFORE)],
-      parts: [finding('p1', 'Critic', AT), finding('p2', 'Ellison', AT)],
+      people: [finding('m1', 'Teddy', BEFORE)],
+      parts: [finding('p1', 'Critic', AT), finding('p2', 'Theodore', AT)],
     }));
     expect(text).toBe('Entry ready. 1 person, 2 parts noticed.');
     noNames(text);
@@ -206,7 +206,7 @@ describe('announcements', () => {
   });
 
   it('lists the late arrivals it has to speak, in a fixed order', () => {
-    const items: Phase2Items = { insightCount: 1, promptCount: 3, reflectionReady: true, mergeLines: ['Possible match: Rowan and Ellison'] };
+    const items: Phase2Items = { insightCount: 1, promptCount: 3, reflectionReady: true, mergeLines: ['Possible match: Teddy and Theodore'] };
     expect(phase2Keys(items)).toEqual(['insight', 'prompts', 'reflection', 'merge']);
     expect(phase2Keys(NO_PHASE2)).toEqual([]);
     const text = phase2Announcement(items, ['merge', 'insight', 'prompts', 'reflection']);

@@ -46,7 +46,7 @@ const FOUND = {
   reflection: null,
   subject: null,
   parts: [{ id: 'p1', name: 'Critic', firstSeenMs: Date.parse('2026-10-01T11:58:00Z') }],
-  people: [{ id: 'm1', name: 'Rowan', firstSeenMs: Date.parse('2026-09-01T00:00:00Z') }],
+  people: [{ id: 'm1', name: 'Teddy', firstSeenMs: Date.parse('2026-09-01T00:00:00Z') }],
   insightIds: [],
   fromTake: true,
 };

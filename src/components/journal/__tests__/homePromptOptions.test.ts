@@ -180,27 +180,27 @@ describe('subjectsAnsweredToday', () => {
   const noon = new Date(2026, 9, 1, 12).getTime();
   const today = localDayNumber(noon);
   const at = (ms: number) => new Date(ms);
-  const rowan: ReflectSubjectRef = { kind: 'mention', id: 'a5d3eac2' };
+  const teddy: ReflectSubjectRef = { kind: 'mention', id: 'a5d3eac2' };
   const critic: ReflectSubjectRef = { kind: 'part', id: 'p1' };
 
   it("collects today's entry subjects and every pending take's subject", () => {
     const answered = subjectsAnsweredToday({
       entries: [
-        { createdAt: at(noon), subject: rowan },
+        { createdAt: at(noon), subject: teddy },
         { createdAt: at(new Date(2026, 9, 1, 0, 0, 1).getTime()), subject: critic },
         { createdAt: at(noon) },
       ],
       pendingTakes: [{ subject: { kind: 'mention', id: '8349f6f7' } }, { subject: null }, {}],
       localDay: today,
     });
-    expect(answered).toEqual([rowan, critic, { kind: 'mention', id: '8349f6f7' }]);
+    expect(answered).toEqual([teddy, critic, { kind: 'mention', id: '8349f6f7' }]);
   });
 
   it('lets a subject answered yesterday, or at an unknown time, be offered again', () => {
     expect(
       subjectsAnsweredToday({
         entries: [
-          { createdAt: at(new Date(2026, 8, 30, 23, 59, 59).getTime()), subject: rowan },
+          { createdAt: at(new Date(2026, 8, 30, 23, 59, 59).getTime()), subject: teddy },
           { subject: critic },
         ],
         pendingTakes: [],
@@ -211,52 +211,52 @@ describe('subjectsAnsweredToday', () => {
 });
 
 // The replay from GOO-910. Prod, local day 2026-10-01 (day 20727): 15 parts, 19 mentions and the
-// 4 general prompts. Kit leads at 19; Arlo and Rowan tie at 5 and come back in either order, Arlo
-// first at the start. The person records on the Rowan card, Rowan goes to 6 and above Arlo; then on
-// the Arlo card, Arlo goes to 6 and the tie with Rowan comes back either way round. Before the fix
-// the card read Rowan, Arlo, Rowan. The fixture ids are chosen so the day's card starts on Rowan and
-// moves to Arlo, as it did on the device; the real ids are not in the test.
-describe('GOO-910 replay: Rowan, then Arlo, on one day', () => {
+// 4 general prompts. Cora leads at 19; Marisol and Teddy tie at 5 and come back in either order, Marisol
+// first at the start. The person records on the Teddy card, Teddy goes to 6 and above Marisol; then on
+// the Marisol card, Marisol goes to 6 and the tie with Teddy comes back either way round. Before the fix
+// the card read Teddy, Marisol, Teddy. The fixture ids are chosen so the day's card starts on Teddy and
+// moves to Marisol, as it did on the device; the real ids are not in the test.
+describe('GOO-910 replay: Teddy, then Marisol, on one day', () => {
   const LOCAL_DAY = 20727;
-  const ROWAN = { id: '6a99b44c', name: 'Rowan' };
-  const ARLO = { id: '0006fc96', name: 'Arlo' };
-  const KIT = { id: 'b0a0c0a0', name: 'Kit' };
+  const TEDDY = { id: '6a99b44c', name: 'Teddy' };
+  const MARISOL = { id: '0006fc96', name: 'Marisol' };
+  const CORA = { id: 'b0a0c0a0', name: 'Cora' };
   const parts = Array.from({ length: 15 }, (_, i) => ({ id: `part-${i}`, name: `Part ${i}` }));
   const rest = Array.from({ length: 16 }, (_, i) => ({ id: `person-${i}`, name: `Person ${i}` }));
-  const rowanRef: ReflectSubjectRef = { kind: 'mention', id: ROWAN.id };
-  const arloRef: ReflectSubjectRef = { kind: 'mention', id: ARLO.id };
+  const teddyRef: ReflectSubjectRef = { kind: 'mention', id: TEDDY.id };
+  const marisolRef: ReflectSubjectRef = { kind: 'mention', id: MARISOL.id };
 
   /** The pool loadMentions hands back, sorted by frequency, with the ties in the given order. */
   const pool = (top3: { id: string; name: string }[]) => generatePrompts(parts, [...top3, ...rest]);
   const daily = (top3: { id: string; name: string }[], answeredToday: ReflectSubjectRef[]) =>
     selectHomePromptOptions({ serverPrompts: [], generated: pool(top3), localDay: LOCAL_DAY, firstSession: null, answeredToday }).at(-1)!;
 
-  it('moves from Rowan to Arlo and never offers Rowan again once his take is pending or saved', () => {
-    // Before the takes: Kit 19, Arlo 5, Rowan 5. The card is Rowan's, whichever way the tie comes.
-    const start = daily([KIT, ARLO, ROWAN], []);
-    expect(start.subject).toEqual(rowanRef);
-    expect(start.text).toContain('Rowan');
-    expect(daily([KIT, ROWAN, ARLO], [])).toEqual(start);
+  it('moves from Teddy to Marisol and never offers Teddy again once his take is pending or saved', () => {
+    // Before the takes: Cora 19, Marisol 5, Teddy 5. The card is Teddy's, whichever way the tie comes.
+    const start = daily([CORA, MARISOL, TEDDY], []);
+    expect(start.subject).toEqual(teddyRef);
+    expect(start.text).toContain('Teddy');
+    expect(daily([CORA, TEDDY, MARISOL], [])).toEqual(start);
 
-    // The take stops: pending, Rowan still at 5 and below Arlo. Then it is saved: Rowan at 6, above Arlo.
-    const rowanPending = daily([KIT, ARLO, ROWAN], [start.subject!]);
-    const rowanSaved = daily([KIT, ROWAN, ARLO], [start.subject!]);
-    expect(rowanPending.subject).toEqual(arloRef);
-    expect(rowanSaved).toEqual(rowanPending);
+    // The take stops: pending, Teddy still at 5 and below Marisol. Then it is saved: Teddy at 6, above Marisol.
+    const teddyPending = daily([CORA, MARISOL, TEDDY], [start.subject!]);
+    const teddySaved = daily([CORA, TEDDY, MARISOL], [start.subject!]);
+    expect(teddyPending.subject).toEqual(marisolRef);
+    expect(teddySaved).toEqual(teddyPending);
 
-    // Recording on the Arlo card: Arlo at 6 too, and the tie comes back either way round.
-    for (const order of [[KIT, ARLO, ROWAN], [KIT, ROWAN, ARLO]]) {
-      const after = daily(order, [rowanRef, rowanSaved.subject!]);
-      expect(after.subject).not.toEqual(rowanRef);
-      expect(after.subject).not.toEqual(arloRef);
-      expect(after.text).not.toContain('Rowan');
-      expect(after.text).not.toContain('Arlo');
+    // Recording on the Marisol card: Marisol at 6 too, and the tie comes back either way round.
+    for (const order of [[CORA, MARISOL, TEDDY], [CORA, TEDDY, MARISOL]]) {
+      const after = daily(order, [teddyRef, teddySaved.subject!]);
+      expect(after.subject).not.toEqual(teddyRef);
+      expect(after.subject).not.toEqual(marisolRef);
+      expect(after.text).not.toContain('Teddy');
+      expect(after.text).not.toContain('Marisol');
     }
-    expect(daily([KIT, ARLO, ROWAN], [rowanRef, arloRef])).toEqual(daily([KIT, ROWAN, ARLO], [rowanRef, arloRef]));
+    expect(daily([CORA, MARISOL, TEDDY], [teddyRef, marisolRef])).toEqual(daily([CORA, TEDDY, MARISOL], [teddyRef, marisolRef]));
   });
 
   it('never re-offers a person answered earlier that day, take after take, as the list reorders', () => {
-    let mentions = [KIT, ARLO, ROWAN, ...rest];
+    let mentions = [CORA, MARISOL, TEDDY, ...rest];
     const answered: ReflectSubjectRef[] = [];
     for (let take = 0; take < 12; take += 1) {
       const card = selectHomePromptOptions({

@@ -147,11 +147,11 @@ describe('useHomePromptOptions', () => {
   // GOO-910: the daily card about a part or person leaves the moment a take on it is pending, and
   // stays gone once the take's entry lands, however the take reorders the frequency-sorted lists.
   it("drops the day's person card at once when a take on it is pending, and keeps it gone", async () => {
-    const rowan = { id: 'a5d3eac2', name: 'Rowan' };
-    const arlo = { id: '8349f6f7', name: 'Arlo' };
-    const kit = { id: 'b0a0c0a0', name: 'Kit' };
+    const teddy = { id: 'a5d3eac2', name: 'Teddy' };
+    const marisol = { id: '8349f6f7', name: 'Marisol' };
+    const cora = { id: 'b0a0c0a0', name: 'Cora' };
     const parts = Array.from({ length: 3 }, (_, i) => ({ id: `p${i}`, name: `Part ${i}`, roleCategory: 'manager' }));
-    const mentions = [kit, arlo, rowan];
+    const mentions = [cora, marisol, teddy];
     const daily = (options: { subject: unknown }[]) => options.at(-1)!;
     // A day whose card is about one of the people, so a take on it can be played.
     const day = pinDay((d) => {

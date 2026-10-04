@@ -25,8 +25,8 @@ describe('promptContentKey', () => {
   });
 
   it('ignores case and spacing in the text', () => {
-    expect(promptContentKey(p('a', { text: '  What did   Rowan say? ' })))
-      .toBe(promptContentKey(p('b', { text: 'what did rowan say?' })));
+    expect(promptContentKey(p('a', { text: '  What did   Teddy say? ' })))
+      .toBe(promptContentKey(p('b', { text: 'what did teddy say?' })));
   });
 
   it('tells apart the same text about different targets or types', () => {
@@ -64,11 +64,11 @@ describe('newPromptsSince', () => {
 describe('mergeLine', () => {
   const names = {
     parts: [{ id: 'p1', name: 'Critic' }, { id: 'p2', name: 'Judge' }],
-    people: [{ id: 'm1', name: 'Rowan' }, { id: 'm2', name: 'Ellison' }],
+    people: [{ id: 'm1', name: 'Teddy' }, { id: 'm2', name: 'Theodore' }],
   };
 
   it('names both people when it knows them', () => {
-    expect(mergeLine({ kind: 'person', aId: 'm1', bId: 'm2' }, names)).toBe('Possible match: Rowan and Ellison');
+    expect(mergeLine({ kind: 'person', aId: 'm1', bId: 'm2' }, names)).toBe('Possible match: Teddy and Theodore');
   });
 
   it('names both parts when it knows them', () => {

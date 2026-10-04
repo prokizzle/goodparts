@@ -54,7 +54,7 @@ describe('needsYouCopy', () => {
     expect(keepSeparateLabel('Fixer', 'The Protector')).toBe(
       'Keep separate: Fixer and The Protector. You won’t be asked again.',
     );
-    expect(keepNameLabel('Morgan Hale Price')).toBe('Keep this name: Morgan Hale Price. You won’t be asked again.');
+    expect(keepNameLabel('The Hazy One')).toBe('Keep this name: The Hazy One. You won’t be asked again.');
     expect(FINAL_DISMISS_NOTE).toBe('“Keep separate” and “Keep this name” are final. You won’t be asked again.');
   });
 
@@ -89,7 +89,7 @@ describe('needsYouCopy', () => {
 
   it('explains what each action does', () => {
     expect(partMergeNote('The Protector')).toBe('Merging keeps “The Protector” and moves every entry onto it.');
-    expect(personMergeNote('Rowan', 'Ellison')).toBe('Merging folds Ellison into Rowan. This can’t be undone.');
+    expect(personMergeNote('Teddy', 'Theodore')).toBe('Merging folds Theodore into Teddy. This can’t be undone.');
     expect(RENAME_NOTE).toBe('A name that might fit better.');
   });
 

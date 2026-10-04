@@ -4,10 +4,10 @@ describe('renameCollisionAlert', () => {
   it('offers to merge into the part that holds the name, with Cancel (not a dismissal) to back out', () => {
     const onCancel = jest.fn();
     const onMerge = jest.fn();
-    const alert = renameCollisionAlert({ partName: 'Morgan Hale Price', suggestedName: 'Quinn Avery Stone', onCancel, onMerge });
+    const alert = renameCollisionAlert({ partName: 'The Hazy One', suggestedName: 'The Unplugged Part', onCancel, onMerge });
 
     expect(alert.title).toBe('Name already used');
-    expect(alert.message).toBe('Another part already uses “Quinn Avery Stone”. Merge “Morgan Hale Price” into it?');
+    expect(alert.message).toBe('Another part already uses “The Unplugged Part”. Merge “The Hazy One” into it?');
     expect(alert.buttons.map((b) => [b.text, b.style])).toEqual([
       ['Cancel', 'cancel'],
       ['Merge', 'destructive'],

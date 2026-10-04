@@ -30,7 +30,7 @@ const findings = (over: Partial<EntryFindings> = {}): EntryFindings => ({
   reflection: null,
   subject: null,
   parts: [],
-  people: [{ id: 'm1', name: 'Rowan', firstSeenMs: T0 - 86_400_000 }],
+  people: [{ id: 'm1', name: 'Teddy', firstSeenMs: T0 - 86_400_000 }],
   insightIds: [],
   fromTake: true,
   ...over,

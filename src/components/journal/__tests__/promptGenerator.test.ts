@@ -185,14 +185,14 @@ describe('generatePrompts', () => {
   // GOO-910: the template used to be `TEMPLATES[i % n]`, so the same person's question changed
   // wording whenever the frequency sort moved them. It follows the subject's id now.
   it('chooses each template from the subject id, whatever its position', () => {
-    const rowan = { id: 'a5d3eac2', name: 'Rowan' };
-    const arlo = { id: '8349f6f7', name: 'Arlo' };
-    const kit = { id: 'b1c2d3e4', name: 'Kit' };
+    const teddy = { id: 'a5d3eac2', name: 'Teddy' };
+    const marisol = { id: '8349f6f7', name: 'Marisol' };
+    const cora = { id: 'b1c2d3e4', name: 'Cora' };
     const textOf = (out: GeneratedPrompt[], id: string) => out.find((p) => p.id === id)?.text;
 
-    const one = generatePrompts([], [kit, arlo, rowan]);
-    const other = generatePrompts([], [rowan, kit, arlo]);
-    const alone = generatePrompts([], [rowan]);
+    const one = generatePrompts([], [cora, marisol, teddy]);
+    const other = generatePrompts([], [teddy, cora, marisol]);
+    const alone = generatePrompts([], [teddy]);
 
     for (const id of ['person:a5d3eac2', 'person:8349f6f7', 'person:b1c2d3e4']) {
       expect(textOf(other, id)).toBe(textOf(one, id));
@@ -265,9 +265,9 @@ describe('pickPrompt', () => {
     subject: { kind: 'part', id },
   });
   const general = GENERAL_PROMPTS.map((text, i): GeneratedPrompt => ({ id: `general:${i}`, text, source: 'general', subject: null }));
-  const rowan = person('a5d3eac2', 'Rowan');
-  const arlo = person('8349f6f7', 'Arlo');
-  const kit = person('b1c2d3e4', 'Kit');
+  const teddy = person('a5d3eac2', 'Teddy');
+  const marisol = person('8349f6f7', 'Marisol');
+  const cora = person('b1c2d3e4', 'Cora');
   const parts = Array.from({ length: 15 }, (_, i) => part(`p${i}`));
   const others = Array.from({ length: 16 }, (_, i) => person(`m${i}`, `M${i}`));
   /** The pool of the GOO-910 report: 15 parts, 19 mentions, 4 general prompts. */
@@ -282,19 +282,19 @@ describe('pickPrompt', () => {
   // same index.
   it('picks the same prompt whatever order the pool arrives in', () => {
     for (let day = 20700; day < 20760; day += 1) {
-      const one = pickPrompt(pool([kit, arlo, rowan]), day);
-      expect(pickPrompt(pool([kit, rowan, arlo]), day)).toBe(one);
-      expect(pickPrompt([...pool([rowan, kit, arlo])].reverse(), day)).toBe(one);
+      const one = pickPrompt(pool([cora, marisol, teddy]), day);
+      expect(pickPrompt(pool([cora, teddy, marisol]), day)).toBe(one);
+      expect(pickPrompt([...pool([teddy, cora, marisol])].reverse(), day)).toBe(one);
     }
   });
 
   it('moves the pick only to a subject that joins the pool, never to another one', () => {
     for (let day = 20700; day < 20760; day += 1) {
-      const before = pickPrompt(pool([kit, arlo, rowan]), day);
+      const before = pickPrompt(pool([cora, marisol, teddy]), day);
       for (let n = 0; n < 10; n += 1) {
         const joined = part(`new-${n}`);
         // Parts come first in the pool, so the old index pick would shift every subject.
-        const after = pickPrompt([joined, ...pool([kit, arlo, rowan])], day);
+        const after = pickPrompt([joined, ...pool([cora, marisol, teddy])], day);
         expect([before, joined]).toContain(after);
       }
     }
@@ -302,17 +302,17 @@ describe('pickPrompt', () => {
 
   it('keeps the pick when a subject that does not win joins the pool', () => {
     const day = 20727;
-    const before = pickPrompt(pool([kit, arlo, rowan]), day);
+    const before = pickPrompt(pool([cora, marisol, teddy]), day);
     const losers = Array.from({ length: 40 }, (_, n) => part(`late-${n}`)).filter(
-      (p) => pickPrompt([p, ...pool([kit, arlo, rowan])], day) !== p,
+      (p) => pickPrompt([p, ...pool([cora, marisol, teddy])], day) !== p,
     );
     expect(losers.length).toBeGreaterThan(0);
-    for (const loser of losers) expect(pickPrompt([loser, ...pool([kit, arlo, rowan])], day)).toBe(before);
+    for (const loser of losers) expect(pickPrompt([loser, ...pool([cora, marisol, teddy])], day)).toBe(before);
   });
 
   it('turns to another prompt from day to day', () => {
     const picks = new Set<string>();
-    for (let day = 20700; day < 20760; day += 1) picks.add(pickPrompt(pool([kit, arlo, rowan]), day)!.id);
+    for (let day = 20700; day < 20760; day += 1) picks.add(pickPrompt(pool([cora, marisol, teddy]), day)!.id);
     expect(picks.size).toBeGreaterThan(10);
   });
 

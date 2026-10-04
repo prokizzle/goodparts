@@ -16,11 +16,11 @@ const prompt = (over: Partial<ServerPrompt>): ServerPrompt => ({
 const parts = [
   { id: 'a', name: 'Fixer' },
   { id: 'b', name: 'The Protector' },
-  { id: 'c', name: 'Morgan Hale Price' },
+  { id: 'c', name: 'The Hazy One' },
 ];
 const mentions = [
-  { id: 'm1', name: 'Rowan' },
-  { id: 'm2', name: 'Ellison' },
+  { id: 'm1', name: 'Teddy' },
+  { id: 'm2', name: 'Theodore' },
 ];
 
 const partMerge = prompt({ id: 'pm', targetId: 'a', targetId2: 'b' });
@@ -33,7 +33,7 @@ const guard = prompt({
   targetId2: 'm1',
   payload: { source: 'relationship_guard', reason: 'Same brother.' },
 });
-const rename = prompt({ id: 'rn', type: 'rename', targetId: 'c', payload: { suggestedName: 'Quinn Avery Stone' } });
+const rename = prompt({ id: 'rn', type: 'rename', targetId: 'c', payload: { suggestedName: 'The Unplugged Part' } });
 
 describe('selectNeedsYou', () => {
   it('groups decisions as Merge parts, then Same person?, then Rename, whatever the input order', () => {
@@ -57,7 +57,7 @@ describe('selectNeedsYou', () => {
 
   it('excludes a rename with no usable name or the current name', () => {
     const blank = prompt({ id: 'r1', type: 'rename', targetId: 'c', payload: { reason: 'vague' } });
-    const same = prompt({ id: 'r2', type: 'rename', targetId: 'c', payload: { suggestedName: 'Morgan Hale Price' } });
+    const same = prompt({ id: 'r2', type: 'rename', targetId: 'c', payload: { suggestedName: 'The Hazy One' } });
     expect(selectNeedsYou([blank, same], parts, mentions)).toEqual({ groups: [], count: 0 });
   });
 

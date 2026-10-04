@@ -15,10 +15,10 @@ the exception, below.
 
 **What this entry found, on Home.** When an entry recorded in this session
 finishes, a card at the top of Home, under the greeting, says what it found:
-"Your entry about Rowan is ready", with how many people and parts it noticed and
+"Your entry about Teddy is ready", with how many people and parts it noticed and
 which are new. Over the next two minutes it fills in what arrives late: a new
 insight, new prompts, the reflection, and possible matches such as "Possible
-match: Rowan and Ellison". Tapping it opens the entry; it goes on ×, when the next
+match: Teddy and Theodore". Tapping it opens the entry; it goes on ×, when the next
 take starts, or once it has been seen. An import, a backdated entry, or an entry
 finishing while a take is in flight gets no card. It covers the latest entry only and is never
 stored. On a focused Home it gives one haptic and one VoiceOver announcement of

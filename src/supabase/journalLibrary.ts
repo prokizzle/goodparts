@@ -172,7 +172,7 @@ export async function loadEntryParts(
  * The name is read from the joined `persons` row, NOT from `entry_persons.name` (GOO-372).
  * Both columns hold a name and only one of them owns it: `rename_person` updates `persons`,
  * so a mention renamed after the entry was analysed kept rendering its old spelling here —
- * the "I renamed Kit to Kit and it still says Kit" report.
+ * the "I renamed Kora to Cora and it still says Kora" report.
  *
  * Preferring the join rather than cascading the rename into `entry_persons` is deliberate.
  * A cascade fixes the rows it reaches at the moment it runs; reading through to the owner

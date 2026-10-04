@@ -28,11 +28,11 @@ const OCT_1 = new Date(2026, 9, 1, 12);
 const parts = [
   { id: 'a', name: 'Fixer' },
   { id: 'b', name: 'The Protector' },
-  { id: 'c', name: 'Morgan Hale Price' },
+  { id: 'c', name: 'The Hazy One' },
 ];
 const mentions = [
-  { id: 'm1', name: 'Rowan' },
-  { id: 'm2', name: 'Ellison' },
+  { id: 'm1', name: 'Teddy' },
+  { id: 'm2', name: 'Theodore' },
 ];
 const base = { text: '', priority: 4, targetId2: null, createdAt: OCT_1.toISOString() };
 const partMerge = {
@@ -60,7 +60,7 @@ const rename = {
   type: 'rename',
   targetKind: 'part',
   targetId: 'c',
-  payload: { suggestedName: 'Quinn Avery Stone' },
+  payload: { suggestedName: 'The Unplugged Part' },
 };
 
 let state: Record<string, unknown>;
@@ -118,7 +118,7 @@ describe('NeedsYouSection (GOO-941)', () => {
     await render(<NeedsYouSection />);
     expect(screen.getByText('Both guard against rejection.')).toBeTruthy();
     expect(screen.getByText('Merging keeps “The Protector” and moves every entry onto it.')).toBeTruthy();
-    expect(screen.getByText('Merging folds Ellison into Rowan. This can’t be undone.')).toBeTruthy();
+    expect(screen.getByText('Merging folds Theodore into Teddy. This can’t be undone.')).toBeTruthy();
     expect(screen.getByText('A name that might fit better.')).toBeTruthy();
   });
 
@@ -132,8 +132,8 @@ describe('NeedsYouSection (GOO-941)', () => {
   it('reads pair titles as related names and a rename title as its question', async () => {
     await render(<NeedsYouSection />);
     expect(screen.getByLabelText('Fixer and The Protector')).toBeTruthy();
-    expect(screen.getByLabelText('Rowan and Ellison')).toBeTruthy();
-    expect(screen.getByLabelText('Rename Morgan Hale Price to Quinn Avery Stone?')).toBeTruthy();
+    expect(screen.getByLabelText('Teddy and Theodore')).toBeTruthy();
+    expect(screen.getByLabelText('Rename The Hazy One to The Unplugged Part?')).toBeTruthy();
   });
 
   it('never truncates the inbox title or reason', async () => {
@@ -174,7 +174,7 @@ describe('NeedsYouSection (GOO-941)', () => {
   it('merges a person pair after confirming', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await render(<NeedsYouSection />);
-    await press('Merge Rowan and Ellison');
+    await press('Merge Teddy and Theodore');
     await act(async () => (alert.mock.calls[0][2] as AlertButton[])[1].onPress?.());
     expect(state.mergePersons).toHaveBeenCalledWith('m1', 'm2', 'u1');
     alert.mockRestore();
@@ -183,16 +183,16 @@ describe('NeedsYouSection (GOO-941)', () => {
   it('keeps a pair separate for good', async () => {
     await render(<NeedsYouSection />);
     expect(screen.getAllByText('Keep separate')).toHaveLength(2);
-    await press('Keep separate: Rowan and Ellison. You won’t be asked again.');
+    await press('Keep separate: Teddy and Theodore. You won’t be asked again.');
     expect(state.resolvePrompt).toHaveBeenCalledWith('pp', 'dismissed', 'u1');
   });
 
   it('renames, or keeps the name for good', async () => {
     await render(<NeedsYouSection />);
-    await press('Rename Morgan Hale Price to Quinn Avery Stone');
-    expect(state.renamePart).toHaveBeenCalledWith('c', 'Quinn Avery Stone');
+    await press('Rename The Hazy One to The Unplugged Part');
+    expect(state.renamePart).toHaveBeenCalledWith('c', 'The Unplugged Part');
     expect(state.resolvePrompt).toHaveBeenCalledWith('rn', 'answered', 'u1');
-    await press('Keep this name: Morgan Hale Price. You won’t be asked again.');
+    await press('Keep this name: The Hazy One. You won’t be asked again.');
     expect(state.resolvePrompt).toHaveBeenCalledWith('rn', 'dismissed', 'u1');
   });
 
@@ -210,7 +210,7 @@ describe('NeedsYouSection (GOO-941)', () => {
   it('shows the failure itself when online', async () => {
     setState({ resolvePrompt: jest.fn().mockRejectedValue(new Error('boom')) });
     await render(<NeedsYouSection />);
-    await press('Keep this name: Morgan Hale Price. You won’t be asked again.');
+    await press('Keep this name: The Hazy One. You won’t be asked again.');
     expect(screen.getByText('We couldn’t save that. Please try again.')).toBeTruthy();
   });
 
@@ -218,13 +218,13 @@ describe('NeedsYouSection (GOO-941)', () => {
     let finish: () => void = () => {};
     setState({ resolvePrompt: jest.fn(() => new Promise<void>((r) => (finish = r))) });
     await render(<NeedsYouSection />);
-    const keep = 'Keep separate: Rowan and Ellison. You won’t be asked again.';
+    const keep = 'Keep separate: Teddy and Theodore. You won’t be asked again.';
     await act(async () => {
       fireEvent.press(screen.getByLabelText(keep));
     });
     expect(screen.getByLabelText(keep)).toBeBusy();
     expect(screen.getByLabelText(keep)).toBeDisabled();
-    expect(screen.getByLabelText('Merge Rowan and Ellison')).toBeDisabled();
+    expect(screen.getByLabelText('Merge Teddy and Theodore')).toBeDisabled();
     await act(async () => finish());
   });
   describe('after an action', () => {
@@ -243,7 +243,7 @@ describe('NeedsYouSection (GOO-941)', () => {
 
     it('moves focus to the heading when a card it acted on goes away', async () => {
       const view = await render(<NeedsYouSection />);
-      await press('Keep separate: Rowan and Ellison. You won’t be asked again.');
+      await press('Keep separate: Teddy and Theodore. You won’t be asked again.');
       setState({ serverPrompts: [rename, partMerge] });
       await view.rerender(<NeedsYouSection />);
       expect(mockFocusLater).toHaveBeenCalledTimes(1);
@@ -255,7 +255,7 @@ describe('NeedsYouSection (GOO-941)', () => {
       const onEmptied = jest.fn();
       setState({ serverPrompts: [personMerge] });
       const view = await render(<NeedsYouSection onEmptiedAfterAction={onEmptied} />);
-      await press('Keep separate: Rowan and Ellison. You won’t be asked again.');
+      await press('Keep separate: Teddy and Theodore. You won’t be asked again.');
       setState({ serverPrompts: [] });
       await view.rerender(<NeedsYouSection onEmptiedAfterAction={onEmptied} />);
       await act(() => jest.runAllTimers());
@@ -279,7 +279,7 @@ describe('NeedsYouSection (GOO-941)', () => {
       await press('Merge Fixer and The Protector');
       await act(async () => (alert.mock.calls[0][2] as AlertButton[])[1].onPress?.());
       expect(announce).not.toHaveBeenCalledWith('Merged');
-      await press('Merge Rowan and Ellison');
+      await press('Merge Teddy and Theodore');
       await act(async () => (alert.mock.calls[1][2] as AlertButton[])[1].onPress?.());
       expect(announce).toHaveBeenCalledWith('Merged');
       alert.mockRestore();
@@ -290,7 +290,7 @@ describe('NeedsYouSection (GOO-941)', () => {
       Platform.OS = 'ios';
       setState({ resolvePrompt: jest.fn().mockRejectedValue(new Error('boom')) });
       await render(<NeedsYouSection />);
-      await press('Keep this name: Morgan Hale Price. You won’t be asked again.');
+      await press('Keep this name: The Hazy One. You won’t be asked again.');
       expect(announce).toHaveBeenCalledWith('We couldn’t save that. Please try again.');
       Platform.OS = os;
     });
