@@ -34,6 +34,12 @@ control, and a skip control available throughout.
 7. **What brought you here.** Stress and overwhelm, relationships, understanding
    myself, or habits and patterns. The screen states plainly that this tunes the
    very first prompts and that anything can be explored later.
+8. **Your first reflection.** A short list of starter prompt cards. The first is
+   today's exact daily question, selected with the same local-day picker as Home;
+   the others are examples from the same seeded pool. A short explanation says to
+   answer in their own words and what happens after they stop. The primary action
+   opens today's prompt screen, where Record starts the take; “Explore the journal
+   first” opens Home without recording.
 
 **The two answers are prompt seeds, nothing more.** They shape the first prompts
 the home tab offers so a brand-new account does not open on generic copy. The
@@ -42,6 +48,13 @@ seed stops being used as soon as real parts, real mentions, or real generated
 prompts exist. Once the answers are saved, onboarding also starts the backend prompt seed
 on that launch. This network work never delays completion; the existing seed gate handles
 account ownership, returning users and already-seeded answers.
+
+**The first recording is invited, not required.** The last screen shows today's
+locally generated daily question first, followed by two examples from the same
+starter pool. Starting with today's question completes onboarding, persists the
+answers and opens the real prompt screen; the user still chooses when to tap
+Record. Exploring first also completes onboarding to Home. Recording,
+transcription and analysis are never a condition for app access.
 
 **Whatever recording needs is prepared in the background.** If the chosen way of
 turning speech into text requires a one-time preparation, it starts as soon as
@@ -72,6 +85,11 @@ a brand-new user meeting a generic prompt — is the weakest possible first
 impression of a product whose entire value proposition is that it remembers you.
 They are cheap to answer and they retire themselves, so they cost nothing later.
 
+The final bridge makes the next action visible before the user reaches Home: they
+see their first question, know what to do with it and know what follows a take.
+Keeping “Explore the journal first” avoids turning a private, spoken reflection
+into an onboarding hurdle.
+
 Making background preparation non-blocking is the outcome of a real failure: an
 earlier version held the final step until preparation reached a ready state, which
 trapped users behind a failed download with no way forward and no way back. The
@@ -87,6 +105,12 @@ retried at the point of use.
 - If the completion check cannot be resolved, the user is routed into onboarding
   rather than left on the splash.
 - Every step shows progress, and back and skip are reachable throughout.
+- The final step lists three starter questions, with the exact daily question Home
+  will use for that local day first.
+- Its primary action completes onboarding and opens the prompt screen; its secondary
+  action completes onboarding to Home without starting a take.
+- Onboarding completion and app access do not depend on starting, transcribing or
+  analysing a recording.
 - The transcription-choice step appears only when more than one option is offered,
   and the flow's step count and progress indicator adjust accordingly.
 - The microphone is presented as required; notifications and biometric lock are

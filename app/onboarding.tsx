@@ -11,6 +11,7 @@ import { OnboardingTranscription } from '../src/components/onboarding/Onboarding
 import { OnboardingPermissions } from '../src/components/onboarding/OnboardingPermissions';
 import { OnboardingFirstPart } from '../src/components/onboarding/OnboardingFirstPart';
 import { OnboardingFocus } from '../src/components/onboarding/OnboardingFocus';
+import { OnboardingFirstRecording } from '../src/components/onboarding/OnboardingFirstRecording';
 import { cloudTranscriptionEnabled } from '../src/services/transcription/registry';
 
 interface OnboardingProps { onComplete?: () => void }
@@ -20,13 +21,13 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
   const { colors } = useTheme();
   const { state, actions } = useOnboardingFlow(onComplete);
   const { step } = state;
-  const { advance, selectFirstPart, completeWithFocus, skip, goBack } = actions;
+  const { advance, selectFirstPart, selectFocus, skip, goBack } = actions;
 
   // No model-download wall here anymore: onboarding completes immediately and the
   // voice model warms in the background (see useOnboardingFlow). A prep failure is
   // handled at the retry-able record affordance, never as an onboarding dead end.
   // The transcription engine-select step only appears once cloud transcription is
-  // enabled; with the flag off the flow is the original 6 steps — zero behavior change.
+  // enabled; with the flag off the flow is one step shorter.
   const steps = cloudTranscriptionEnabled()
     ? [
         <OnboardingWelcome onNext={advance} />,
@@ -35,7 +36,13 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
         <OnboardingTranscription onNext={advance} />,
         <OnboardingPermissions onNext={advance} />,
         <OnboardingFirstPart onComplete={selectFirstPart} />,
-        <OnboardingFocus onComplete={completeWithFocus} />,
+        <OnboardingFocus onSelect={selectFocus} />,
+        <OnboardingFirstRecording
+          firstPart={state.firstPart}
+          focus={state.focus}
+          onStartFirstPrompt={actions.startFirstPrompt}
+          onExploreFirst={actions.exploreJournal}
+        />,
       ]
     : [
         <OnboardingWelcome onNext={advance} />,
@@ -43,7 +50,13 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
         <OnboardingHowItWorks onNext={advance} />,
         <OnboardingPermissions onNext={advance} />,
         <OnboardingFirstPart onComplete={selectFirstPart} />,
-        <OnboardingFocus onComplete={completeWithFocus} />,
+        <OnboardingFocus onSelect={selectFocus} />,
+        <OnboardingFirstRecording
+          firstPart={state.firstPart}
+          focus={state.focus}
+          onStartFirstPrompt={actions.startFirstPrompt}
+          onExploreFirst={actions.exploreJournal}
+        />,
       ];
 
   return (

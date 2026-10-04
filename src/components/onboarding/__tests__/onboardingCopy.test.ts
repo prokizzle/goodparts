@@ -13,8 +13,8 @@ import {
 } from '../onboardingCopy';
 
 describe('TOTAL_ONBOARDING_STEPS', () => {
-  it('is 7', () => {
-    expect(TOTAL_ONBOARDING_STEPS).toBe(7);
+  it('is 8', () => {
+    expect(TOTAL_ONBOARDING_STEPS).toBe(8);
   });
 });
 
@@ -43,6 +43,11 @@ describe('STEP_COPY', () => {
     expect(STEP_COPY[6].eyebrow).toBe('YOUR FOCUS');
   });
 
+  it('step 7 introduces the first recording', () => {
+    expect(STEP_COPY[7].eyebrow).toBe('YOUR FIRST REFLECTION');
+    expect(STEP_COPY[7].ctaLabel).toBe('Start with this question');
+  });
+
   it('intermediate steps have Continue CTA', () => {
     for (let i = 1; i <= 4; i++) {
       expect(STEP_COPY[i].ctaLabel).toBe('Continue');
@@ -58,19 +63,19 @@ describe('copyForStep', () => {
   });
 
   it('returns copy for last step', () => {
-    const copy = copyForStep(6);
-    expect(copy?.ctaLabel).toBe('Start journaling');
+    const copy = copyForStep(7);
+    expect(copy?.ctaLabel).toBe('Start with this question');
   });
 
   it('returns undefined for an out-of-range index', () => {
     expect(copyForStep(-1)).toBeUndefined();
-    expect(copyForStep(7)).toBeUndefined();
+    expect(copyForStep(8)).toBeUndefined();
   });
 });
 
 describe('skipOrDoneLabel', () => {
   it('returns Done on the last step', () => {
-    expect(skipOrDoneLabel(6, 7)).toBe('Done');
+    expect(skipOrDoneLabel(7, 8)).toBe('Done');
   });
 
   it('returns Skip on earlier steps', () => {

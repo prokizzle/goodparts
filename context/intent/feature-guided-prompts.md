@@ -77,6 +77,11 @@ first question already sounds like it is about you. The seed retires by itself t
 moment real parts, real mentions, or real generated prompts exist. The onboarding
 answer never becomes a real part in your catalogue.
 
+The last onboarding screen lists three starter questions from that same seed for the
+current local day. The first is the exact daily question Home will show; the other
+two are examples from the pool. Its primary action opens the actual screen for the
+daily question, while exploring first lands on Home and leaves prompts available.
+
 **Freshness.** Generated prompts arrive after processing finishes rather than with
 it, so the list updates on its own while the app is open — a new prompt appears
 without needing a relaunch or a pull-to-refresh.

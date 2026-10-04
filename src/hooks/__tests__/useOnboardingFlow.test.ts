@@ -26,7 +26,10 @@ it('seeds after the answers are persisted, without waiting for the network to fi
   const onComplete = jest.fn();
   const { result } = await renderHook(() => useOnboardingFlow(onComplete));
   await act(async () => result.current.actions.selectFirstPart('inner critic'));
-  await act(async () => result.current.actions.completeWithFocus('stress'));
+  await act(async () => result.current.actions.selectFocus('stress'));
+  expect(result.current.state.step).toBe(2);
+  expect(save).not.toHaveBeenCalled();
+  await act(async () => result.current.actions.startFirstPrompt());
   expect(save).toHaveBeenCalledWith({ firstPart: 'inner critic', focus: 'stress', seededAt: null, capturedForUid: 'first-user' });
   expect(mockSeed).not.toHaveBeenCalled(); expect(complete).not.toHaveBeenCalled();
   saved(); await flush();
@@ -35,7 +38,7 @@ it('seeds after the answers are persisted, without waiting for the network to fi
 it.each(['skip', 'advance'] as const)('routes %s completion through the same seed gate', async action => {
   const { result } = await renderHook(() => useOnboardingFlow());
   if (action === 'advance') {
-    for (let i = 0; i < 6; i++) await act(async () => result.current.actions.advance());
+    for (let i = 0; i < 7; i++) await act(async () => result.current.actions.advance());
   }
   await act(async () => result.current.actions[action]()); await flush();
   expect(mockSeed).toHaveBeenCalledTimes(1);
@@ -44,13 +47,15 @@ it.each(['skip', 'advance'] as const)('routes %s completion through the same see
 it('does not seed stale answers after a failed profile write, but still completes', async () => {
   save.mockRejectedValue(new Error('disk full'));
   const { result } = await renderHook(() => useOnboardingFlow());
-  await act(async () => result.current.actions.completeWithFocus('self')); await flush();
+  await act(async () => result.current.actions.selectFocus('self'));
+  await act(async () => result.current.actions.exploreJournal()); await flush();
   expect(mockSeed).not.toHaveBeenCalled(); expect(complete).toHaveBeenCalledTimes(1); expect(mockReplace).toHaveBeenCalledWith('/journal');
 });
 it('contains a seed failure without blocking completion', async () => {
   mockSeed.mockRejectedValue(new Error('offline'));
   const { result } = await renderHook(() => useOnboardingFlow());
-  await act(async () => result.current.actions.completeWithFocus('habits')); await flush();
+  await act(async () => result.current.actions.selectFocus('habits'));
+  await act(async () => result.current.actions.exploreJournal()); await flush();
   expect(mockSeed).toHaveBeenCalledTimes(1); expect(mockReplace).toHaveBeenCalledWith('/journal');
 });
 it('waits for a load to apply data instead of seeding off an empty store', async () => {
@@ -58,7 +63,8 @@ it('waits for a load to apply data instead of seeding off an empty store', async
   let listener!: (state: { loadsApplied: number; error: string | null }) => void;
   mockSubscribe.mockImplementation((cb: (state: { loadsApplied: number; error: string | null }) => void) => { listener = cb; return jest.fn(); });
   const { result } = await renderHook(() => useOnboardingFlow());
-  await act(async () => result.current.actions.completeWithFocus('self')); await flush();
+  await act(async () => result.current.actions.selectFocus('self'));
+  await act(async () => result.current.actions.exploreJournal()); await flush();
   expect(mockSeed).not.toHaveBeenCalled();
   await act(async () => { listener({ loadsApplied: 1, error: null }); });
   expect(mockSeed).toHaveBeenCalledTimes(1);
@@ -67,6 +73,19 @@ it('never seeds on a launch whose loads never applied data', async () => {
   mockStoreLoad = { loadsApplied: 0, error: null };
   mockSubscribe.mockImplementation(() => jest.fn());
   const { result } = await renderHook(() => useOnboardingFlow());
-  await act(async () => result.current.actions.completeWithFocus('self')); await flush();
+  await act(async () => result.current.actions.selectFocus('self'));
+  await act(async () => result.current.actions.exploreJournal()); await flush();
   expect(mockSeed).not.toHaveBeenCalled(); expect(complete).toHaveBeenCalledTimes(1);
+});
+
+it('opens the daily prompt after persisting onboarding answers', async () => {
+  const { result } = await renderHook(() => useOnboardingFlow());
+  await act(async () => {
+    result.current.actions.selectFirstPart('The Perfectionist');
+    result.current.actions.selectFocus('stress');
+  });
+  await act(async () => result.current.actions.startFirstPrompt());
+  await flush();
+
+  expect(mockReplace).toHaveBeenCalledWith('/prompt/daily');
 });

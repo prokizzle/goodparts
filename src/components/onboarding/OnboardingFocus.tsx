@@ -4,14 +4,14 @@ import { STEP_COPY, FOCUS_OPTIONS, type FocusKey } from './onboardingCopy';
 
 interface OnboardingFocusProps {
   /** The chosen focus key, used to seed the very first journaling prompts. */
-  onComplete: (focus: FocusKey) => void;
+  onSelect: (focus: FocusKey) => void;
 }
 
 const copy = STEP_COPY[6];
 
 const options: readonly OnboardingChoiceOption[] = FOCUS_OPTIONS.map((o) => ({ label: o.label }));
 
-export function OnboardingFocus({ onComplete }: OnboardingFocusProps) {
+export function OnboardingFocus({ onSelect }: OnboardingFocusProps) {
   return (
     <OnboardingChoice
       eyebrow={copy.eyebrow}
@@ -19,7 +19,7 @@ export function OnboardingFocus({ onComplete }: OnboardingFocusProps) {
       subCopy={copy.subCopy}
       ctaLabel={copy.ctaLabel}
       options={options}
-      onSelect={(i) => onComplete(FOCUS_OPTIONS[i].key)}
+      onSelect={(i) => onSelect(FOCUS_OPTIONS[i].key)}
     />
   );
 }

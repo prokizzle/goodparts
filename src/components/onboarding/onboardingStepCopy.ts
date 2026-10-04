@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 
 import type { GoodPartsIconName } from '../iconGlyphs';
 
-export const TOTAL_ONBOARDING_STEPS = 7;
+export const TOTAL_ONBOARDING_STEPS = 8;
 
 export interface OnboardingStepCopy {
   eyebrow: string;
@@ -32,7 +32,7 @@ export interface FirstPartOption {
   dot: string;
 }
 
-/** Step copy for steps 0–6 (welcome … focus). Step 3 (transcription) renders its
+/** Step copy for steps 0–7 (welcome … first reflection). Step 3 (transcription) renders its
  *  own option cards + consent disclosure in OnboardingTranscription; this entry
  *  supplies only its header copy so the eyebrow numbering stays aligned with the
  *  progress dots. */
@@ -43,7 +43,8 @@ export const STEP_COPY: readonly OnboardingStepCopy[] = [
   { eyebrow: 'YOUR WORDS', headline: 'How your words become text.', subCopy: 'Choose where your recordings are transcribed. You can change this any time in Settings.', ctaLabel: 'Continue' },
   { eyebrow: 'A FEW YESES', headline: "We'll need your mic.", subCopy: 'Everything else is optional. You can change these any time in Settings.', ctaLabel: 'Continue' },
   { eyebrow: 'FIRST PART', headline: 'Who shows up for you most often?', subCopy: 'You can rename them later.', ctaLabel: 'Meet them' },
-  { eyebrow: 'YOUR FOCUS', headline: 'What brought you here?', subCopy: 'This tunes your very first prompts. You can explore anything later.', ctaLabel: 'Start journaling' },
+  { eyebrow: 'YOUR FOCUS', headline: 'What brought you here?', subCopy: 'This tunes your very first prompts. You can explore anything later.', ctaLabel: 'Continue' },
+  { eyebrow: 'YOUR FIRST REFLECTION', headline: 'Start with one question.', subCopy: "We'll start with today's question. Talk in your own words; there is no right length or answer.", ctaLabel: 'Start with this question' },
 ];
 
 export const HOW_IT_WORKS_STEPS: readonly HowItWorksStep[] = [

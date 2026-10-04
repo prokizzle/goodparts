@@ -61,8 +61,11 @@ beforeEach(() => {
 it('counts onboarding_completed once for a double tap on the last step', async () => {
   const { result } = await renderHook(() => useOnboardingFlow(jest.fn()));
   await act(async () => {
-    result.current.actions.completeWithFocus('stress');
-    result.current.actions.skip();
+    result.current.actions.selectFocus('stress');
+  });
+  await act(async () => {
+    result.current.actions.startFirstPrompt();
+    result.current.actions.exploreJournal();
   });
   await flush();
 
@@ -73,7 +76,8 @@ it('counts onboarding_completed once for a double tap on the last step', async (
 it('counts nothing when onboarding could not be marked complete', async () => {
   complete.mockRejectedValue(new Error('disk full'));
   const { result } = await renderHook(() => useOnboardingFlow(jest.fn()));
-  await act(async () => result.current.actions.completeWithFocus('self'));
+  await act(async () => result.current.actions.selectFocus('self'));
+  await act(async () => result.current.actions.startFirstPrompt());
   await flush();
 
   expect(mockCapture).not.toHaveBeenCalled();

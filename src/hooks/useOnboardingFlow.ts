@@ -16,14 +16,20 @@ import { seedWhenLoaded } from '../store/onboardingSeedTrigger';
 
 export interface OnboardingFlowState {
   step: number;
+  firstPart: string | null;
+  focus: FocusKey | null;
 }
 
 export interface OnboardingFlowActions {
   advance: () => void;
   /** Capture the step-4 archetype seed (null = "someone else") and advance. */
   selectFirstPart: (firstPart: string | null) => void;
-  /** Capture the focus seed and finish onboarding (persists both answers). */
-  completeWithFocus: (focus: FocusKey) => void;
+  /** Capture the focus seed and advance to the first-recording bridge. */
+  selectFocus: (focus: FocusKey) => void;
+  /** Finish onboarding and open the first personalized prompt. */
+  startFirstPrompt: () => void;
+  /** Finish onboarding and open Home without starting a recording. */
+  exploreJournal: () => void;
   skip: () => void;
   goBack: () => void;
 }
@@ -33,6 +39,10 @@ export function useOnboardingFlow(onComplete?: () => void): {
   actions: OnboardingFlowActions;
 } {
   const [step, setStep] = useState(0);
+  const [answers, setAnswers] = useState<{ firstPart: string | null; focus: FocusKey | null }>({
+    firstPart: null,
+    focus: null,
+  });
   const router = useRouter();
 
   // Warm the on-device voice model in the background the moment onboarding starts, so
@@ -58,7 +68,7 @@ export function useOnboardingFlow(onComplete?: () => void): {
     focus: null,
   });
 
-  const finishOnboarding = useCallback(() => {
+  const finishOnboarding = useCallback((destination: '/journal' | '/prompt/daily' = '/journal') => {
     // Single write of both answers before marking onboarding complete. Best-effort:
     // a failed persist must never block finishing onboarding.
     // Stamped with the account that gave these answers: the profile is one device-wide
@@ -93,7 +103,7 @@ export function useOnboardingFlow(onComplete?: () => void): {
           .catch(() => {})
           .finally(() => {
             if (onComplete) onComplete();
-            else router.replace('/journal');
+            else router.replace(destination);
           });
       });
   }, [onComplete, router]);
@@ -108,20 +118,33 @@ export function useOnboardingFlow(onComplete?: () => void): {
 
   const selectFirstPart = useCallback((firstPart: string | null) => {
     answersRef.current.firstPart = firstPart;
+    setAnswers((previous) => ({ ...previous, firstPart }));
     advance();
   }, [advance]);
 
-  const completeWithFocus = useCallback((focus: FocusKey) => {
+  const selectFocus = useCallback((focus: FocusKey) => {
     answersRef.current.focus = focus;
-    finishOnboarding();
-  }, [finishOnboarding]);
+    setAnswers((previous) => ({ ...previous, focus }));
+    advance();
+  }, [advance]);
 
   const goBack = useCallback(() => {
     setStep((s) => prevStep(s));
   }, []);
 
+  const startFirstPrompt = useCallback(() => finishOnboarding('/prompt/daily'), [finishOnboarding]);
+  const exploreJournal = useCallback(() => finishOnboarding('/journal'), [finishOnboarding]);
+
   return {
-    state: { step },
-    actions: { advance, selectFirstPart, completeWithFocus, skip: finishOnboarding, goBack },
+    state: { step, ...answers },
+    actions: {
+      advance,
+      selectFirstPart,
+      selectFocus,
+      startFirstPrompt,
+      exploreJournal,
+      skip: exploreJournal,
+      goBack,
+    },
   };
 }
