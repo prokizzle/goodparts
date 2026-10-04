@@ -177,6 +177,13 @@
 - The merge and undo mutations now share their existing non-empty response-id validation while
   retaining each RPC's diagnostic. Behavior and malformed-response coverage are unchanged.
 
+## 2026-10-02 — Existing-account sign-in reads its stranded state in one place
+
+- `src/supabase/auth.ts` now gathers the pre-switch entry, pending-take and
+  consent-waiting counts through `strandedSignInState()`. The existing-account sign-in path
+  keeps the same deadline and fail-safe semantics: unreadable entries or takes block the
+  switch, while an unreadable consent-waiting count affects only the explanatory copy.
+
 ## 2026-10-02 — Store-status docs say the 1.0 submission was withdrawn
 
 - `context/intent/project-intent.md` and `docs/android-play-release-runbook.md` no longer say

@@ -531,6 +531,36 @@ async function currentSessionEntryCount(): Promise<number | null> {
 }
 
 /**
+ * Everything the current anonymous session would strand by switching to an existing account.
+ *
+ * Each read stays bounded while the claim gate is held. An unreadable entry or pending-take count
+ * remains `null`, which the admission guard deliberately treats as data to protect; the
+ * consent-waiting count only selects refusal copy, so its unreadable fallback is zero.
+ */
+async function strandedSignInState(): Promise<{
+  entryCount: number | null;
+  pendingTakeCount: number | null;
+  consentWaitingTakeCount: number;
+}> {
+  const entryCount = await currentSessionEntryCount();
+  // Queued takes have no entry row yet, so the server count cannot see them. A timeout reads as
+  // unknown and blocks the switch; a WAV that loses its owner cannot be recovered by the drain.
+  const pendingTakes = await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, () => pendingTakeCount()).catch(
+    () => null,
+  );
+  // This count only shapes the refusal copy. An under-count cannot permit a switch, because the
+  // pending-take count above is the admission guard's source of truth.
+  const consentWaitingTakes = await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, () =>
+    consentWaitingTakeCount(),
+  ).catch(() => 0);
+  return {
+    entryCount,
+    pendingTakeCount: pendingTakes,
+    consentWaitingTakeCount: consentWaitingTakes,
+  };
+}
+
+/**
  * Convert the current anonymous user to a permanent one via a native id token.
  * linkIdentity keeps the same uid, so data is preserved in place.
  *
@@ -706,23 +736,7 @@ async function signInToExistingAccount(
     // what that would cost BEFORE switching sessions — afterwards the anonymous
     // rows are already unreachable and the count would read as the other
     // account's.
-    const strandedCount = await currentSessionEntryCount();
-    // Queued takes are counted too: they have no entry row yet, so the query above
-    // cannot see them, and they are the MORE fragile half — a WAV on disk whose job
-    // stops being drainable the moment the uid changes.
-    // Bounded like the count: it can wait on the transcription queue's startup sweep and local
-    // storage, under the claim gate. A timeout reads as unknown, and unknown blocks.
-    const strandedTakes = await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, () =>
-      pendingTakeCount(),
-    ).catch(() => null);
-    // Of the takes above, how many are specifically parked on a cloud-consent grant (GOO-676):
-    // the only pending state "tap Review cloud transcription" actually resolves. A failed read
-    // or a timeout falls back to 0 rather than blocking on it — this count only ever shapes the
-    // refusal's copy, never `shouldBlockExistingAccountSignIn`'s decision, so an under-count here
-    // costs nothing but a less specific message.
-    const strandedConsentWaiting = await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, () =>
-      consentWaitingTakeCount(),
-    ).catch(() => 0);
+    const stranded = await strandedSignInState();
     const credentials = { provider, token, access_token: accessToken };
     // Before either switch below: a superseded flow must not move the device to its account after
     // the newer flow has signed in.
@@ -733,7 +747,7 @@ async function signInToExistingAccount(
     // account, so skipping it for an empty one left the account, its profile and its seeded prompts
     // behind for good (GOO-547). But when nothing is at stake the claim is housekeeping, and no
     // failure of it may refuse the sign-in or report a journal that did not move.
-    const carrying = shouldBlockExistingAccountSignIn(strandedCount, strandedTakes);
+    const carrying = shouldBlockExistingAccountSignIn(stranded.entryCount, stranded.pendingTakeCount);
     const signInWithoutClaim = async (): Promise<{ user: User | null }> => {
       const { data, error } = await supabase.auth.signInWithIdToken(credentials);
       if (error) throw error;
@@ -766,7 +780,11 @@ async function signInToExistingAccount(
       // behaviour: refuse, rather than sign in and strand it. With nothing to carry, sign in anyway.
       Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
       if (!carrying) return signInWithoutClaim();
-      throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes, strandedConsentWaiting);
+      throw new AnonymousDataWouldBeLostError(
+        stranded.entryCount,
+        stranded.pendingTakeCount,
+        stranded.consentWaitingTakeCount,
+      );
     }
     claimTokens.recordMint(claimToken, mintStartedAt, sourceUid);
     // Before touching the stored claim: a flow superseded while it minted must not overwrite the
@@ -805,7 +823,11 @@ async function signInToExistingAccount(
       // that were there before are untouched.
       if (saveAttempted) await removeClaim(claimToken);
       if (!carrying) return signInWithoutClaim();
-      throw new AnonymousDataWouldBeLostError(strandedCount, strandedTakes, strandedConsentWaiting);
+      throw new AnonymousDataWouldBeLostError(
+        stranded.entryCount,
+        stranded.pendingTakeCount,
+        stranded.consentWaitingTakeCount,
+      );
     }
     // Takes with no owner at all (recorded with no session) belong to the anonymous account being
     // left. Stamped with it now, before the switch, so the resume for the account signed in next does
