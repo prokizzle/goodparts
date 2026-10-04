@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-04 — Centralize RevenueCat identity guards
+
+- The RevenueCat provider now names its repeated current-session and SDK-identity-ready checks in
+  covered pure helpers. Purchase and customer-info paths keep the same queue, SDK calls, state
+  updates, and error messages while sharing one definition of their account/session boundary.
+
 ## 2026-10-03 — Unify detail-loader monitoring
 
 - `loadInsight`, `loadPart`, and `loadMention` now use the same monitored, session-scoped loader

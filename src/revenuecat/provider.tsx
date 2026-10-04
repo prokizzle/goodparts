@@ -4,6 +4,7 @@ import Purchases, { CustomerInfo, PurchasesPackage, PurchasesStoreProduct } from
 import { addAppBreadcrumb } from '../services/sentry';
 import { toError } from '../utils/errors';
 import { configureRevenueCat, identifyRevenueCatUser, ENTITLEMENT_ID } from './config';
+import { hasCurrentRevenueCatSession, hasReadyRevenueCatIdentity } from './identityState';
 
 /** Whether the SDK customer has to be logged out before this journal session may call logIn. */
 export function revenueCatNeedsLogout(input: {
@@ -354,7 +355,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     if (requestedSession.uid !== targetUid) return Promise.resolve(null);
     const sessionIsCurrent = () => {
       const currentSession = useJournalStore.getState();
-      return currentSession.uid === targetUid && currentSession.sessionEpoch === requestedSession.sessionEpoch;
+      return hasCurrentRevenueCatSession(requestedSession, currentSession);
     };
     const syncCurrentPostHogUser = () => {
       const currentSession = useJournalStore.getState();
@@ -571,13 +572,14 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
       await runLogout();
     }
     const currentSession = useJournalStore.getState();
-    if (currentSession.uid !== expectedSession.uid || currentSession.sessionEpoch !== expectedSession.sessionEpoch) {
+    if (!hasCurrentRevenueCatSession(expectedSession, currentSession)) {
       throw new Error('Auth session changed before purchase.');
     }
-    const identityReady = expectedSession.uid
-      ? desiredUidRef.current === expectedSession.uid && identifiedUidRef.current === expectedSession.uid
-      : desiredUidRef.current === null && logoutCompleteRef.current;
-    if (!identityReady) throw new Error('RevenueCat identity is not ready.');
+    if (!hasReadyRevenueCatIdentity(expectedSession, {
+      desiredUid: desiredUidRef.current,
+      identifiedUid: identifiedUidRef.current,
+      logoutComplete: logoutCompleteRef.current,
+    })) throw new Error('RevenueCat identity is not ready.');
     return expectedSession;
   }, [error, isReady, posthogAliasPrevious, runIdentify, runLogout]);
 
@@ -585,16 +587,17 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     const requestedSession = await ensureIdentityReady();
     const operation = identityQueueRef.current.then(async () => {
       const currentSession = useJournalStore.getState();
-      if (currentSession.uid !== requestedSession.uid || currentSession.sessionEpoch !== requestedSession.sessionEpoch) {
+      if (!hasCurrentRevenueCatSession(requestedSession, currentSession)) {
         throw new Error('Auth session changed before purchase.');
       }
-      const identityReady = requestedSession.uid
-        ? desiredUidRef.current === requestedSession.uid && identifiedUidRef.current === requestedSession.uid
-        : desiredUidRef.current === null && logoutCompleteRef.current;
-      if (!identityReady) throw new Error('RevenueCat identity is not ready.');
+      if (!hasReadyRevenueCatIdentity(requestedSession, {
+        desiredUid: desiredUidRef.current,
+        identifiedUid: identifiedUidRef.current,
+        logoutComplete: logoutCompleteRef.current,
+      })) throw new Error('RevenueCat identity is not ready.');
       const info = await purchase();
       const sessionAfterPurchase = useJournalStore.getState();
-      if (sessionAfterPurchase.uid !== requestedSession.uid || sessionAfterPurchase.sessionEpoch !== requestedSession.sessionEpoch) {
+      if (!hasCurrentRevenueCatSession(requestedSession, sessionAfterPurchase)) {
         throw new Error('Auth session changed during purchase.');
       }
       return info;
@@ -602,7 +605,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     identityQueueRef.current = operation.then(() => undefined, () => undefined);
     const info = await operation;
     const currentSession = useJournalStore.getState();
-    if (currentSession.uid !== requestedSession.uid || currentSession.sessionEpoch !== requestedSession.sessionEpoch) {
+    if (!hasCurrentRevenueCatSession(requestedSession, currentSession)) {
       throw new Error('Auth session changed during purchase.');
     }
     setCustomerInfo(info);
@@ -619,8 +622,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     let discarded = false;
     const isRequestCurrent = () => {
       const currentSession = useJournalStore.getState();
-      const sessionChanged = currentSession.uid !== requestSession.uid
-        || currentSession.sessionEpoch !== requestSession.sessionEpoch
+      const sessionChanged = !hasCurrentRevenueCatSession(requestSession, currentSession)
         || identityGenerationRef.current !== requestGeneration;
       const sdkIdentityChanged = requestSession.uid === null
         ? identifiedUidRef.current !== null || !logoutCompleteRef.current
