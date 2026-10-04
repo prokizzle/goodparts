@@ -62,6 +62,12 @@
   an explicit `null` still rejects a live account, so all three writes keep the same account
   boundary and `session_mismatch` behavior.
 
+## 2026-10-03 — Centralize library select columns
+
+- Parts and people now each have one select-column authority shared by their list and detail
+  loaders. Query shape and mapping behavior are unchanged; the covered library tests guard the
+  existing contract.
+
 ## 2026-10-02 — Rollback runbook (GOO-908)
 
 - `docs/rollback-runbook.md` covers rolling back a bad OTA group (`eas update:rollback`,

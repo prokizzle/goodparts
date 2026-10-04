@@ -14,11 +14,16 @@ import {
 import type { Part, Mention, Insight } from '../data/model';
 import { rowToEntryFindings, type EntryFindings, type EntryFindingsRow } from './entryFindingsMapper';
 
+const PART_COLUMNS =
+  'id,name,canonical_name,role_category,description,summary,frequency,color,first_seen,last_seen';
+const PERSON_COLUMNS =
+  'id,name,canonical_name,relationship,kind,valence,frequency,summary,first_mentioned,last_mentioned';
+
 export async function loadParts(limit = 200): Promise<Part[]> {
   await requireSupabaseSession();
   const { data, error } = await supabase
     .from('parts')
-    .select('id,name,canonical_name,role_category,description,summary,frequency,color,first_seen,last_seen')
+    .select(PART_COLUMNS)
     .order('frequency', { ascending: false })
     // A tiebreak, so equal frequencies come back in one order every time (GOO-910).
     .order('id', { ascending: true })
@@ -31,7 +36,7 @@ export async function loadMentions(limit = 200): Promise<Mention[]> {
   await requireSupabaseSession();
   const { data, error } = await supabase
     .from('persons')
-    .select('id,name,canonical_name,relationship,kind,valence,frequency,summary,first_mentioned,last_mentioned')
+    .select(PERSON_COLUMNS)
     .order('frequency', { ascending: false })
     // A tiebreak, so equal frequencies come back in one order every time (GOO-910).
     .order('id', { ascending: true })
@@ -303,7 +308,7 @@ export async function loadPart(partId: string): Promise<Part | null> {
   await requireSupabaseSession();
   const { data, error } = await supabase
     .from('parts')
-    .select('id,name,canonical_name,role_category,description,summary,frequency,color,first_seen,last_seen')
+    .select(PART_COLUMNS)
     .eq('id', partId)
     .maybeSingle();
   if (error) throw fromPostgrestError(error);
@@ -333,7 +338,7 @@ export async function loadMention(personId: string): Promise<Mention | null> {
   await requireSupabaseSession();
   const { data, error } = await supabase
     .from('persons')
-    .select('id,name,canonical_name,relationship,kind,valence,frequency,summary,first_mentioned,last_mentioned')
+    .select(PERSON_COLUMNS)
     .eq('id', personId)
     .maybeSingle();
   if (error) throw fromPostgrestError(error);
