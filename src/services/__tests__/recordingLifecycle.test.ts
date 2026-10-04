@@ -165,6 +165,15 @@ it('releases normal keep-awake before an Eyes-closed replacement', async () => {
   expect(mockDeactivate).toHaveBeenCalledWith('goodparts.recording');
   await stop();
 });
+it('continues a take when best-effort keep-awake telemetry throws', async () => {
+  mockActivate.mockRejectedValue(new Error('awake'));
+  mockCapture.mockImplementation(() => { throw new Error('telemetry'); });
+  await rec.startRecording(notify);
+  await flush();
+  mockPcm('AAE=');
+  await stop();
+  expect(mockClose).toHaveBeenCalled();
+});
 it('contains UI, telemetry, keep-awake and native teardown failures', async () => {
   mockActivate.mockRejectedValue(new Error('awake')); mockDeactivate.mockRejectedValue(new Error('awake'));
   mockRemove.mockImplementation(() => { throw new Error('remove'); }); mockFocusRemove.mockImplementation(() => { throw new Error('focus'); });

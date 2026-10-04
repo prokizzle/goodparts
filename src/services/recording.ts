@@ -401,7 +401,7 @@ export async function retryTranscription(jobId: string): Promise<RetryOutcome> {
 /** A retry that found no record is reported: a card should not outlive its record. */
 function reportUnretried<T extends Exclude<RetryOutcome, 'retrying'>>(jobId: string, outcome: T): T {
   if (outcome === 'missing') {
-    Sentry.captureException(new Error(`retryTranscription: no persisted job for ${jobId}`), {
+    captureRecordingException(new Error(`retryTranscription: no persisted job for ${jobId}`), {
       tags: { flow: 'retryTranscription' },
     });
   }
@@ -485,7 +485,7 @@ async function restampAndResume(): Promise<void> {
     await workerReleased(held);
     await resumeTranscriptionForSession();
   } catch (e) {
-    Sentry.captureException(e, { tags: { flow: 'adoptMergedTakes' } });
+    captureRecordingException(e, { tags: { flow: 'adoptMergedTakes' } });
   }
 }
 
@@ -681,13 +681,16 @@ function safeNotify(
   try {
     onStateChange(state);
   } catch (e) {
-    // Never let teardown break: even the error report is wrapped, since a
-    // throwing Sentry call here would re-propagate and skip native cleanup.
-    try {
-      Sentry.captureException(e, { tags: { flow: 'onStateChange' } });
-    } catch {
-      /* swallow — teardown must continue */
-    }
+    captureRecordingException(e, { tags: { flow: 'onStateChange' } });
+  }
+}
+
+/** Diagnostics must not interrupt a live take or any of its teardown paths. */
+function captureRecordingException(...args: Parameters<typeof Sentry.captureException>): void {
+  try {
+    Sentry.captureException(...args);
+  } catch {
+    /* telemetry is best effort */
   }
 }
 
@@ -747,14 +750,14 @@ function clearArmedAutoStop(): void {
 function holdScreenAwake(): void {
   screenAwakeHeld = true;
   activateKeepAwakeAsync(RECORDING_KEEP_AWAKE_TAG).catch((e) => {
-    Sentry.captureException(e, { tags: { flow: 'keepAwakeActivate' } });
+    captureRecordingException(e, { tags: { flow: 'keepAwakeActivate' } });
   });
 }
 
 function releaseScreenAwake(): void {
   screenAwakeHeld = false;
   deactivateKeepAwake(RECORDING_KEEP_AWAKE_TAG).catch((e) => {
-    Sentry.captureException(e, { tags: { flow: 'keepAwakeDeactivate' } });
+    captureRecordingException(e, { tags: { flow: 'keepAwakeDeactivate' } });
   });
 }
 
@@ -801,21 +804,15 @@ async function restoreAudioSession(): Promise<void> {
       'audio session restore timed out'
     );
   } catch (e) {
-    // Throw-proof: this runs in teardown/finally paths, so even the error report
-    // is wrapped — a throwing Sentry call must not reject restoreAudioSession.
-    try {
-      Sentry.captureException(e, {
-        tags: {
-          module: 'recording',
-          phase: 'teardown',
-          operation: 'audio_mode_restore',
-          flow: 'audioModeRestore',
-        },
-        level: 'warning',
-      });
-    } catch {
-      /* best-effort restore; don't mask a successful transcription */
-    }
+    captureRecordingException(e, {
+      tags: {
+        module: 'recording',
+        phase: 'teardown',
+        operation: 'audio_mode_restore',
+        flow: 'audioModeRestore',
+      },
+      level: 'warning',
+    });
   }
 }
 
@@ -868,7 +865,7 @@ async function finalizeRecording(
         name: (e as Error)?.name,
       });
     }
-    Sentry.captureException(e, { tags: { flow: 'stopRecording', code: err?.code } });
+    captureRecordingException(e, { tags: { flow: 'stopRecording', code: err?.code } });
     // Only surface to the user if we still own the UI — a superseded finalize
     // must not flip the newer live recording out of its recording state. Save copy, not the
     // exception's own text: this is a native stop or file write, and nothing was transcribed
@@ -888,7 +885,7 @@ async function finalizeRecording(
   try {
     ui.callbacks.onSaveSettled?.(ui.takeKey, saved);
   } catch (e) {
-    Sentry.captureException(e, { tags: { flow: 'saveSettledCallback' } });
+    captureRecordingException(e, { tags: { flow: 'saveSettledCallback' } });
   }
   return saved;
 }
@@ -985,7 +982,7 @@ async function triggerAutoStop(
   try {
     onAutoStop(null, reason, saved);
   } catch (e) {
-    Sentry.captureException(e, { tags: { flow: 'autoStopCallback' } });
+    captureRecordingException(e, { tags: { flow: 'autoStopCallback' } });
   }
 }
 
@@ -1077,7 +1074,7 @@ export async function startRecording(
       // recording.
       const prev = capture;
       capture = null;
-      prev.stop().catch((e) => Sentry.captureException(e, { tags: { flow: 'recordingTeardown' } }));
+      prev.stop().catch((e) => captureRecordingException(e, { tags: { flow: 'recordingTeardown' } }));
     }
 
     if (isProcessingStop) {
@@ -1200,7 +1197,7 @@ export async function startRecording(
     // a hung stop() would keep startInFlight latched true (it's cleared in
     // finally). The generation guard neutralizes any late finalize.
     if (active) active.stop().catch(() => { /* best effort */ });
-    Sentry.captureException(e, { tags: { flow: 'startRecording' } });
+    captureRecordingException(e, { tags: { flow: 'startRecording' } });
     // startInFlight prevents a newer start from owning this state.
     resetRecorderState();
     // If the session was switched into record mode before the failure, restore
@@ -1258,7 +1255,7 @@ export async function stopRecording(
       if (startingCapture) {
         const cancelled = startingCapture;
         await cancelled.stop().catch((e) => {
-          Sentry.captureException(e, { tags: { flow: 'recordingCancelDuringStart' } });
+          captureRecordingException(e, { tags: { flow: 'recordingCancelDuringStart' } });
         });
       }
     } else if (!isProcessingStop) {

@@ -69,6 +69,12 @@
   an explicit `null` still rejects a live account, so all three writes keep the same account
   boundary and `session_mismatch` behavior.
 
+## 2026-10-03 — Recording telemetry cannot interrupt lifecycle work
+
+- `captureRecordingException()` is the recording lifecycle's one best-effort telemetry boundary.
+  It preserves each existing Sentry payload while ensuring a throwing reporter cannot interrupt a
+  take, retry, background merge recovery, or native teardown. The lifecycle test covers the
+  keep-awake rejection plus telemetry failure path.
 ## 2026-10-03 — Centralize library select columns
 
 - Parts and people now each have one select-column authority shared by their list and detail
