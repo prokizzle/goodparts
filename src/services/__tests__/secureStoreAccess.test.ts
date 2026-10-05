@@ -9,6 +9,7 @@ import {
   secureStoreFailureReport,
   parseRecordedChunkCount,
   recordedChunkCountAfterWrite,
+  retrySecureStoreOperation,
   sessionChunkCountKey,
   sessionPresenceKey,
   shouldBlockAnonymousSignIn,
@@ -200,6 +201,46 @@ describe('secure get retry policy (GOO-490)', () => {
     expect(secureGetRetryDelayMs(1)).toBe(150);
     expect(secureGetRetryDelayMs(2)).toBe(300);
     expect(secureGetRetryDelayMs(2)).toBeLessThan(1000);
+  });
+});
+
+describe('retrySecureStoreOperation', () => {
+  it('retries a transient Keystore failure with the shared backoff, then returns the operation result', async () => {
+    const operation = jest
+      .fn<Promise<string>, []>()
+      .mockRejectedValueOnce(new Error('Keystore is locked'))
+      .mockResolvedValueOnce('session');
+    const onRetry = jest.fn();
+    const wait = jest.fn<Promise<void>, [number]>().mockResolvedValue(undefined);
+
+    await expect(
+      retrySecureStoreOperation(operation, {
+        shouldRetry: shouldRetrySecureGet,
+        onRetry,
+        wait,
+      }),
+    ).resolves.toBe('session');
+
+    expect(operation).toHaveBeenCalledTimes(2);
+    expect(onRetry).toHaveBeenCalledWith(1);
+    expect(wait).toHaveBeenCalledWith(150);
+  });
+
+  it('propagates a non-retryable failure without announcing or waiting', async () => {
+    const error = new Error('User interaction is not allowed');
+    const onRetry = jest.fn();
+    const wait = jest.fn<Promise<void>, [number]>().mockResolvedValue(undefined);
+
+    await expect(
+      retrySecureStoreOperation(() => Promise.reject(error), {
+        shouldRetry: shouldRetrySecureGet,
+        onRetry,
+        wait,
+      }),
+    ).rejects.toBe(error);
+
+    expect(onRetry).not.toHaveBeenCalled();
+    expect(wait).not.toHaveBeenCalled();
   });
 });
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-04 — Centralize SecureStore retry control flow
+
+- The session read, write and pre-sign-in blob probe now share one covered bounded-retry runner.
+  Each caller keeps its own failure recovery and breadcrumb copy, while the attempt classification
+  and backoff cannot drift across the paths that protect an anonymous journal from a duplicate
+  account.
+
 ## 2026-10-04 — Centralize RevenueCat identity guards
 
 - The RevenueCat provider now names its repeated current-session and SDK-identity-ready checks in

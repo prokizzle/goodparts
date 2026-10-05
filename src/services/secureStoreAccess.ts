@@ -177,6 +177,33 @@ export function secureGetRetryDelayMs(attempt: number): number {
 }
 
 /**
+ * One bounded SecureStore attempt sequence.
+ *
+ * Reads, writes, and the pre-sign-in blob probe all retry transient Keystore
+ * failures. Keeping the loop here prevents one of those safety-sensitive paths
+ * from quietly gaining a different attempt count or delay. Callers still own
+ * their operation, recovery policy, and breadcrumb wording.
+ */
+export async function retrySecureStoreOperation<T>(
+  operation: () => Promise<T>,
+  options: {
+    shouldRetry: (kind: SecureStoreFailureKind, attempt: number) => boolean;
+    onRetry: (attempt: number) => void;
+    wait: (delayMs: number) => Promise<void>;
+  },
+): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!options.shouldRetry(classifySecureStoreFailure(error), attempt)) throw error;
+      options.onRetry(attempt);
+      await options.wait(secureGetRetryDelayMs(attempt));
+    }
+  }
+}
+
+/**
  * The non-secret "a session was persisted on this install" marker (GOO-490).
  *
  * Lives in AsyncStorage next to the secure blob it describes — it carries no

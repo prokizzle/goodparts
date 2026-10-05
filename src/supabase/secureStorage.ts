@@ -26,8 +26,8 @@ import {
   recordedChunkCountAfterWrite,
   recoverSecureGet,
   recoverSecureSet,
+  retrySecureStoreOperation,
   sessionChunkCountKey,
-  secureGetRetryDelayMs,
   secureStoreFailureReport,
   sessionPresenceKey,
   shouldRetrySecureGet,
@@ -276,24 +276,23 @@ async function probeBlob(key: string): Promise<SessionBlobProbe | SessionBlobPro
     // blocks anonymous sign-in entirely — minting is refused while the blob cannot
     // be ruled out (GOO-490). Only a retry-exhausted or non-transient failure is
     // allowed to fail closed below.
-    for (let attempt = 1; ; attempt++) {
-      try {
-        const meta = decodeChunkMeta(
+    const meta = await retrySecureStoreOperation(
+      async () =>
+        decodeChunkMeta(
           await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS),
-        );
-        if (meta) return 'present';
-        break; // clean read, no meta — fall through to the legacy AsyncStorage check
-      } catch (e) {
-        if (!shouldRetrySecureGet(classifySecureStoreFailure(e), attempt)) throw e;
-        addAppBreadcrumb(
+        ),
+      {
+        shouldRetry: shouldRetrySecureGet,
+        onRetry: (attempt) => addAppBreadcrumb(
           'secureStorage',
           'retrying session-blob probe after keystore error',
           { attempt },
           'warning',
-        );
-        await sleep(secureGetRetryDelayMs(attempt));
-      }
-    }
+        ),
+        wait: sleep,
+      },
+    );
+    if (meta) return 'present';
   } catch (e) {
     // Any failure to READ the secure store means we cannot rule the blob out —
     // fail closed as 'unreadable'. Only a genuine module-missing install falls
@@ -324,15 +323,16 @@ function sleep(ms: number): Promise<void> {
  * fresh account over the top of the real one.
  */
 async function readSecureWithRetry(key: string): Promise<string | null> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await readSecure(key);
-    } catch (e) {
-      if (!shouldRetrySecureGet(classifySecureStoreFailure(e), attempt)) throw e;
-      addAppBreadcrumb('secureStorage', 'retrying secure read after keystore error', { attempt }, 'warning');
-      await sleep(secureGetRetryDelayMs(attempt));
-    }
-  }
+  return retrySecureStoreOperation(() => readSecure(key), {
+    shouldRetry: shouldRetrySecureGet,
+    onRetry: (attempt) => addAppBreadcrumb(
+      'secureStorage',
+      'retrying secure read after keystore error',
+      { attempt },
+      'warning',
+    ),
+    wait: sleep,
+  });
 }
 
 async function readSecure(key: string): Promise<string | null> {
@@ -395,16 +395,16 @@ async function writeSecure(key: string, value: string): Promise<void> {
 }
 
 async function writeSecureWithRetry(key: string, value: string): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await writeSecure(key, value);
-      return;
-    } catch (e) {
-      if (!shouldRetrySecureSet(classifySecureStoreFailure(e), attempt)) throw e;
-      addAppBreadcrumb('secureStorage', 'retrying secure write after keystore error', { attempt }, 'warning');
-      await sleep(secureGetRetryDelayMs(attempt));
-    }
-  }
+  await retrySecureStoreOperation(() => writeSecure(key, value), {
+    shouldRetry: shouldRetrySecureSet,
+    onRetry: (attempt) => addAppBreadcrumb(
+      'secureStorage',
+      'retrying secure write after keystore error',
+      { attempt },
+      'warning',
+    ),
+    wait: sleep,
+  });
 }
 
 async function removeSecure(key: string): Promise<void> {
