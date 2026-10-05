@@ -99,29 +99,48 @@ export async function listPartVisits(partId: string, limit: number): Promise<Par
   return data.flatMap(toPartVisitRow);
 }
 
-/** A list_visits row as a PartVisitRow, or nothing for a row that is not a whole part Visit. */
-function toPartVisitRow(raw: unknown): PartVisitRow[] {
-  if (typeof raw !== 'object' || raw === null) return [];
-  const r = raw as Record<string, unknown>;
-  const { id, part_id: partId, prompt_id: promptId, started_at: startedAt, completed_at: completedAt } = r;
+type VisitKind = 'part' | 'self_finding';
+
+interface VisitRowBase {
+  row: Record<string, unknown>;
+  id: string;
+  promptId: string;
+  startedAt: string;
+  completedAt: string;
+}
+
+/**
+ * Reads the fields every Visit kind needs before its mapper handles kind-specific metadata.
+ * A partial or cross-kind row is dropped rather than being presented as a completed practice.
+ */
+function visitRowBase(raw: unknown, kind: VisitKind): VisitRowBase | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const row = raw as Record<string, unknown>;
+  const { id, prompt_id: promptId, started_at: startedAt, completed_at: completedAt } = row;
   if (
-    r.kind !== 'part' ||
+    row.kind !== kind ||
     typeof id !== 'string' ||
-    typeof partId !== 'string' ||
     typeof promptId !== 'string' ||
     typeof startedAt !== 'string' ||
     typeof completedAt !== 'string'
   ) {
-    return [];
+    return null;
   }
+  return { row, id, promptId, startedAt, completedAt };
+}
+
+/** A list_visits row as a PartVisitRow, or nothing for a row that is not a whole part Visit. */
+function toPartVisitRow(raw: unknown): PartVisitRow[] {
+  const base = visitRowBase(raw, 'part');
+  if (!base || typeof base.row.part_id !== 'string') return [];
   return [{
-    id,
-    partId,
-    promptId,
-    stance: typeof r.stance === 'string' ? r.stance : null,
-    note: typeof r.note === 'string' ? r.note : null,
-    startedAt,
-    completedAt,
+    id: base.id,
+    partId: base.row.part_id,
+    promptId: base.promptId,
+    stance: typeof base.row.stance === 'string' ? base.row.stance : null,
+    note: typeof base.row.note === 'string' ? base.row.note : null,
+    startedAt: base.startedAt,
+    completedAt: base.completedAt,
   }];
 }
 
@@ -204,24 +223,14 @@ export async function listSelfFindingVisits(limit: number): Promise<SelfFindingV
 
 /** A list_visits row as a SelfFindingVisitRow, or nothing for a part Visit or a partial row. */
 function toSelfFindingVisitRow(raw: unknown): SelfFindingVisitRow[] {
-  if (typeof raw !== 'object' || raw === null) return [];
-  const r = raw as Record<string, unknown>;
-  const { id, prompt_id: promptId, started_at: startedAt, completed_at: completedAt } = r;
-  if (
-    r.kind !== 'self_finding' ||
-    typeof id !== 'string' ||
-    typeof promptId !== 'string' ||
-    typeof startedAt !== 'string' ||
-    typeof completedAt !== 'string'
-  ) {
-    return [];
-  }
+  const base = visitRowBase(raw, 'self_finding');
+  if (!base) return [];
   return [{
-    id,
-    promptId,
-    label: typeof r.label === 'string' ? r.label : null,
-    note: typeof r.note === 'string' ? r.note : null,
-    startedAt,
-    completedAt,
+    id: base.id,
+    promptId: base.promptId,
+    label: typeof base.row.label === 'string' ? base.row.label : null,
+    note: typeof base.row.note === 'string' ? base.row.note : null,
+    startedAt: base.startedAt,
+    completedAt: base.completedAt,
   }];
 }

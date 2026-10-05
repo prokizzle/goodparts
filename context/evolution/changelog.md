@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-05 — Share Visit row validation
+
+- Part Visit and self-finding list readers now validate their shared Visit identity and timing
+  fields in one covered parser before mapping stance or label metadata. Cross-kind and partial
+  rows remain excluded, and the distinct part-id requirement stays with the part mapper.
+
 ## 2026-10-05 — Clarify recording startup phases
 
 - Recording startup now names the preparation, commit, and cancellation steps separately. The
