@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-05 — Keep account deletion scope in sync (GOO-952)
+
+- The generated `src/data/account-deletion-scope.json` now includes relationship evidence,
+  so the mobile contract stays aligned with the backend deletion manifest. The authority and
+  generator are recorded in [Decision 022](../decisions/022-generated-backend-contracts.md);
+  GOO-952's backend design is in
+  [Decision 027](../../../../backend/context/decisions/027-part-relationship-evidence.md).
 ## 2026-10-05 — Share account-scoped RPC failure classification
 
 - Privacy requests, security notices, and account export now use one covered classifier for
