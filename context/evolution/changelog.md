@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-05 — Share accepted transcription-job cleanup
+
+- The already-submitted, local-transcript, and uploaded-audio drain paths now use one terminal
+  helper for the ordered queue completion, durable-record removal, and WAV cleanup. Each path
+  still hands the entry to the feed before cleanup; one sequence now guards that invariant.
+
 ## 2026-10-05 — Give Firebase detail reads the shared session boundary
 
 - The Firebase implementations of `loadInsight`, entry parts/persons, parts, and mentions now

@@ -140,6 +140,18 @@ it.each([false, true])('cleans already-submitted work without submitting twice, 
   expect(engine.transcribe).not.toHaveBeenCalled();
   expect(mockDeleteWav).toHaveBeenCalled();
 });
+it.each([
+  ['an already-submitted job', { submittedEntryId: 'entry' }],
+  ['a local transcript', {}],
+  ['an uploaded audio take', { durationSec: 200 }],
+])('removes the durable job and WAV after %s is accepted', async (_path, patch) => {
+  queue(patch);
+
+  await run();
+
+  expect(runtime.persistedJobs).toEqual([]);
+  expect(mockDeleteWav).toHaveBeenCalledWith('take.wav', { idempotent: true });
+});
 it.each(['missing', 'empty', 'http-low', 'http-high'])('retains failed uploads: %s', async failure => {
   queue({ durationSec: 200, networkAttempts: 3 });
   if (failure === 'missing') mockInfo.mockResolvedValue({ exists: false });

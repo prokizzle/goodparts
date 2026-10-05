@@ -42,6 +42,18 @@ import { handleTranscriptionFailure } from './handleDrainError';
 import type { DrainIteration } from './types';
 
 /**
+ * Finish a job only after its entry is known to exist. The queue transition, durable-record
+ * removal, and WAV cleanup must stay in this order on every successful drain path: completing
+ * first releases the single-flight worker, while the durable job and local audio disappear only
+ * after the entry callback has completed its resolve-after-insert handoff.
+ */
+async function finishAcceptedJob(job: TranscriptionJob): Promise<void> {
+  queueRuntime.queueState = complete(queueRuntime.queueState, job.jobId);
+  await persistRemoveJob(job.jobId);
+  await deleteWav(job.wavUri);
+}
+
+/**
  * A job whose submit RPC already succeeded but queue cleanup did not finish.
  * Resolve the pending card and drop the WAV without re-transcribing or re-submitting.
  */
@@ -52,9 +64,7 @@ async function completeSubmittedJob(job: TranscriptionJob): Promise<void> {
   // empty (no persist middleware): resolving the card first would take the pending row
   // away with nothing yet in its place, so the take would blink out of the feed.
   await notifyAlreadySubmitted(job.jobId, job.uid);
-  queueRuntime.queueState = complete(queueRuntime.queueState, job.jobId);
-  await persistRemoveJob(job.jobId);
-  await deleteWav(job.wavUri);
+  await finishAcceptedJob(job);
 }
 
 async function processAlreadySubmittedJob(job: TranscriptionJob): Promise<DrainIteration> {
@@ -106,9 +116,7 @@ async function runAsyncCloudUpload(job: TranscriptionJob, uid: string): Promise<
     }
     throw e;
   }
-  queueRuntime.queueState = complete(queueRuntime.queueState, job.jobId);
-  await persistRemoveJob(job.jobId);
-  await deleteWav(job.wavUri);
+  await finishAcceptedJob(job);
   return 'continue';
 }
 
@@ -147,9 +155,7 @@ async function submitLocalTranscript(
     uid,
     addresseeForJob(job),
   );
-  queueRuntime.queueState = complete(queueRuntime.queueState, job.jobId);
-  await persistRemoveJob(job.jobId);
-  await deleteWav(job.wavUri);
+  await finishAcceptedJob(job);
   return 'continue';
 }
 
