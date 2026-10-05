@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-05 — Share account-scoped RPC failure classification
+
+- Privacy requests, security notices, and account export now use one covered classifier for
+  missing sessions, expected-caller changes, missing RPCs, and their own declared account
+  transitions. Each adapter still owns its distinct rate-limit, notice-not-found, and other
+  domain failures, so the user-facing outcomes remain unchanged.
+
 ## 2026-10-05 — Share active-session transcription notifications
 
 - Pending, failure, offline, and already-submitted notifications now use one session-scoped

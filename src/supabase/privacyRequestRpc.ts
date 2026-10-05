@@ -4,10 +4,9 @@
  * `my_rights_requests` (backend migration 20261001000008). No client, no I/O: privacyRequests.ts
  * makes the calls.
  */
-import { isSessionMismatch } from './expectedCaller';
-import { isMissingRpcError } from './schemaErrors';
-import { NoSupabaseSessionError } from './sessionRead';
-import { withoutPostgrestDetail } from '../utils/errors';
+import { commonRpcFailure, rpcServerMessage } from './rpcFailure';
+
+export { rpcServerMessage as serverMessage } from './rpcFailure';
 
 /** The kinds the app may file. 'other' is operator-only (the migration's header says why). */
 export const PRIVACY_REQUEST_KINDS = ['access', 'export', 'delete', 'correct', 'withdraw', 'appeal'] as const;
@@ -56,30 +55,18 @@ export type PrivacyRequestResult<T> = { ok: true; value: T } | { ok: false; fail
 
 /** The server's refusal codes, as raised by the migration. */
 const RATE_LIMITED = 'rights_request_rate_limited';
-const NOT_AUTHENTICATED = 'not_authenticated';
 /** The anonymous account was claimed into a signed-in one (and deleted) after the screen read it. */
-const ACCOUNT_CLAIMED = 'account_claimed';
-/** The account was deleted while this session's token was still valid (GOO-912). */
-const ACCOUNT_DELETED = 'account_deleted';
+const SESSION_CHANGE_MESSAGES = ['account_claimed', 'account_deleted'] as const;
 
 /** The largest list the server returns; a longer answer is not the RPC this code was written for. */
 export const PRIVACY_REQUEST_LIST_LIMIT = 50;
 
-export function serverMessage(error: unknown): string | null {
-  if (typeof error !== 'object' || error === null) return null;
-  const message = (error as { message?: unknown }).message;
-  return typeof message === 'string' ? withoutPostgrestDetail(message) : null;
-}
-
 /** Maps any error from either call, a PostgREST error or a thrown one, to what the screen does. */
 export function privacyRequestFailure(error: unknown): PrivacyRequestFailure {
-  if (error instanceof NoSupabaseSessionError) return 'no_session';
-  if (isMissingRpcError(error)) return 'unavailable';
-  if (isSessionMismatch(error)) return 'session_changed';
-  const message = serverMessage(error);
+  const commonFailure = commonRpcFailure(error, SESSION_CHANGE_MESSAGES);
+  if (commonFailure) return commonFailure;
+  const message = rpcServerMessage(error);
   if (message === RATE_LIMITED) return 'rate_limited';
-  if (message === NOT_AUTHENTICATED) return 'no_session';
-  if (message === ACCOUNT_CLAIMED || message === ACCOUNT_DELETED) return 'session_changed';
   return 'failed';
 }
 

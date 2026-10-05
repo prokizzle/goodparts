@@ -8,10 +8,9 @@
  * screen asked for. Its sections are not re-validated or rebuilt here; a field this build does
  * not know is still the person's data and still belongs in their copy.
  */
-import { isSessionMismatch } from './expectedCaller';
-import { isMissingRpcError } from './schemaErrors';
-import { NoSupabaseSessionError } from './sessionRead';
-import { withoutPostgrestDetail } from '../utils/errors';
+import { commonRpcFailure, rpcServerMessage } from './rpcFailure';
+
+export { rpcServerMessage as serverMessage } from './rpcFailure';
 
 /** The `format` field the server stamps on every export. */
 export const ACCOUNT_EXPORT_FORMAT = 'goodparts-account-export';
@@ -31,24 +30,14 @@ export type AccountExportResult =
   | { ok: false; failure: AccountExportFailure };
 
 /** The server's refusal codes, as raised by the migration. */
-const NOT_AUTHENTICATED = 'not_authenticated';
 /** The account is gone: claimed into a signed-in one, or deleted, after the screen read it. */
-const ACCOUNT_CLAIMED = 'account_claimed';
-
-export function serverMessage(error: unknown): string | null {
-  if (typeof error !== 'object' || error === null) return null;
-  const message = (error as { message?: unknown }).message;
-  return typeof message === 'string' ? withoutPostgrestDetail(message) : null;
-}
+const SESSION_CHANGE_MESSAGES = ['account_claimed'] as const;
 
 /** Maps any error from the call, a PostgREST error or a thrown one, to what the screen does. */
 export function accountExportFailure(error: unknown): AccountExportFailure {
-  if (error instanceof NoSupabaseSessionError) return 'no_session';
-  if (isMissingRpcError(error)) return 'unavailable';
-  if (isSessionMismatch(error)) return 'session_changed';
-  const message = serverMessage(error);
-  if (message === NOT_AUTHENTICATED) return 'no_session';
-  if (message === ACCOUNT_CLAIMED) return 'session_changed';
+  const commonFailure = commonRpcFailure(error, SESSION_CHANGE_MESSAGES);
+  if (commonFailure) return commonFailure;
+  const message = rpcServerMessage(error);
   return 'failed';
 }
 

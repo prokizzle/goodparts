@@ -3,10 +3,9 @@
  * parsers and the error mapping for `current_security_notice` and `ack_security_notice` (backend
  * migration 20261002000003). No client, no I/O: securityNotices.ts makes the calls.
  */
-import { isSessionMismatch } from './expectedCaller';
-import { isMissingRpcError } from './schemaErrors';
-import { NoSupabaseSessionError } from './sessionRead';
-import { withoutPostgrestDetail } from '../utils/errors';
+import { commonRpcFailure, rpcServerMessage } from './rpcFailure';
+
+export { rpcServerMessage as securityNoticeServerMessage } from './rpcFailure';
 
 /** The live notice, as the operator published it. `ackedAt` is null until this account acks it. */
 export interface SecurityNotice {
@@ -33,25 +32,14 @@ export type SecurityNoticeFailure = 'unavailable' | 'session_changed' | 'no_sess
 export type SecurityNoticeResult<T> = { ok: true; value: T } | { ok: false; failure: SecurityNoticeFailure };
 
 /** The server's refusal codes, as raised by the migration. */
-const NOT_AUTHENTICATED = 'not_authenticated';
-const ACCOUNT_CLAIMED = 'account_claimed';
-const ACCOUNT_DELETED = 'account_deleted';
 const UNKNOWN_NOTICE = 'unknown_security_notice';
-
-export function securityNoticeServerMessage(error: unknown): string | null {
-  if (typeof error !== 'object' || error === null) return null;
-  const message = (error as { message?: unknown }).message;
-  return typeof message === 'string' ? withoutPostgrestDetail(message) : null;
-}
+const SESSION_CHANGE_MESSAGES = ['account_claimed', 'account_deleted'] as const;
 
 /** Maps any error from either call, a PostgREST error or a thrown one, to what the banner does. */
 export function securityNoticeFailure(error: unknown): SecurityNoticeFailure {
-  if (error instanceof NoSupabaseSessionError) return 'no_session';
-  if (isMissingRpcError(error)) return 'unavailable';
-  if (isSessionMismatch(error)) return 'session_changed';
-  const message = securityNoticeServerMessage(error);
-  if (message === NOT_AUTHENTICATED) return 'no_session';
-  if (message === ACCOUNT_CLAIMED || message === ACCOUNT_DELETED) return 'session_changed';
+  const commonFailure = commonRpcFailure(error, SESSION_CHANGE_MESSAGES);
+  if (commonFailure) return commonFailure;
+  const message = rpcServerMessage(error);
   if (message === UNKNOWN_NOTICE) return 'not_found';
   return 'failed';
 }
