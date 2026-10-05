@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-05 — Share active-session transcription notifications
+
+- Pending, failure, offline, and already-submitted notifications now use one session-scoped
+  callback boundary. The queue still suppresses cards for another account and reports each UI
+  callback failure to Sentry, while those safeguards have one maintained definition.
+
 ## 2026-10-05 — Share accepted transcription-job cleanup
 
 - The already-submitted, local-transcript, and uploaded-audio drain paths now use one terminal

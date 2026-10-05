@@ -9,17 +9,48 @@ import { activeUid, cardBelongsToActiveSession } from './activeUid';
 /** The fields of a job its pending card shows. */
 export type PendingNotice = Pick<TranscriptionJob, 'jobId' | 'durationSec' | 'promptId' | 'createdAt' | 'uid' | 'subject'>;
 
+type TranscriptionCallbacks = NonNullable<typeof queueRuntime.transcriptionCallbacks>;
+
+function activeSessionCallbacks(ownerUid: TranscriptionJob['uid']): TranscriptionCallbacks | null {
+  const callbacks = queueRuntime.transcriptionCallbacks;
+  return callbacks && cardBelongsToActiveSession(ownerUid) ? callbacks : null;
+}
+
+function notifyActiveSession(
+  ownerUid: TranscriptionJob['uid'],
+  flow: string,
+  notify: (callbacks: TranscriptionCallbacks) => void,
+): void {
+  const callbacks = activeSessionCallbacks(ownerUid);
+  if (!callbacks) return;
+  try {
+    notify(callbacks);
+  } catch (error) {
+    Sentry.captureException(error, { tags: { flow } });
+  }
+}
+
+async function notifyActiveSessionAsync(
+  ownerUid: TranscriptionJob['uid'],
+  flow: string,
+  notify: (callbacks: TranscriptionCallbacks) => Promise<void>,
+): Promise<void> {
+  const callbacks = activeSessionCallbacks(ownerUid);
+  if (!callbacks) return;
+  try {
+    await notify(callbacks);
+  } catch (error) {
+    Sentry.captureException(error, { tags: { flow } });
+  }
+}
+
 export function notifyPending(
   job: PendingNotice,
   status: 'transcribing' | 'consent' | 'stranded' = 'transcribing',
 ): void {
-  const cb = queueRuntime.transcriptionCallbacks;
-  if (!cb || !cardBelongsToActiveSession(job.uid)) return;
-  try {
-    cb.onPending(job.jobId, job.durationSec, job.promptId, job.createdAt, status, job.subject ?? null);
-  } catch (e) {
-    Sentry.captureException(e, { tags: { flow: 'onPending' } });
-  }
+  notifyActiveSession(job.uid, 'onPending', callbacks => {
+    callbacks.onPending(job.jobId, job.durationSec, job.promptId, job.createdAt, status, job.subject ?? null);
+  });
 }
 
 /** Surface only a generic discard option for a take owned by another account. */
@@ -34,23 +65,11 @@ export function notifyStranded(jobId: string, createdAt: number): void {
 }
 
 export function notifyFailed(jobId: string, error: string, ownerUid: TranscriptionJob['uid']): void {
-  const cb = queueRuntime.transcriptionCallbacks;
-  if (!cb || !cardBelongsToActiveSession(ownerUid)) return;
-  try {
-    cb.onFailed(jobId, error);
-  } catch (e) {
-    Sentry.captureException(e, { tags: { flow: 'onFailed' } });
-  }
+  notifyActiveSession(ownerUid, 'onFailed', callbacks => callbacks.onFailed(jobId, error));
 }
 
 export function notifyOffline(jobId: string, ownerUid: TranscriptionJob['uid']): void {
-  const cb = queueRuntime.transcriptionCallbacks;
-  if (!cb || !cardBelongsToActiveSession(ownerUid)) return;
-  try {
-    cb.onOffline(jobId);
-  } catch (e) {
-    Sentry.captureException(e, { tags: { flow: 'onOffline' } });
-  }
+  notifyActiveSession(ownerUid, 'onOffline', callbacks => callbacks.onOffline(jobId));
 }
 
 export async function notifyTranscribed(
@@ -94,11 +113,5 @@ export async function notifyAlreadySubmitted(
   jobId: string,
   ownerUid: TranscriptionJob['uid'],
 ): Promise<void> {
-  const cb = queueRuntime.transcriptionCallbacks;
-  if (!cb || !cardBelongsToActiveSession(ownerUid)) return;
-  try {
-    await cb.onAlreadySubmitted(jobId);
-  } catch (e) {
-    Sentry.captureException(e, { tags: { flow: 'onAlreadySubmitted' } });
-  }
+  await notifyActiveSessionAsync(ownerUid, 'onAlreadySubmitted', callbacks => callbacks.onAlreadySubmitted(jobId));
 }

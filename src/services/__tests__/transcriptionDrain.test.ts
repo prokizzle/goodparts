@@ -29,6 +29,7 @@ jest.mock('expo-network', () => {
   };
 });
 let drain: typeof import('../transcriptionDrain');
+let notifications: typeof import('../transcriptionDrain/notifications');
 let runtime: typeof import('../transcriptionQueueRuntime')['queueRuntime'];
 let uid: string | null;
 let callbacks: jest.Mocked<TranscriptionCallbacks>;
@@ -49,6 +50,7 @@ beforeEach(() => {
   {
     runtime = require('../transcriptionQueueRuntime').queueRuntime;
     drain = require('../transcriptionDrain');
+    notifications = require('../transcriptionDrain/notifications');
   }
   uid = 'u1';
   callbacks = {
@@ -94,18 +96,27 @@ it('defers unauthenticated work and parks another account’s take', async () =>
   expect(runtime.persistedJobs).toHaveLength(1);
   expect(engine.prepare).not.toHaveBeenCalled();
 });
-it('contains callback failures and never notifies a missing or different session', () => {
+it('contains active-session callback failures and never notifies a missing or different session', async () => {
   callbacks.onPending.mockImplementation(() => { throw new Error('pending'); });
   callbacks.onFailed.mockImplementation(() => { throw new Error('failed'); });
+  callbacks.onOffline.mockImplementation(() => { throw new Error('offline'); });
+  callbacks.onAlreadySubmitted.mockRejectedValue(new Error('already submitted'));
   const job = { jobId: '1', durationSec: 10, promptId: null, createdAt: 100, uid: 'u1' };
   drain.notifyPending(job);
   drain.notifyFailed('1', 'failed', 'u1');
-  expect(mockCapture).toHaveBeenCalledTimes(2);
-  uid = 'u2'; drain.notifyPending(job); drain.notifyFailed('1', 'failed', 'u1');
+  notifications.notifyOffline('1', 'u1');
+  await notifications.notifyAlreadySubmitted('1', 'u1');
+  expect(mockCapture).toHaveBeenCalledTimes(4);
+  uid = 'u2';
+  drain.notifyPending(job); drain.notifyFailed('1', 'failed', 'u1'); notifications.notifyOffline('1', 'u1');
+  await notifications.notifyAlreadySubmitted('1', 'u1');
   runtime.transcriptionCallbacks = null;
-  drain.notifyPending(job); drain.notifyFailed('1', 'failed', 'u1');
+  drain.notifyPending(job); drain.notifyFailed('1', 'failed', 'u1'); notifications.notifyOffline('1', 'u1');
+  await notifications.notifyAlreadySubmitted('1', 'u1');
   expect(callbacks.onPending).toHaveBeenCalledTimes(1);
   expect(callbacks.onFailed).toHaveBeenCalledTimes(1);
+  expect(callbacks.onOffline).toHaveBeenCalledTimes(1);
+  expect(callbacks.onAlreadySubmitted).toHaveBeenCalledTimes(1);
 });
 // GOO-910: the pending card carries the subject the take is about, from the job.
 it('hands the pending card the job\'s subject, and null for a take about nothing', () => {
