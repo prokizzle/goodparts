@@ -5,7 +5,7 @@ import { selectDisplayEntries, selectGeneratedPrompts } from '../store/journalSt
 import { onboardingSeedFor } from '../store/onboardingSeedGate';
 import { getOnboardingProfile, subscribeOnboardingProfile, type OnboardingProfile } from '../services/onboardingProfile';
 import { filterRecordAnswerablePrompts, withoutPendingTakePrompts, type PromptOption } from '../components/journal/promptGenerator';
-import { selectHomePromptOptions, subjectsAnsweredToday } from '../components/journal/homePromptOptions';
+import { promptOptionKey, selectHomePromptOptions, subjectsAnsweredToday } from '../components/journal/homePromptOptions';
 import { firstSessionPrompt } from '../components/journal/firstSessionPrompt';
 import { localDayNumber, msUntilNextLocalDay } from '../utils/localDay';
 
@@ -16,6 +16,8 @@ export { localDayNumber, msUntilNextLocalDay };
 export interface HomePromptOptions {
   /** One per home card, in the card order (see useHomePromptOptionsSource). */
   options: PromptOption[];
+  /** True after the account's onboarding seed read has settled. */
+  ready: boolean;
 }
 
 /** The one app-wide instance, provided by HomePromptOptionsProvider. */
@@ -78,6 +80,7 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
   // options below, so the seed self-retires. Until the read resolves, the daily pick comes from
   // the general pool, and every screen sees that same pick.
   const [onboardingSeed, setOnboardingSeed] = useState<OnboardingProfile | null>(null);
+  const [onboardingSeedReady, setOnboardingSeedReady] = useState(false);
   // Re-read on an account change as well as on mount. The profile is one device-wide record,
   // and `onboardingSeedFor` below withholds it from any account other than the one that gave
   // the answers, so a stale read taken for the previous account must not linger (GOO-556).
@@ -89,13 +92,20 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
   // A newer read supersedes an older one, whatever started it: `active` drops the older result.
   useEffect(() => {
     let active = true;
+    setOnboardingSeedReady(false);
     void getOnboardingProfile().then(
       (profile) => {
-        if (active) setOnboardingSeed(profile);
+        if (active) {
+          setOnboardingSeed(profile);
+          setOnboardingSeedReady(true);
+        }
       },
       // A failed read carries no seed. The options are complete without one.
       () => {
-        if (active) setOnboardingSeed(null);
+        if (active) {
+          setOnboardingSeed(null);
+          setOnboardingSeedReady(true);
+        }
       },
     );
     return () => {
@@ -139,5 +149,29 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
   // that starts on the day's card retires it at once, and a discarded one brings it back.
   const answeredToday = subjectsAnsweredToday({ entries: storedEntries, pendingTakes, localDay });
   const options = selectHomePromptOptions({ serverPrompts, generated, localDay, firstSession, answeredToday });
-  return { options };
+  useEffect(() => {
+    try {
+      const { getAppLock } = require('../services/appLockPreferences') as typeof import('../services/appLockPreferences');
+      void getAppLock()
+        // A failed lock read must not publish personalized text into a widget snapshot.
+        .catch(() => ({ enabled: true }))
+        .then((lock) => {
+          const { initializeCuriosityWidget } = require('../services/curiosityWidget') as typeof import('../services/curiosityWidget');
+          return initializeCuriosityWidget(lock);
+        })
+        .catch(() => {});
+    } catch {
+      // A build without the widget extension remains usable.
+    }
+  }, []);
+  useEffect(() => {
+    const daily = options[options.length - 1];
+    try {
+      const { updateCuriosityWidgetPrompt } = require('../services/curiosityWidget') as typeof import('../services/curiosityWidget');
+      updateCuriosityWidgetPrompt(onboardingSeedReady && daily ? { key: promptOptionKey(daily), text: daily.text } : null);
+    } catch {
+      // A build without the widget extension remains usable.
+    }
+  }, [onboardingSeedReady, options]);
+  return { options, ready: onboardingSeedReady };
 }

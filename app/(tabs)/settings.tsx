@@ -92,6 +92,7 @@ export default function SettingsTab() {
   const [accountResolved, setAccountResolved] = useState(false);
   const [reminderSummary, setReminderSummary] = useState('Off');
   const [appLockOn, setAppLockOn] = useState(false);
+  const [curiosityWidgetOn, setCuriosityWidgetOn] = useState(false);
   const [textSize, setTextSize] = useState<TextSize>('medium');
   // The transcription choice lives in a module cache (not AsyncStorage-loaded here), so
   // mirror it into state and refresh on focus — otherwise the row subtitle can stay stale
@@ -126,6 +127,10 @@ export default function SettingsTab() {
         setAccountResolved(true);
         setReminderSummary(formatReminderSummary(rem));
         setAppLockOn(lock.enabled);
+        void import('../../src/services/curiosityWidget')
+          .then(({ getCuriosityWidgetEnabled }) => getCuriosityWidgetEnabled())
+          .then(setCuriosityWidgetOn)
+          .catch(() => setCuriosityWidgetOn(false));
         setTextSize(appearance.textSize);
         setEyesClosedEnabled(isEyesClosedRecordingEnabled());
       });
@@ -344,6 +349,8 @@ export default function SettingsTab() {
         return { ...base, value: accountBackupStatus(account, uid, accountResolved).value };
       case 'applock':
         return { ...base, value: appLockOn ? 'On' : 'Off', onPress: nav };
+      case 'curiosity-widget':
+        return { ...base, value: curiosityWidgetOn ? 'On' : 'Off', onPress: nav };
       case 'subscription':
         return { ...base, subtitle: sub.subtitle, badge: sub.badge, onPress: handleManageSubscription };
       case 'restore':
@@ -457,6 +464,7 @@ export default function SettingsTab() {
                 // Account deletion only works on the Supabase backend; hide the row
                 // in Firebase mode where accountAuth.deleteAccount() is a no-op.
                 .filter((row) => row.key !== 'delete-account' || USE_SUPABASE)
+                .filter((row) => row.key !== 'curiosity-widget' || Platform.OS === 'ios')
                 // The transcription engine choice only matters when cloud is enabled AND
                 // on-device is selectable. Off in either direction there is nothing to
                 // switch between, and a row that opens a one-option screen is worse than

@@ -381,6 +381,24 @@ describe('PromptDetail, account changes', () => {
 });
 
 describe('PromptDetail, resolving the key', () => {
+  it('waits for onboarding data before recording a cold widget launch', async () => {
+    const seed: OnboardingProfile = { firstPart: 'Inner Critic', focus: 'stress', seededAt: null, capturedForUid: 'u1' };
+    const day = pinDay((d) => homeOption(d, 'daily', { seed })?.text !== homeOption(d, 'daily')?.text);
+    const seedText = homeOption(day, 'daily', { seed })!.text;
+    let resolveSeed: (p: OnboardingProfile) => void = () => {};
+    mockGetProfile.mockReturnValue(new Promise<OnboardingProfile>((resolve) => { resolveSeed = resolve; }));
+    mockRoute.record = '1';
+
+    await renderUnsettled();
+    expect(mockBeginRecord).not.toHaveBeenCalled();
+
+    await act(async () => resolveSeed(seed));
+
+    expect(screen.getByRole('header').props.children).toBe(seedText);
+    expect(mockBeginRecord).toHaveBeenCalledWith(null, recordOpts(seedText, null, 'daily'));
+    expect(mockRoute.setParams).toHaveBeenCalledWith({ record: undefined });
+  });
+
   it('(a) resolves a local key before the onboarding seed arrives, to the pick home shows, and keeps it', async () => {
     const seed: OnboardingProfile = { firstPart: 'Inner Critic', focus: 'stress', seededAt: null, capturedForUid: 'u1' };
     const day = pinDay((d) => homeOption(d, 'daily', { seed })?.text !== homeOption(d, 'daily')?.text);

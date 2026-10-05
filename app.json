@@ -63,7 +63,17 @@
       [
         "expo-widgets",
         {
-          "enablePushNotifications": true
+          "enablePushNotifications": true,
+          "widgets": [
+            {
+              "name": "CuriosityQuestionWidget",
+              "displayName": "Today's question",
+              "description": "A gentle question from GoodParts, ready when you are.",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium"]
+              }
+            }
+          ]
         }
       ],
       [

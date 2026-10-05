@@ -70,6 +70,8 @@ export default function AppLockScreen() {
           Alert.alert('Not available', APP_LOCK_UNAVAILABLE_MESSAGE);
         } else if (result.reason === 'error') {
           // The service reports native/storage failures as a result, not a throw.
+          const stored = await getAppLock().catch(() => null);
+          if (stored) setEnabled(stored.enabled);
           setError(TOGGLE_FAILED);
         }
         return;

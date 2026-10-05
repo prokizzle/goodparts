@@ -9,6 +9,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getOnboardingProfile, saveOnboardingProfile, type OnboardingProfile } from '../../services/onboardingProfile';
 import { findPromptOption, selectHomePromptOptions } from '../../components/journal/homePromptOptions';
 import { firstSessionPrompt } from '../../components/journal/firstSessionPrompt';
+import * as appLockPreferences from '../../services/appLockPreferences';
 import { filterRecordAnswerablePrompts, generatePrompts, type PromptSeed } from '../../components/journal/promptGenerator';
 
 // A real zustand store in the journal store's place, so a state change re-renders the hook
@@ -89,6 +90,14 @@ afterEach(() => {
 });
 
 describe('localDayNumber', () => {
+  it('initializes widget privacy in the locked state if the app-lock preference cannot be read', async () => {
+    const read = jest.spyOn(appLockPreferences, 'getAppLock').mockRejectedValue(new Error('storage unavailable'));
+    const { unmount } = await renderOptions();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(read).toHaveBeenCalled();
+    unmount();
+  });
+
   it('turns at local midnight, not at UTC midnight', () => {
     const now = BASE_MS;
     const offsetMs = new Date(now).getTimezoneOffset() * 60_000;
@@ -231,18 +240,20 @@ describe('useHomePromptOptions', () => {
     expect(mockGetProfile).toHaveBeenCalledTimes(1);
   });
 
-  it('carries no seed until the seed read resolves, then carries it', async () => {
+  it('keeps widget prompt data unready through a delayed onboarding read, then publishes a stable prompt', async () => {
     const day = pinDay(seedChangesPick('u1'));
     const read = deferred<OnboardingProfile | null>();
     mockGetProfile.mockReturnValue(read.promise);
 
     const { result } = await renderOptions();
 
+    expect(result.current.ready).toBe(false);
     expect(result.current.options).toEqual(emptyStoreOptions(day, null));
 
     await act(async () => read.resolve(seedFor('u1')));
 
     expect(result.current.options).toEqual(emptyStoreOptions(day, seedFor('u1')));
+    expect(result.current.ready).toBe(true);
   });
 
   it('carries no seed when the seed read rejects', async () => {

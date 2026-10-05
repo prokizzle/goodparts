@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { updateCuriosityWidgetAppLock } from './curiosityWidget';
 
 const APP_LOCK_KEY = 'goodparts:applock';
 
@@ -14,4 +15,5 @@ export async function getAppLock(): Promise<AppLockPrefs> {
 
 export async function setAppLockEnabled(enabled: boolean): Promise<void> {
   await AsyncStorage.setItem(APP_LOCK_KEY, enabled ? 'true' : 'false');
+  await updateCuriosityWidgetAppLock(enabled);
 }

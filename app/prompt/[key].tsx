@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,6 +19,7 @@ import {
 import { detailQuotes, entryExcerpt } from '../../src/components/journal/promptDetailModel';
 import { recordPillFill } from '../../src/components/journal/promptCards/PromptCard.styles';
 import type { PromptOption } from '../../src/components/journal/promptGenerator';
+import { widgetPromptLaunch } from '../../src/components/journal/widgetPromptLaunch';
 import { partRoleLabel } from '../../src/components/partRoleGlyph';
 import { mentionSubtypeLabel } from '../../src/components/mention/mentionLabel';
 import { useHomePromptOptions } from '../../src/hooks/useHomePromptOptions';
@@ -61,6 +62,7 @@ const ANSWERED_VIEW: PromptView = { kind: 'answered' };
 /** The view, and what this screen's Record calls before it asks for a take (see usePromptView). */
 interface PromptViewState {
   view: PromptView;
+  promptDataReady: boolean;
   /** Withdraw an earlier take's proof for the key, whatever the tap comes to. */
   retake: () => void;
   /**
@@ -150,8 +152,8 @@ interface TakeState {
  * part or mention id, which the new account's submit rejects, and the new account tapped no
  * card. A first uid after none (the store hydrating) is not a switch.
  */
-function usePromptView(key: string, take: TakeState): PromptViewState {
-  const { options } = useHomePromptOptions();
+function usePromptView(key: string, take: TakeState, deferResolutionUntilReady = false): PromptViewState {
+  const { options, ready } = useHomePromptOptions();
   const uid = useJournalStore((s) => s.uid);
   const live = findPromptOption(options, key);
   const [pinned, setPinned] = useState<Resolution | null>(null);
@@ -167,7 +169,7 @@ function usePromptView(key: string, take: TakeState): PromptViewState {
       setRecordedFor(null);
     }
   } else {
-    if (held === null) {
+    if (held === null && (!deferResolutionUntilReady || ready)) {
       const next = live !== null ? { key, option: live } : null;
       if (next !== null || pinned !== null) setPinned(next);
     }
@@ -178,10 +180,10 @@ function usePromptView(key: string, take: TakeState): PromptViewState {
   }
   const retake = useCallback(() => setRecordedFor(null), []);
   const option = held ? held.option : live;
-  if (option === null) return { view: CLOSED_VIEW, retake, answerSaved: false };
+  if (option === null) return { view: CLOSED_VIEW, retake, answerSaved: false, promptDataReady: ready };
   const answered = answersOnce(option) && recordedFor === key && !take.takeInFlight && take.takeOutcomes[key] !== 'failed';
   const answerSaved = answersOnce(option) && recordedFor === key && take.takeOutcomes[key] === 'saved';
-  return { view: answered ? ANSWERED_VIEW : { kind: 'open', option }, retake, answerSaved };
+  return { view: answered ? ANSWERED_VIEW : { kind: 'open', option }, retake, answerSaved, promptDataReady: ready };
 }
 
 /**
@@ -189,7 +191,7 @@ function usePromptView(key: string, take: TakeState): PromptViewState {
  * much context as the question itself reveals, and a Record button.
  */
 export default function PromptDetail() {
-  const { key } = useLocalSearchParams<{ key: string }>();
+  const { key, record } = useLocalSearchParams<{ key: string; record?: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors, type } = useTheme();
@@ -198,7 +200,11 @@ export default function PromptDetail() {
   const mentions = useJournalStore((s) => s.mentions);
   const { allGranted, refresh: refreshPermission } = usePermissions();
   const { recording, takeInFlight, activePromptKey, error, hint, beginRecord, takeOutcomes, handOffRecordTap } = useRecording();
-  const { view, retake, answerSaved } = usePromptView(key, { recording, takeInFlight, activePromptKey, takeOutcomes });
+  const { view, promptDataReady, retake, answerSaved } = usePromptView(
+    key,
+    { recording, takeInFlight, activePromptKey, takeOutcomes },
+    record === '1',
+  );
   // Speaks a blocked start's status, which is otherwise only drawn under Record (GOO-726). Back
   // while the start is still opening the mic hands its answer to the provider (GOO-732).
   const noteRecordTap = useBlockedStartAnnouncement({ error, hint, recording, takeInFlight }, handOffRecordTap);
@@ -207,6 +213,36 @@ export default function PromptDetail() {
   useAnnounceOnEnter(answerSaved, ANSWERED_TITLE);
   // Opt-in (GOO-739): read the question aloud, then record. Off unless turned on in Settings.
   const readAloud = useSyncExternalStore(subscribeReadPromptsAloud, isReadPromptsAloudEnabled, isReadPromptsAloudEnabled);
+  const handledWidgetLaunch = useRef(false);
+  useEffect(() => {
+    if (record !== '1') {
+      handledWidgetLaunch.current = false;
+      return;
+    }
+    const launch = widgetPromptLaunch({
+      requested: record === '1',
+      handled: handledWidgetLaunch.current,
+      promptDataReady,
+      promptAvailable: view.kind === 'open',
+      permissionGranted: allGranted === true,
+      recording,
+      takeInFlight,
+    });
+    if (launch === 'ignore' || launch === 'wait') return;
+    handledWidgetLaunch.current = true;
+    router.setParams({ record: undefined });
+    if (launch === 'consume' || view.kind !== 'open') return;
+    void stopInsightSpeech(`prompt:${key}`).catch(() => {});
+    retake();
+    const onStart = () => noteRecordTap('dispatched');
+    beginRecord(view.option.id, {
+      promptText: view.option.text,
+      subject: view.option.subject,
+      promptKey: key,
+      onStart,
+      onRefused: noteRecordTap,
+    });
+  }, [allGranted, beginRecord, key, noteRecordTap, promptDataReady, record, recording, retake, router, takeInFlight, view]);
 
   const back = (
     <TouchableOpacity

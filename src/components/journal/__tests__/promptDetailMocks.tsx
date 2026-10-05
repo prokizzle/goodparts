@@ -35,8 +35,10 @@ export const mockRoute = {
   // Mutable, so a test can hand the same screen instance a new key, as a parameter update in
   // place does.
   key: 'daily',
+  record: undefined as string | undefined,
   push: jest.fn(),
   back: jest.fn(),
+  setParams: jest.fn(),
 };
 export const mockMic = {
   granted: true as boolean | null,
@@ -59,8 +61,8 @@ export const mockRecordingStore = create(() => ({ ...IDLE_RECORDING }));
 
 export const promptDetailModuleMocks = {
   expoRouter: () => ({
-    useLocalSearchParams: () => ({ key: mockRoute.key }),
-    useRouter: () => ({ push: mockRoute.push, back: mockRoute.back, replace: jest.fn() }),
+    useLocalSearchParams: () => ({ key: mockRoute.key, record: mockRoute.record }),
+    useRouter: () => ({ push: mockRoute.push, back: mockRoute.back, replace: jest.fn(), setParams: mockRoute.setParams }),
   }),
   safeAreaContext: () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }),
   themeContext: () => {
@@ -99,6 +101,7 @@ export function resetPromptDetailMocks() {
   jest.clearAllMocks();
   jest.restoreAllMocks();
   mockRoute.key = 'daily';
+  mockRoute.record = undefined;
   mockMic.granted = true;
   mockMic.accessProps = null;
   mockRecordingStore.setState({ ...IDLE_RECORDING }, true);

@@ -1,10 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getAppLock, setAppLockEnabled, DEFAULT_APP_LOCK } from '../appLockPreferences';
+import { updateCuriosityWidgetAppLock } from '../curiosityWidget';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn(),
   setItem: jest.fn(),
 }));
+jest.mock('../curiosityWidget', () => ({ updateCuriosityWidgetAppLock: jest.fn().mockResolvedValue(undefined) }));
 
 const getItem = AsyncStorage.getItem as jest.Mock;
 const setItem = AsyncStorage.setItem as jest.Mock;
@@ -36,10 +38,12 @@ describe('setAppLockEnabled', () => {
   it('writes "true" when enabling', async () => {
     await setAppLockEnabled(true);
     expect(setItem).toHaveBeenCalledWith('goodparts:applock', 'true');
+    expect(updateCuriosityWidgetAppLock).toHaveBeenCalledWith(true);
   });
 
   it('writes "false" when disabling', async () => {
     await setAppLockEnabled(false);
     expect(setItem).toHaveBeenCalledWith('goodparts:applock', 'false');
+    expect(updateCuriosityWidgetAppLock).toHaveBeenCalledWith(false);
   });
 });

@@ -5,6 +5,16 @@
 - Part Visit and self-finding list readers now validate their shared Visit identity and timing
   fields in one covered parser before mapping stance or label metadata. Cross-kind and partial
   rows remain excluded, and the distinct part-id requirement stays with the part mapper.
+## 2026-10-05 — Add the opt-in daily question widget (GOO-647)
+
+- GoodParts now offers an iOS Home Screen widget that opens the current daily prompt directly
+  into its existing recording flow. App lock and opt-out publish a generic placeholder; the
+  native extension changes the fingerprint and needs a store build. See [Decision 034](../decisions/034-curiosity-widget.md).
+
+  Privacy clears now surface native update failures, prompt data hydrates before widget recording,
+  and a local-midnight timeline expires stale prompt text and its deep link. Failed opt-out
+  updates keep the settings toggle aligned with persisted state, and prompt refreshes no longer
+  cancel pending preference hydration.
 
 ## 2026-10-05 — Clarify recording startup phases
 

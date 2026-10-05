@@ -93,6 +93,12 @@ link back to that entry. A follow-up waits two weeks before another can be offer
 “Stop asking this” retires quote-backs for that subject. Letters, imported entries, and
 crisis-adjacent writing never supply a quote.
 
+**Home-screen question widget (iOS).** When the user opts in, the iPhone Home Screen can show the
+same stable daily question as Home and open its prompt screen directly into recording. The widget
+receives only that question and its opaque prompt key. App lock enabled, opt-out, or unavailable
+prompt data produces a generic placeholder with no launch target (decision 034). This native
+extension requires a store build.
+
 ## Why
 
 The hardest moment in a journalling app is the empty screen. "Record something"
