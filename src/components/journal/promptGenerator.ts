@@ -110,6 +110,38 @@ const PERSON_TEMPLATES: ReadonlyArray<(name: string) => string> = [
   (n) => `When you think of ${n}, which part of you stirs?`,
 ];
 
+type SubjectPromptSource = Exclude<GeneratedPrompt['source'], 'general'>;
+type SubjectPromptKind = Extract<ReflectSubjectRef['kind'], 'part' | 'mention'>;
+
+interface SubjectPromptDefinition {
+  source: SubjectPromptSource;
+  subjectKind: SubjectPromptKind;
+  templates: ReadonlyArray<(name: string) => string>;
+}
+
+/**
+ * Adds the one local prompt each named subject contributes. Parts and people differ
+ * only in their template set and persisted subject vocabulary; keeping that mapping
+ * together prevents either path from drifting in id, source, or subject assembly.
+ */
+function appendSubjectPrompts<T extends { id: string; name?: string }>(
+  out: GeneratedPrompt[],
+  subjects: readonly T[],
+  definition: SubjectPromptDefinition,
+): void {
+  subjects.forEach((subject) => {
+    const name = (subject.name ?? '').trim();
+    if (!name) return;
+    const template = templateFor(definition.templates, subject.id);
+    out.push({
+      id: `${definition.source}:${subject.id}`,
+      text: template(name),
+      source: definition.source,
+      subject: { kind: definition.subjectKind, id: subject.id },
+    });
+  });
+}
+
 /**
  * A 32-bit FNV-1a hash of `text`, finished with murmur3's fmix32. Not for security: it only has
  * to spread ids evenly and give the same number for the same text on every device and every
@@ -165,28 +197,15 @@ export function generatePrompts(
 ): GeneratedPrompt[] {
   const out: GeneratedPrompt[] = [];
 
-  parts.forEach((p) => {
-    const name = (p.name ?? '').trim();
-    if (!name) return;
-    const tpl = templateFor(PART_TEMPLATES, p.id);
-    out.push({
-      id: `part:${p.id}`,
-      text: tpl(name),
-      source: 'part',
-      subject: { kind: 'part', id: p.id },
-    });
+  appendSubjectPrompts(out, parts, {
+    source: 'part',
+    subjectKind: 'part',
+    templates: PART_TEMPLATES,
   });
-
-  people.forEach((m) => {
-    const name = (m.name ?? '').trim();
-    if (!name) return;
-    const tpl = templateFor(PERSON_TEMPLATES, m.id);
-    out.push({
-      id: `person:${m.id}`,
-      text: tpl(name),
-      source: 'person',
-      subject: { kind: 'mention', id: m.id },
-    });
+  appendSubjectPrompts(out, people, {
+    source: 'person',
+    subjectKind: 'mention',
+    templates: PERSON_TEMPLATES,
   });
 
   // Onboarding seed fallback — only when the real parts→people templating above

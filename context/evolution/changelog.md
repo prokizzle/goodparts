@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-05 — Share local prompt subject assembly
+
+- Part and person prompt generation now use one covered helper for blank-name filtering,
+  deterministic template choice, prompt ids, and persisted subject references. The two explicit
+  definitions retain their distinct template sets and `part`/`mention` vocabulary; prompt order
+  and output remain unchanged.
+  
 ## 2026-10-05 — Make deferred merge notice debt explicit
 
 - The anonymous-merge retry now stores deferred `claim_not_found` notices as one count per
