@@ -165,4 +165,9 @@ describe('promptCardBodyLabel', () => {
     expect(promptCardBodyLabel('What did Teddy say?', 'From your recent entries', true))
       .toBe('New. What did Teddy say?, From your recent entries');
   });
+
+  it('includes the quoted source line in the accessible card name', () => {
+    expect(promptCardBodyLabel('What feels different now?', 'From your recent entries', false, 'The meeting kept me up.'))
+      .toBe('What feels different now?, quote: The meeting kept me up., From your recent entries');
+  });
 });

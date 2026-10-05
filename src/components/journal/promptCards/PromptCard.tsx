@@ -23,6 +23,8 @@ export interface PromptCardProps {
   /** Opens the prompt detail screen (`/prompt/[key]`) for this card's key. Absent: the
    *  headline and provenance are plain text. */
   onOpen?: (key: string) => void;
+  /** Opens the earlier entry grounding a quote-back prompt (GOO-757). */
+  onOpenSource?: (entryId: string) => void;
   /** Retire a server prompt (GOO-392). Offered only for a prompt with a server row. */
   onDismiss: (promptId: string) => void;
   /** The recording flow's error or hint, when this card's Record raised it. Shown under
@@ -40,6 +42,7 @@ export function PromptCard({
   takeInFlight,
   onRecord,
   onOpen,
+  onOpenSource,
   onDismiss,
   recordStatus,
   isNew = false,
@@ -49,6 +52,7 @@ export function PromptCard({
   // A local prompt (the daily one, a first-session lead) has no server row to retire, so it
   // gets no menu at all: an absent control reads as nothing, one that no-ops reads as broken.
   const serverId = option.id;
+  const quoteSourceEntryId = option.quoteBack?.sourceEntryId;
 
   // The question leads and the provenance line sits under it (spec, "Prompt card").
   const bodyText = (
@@ -59,6 +63,7 @@ export function PromptCard({
         </View>
       )}
       <Text style={styles.headline}>{option.text}</Text>
+      {option.quoteBack && <Text style={styles.quoteBack}>“{option.quoteBack.quotedSnippet}”</Text>}
       <Text style={styles.provenance} numberOfLines={2}>
         {provenance}
       </Text>
@@ -77,7 +82,7 @@ export function PromptCard({
           <Pressable
             onPress={() => onOpen(promptOptionKey(option))}
             accessibilityRole="button"
-            accessibilityLabel={promptCardBodyLabel(option.text, provenance, isNew)}
+            accessibilityLabel={promptCardBodyLabel(option.text, provenance, isNew, option.quoteBack?.quotedSnippet)}
             accessibilityHint="Opens where this question comes from"
             style={({ pressed }) => [styles.body, pressed && styles.bodyPressed]}
           >
@@ -115,6 +120,17 @@ export function PromptCard({
           </View>
         )}
       </View>
+      {quoteSourceEntryId && onOpenSource && (
+        <TouchableOpacity
+          onPress={() => onOpenSource(quoteSourceEntryId)}
+          accessibilityRole="link"
+          accessibilityLabel="Open the entry this quote came from"
+          style={styles.quoteSource}
+          activeOpacity={ActiveOpacity}
+        >
+          <Text style={styles.quoteSourceLabel}>From an earlier entry</Text>
+        </TouchableOpacity>
+      )}
       <View style={styles.actions}>
         <TouchableOpacity
           onPress={() => onRecord(option)}

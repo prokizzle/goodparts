@@ -309,6 +309,7 @@ export default function PromptDetail() {
  * on purpose, so the answer is not steered by what the system believes about it.
  */
 function PromptContext({ option, level, styles }: { option: PromptOption; level: PromptContextLevel; styles: Styles }) {
+  if (option.quoteBack) return <QuoteBackContext quote={option.quoteBack} styles={styles} />;
   const subject = option.subject;
   if (level === 'none' || subject === null) return <NoneLine styles={styles} />;
   if (subject.kind === 'entry') return <EntryContext entryId={subject.id} styles={styles} />;
@@ -318,6 +319,26 @@ function PromptContext({ option, level, styles }: { option: PromptOption; level:
   // not the user's words, and the note can name the person and read into them. A question that
   // does not name the person therefore has nothing of the user's own to show.
   return <NoneLine styles={styles} />;
+}
+
+function QuoteBackContext({ quote, styles }: { quote: NonNullable<PromptOption['quoteBack']>; styles: Styles }) {
+  const router = useRouter();
+  const { colors } = useTheme();
+  return (
+    <View>
+      <SectionHead title="From an earlier entry" />
+      <Text style={styles.quote}>“{quote.quotedSnippet}”</Text>
+      <TouchableOpacity
+        onPress={() => router.push({ pathname: '/entry/[id]', params: { id: quote.sourceEntryId } })}
+        accessibilityRole="link"
+        accessibilityLabel="Open the entry this quote came from"
+        activeOpacity={ActiveOpacity}
+        style={styles.sourceLink}
+      >
+        <Text style={[styles.linkText, { color: colors.accentText }]}>Open source entry</Text>
+      </TouchableOpacity>
+    </View>
+  );
 }
 
 function NoneLine({ styles }: { styles: Styles }) {
@@ -558,6 +579,12 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       gap: Spacing.xs,
       alignSelf: 'flex-start',
       marginTop: Spacing.lg,
+    },
+    sourceLink: {
+      minHeight: HitTarget,
+      justifyContent: 'center',
+      alignSelf: 'flex-start',
+      marginTop: Spacing.sm,
     },
     // A bare fontWeight falls back to the system font; pair it with the loaded bold face
     // (GOO-502).

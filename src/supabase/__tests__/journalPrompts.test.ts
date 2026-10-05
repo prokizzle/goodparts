@@ -111,6 +111,15 @@ describe('loadPrompts', () => {
           payload: { suggestedName: 'Inner Critic', confidence: 0.8, reason: 'same voice' },
           priority: 9,
         }),
+        row({
+          id: 'p3',
+          payload: {
+            source: 'quote_back',
+            subject: { kind: 'part', id: 'part-1' },
+            quoted_snippet: 'The meeting kept me up.',
+            source_entry_id: 'entry-1',
+          },
+        }),
       ],
     });
 
@@ -135,6 +144,22 @@ describe('loadPrompts', () => {
         targetId2: 'part-2',
         payload: { suggestedName: 'Inner Critic', confidence: 0.8, reason: 'same voice' },
         priority: 9,
+        createdAt: '2026-10-01T12:00:00Z',
+      },
+      {
+        id: 'p3',
+        type: 'reflect',
+        text: 'What did the critic want?',
+        targetKind: 'part',
+        targetId: 'part-1',
+        targetId2: null,
+        payload: {
+          source: 'quote_back',
+          subject: { kind: 'part', id: 'part-1' },
+          quotedSnippet: 'The meeting kept me up.',
+          sourceEntryId: 'entry-1',
+        },
+        priority: 5,
         createdAt: '2026-10-01T12:00:00Z',
       },
     ]);

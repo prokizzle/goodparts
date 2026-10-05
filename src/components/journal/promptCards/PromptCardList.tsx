@@ -27,6 +27,8 @@ export interface PromptCardListProps {
   onRecord: (option: PromptOption) => void;
   /** Opens the prompt detail screen for a card's key. Absent: each card's body is plain text. */
   onOpen?: (key: string) => void;
+  /** Opens the owner-scoped entry quoted by a follow-up prompt. */
+  onOpenSource?: (entryId: string) => void;
   onDismiss: (promptId: string) => void;
   /** Rendered under the Record of the card with this key, and in no other card. */
   recordStatus?: PromptCardRecordStatus;
@@ -46,6 +48,7 @@ export function PromptCardList({
   takeInFlight,
   onRecord,
   onOpen,
+  onOpenSource,
   onDismiss,
   recordStatus,
   newIds,
@@ -67,6 +70,7 @@ export function PromptCardList({
             takeInFlight={takeInFlight}
             onRecord={onRecord}
             onOpen={onOpen}
+            onOpenSource={onOpenSource}
             onDismiss={onDismiss}
             recordStatus={recordStatus?.key === key ? recordStatus.node : undefined}
             isNew={option.id !== null && newIds?.has(option.id) === true}

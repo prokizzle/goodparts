@@ -69,6 +69,21 @@ describe('buildPromptOptions', () => {
     ]);
   });
 
+  it('carries a validated quote-back excerpt and source entry to the card option', () => {
+    expect(buildPromptOptions([{
+      id: 'pr1',
+      text: 'What feels different about this now?',
+      targetKind: 'person',
+      targetId: 'm1',
+      payload: { source: 'quote_back', quotedSnippet: 'The meeting kept me up.', sourceEntryId: 'e1' },
+    }], { text: 'Daily reflection', subject: null })[0]).toEqual({
+      id: 'pr1',
+      text: 'What feels different about this now?',
+      subject: { kind: 'mention', id: 'm1' },
+      quoteBack: { quotedSnippet: 'The meeting kept me up.', sourceEntryId: 'e1' },
+    });
+  });
+
   // GOO-716: the fallback used to arrive as bare text, so the daily prompt that names a
   // part ("What is the Critic trying to protect you from?") always saved with no subject.
   it('keeps the daily fallback’s subject so a take is stored against the part it names', () => {

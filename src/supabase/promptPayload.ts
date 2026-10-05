@@ -17,6 +17,10 @@ export interface PromptPayload {
   entryId?: string;
   /** Which writer raised it, e.g. `relationship_guard` or `analyze`. */
   source?: string;
+  /** Quote-back data is shown only with its owner-scoped source entry link (GOO-757). */
+  subject?: { kind: 'part' | 'person' | 'situation'; id: string };
+  quotedSnippet?: string;
+  sourceEntryId?: string;
 }
 
 function asObject(value: unknown): Record<string, unknown> | null {
@@ -47,5 +51,15 @@ export function parsePromptPayload(value: unknown): PromptPayload | null {
   if (entryId) out.entryId = entryId;
   const source = str(v.source);
   if (source !== undefined) out.source = source;
+  const subject = asObject(v.subject);
+  const kind = str(subject?.kind);
+  const subjectId = str(subject?.id)?.trim();
+  if ((kind === 'part' || kind === 'person' || kind === 'situation') && subjectId) {
+    out.subject = { kind, id: subjectId };
+  }
+  const quotedSnippet = str(v.quoted_snippet)?.trim();
+  if (source === 'quote_back' && quotedSnippet && quotedSnippet.length <= 180) out.quotedSnippet = quotedSnippet;
+  const sourceEntryId = str(v.source_entry_id)?.trim();
+  if (source === 'quote_back' && sourceEntryId) out.sourceEntryId = sourceEntryId;
   return out;
 }

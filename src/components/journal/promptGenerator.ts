@@ -302,6 +302,8 @@ export interface PromptOption {
    * nothing — a general or seed daily fallback, or a server prompt with no target.
    */
   subject: ReflectSubjectRef | null;
+  /** Quote-back source, if this server prompt was built from earlier writing (GOO-757). */
+  quoteBack?: { quotedSnippet: string; sourceEntryId: string };
 }
 
 /**
@@ -316,6 +318,11 @@ export interface PromptOptionSource {
   /** `prompts.target_kind` — 'part' | 'person', or null for an untargeted prompt. */
   targetKind?: string | null;
   targetId?: string | null;
+  payload?: {
+    source?: string;
+    quotedSnippet?: string;
+    sourceEntryId?: string;
+  } | null;
 }
 
 /**
@@ -351,6 +358,9 @@ export function buildPromptOptions(
       // only to the promoted one would make the same prompt save differently
       // depending on which day it was tapped.
       subject: promptTargetSubject(p.targetKind, p.targetId),
+      ...(p.payload?.source === 'quote_back' && p.payload.quotedSnippet && p.payload.sourceEntryId
+        ? { quoteBack: { quotedSnippet: p.payload.quotedSnippet, sourceEntryId: p.payload.sourceEntryId } }
+        : {}),
     }));
   return [
     ...(lead ? [lead] : []),

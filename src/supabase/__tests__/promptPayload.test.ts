@@ -40,6 +40,30 @@ describe('parsePromptPayload', () => {
     expect(parsePromptPayload({ reason: 'r', entryId: 'entry-1' })?.entryId).toBe('entry-1');
   });
 
+  it('reads only bounded quote-back data with a known subject and source entry', () => {
+    expect(parsePromptPayload({
+      source: 'quote_back',
+      subject: { kind: 'situation', id: 'subject-1' },
+      quoted_snippet: 'I kept replaying the meeting.',
+      source_entry_id: 'entry-1',
+    })).toEqual({
+      source: 'quote_back',
+      subject: { kind: 'situation', id: 'subject-1' },
+      quotedSnippet: 'I kept replaying the meeting.',
+      sourceEntryId: 'entry-1',
+    });
+  });
+
+  it('drops malformed or oversized quote-back fields', () => {
+    const payload = parsePromptPayload({
+      source: 'quote_back',
+      subject: { kind: 'unknown', id: 'subject-1' },
+      quoted_snippet: 'x'.repeat(181),
+      source_entry_id: 'entry-1',
+    });
+    expect(payload).toEqual({ source: 'quote_back', sourceEntryId: 'entry-1' });
+  });
+
   it('drops a blank entry id', () => {
     expect(parsePromptPayload({ reason: 'r', entryId: '  ' })?.entryId).toBeUndefined();
   });

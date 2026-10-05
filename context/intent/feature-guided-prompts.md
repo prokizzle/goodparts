@@ -86,6 +86,13 @@ daily question, while exploring first lands on Home and leaves prompts available
 it, so the list updates on its own while the app is open — a new prompt appears
 without needing a relaunch or a pull-to-refresh.
 
+**Quote-back follow-ups.** After at least three settled appearances across two weeks, the
+worker may invite the user to revisit a subject with an exact line from an earlier entry.
+The quote must match the original transcript, come from an entry at least two weeks old, and
+link back to that entry. A follow-up waits two weeks before another can be offered; choosing
+“Stop asking this” retires quote-backs for that subject. Letters, imported entries, and
+crisis-adjacent writing never supply a quote.
+
 ## Why
 
 The hardest moment in a journalling app is the empty screen. "Record something"
@@ -154,6 +161,9 @@ homework.
 - The onboarding answer used to seed prompts never appears in the parts catalogue.
 - Newly generated prompts become available while the app is open, without a
   relaunch.
+- A subject with three or more distinct appearances across at least two weeks may receive a
+  quote-back prompt using a transcript-verified line from an entry at least two weeks old;
+  the quote links to its source entry, and dismissed quote-backs are not regenerated.
 
 **What is new.** A server prompt that arrived since Home was last seen wears a
 small "New" chip, and its card's accessible name starts with "New.". Prompts are

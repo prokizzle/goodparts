@@ -86,6 +86,24 @@ export const makeStyles = (
       marginTop: Spacing.sm,
       color: colors.textSecondary,
     },
+    quoteBack: {
+      ...type.body,
+      marginTop: Spacing.sm,
+      paddingLeft: Spacing.md,
+      borderLeftWidth: 2,
+      borderLeftColor: colors.hairline,
+      color: colors.textSecondary,
+    },
+    quoteSource: {
+      alignSelf: 'flex-start',
+      marginTop: Spacing.sm,
+      minHeight: HitTarget,
+      justifyContent: 'center',
+    },
+    quoteSourceLabel: {
+      ...type.microWide,
+      color: colors.accentText,
+    },
     // A fill change rather than an opacity nudge, the same press language as the surfaces
     // (GOO-440).
     bodyPressed: {

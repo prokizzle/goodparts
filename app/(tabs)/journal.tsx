@@ -360,6 +360,7 @@ export default function JournalTab() {
           takeInFlight={takeInFlight}
           onRecord={onRecordOption}
           onOpen={(key) => router.push({ pathname: '/prompt/[key]', params: { key } })}
+          onOpenSource={openEntry}
           onDismiss={onDismissPrompt}
           recordStatus={statusAt.at === 'card' ? { key: statusAt.key, node: cardRecordStatus } : undefined}
           newIds={newPromptIds}

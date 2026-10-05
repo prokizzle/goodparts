@@ -88,6 +88,6 @@ export function resolveSubjectInfo(
 
 /** A prompt card body's accessible name: "New." first when the card wears the New chip (GOO-911),
  *  so a screen reader hears the mark the eye sees. */
-export function promptCardBodyLabel(text: string, provenance: string, isNew: boolean): string {
-  return `${isNew ? 'New. ' : ''}${text}, ${provenance}`;
+export function promptCardBodyLabel(text: string, provenance: string, isNew: boolean, quote?: string): string {
+  return `${isNew ? 'New. ' : ''}${text}${quote ? `, quote: ${quote}` : ''}, ${provenance}`;
 }
