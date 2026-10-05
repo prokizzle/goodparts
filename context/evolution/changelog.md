@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-05 — Make deferred merge notice debt explicit
+
+- The anonymous-merge retry now stores deferred `claim_not_found` notices as one count per
+  account rather than a repeated list of identical account records. A later successful reload
+  still fans out one notice for every affected claim, while the retry state now states its real
+  data model directly and avoids repeated list allocation and filtering.
+
 ## 2026-10-04 — Keep existing-account sign-in risk data together
 
 - The two existing-account sign-in refusal paths now build `AnonymousDataWouldBeLostError`

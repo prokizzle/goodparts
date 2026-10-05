@@ -64,7 +64,6 @@ import {
   provesMergeCommitted,
   reloadOwedAfter,
   type ObservableClaimFailure,
-  type OwedClaimNotice,
   type PendingClaimOutcome,
 } from './mergeClaimOutcome';
 
@@ -177,8 +176,14 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
   let cancelFollowUp: (() => void) | null = null;
   /** The account a reload is owed to: rows moved into it, and the reload after did not land. */
   let reloadOwedFor: string | null = null;
-  /** claim_not_found notices waiting for the reload owed to each account. */
-  let owedNotices: OwedClaimNotice[] = [];
+  /**
+   * `claim_not_found` notices waiting for the reload owed to each account.
+   *
+   * Several distinct claims can settle while one reload is failing, so the count is significant:
+   * a later successful reload must publish one notice for each claim. A keyed count makes that
+   * multiplicity explicit without repeatedly allocating and filtering identical `{ uid }` values.
+   */
+  const owedNoticeCounts = new Map<string, number>();
   let pendingPurchaseSync: { uid: string; callback: (uid: string) => void | Promise<void> } | null = null;
   /** Outcomes the notice has already been given. */
   const noticed = new WeakSet<PendingClaimOutcome>();
@@ -194,17 +199,17 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
     const fresh = !noticed.has(outcome);
     noticed.add(outcome);
     const current = deps.currentUid() === uid;
-    const owedForUid = owedNotices.filter((notice) => notice.uid === uid);
+    const owedCount = owedNoticeCounts.get(uid) ?? 0;
     const freshClaimNotFound =
       fresh && outcome.kind === 'spent' && outcome.reason === 'claim_not_found' && !outcome.repeat && !outcome.consumed;
-    const decision = decideClaimNotice(owedForUid[0] ?? null, {
+    const decision = decideClaimNotice(owedCount > 0 ? { uid } : null, {
       uid,
       outcome,
       fresh,
       loadLanded: current ? loadLanded : null,
     });
     if (!current) {
-      owedNotices = [];
+      owedNoticeCounts.clear();
       return;
     }
 
@@ -212,7 +217,7 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
     // several claim_not_found outcomes, and the later successful reload must publish all of them.
     const noticesToPublish =
       decision.publish === 'claim_not_found' && loadLanded === true
-        ? owedForUid.length + (freshClaimNotFound ? 1 : 0)
+        ? owedCount + (freshClaimNotFound ? 1 : 0)
         : decision.publish === null
           ? 0
           : 1;
@@ -220,9 +225,9 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
       for (let i = 0; i < noticesToPublish; i++) deps.onClaimNotice?.(decision.publish!);
     }
     if (loadLanded === true) {
-      owedNotices = owedNotices.filter((notice) => notice.uid !== uid);
+      owedNoticeCounts.delete(uid);
     } else if (freshClaimNotFound) {
-      owedNotices = [...owedNotices, { uid }];
+      owedNoticeCounts.set(uid, owedCount + 1);
     }
   };
 
@@ -243,7 +248,7 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
     const purchaseSync = callbackUid === uid ? onAnonymousClaimed : undefined;
     if (reloadOwedFor !== uid) {
       reloadOwedFor = null;
-      owedNotices = [];
+      owedNoticeCounts.clear();
     }
     const owed = reloadOwedFor !== null;
 
@@ -258,7 +263,7 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
     if (deps.currentUid() !== uid) {
       if (pendingPurchaseSync?.uid === uid) pendingPurchaseSync = null;
       reloadOwedFor = null;
-      owedNotices = [];
+      owedNoticeCounts.clear();
       return { result: 'destination-not-current', followUp: false };
     }
     if (provesMergeCommitted(outcome)) {
