@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-05 — Give Firebase detail reads the shared session boundary
+
+- The Firebase implementations of `loadInsight`, entry parts/persons, parts, and mentions now
+  use the same covered monitored loader as their Supabase counterparts. Their existing document
+  mapping and empty values remain intact, while one helper owns stale-session drops, Sentry
+  reporting, and real-error rethrows across both backends.
+
 ## 2026-10-05 — Share local prompt subject assembly
 
 - Part and person prompt generation now use one covered helper for blank-name filtering,

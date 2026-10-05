@@ -76,6 +76,31 @@ const firestoreLoaders = loaders.filter((l) =>
 const docReads = ['loadInsight', 'loadPart', 'loadMention'];
 const supabaseOnly = loaders.filter((l) => !firestoreLoaders.includes(l));
 
+/** A real Firestore answer for each loader, used to prove stale successful reads are still dropped. */
+function firestoreSuccess(name: string): unknown {
+  if (name === 'loadInsight') {
+    return {
+      exists: () => true,
+      id: 'i1',
+      data: () => ({ type: 'pattern', title: 'Rest', body: 'A quiet observation.', icon: '', priority: 1, isRead: false }),
+    };
+  }
+  if (name === 'loadPart') {
+    return { exists: () => true, id: 'p1', data: () => ({ name: 'Protector', roleCategory: 'manager' }) };
+  }
+  if (name === 'loadMention') {
+    return { exists: () => true, id: 'm1', data: () => ({ name: 'Mina', type: 'person' }) };
+  }
+  return {
+    forEach: (apply: (row: { id: string; data: () => Record<string, unknown> }) => void) => apply({
+      id: 'detail-1',
+      data: () => name === 'loadEntryParts'
+        ? { partId: 'p1', name: 'Protector', roleCategory: 'manager' }
+        : { personId: 'm1', name: 'Mina' },
+    }),
+  };
+}
+
 const sbMock = (name: string) => (sb as unknown as Record<string, jest.Mock>)[name];
 
 beforeEach(() => {
@@ -138,6 +163,15 @@ describe.each(firestoreLoaders)('$name (Firestore)', ({ name, call, empty }) => 
       moveSession();
       throw offline;
     });
+    await expect(call()).resolves.toEqual(empty);
+  });
+
+  it('drops a successful result when the session moved before it arrived', async () => {
+    read().mockImplementationOnce(async () => {
+      moveSession();
+      return firestoreSuccess(name);
+    });
+
     await expect(call()).resolves.toEqual(empty);
   });
 });

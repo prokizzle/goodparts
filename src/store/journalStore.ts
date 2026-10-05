@@ -47,7 +47,6 @@ import {
   MAX_RELOAD,
   PAGE_SIZE,
   RELOAD_TIMEOUT_MS,
-  rethrowUnlessStale,
   sessionUnreadableFrom,
   withStoreTimeout,
 } from './journalStoreHelpers';
@@ -1040,34 +1039,37 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         : { insights: [...state.insights, mapped] }))) return null;
       return mapped;
     }
-    try {
-      const snap = await getDoc(doc(db, 'users', uid, 'insights', insightId));
-      if (!snap.exists()) return null;
-      const data = snap.data();
-      const insight: FSInsight = {
-        id: snap.id,
-        type: data.type || '',
-        title: data.title || '',
-        body: data.body || '',
-        detailBody: typeof data.detailBody === 'string' ? data.detailBody : undefined,
-        icon: data.icon || '',
-        // GOO-438: `|| undefined` (not a hex) — absent lets the theme decide.
-        accentColor: typeof data.accentColor === 'string' && data.accentColor ? data.accentColor : undefined,
-        priority: data.priority || 0,
-        isRead: data.isRead || locallyReadInsightIds.has(snap.id),
-        createdAt: dateFromTimestamp(data.createdAt),
-        evidence: [],
-        parts: [],
-      };
-      // Same session scoping as the Supabase branch above (GOO-556).
-      if (!session.write(() => set((state) => state.insights.some((item) => item.id === insight.id)
-        ? state
-        : { insights: [...state.insights, insight] }))) return null;
-      return insight;
-    } catch (e) {
-      Sentry.captureException(toError(e), { tags: { flow: 'loadInsight', insightId } });
-      return rethrowUnlessStale(e, session, null);
-    }
+    const insight = await loadForCurrentSessionWithMonitoring(
+      async () => {
+        const snap = await getDoc(doc(db, 'users', uid, 'insights', insightId));
+        if (!snap.exists()) return null;
+        const data = snap.data();
+        return {
+          id: snap.id,
+          type: data.type || '',
+          title: data.title || '',
+          body: data.body || '',
+          detailBody: typeof data.detailBody === 'string' ? data.detailBody : undefined,
+          icon: data.icon || '',
+          // GOO-438: `|| undefined` (not a hex) — absent lets the theme decide.
+          accentColor: typeof data.accentColor === 'string' && data.accentColor ? data.accentColor : undefined,
+          priority: data.priority || 0,
+          isRead: data.isRead || locallyReadInsightIds.has(snap.id),
+          createdAt: dateFromTimestamp(data.createdAt),
+          evidence: [],
+          parts: [],
+        } satisfies FSInsight;
+      },
+      session,
+      null,
+      { flow: 'loadInsight', insightId },
+    );
+    if (!insight) return null;
+    // Same session scoping as the Supabase branch above (GOO-556).
+    if (!session.write(() => set((state) => state.insights.some((item) => item.id === insight.id)
+      ? state
+      : { insights: [...state.insights, insight] }))) return null;
+    return insight;
   },
 
   partById: (id: string) => {
@@ -1090,31 +1092,32 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         { flow: 'loadEntryParts', entryId },
       );
     }
-    try {
-      const snap = await getDocs(collection(db, 'users', uid, 'entries', entryId, 'parts'));
-      if (!session.isCurrent()) return [];
-      const entryParts: Array<{
-        partId: string;
-        name: string;
-        roleCategory: string;
-        quote: string | null;
-        sentiment: number | null;
-      }> = [];
-      snap.forEach((d) => {
-        const data = d.data();
-        entryParts.push({
-          partId: data.partId || d.id,
-          name: data.name || '',
-          roleCategory: (data.roleCategory || 'unknown').toLowerCase(),
-          quote: data.quote ?? null,
-          sentiment: typeof data.sentiment === 'number' ? data.sentiment : null,
+    return loadForCurrentSessionWithMonitoring(
+      async () => {
+        const snap = await getDocs(collection(db, 'users', uid, 'entries', entryId, 'parts'));
+        const entryParts: Array<{
+          partId: string;
+          name: string;
+          roleCategory: string;
+          quote: string | null;
+          sentiment: number | null;
+        }> = [];
+        snap.forEach((d) => {
+          const data = d.data();
+          entryParts.push({
+            partId: data.partId || d.id,
+            name: data.name || '',
+            roleCategory: (data.roleCategory || 'unknown').toLowerCase(),
+            quote: data.quote ?? null,
+            sentiment: typeof data.sentiment === 'number' ? data.sentiment : null,
+          });
         });
-      });
-      return entryParts;
-    } catch (e) {
-      Sentry.captureException(toError(e), { tags: { flow: 'loadEntryParts', entryId } });
-      return rethrowUnlessStale(e, session, []);
-    }
+        return entryParts;
+      },
+      session,
+      [],
+      { flow: 'loadEntryParts', entryId },
+    );
   },
 
   loadEntryPersons: async (entryId: string) => {
@@ -1129,23 +1132,24 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         { flow: 'loadEntryPersons', entryId },
       );
     }
-    try {
-      const snap = await getDocs(collection(db, 'users', uid, 'entries', entryId, 'persons'));
-      if (!session.isCurrent()) return [];
-      const entryPersons: Array<{ personId: string | null; name: string; context: string | null }> = [];
-      snap.forEach((d) => {
-        const data = d.data();
-        entryPersons.push({
-          personId: data.personId ?? data.person_id ?? d.id,
-          name: data.name || '',
-          context: data.context ?? null,
+    return loadForCurrentSessionWithMonitoring(
+      async () => {
+        const snap = await getDocs(collection(db, 'users', uid, 'entries', entryId, 'persons'));
+        const entryPersons: Array<{ personId: string | null; name: string; context: string | null }> = [];
+        snap.forEach((d) => {
+          const data = d.data();
+          entryPersons.push({
+            personId: data.personId ?? data.person_id ?? d.id,
+            name: data.name || '',
+            context: data.context ?? null,
+          });
         });
-      });
-      return entryPersons;
-    } catch (e) {
-      Sentry.captureException(toError(e), { tags: { flow: 'loadEntryPersons', entryId } });
-      return rethrowUnlessStale(e, session, []);
-    }
+        return entryPersons;
+      },
+      session,
+      [],
+      { flow: 'loadEntryPersons', entryId },
+    );
   },
 
   loadPartAppearances: async (partId: string, limit?: number) => {
@@ -1181,26 +1185,28 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         { flow: 'loadPart', partId },
       );
     }
-    try {
-      const snap = await getDoc(doc(db, 'users', uid, 'parts', partId));
-      if (!snap.exists() || !session.isCurrent()) return null;
-      const data = snap.data();
-      const role = (data.roleCategory || 'unknown').toLowerCase();
-      return {
-        id: snap.id,
-        name: data.name || '',
-        canonicalName: data.canonicalName || data.name || '',
-        roleCategory: role,
-        description: data.description ?? undefined,
-        frequency: typeof data.frequency === 'number' ? data.frequency : undefined,
-        firstSeen: dateFromTimestamp(data.firstSeen) ?? undefined,
-        lastSeen: dateFromTimestamp(data.lastSeen) ?? undefined,
-        color: data.color ?? undefined,
-      };
-    } catch (e) {
-      Sentry.captureException(toError(e), { tags: { flow: 'loadPart', partId } });
-      return rethrowUnlessStale(e, session, null);
-    }
+    return loadForCurrentSessionWithMonitoring(
+      async () => {
+        const snap = await getDoc(doc(db, 'users', uid, 'parts', partId));
+        if (!snap.exists()) return null;
+        const data = snap.data();
+        const role = (data.roleCategory || 'unknown').toLowerCase();
+        return {
+          id: snap.id,
+          name: data.name || '',
+          canonicalName: data.canonicalName || data.name || '',
+          roleCategory: role,
+          description: data.description ?? undefined,
+          frequency: typeof data.frequency === 'number' ? data.frequency : undefined,
+          firstSeen: dateFromTimestamp(data.firstSeen) ?? undefined,
+          lastSeen: dateFromTimestamp(data.lastSeen) ?? undefined,
+          color: data.color ?? undefined,
+        };
+      },
+      session,
+      null,
+      { flow: 'loadPart', partId },
+    );
   },
 
   loadMentionAppearances: async (personId: string, limit?: number) => {
@@ -1259,31 +1265,33 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         { flow: 'loadMention', personId },
       );
     }
-    try {
-      const snap = await getDoc(doc(db, 'users', uid, 'persons', personId));
-      if (!snap.exists() || !session.isCurrent()) return null;
-      const data = snap.data();
-      return {
-        id: snap.id,
-        name: data.name || '',
-        canonicalName: data.canonicalName || data.name || '',
-        type: (typeof data.type === 'string' ? data.type : 'person') as
-          | 'person'
-          | 'pet'
-          | 'place'
-          | 'situation'
-          | 'scenario',
-        relationship: typeof data.relationship === 'string' ? data.relationship.trim() || undefined : undefined,
-        valence: typeof data.valence === 'number' ? data.valence : undefined,
-        frequency: typeof data.frequency === 'number' ? data.frequency : undefined,
-        firstMentioned: dateFromTimestamp(data.firstMentioned) ?? undefined,
-        lastMentioned: dateFromTimestamp(data.lastMentioned) ?? undefined,
-        summary: data.summary ?? undefined,
-      };
-    } catch (e) {
-      Sentry.captureException(toError(e), { tags: { flow: 'loadMention', personId } });
-      return rethrowUnlessStale(e, session, null);
-    }
+    return loadForCurrentSessionWithMonitoring(
+      async () => {
+        const snap = await getDoc(doc(db, 'users', uid, 'persons', personId));
+        if (!snap.exists()) return null;
+        const data = snap.data();
+        return {
+          id: snap.id,
+          name: data.name || '',
+          canonicalName: data.canonicalName || data.name || '',
+          type: (typeof data.type === 'string' ? data.type : 'person') as
+            | 'person'
+            | 'pet'
+            | 'place'
+            | 'situation'
+            | 'scenario',
+          relationship: typeof data.relationship === 'string' ? data.relationship.trim() || undefined : undefined,
+          valence: typeof data.valence === 'number' ? data.valence : undefined,
+          frequency: typeof data.frequency === 'number' ? data.frequency : undefined,
+          firstMentioned: dateFromTimestamp(data.firstMentioned) ?? undefined,
+          lastMentioned: dateFromTimestamp(data.lastMentioned) ?? undefined,
+          summary: data.summary ?? undefined,
+        };
+      },
+      session,
+      null,
+      { flow: 'loadMention', personId },
+    );
   },
 }));
 
