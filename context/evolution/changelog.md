@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-05 — Clarify recording startup phases
+
+- Recording startup now names the preparation, commit, and cancellation steps separately. The
+  recorder keeps the same generation checks, native-start ordering, lifecycle hooks, and terminal
+  updates while the long coordinator is easier to follow.
+
 ## 2026-10-05 — Keep account deletion scope in sync (GOO-952)
 
 - The generated `src/data/account-deletion-scope.json` now includes relationship evidence,

@@ -1015,6 +1015,87 @@ export function adoptLiveRecording(
   return capture ? { isRecording: true, duration: trackedDuration } : { isRecording: false, duration: 0 };
 }
 
+interface StartedCapture {
+  active: ActiveCapture;
+  promptId: string | null;
+  subject: ReflectSubjectRef | null;
+  addressee: UnsentLetterAddressee | null;
+  ownerUid: string | null;
+  takeMode: TakeMode;
+  hooks: Parameters<typeof wireAudioFocus>[0];
+}
+
+/** Reset start-only state and install the hooks that belong to this capture generation. */
+function prepareLiveCapture(
+  active: ActiveCapture,
+  myGen: number,
+  appStateAtTap: AppStateStatus,
+  emit: (state: Partial<RecordingState>) => void,
+  uiCallbacks: LiveTakeCallbacks,
+  takeMode: TakeMode,
+): Parameters<typeof wireAudioFocus>[0] {
+  trackedDuration = 0;
+  warnFired = false;
+  clearRecordingTimer();
+  if (appStateSubscription) {
+    appStateSubscription.remove();
+    appStateSubscription = null;
+  }
+  releaseAudioFocus();
+  clearArmedAutoStop();
+  appStateLast = startAppStateBaseline(appStateAtTap, AppState.currentState);
+  // Request audio focus before capture starts so media pauses and Android can
+  // detect a silenced stream from its first buffer.
+  pendingFocusInterrupt = null;
+  const hooks = liveHookDeps(active, myGen, emit, uiCallbacks, takeMode);
+  audioFocusUnsub = wireAudioFocus(hooks);
+  return hooks;
+}
+
+/** Keep a startup cancellation's teardown and terminal UI state in one place. */
+async function stopCancelledStartup(
+  active: ActiveCapture,
+  emit: (state: Partial<RecordingState>) => void,
+): Promise<void> {
+  stopRequested = false;
+  await active.stop().catch(() => { /* best effort */ });
+  resetRecorderState();
+  await restoreAudioSession();
+  notifyCancelledStartup(emit);
+}
+
+/** The same terminal update is used whether cancellation or native startup failure wins. */
+function notifyCancelledStartup(emit: (state: Partial<RecordingState>) => void): void {
+  stopRequested = false;
+  safeNotify(emit, { isRecording: false, isTranscribing: false, partialTranscript: '' });
+}
+
+/** Claim the capture only after native startup succeeds, then install its synchronous lifecycle. */
+function commitStartedCapture({
+  active,
+  promptId,
+  subject,
+  addressee,
+  ownerUid,
+  takeMode,
+  hooks,
+}: StartedCapture): void {
+  capture = active;
+  activePromptId = promptId;
+  activeSubject = subject;
+  activeAddressee = addressee;
+  activeOwnerUid = ownerUid;
+  if (screenAwakeHeld) releaseScreenAwake();
+  activeTakeMode = takeMode;
+  if (takeMode === 'normal') holdScreenAwake();
+  takeStartedAt = Date.now();
+  timer = startDurationTimer(hooks);
+  appStateSubscription = subscribeAppStateAutoStop(hooks);
+  // Hooks must be live before this catches an app departure that happened
+  // while native start() was resolving.
+  syncAppStateAtCommit(hooks);
+}
+
 export async function startRecording(
   onStateChange: (state: Partial<RecordingState>) => void,
   callbacks: StartRecordingCallbacks = {},
@@ -1115,23 +1196,10 @@ export async function startRecording(
     });
     startingCapture = active;
 
-    // Reset UI + counters BEFORE starting capture.
-    trackedDuration = 0;
-    warnFired = false;
-    clearRecordingTimer();
-    if (appStateSubscription) { appStateSubscription.remove(); appStateSubscription = null; }
-    releaseAudioFocus();
-    clearArmedAutoStop();
-    appStateLast = startAppStateBaseline(appStateAtTap, AppState.currentState);
     // GOO-500 (Android; 'unavailable' elsewhere): take transient audio focus
-    // BEFORE capture starts so other media pauses instead of playing into the
-    // first moments of the take, and the API 29+ silenced-recording callback is
-    // registered before any audio flows (a take started mid-call is silenced
-    // from its very first buffer). Every failure/teardown path below runs
-    // releaseAudioFocus(), so a failed start cannot leak the focus.
-    pendingFocusInterrupt = null;
-    const hooks = liveHookDeps(active, myGen, emit, uiCallbacks, takeMode);
-    audioFocusUnsub = wireAudioFocus(hooks);
+    // is registered before any audio flows. Every failure/teardown path below
+    // runs releaseAudioFocus(), so a failed start cannot leak the focus.
+    const hooks = prepareLiveCapture(active, myGen, appStateAtTap, emit, uiCallbacks, takeMode);
 
     // Bounded like the other native awaits — a wedged start() must not latch
     // startInFlight true and brick the mic button (the finally clears it).
@@ -1151,11 +1219,7 @@ export async function startRecording(
     // If stop was tapped while we were still starting up, honor it now instead of
     // going live: tear down the just-started capture and report stopped.
     if (stopRequested) {
-      stopRequested = false;
-      await active.stop().catch(() => { /* best effort */ });
-      resetRecorderState();
-      await restoreAudioSession();
-      safeNotify(emit, { isRecording: false, isTranscribing: false, partialTranscript: '' });
+      await stopCancelledStartup(active, emit);
       return;
     }
 
@@ -1163,21 +1227,16 @@ export async function startRecording(
     // synchronous block (no await between), so there's no window where the
     // recording is live but its lifecycle hooks aren't installed. Stash the
     // prompt attribution now so stop/auto-stop can copy it onto the job.
-    capture = active;
-    activePromptId = promptId;
-    activeSubject = subject;
-    activeAddressee = addressee;
-    activeOwnerUid = ownerAtStart;
-    if (screenAwakeHeld) releaseScreenAwake();
-    activeTakeMode = takeMode;
-    if (takeMode === 'normal') holdScreenAwake();
-    takeStartedAt = Date.now();
-    timer = startDurationTimer(hooks);
-    appStateSubscription = subscribeAppStateAutoStop(hooks);
+    commitStartedCapture({
+      active,
+      promptId,
+      subject,
+      addressee,
+      ownerUid: ownerAtStart,
+      takeMode,
+      hooks,
+    });
 
-    // Lifecycle hooks are installed before any callback can stop the live take.
-    // The app may have left while start() resolved, with no listener yet to hear it (GOO-747).
-    syncAppStateAtCommit(hooks);
     // It stopped an iOS take there, and emitted its idle state; never report it live after.
     if (!hooks.isLiveCapture()) return;
     if (pendingFocusInterrupt !== null) {
@@ -1209,8 +1268,7 @@ export async function startRecording(
     // no-error teardown the `stopRequested` branch above uses when start()
     // resolves cleanly.
     if (stopRequested) {
-      stopRequested = false;
-      safeNotify(emit, { isRecording: false, isTranscribing: false, partialTranscript: '' });
+      notifyCancelledStartup(emit);
     } else {
       // Land a terminal state even when capture failed before becoming live.
       safeNotify(emit, {
