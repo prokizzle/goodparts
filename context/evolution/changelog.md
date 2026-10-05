@@ -7,6 +7,12 @@
   generator are recorded in [Decision 022](../decisions/022-generated-backend-contracts.md);
   GOO-952's backend design is in
   [Decision 027](../../../../backend/context/decisions/027-part-relationship-evidence.md).
+## 2026-10-05 — Share idempotent Visit creation boundary
+
+- Part Visits and self-finding practices now share the session-pinned `create_visit` boundary.
+  Their distinct RPC payloads remain explicit, while one helper owns session admission, server
+  error conversion, and validation of the idempotent Visit id before either flow reports success.
+
 ## 2026-10-05 — Share account-scoped RPC failure classification
 
 - Privacy requests, security notices, and account export now use one covered classifier for

@@ -42,6 +42,29 @@ function createVisitId(data: unknown): string {
   return data;
 }
 
+interface CreateVisitArgs {
+  p_kind: 'part' | 'self_finding';
+  p_part_id: string | null;
+  p_prompt_id: string;
+  p_started_at: string;
+  p_completed_at: string;
+  p_stance: PartStance | null;
+  p_label?: string | null;
+  p_note: string | null;
+  p_client_key: string;
+}
+
+/**
+ * The common write boundary for the two Visit kinds. Both must pin the RPC to the account that
+ * began it and validate the idempotent answer before their caller can report a stored Visit.
+ */
+async function createVisit(args: CreateVisitArgs, expectedUid: string | null): Promise<string> {
+  await requireSupabaseSession();
+  const { data, error } = await withExpectedCaller(supabase.rpc('create_visit', args), expectedUid);
+  if (error) throw fromPostgrestError(error);
+  return createVisitId(data);
+}
+
 /**
  * Stores a part Visit and returns its id. Pinned to `expectedUid`, like the other account-scoped
  * writes: if the session moved to another account, the server refuses with session_mismatch.
@@ -52,8 +75,7 @@ function createVisitId(data: unknown): string {
  * the same payload, not an edited one.
  */
 export async function createPartVisit(input: CreatePartVisitInput, expectedUid: string | null): Promise<string> {
-  await requireSupabaseSession();
-  const { data, error } = await withExpectedCaller(supabase.rpc('create_visit', {
+  return createVisit({
     p_kind: 'part',
     p_part_id: input.partId,
     p_prompt_id: input.promptId,
@@ -62,9 +84,7 @@ export async function createPartVisit(input: CreatePartVisitInput, expectedUid: 
     p_stance: input.stance,
     p_note: input.note,
     p_client_key: input.clientKey,
-  }), expectedUid);
-  if (error) throw fromPostgrestError(error);
-  return createVisitId(data);
+  }, expectedUid);
 }
 
 /**
@@ -134,8 +154,7 @@ export async function createSelfFindingVisit(
   input: CreateSelfFindingVisitInput,
   expectedUid: string | null,
 ): Promise<string> {
-  await requireSupabaseSession();
-  const { data, error } = await withExpectedCaller(supabase.rpc('create_visit', {
+  return createVisit({
     p_kind: 'self_finding',
     p_part_id: null,
     p_prompt_id: input.promptId,
@@ -145,9 +164,7 @@ export async function createSelfFindingVisit(
     p_label: input.label,
     p_note: input.note,
     p_client_key: input.clientKey,
-  }), expectedUid);
-  if (error) throw fromPostgrestError(error);
-  return createVisitId(data);
+  }, expectedUid);
 }
 
 /**
