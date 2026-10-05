@@ -19,6 +19,12 @@
   already used by the other detail reads. The rows retain their existing mapping and insight cache
   behavior; one helper now owns the stale-session drop, Sentry reporting, and real-error rethrow
   contract for every Supabase detail loader.
+## 2026-10-03 — Sentry scrubber preserves untouched event arrays
+
+- `src/services/sentryScrub.ts` now has one internal mapper for its arrays instead of five copies
+  of the same map-and-compare routine. The mapper retains the original array whenever its children
+  are unchanged, keeping the SDK's identity optimization for exception values, request query pairs,
+  spans and breadcrumbs. `sentryScrub.test.ts` holds that contract when another event field changes.
 
 ## 2026-10-03 — "Needs you" inbox on Background activity (GOO-941)
 

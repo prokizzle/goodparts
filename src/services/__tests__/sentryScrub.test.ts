@@ -384,6 +384,28 @@ describe('scrubEvent', () => {
     expect(scrubEvent(bare)).toBe(bare);
   });
 
+  it('keeps untouched event arrays by reference when another field is scrubbed', () => {
+    const exceptionValues = [{ type: 'Error', value: 'read ECONNRESET' }];
+    const queryPairs = [['page', '1']] as [string, string][];
+    const spans = [{ span_id: 's', trace_id: 't', start_timestamp: 1 }] as NonNullable<Event['spans']>;
+    const breadcrumbs = [{ category: 'navigation' }];
+    const event: Event = {
+      extra: { text: JOURNAL },
+      exception: { values: exceptionValues },
+      request: { query_string: queryPairs },
+      spans,
+      breadcrumbs,
+    };
+
+    const scrubbed = scrubEvent(event);
+
+    expect(scrubbed).not.toBe(event);
+    expect(scrubbed.exception?.values).toBe(exceptionValues);
+    expect(scrubbed.request?.query_string).toBe(queryPairs);
+    expect(scrubbed.spans).toBe(spans);
+    expect(scrubbed.breadcrumbs).toBe(breadcrumbs);
+  });
+
   it('scrubs tags and logentry, keeping a tag called name', () => {
     const event: Event = {
       tags: { flow: 'submit', note: JOURNAL, name: 'upload' },
