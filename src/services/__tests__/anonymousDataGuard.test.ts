@@ -1,6 +1,7 @@
 import {
   AnonymousDataMergeDeferredError,
   AnonymousDataWouldBeLostError,
+  anonymousDataWouldBeLostError,
   anonymousDataWarning,
   mergeClaimFailureWarning,
   mergeDeferredWarning,
@@ -91,6 +92,19 @@ describe('AnonymousDataWouldBeLostError', () => {
 
   it('defaults the consent-waiting count to 0 for a caller that has not computed it', () => {
     expect(new AnonymousDataWouldBeLostError(1, 3).consentWaitingTakeCount).toBe(0);
+  });
+
+  it('builds the refusal from one data-at-risk value so every sign-in failure carries every count', () => {
+    const error = anonymousDataWouldBeLostError({
+      entryCount: 2,
+      pendingTakeCount: 3,
+      consentWaitingTakeCount: 1,
+    });
+
+    expect(error).toBeInstanceOf(AnonymousDataWouldBeLostError);
+    expect(error.entryCount).toBe(2);
+    expect(error.pendingTakeCount).toBe(3);
+    expect(error.consentWaitingTakeCount).toBe(1);
   });
 });
 

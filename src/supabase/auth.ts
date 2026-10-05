@@ -10,7 +10,8 @@ import { AuthCancelledError, appleToken, googleToken } from './nativeIdentityTok
 export { AuthCancelledError };
 import {
   AnonymousDataMergeDeferredError,
-  AnonymousDataWouldBeLostError,
+  anonymousDataWouldBeLostError,
+  type AnonymousDataAtRisk,
   SignInBusyError,
   SignInSupersededError,
   shouldBlockExistingAccountSignIn,
@@ -537,11 +538,7 @@ async function currentSessionEntryCount(): Promise<number | null> {
  * remains `null`, which the admission guard deliberately treats as data to protect; the
  * consent-waiting count only selects refusal copy, so its unreadable fallback is zero.
  */
-async function strandedSignInState(): Promise<{
-  entryCount: number | null;
-  pendingTakeCount: number | null;
-  consentWaitingTakeCount: number;
-}> {
+async function strandedSignInState(): Promise<AnonymousDataAtRisk> {
   const entryCount = await currentSessionEntryCount();
   // Queued takes have no entry row yet, so the server count cannot see them. A timeout reads as
   // unknown and blocks the switch; a WAV that loses its owner cannot be recovered by the drain.
@@ -780,11 +777,7 @@ async function signInToExistingAccount(
       // behaviour: refuse, rather than sign in and strand it. With nothing to carry, sign in anyway.
       Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
       if (!carrying) return signInWithoutClaim();
-      throw new AnonymousDataWouldBeLostError(
-        stranded.entryCount,
-        stranded.pendingTakeCount,
-        stranded.consentWaitingTakeCount,
-      );
+      throw anonymousDataWouldBeLostError(stranded);
     }
     claimTokens.recordMint(claimToken, mintStartedAt, sourceUid);
     // Before touching the stored claim: a flow superseded while it minted must not overwrite the
@@ -823,11 +816,7 @@ async function signInToExistingAccount(
       // that were there before are untouched.
       if (saveAttempted) await removeClaim(claimToken);
       if (!carrying) return signInWithoutClaim();
-      throw new AnonymousDataWouldBeLostError(
-        stranded.entryCount,
-        stranded.pendingTakeCount,
-        stranded.consentWaitingTakeCount,
-      );
+      throw anonymousDataWouldBeLostError(stranded);
     }
     // Takes with no owner at all (recorded with no session) belong to the anonymous account being
     // left. Stamped with it now, before the switch, so the resume for the account signed in next does

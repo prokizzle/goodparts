@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-04 — Keep existing-account sign-in risk data together
+
+- The two existing-account sign-in refusal paths now build `AnonymousDataWouldBeLostError`
+  from one typed data-at-risk snapshot. Entry, pending-take, and consent-waiting counts cannot
+  drift between the paths; behavior and user-facing copy are unchanged. Guard and auth-merge
+  tests exercise both paths.
+
 ## 2026-10-04 — Centralize SecureStore retry control flow
 
 - The session read, write and pre-sign-in blob probe now share one covered bounded-retry runner.

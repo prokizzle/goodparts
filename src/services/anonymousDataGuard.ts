@@ -1,6 +1,19 @@
 import type { ObservableClaimFailure } from './mergeClaimOutcome';
 
 /**
+ * Everything an existing-account sign-in would strand from the anonymous session.
+ *
+ * Kept as one value because the entry count, queued-take count, and consent-waiting
+ * subset are read together and must reach every refusal together. Passing them as
+ * separate arguments made the safety-critical sign-in failure paths easy to drift.
+ */
+export interface AnonymousDataAtRisk {
+  entryCount: number | null;
+  pendingTakeCount: number | null;
+  consentWaitingTakeCount: number;
+}
+
+/**
  * Refuses a sign-in that would strand the journal written before signing in.
  *
  * Anonymous sessions are not throwaway here: the anonymous uid OWNS the user's
@@ -50,6 +63,23 @@ export class AnonymousDataWouldBeLostError extends Error {
     this.pendingTakeCount = pendingTakeCount;
     this.consentWaitingTakeCount = consentWaitingTakeCount;
   }
+}
+
+/**
+ * Builds the sign-in refusal from the complete data-at-risk snapshot.
+ *
+ * The error crosses from the auth boundary to the settings UI, where all three
+ * counts shape the warning. Keeping that translation here prevents an auth
+ * failure path from accidentally omitting the consent-waiting subset.
+ */
+export function anonymousDataWouldBeLostError(
+  data: AnonymousDataAtRisk,
+): AnonymousDataWouldBeLostError {
+  return new AnonymousDataWouldBeLostError(
+    data.entryCount,
+    data.pendingTakeCount,
+    data.consentWaitingTakeCount,
+  );
 }
 
 /**
