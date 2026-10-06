@@ -9,19 +9,9 @@ import * as Sentry from '@sentry/react-native';
 import { addAppBreadcrumb } from './sentry';
 import { abandonRecordingFocus } from './audioFocus';
 import { MIC_DENIED_ERROR, SAVE_FAILED_MESSAGE, type AutoStopReason } from './recordingFlowMessages';
-import * as FileSystem from 'expo-file-system/legacy';
-import { wavFileChunks } from './wav';
-import { File, FileMode } from 'expo-file-system';
-import {
-  queueAfterPersistAdd,
-  restampMergedJobs,
-} from './transcriptionQueue';
 import { ensureTranscriptionStartup, resumeTranscriptionForSession } from './recordingTranscriptionStartup';
 export { resumeTranscriptionForSession };
-import {
-  PCM_SAMPLE_RATE,
-  normalizeRecordingError,
-} from './recordingUtils';
+import { normalizeRecordingError } from './recordingUtils';
 import { elapsedSeconds, focusStopReason, startAppStateBaseline } from './recordingTakeLifecycle';
 import type { Transcriber } from './transcription/types';
 import { activeTranscriberId } from './transcription/registry';
@@ -31,20 +21,13 @@ import { createWhisperTranscriber, isWhisperModelDownloaded, isContextInitializi
 import { isEyesClosedRecordingEnabled } from './eyesClosedMode';
 import type { TakeMode } from './recordingLiveHooks';
 export { isWhisperModelDownloaded, isContextInitializing };
-import { whisperCacheDir, wavPathForJob } from './recordingPaths';
+import { enqueueTranscription } from './recordingEnqueue';
 import {
   CONTEXT_READY_TIMEOUT_MS,
   queueRuntime,
-  nextJobId,
 } from './transcriptionQueueRuntime';
 import {
-  persistAddJob,
-  deleteWav,
-} from './transcriptionPersistence';
-import {
-  drainTranscriptions,
   activeUid,
-  notifyPending,
   resumeConsentWaitingTakes,
   setActiveTranscriberResolver,
 } from './transcriptionDrain';
@@ -211,85 +194,6 @@ export interface TranscriptionCallbacks {
    * one, so a prior user's audio can never be admitted into a later account.
    */
   currentUid: () => string | null;
-}
-
-async function enqueueTranscription(
-  chunks: Uint8Array[],
-  durationSec: number,
-  promptId: string | null,
-  subject: ReflectSubjectRef | null,
-  onStateChange: (state: Partial<RecordingState>) => void,
-  owns: () => boolean,
-  /** The account captured when this take STARTED; see activeOwnerUid. */
-  ownerUid: string | null,
-  /** The letter addressee captured when this take STARTED; see activeAddressee. */
-  addressee: UnsentLetterAddressee | null,
-): Promise<boolean> {
-  // Only a capture that retained its first non-empty PCM buffer can be finalized.
-  const wavChunks = wavFileChunks(chunks, PCM_SAMPLE_RATE)!;
-
-  // Ensure the startup sweep has seeded queueRuntime.transcriptionSeq past any persisted
-  // survivor BEFORE minting a jobId — otherwise a recording stopped before
-  // startup finishes could mint an id that collides with a rehydrated job, and
-  // enqueue's jobId-idempotency would silently drop this recording. Normally
-  // already resolved (startup runs on mount), so this awaits an instant promise.
-  await ensureTranscriptionStartup();
-  const jobId = nextJobId();
-  const wavUri = wavPathForJob(jobId);
-  // The ONLY wall-clock read on the stop path — stamped once and carried onto the
-  // job + pending card so persisted job, card, and feed order share one value.
-  const createdAt = Date.now();
-
-  await FileSystem.makeDirectoryAsync(whisperCacheDir(), { intermediates: true });
-  // Stream header + PCM chunks through a FileHandle instead of one base64 string
-  // (GOO-492): the old writeAsStringAsync path shipped ~2.67 base64 chars per PCM
-  // byte across the bridge — ~77 M chars for a 30-minute take — with a full-WAV
-  // Uint8Array behind it. writeBytes is synchronous JSI; each chunk crosses by
-  // reference and the peak transient on this path is one mic chunk.
-  const wavFile = new File(wavUri);
-  wavFile.create({ overwrite: true, intermediates: true });
-  const handle = wavFile.open(FileMode.Truncate);
-  try {
-    for (const part of wavChunks) handle.writeBytes(part);
-  } finally {
-    handle.close();
-  }
-
-  // Stamped at creation, from the session that actually recorded it. Never re-derived
-  // later: by the time the worker drains this job the current uid may have rotated, and
-  // reading it then is exactly the leak this field exists to prevent.
-  // The account the take started under, not whichever is live after the stop path's awaits.
-  // Falls back to the live uid only when there was no session at all when recording began, the
-  // same stamp this line always used.
-  // The one exception to "never re-derived" is a proven merge (GOO-526): a take started under an
-  // anonymous account whose journal has since moved into a permanent account is that account's,
-  // so the start-time owner is stamped through the merged-owner list.
-  // Stamped through restampMergedJobs rather than ownerAfterMerge alone, so a re-owned take also
-  // records the account it was recorded under, whose consent covers it (GOO-654).
-  const [job] = restampMergedJobs(
-    // The addressee key is written only for a letter, so every other job persists as it always did.
-    [{ jobId, wavUri, durationSec, promptId, subject, ...(addressee ? { addressee } : {}), createdAt, uid: ownerUid ?? activeUid() }],
-    queueRuntime.mergedOwners,
-  );
-  const persisted = await persistAddJob(job);
-  // A merge proven while the add waited on the persist chain re-stamped the durable copy there;
-  // the runtime copy gets the same stamp here.
-  const queued = restampMergedJobs([job], queueRuntime.mergedOwners)[0];
-  queueRuntime.queueState = queueAfterPersistAdd(queueRuntime.queueState, queued, persisted);
-  if (!persisted) {
-    await deleteWav(wavUri);
-    if (owns()) {
-      safeNotify(onStateChange, {
-        error: SAVE_FAILED_MESSAGE,
-        isRecording: false,
-        isTranscribing: false,
-      });
-    }
-    return false;
-  }
-  notifyPending(queued);
-  void drainTranscriptions();
-  return true;
 }
 
 export {
@@ -649,7 +553,21 @@ async function finalizeRecording(
     // new live recording). The transcription enqueue below proceeds regardless.
     if (owns()) await restoreAudioSession();
 
-    saved = await enqueueTranscription(chunks, capturedDuration, promptId, subject, onStateChange, owns, ownerUid, addressee);
+    saved = await enqueueTranscription(
+      chunks,
+      capturedDuration,
+      promptId,
+      subject,
+      ownerUid,
+      addressee,
+      () => {
+        if (owns()) safeNotify(onStateChange, {
+          error: SAVE_FAILED_MESSAGE,
+          isRecording: false,
+          isTranscribing: false,
+        });
+      },
+    );
   } catch (e) {
     const err = e as { message?: string; code?: string };
     if (__DEV__) {

@@ -138,25 +138,26 @@ export function orphanWavJobIds(
 }
 ```
 
-The impure half — `src/services/recording.ts`. The stop path, which is the only place a
-wall clock is read:
+The live capture lifecycle stays in `src/services/recording.ts`; the stop-to-queue handoff
+lives in `src/services/recordingEnqueue.ts`. The handoff is the only place a wall clock is read:
 
 ```ts
+await ensureTranscriptionStartup();
 const jobId = nextJobId();
 const wavUri = wavPathForJob(jobId);
-// The ONLY wall-clock read on the stop path — stamped once and carried onto the
-// job + pending card so persisted job, card, and feed order share one value.
 const createdAt = Date.now();
-
-await FileSystem.makeDirectoryAsync(whisperCacheDir(), { intermediates: true });
-await FileSystem.writeAsStringAsync(wavUri, wavBase64, {
-  encoding: FileSystem.EncodingType.Base64,
-});
+const wavFile = new File(wavUri);
+wavFile.create({ overwrite: true, intermediates: true });
+const handle = wavFile.open(FileMode.Truncate);
+try {
+  for (const chunk of wavFileChunks(chunks, PCM_SAMPLE_RATE)!) handle.writeBytes(chunk);
+} finally {
+  handle.close();
+}
 
 const job: TranscriptionJob = { jobId, wavUri, durationSec, promptId, createdAt };
-queueState = enqueue(queueState, job);
 await persistAddJob(job);
-notifyPending(jobId, durationSec, promptId, createdAt);
+notifyPending(job);
 void drainTranscriptions();
 ```
 
@@ -208,8 +209,11 @@ function serializePersist(op: () => Promise<void>): Promise<void> {
   (`hydrate`, `withCurrentWavPaths`, `orphanWavJobIds`, `planOrphanWavDeletions`)
 - `src/services/transcriptionDiscard.ts` — discard/retry decisions and the ordered discard
   executor, with injected effects for the worker release, WAV deletion, and durable-record removal
-- `src/services/recording.ts` — the impure edge: stop path, `drainTranscriptions`,
-  `runStartupSweep`, `retryTranscription`, `discardTranscription`, AsyncStorage persistence
+- `src/services/recording.ts` — live capture lifecycle and the stop path
+- `src/services/recordingEnqueue.ts` — WAV creation, durable queue admission, and pending-card notification
+- `src/services/recordingTranscriptionStartup.ts` — startup sweep and durable queue recovery
+- `src/services/recordingQueueControls.ts` — retry, discard, and owner-adoption operations
+- `src/services/transcriptionDrain.ts` — single-flight transcription worker
 - `src/store/pendingTranscriptions.ts` — the matching pure reducer for the optimistic feed
   card, keyed by the same `jobId` and carrying the same `createdAt`
 - `src/hooks/useRecordingFlow.ts` — wires the worker's callbacks into the store

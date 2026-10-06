@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-10-06 — Separate recording queue admission
+
+- WAV creation, durable queue admission, and pending-card notification now live in
+  `recordingEnqueue.ts`; the recording service keeps capture lifecycle and delegates its stop handoff.
+
 ## 2026-10-06 — Isolate Supabase journal snapshot reads
 
 - The parallel Supabase reads for a full journal refresh now live in a covered snapshot helper.
