@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-10-06 — Split existing-account sign-in phases
+
+- The existing-account auth path now names merge-claim preparation separately from account
+  switching and redemption. Claim durability, session checks, and queued-take ordering are unchanged.
+
 ## 2026-10-06 — Separate Whisper download from native context
 
 - Resumable model download, filesystem and network handling, retry policy, and progress reporting

@@ -737,171 +737,156 @@ async function signInToExistingAccount(
     // the newer flow has signed in.
     step();
 
-    // Whether the anonymous account holds anything the switch would strand. Either way a claim is
-    // minted and redeemed below: claim_anonymous_data is the only thing that deletes an anonymous
-    // account, so skipping it for an empty one left the account, its profile and its seeded prompts
-    // behind for good (GOO-547). But when nothing is at stake the claim is housekeeping, and no
-    // failure of it may refuse the sign-in or report a journal that did not move.
+    // Always mint for an anonymous session: this RPC also deletes its account, profile and prompts
+    // when there is no journal to carry. For an empty account, claim failures are housekeeping.
     const carrying = shouldBlockExistingAccountSignIn(stranded.entryCount, stranded.pendingTakeCount);
-    const signInWithoutClaim = async (): Promise<{ user: User | null }> => {
-      const { data, error } = await supabase.auth.signInWithIdToken(credentials);
-      if (error) throw error;
-      return { user: data.user };
-    };
-
     // No session means no anonymous account to delete, so there is nothing to mint for.
-    if (!carrying && !(await hasLocalSession())) return signInWithoutClaim();
+    if (!carrying && !(await hasLocalSession())) return signInWithoutClaim(credentials);
 
-    // A claim must be minted NOW, while the session is still anonymous: it is the
-    // only moment we can prove we hold this account, and `create_merge_claim`
-    // refuses any non-anonymous caller. It is also persisted before the switch, so
-    // a crash between switching and redeeming leaves a token to finish with rather
-    // than an orphaned account.
-    let sourceUid: string;
-    let claimToken: string;
-    // Taken before the request, so the time since it can only overcount the claim's server-side age.
-    const mintStartedAt = Date.now();
-    try {
-      // Bounded like the count, session read included: a mint that never answers would hold the
-      // gate. A timeout refuses the sign-in below, before anything was switched. A mint abandoned
-      // this way may still commit server-side, but its token never reaches storage, so nothing can
-      // redeem it, and the row expires with the TTL.
-      // The source uid comes from the mint's own session read, not a separate one before it.
-      ({ sourceUid, token: claimToken } = await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, (signal) =>
-        createMergeClaim(signal),
-      ));
-    } catch (e) {
-      // Without a claim there is no way to carry the journal across, so fall back to the old
-      // behaviour: refuse, rather than sign in and strand it. With nothing to carry, sign in anyway.
-      Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
-      if (!carrying) return signInWithoutClaim();
-      throw anonymousDataWouldBeLostError(stranded);
-    }
-    claimTokens.recordMint(claimToken, mintStartedAt, sourceUid);
-    // Before touching the stored claim: a flow superseded while it minted must not overwrite the
-    // pending token or unbind the previous one. Outside the try above, which would turn it into a
-    // refusal; the token just minted is inert, as above.
-    step();
-    // The claim is stored before the switch, as one entry in the pending list (GOO-579), and the
-    // sign-in goes ahead only once that list is confirmed on disk (GOO-582). A list that cannot be
-    // read or written, or one already holding MAX_PENDING_CLAIMS live claims, refuses the sign-in:
-    // switching without a stored claim would strand the journal. Earlier claims, including ones
-    // deferred for other accounts, are kept as they are.
-    let saveAttempted = false;
-    try {
-      const loaded = await pendingClaims.load();
-      if (!loaded.ok) throw new Error('pending merge claims unreadable');
-      const added = addPendingClaim(
-        loaded.claims,
-        {
-          token: claimToken,
-          sourceUid,
-          // Explicitly unbound until the switch succeeds; see pendingClaimVerdict (GOO-523).
-          destination: UNBOUND_CLAIM_DESTINATION,
-          mintedAt: mintStartedAt,
-        },
-        Date.now(),
-      );
-      if (added.full) throw new Error('pending merge claims full');
-      saveAttempted = true;
-      if ((await pendingClaims.save(added.list)) !== 'durable') {
-        throw new Error('merge claim was not persisted');
-      }
-    } catch (e) {
-      Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
-      // A save that may have landed without confirming leaves this token unbound in the list. It
-      // is retired, best-effort, so no later permanent session binds and redeems it; the claims
-      // that were there before are untouched.
-      if (saveAttempted) await removeClaim(claimToken);
-      if (!carrying) return signInWithoutClaim();
-      throw anonymousDataWouldBeLostError(stranded);
-    }
-    // Takes with no owner at all (recorded with no session) belong to the anonymous account being
-    // left. Stamped with it now, before the switch, so the resume for the account signed in next does
-    // not adopt them: they move to it only with this account's other takes, after a proven merge
-    // (GOO-526). Bounded, since it waits on the queue's persist chain under the claim gate, and
-    // best-effort: a failure leaves them to be adopted as before.
-    await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, () => adoptOwnerlessTakesFor(sourceUid)).catch(
-      (e) => Sentry.captureException(toError(e), { tags: { flow: 'adoptOwnerlessTakesFor' } }),
-    );
-    // And before the switch: a flow superseded while it wrote the claim must not move the device.
-    // Nor leave the claim it just wrote behind. That claim is unbound and this flow is not going to
-    // switch, so a later permanent session could bind it and redeem; retire it instead.
-    try {
-      step();
-    } catch (e) {
-      await removeClaim(claimToken);
-      throw e;
-    }
-
-    // An empty account's claim is dropped on a failed switch, and the switch's own error stands,
-    // as it did before this path minted: a "merge deferred" would promise a journal there is not.
-    const switchFailed = async (original: unknown): Promise<unknown> => {
-      if (carrying) return failedSwitchError(sourceUid, claimToken, original);
-      await removeClaim(claimToken);
-      return original;
-    };
-    let switched: Awaited<ReturnType<typeof supabase.auth.signInWithIdToken>>;
-    try {
-      switched = await supabase.auth.signInWithIdToken(credentials);
-    } catch (e) {
-      throw await switchFailed(e);
-    }
-    if (switched.error) throw await switchFailed(switched.error);
-    const user = switched.data.user;
-    if (!user?.id) {
-      throw await switchFailed(new Error('signInWithIdToken returned no user'));
-    }
-
-    // Record where this claim is meant to go BEFORE trying to redeem it, so a refused or
-    // interrupted redemption leaves it bound to this account (GOO-557). Confirmed now (GOO-582).
-    // If it did not persist, the claim stays unbound, and only a session proven to be this
-    // permanent account may redeem it; see pendingClaimVerdict (GOO-523).
-    // The result itself is deliberately ignored here: a bind that isn't durable is exactly the
-    // "stays unbound" case above, which pendingClaimVerdict already handles by requiring proof
-    // before an unbound claim redeems, and the store has already reported the failed write to
-    // whatever this call's caller does with a non-durable DurableWrite.
-    await bindClaim(claimToken, user.id);
-
-    // Redeem AFTER the switch, because the RPC moves rows into `auth.uid()` and that
-    // has to be the destination account by now.
-    const redeemed = await redeemWithDeadline(claimToken, user.id);
-    if (redeemed.ok) {
-      // The merge HAS happened by here. Clearing the entry is housekeeping, so a storage
-      // failure must not turn a successful merge into a reported one — the retry path
-      // treats an already-consumed claim as spent anyway. Settled before the clear, so that
-      // retry reads its claim_not_found as a repeat and shows no notice over the moved rows.
-      // The takes queued under the anonymous account move first; this process minted the claim, so
-      // the ledger holds its source.
-      await settleMergedTakes({ kind: 'merged' }, claimToken, user.id, null);
-      await claimTokens.settleAndClear(claimToken, () => removeClaim(claimToken));
-      return { user, claimedUid: user.id };
-    }
-    // Not reported when the server refused because the session already moved on: the claim
-    // is untouched and stays pending for the account that is live (GOO-557).
-    if (!isSessionMismatch(redeemed.error)) {
-      Sentry.captureException(toError(redeemed.error), {
-        tags: { flow: 'claimAnonymousData', aborted: String(redeemed.aborted), empty: String(!carrying) },
-      });
-    }
-    // An empty account's claim is not kept for a retry. A retry that ended in claim_not_found
-    // would tell the user their journal could not be moved, when there was nothing to move. The
-    // empty account is left behind, as it was before this path minted.
-    if (!carrying) {
-      await removeClaim(claimToken);
-      return { user };
-    }
-    // Signed in, but the journal has not moved. Nothing is lost — the claim is
-    // unconsumed and the anonymous account is intact — but the user's entries are
-    // invisible until a retry succeeds, so say so rather than let them find an
-    // empty journal. The token and its destination are kept whatever the failure; the
-    // re-bootstrap that follows, and the foreground retries after it, settle it.
-    throw new AnonymousDataMergeDeferredError();
+    const claim = await prepareMergeClaim(stranded, carrying, step);
+    if (!claim) return signInWithoutClaim(credentials);
+    return await switchAndRedeemClaim(claim, credentials, carrying, step);
   } finally {
     // Released before the display-name update, which does not touch the claim.
     gateHeldBySignIn = false;
     release();
   }
+}
+
+type PreparedMergeClaim = { sourceUid: string; token: string };
+
+async function signInWithoutClaim(
+  credentials: Parameters<typeof supabase.auth.signInWithIdToken>[0],
+): Promise<{ user: User | null }> {
+  const { data, error } = await supabase.auth.signInWithIdToken(credentials);
+  if (error) throw error;
+  return { user: data.user };
+}
+
+/** Mint and durably store a claim before the account switch can make its source unreachable. */
+async function prepareMergeClaim(
+  stranded: AnonymousDataAtRisk,
+  carrying: boolean,
+  step: () => void,
+): Promise<PreparedMergeClaim | null> {
+  // A claim must be minted while the session is still anonymous and persisted before the switch;
+  // that is the only moment the source account can be proven and recovered after a crash.
+  // Taken before the request, so the time since it can only overcount the claim's server-side age.
+  const mintedAt = Date.now();
+  let sourceUid: string;
+  let token: string;
+  try {
+    // The bounded mint includes its session read. A timed-out request may still commit, but its
+    // token never reaches storage and the server expires the unredeemable row with the TTL.
+    // The source uid comes from the mint's session read, not a separate read before it.
+    ({ sourceUid, token } = await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, (signal) =>
+      createMergeClaim(signal),
+    ));
+  } catch (e) {
+    Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
+    // With no data at stake, claim creation is housekeeping and must not refuse sign-in.
+    if (!carrying) return null;
+    throw anonymousDataWouldBeLostError(stranded);
+  }
+  claimTokens.recordMint(token, mintedAt, sourceUid);
+
+  // A superseded flow must not overwrite the pending token or unbind the previous one. This is
+  // outside the mint catch: the token just minted is inert if this flow has been superseded.
+  step();
+  // The claim stays unbound until the switch succeeds. Require the whole pending list to be durable
+  // before switching; otherwise the source journal could become unreachable after a crash.
+  let saveAttempted = false;
+  try {
+    const loaded = await pendingClaims.load();
+    if (!loaded.ok) throw new Error('pending merge claims unreadable');
+    const added = addPendingClaim(
+      loaded.claims,
+      {
+        token,
+        sourceUid,
+        destination: UNBOUND_CLAIM_DESTINATION,
+        mintedAt,
+      },
+      Date.now(),
+    );
+    if (added.full) throw new Error('pending merge claims full');
+    saveAttempted = true;
+    if ((await pendingClaims.save(added.list)) !== 'durable') {
+      throw new Error('merge claim was not persisted');
+    }
+  } catch (e) {
+    Sentry.captureException(toError(e), { tags: { flow: 'createMergeClaim' } });
+    // A save may have landed without confirmation. Retire only this unbound token; preserve earlier
+    // claims. When there is no data at stake, continue the sign-in without a claim.
+    if (saveAttempted) await removeClaim(token);
+    if (!carrying) return null;
+    throw anonymousDataWouldBeLostError(stranded);
+  }
+  return { sourceUid, token };
+}
+
+/** Switch accounts only after persisting the claim, then redeem it under the destination session. */
+async function switchAndRedeemClaim(
+  claim: PreparedMergeClaim,
+  credentials: Parameters<typeof supabase.auth.signInWithIdToken>[0],
+  carrying: boolean,
+  step: () => void,
+): Promise<{ user: User | null; claimedUid?: string }> {
+  const { sourceUid, token } = claim;
+  // Ownerless takes belong to the anonymous account being left. Stamp them before the switch so
+  // they move only after a proven merge, rather than being adopted by whichever account signs in.
+  await withAbortDeadline(SIGN_IN_STEP_TIMEOUT_MS, () => adoptOwnerlessTakesFor(sourceUid)).catch(
+    (e) => Sentry.captureException(toError(e), { tags: { flow: 'adoptOwnerlessTakesFor' } }),
+  );
+  try {
+    step();
+  } catch (e) {
+    await removeClaim(token);
+    throw e;
+  }
+
+  // A failed switch may have changed the live session before a listener threw. Re-read it for a
+  // carrying account; for an empty account, drop the claim and keep the switch's original error.
+  const switchFailed = async (original: unknown): Promise<unknown> => {
+    if (carrying) return failedSwitchError(sourceUid, token, original);
+    await removeClaim(token);
+    return original;
+  };
+  let switched: Awaited<ReturnType<typeof supabase.auth.signInWithIdToken>>;
+  try {
+    switched = await supabase.auth.signInWithIdToken(credentials);
+  } catch (e) {
+    throw await switchFailed(e);
+  }
+  if (switched.error) throw await switchFailed(switched.error);
+  const user = switched.data.user;
+  if (!user?.id) throw await switchFailed(new Error('signInWithIdToken returned no user'));
+
+  // Bind before redemption so an interrupted attempt remains tied to this destination account. If
+  // this write is not durable, the unbound-claim verdict still requires proof of the live account.
+  await bindClaim(token, user.id);
+  const redeemed = await redeemWithDeadline(token, user.id);
+  if (redeemed.ok) {
+    // Settle the takes before clearing. If the clear fails, a later claim_not_found is recognized
+    // as a repeat of this proven merge and does not warn the user about data that already moved.
+    await settleMergedTakes({ kind: 'merged' }, token, user.id, null);
+    await claimTokens.settleAndClear(token, () => removeClaim(token));
+    return { user, claimedUid: user.id };
+  }
+  // A session mismatch means the server refused before consuming the claim; leave it for the live
+  // account and avoid reporting the expected guard response as an error.
+  if (!isSessionMismatch(redeemed.error)) {
+    Sentry.captureException(toError(redeemed.error), {
+      tags: { flow: 'claimAnonymousData', aborted: String(redeemed.aborted), empty: String(!carrying) },
+    });
+  }
+  if (!carrying) {
+    // An empty account's claim is not useful to retry; reporting a later claim_not_found would
+    // claim that a nonexistent journal failed to move.
+    await removeClaim(token);
+    return { user };
+  }
+  throw new AnonymousDataMergeDeferredError();
 }
 
 /**
