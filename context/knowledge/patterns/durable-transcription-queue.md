@@ -8,7 +8,7 @@ the mic is free and the record button is idle within one frame. A background sin
 worker drains the queue later, transcribes each job serially, submits the entry, and only
 then deletes the WAV.
 
-The queue is split in two halves along the coverage line:
+The queue separates pure transition rules from effectful entry points:
 
 - **`src/services/transcriptionQueue.ts`** — the pure runtime state machine: FIFO ordering
   and single-flight gating. No I/O, no `Date.now()`, no `Math.random()`, every export returns
@@ -20,9 +20,13 @@ The queue is split in two halves along the coverage line:
 - **`src/services/transcriptionDiscard.ts`** — the discard workflow. It owns the worker-release,
   WAV-delete, and durable-record-delete effect boundary, so the queue reducer remains purely
   stateful while the ordered destructive work remains isolated and directly tested.
-- **`src/services/recording.ts`** — the impure edge. Writes and deletes WAVs, reads and
-  writes AsyncStorage, calls the transcriber, fires the store callbacks. Excluded from
-  `collectCoverageFrom`.
+- **`src/services/recording.ts`** — live microphone lifecycle and the stop-to-queue handoff.
+  It writes the WAV, persists the new job, calls the transcriber through the drain, and fires
+  store callbacks. Native and storage edges are covered through the lifecycle and queue harnesses.
+- **`src/services/recordingQueueControls.ts`** — account-facing queue controls: pending counts,
+  retry, discard, and owner adoption. Kept separate from live capture so sign-in and queue-card
+  actions do not add more responsibilities to the microphone lifecycle module; its effect paths
+  are covered through the same queue harnesses.
 
 Because the durable record is on disk and the runtime state is derived from it, a kill,
 a crash, or a relaunch loses nothing: the take is still a file plus a persisted job, and

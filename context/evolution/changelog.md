@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-06 — Separate transcription queue controls
+
+- Pending-take counts, retry and discard actions, and merged-owner adoption now live in
+  `recordingQueueControls.ts`. `recording.ts` retains its public exports while focusing on capture
+  lifecycle and the stop-to-queue handoff.
+
 ## 2026-10-06 — Split existing-account sign-in phases
 
 - The existing-account auth path now names merge-claim preparation separately from account
