@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-06 — Separate Whisper download from native context
+
+- Resumable model download, filesystem and network handling, retry policy, and progress reporting
+  now live in `whisperModelDownload.ts`. `whisperModel.ts` keeps native context lifecycle and
+  transcription orchestration.
+
 ## 2026-10-05 — Cover Firebase entry detail mapping
 
 - Firestore entry parts and people now use the store's tested mapper module instead of parsing
