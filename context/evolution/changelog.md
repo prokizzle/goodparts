@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-06 — Isolate Supabase journal snapshot reads
+
+- The parallel Supabase reads for a full journal refresh now live in a covered snapshot helper.
+  Required feed reads still fail the refresh; optional insight, profile, and prompt failures keep
+  their existing fallbacks.
+
 ## 2026-10-06 — Separate insight reads from the library adapter
 
 - Insight list, detail, and read-status calls now live beside their schema-compatibility fallback.

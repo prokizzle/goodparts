@@ -74,6 +74,7 @@ import type {
 import { createPipelineWatcher } from './pipelineWatcher';
 import { createReflectionWatcher } from './reflectionWatcher';
 import { withEntryReflection } from './entryReflection';
+import { loadSupabaseJournalSnapshot } from './supabaseJournalSnapshot';
 import { resetRecallClock } from '../services/recallAskClock';
 
 export type {
@@ -600,57 +601,23 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         // after the user has scrolled (loadMoreEntries) doesn't snap the feed
         // back to the first page and discard the pages they paged in.
         const reloadLimit = Math.min(Math.max(PAGE_SIZE, get().entries.length), MAX_RELOAD);
-        const [e, p, m, i, prof, prompts] = await Promise.all([
-          // Fetch one extra row so hasMore is exact: a full page equal to the
-          // total would otherwise look like "more remain". The probe is trimmed off.
-          sb.loadEntries(reloadLimit + 1),
-          sb.loadParts(20),
-          sb.loadMentions(20),
-          // Guarded for the same reason as the two below it, and learned the
-          // hard way: this was the only unguarded member of the Promise.all, so
-          // when loadInsights threw on an undeployed evidence join it rejected
-          // the whole batch and the catch blanked entries, parts and mentions
-          // too. Insights are not more critical than the feed.
-          //
-          // Reported rather than swallowed. loadInsights already absorbs the one
-          // EXPECTED failure itself (PGRST200, the undeployed evidence join), so
-          // anything arriving here is unexpected — an RLS denial, an expired JWT
-          // — and would otherwise be indistinguishable from a user who simply
-          // has no insights yet.
-          sb.loadInsights(20).catch((e) => {
-            Sentry.captureException(toError(e), {
-              tags: { module: 'journal', flow: 'initialize', operation: 'loadInsights' },
-            });
-            return [];
-          }),
-          // A profile-fetch failure must not blank the whole screen; keep the
-          // current trial count + subscription status for this load. The count kept is
-          // whatever this account last loaded, or null when it never has (GOO-547): the
-          // initial value is "not loaded", never zero.
-          sb.loadProfile().catch((e) => {
-            Sentry.captureException(toError(e), {
-              tags: { module: 'journal', flow: 'initialize', operation: 'loadProfile' },
-            });
-            return {
-              trialEntriesUsed: get().trialEntriesUsed,
-              subscriptionStatus: get().subscriptionStatus,
-            };
-          }),
-          // Prompts are non-critical; keep the current set on a fetch failure.
-          sb.loadPrompts(sb.OPEN_PROMPTS_LIMIT).catch(() => get().serverPrompts),
-        ]);
+        const snapshot = await loadSupabaseJournalSnapshot(
+          reloadLimit,
+          () => ({ trialEntriesUsed: get().trialEntriesUsed, subscriptionStatus: get().subscriptionStatus }),
+          () => get().serverPrompts,
+        );
         if (!isCurrent()) return;
         // More pages remain iff the probe row came back; trim it before mapping.
-        const hasMore = e.length > reloadLimit;
-        const reloaded = hasMore ? e.slice(0, reloadLimit) : e;
+        const hasMore = snapshot.entries.length > reloadLimit;
+        const reloaded = hasMore ? snapshot.entries.slice(0, reloadLimit) : snapshot.entries;
         // toFSEntry carries per-entry parts (loadEntries embeds their roles) so
         // the role filter pills actually match entries (GOO-311).
         const sbEntries: FSEntry[] = reloaded.map(toFSEntry);
-        const sbParts: FSPart[] = p.map(mapSupabasePart);
-        const sbMentions: FSMention[] = m.map(mapSupabaseMention);
+        const sbParts: FSPart[] = snapshot.parts.map(mapSupabasePart);
+        const sbMentions: FSMention[] = snapshot.mentions.map(mapSupabaseMention);
         // OR in toFSInsight, never assignment: a read this session outranks a server row
         // fetched before the write landed. Monotonic, so it can only agree with server.
-        const sbInsights: FSInsight[] = i.map(toFSInsight);
+        const sbInsights: FSInsight[] = snapshot.insights.map(toFSInsight);
         // A load that a newer one has already overtaken still clears the spinner, as before, but
         // writes no data: what it fetched is older than what is on screen. One that started before
         // a newer load FAILED writes its data but leaves that error standing (GOO-523; see
@@ -668,9 +635,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
             insights: sbInsights,
             hasMoreEntries: hasMore,
             account: {
-              trialEntriesUsed: prof.trialEntriesUsed,
-              subscriptionStatus: prof.subscriptionStatus,
-              serverPrompts: prompts,
+              trialEntriesUsed: snapshot.profile.trialEntriesUsed,
+              subscriptionStatus: snapshot.profile.subscriptionStatus,
+              serverPrompts: snapshot.prompts,
             },
           }, write, get().loadsApplied));
         });
