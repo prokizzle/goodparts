@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-05 — Isolate account audio cleanup
+
+- The paginated, best-effort purge of a user's private audio now lives in its own Supabase
+  storage module. Account deletion keeps the same order and result reporting, while auth
+  orchestration no longer owns the bucket listing and removal details.
+
 ## 2026-10-05 — Share Visit row validation
 
 - Part Visit and self-finding list readers now validate their shared Visit identity and timing
