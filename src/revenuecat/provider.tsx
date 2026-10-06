@@ -2,7 +2,6 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import * as Sentry from '@sentry/react-native';
 import Purchases, { CustomerInfo, PurchasesPackage, PurchasesStoreProduct } from 'react-native-purchases';
 import { addAppBreadcrumb } from '../services/sentry';
-import { toError } from '../utils/errors';
 import { configureRevenueCat, identifyRevenueCatUser, ENTITLEMENT_ID } from './config';
 import { hasCurrentRevenueCatSession, hasReadyRevenueCatIdentity } from './identityState';
 
@@ -30,25 +29,12 @@ export function isIntentionalIdentityGuard(error: unknown): boolean {
     || error.message.startsWith('Auth session changed');
 }
 import { isPurchaseUserCancelled, isBillingNotAllowedError, isRevenueCatConfigurationError } from './errors';
-import {
-  loadPaywallProducts,
-  hasPurchasableContent,
-  nextProductRetryDelay,
-  PaywallProductsResult,
-  PAYWALL_PRODUCT_IDS,
-} from './loadPaywallProducts';
-import {
-  buildProductLoadReport,
-  classifyProductLoadFailure,
-  failureSide,
-  productsUnavailableReason as reasonForFailure,
-  readStorefrontCountry,
-  ProductsUnavailableReason,
-} from './productLoadReport';
+import type { ProductsUnavailableReason } from './productLoadReport';
 import { buildPurchaseFailureContext } from './purchaseFailureReport';
 import { syncGoodPartsPostHogUser } from '../services/posthog';
 import { useJournalStore } from '../store/journalStore';
 import { withTimeout } from '../services/recordingAsync';
+import { useRevenueCatProducts } from './useRevenueCatProducts';
 
 interface RCContextValue {
   customerInfo: CustomerInfo | null;
@@ -94,33 +80,18 @@ function hasActiveEntitlement(info: CustomerInfo | null): boolean {
   return info?.entitlements.active[ENTITLEMENT_ID]?.isActive ?? false;
 }
 
-/** Where the live product-load cycle stands. */
-type ProductCycleState = 'idle' | 'loading' | 'loaded' | 'unavailable';
-
-// One capture at exhaustion (not per attempt) so a store outage or misconfiguration
-// is visible in Sentry without per-retry noise. The payload, including the
-// fingerprint that separates configuration, network and store causes, is built in
-// productLoadReport.ts; the storefront read there is guarded and time-boxed, so
-// this never throws and never hangs.
-async function reportExhaustedProductLoad(result: PaywallProductsResult, attempts: number): Promise<void> {
-  const storefront = await readStorefrontCountry(Purchases);
-  const report = buildProductLoadReport({
-    failure: result.failure,
-    attempts,
-    productIds: PAYWALL_PRODUCT_IDS,
-    storefront,
-  });
-  Sentry.captureMessage(report.message, report.context);
-}
-
 export function RevenueCatProvider({ children }: { children: React.ReactNode }) {
   const [customerInfo, setCustomerInfo] = useState<CustomerInfo | null>(null);
-  const [offerings, setOfferings] = useState<PurchasesPackage[] | null>(null);
-  const [activeProducts, setActiveProducts] = useState<PurchasesStoreProduct[] | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [productsUnavailable, setProductsUnavailable] = useState(false);
-  const [productsUnavailableReason, setProductsUnavailableReason] = useState<ProductsUnavailableReason | null>(null);
+  const {
+    offerings,
+    activeProducts,
+    productsUnavailable,
+    productsUnavailableReason,
+    retryLoadProducts,
+    loadProductsIfUnavailable,
+  } = useRevenueCatProducts();
   const uid = useJournalStore((s) => s.uid);
   const sessionEpoch = useJournalStore((s) => s.sessionEpoch);
   const isLoading = useJournalStore((s) => s.isLoading);
@@ -141,119 +112,11 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
   const logoutCompleteRef = useRef(false);
   const posthogResetSucceededRef = useRef(true);
   const posthogResetSessionEpochRef = useRef<number | null>(null);
-  const cancelledRef = useRef(false);
-  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const logoutRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [logoutRetryCount, setLogoutRetryCount] = useState(0);
-  // Monotonic token identifying the current load cycle. Starting a new cycle
-  // (initial load or Try Again) bumps it, which turns any in-flight load or
-  // already-scheduled retry from an older cycle into a no-op — so at most one
-  // cycle is live and retryTimerRef only ever holds the live cycle's timer.
-  const loadGenRef = useRef(0);
-  // A ref, not state: the paywall's open-time check has to see the answer
-  // synchronously, so two opens in one tick cannot start two cycles.
-  const productCycleRef = useRef<ProductCycleState>('idle');
-
-  // Ends the live cycle with nothing to sell: the paywall shows Try Again under
-  // the reason's copy, and the trial gate fails open (src/data/trial.ts).
-  const markProductsUnavailable = useCallback((reason: ProductsUnavailableReason) => {
-    productCycleRef.current = 'unavailable';
-    setProductsUnavailable(true);
-    setProductsUnavailableReason(reason);
-  }, []);
-
-  // loadPaywallProducts never throws, so a cycle that did is a bug in this file,
-  // not a store condition. Report it instead of swallowing it, and if it was the
-  // live cycle, settle on Try Again rather than leaving the paywall on skeletons.
-  const settleThrownCycle = useCallback((e: unknown, gen: number, flow: string) => {
-    Sentry.captureException(toError(e), {
-      tags: { module: 'revenuecat', operation: 'load_products', flow },
-    });
-    if (cancelledRef.current || gen !== loadGenRef.current) return;
-    markProductsUnavailable('unknown');
-  }, [markProductsUnavailable]);
-
-  // Loads offerings/products with backoff retries. A failed or empty load never
-  // sets the provider-level `error` — the store may just not be serving the
-  // products yet (new products propagate for hours after ASC creation), so we
-  // retry and let the paywall show a recoverable state instead of killing
-  // purchases until the next app launch.
-  const runProductLoad = useCallback(async (attempt: number, gen: number) => {
-    // Check staleness before the fetch too — a stale timer firing shouldn't
-    // hit the store just to have its result discarded.
-    if (cancelledRef.current || gen !== loadGenRef.current) return;
-    const result = await loadPaywallProducts();
-    if (cancelledRef.current || gen !== loadGenRef.current) return;
-    if (result.offerings) setOfferings(result.offerings);
-    if (result.products) setActiveProducts(result.products);
-    if (hasPurchasableContent(result)) {
-      productCycleRef.current = 'loaded';
-      setProductsUnavailable(false);
-      setProductsUnavailableReason(null);
-      addAppBreadcrumb('purchases', 'RevenueCat products loaded', {
-        packageCount: result.offerings?.length ?? 0,
-        productCount: result.products?.length ?? 0,
-        attempt,
-      });
-      return;
-    }
-    const delay = nextProductRetryDelay(attempt);
-    if (delay !== null) {
-      addAppBreadcrumb('purchases', 'RevenueCat products empty, retrying', { attempt, delay }, 'warning');
-      retryTimerRef.current = setTimeout(() => {
-        runProductLoad(attempt + 1, gen).catch((e) => settleThrownCycle(e, gen, 'revenuecat.productRetry'));
-      }, delay);
-      return;
-    }
-    markProductsUnavailable(reasonForFailure(result.failure));
-    addAppBreadcrumb(
-      'purchases',
-      'RevenueCat products unavailable after retries',
-      { category: classifyProductLoadFailure(result.failure), failureSide: failureSide(result.failure) },
-      'warning',
-    );
-    await reportExhaustedProductLoad(result, attempt + 1);
-  }, [markProductsUnavailable, settleThrownCycle]);
-
-  // Starts a fresh load cycle: invalidates any in-flight cycle via the
-  // generation bump, cancels the live timer, and begins at attempt 0.
-  // `keepUnavailable` leaves the unavailable state and its reason in place until
-  // the cycle loads something or gives up again.
-  const startProductCycle = useCallback((keepUnavailable: boolean) => {
-    loadGenRef.current += 1;
-    const gen = loadGenRef.current;
-    if (retryTimerRef.current) {
-      clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
-    productCycleRef.current = 'loading';
-    if (!keepUnavailable) {
-      setProductsUnavailable(false);
-      setProductsUnavailableReason(null);
-    }
-    runProductLoad(0, gen).catch((e) => settleThrownCycle(e, gen, 'revenuecat.productLoad'));
-  }, [runProductLoad, settleThrownCycle]);
-
-  // Launch and Try Again: the paywall shows its loading state while this runs.
-  const retryLoadProducts = useCallback(() => startProductCycle(false), [startProductCycle]);
-
-  // The launch cycle gives up after 5s/30s/120s, so a user who opens the paywall
-  // later would otherwise sit on "unavailable" until they thought to press Try
-  // Again. Only a cycle that ended unavailable is restarted: a running one is left
-  // alone, a loaded one has nothing to fix, and an idle one means bootstrap never
-  // got as far as loading products.
-  //
-  // This refresh keeps `productsUnavailable` set. The trial gate fails open only
-  // while it is (src/data/trial.ts), and RecordingProvider opens the paywall by
-  // itself after a trial_exhausted rejection; clearing it here would lock recording
-  // for the whole retry ladder and hide the reason and Try Again behind skeletons.
-  const loadProductsIfUnavailable = useCallback(() => {
-    if (productCycleRef.current !== 'unavailable') return;
-    startProductCycle(true);
-  }, [startProductCycle]);
 
   useEffect(() => {
-    cancelledRef.current = false;
+    let cancelled = false;
     const setupSession = sessionRef.current;
     const setupIdentityGeneration = identityGenerationRef.current;
     const setup = async () => {
@@ -265,7 +128,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
         sdkIsAnonymous = await Purchases.isAnonymous();
         sdkAppUserId = await Purchases.getAppUserID();
         const info = await Purchases.getCustomerInfo();
-        if (cancelledRef.current) return;
+        if (cancelled) return;
         if (
           sessionRef.current.uid === setupSession.uid
           && sessionRef.current.sessionEpoch === setupSession.sessionEpoch
@@ -297,9 +160,9 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
             },
           });
         }
-        if (!cancelledRef.current) setError(String(e));
+        if (!cancelled) setError(String(e));
       } finally {
-        if (!cancelledRef.current) {
+        if (!cancelled) {
           const currentSession = sessionRef.current;
           setupIdentityRef.current = { isAnonymous: sdkIsAnonymous, appUserId: sdkAppUserId };
           if (!currentSession.isLoading && (currentSession.uid === null || currentSession.isAnonymous)
@@ -324,8 +187,7 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     };
     setup();
     return () => {
-      cancelledRef.current = true;
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      cancelled = true;
     };
   }, [retryLoadProducts]);
 

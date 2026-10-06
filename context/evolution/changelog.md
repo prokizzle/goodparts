@@ -2600,3 +2600,12 @@ coverage verifies both paths.
 - The supportive system-edge display gate now uses the worker's full part-specific crisis
   vocabulary through a generated copy, preventing crisis-adjacent parts from reaching the UI.
 - Mapper regressions cover third-person crisis phrases and preserve the benign idiom exception.
+
+## Refactor — Isolate RevenueCat product loading
+
+**Date**: 2026-10-06
+
+Moved the product catalog retry cycle and its unavailable state from the RevenueCat provider into
+`useRevenueCatProducts`. Account identity and purchase operations remain in the provider; setup,
+retry, open-time refresh, cancellation and reporting behavior are unchanged. Existing provider
+tests cover the cycle through the context seam.

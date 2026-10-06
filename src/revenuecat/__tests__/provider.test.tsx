@@ -2,6 +2,7 @@ import React from 'react';
 import { act, render, screen } from '@testing-library/react-native';
 import * as Sentry from '@sentry/react-native';
 import Purchases from 'react-native-purchases';
+import { addAppBreadcrumb } from '../../services/sentry';
 
 import { RevenueCatProvider, useRevenueCat } from '../provider';
 import { PRODUCT_RETRY_DELAYS_MS, loadPaywallProducts } from '../loadPaywallProducts';
@@ -237,6 +238,43 @@ describe('RevenueCatProvider product loading', () => {
     expect(current().productsUnavailableReason).toBe('network');
   });
 
+  it('reports a zero package count when only direct products can be loaded', async () => {
+    mockLoad.mockResolvedValue({ ...sellable, offerings: null, products: [{}] as never });
+    await mount();
+
+    expect(current().activeProducts).toEqual([{}]);
+    expect(addAppBreadcrumb).toHaveBeenCalledWith(
+      'purchases',
+      'RevenueCat products loaded',
+      expect.objectContaining({ packageCount: 0, productCount: 1 }),
+    );
+  });
+
+  it('reports a zero product count when only offering packages can be loaded', async () => {
+    mockLoad.mockResolvedValue({ ...sellable, products: null });
+    await mount();
+
+    expect(current().offerings).toEqual(sellable.offerings);
+    expect(addAppBreadcrumb).toHaveBeenCalledWith(
+      'purchases',
+      'RevenueCat products loaded',
+      expect.objectContaining({ packageCount: 1, productCount: 0 }),
+    );
+  });
+
+  it('ignores a retry timer that fires after its load cycle was superseded', async () => {
+    const clearTimeout = jest.spyOn(global, 'clearTimeout').mockImplementation(() => {});
+    mockLoad.mockResolvedValue(unsellable(networkError));
+    await mount();
+
+    await act(async () => current().retryLoadProducts());
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+    await advance(PRODUCT_RETRY_DELAYS_MS[0]);
+
+    expect(mockLoad).toHaveBeenCalledTimes(3);
+    clearTimeout.mockRestore();
+  });
+
   it('still reports when the storefront cannot be read', async () => {
     mockLoad.mockResolvedValue(unsellable(configError));
     mockPurchases.getStorefront.mockRejectedValue(new Error('no storefront'));
@@ -449,6 +487,24 @@ describe('RevenueCatProvider product loading', () => {
     expect(lastSeen.productsUnavailable).toBe(false);
     expect(errorSpy).not.toHaveBeenCalled();
     errorSpy.mockRestore();
+  });
+
+  it('ignores a successful load that finishes after unmount', async () => {
+    const launch = deferred<PaywallProductsResult>();
+    mockLoad.mockReturnValueOnce(launch.promise);
+    await render(
+      <RevenueCatProvider>
+        <Probe />
+      </RevenueCatProvider>,
+    );
+    await advance(0);
+    const lastSeen = current();
+
+    await screen.unmount();
+    await act(async () => launch.resolve(sellable));
+
+    expect(current()).toBe(lastSeen);
+    expect(lastSeen.offerings).toBeNull();
   });
 });
 
