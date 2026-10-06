@@ -4,8 +4,8 @@ import {
   addresseeForJob,
   LETTER_ADDRESSEE_REJECTIONS,
   shouldDropLetterAddressee,
-  type TranscriptionJob,
-} from '../transcriptionQueue';
+} from '../transcriptionQueueLetterRules';
+import type { TranscriptionJob } from '../transcriptionQueue';
 
 // GOO-786: a letter take carries its addressee on the job, and the drain reads it only through
 // addresseeForJob, because a persisted job comes back from storage unvalidated.

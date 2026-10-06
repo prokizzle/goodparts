@@ -13,6 +13,9 @@ The queue separates pure transition rules from effectful entry points:
 - **`src/services/transcriptionQueue.ts`** — the pure runtime state machine: FIFO ordering
   and single-flight gating. No I/O, no `Date.now()`, no `Math.random()`, every export returns
   new state rather than mutating its input. Held to 100% coverage.
+- **`src/services/transcriptionQueueLetterRules.ts`** — pure validation of persisted letter
+  addressees and classification of recoverable letter refusals. These domain rules stay out of
+  the FIFO state machine; `transcriptionQueue.ts` re-exports them to preserve existing callers.
 - **`src/services/transcriptionQueueStartup.ts`** — the pure durable-startup rules:
   rehydration, stale-path recovery, and fail-closed plans for purging missing jobs or deleting
   orphaned WAVs. Keeping them together makes the destructive startup evidence explicit rather
@@ -197,7 +200,10 @@ function serializePersist(op: () => Promise<void>): Promise<void> {
 
 - `src/services/transcriptionQueue.ts` — the pure runtime state machine
   (`enqueue`, `startNext`, `complete`, `fail`, `defer`, `storageObjectKey`,
-  `isAlreadySubmitted`)
+  `isAlreadySubmitted`), re-exporting letter admission rules from
+  `src/services/transcriptionQueueLetterRules.ts`
+- `src/services/transcriptionQueueLetterRules.ts` — validates persisted letter addressees
+  and recognizes only recoverable letter refusal codes
 - `src/services/transcriptionQueueStartup.ts` — durable-startup recovery and cleanup plans
   (`hydrate`, `withCurrentWavPaths`, `orphanWavJobIds`, `planOrphanWavDeletions`)
 - `src/services/transcriptionDiscard.ts` — discard/retry decisions and the ordered discard

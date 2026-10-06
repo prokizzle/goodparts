@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-06 — Isolate transcription letter rules
+
+- Letter addressee validation and recoverable-refusal classification now live in
+  `transcriptionQueueLetterRules.ts`, separate from FIFO queue transitions. The queue module
+  keeps re-exporting the same API; behavior is unchanged.
+
 ## 2026-10-06 — Separate transcription queue controls
 
 - Pending-take counts, retry and discard actions, and merged-owner adoption now live in
