@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-10-06 — Separate insight reads from the library adapter
+
+- Insight list, detail, and read-status calls now live beside their schema-compatibility fallback.
+  The existing `journal` and `journalLibrary` exports remain available.
+
 ## 2026-10-06 — Isolate transcription letter rules
 
 - Letter addressee validation and recoverable-refusal classification now live in

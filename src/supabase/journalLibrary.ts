@@ -1,18 +1,16 @@
-/** Reading the library: parts, people, insights, and where each appeared. Split out of journal.ts (GOO-743); import from './journal'. */
+/** Reading parts, people, and where each appeared. Import from './journal'. */
 import { supabase, requireSupabaseSession } from './config';
-import { isMissingEmbedError, isMissingInsightDetailColumnError } from './schemaErrors';
 import { fromPostgrestError } from '../utils/errors';
 import {
   rowToPart,
   rowToMention,
-  rowToInsight,
-  isInsightActive,
   type PartRow,
   type PersonRow,
-  type InsightRow,
 } from './mappers';
-import type { Part, Mention, Insight } from '../data/model';
+import type { Part, Mention } from '../data/model';
 import { rowToEntryFindings, type EntryFindings, type EntryFindingsRow } from './entryFindingsMapper';
+
+export { loadInsight, loadInsights, markInsightRead } from './journalInsights';
 
 const PART_COLUMNS =
   'id,name,canonical_name,role_category,description,summary,frequency,color,first_seen,last_seen';
@@ -43,85 +41,6 @@ export async function loadMentions(limit = 200): Promise<Mention[]> {
     .limit(limit);
   if (error) throw fromPostgrestError(error);
   return (data as PersonRow[]).map(rowToMention);
-}
-
-const INSIGHT_COLUMNS =
-  'id,type,title,body,detail_body,icon,accent_color,priority,is_read,created_at,expires_at';
-const LEGACY_INSIGHT_COLUMNS =
-  'id,type,title,body,icon,accent_color,priority,is_read,created_at,expires_at';
-
-// insight_entries carries the evidence behind each claim. Embedded rather than
-// fetched per-insight so opening the tab stays one round trip; the join is tiny
-// (at most a handful of rows per insight) and RLS scopes both sides to the owner.
-const INSIGHT_EVIDENCE_EMBED = 'insight_entries(entries(id,title,summary,created_at))';
-const INSIGHT_PARTS_EMBED = 'insight_parts(parts(id,name,role_category))';
-const INSIGHT_SELECT = `${INSIGHT_COLUMNS},${INSIGHT_EVIDENCE_EMBED},${INSIGHT_PARTS_EMBED}`;
-const LEGACY_INSIGHT_SELECT = `${LEGACY_INSIGHT_COLUMNS},${INSIGHT_EVIDENCE_EMBED}`;
-
-type InsightSelect<T> = (columns: string) => PromiseLike<{
-  data: T;
-  error: { message: string; code?: string | null; details?: string | null; hint?: string | null } | null;
-}>;
-
-/**
- * Read insights across independently deployed app and schema versions.
- *
- * PostgREST rejects the WHOLE select when it cannot resolve a column or embed, so both the
- * list and detail readers must make the same narrow fallbacks: first omit `detail_body`, then
- * omit joins. Any other error still reaches the caller rather than being mistaken for a
- * deployment-order mismatch.
- */
-async function selectInsightsWithSchemaFallback<T>(select: InsightSelect<T>): Promise<T> {
-  let { data, error } = await select(INSIGHT_SELECT);
-  let legacyColumns = false;
-
-  if (error && isMissingInsightDetailColumnError(error)) {
-    legacyColumns = true;
-    ({ data, error } = await select(LEGACY_INSIGHT_SELECT));
-  }
-
-  if (error && isMissingEmbedError(error)) {
-    ({ data, error } = await select(legacyColumns ? LEGACY_INSIGHT_COLUMNS : INSIGHT_COLUMNS));
-  }
-  if (error) throw fromPostgrestError(error);
-  return data;
-}
-
-export async function loadInsights(limit = 20): Promise<Insight[]> {
-  await requireSupabaseSession();
-  const nowIso = new Date().toISOString();
-  const select = (columns: string) =>
-    supabase
-      .from('insights')
-      .select(columns)
-      // Filter expiry server-side so `limit` counts active rows, not expired ones.
-      .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
-      .order('created_at', { ascending: false })
-      .limit(limit);
-
-  const data = await selectInsightsWithSchemaFallback(select);
-  // isInsightActive guards the edge where expiry passes between query and render.
-  // `as unknown as` for the same reason as the entry loaders above: supabase-js cannot
-  // type an embedded relation from a runtime select string.
-  return (data as unknown as InsightRow[]).filter((r) => isInsightActive(r)).map(rowToInsight);
-}
-
-/** One insight for a detail route that was opened outside the cached top 20. */
-export async function loadInsight(insightId: string): Promise<Insight | null> {
-  await requireSupabaseSession();
-  const select = (columns: string) =>
-    supabase.from('insights').select(columns).eq('id', insightId).maybeSingle();
-  const data = await selectInsightsWithSchemaFallback(select);
-  if (!data) return null;
-  const row = data as unknown as InsightRow;
-  return isInsightActive(row) ? rowToInsight(row) : null;
-}
-
-/** Mark an insight read (RLS + column grant allow only this field). */
-export async function markInsightRead(insightId: string): Promise<void> {
-  await requireSupabaseSession();
-  const { error } = await supabase.from('insights').update({ is_read: true }).eq('id', insightId);
-  if (error) throw fromPostgrestError(error);
 }
 
 /** The per-entry parts (entry_parts join rows) for a single entry. */
