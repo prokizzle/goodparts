@@ -52,6 +52,8 @@ import {
 } from './journalStoreHelpers';
 import {
   mapFirestoreEntries,
+  mapFirestoreEntryParts,
+  mapFirestoreEntryPersons,
   mapFirestoreInsights,
   mapFirestoreMentions,
   mapFirestoreParts,
@@ -1095,24 +1097,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     return loadForCurrentSessionWithMonitoring(
       async () => {
         const snap = await getDocs(collection(db, 'users', uid, 'entries', entryId, 'parts'));
-        const entryParts: Array<{
-          partId: string;
-          name: string;
-          roleCategory: string;
-          quote: string | null;
-          sentiment: number | null;
-        }> = [];
-        snap.forEach((d) => {
-          const data = d.data();
-          entryParts.push({
-            partId: data.partId || d.id,
-            name: data.name || '',
-            roleCategory: (data.roleCategory || 'unknown').toLowerCase(),
-            quote: data.quote ?? null,
-            sentiment: typeof data.sentiment === 'number' ? data.sentiment : null,
-          });
-        });
-        return entryParts;
+        return mapFirestoreEntryParts(snap);
       },
       session,
       [],
@@ -1135,16 +1120,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     return loadForCurrentSessionWithMonitoring(
       async () => {
         const snap = await getDocs(collection(db, 'users', uid, 'entries', entryId, 'persons'));
-        const entryPersons: Array<{ personId: string | null; name: string; context: string | null }> = [];
-        snap.forEach((d) => {
-          const data = d.data();
-          entryPersons.push({
-            personId: data.personId ?? data.person_id ?? d.id,
-            name: data.name || '',
-            context: data.context ?? null,
-          });
-        });
-        return entryPersons;
+        return mapFirestoreEntryPersons(snap);
       },
       session,
       [],

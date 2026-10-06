@@ -109,6 +109,64 @@ export function mapFirestoreEntries(
   return entries;
 }
 
+/** Maps Firestore entry part rows for a detail screen. */
+export function mapFirestoreEntryParts(
+  entryPartsSnap: {
+    forEach: (fn: (d: { id: string; data: () => Record<string, unknown> }) => void) => void;
+  },
+): Array<{
+  partId: string;
+  name: string;
+  roleCategory: string;
+  quote: string | null;
+  sentiment: number | null;
+}> {
+  const entryParts: Array<{
+    partId: string;
+    name: string;
+    roleCategory: string;
+    quote: string | null;
+    sentiment: number | null;
+  }> = [];
+  entryPartsSnap.forEach((d) => {
+    const data = d.data();
+    entryParts.push({
+      partId: typeof data.partId === 'string' && data.partId ? data.partId : d.id,
+      name: typeof data.name === 'string' ? data.name : '',
+      roleCategory:
+        typeof data.roleCategory === 'string' && data.roleCategory
+          ? data.roleCategory.toLowerCase()
+          : 'unknown',
+      quote: typeof data.quote === 'string' ? data.quote : null,
+      sentiment: typeof data.sentiment === 'number' ? data.sentiment : null,
+    });
+  });
+  return entryParts;
+}
+
+/** Maps Firestore entry person rows for a detail screen. */
+export function mapFirestoreEntryPersons(
+  entryPersonsSnap: {
+    forEach: (fn: (d: { id: string; data: () => Record<string, unknown> }) => void) => void;
+  },
+): Array<{ personId: string | null; name: string; context: string | null }> {
+  const entryPersons: Array<{ personId: string | null; name: string; context: string | null }> = [];
+  entryPersonsSnap.forEach((d) => {
+    const data = d.data();
+    entryPersons.push({
+      personId:
+        typeof data.personId === 'string'
+          ? data.personId
+          : typeof data.person_id === 'string'
+            ? data.person_id
+            : d.id,
+      name: typeof data.name === 'string' ? data.name : '',
+      context: typeof data.context === 'string' ? data.context : null,
+    });
+  });
+  return entryPersons;
+}
+
 /** Maps Firestore part documents to FSPart rows for loadAll. */
 export function mapFirestoreParts(
   partSnap: { forEach: (fn: (d: { id: string; data: () => Record<string, unknown> }) => void) => void },

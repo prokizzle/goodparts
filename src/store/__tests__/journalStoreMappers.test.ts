@@ -1,6 +1,8 @@
 import { locallyReadInsightIds } from '../journalStoreHelpers';
 import {
   mapFirestoreEntries,
+  mapFirestoreEntryParts,
+  mapFirestoreEntryPersons,
   mapFirestoreInsights,
   mapFirestoreMentions,
   mapFirestoreParts,
@@ -85,6 +87,53 @@ describe('journalStoreMappers', () => {
       updatedAt: undefined,
       analysisError: undefined,
     }]);
+  });
+
+  it('maps firestore entry part rows and defaults absent or malformed values', () => {
+    expect(mapFirestoreEntryParts(snapshotOf([
+      {
+        id: 'detail-1',
+        data: () => ({
+          partId: 'p1',
+          name: 'Protector',
+          roleCategory: 'Manager',
+          quote: 'I can handle this.',
+          sentiment: 0,
+        }),
+      },
+      {
+        id: 'detail-2',
+        data: () => ({ partId: '', name: '', roleCategory: '', quote: undefined, sentiment: 'warm' }),
+      },
+      {
+        id: 'detail-3',
+        data: () => ({ partId: 42, name: { text: 'Protector' }, roleCategory: {}, quote: {}, sentiment: false }),
+      },
+    ]))).toEqual([
+      {
+        partId: 'p1',
+        name: 'Protector',
+        roleCategory: 'manager',
+        quote: 'I can handle this.',
+        sentiment: 0,
+      },
+      { partId: 'detail-2', name: '', roleCategory: 'unknown', quote: null, sentiment: null },
+      { partId: 'detail-3', name: '', roleCategory: 'unknown', quote: null, sentiment: null },
+    ]);
+  });
+
+  it('maps firestore entry person rows with legacy ids and defaults', () => {
+    expect(mapFirestoreEntryPersons(snapshotOf([
+      { id: 'detail-1', data: () => ({ personId: 'm1', name: 'Mina', context: 'my friend' }) },
+      { id: 'detail-2', data: () => ({ personId: null, person_id: 'm2', name: '', context: undefined }) },
+      { id: 'detail-3', data: () => ({ personId: null, person_id: null }) },
+      { id: 'detail-4', data: () => ({ personId: 7, person_id: {}, name: 9, context: [] }) },
+    ]))).toEqual([
+      { personId: 'm1', name: 'Mina', context: 'my friend' },
+      { personId: 'm2', name: '', context: null },
+      { personId: 'detail-3', name: '', context: null },
+      { personId: 'detail-4', name: '', context: null },
+    ]);
   });
 
   it('carries every journal entry field through toFSEntry', () => {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-05 — Cover Firebase entry detail mapping
+
+- Firestore entry parts and people now use the store's tested mapper module instead of parsing
+  untyped rows inside the coverage-excluded store. Field defaults and legacy person-id fallback
+  remain unchanged.
+
 ## 2026-10-05 — Isolate account audio cleanup
 
 - The paginated, best-effort purge of a user's private audio now lives in its own Supabase
