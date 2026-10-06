@@ -16,6 +16,13 @@
 - Insight list, detail, and read-status calls now live beside their schema-compatibility fallback.
   The existing `journal` and `journalLibrary` exports remain available.
 
+## 2026-10-06 — Read and correct eligible system relationships (GOO-953)
+
+- Added fail-closed mapping and RPC helpers for eligible supportive relationships, with source
+  links and dismiss/confirm actions. The backend is authoritative for ownership and evidence floors.
+- Crisis-adjacent candidates are hidden at the display boundary. App-scoped calls remain unavailable
+  until the GoodParts app claim rollout lands.
+
 ## 2026-10-06 — Isolate transcription letter rules
 
 - Letter addressee validation and recoverable-refusal classification now live in
@@ -2588,3 +2595,8 @@ The Live Activity module now uses one teardown helper for both normal completion
 recovery. Listener removal and all activity/token state reset together, so the next activity
 always starts cleanly and registers a reused push token. Existing native-boundary regression
 coverage verifies both paths.
+# 2026-10-06 — GOO-953 PR review fixes
+
+- The supportive system-edge display gate now uses the worker's full part-specific crisis
+  vocabulary through a generated copy, preventing crisis-adjacent parts from reaching the UI.
+- Mapper regressions cover third-person crisis phrases and preserve the benign idiom exception.
