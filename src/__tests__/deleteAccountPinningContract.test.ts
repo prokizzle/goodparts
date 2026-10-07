@@ -4,9 +4,9 @@ import { join } from 'path';
 /**
  * delete_account is only ever sent with a captured uid, asserted against the source.
  *
- * `deleteAccount()` is now driven by accountDeletion.test.ts, and auth.ts is under the coverage
- * gate (GOO-550). This contract stays because the guard it pins is an ABSENCE a harness cannot
- * see (below).
+ * `deleteAccount()` is driven by accountDeletion.test.ts. The coordinator now lives in
+ * `supabase/accountDeletion.ts`, so this contract reads that module for the guard an ABSENCE a
+ * harness cannot see (below).
  *
  * What it guards: `withExpectedCaller` deliberately sends NO header for a null uid, so that
  * installs on older bundles — which have no uid to state — keep working instead of being
@@ -20,7 +20,7 @@ import { join } from 'path';
  * a guard, and a harness that never constructs the sessionless case would pass just as
  * happily without it.
  */
-const SOURCE = readFileSync(join(__dirname, '..', 'supabase', 'auth.ts'), 'utf8');
+const SOURCE = readFileSync(join(__dirname, '..', 'supabase', 'accountDeletion.ts'), 'utf8');
 
 /** The body of `export async function deleteAccount`, up to the next top-level declaration. */
 function deleteAccountSource(): string {
@@ -38,7 +38,12 @@ it('refuses to proceed without a captured uid', () => {
 
 it('takes the uid from the session read, and that read precedes the refusal', () => {
   const body = deleteAccountSource();
-  expect(body.indexOf('sessionData?.session?.user?.id')).toBeLessThan(body.indexOf('if (!uid) throw'));
+  const sessionRead = body.indexOf('const sessionUser = sessionData?.session?.user;');
+  const uidRead = body.indexOf('const uid = sessionUser?.id;');
+  const refusal = body.indexOf('if (!uid) throw');
+  expect(sessionRead).toBeGreaterThan(-1);
+  expect(uidRead).toBeGreaterThan(sessionRead);
+  expect(refusal).toBeGreaterThan(uidRead);
 });
 
 it('never passes a nullable uid to the expected-caller wrapper', () => {

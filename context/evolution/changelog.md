@@ -10,6 +10,12 @@
 - Session reads now migrate legacy keys to a v2 namespace, verify the new copy, then delete the
   old keys. This applies `AFTER_FIRST_UNLOCK` to existing TestFlight sessions without signing out.
   Removal and unreadable-session checks cover both namespaces; see [Decision 035](../decisions/035-secure-session-accessibility-migration.md).
+## 2026-10-07 — Separate account deletion flow
+
+- Audio purge, analytics reset, the pinned deletion RPC, and local outcome handling now live in
+  `supabase/accountDeletion.ts`; the auth adapter supplies its session-scoped claim cleanup and
+  sign-out steps unchanged.
+
 ## 2026-10-07 — Separate entry feed reads
 
 - Feed listing, letter-column compatibility, and reanalysis now live in `journalEntryFeed.ts`;
