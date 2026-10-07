@@ -284,3 +284,13 @@ registry `public.consent_disclosures`; backend decision 023 has the server side.
   a version bump now fails `consentLedgerState.test.ts`, and a new version needs a registry row in
   a migration before the bundle that grants it ships, or every grant is refused as
   `unknown_consent_disclosure` (kept and reported, never blocking).
+
+### Worker hosting amendment (GOO-999), 2026-10-07
+
+Since GOO-945 (2026-10-07) the processing worker runs on AWS EC2 in account `063331380238`
+(us-east-1), not on Cloud Run. The Cloud Run service is now a temporary request-only webhook
+relay. It holds no worker code, database access or credentials. It forwards only the
+transcription and RevenueCat webhooks to the AWS worker. So "Google Cloud (our processing
+worker)" in the Bedrock correction above is historical: Google Cloud still receives relay
+requests and holds Secret Manager, Cloud Logging and Firebase, and Amazon Web Services now hosts
+the processing worker as well as Bedrock. This amendment changes no disclosure text or version.

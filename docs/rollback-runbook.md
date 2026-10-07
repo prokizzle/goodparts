@@ -1,10 +1,14 @@
 # Rollback runbook: OTA, store build, worker, migrations
 
-What to do when something that just shipped is bad. Every command below was checked against the
-CLI help on 2026-10-02 (eas-cli 24.10.0, Google Cloud SDK 587.0.0, the `asc` CLI) and against
+What to do when something that just shipped is bad. Every command in §1, §2 and §4 was checked against the
+CLI help on 2026-10-02 (eas-cli 24.10.0, the `asc` CLI) and against
 the real production state that day; none was run as a rollback. Each section says how to confirm the
 rollback took effect, because "the command succeeded" and "users are back on good code" are
 different facts here (GOO-555 and the 2026-10-02 Play managed-publishing incident both showed it).
+§3 was rewritten on 2026-10-07 (GOO-999) after the worker moved from Cloud Run to AWS EC2
+(GOO-945). Its commands come from `backend/worker/aws/README.md`, `backend/worker/deploy.sh` and
+`backend/worker/aws/deploy.mjs`;
+none was run as a rollback.
 
 Rollback is a production change. Nick decides, in his own session, before any of these runs.
 
@@ -12,7 +16,7 @@ Rollback is a production change. Nick decides, in his own session, before any of
 |---|---|---|
 | A GoodParts OTA (JS) | `eas update:rollback <bad group>` per platform (§1) | Revert the commit on `main` before anything else merges |
 | A store build (native) | Pause the rollout (§2); fix by OTA if the bug is JS | New build with a higher build number / versionCode |
-| The worker (Cloud Run) | `update-traffic --to-revisions <previous>=100` (§3) | Fix forward, then `--to-latest` |
+| The worker (AWS EC2) | `./worker/deploy.sh --image <previous ECR image>` (§3) | Fix forward with a normal `./worker/deploy.sh` |
 | A migration | No rollback: write a forward fix (§4) | Database restore only as a last resort |
 
 ## 1. GoodParts: a bad OTA update
@@ -106,64 +110,93 @@ Check Publishing overview before committing a fix. With managed publishing OFF, 
 or switching managed publishing off, sends every pending change to review at once (Simple Rituals,
 2026-10-02).
 
-## 3. Worker (Cloud Run): roll back to the previous revision
+## 3. Worker (AWS EC2): roll back to the previous image
 
-The worker is `goodparts-worker` in `goodparts-prod`, `us-central1`, deployed only by
-`backend/worker/deploy.sh`. On 2026-10-02 its revisions were:
+Since 2026-10-07 (GOO-945) the worker runs as the container `goodparts-worker` on one EC2 host in
+AWS `us-east-1` (CloudFormation stack `goodparts-worker`), served at `https://worker.goodparts.ai`.
+It is released only by `backend/worker/deploy.sh`, from images in the ECR repository
+`goodparts-worker`. ECR keeps the last ten releases. Decision 026 has the host choice.
 
-```
-goodparts-worker-00088-6fv  2026-10-03T00:33Z  (100% traffic, latest)
-goodparts-worker-00087-mn9  2026-10-02T20:20Z
-goodparts-worker-00086-x4n  2026-10-02T20:10Z
-goodparts-worker-00085-cnb  2026-10-02T18:28Z
-goodparts-worker-00084-pc7  2026-10-02T17:39Z
-```
+The Cloud Run service `goodparts-worker` in `goodparts-prod` is now only a request-only relay. It
+forwards pending webhook callbacks to the AWS worker and runs no worker code. Every old worker
+revision was deleted at cutover, so a Cloud Run traffic shift can no longer roll back the worker.
+Do not use `gcloud run services update-traffic` for this.
 
-**3a. Find the previous revision and what has traffic now.**
-
-```bash
-gcloud run revisions list --service goodparts-worker --region us-central1 --project goodparts-prod --limit 6
-gcloud run services describe goodparts-worker --region us-central1 --project goodparts-prod \
-  --format='value(status.traffic)'
-```
-
-**3b. Shift all traffic back** (example: 00088 is bad, 00087 was good):
+Run every AWS command in this section as the deploy role. The profile sets the region (see the
+worker's AWS README):
 
 ```bash
-gcloud run services update-traffic goodparts-worker --region us-central1 --project goodparts-prod \
-  --to-revisions goodparts-worker-00087-mn9=100
+export AWS_PROFILE=goodparts-worker-deploy
 ```
 
-**3c. Confirm.** `status.traffic` shows `goodparts-worker-00087-mn9` at 100. Watch the worker's logs
-for the next queue poll: `gcloud run services logs read goodparts-worker --region us-central1 --project goodparts-prod --limit 50`.
-Then check that the bad revision has stopped working the queues. This lists log lines per revision
-since the switch; only the good revision should still appear after a minute or two:
+**3a. Find the previous image.** The release history is in ECR, and the deploy profile can read it:
 
 ```bash
-gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="goodparts-worker" AND timestamp>="<switch time, UTC>"' \
-  --project goodparts-prod --limit 2000 --format='value(resource.labels.revision_name)' | sort | uniq -c
+aws ecr describe-images --repository-name goodparts-worker
 ```
 
-On 2026-10-02 this showed only `00088-6fv` logging within minutes of 00087 losing its traffic, so an
-untagged revision with no traffic does scale down.
+The image to release is `<repository URI>@<imageDigest>`. The `imageDigest` field already starts
+with `sha256:`, so the result looks like
+`063331380238.dkr.ecr.us-east-1.amazonaws.com/goodparts-worker@sha256:<64 hex characters>`.
+
+A release also records the image it replaced, in `/opt/goodparts-worker/previous-image` and
+`/opt/goodparts-worker/current-image` on the host. There is no SSH. Reading them needs SSM Session
+Manager, and the deploy profile cannot open a session: use administrator credentials. The instance
+is the stack output `InstanceId`. Read `previous-image` before you roll back: the rollback release
+overwrites it with the bad image. After a **failed** release the files are not reliable:
+`current-image` is only written after a healthy start, so it still names the image that was
+replaced, and a later attempt overwrites `previous-image`. Then take the digest from ECR history or
+from `deploy.sh`'s output instead.
+
+**3b. Release that image.** Run from `backend/` on an up-to-date `main` with no local or unmerged
+migrations. The release runs `supabase db push --linked` from your checkout before it starts the
+worker, so a stale or wrong branch pushes its migrations to production (see the schema caveat
+below). It also reads Cloud Run in `goodparts-prod`, so you need gcloud with read access there.
+It refuses to start the worker if any Cloud Run revision other than the relay is left.
+
+```bash
+./worker/deploy.sh --dry-run
+./worker/deploy.sh --image 063331380238.dkr.ecr.us-east-1.amazonaws.com/goodparts-worker@sha256:<digest>
+```
+
+- The dry run only prints the plan. It does not check the image, the credentials or the host. The
+  real run checks the image digest, and the host checks it again.
+- The linked-project and migration gates still run, as on every release.
+- The release stops the old container before it starts the replacement, so two consumers never
+  overlap. A host lock prevents concurrent releases.
+- There is no production `--canary`. A zero-traffic pull worker still drains queues.
+- If the replacement fails its health check, the release stops it and exits with an error. It does
+  **not** roll back automatically, so the worker is then down. Check Sentry and the host logs, then
+  release a known good image.
+
+**3c. Confirm.** `deploy.sh` reports the health check. Then check from outside:
+
+```bash
+curl -fsS https://worker.goodparts.ai/health
+```
+
+On the host (SSM Session Manager, administrator credentials), `systemctl status goodparts-worker` shows the unit running and
+`/opt/goodparts-worker/current-image` shows the rolled-back digest. Watch Sentry for the bad
+release's errors to stop and for new jobs to finish. The worker's Docker logs on the host are
+bounded and short-lived; treat them as potentially sensitive.
+
+If the bad release looked like a resource problem (slow jobs, restarts, an OOM kill), check the
+container's limits before blaming the code. `public.worker_host_samples` holds one row a minute,
+and `public.worker_host_daily` rolls it up per day. Judge saturation by the rule in
+`backend/worker/aws/README.md` ("Host telemetry", **Saturation**): CPU throttling and the cgroup's
+memory against `memory.max`, not host-wide CPU or memory. Rolling back to an older image does not
+help a worker that is out of its quota or memory.
 
 **Caveats.**
 - **Do not roll back past GOO-620 PR 2.** Once any imported entry exists, an older worker runs
   imports through the whole take pipeline. Fix forward instead (`backend/CLAUDE.md`, decision 017).
-  Every revision listed above is well past it, but check before going further back than a few days.
-- **It is a pull worker.** Traffic only decides which revision serves HTTP (webhooks and `/health`).
-  Queue work is done by every revision with a running instance, so the bad revision keeps pulling jobs
-  until it scales down, as in every deploy. A **tagged** revision (a `canary`) inherits `minScale: 1`
-  and never scales down, so a bad canary needs its tag removed
-  (`update-traffic ... --remove-tags canary`), not just its traffic.
-- **Traffic is now pinned.** With traffic pinned to a revision name, the next `deploy.sh` creates a
-  revision and leaves it at 0%. After the forward fix is deployed, unpin:
-  `gcloud run services update-traffic goodparts-worker --region us-central1 --project goodparts-prod --to-latest`
-  (add `--remove-tags canary` if a canary tag exists), then check `status.traffic` again.
-- **The schema does not roll back with it.** If the bad revision shipped together with a migration,
-  check that the older revision's code works against the new schema before shifting traffic; if it
-  does not, fix forward (§4) and redeploy instead.
-- The canary path (`deploy.sh --canary`, then `--to-tags canary=100`) is the way to avoid needing this.
+  Check the image's age before going further back than a few days.
+- **The schema does not roll back with it.** If the bad image shipped together with a migration,
+  check that the older image's code works against the new schema before releasing it; if it
+  does not, fix forward (§4) and redeploy instead. The rollback release still runs
+  `supabase db push --linked`, so it can apply migrations but never removes one.
+- **Fix forward after.** The next normal `./worker/deploy.sh` from `backend/` releases the fixed
+  code. Nothing is pinned, so there is nothing to unpin.
 
 ## 4. Migrations: no rollback, fix forward
 

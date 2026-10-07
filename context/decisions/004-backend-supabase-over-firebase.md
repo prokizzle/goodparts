@@ -134,3 +134,11 @@ instead of hiding it behind a symmetric interface.
 - **Created**: 2026-07-29 (Phase: Intent)
 - **Status**: Accepted
 - **Note**: Documented from existing implementation
+
+### Worker hosting amendment (GOO-999), 2026-10-07
+
+In the Decision, "a worker on Cloud Run" is historical. Since GOO-945 (2026-10-07) the worker runs
+on AWS EC2 in account `063331380238` (us-east-1), and its code lives in this monorepo under
+`backend/worker/`. The Cloud Run service is now a temporary request-only webhook relay with no
+worker code, database access or credentials. Supabase is still the primary backend; the switch
+and the Firebase fallback above are unchanged.

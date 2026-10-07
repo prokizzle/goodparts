@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-07 — Rollback runbook rolls the worker back on AWS (GOO-999)
+
+- `docs/rollback-runbook.md` §3 replaces the Cloud Run revision rollback with the AWS worker's
+  rollback, and points evidence at the GOO-995 saturation samples. `apps/goodparts/CLAUDE.md` and
+  decisions 003, 004, 007 and 015 get dated amendments naming AWS as the worker host. Docs only;
+  no app code changes.
+
 ## 2026-10-07 — Cloud disclosure names AWS as the worker host; everyone consents again (GOO-996)
 
 - The worker moved to AWS EC2 in us-east-1 (GOO-945). `CLOUD_DISCLOSURE` now says "processed by
