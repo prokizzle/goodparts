@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-10-07 — Separate entry feed reads
+
+- Feed listing, letter-column compatibility, and reanalysis now live in `journalEntryFeed.ts`;
+  submission and audio-storage calls remain in `journalEntries.ts` with the same exports.
+
 ## 2026-10-06 — Reuse Supabase detail mappers
 
 - Part and mention detail reads now use the existing shared row mappers, keeping their returned
