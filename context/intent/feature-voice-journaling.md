@@ -6,7 +6,8 @@ The user speaks; the app turns it into a journal entry and sends it off to be an
 is the only way entries are created — there is no typing path.
 
 **Starting a take.** The home tab lists the prompts on offer, one card each with its own
-Record action, and below them an "Or just speak freely" row; a prompt's own screen offers
+Record action, and below them a full-width "Speak freely" pill, home's primary control
+(GOO-977); a prompt's own screen offers
 Record as well (see [Guided Prompts](feature-guided-prompts.md)). The user can speak against
 any listed prompt, or speak freely. Either way one tap starts, and Stop on the recording
 surface ends the take; while a take is in flight those start controls are disabled rather

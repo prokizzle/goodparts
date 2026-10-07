@@ -1,13 +1,15 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { LetterEntryRow } from '../LetterEntryRow';
+import { MoreWaysToBegin } from '../../journal/moreWays/MoreWaysToBegin';
+import { MORE_WAYS_COPY } from '../../journal/moreWays/moreWaysEntries';
 import { LetterButton } from '../LetterButton';
 import { LetterTag } from '../LetterTag';
 import { JournalEntryCard } from '../../journal/JournalEntryCard';
 import { formatEntryDate } from '../../journal/journalEntrySelectors';
 import { LETTER_COPY } from '../letterCopy';
 
-// GOO-787: the ways into an unsent letter (home, part and person detail) and the line that marks a
+// GOO-787: the ways into an unsent letter (home's More ways sheet since GOO-977, part and person
+// detail) and the line that marks a
 // saved one. None of them is ever shown on the Firebase fallback, which has no letter door.
 
 const mockPush = jest.fn();
@@ -15,6 +17,7 @@ let mockUseSupabase = true;
 let mockStore: Record<string, unknown> = { parts: [], mentions: [] };
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('../../../supabase/config', () => ({
   get USE_SUPABASE() {
     return mockUseSupabase;
@@ -36,18 +39,21 @@ beforeEach(() => {
   mockStore = { parts: [], mentions: [] };
 });
 
-describe('LetterEntryRow', () => {
-  it('opens a new letter from home', async () => {
-    await render(<LetterEntryRow />);
+describe('the letter entry on home', () => {
+  it('opens a new letter from the More ways sheet', async () => {
+    await render(<MoreWaysToBegin />);
+    await fireEvent.press(screen.getByRole('button', { name: MORE_WAYS_COPY.trigger }));
     const row = screen.getByRole('button', { name: LETTER_COPY.entryAction });
     expect(row.props.accessibilityHint).toBe(LETTER_COPY.entryHint);
+    expect(screen.getByText(LETTER_COPY.entryHint)).toBeTruthy();
     await fireEvent.press(row);
     expect(mockPush).toHaveBeenCalledWith('/letter');
   });
 
   it('is hidden on the Firebase fallback', async () => {
     mockUseSupabase = false;
-    await render(<LetterEntryRow />);
+    await render(<MoreWaysToBegin />);
+    expect(screen.queryByText(MORE_WAYS_COPY.trigger)).toBeNull();
     expect(screen.queryByText(LETTER_COPY.entryAction)).toBeNull();
   });
 });

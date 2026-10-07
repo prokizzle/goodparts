@@ -9,6 +9,19 @@
   both-sides sequence for a polarized pair (static prompts, then an optional note).
 - `SYSTEM_HANDOFF_COPY_REVIEWED` is false, so polarized rows and both handoffs stay hidden until
   the copy passes the GOO-711 owner review. No screen wiring yet; pure `src/` changes are OTA-safe.
+## 2026-10-07 — Make Speak freely home's primary control (GOO-977)
+
+- TestFlight feedback found four equal-weight targets under the prompt cards, with free recording
+  drawn as a grey dashed outline that read as a placeholder. Speak freely is now a full-width
+  solid primary pill (52pt, micFill glyph, headline type, 24pt under the cards); its status line
+  still appears directly under it, and it stays disabled without mic access and during a take.
+- Find some calm first, Ask your journal and Write an unsent letter moved behind one quiet
+  "More ways to begin" row that opens a sheet. Each sheet row shows its icon, title and existing
+  hint; `moreWaysEntries.ts` decides which exist from `USE_SUPABASE` and `ASK_JOURNAL_ENABLED`,
+  and the row is hidden when none does. The sheet holds screen-reader focus and returns it to the
+  row on dismiss. See [Decision 013](../decisions/013-recording-surface.md).
+- JS only (no new native dependency, nothing the fingerprint hashes), OTA-safe.
+
 ## 2026-10-07 — Declare iOS collected data (GOO-919)
 
 - Added the eleven verified App Store privacy-label types to the native privacy manifest,

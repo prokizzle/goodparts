@@ -48,6 +48,7 @@ jest.mock('../../../services/onboardingProfile', () => require('./journalTabMock
 jest.mock('../../../store/onboardingSeedGate', () => require('./journalTabMocks').journalTabModuleMocks.onboardingSeedGate());
 jest.mock('../../../supabase/config', () => require('./journalTabMocks').journalTabModuleMocks.supabaseConfig());
 jest.mock('../../recall/askJournalFlag', () => require('./journalTabMocks').journalTabModuleMocks.askJournalFlag());
+jest.mock('react-native-safe-area-context', () => require('./journalTabMocks').journalTabModuleMocks.safeArea());
 
 beforeEach(beforeEachJournalTab);
 
@@ -390,7 +391,7 @@ describe('JournalTab, where a blocked start is reported', () => {
     expect(screen.getAllByTestId('record-status')).toHaveLength(1);
     const texts = textsInOrder();
     expect(texts.indexOf(STATUS)).toBe(texts.indexOf(SPEAK_FREELY) + 1);
-    // Speak freely's row is centred, and so is the status under it.
+    // Speak freely spans the column, and the status under it is centred.
     expect(mockHome.footerProps).toEqual({ error: null, hint: HINT });
   });
 
@@ -600,77 +601,75 @@ it.each([
   expect(mockBeginRecord).not.toHaveBeenCalled();
 });
 
-// GOO-706: the self-finding practice's quiet entry, under "Or just speak freely".
-describe('the self-finding entry', () => {
-  const FIND_CALM = 'Find some calm first';
+// GOO-977: Speak freely is home's primary control; the ways to begin that are not a recording
+// (GOO-706, GOO-788, GOO-787) sit behind one quiet row under it.
+describe('Speak freely, the primary record control', () => {
+  it('is a full-width solid primary pill, 52pt tall, 24pt under the cards', async () => {
+    await render(<JournalTab />);
 
-  it('sits under speak freely and opens the practice', async () => {
+    const pill = speakFreely();
+    const style = StyleSheet.flatten(pill.props.style);
+    expect(style).toMatchObject({ minHeight: 52, borderRadius: 999, marginTop: 24, backgroundColor: '#3f5038' });
+    expect(style.alignSelf).not.toBe('center');
+    expect(pill.props.accessibilityHint).toBe('Records without a question');
+    expect(within(pill).getByTestId('icon-micFill')).toBeTruthy();
+  });
+
+  it('keeps its label while disabled, on the muted pair', async () => {
+    mockHome.micGranted = false;
+    await render(<JournalTab />);
+
+    expect(speakFreely()).toBeDisabled();
+    expect(StyleSheet.flatten(speakFreely().props.style).backgroundColor).toBe('#eee');
+  });
+});
+
+describe('more ways to begin', () => {
+  const MORE = 'More ways to begin';
+  const FIND_CALM = 'Find some calm first';
+  const ASK = 'Ask your journal';
+  const LETTER = 'Write an unsent letter';
+
+  it('sits under Speak freely and keeps the other entries off home', async () => {
     mockHome.useSupabase = true;
+    mockHome.askJournal = true;
     await render(<JournalTab />);
 
     const texts = textsInOrder();
-    expect(texts.indexOf(FIND_CALM)).toBeGreaterThan(texts.indexOf(SPEAK_FREELY));
-    const row = screen.getByRole('button', { name: FIND_CALM });
-    expect(row.props.accessibilityHint).toBe('Opens a short written practice. The microphone is not used.');
-    expect(StyleSheet.flatten(row.props.style).minHeight).toBeGreaterThanOrEqual(HitTarget);
-    await fireEvent.press(row);
+    expect(texts.indexOf(MORE)).toBeGreaterThan(texts.indexOf(SPEAK_FREELY));
+    expect(texts.indexOf(MORE)).toBeLessThan(texts.indexOf('Recent'));
+    for (const title of [FIND_CALM, ASK, LETTER]) expect(screen.queryByText(title)).toBeNull();
+    expect(StyleSheet.flatten(screen.getByRole('button', { name: MORE }).props.style).minHeight).toBeGreaterThanOrEqual(HitTarget);
+  });
+
+  it('opens the sheet and each entry reaches its screen without the microphone', async () => {
+    mockHome.useSupabase = true;
+    mockHome.askJournal = true;
+    await render(<JournalTab />);
+
+    await fireEvent.press(screen.getByRole('button', { name: MORE }));
+    expect(screen.getByRole('button', { name: ASK })).toBeTruthy();
+    expect(screen.getByRole('button', { name: LETTER })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: FIND_CALM }));
+
     expect(mockPush).toHaveBeenCalledWith('/self-finding');
     expect(mockBeginRecord).not.toHaveBeenCalled();
   });
 
-  // It never touches the microphone, so a take or a missing grant does not hold it back.
+  // None of the entries touches the microphone, so a take or a missing grant does not hold it back.
   it('stays available during a take and without mic access', async () => {
     mockHome.useSupabase = true;
     mockHome.micGranted = false;
     mockHome.recording = { ...IDLE_RECORDING, recording: true, takeInFlight: true };
     await render(<JournalTab />);
 
-    expect(screen.getByRole('button', { name: FIND_CALM })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: MORE })).not.toBeDisabled();
   });
 
-  it('is hidden on the Firebase fallback, which has no Visit RPCs', async () => {
-    await render(<JournalTab />);
-
-    expect(screen.queryByText(FIND_CALM)).toBeNull();
-  });
-});
-
-// GOO-788: "Ask your journal", under the self-finding row. Hidden until recall-answer is deployed.
-describe('the ask-your-journal entry', () => {
-  const FIND_CALM = 'Find some calm first';
-  const ASK = 'Ask your journal';
-
-  it('sits under the self-finding row and opens the ask screen', async () => {
-    mockHome.useSupabase = true;
+  it('is hidden on the Firebase fallback, which has none of the entries', async () => {
     mockHome.askJournal = true;
     await render(<JournalTab />);
 
-    const texts = textsInOrder();
-    expect(texts.indexOf(ASK)).toBeGreaterThan(texts.indexOf(FIND_CALM));
-    expect(texts.indexOf(FIND_CALM)).toBeGreaterThan(texts.indexOf(SPEAK_FREELY));
-    const row = screen.getByRole('button', { name: ASK });
-    expect(StyleSheet.flatten(row.props.style).minHeight).toBeGreaterThanOrEqual(HitTarget);
-    await fireEvent.press(row);
-    expect(mockPush).toHaveBeenCalledWith('/ask');
-  });
-
-  it('stays available during a take', async () => {
-    mockHome.useSupabase = true;
-    mockHome.askJournal = true;
-    mockHome.recording = { ...IDLE_RECORDING, recording: true, takeInFlight: true };
-    await render(<JournalTab />);
-
-    expect(screen.getByRole('button', { name: ASK })).not.toBeDisabled();
-  });
-
-  it('is hidden while the release flag is off, and on the Firebase fallback', async () => {
-    mockHome.useSupabase = true;
-    await render(<JournalTab />);
-    expect(screen.queryByText(ASK)).toBeNull();
-
-    mockHome.useSupabase = false;
-    mockHome.askJournal = true;
-    await render(<JournalTab />);
-    expect(screen.queryByText(ASK)).toBeNull();
+    expect(screen.queryByText(MORE)).toBeNull();
   });
 });

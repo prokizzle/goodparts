@@ -67,8 +67,12 @@ or replaced by newer prompts — opens as "This question isn't open anymore", wi
 the way back to the home tab. While a take is running, "Stop asking this" is not
 available, so the question being answered cannot be withdrawn under it.
 
-**Speaking freely instead.** Below the prompt cards, a quiet "Or just speak freely"
-row starts an unattributed entry. A prompt is a suggestion, never a gate.
+**Speaking freely instead.** Below the prompt cards, a full-width "Speak freely" pill,
+home's primary control, starts an unattributed entry (GOO-977). A prompt is a suggestion,
+never a gate. Under it, one quiet "More ways to begin" row opens a sheet with the ways to
+begin that are not a recording: finding some calm first, asking your journal, and writing an
+unsent letter. Each sheet row shows its icon, its title and what it opens; an option the
+backend cannot serve is left out, and with none the row is hidden.
 
 **Before you have any history.** A brand-new user has no parts, no mentions, and no
 generated prompts. Two answers captured during onboarding — the part that shows up

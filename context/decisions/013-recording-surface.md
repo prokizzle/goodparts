@@ -196,3 +196,9 @@ on `takeInFlight`, the condition the provider's own start guard uses. The docked
 stays the only stop control for those takes, and `RecordModal` still owns a reflection
 take's. The decision itself is unchanged. `RECORDING_SHEET_COLLAPSED_HEIGHT` no longer
 has a second user; it sizes only the sheet's collapsed snap point.
+
+GOO-977 (2026-10-07) replaced the "Or just speak freely" row with a full-width solid
+"Speak freely" pill (`SpeakFreelyButton`), home's primary control, and moved the written and
+recall entries under it behind one "More ways to begin" sheet. The rule above holds unchanged:
+the pill is disabled while a take is in flight, on `takeInFlight`, and the sheet's entries never
+reach the microphone (`visitMicrophoneContract.test.ts` guards them).

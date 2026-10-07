@@ -176,7 +176,7 @@ export function useRecording(): RecordingContextValue {
  * Owns the single `useRecordingFlow` (the background-transcription callbacks are
  * registered once at module level, so there must be exactly one instance), the
  * trial gate + start guard, the paywall, and the reflect-record modal. The home tab's
- * prompt cards and Speak freely row, the prompt screen, and the reflect modal all drive
+ * prompt cards and Speak freely button, the prompt screen, and the reflect modal all drive
  * this one flow.
  */
 export function RecordingProvider({ children }: { children: ReactNode }) {

@@ -4,7 +4,8 @@ import { join } from 'path';
 /**
  * A part Visit is written, never recorded (GOO-609), asserted against the Visit's own source, as
  * recordingProviderMount.test.ts asserts the provider's mount. The self-finding practice (GOO-706)
- * is written too, and held to the same rule.
+ * is written too, and held to the same rule, as is home's More ways sheet that opens it (GOO-977):
+ * none of its entries records.
  *
  * The screen's tests mock the recording provider, so none of them could see a Visit file that
  * started asking for the microphone. Reflect, offered once a Visit is saved, only opens the record
@@ -14,6 +15,7 @@ import { join } from 'path';
 const APP_ROOT = join(__dirname, '../..');
 const VISIT_COMPONENTS = join(APP_ROOT, 'src/components/visit');
 const SELF_FINDING_COMPONENTS = join(APP_ROOT, 'src/components/selfFinding');
+const MORE_WAYS_COMPONENTS = join(APP_ROOT, 'src/components/journal/moreWays');
 // Identifiers, not calls: importing one is already a path to the microphone.
 const FORBIDDEN = [/\busePermissions\b/, /\bMicrophoneAccess\b/, /\bbeginRecord\b/, /expo-audio/];
 
@@ -28,9 +30,10 @@ const files = [
   join(APP_ROOT, 'app/self-finding.tsx'),
   ...sourcesIn(VISIT_COMPONENTS),
   ...sourcesIn(SELF_FINDING_COMPONENTS),
+  ...sourcesIn(MORE_WAYS_COMPONENTS),
 ].map((path) => ({ relative: path.slice(APP_ROOT.length + 1), source: readFileSync(path, 'utf8') }));
 
-describe('the Visit and the self-finding practice never reach the microphone', () => {
+describe('the Visit, the self-finding practice and its home entry never reach the microphone', () => {
   it('finds the Visit and practice files at all', () => {
     // Guards the guard: a moved directory would pass every check below on an empty list.
     expect(files.map((f) => f.relative)).toEqual(
@@ -38,7 +41,9 @@ describe('the Visit and the self-finding practice never reach the microphone', (
         'app/visit/[partId].tsx',
         'src/components/visit/VisitButton.tsx',
         'app/self-finding.tsx',
-        'src/components/selfFinding/SelfFindingEntryRow.tsx',
+        'src/components/selfFinding/selfFindingCopy.ts',
+        'src/components/journal/moreWays/MoreWaysToBegin.tsx',
+        'src/components/journal/moreWays/moreWaysEntries.ts',
       ]),
     );
   });

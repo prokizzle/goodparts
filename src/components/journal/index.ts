@@ -9,5 +9,5 @@ export { JournalGreeting } from './JournalGreeting';
 export { PromptCardList } from './promptCards/PromptCardList';
 export { RecordHeroFooter } from './recordHero/RecordHeroFooter';
 export { MergeCandidateBanner } from './MergeCandidateBanner';
-export { SpeakFreelyRow } from './SpeakFreelyRow';
+export { SpeakFreelyButton } from './SpeakFreelyButton';
 export type { JournalFilter } from './types';

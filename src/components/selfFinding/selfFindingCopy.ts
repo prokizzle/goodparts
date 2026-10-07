@@ -13,7 +13,7 @@
  */
 
 export const SELF_FINDING_COPY = {
-  // Home: the entry under "Or just speak freely".
+  // Home: the entry in the "More ways to begin" sheet, under Speak freely (GOO-977).
   entryAction: 'Find some calm first',
   entryHint: 'Opens a short written practice. The microphone is not used.',
 

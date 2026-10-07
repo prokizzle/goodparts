@@ -31,8 +31,8 @@ const homeDefaults = () => ({
   online: true,
   // The entry the one-time handoff would open, or null for none (its rules have their own tests).
   handoffTarget: null as string | null,
-  // The Supabase flag, read by the self-finding entry under "Or just speak freely" (GOO-706). Off
-  // by default, so the suites that list home's texts in order are unchanged by the row.
+  // The Supabase flag, read by the "More ways to begin" row under Speak freely (GOO-977). Off by
+  // default, so the suites that list home's texts in order are unchanged by the row.
   useSupabase: false,
   // The ask-your-journal release flag (GOO-788), off like the shipped constant.
   askJournal: false,
@@ -69,6 +69,7 @@ export const journalTabModuleMocks = {
   themeContext: () => {
     const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
     const colors = {
+      primary: '#3f5038', primaryDeep: '#2e3b2a', surfaceOverlay: '#fff', scrim: 'rgba(0,0,0,0.45)',
       accent: '#c4956a', accentDeep: '#a67a4f', accentText: '#7a5534', background: '#f4f1ec', surface: '#eee',
       surfaceCard: '#fff', surfacePressed: '#ddd', hairline: '#eee', hairlineStrong: '#ccc', textPrimary: '#222',
       textSecondary: '#555', textMuted: '#888', textOnPrimary: '#fff', error: '#b00', errorText: '#900',
@@ -127,9 +128,9 @@ export const journalTabModuleMocks = {
       // The real card (GOO-911): its button, its dismiss control and its lines are what the
       // completion suites check.
       EntryCompletionCard: jest.requireActual('../EntryCompletionCard').EntryCompletionCard,
-      // The real list and row: their Record buttons are what this screen enables and disables.
+      // The real list and pill: their Record buttons are what this screen enables and disables.
       PromptCardList: jest.requireActual('../promptCards/PromptCardList').PromptCardList,
-      SpeakFreelyRow: jest.requireActual('../SpeakFreelyRow').SpeakFreelyRow,
+      SpeakFreelyButton: jest.requireActual('../SpeakFreelyButton').SpeakFreelyButton,
       // Renders a marker, so where the status sits on the screen is checkable.
       RecordHeroFooter: (props: { error: string | null; hint: string | null }) => {
         mockHome.footerProps = props;
@@ -188,6 +189,8 @@ export const journalTabModuleMocks = {
       return mockHome.askJournal;
     },
   }),
+  // The More ways sheet pads its last row clear of the home indicator.
+  safeArea: () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }),
   supabaseConfig: () => ({
     get USE_SUPABASE() {
       return mockHome.useSupabase;
