@@ -62,6 +62,11 @@ when a session is lost or the user changes devices. Unverified identity is shown
 Sign-in asks the user to finish any starting, live, or saving take first. While sign-in
 is in progress, new recordings are blocked until it finishes so takes cannot be stranded by the switch.
 
+The Supabase session is stored in SecureStore with iOS `AFTER_FIRST_UNLOCK` accessibility so
+background refresh can read it after the first device unlock. Existing session keys migrate to
+the corrected class by write, read-back verification, then removal of the old keys; see
+[session accessibility migration](../decisions/035-secure-session-accessibility-migration.md).
+
 ## Why
 
 The app asks people to say things about themselves that are hard to say. That only

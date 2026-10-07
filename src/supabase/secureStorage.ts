@@ -62,20 +62,8 @@ import { toError } from '../utils/errors';
  * `recoverSecureGet` serves the cached session and a cacheless cold read fails
  * closed through the GOO-490 mint gate.
  *
- * THE REMEDY IS A SIGN-OUT. `removeSecure` deletes the count key and every
- * chunk key, so the next write is a genuine `SecItemAdd` and lands on
- * AFTER_FIRST_UNLOCK. Nothing here has to migrate anything.
- *
- * Versioning the key namespace (`v2.` on `chunkKey`/`chunkCountKey`) would make
- * the upgrade write a real add and fix it without a sign-out. It is NOT done
- * here deliberately — see GOO-588. It is a write-verify-delete migration of the
- * session keys, in the module whose failure mode is minting a second anonymous
- * user and orphaning a journal (GOO-490, and 579/580/582 after it), bought for a
- * cohort that is currently a handful of test installs. If that cohort ever turns
- * out to be real users, do it then, and delete the v1 keys only after reading
- * the v2 keys back — never before, because `markSessionPresent` has already
- * fired by that point and marker-present plus blob-absent is exactly the
- * mint-a-second-user path.
+ * GOO-588 uses a v2 key namespace to force a new SecItemAdd. Reads migrate v1
+ * only after writing and verifying v2; removals cover both namespaces.
  */
 const STORE_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore[SESSION_KEYCHAIN_ACCESSIBILITY],
@@ -277,10 +265,15 @@ async function probeBlob(key: string): Promise<SessionBlobProbe | SessionBlobPro
     // be ruled out (GOO-490). Only a retry-exhausted or non-transient failure is
     // allowed to fail closed below.
     const meta = await retrySecureStoreOperation(
-      async () =>
-        decodeChunkMeta(
-          await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS),
-        ),
+      async () => {
+        for (const version of [2, 1] as const) {
+          const found = decodeChunkMeta(
+            await SecureStore.getItemAsync(chunkCountKey(key, version), STORE_OPTIONS),
+          );
+          if (found) return found;
+        }
+        return null;
+      },
       {
         shouldRetry: shouldRetrySecureGet,
         onRetry: (attempt) => addAppBreadcrumb(
@@ -336,11 +329,50 @@ async function readSecureWithRetry(key: string): Promise<string | null> {
 }
 
 async function readSecure(key: string): Promise<string | null> {
-  const meta = decodeChunkMeta(await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS));
+  let current: string | null;
+  try {
+    current = await readSecureVersion(key, 2);
+  } catch (currentError) {
+    try {
+      const legacy = await readSecureVersion(key, 1);
+      if (legacy !== null) return legacy;
+    } catch {
+      // Preserve the v2 failure when neither namespace can be read.
+    }
+    throw currentError;
+  }
+  if (current !== null) {
+    // Finish cleanup if an earlier migration wrote and verified v2 but stopped before
+    // removing v1. The verified current copy remains usable if this cleanup is refused.
+    try {
+      const legacyCount = await SecureStore.getItemAsync(chunkCountKey(key, 1), STORE_OPTIONS);
+      if (legacyCount !== null) {
+        await removeSecureVersion(key, 1);
+      }
+    } catch {
+      /* v2 is already the verified session */
+    }
+    return current;
+  }
+
+  const legacy = await readSecureVersion(key, 1);
+  if (legacy === null) return null;
+
+  try {
+    await writeSecureWithRetry(key, legacy);
+    if ((await readSecureVersion(key, 2)) === legacy) await removeSecureVersion(key, 1);
+  } catch {
+    // The legacy item remains the known-good copy if the new key cannot be verified.
+  }
+  return legacy;
+}
+
+async function readSecureVersion(key: string, version: 1 | 2): Promise<string | null> {
+  const meta = decodeChunkMeta(await SecureStore.getItemAsync(chunkCountKey(key, version), STORE_OPTIONS));
   if (!meta) return null;
   const chunks = await Promise.all(
     Array.from({ length: meta.count }, (_, index) =>
-      SecureStore.getItemAsync(chunkKey(key, index), STORE_OPTIONS),
+      SecureStore.getItemAsync(chunkKey(key, index, version), STORE_OPTIONS),
     ),
   );
   const joined = joinChunks(chunks);
@@ -350,8 +382,8 @@ async function readSecure(key: string): Promise<string | null> {
   return joined;
 }
 
-async function writeSecure(key: string, value: string): Promise<void> {
-  const previous = decodeChunkMeta(await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS));
+async function writeSecure(key: string, value: string, version: 1 | 2 = 2): Promise<void> {
+  const previous = decodeChunkMeta(await SecureStore.getItemAsync(chunkCountKey(key, version), STORE_OPTIONS));
   const chunks = splitIntoChunks(value);
 
   // splitIntoChunks has no maximum, so a value can in principle need more pieces than the
@@ -377,10 +409,10 @@ async function writeSecure(key: string, value: string): Promise<void> {
   // re-authentication. Writing it first would instead advertise a value that is only
   // partly there.
   for (const [index, chunk] of chunks.entries()) {
-    await SecureStore.setItemAsync(chunkKey(key, index), chunk, STORE_OPTIONS);
+    await SecureStore.setItemAsync(chunkKey(key, index, version), chunk, STORE_OPTIONS);
   }
   await SecureStore.setItemAsync(
-    chunkCountKey(key),
+    chunkCountKey(key, version),
     encodeChunkMeta({ count: chunks.length, length: value.length }),
     STORE_OPTIONS,
   );
@@ -388,7 +420,7 @@ async function writeSecure(key: string, value: string): Promise<void> {
   // Shrinking from three chunks to two would otherwise strand chunk 2 — a fragment of a
   // previous session left in secure storage, which is the thing this feature exists to
   // stop happening.
-  for (const stale of staleChunkKeys(key, previous?.count ?? 0, chunks.length)) {
+  for (const stale of staleChunkKeys(key, previous?.count ?? 0, chunks.length, version)) {
     await deleteQuietly(stale);
   }
   logSizeOnce(key, value, chunks.length);
@@ -420,7 +452,20 @@ async function removeSecure(key: string): Promise<void> {
   // revoked or already-used refresh token). Deleting is right there too. The server has
   // already refused that refresh token, so the blob grants no access to anything, and an
   // anonymous account behind it cannot be recovered from it.
-  const chunkKeys = chunkKeysForRemoval(key, await readableChunkCount(key), await readRecordedChunkCount(key));
+  const recordedCount = await readRecordedChunkCount(key);
+  const versions = [2, 1] as const;
+  const chunksByVersion = await Promise.all(
+    versions.map(async (version) => ({
+      version,
+      keys: chunkKeysForRemoval(
+        key,
+        await readableChunkCount(key, version),
+        recordedCount,
+        version,
+      ),
+    })),
+  );
+  const chunkKeys = chunksByVersion.flatMap(({ keys }) => keys);
 
   // CHUNKS FIRST, count key last — the opposite of what this did before (Copilot,
   // secureStorage.ts ~371). deleteQuietly swallows a per-chunk failure, and with the count key
@@ -442,8 +487,19 @@ async function removeSecure(key: string): Promise<void> {
       throw e;
     }
   }
-  await deleteQuietly(chunkCountKey(key));
+  for (const version of versions) await deleteQuietly(chunkCountKey(key, version));
   await forgetChunkCount(key);
+}
+
+async function removeSecureVersion(key: string, version: 1 | 2): Promise<void> {
+  const keys = chunkKeysForRemoval(
+    key,
+    await readableChunkCount(key, version),
+    await readRecordedChunkCount(key),
+    version,
+  );
+  for (const chunk of keys) await SecureStore.deleteItemAsync(chunk, STORE_OPTIONS);
+  await deleteQuietly(chunkCountKey(key, version));
 }
 
 /**
@@ -454,10 +510,10 @@ async function removeSecure(key: string): Promise<void> {
  * the `.chunks` key, leaving every chunk behind (Copilot, secureStorage.ts ~362). Null sends
  * removal to the non-secret record, and then to the bounded sweep.
  */
-async function readableChunkCount(key: string): Promise<number | null> {
+async function readableChunkCount(key: string, version: 1 | 2): Promise<number | null> {
   let read: ReturnType<typeof readChunkMeta>;
   try {
-    read = readChunkMeta(await SecureStore.getItemAsync(chunkCountKey(key), STORE_OPTIONS));
+    read = readChunkMeta(await SecureStore.getItemAsync(chunkCountKey(key, version), STORE_OPTIONS));
   } catch (e) {
     reportSecureFailure(e, 'secureStorage.remove');
     return null;

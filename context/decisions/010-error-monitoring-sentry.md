@@ -120,6 +120,11 @@ Supabase/PostgREST errors are bare objects (`{message, code, details, hint}`)
 which Sentry would otherwise render as a useless *"keys: message"* event, so the
 store lifts those fields into `extra` explicitly.
 
+Push-token registration downgrades Expo endpoint 5xx responses and the narrow
+ExpoModulesCore `fetch failed` / `network connection was lost` signature to a
+warning. Connectivity can disappear during registration; the next launch retries.
+Client-side 4xx responses remain errors.
+
 **Sampling.** `tracesSampleRate: 1.0`, `profilesSampleRate: 1.0`,
 `enableAutoSessionTracking: true`, `sessionTrackingIntervalMillis: 30000`,
 `maxBreadcrumbs: 100`.

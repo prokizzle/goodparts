@@ -88,21 +88,21 @@ export function isUnsupportedPushEnvironmentError(value: unknown): boolean {
 }
 
 /**
- * True when a thrown value is a transient server-side failure from Expo's
- * push-token service. `expo-notifications` wraps every non-OK response from
- * the token endpoint as "Error encountered while fetching Expo token, expected
- * an OK response, received: <status> (body: ...)" — and a 5xx there is an
- * Expo-side outage the app can neither cause nor fix (GOO-509 was a Gateway
- * Timeout). Callers downgrade these to warning-level so a passing outage does
- * not page as an app error; 4xx from the same wrapper stays at error level
- * because a client-side mistake (bad projectId, revoked credentials) IS
- * actionable. The "fetching Expo token" marker keeps unrelated gateway
- * timeouts (Supabase, model download) out of this classifier.
+ * True when push-token registration hits a transient HTTP or transport failure.
+ * `expo-notifications` wraps non-OK responses as "Error encountered while
+ * fetching Expo token, expected an OK response, received: <status> (body: ...)";
+ * a 5xx there is an Expo-side outage (GOO-509). A lost connection can instead
+ * surface from ExpoModulesCore as a generic fetch error before an HTTP status
+ * exists (GOO-965–968). Callers downgrade these to warning-level so a passing
+ * outage does not page as an app error; 4xx from the token endpoint stays at
+ * error level because a client-side mistake (bad projectId, revoked credentials)
+ * is actionable. The narrow transport signature avoids catching unrelated errors.
  */
 export function isTransientPushTokenServiceError(value: unknown): boolean {
   const message = messageOf(value);
   if (message === undefined) return false;
   const m = message.toLowerCase();
+  if (m.includes('fetch failed') && m.includes('network connection was lost')) return true;
   if (!m.includes('fetching expo token')) return false;
   return (
     m.includes('gateway timeout') ||

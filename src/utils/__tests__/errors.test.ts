@@ -169,6 +169,26 @@ describe('isTransientPushTokenServiceError (GOO-509)', () => {
     expect(isTransientPushTokenServiceError({ message: gatewayTimeout })).toBe(true);
   });
 
+  it('matches a lost network connection from ExpoModulesCore before an HTTP status exists', () => {
+    expect(
+      isTransientPushTokenServiceError(
+        new Error('Error: fetch failed: UnexpectedException: The network connection was lost. (at ExpoModulesCore/Promise.swift:56)'),
+      ),
+    ).toBe(true);
+  });
+
+  it('matches the same transport failure when expo-notifications wraps it', () => {
+    expect(
+      isTransientPushTokenServiceError(
+        new Error('Error encountered while fetching Expo token: Error: fetch failed: UnexpectedException: The network connection was lost.'),
+      ),
+    ).toBe(true);
+  });
+
+  it('does not downgrade an unrelated fetch failure without the network-loss signature', () => {
+    expect(isTransientPushTokenServiceError(new Error('Error: fetch failed: invalid URL'))).toBe(false);
+  });
+
   it.each(['500', '502', '503', '504'])(
     'matches a bare numeric 5xx "%s" (HTTP/2 has no reason phrase)',
     (code) => {

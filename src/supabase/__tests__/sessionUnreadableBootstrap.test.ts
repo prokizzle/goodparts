@@ -21,6 +21,8 @@ const mockSecure = new Map<string, string>();
 const mockPoisoned = new Set<string>();
 /** SecureStore keys whose delete throws, as a Keystore that will not let the item go. */
 const mockUndeletable = new Set<string>();
+/** SecureStore keys whose new value cannot be written. */
+const mockUnwritable = new Set<string>();
 /** AsyncStorage contents. */
 const mockAsync = new Map<string, string>();
 /** What a poisoned get throws. The default is not a Keystore signature, so no retry sleeps. */
@@ -39,11 +41,13 @@ jest.mock('../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 jest.mock('expo-secure-store', () => ({
   AFTER_FIRST_UNLOCK: 'AFTER_FIRST_UNLOCK',
   getItemAsync: async (key: string) => {
+    mockOrder.push(`secure get ${key}`);
     if (mockPoisoned.has(key)) throw new Error(mockPoisonMessage.value);
     return mockSecure.get(key) ?? null;
   },
   setItemAsync: async (key: string, value: string) => {
     mockOrder.push(`secure set ${key}`);
+    if (mockUnwritable.has(key)) throw new Error('SecureStore write refused');
     mockPoisoned.delete(key);
     mockSecure.set(key, value);
   },
@@ -175,6 +179,7 @@ beforeEach(() => {
   mockSecure.clear();
   mockPoisoned.clear();
   mockUndeletable.clear();
+  mockUnwritable.clear();
   mockAsync.clear();
   mockOrder.length = 0;
   mockCaptureMessage.mockReset();
@@ -300,7 +305,7 @@ describe('startFreshSession', () => {
     // What is left is the new session alone.
     const { data } = await config.supabase.auth.getSession();
     expect(data.session?.user.id).toBe('anon-1');
-    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.chunk.0`, `${SESSION_KEY}.chunks`]);
+    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.v2.chunk.0`, `${SESSION_KEY}.v2.chunks`]);
     expect(mockAsync.has(SESSION_KEY)).toBe(false);
     expect(count() ?? '0').toBe('0');
     expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
@@ -320,8 +325,11 @@ describe('startFreshSession', () => {
     await expect(config.startFreshSession()).resolves.toBe('perm-1');
 
     expect(mockSignInAnonymously).not.toHaveBeenCalled();
-    expect(mockOrder.filter((op) => op.startsWith('secure delete'))).toEqual([]);
-    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.chunk.0`, `${SESSION_KEY}.chunks`]);
+    expect(mockOrder.filter((op) => op.startsWith('secure delete'))).toEqual([
+      `secure delete ${SESSION_KEY}.chunk.0`,
+      `secure delete ${SESSION_KEY}.chunks`,
+    ]);
+    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.v2.chunk.0`, `${SESSION_KEY}.v2.chunks`]);
     expect(mockAsync.get(MARKER_KEY)).toBe('1');
     expect(count() ?? '0').toBe('0');
     expect(mockCaptureMessage).not.toHaveBeenCalled();
@@ -395,7 +403,10 @@ describe('startFreshSession', () => {
 
     await expect(bootstrap).resolves.toBe('perm-1');
     await expect(fresh).resolves.toBe('perm-1');
-    expect(mockOrder.filter((op) => op.startsWith('secure delete'))).toEqual([]);
+    expect(mockOrder.filter((op) => op.startsWith('secure delete'))).toEqual([
+      `secure delete ${SESSION_KEY}.chunk.0`,
+      `secure delete ${SESSION_KEY}.chunks`,
+    ]);
     expect(mockSignInAnonymously).not.toHaveBeenCalled();
   });
 
@@ -407,7 +418,7 @@ describe('startFreshSession', () => {
 
     expect(uid).toBe('anon-1');
     expect(mockSignInAnonymously).toHaveBeenCalledTimes(1);
-    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.chunk.0`, `${SESSION_KEY}.chunks`]);
+    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.v2.chunk.0`, `${SESSION_KEY}.v2.chunks`]);
   });
 });
 
@@ -428,6 +439,51 @@ describe('the count resets whenever bootstrap returns a session', () => {
     await expect(launch().ensureSupabaseAuth()).resolves.toBe('anon-1');
 
     expect(count() ?? '0').toBe('0');
+  });
+});
+
+describe('migrating legacy session keys to AFTER_FIRST_UNLOCK (GOO-588)', () => {
+  it('keeps the same session, verifies v2, then deletes v1', async () => {
+    storeReadableSession('perm-legacy');
+
+    await expect(launch().ensureSupabaseAuth()).resolves.toBe('perm-legacy');
+
+    const v2CountKey = `${SESSION_KEY}.v2.chunks`;
+    const v2ChunkKey = `${SESSION_KEY}.v2.chunk.0`;
+    expect(mockSecure.get(v2ChunkKey)).toBe(JSON.stringify({ user: { id: 'perm-legacy' } }));
+    expect(mockSecure.has(v2CountKey)).toBe(true);
+    const v2Write = mockOrder.findIndex((op) => op === `secure set ${v2CountKey}`);
+    const v1Delete = mockOrder.findIndex((op) => op === `secure delete ${SESSION_KEY}.chunk.0`);
+    const verificationReads = mockOrder
+      .slice(v2Write + 1, v1Delete)
+      .filter((op) => op === `secure get ${v2CountKey}` || op === `secure get ${v2ChunkKey}`);
+    expect(verificationReads).toEqual([`secure get ${v2CountKey}`, `secure get ${v2ChunkKey}`]);
+    expect(v1Delete).toBeGreaterThan(v2Write);
+    expect(mockSecure.has(`${SESSION_KEY}.chunks`)).toBe(false);
+    expect(mockSecure.has(`${SESSION_KEY}.chunk.0`)).toBe(false);
+    expect(mockSignInAnonymously).not.toHaveBeenCalled();
+  });
+
+  it('keeps the v1 session when the v2 write fails', async () => {
+    storeReadableSession('perm-legacy');
+    mockUnwritable.add(`${SESSION_KEY}.v2.chunk.0`);
+
+    await expect(launch().ensureSupabaseAuth()).resolves.toBe('perm-legacy');
+
+    expect(mockSecure.has(`${SESSION_KEY}.chunks`)).toBe(true);
+    expect(mockSecure.has(`${SESSION_KEY}.chunk.0`)).toBe(true);
+    expect(mockSecure.has(`${SESSION_KEY}.v2.chunks`)).toBe(false);
+    expect(mockSignInAnonymously).not.toHaveBeenCalled();
+  });
+
+  it('uses a readable v1 session when a later cold launch cannot read v2', async () => {
+    storeReadableSession('perm-legacy');
+    mockPoisoned.add(`${SESSION_KEY}.v2.chunks`);
+
+    await expect(launch().ensureSupabaseAuth()).resolves.toBe('perm-legacy');
+
+    expect(mockSecure.has(`${SESSION_KEY}.chunk.0`)).toBe(true);
+    expect(mockSignInAnonymously).not.toHaveBeenCalled();
   });
 });
 
@@ -462,7 +518,7 @@ describe('removing a blob whose count key cannot be read (GOO-535)', () => {
     for (let index = 0; index < 3; index += 1) {
       expect(mockOrder.indexOf(`secure delete ${SESSION_KEY}.chunk.${index}`)).toBeLessThan(signIn);
     }
-    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.chunk.0`, `${SESSION_KEY}.chunks`]);
+    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.v2.chunk.0`, `${SESSION_KEY}.v2.chunks`]);
     // The record now describes the new one-chunk session, not the discarded three.
     expect(mockAsync.get(CHUNK_COUNT_KEY)).toBe('1');
   });
@@ -486,7 +542,7 @@ describe('removing a blob whose count key cannot be read (GOO-535)', () => {
     // No record, no readable count: the bounded sweep is all that is left, and it must
     // reach every index the bound promises — not stop at the three that happen to exist.
     expect(deletedChunks()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.chunk.0`, `${SESSION_KEY}.chunks`]);
+    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.v2.chunk.0`, `${SESSION_KEY}.v2.chunks`]);
   });
 
   it('treats corrupt metadata exactly like a count it cannot decrypt', async () => {
@@ -500,7 +556,7 @@ describe('removing a blob whose count key cannot be read (GOO-535)', () => {
     await expect(config.startFreshSession()).resolves.toBe('anon-1');
 
     expect(deletedChunks()).toEqual([0, 1, 2]);
-    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.chunk.0`, `${SESSION_KEY}.chunks`]);
+    expect(sessionKeysLeft().sort()).toEqual([`${SESSION_KEY}.v2.chunk.0`, `${SESSION_KEY}.v2.chunks`]);
   });
 
   it('still removes the chunks on an ordinary sign-out with an unreadable count', async () => {

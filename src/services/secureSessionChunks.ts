@@ -111,13 +111,13 @@ export function joinChunks(chunks: readonly (string | null)[]): string | null {
  * `.` is one of the four character classes SecureStore accepts (alphanumerics, `.`,
  * `-`, `_`), so this suffix cannot make a valid base key invalid.
  */
-export function chunkKey(baseKey: string, index: number): string {
-  return `${baseKey}.chunk.${index}`;
+export function chunkKey(baseKey: string, index: number, version: 1 | 2 = 1): string {
+  return version === 1 ? `${baseKey}.chunk.${index}` : `${baseKey}.v2.chunk.${index}`;
 }
 
 /** SecureStore key holding how many pieces the value was split into. */
-export function chunkCountKey(baseKey: string): string {
-  return `${baseKey}.chunks`;
+export function chunkCountKey(baseKey: string, version: 1 | 2 = 1): string {
+  return version === 1 ? `${baseKey}.chunks` : `${baseKey}.v2.chunks`;
 }
 
 /**
@@ -128,10 +128,15 @@ export function chunkCountKey(baseKey: string): string {
  * session sitting in secure storage, which is exactly what this feature exists to avoid
  * leaving lying around.
  */
-export function staleChunkKeys(baseKey: string, previousCount: number, nextCount: number): string[] {
+export function staleChunkKeys(
+  baseKey: string,
+  previousCount: number,
+  nextCount: number,
+  version: 1 | 2 = 1,
+): string[] {
   const keys: string[] = [];
   for (let index = nextCount; index < previousCount; index += 1) {
-    keys.push(chunkKey(baseKey, index));
+    keys.push(chunkKey(baseKey, index, version));
   }
   return keys;
 }
@@ -188,12 +193,13 @@ export function chunkKeysForRemoval(
   baseKey: string,
   storedCount: number | null,
   recordedCount: number | null,
+  version: 1 | 2 = 1,
 ): string[] {
   const count =
     storedCount === null
       ? (recordedCount ?? MAX_SWEEPABLE_SESSION_CHUNKS)
       : Math.max(storedCount, recordedCount ?? 0);
-  return staleChunkKeys(baseKey, count, 0);
+  return staleChunkKeys(baseKey, count, 0, version);
 }
 
 /**
