@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-10-07 — Cloud disclosure names AWS as the worker host; everyone consents again (GOO-996)
+
+- The worker moved to AWS EC2 in us-east-1 (GOO-945). `CLOUD_DISCLOSURE` now says "processed by
+  our worker and analysed by AI models on Amazon Bedrock, both on Amazon Web Services (AWS) in the
+  US East (N. Virginia) region, us-east-1" where it said "processed by our worker on Google Cloud,
+  and analysed by AI models on Amazon Bedrock in the AWS US East (N. Virginia) region, us-east-1",
+  and so does the Settings privacy screen (`app/settings/privacy.tsx`). One clause names AWS and
+  the region once for both.
+- Strict re-consent: `CLOUD_CONSENT_VERSION` moves `2026-10-01` → `2026-10-07` and
+  `CLOUD_DISCLOSURE_SHA256` to `471c3524…8f64a7`. Every existing grant stops counting; cloud takes
+  are parked and the record-time or queued prompt asks again. `consent-disclosures.json` is
+  regenerated from the backend manifest; `cloudConsentAccountContract.test.ts` approves the new
+  source hash with `2026-10-07`.
+- `privacyCopyClaims.test.ts` now requires the shared AWS clause, worker and Bedrock with the
+  region, on both surfaces and bans "worker on Google Cloud".
+- JS only under `src/` and `app/`, OTA-safe; `package.json` untouched. No goodparts-web help article
+  quotes this copy.
+
 ## 2026-10-07 — Quote-back prompts show one attribution and one action (GOO-988)
 
 - A quote-back prompt (GOO-757) said where it came from twice: "From your recent entries" under

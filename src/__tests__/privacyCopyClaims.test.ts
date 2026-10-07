@@ -36,9 +36,11 @@ const OVERCLAIMS: readonly RegExp[] = [
   // keeps no copy; it makes no flat claim that AWS stores nothing.
   /(not|never) (stored|retained|kept) by (AWS|Amazon)/i,
   /(AWS|Amazon|Bedrock) (does not|doesn't|never) (store|retain|keep)s?/i,
-  // Journal text is stored by Supabase; Google Cloud only runs our processing worker
-  // (subprocessors.json: Supabase "database and file storage"; Google Cloud "hosts the processing worker").
+  // Journal text is stored by Supabase and our processing worker runs on AWS (GOO-996);
+  // Google Cloud keeps only a temporary callback relay and the legacy Firebase backend
+  // (subprocessors.json: Supabase "database and file storage").
   /stored (and processed )?(using|on|in|by) Google Cloud/i,
+  /worker (runs )?on Google Cloud/i,
   // Refusal is conditional on our account's retention-mode setting, not unconditional Bedrock behaviour.
   /(?<!under which )Bedrock refuses/,
 ];
@@ -83,7 +85,7 @@ describe('store privacy claims', () => {
 /** Where journal text is analysed, in the GOO-885 web wording (subprocessors.json). */
 describe('Amazon Bedrock analysis disclosure', () => {
   const BEDROCK_CLAIMS: readonly RegExp[] = [
-    /Amazon Bedrock in the AWS US East \(N\. Virginia\) region, us-east-1/,
+    /analysed by AI models on Amazon Bedrock, both on Amazon Web Services \(AWS\) in the US East \(N\. Virginia\) region, us-east-1/,
     /data retention mode to none, under which Bedrock refuses any model that would need to store prompts or outputs/,
     /model invocation logging is off, so our AWS account keeps no copy of them/,
   ];
@@ -96,9 +98,12 @@ describe('Amazon Bedrock analysis disclosure', () => {
     for (const claim of BEDROCK_CLAIMS) expect(text).toMatch(claim);
   });
 
-  it.each(Object.entries(surfaces))('the %s says Supabase stores journal text and Google Cloud runs the worker', (_label, text) => {
+  it.each(Object.entries(surfaces))('the %s says Supabase stores journal text and AWS runs the worker', (_label, text) => {
     expect(text).toMatch(/stored by Supabase/);
-    expect(text).toMatch(/processed by our worker on Google Cloud/);
+    // GOO-996: one clause names AWS and the region once for both the worker and Bedrock.
+    expect(text).toMatch(
+      /processed by our worker and analysed by AI models on Amazon Bedrock, both on Amazon Web Services \(AWS\) in the US East \(N\. Virginia\) region, us-east-1/,
+    );
   });
 
   it('the privacy screen repeats AWS’s own training statement, attributed to AWS', () => {

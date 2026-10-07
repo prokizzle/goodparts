@@ -36,7 +36,7 @@ const BLOCKS: PrivacyBlock[] = [
   {
     icon: 'mic',
     heading: 'Your recordings',
-    body: 'Cloud recordings go through Supabase to AssemblyAI’s EU processing endpoint, and our uploaded copy is deleted after handoff (best-effort). Our AssemblyAI account is opted out of its model-training program. Journal text is stored by Supabase and processed by our worker on Google Cloud, and analysed by AI models on Amazon Bedrock in the AWS US East (N. Virginia) region, us-east-1. Our AWS account sets Amazon Bedrock’s data retention mode to none, under which Bedrock refuses any model that would need to store prompts or outputs, and model invocation logging is off, so our AWS account keeps no copy of them. AWS states that Amazon Bedrock does not use prompts or outputs to train models. We never use your journal to train AI.',
+    body: 'Cloud recordings go through Supabase to AssemblyAI’s EU processing endpoint, and our uploaded copy is deleted after handoff (best-effort). Our AssemblyAI account is opted out of its model-training program. Journal text is stored by Supabase and processed by our worker and analysed by AI models on Amazon Bedrock, both on Amazon Web Services (AWS) in the US East (N. Virginia) region, us-east-1. Our AWS account sets Amazon Bedrock’s data retention mode to none, under which Bedrock refuses any model that would need to store prompts or outputs, and model invocation logging is off, so our AWS account keeps no copy of them. AWS states that Amazon Bedrock does not use prompts or outputs to train models. We never use your journal to train AI.',
   },
   {
     icon: 'lock',

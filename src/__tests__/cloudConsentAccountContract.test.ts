@@ -50,10 +50,12 @@ describe('RecordingProvider cloud consent wiring', () => {
 describe('cloud disclosure version', () => {
   it('requires a version change when disclosure copy changes', () => {
     // Update this approved hash/version pair together when CLOUD_DISCLOSURE changes.
-    // The Bedrock correction kept 2026-10-01: that version's first wording reached no device
-    // (decision 003, "Bedrock disclosure correction"). A shipped wording needs a new version.
+    // A shipped wording needs a new version: 2026-10-07 names AWS as the worker host where
+    // 2026-10-01 named Google Cloud, so 2026-10-01 grants stop counting (GOO-996, decision 003).
+    // 2026-10-07 never shipped, so its tightened clause (one AWS region for worker and Bedrock)
+    // keeps the version and replaces the hash.
     const approved = {
-      'bc75e1deebd7b3aecadf6a6a984b6645cac8503c938509e4d4dc2e8ead151f4a': '2026-10-01',
+      '4dfb8d8674a66b19a6aff4e7fd8da7a467eb4b8c0e01bea519244a1aecf57d8e': '2026-10-07',
     };
     const disclosureSource = readFileSync(join(__dirname, '..', 'services/cloudDisclosure.ts'));
     const hash = createHash('sha256').update(disclosureSource).digest('hex');

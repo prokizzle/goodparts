@@ -196,6 +196,22 @@ user can have granted `2026-10-01` against the gateway wording, and build 100 br
 re-prompt, not two. Had any build or reachable update shipped that wording, the version would
 have been bumped instead.
 
+### GOO-996 disclosure amendment, 2026-10-07
+
+The worker moved from Google Cloud Run to AWS EC2 in us-east-1 (GOO-945 cutover, 2026-10-07), so
+the disclosure's "processed by our worker on Google Cloud, and analysed by AI models on Amazon
+Bedrock in the AWS US East (N. Virginia) region, us-east-1" now reads "processed by our worker and
+analysed by AI models on Amazon Bedrock, both on Amazon Web Services (AWS) in the US East (N.
+Virginia) region, us-east-1". One clause names AWS and the region once for both recipients.
+
+Unlike the Bedrock correction above, the `2026-10-01` text reached devices, so
+the version is bumped: `CLOUD_CONSENT_VERSION` is `2026-10-07` (strict re-consent, option A). The
+exact-match rule makes every `2026-10-01` device grant and ledger row stop counting; cloud takes
+are parked and the recording-time or queued prompt asks again. `20261007000100` seeds the new
+version and retires `2026-10-01` for new grants; recorded `2026-10-01` rows stay live as
+evidence (backend decision 023). This is JS under `src/` and `app/` only, so it reaches users by
+OTA, and the re-prompt happens when that OTA loads, not when the migration applies.
+
 ### Rollback safety amendment, 2026-09-19
 
 An unbound grant is serialized under its own `unboundCloudConsent` key, never as the legacy

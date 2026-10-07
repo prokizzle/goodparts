@@ -24,7 +24,7 @@ import {
  * CLOUD_CONSENT_VERSION bump fails CI instead of producing grants nobody can verify. Kept out of
  * cloudDisclosure.ts, whose whole source is hashed by cloudConsentAccountContract.test.ts.
  */
-export const CLOUD_DISCLOSURE_SHA256 = 'f5bb9ac42e7c6a790bbd950f11d149997dd3c86a40a94d9aeb1f64260b61be39';
+export const CLOUD_DISCLOSURE_SHA256 = '471c35244fcbe46f5dbe0bc5e5f8f43eca5f9f14c7f374d1e57294e8408f64a7';
 
 /** The app column every GoodParts grant carries until the JWT has an app claim (GOO-857). */
 export const CONSENT_APP = 'goodparts';
