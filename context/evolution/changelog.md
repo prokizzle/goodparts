@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-10-07 — Share background notification task handling
+
+- Silent-push and entry-processing tasks now share error reporting and journal refresh handling;
+  the silent-push payload filter and task-specific Sentry tags stay distinct.
+
 ## 2026-10-06 — Interpolate OTA update IDs in the upload job (GOO-823)
 
 - Moved `UPDATES_JSON` to the source-map upload job's `env`: EAS passed the step-level
