@@ -49,13 +49,17 @@ const TABS = [
   { name: 'Insights', Screen: InsightsTab, title: null, count: null },
 ] as const;
 
-describe.each(TABS)('$name tab', ({ Screen, title, count }) => {
-  it('offers exactly one action when empty, and it goes to the journal to record', async () => {
+describe.each(TABS)('$name tab', ({ name, Screen, title, count }) => {
+  it('offers a recording action when empty, plus the Parts system navigation', async () => {
     setStore({});
     await render(<Screen />);
 
     const actions = screen.getAllByRole('button');
-    expect(actions).toHaveLength(1);
+    expect(actions).toHaveLength(name === 'Parts' ? 2 : 1);
+    if (name === 'Parts') {
+      await fireEvent.press(screen.getByLabelText('Explore connections in your system'));
+      expect(mockPush).toHaveBeenCalledWith('/system');
+    }
     await fireEvent.press(screen.getByText('Record an entry'));
     expect(mockNavigate).toHaveBeenCalledWith('/journal');
   });

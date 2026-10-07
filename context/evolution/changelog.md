@@ -10,6 +10,18 @@
 - WAV creation, durable queue admission, and pending-card notification now live in
   `recordingEnqueue.ts`; the recording service keeps capture lifecycle and delegates its stop handoff.
 
+## 2026-10-06 — Mobile system relationships (GOO-954)
+
+- Added the Parts-header system route and an “In your system” section on part detail,
+  capped at three relationships. Reused GOO-953's RPCs, showing only the supportive type
+  cleared by the eval. No strength values or model evidence quotes reach the UI.
+- Added distinct source-entry counts, date links, optimistic dismissal with isolated rollback,
+  account-generation scoping, focus refresh that clears stale correction errors, and a client
+  Self-name backstop. Initial focus uses the mount read; later focus refreshes once.
+- Added pure selector/copy and hook regression coverage. Recorded
+  [Decision 035](../decisions/035-system-view.md) and updated
+  [IFS Parts](../intent/feature-ifs-parts.md). iOS and Android device checks remain pending.
+
 ## 2026-10-06 — Isolate Supabase journal snapshot reads
 
 - The parallel Supabase reads for a full journal refresh now live in a covered snapshot helper.

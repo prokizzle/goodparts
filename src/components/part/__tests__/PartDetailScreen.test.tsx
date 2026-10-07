@@ -22,6 +22,8 @@ jest.mock('../../ContentMenu', () => ({ ContentMenu: () => null }));
 jest.mock('../../ReflectButton', () => ({ ReflectButton: () => null }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../SuggestNameCard', () => ({ SuggestNameCard: () => null }));
+const mockSystemRelationships = jest.fn((_props: unknown) => null);
+jest.mock('../../system/SystemRelationships', () => ({ SystemRelationships: (props: unknown) => mockSystemRelationships(props) }));
 jest.mock('../DepthConsentRow', () => ({ DepthConsentRow: () => null }));
 // Stubs that record the props they render with (GOO-609). jest.fn, so clearAllMocks empties them
 // before each test and no test can pass on another's render.
@@ -157,6 +159,7 @@ describe('PartDetail', () => {
     await render(<PartDetail />);
     expect(mockVisitButton).toHaveBeenLastCalledWith({ partId: 'part-1', partName: 'The Planner', roleCategory: 'manager' });
     expect(mockRecentVisits).toHaveBeenLastCalledWith({ partId: 'part-1' });
+    expect(mockSystemRelationships).toHaveBeenLastCalledWith({ partId: 'part-1' });
   });
 
   it('shows a skeleton, not a spinner, while an uncached part resolves', async () => {

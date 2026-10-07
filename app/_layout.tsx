@@ -346,6 +346,7 @@ function RootLayout() {
                       name="self-finding"
                       options={{ animation: "slide_from_right" }}
                     />
+                    <Stack.Screen name="system" options={{ animation: "slide_from_right" }} />
                     {/* Ask your journal (GOO-788), from home. Pushed, like self-finding. */}
                     <Stack.Screen
                       name="ask"

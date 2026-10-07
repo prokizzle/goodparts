@@ -6,7 +6,7 @@ import { CollectionStateView, RefreshErrorBanner } from '../../src/components/pr
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph, partRoleLabel } from '../../src/components/partRoleGlyph';
 import { roleCategoryToColor } from '../../src/design-tokens/colors';
-import { Radius, Spacing } from '../../src/design-tokens/spacing';
+import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { useTheme } from '../../src/theme/ThemeContext';
 
@@ -32,6 +32,11 @@ export default function PartsTab() {
             (WCAG 1.4.3 decoration exemption). Do not "re-fix" to accentText. */}
         <Text style={[type.display, styles.title]}>{countKnown ? `${parts.length} ${parts.length === 1 ? 'part' : 'parts'}` : 'Parts'}<Text style={{ color: colors.accent }}>.</Text></Text>
         <Text style={[type.subheadline, styles.subtitle, { color: colors.textSecondary }]}>Each carries something. Tap to explore.</Text>
+        <TouchableOpacity activeOpacity={ActiveOpacity} style={styles.systemAction}
+          accessibilityRole="button" accessibilityLabel="Explore connections in your system"
+          onPress={() => router.push('/system')}>
+          <Text style={[type.callout, { color: colors.accentText }]}>In your system</Text>
+        </TouchableOpacity>
       </View>
       {error && parts.length > 0 && <RefreshErrorBanner onRetry={retry} />}
       {parts.length === 0 ? (
@@ -79,6 +84,7 @@ export default function PartsTab() {
 const styles = StyleSheet.create({
   header: { paddingHorizontal: Spacing.xxl, paddingBottom: Spacing.lg },
   title: { fontSize: 32, marginTop: Spacing.xs, fontVariant: ['tabular-nums'] },
+  systemAction: { minHeight: HitTarget, justifyContent: 'center', alignSelf: 'flex-start', paddingVertical: Spacing.sm },
   subtitle: { marginTop: Spacing.xs },
   card: { marginHorizontal: Spacing.screenHorizontal, marginBottom: Spacing.md, padding: Spacing.cardPadding, borderRadius: Radius.lg, borderWidth: 0.5 },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },

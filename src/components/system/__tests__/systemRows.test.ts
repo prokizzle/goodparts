@@ -1,0 +1,59 @@
+import type { SystemEdge } from '../../../supabase/systemEdgesMapper';
+import { systemRows, SYSTEM_COPY, systemScopeKey, systemSectionView } from '../systemRows';
+
+const edge: SystemEdge = {
+  id: 'edge', type: 'supportive',
+  source: { id: 'protector', name: 'The Planner', role: 'MANAGER' },
+  target: { id: 'exile', name: 'The Worried One', role: 'EXILE' },
+  entries: [{ id: 'entry-a', createdAt: '2026-10-01T12:00:00Z' }, { id: 'entry-b', createdAt: '' }],
+};
+const ready = (value: SystemEdge[]) => ({ status: 'ready' as const, value });
+
+test('empty, failed and loading reads produce the same empty rows', () => {
+  expect(systemRows({ status: 'loading' }, [])).toEqual([]);
+  expect(systemRows({ status: 'error' }, [])).toEqual([]);
+  expect(systemRows(ready([]), [])).toEqual([]);
+  expect(SYSTEM_COPY.emptyTitle).toBe('Not enough yet');
+});
+
+test('renders tentative support copy, distinct evidence count and safe entry routes', () => {
+  const rows = systemRows(ready([{ ...edge, entries: [...edge.entries, edge.entries[0]] }]), []);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].sentence).toBe('The Planner seems to support The Worried One.');
+  expect(rows[0].group).toBe('Showing up together');
+  expect(rows[0].count).toBe('Seen in 2 entries');
+  expect(rows[0].entries).toHaveLength(2);
+  expect(rows[0].entries[0].route).toEqual({ pathname: '/entry/[id]', params: { id: 'entry-a' } });
+  expect(rows[0].entries[1].label).toBe('Open entry');
+  expect(systemRows(ready([{ ...edge, entries: [edge.entries[0]] }]), [])[0].count).toBe('Seen in 1 entry');
+  expect(systemRows(ready([{ ...edge, entries: [{ id: 'bad-date', createdAt: 'bad' }] }]), [])[0].entries[0].label).toBe('Open entry');
+});
+
+test('unknown roles use co-occurrence wording without inventing protection', () => {
+  expect(systemRows(ready([{ ...edge, source: { ...edge.source, role: 'UNKNOWN' } }]), [])[0].sentence)
+    .toBe('The Planner and The Worried One seem to show up together.');
+  expect(systemRows(ready([{ ...edge, target: { ...edge.target, role: 'UNKNOWN' } }]), [])[0].sentence)
+    .toBe('The Planner and The Worried One seem to show up together.');
+});
+
+test('dismissals stay hidden and part detail selects either endpoint, capped at three', () => {
+  const edges = Array.from({ length: 5 }, (_, i) => ({ ...edge, id: String(i) }));
+  expect(systemRows(ready(edges), ['0'], 'protector').map(r => r.id)).toEqual(['1', '2', '3']);
+  expect(systemRows(ready(edges), [], 'exile')).toHaveLength(3);
+  expect(systemRows(ready(edges), [], 'other')).toEqual([]);
+  expect(systemRows(ready(edges), [])).toHaveLength(5);
+});
+
+test('account scopes remount synchronously and unavailable scopes fail closed', () => {
+  expect(systemScopeKey(false, 'uid#0')).toBeNull();
+  expect(systemScopeKey(true, null)).toBeNull();
+  expect(systemScopeKey(true, 'uid#0')).toBe('uid#0:system');
+  expect(systemScopeKey(true, 'uid#1', 'part')).toBe('uid#1:part');
+});
+
+test('section presentation hides empty part detail and exposes failed corrections', () => {
+  expect(systemSectionView(0, false, 'part')).toEqual({ hidden: true, empty: false, heading: SYSTEM_COPY.title, error: null });
+  expect(systemSectionView(0, false)).toEqual({ hidden: false, empty: true, heading: 'Showing up together', error: null });
+  expect(systemSectionView(1, false, 'part').hidden).toBe(false);
+  expect(systemSectionView(0, true).error).toBe(SYSTEM_COPY.dismissError);
+});

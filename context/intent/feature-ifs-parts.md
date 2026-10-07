@@ -25,6 +25,12 @@ from the user's own entries that this part was heard in, each openable as the fu
 came from, newest first and capped at the hundred most recent with a note when the cap is
 reached.
 
+**In your system.** Part detail shows up to three eligible connections, with tentative wording,
+a distinct source-entry count, and links to those entries. The Parts header opens the full
+grouped list. Only evaluated supportive connections appear; Self and crisis-adjacent parts
+are excluded. “That’s not right” hides a connection immediately and restores it if saving
+fails. Empty and failed system loads both say “Not enough yet”; empty part sections are hidden.
+
 **Naming.** The user can rename a part. They can also ask the app to suggest names for it,
 grounded in that part's own entries rather than generic; suggestions need at least one entry
 to draw on, and a suggestion that collides with an existing part's name offers to merge
@@ -90,6 +96,7 @@ distinction the user may have wanted.
 - [Guided Prompts](feature-guided-prompts.md) — prompts woven from the user's own parts,
   including the merge and rename suggestions
 - [Backend choice](../decisions/004-backend-supabase-over-firebase.md)
+- [System view](../decisions/035-system-view.md) — evaluated connections and corrections
 - [Design system](../decisions/012-design-system.md) — the role colors and how they are
   consumed
 - [Theme via useTheme](../knowledge/patterns/theme-via-usetheme.md)

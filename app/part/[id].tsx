@@ -25,6 +25,7 @@ import { formatEntryDate } from '../../src/components/journal/journalEntrySelect
 import { ContentMenu } from '../../src/components/ContentMenu';
 import { ReflectButton } from '../../src/components/ReflectButton';
 import { VisitButton } from '../../src/components/visit/VisitButton';
+import { SystemRelationships } from '../../src/components/system/SystemRelationships';
 import { RecentVisits } from '../../src/components/visit/RecentVisits';
 import { LetterButton } from '../../src/components/letter/LetterButton';
 import { RecentLetters } from '../../src/components/letter/RecentLetters';
@@ -240,6 +241,8 @@ export default function PartDetail() {
         <RecentVisits partId={part.id} />
         {/* Letters to or from this part (GOO-787): rows only, and no count joins the stats. */}
         <RecentLetters partId={part.id} />
+
+        <SystemRelationships partId={part.id} />
 
         <SectionHead title="Where it showed up" style={styles.section} />
         {appearanceLoad.view.status === 'loading' ? (

@@ -57,6 +57,11 @@ describe('mapSystemEdges', () => {
     ] })])).toHaveLength(1);
   });
 
+  it('never shows a Self endpoint', () => {
+    expect(mapSystemEdges([candidate({ source_name: 'The Self' })])).toEqual([]);
+    expect(mapSystemEdges([candidate({ target_name: 'Self.' })])).toEqual([]);
+  });
+
   it('hides crisis-adjacent part content from every display edge', () => {
     expect(mapSystemEdges([candidate({ source_name: 'The Self-Harm Urge' })])).toEqual([]);
     expect(mapSystemEdges([candidate({ target_beliefs: ['She cuts herself'] })])).toEqual([]);

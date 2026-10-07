@@ -1,4 +1,5 @@
 import { BENIGN_IDIOMS, detectCrisisSignal, normalizeForMatch } from '../services/crisisSignal';
+import { isSelfName } from '../services/unsentLetterAddressee';
 import { PART_CRISIS_TERMS } from '../services/partCrisisTerms';
 
 export interface SystemEdge {
@@ -38,6 +39,8 @@ function toEdge(value: unknown): SystemEdge | null {
     typeof candidate.target_name !== 'string' || typeof candidate.target_role !== 'string' ||
     isCrisisAdjacent(candidate, 'source') || isCrisisAdjacent(candidate, 'target') ||
     !Array.isArray(candidate.evidence)) return null;
+
+  if (isSelfName(candidate.source_name) || isSelfName(candidate.target_name)) return null;
 
   const sourceRole = candidate.source_role.trim().toUpperCase();
   const targetRole = candidate.target_role.trim().toUpperCase();
