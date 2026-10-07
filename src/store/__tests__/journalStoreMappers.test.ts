@@ -5,7 +5,9 @@ import {
   mapFirestoreEntryPersons,
   mapFirestoreInsights,
   mapFirestoreMentions,
+  mapFirestoreMention,
   mapFirestoreParts,
+  mapFirestorePart,
   mapSupabaseMention,
   mapSupabasePart,
   toFSEntry,
@@ -48,6 +50,95 @@ describe('journalStoreMappers', () => {
       name: 'Alex',
       canonicalName: 'Alex',
       type: 'person',
+    });
+  });
+
+  it('maps a firestore part detail with the same fields as the detail loader', () => {
+    const firstSeen = new Date('2026-01-02T03:04:05.000Z');
+    const lastSeen = { seconds: 1_767_319_445 };
+    expect(mapFirestorePart({
+      id: 'p1',
+      data: () => ({
+        name: 'Protector',
+        canonicalName: 'protector',
+        roleCategory: 'Manager',
+        description: 'Keeps watch',
+        frequency: 3,
+        firstSeen,
+        lastSeen,
+        color: '#abcdef',
+      }),
+    })).toEqual({
+      id: 'p1',
+      name: 'Protector',
+      canonicalName: 'protector',
+      roleCategory: 'manager',
+      description: 'Keeps watch',
+      frequency: 3,
+      firstSeen,
+      lastSeen: new Date(lastSeen.seconds * 1000),
+      color: '#abcdef',
+    });
+  });
+
+  it('defaults missing and malformed firestore part detail fields', () => {
+    expect(mapFirestorePart({
+      id: 'p2',
+      data: () => ({ name: '', canonicalName: null, roleCategory: '', description: null, frequency: 'often', color: null }),
+    })).toEqual({
+      id: 'p2',
+      name: '',
+      canonicalName: '',
+      roleCategory: 'unknown',
+      description: undefined,
+      frequency: undefined,
+      firstSeen: undefined,
+      lastSeen: undefined,
+      color: undefined,
+    });
+  });
+
+  it('maps a firestore mention detail and tolerates missing or malformed fields', () => {
+    const firstMentioned = new Date('2026-02-03T04:05:06.000Z');
+    expect(mapFirestoreMention({
+      id: 'm1',
+      data: () => ({
+        name: 'Mina',
+        canonicalName: 'mina',
+        type: 'person',
+        relationship: '  sister  ',
+        valence: -1,
+        frequency: 4,
+        firstMentioned,
+        lastMentioned: { seconds: 1_767_319_445 },
+        summary: 'A complicated relationship.',
+      }),
+    })).toEqual({
+      id: 'm1',
+      name: 'Mina',
+      canonicalName: 'mina',
+      type: 'person',
+      relationship: 'sister',
+      valence: -1,
+      frequency: 4,
+      firstMentioned,
+      lastMentioned: new Date(1_767_319_445 * 1000),
+      summary: 'A complicated relationship.',
+    });
+    expect(mapFirestoreMention({
+      id: 'm2',
+      data: () => ({ name: '', type: 4, relationship: '  ', valence: 'warm', frequency: null, summary: null }),
+    })).toEqual({
+      id: 'm2',
+      name: '',
+      canonicalName: '',
+      type: 'person',
+      relationship: undefined,
+      valence: undefined,
+      frequency: undefined,
+      firstMentioned: undefined,
+      lastMentioned: undefined,
+      summary: undefined,
     });
   });
 

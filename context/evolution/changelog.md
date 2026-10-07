@@ -17,6 +17,12 @@
 - Both runtime fingerprints moved. This requires replacement binaries; packaged-IPA verification
   remains pending after the next iOS build. App Store Connect declarations were not changed.
   
+## 2026-10-07 — Reuse Firestore detail mappers
+
+- Moved part and mention detail-document conversion out of the Zustand store and into
+  `journalStoreMappers.ts`, alongside the collection mappers. Field defaults and session
+  guards are unchanged.
+
 ## 2026-10-07 — Drop the ChatGPT instruction from the privacy rights copy (GOO-936)
 
 - Settings > Privacy & data no longer tells people to "disconnect GoodParts in ChatGPT settings".

@@ -3,6 +3,41 @@ import { dateFromTimestamp } from './dateHelpers';
 import type { FSEntry, FSInsight, FSMention, FSPart } from './journalStoreTypes';
 import { locallyReadInsightIds } from './journalStoreHelpers';
 
+type FirestoreDocument = { id: string; data: () => Record<string, unknown> };
+
+/** Maps a single Firestore part document for the part detail screen. */
+export function mapFirestorePart(doc: FirestoreDocument): FSPart {
+  const data = doc.data();
+  return {
+    id: doc.id,
+    name: (data.name as string) || '',
+    canonicalName: (data.canonicalName as string) || (data.name as string) || '',
+    roleCategory: ((data.roleCategory as string) || 'unknown').toLowerCase(),
+    description: (data.description as string | null | undefined) ?? undefined,
+    frequency: typeof data.frequency === 'number' ? data.frequency : undefined,
+    firstSeen: dateFromTimestamp(data.firstSeen),
+    lastSeen: dateFromTimestamp(data.lastSeen),
+    color: (data.color as string | null | undefined) ?? undefined,
+  };
+}
+
+/** Maps a single Firestore mention document for the mention detail screen. */
+export function mapFirestoreMention(doc: FirestoreDocument): FSMention {
+  const data = doc.data();
+  return {
+    id: doc.id,
+    name: (data.name as string) || '',
+    canonicalName: (data.canonicalName as string) || (data.name as string) || '',
+    type: (typeof data.type === 'string' ? data.type : 'person') as FSMention['type'],
+    relationship: typeof data.relationship === 'string' ? data.relationship.trim() || undefined : undefined,
+    valence: typeof data.valence === 'number' ? data.valence : undefined,
+    frequency: typeof data.frequency === 'number' ? data.frequency : undefined,
+    firstMentioned: dateFromTimestamp(data.firstMentioned) ?? undefined,
+    lastMentioned: dateFromTimestamp(data.lastMentioned) ?? undefined,
+    summary: (data.summary as string | null | undefined) ?? undefined,
+  };
+}
+
 /** JournalEntry (from the loaders) → the store's FSEntry shape. Shared by the
  *  initial load and loadMoreEntries so the mapping stays in one place. */
 export function toFSEntry(x: JournalEntry): FSEntry {

@@ -56,7 +56,9 @@ import {
   mapFirestoreEntryPersons,
   mapFirestoreInsights,
   mapFirestoreMentions,
+  mapFirestoreMention,
   mapFirestoreParts,
+  mapFirestorePart,
   mapSupabaseMention,
   mapSupabasePart,
   toFSEntry,
@@ -1131,19 +1133,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       async () => {
         const snap = await getDoc(doc(db, 'users', uid, 'parts', partId));
         if (!snap.exists()) return null;
-        const data = snap.data();
-        const role = (data.roleCategory || 'unknown').toLowerCase();
-        return {
-          id: snap.id,
-          name: data.name || '',
-          canonicalName: data.canonicalName || data.name || '',
-          roleCategory: role,
-          description: data.description ?? undefined,
-          frequency: typeof data.frequency === 'number' ? data.frequency : undefined,
-          firstSeen: dateFromTimestamp(data.firstSeen) ?? undefined,
-          lastSeen: dateFromTimestamp(data.lastSeen) ?? undefined,
-          color: data.color ?? undefined,
-        };
+        return mapFirestorePart(snap);
       },
       session,
       null,
@@ -1198,24 +1188,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       async () => {
         const snap = await getDoc(doc(db, 'users', uid, 'persons', personId));
         if (!snap.exists()) return null;
-        const data = snap.data();
-        return {
-          id: snap.id,
-          name: data.name || '',
-          canonicalName: data.canonicalName || data.name || '',
-          type: (typeof data.type === 'string' ? data.type : 'person') as
-            | 'person'
-            | 'pet'
-            | 'place'
-            | 'situation'
-            | 'scenario',
-          relationship: typeof data.relationship === 'string' ? data.relationship.trim() || undefined : undefined,
-          valence: typeof data.valence === 'number' ? data.valence : undefined,
-          frequency: typeof data.frequency === 'number' ? data.frequency : undefined,
-          firstMentioned: dateFromTimestamp(data.firstMentioned) ?? undefined,
-          lastMentioned: dateFromTimestamp(data.lastMentioned) ?? undefined,
-          summary: data.summary ?? undefined,
-        };
+        return mapFirestoreMention(snap);
       },
       session,
       null,
