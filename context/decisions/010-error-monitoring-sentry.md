@@ -77,7 +77,11 @@ upload failure turns the run red without affecting the published update. The hoo
 step sets `ignore_error`, so an artifact-service failure leaves `publish_update` green (it
 shipped) and surfaces as a red `upload_sourcemaps`; re-running `publish_update` or the workflow
 would publish the commit again. `updates_json` is read for the log only: unreadable, it is a
-warning; a roll back to embedded is fatal. ci.yml runs the same
+warning; a roll back to embedded is fatal. The upstream `updates_json` expression belongs in
+the upload job's `env`, as documented by [Expo's workflow syntax](https://docs.expo.dev/eas/workflows/syntax/#jobsjob_idenv).
+A run-step `env` override is passed literally by `@expo/steps` (GOO-823); the upload inherits
+the interpolated job value instead. `scripts/ota-sourcemaps.test.mjs` holds this placement
+contract alongside the upload tests. ci.yml runs the same
 script's `check` mode on every PR's export, so a Metro change that stops registering the ID
 fails before merge.
 
@@ -215,3 +219,5 @@ form that can be asserted in a test — the option form cannot.
   fingerprint on both platforms, so it ships with store build 100 (GOO-816), not OTA (GOO-498)
 - **Updated**: 2026-09-30 — OTA source maps upload per platform by debug ID; Sentry Metro
   plugin (GOO-819)
+- **Updated**: 2026-10-06 — Publish output interpolation in job-level `env` (GOO-823);
+  live update/runtime ID logging remains to be verified on the next normal publish.

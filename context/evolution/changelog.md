@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-06 — Interpolate OTA update IDs in the upload job (GOO-823)
+
+- Moved `UPDATES_JSON` to the source-map upload job's `env`: EAS passed the step-level
+  expression literally, leaving update/runtime IDs out of the logs. The existing dependency-free
+  source-map suite now checks the expression's placement; see [Decision 010](../decisions/010-error-monitoring-sentry.md).
+- Verify IDs in the upload log on the next normal publish. Do not re-run a publish to test.
+
 ## 2026-10-06 — Downgrade transient push-token network loss (GOO-965–968)
 
 - Expo token requests that lose the network before an HTTP response now use the existing

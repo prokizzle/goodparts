@@ -142,6 +142,9 @@ jobs:
     name: Upload OTA source maps to Sentry
     needs: [publish_update]
     environment: production # provides SENTRY_AUTH_TOKEN (secret); nothing else is read from it
+    # GOO-823: upstream outputs interpolate in job env. A run-step env passed this literally.
+    env:
+      UPDATES_JSON: ${{ needs.publish_update.outputs.updates_json }}
     steps:
       - uses: eas/checkout
       - uses: eas/install_node_modules # lockfile-pinned @sentry/cli; no npx -y
@@ -150,8 +153,6 @@ jobs:
         with:
           name: ota-dist
       - name: Upload per platform (ios -> goodparts-ios, android -> goodparts-android)
-        env:
-          UPDATES_JSON: ${{ needs.publish_update.outputs.updates_json }}
         run: node scripts/upload-ota-sourcemaps.mjs upload "${{ steps.dl.outputs.artifact_path }}"
 
 # Not added, and why:

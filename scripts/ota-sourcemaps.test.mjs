@@ -19,6 +19,17 @@ import {
 } from './lib/ota-sourcemaps.mjs';
 import { run } from './upload-ota-sourcemaps.mjs';
 
+test('workflow interpolates published update ids in job env before the upload steps', () => {
+  const workflow = readFileSync(new URL('../.eas/workflows/publish-production-update.yml', import.meta.url), 'utf8');
+  const job = workflow.split('\n  upload_sourcemaps:\n')[1];
+  assert.ok(job, 'source-map upload job exists');
+  const [jobConfig, steps] = job.split('\n    steps:\n');
+  assert.ok(steps, 'source-map upload steps exist');
+  // GOO-823: EAS passed this expression literally when it lived in step env.
+  assert.match(jobConfig, /^    env:\n      UPDATES_JSON: \$\{\{ needs\.publish_update\.outputs\.updates_json \}\}$/m);
+  assert.doesNotMatch(steps, /UPDATES_JSON:/, 'a step override must not replace the interpolated job value');
+});
+
 const IOS_ID = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 const ANDROID_ID = 'ffeeddcc-bbaa-4998-8776-655443322110';
 const BUNDLES = {
