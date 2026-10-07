@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { FontFamilies, Typography } from '../../design-tokens/typography';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
@@ -30,12 +31,17 @@ type Props = {
 /**
  * The quotes under "Where it showed up" on part detail. Previews the first few and keeps the
  * rest behind a Show all toggle (GOO-987), so the Going deeper checkbox below (GOO-978) is not
- * pushed far down. Collapsed on every mount; the parent keys it by part id.
+ * pushed far down. Collapsed every time the screen opens: on mount (the parent keys it by part
+ * id), and again whenever the screen loses focus, because the part route stays mounted under a
+ * pushed entry and Back would otherwise return to the expanded list.
  */
 export function PartAppearanceList({ appearances, cap, onOpen }: Props) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const [expanded, setExpanded] = useState(false);
+  // Collapse on blur rather than on focus, so the reset happens out of sight and the list never
+  // flashes expanded on the way back.
+  useFocusEffect(useCallback(() => () => setExpanded(false), []));
   const view = appearanceWindow(appearances, expanded);
   const toggle = appearanceToggle(view.total, expanded);
   // Under a collapsed preview the note would describe rows the reader cannot see.

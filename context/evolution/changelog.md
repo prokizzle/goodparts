@@ -16,6 +16,17 @@
   with the visible text and a Voice Control user can say "Tap Open entry" (WCAG 2.5.3).
 - App-side only; the worker and prompt payload are unchanged. JS only, OTA-safe. No
   goodparts-web help article quotes these strings.
+## 2026-10-07 — "Where it showed up" collapses again on Back (GOO-987 follow-up)
+
+- Review of #891 found the expanded state survived a round trip: the part route stays mounted
+  while `/entry/[id]` is pushed over it, so expand, open a quote, Back returned to the full list,
+  contradicting "collapsed every time the screen opens". `PartAppearanceList` now resets
+  `expanded` in a `useFocusEffect` cleanup, so it collapses on blur, out of sight, and never
+  flashes expanded on the way back. Tested with a blur/refocus focus-effect mock.
+- `intent/feature-ifs-parts.md` now describes the three-quote preview, the Show all / Show fewer
+  toggle, the collapse on every open, the cap note under the expanded list only, and quote-less
+  rows. The goodparts-web parts article no longer says every row carries a line.
+- JS only under `src/`, OTA-safe.
 
 ## 2026-10-07 — System-view handoffs and polarized rows, hidden until review (GOO-955)
 

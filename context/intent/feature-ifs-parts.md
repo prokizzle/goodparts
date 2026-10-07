@@ -22,8 +22,12 @@ journals rather than showing an empty list.
 **A single part.** Opening a part shows its role, its accumulated profile, and its stats —
 entries, first seen, last seen. Under "Where it showed up" is the evidence: the quoted lines
 from the user's own entries that this part was heard in, each openable as the full entry it
-came from, newest first and capped at the hundred most recent with a note when the cap is
-reached.
+came from, newest first and capped at the hundred most recent. Only the first three show; a
+"Show all (N)" toggle reveals the rest and "Show fewer" folds them away (GOO-987), so the Going
+deeper checkbox below stays near. The list starts collapsed every time the screen opens,
+including on Back from an entry opened from it, and nothing is persisted. The note that the cap
+was reached appears only under the expanded list, where the rows it describes are visible. A row
+may carry no quote; it then shows its date and, when known, the stance word.
 
 **In your system.** Part detail shows up to three eligible connections, with tentative wording,
 a distinct source-entry count, and links to those entries. The Parts header opens the full

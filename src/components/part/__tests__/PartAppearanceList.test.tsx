@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { PartAppearanceList, type PartAppearance } from '../PartAppearanceList';
 import { HitTarget } from '../../../design-tokens/spacing';
 
@@ -10,6 +10,41 @@ jest.mock('../../../theme/ThemeContext', () => {
   return { useTheme: () => ({ colors: palette, type: makeTypography(palette) }) };
 });
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
+
+type FocusEffect = () => void | (() => void);
+type FocusEntry = { effect: FocusEffect; cleanup: void | (() => void) };
+// Every mounted focus effect, so a test can blur and refocus the screen the way react-navigation
+// does: blur runs each effect's cleanup, focus runs the effect again.
+const mockFocusEntries = new Set<FocusEntry>();
+
+jest.mock('expo-router', () => {
+  const { useEffect } = jest.requireActual('react');
+  return {
+    useFocusEffect: (effect: FocusEffect) =>
+      useEffect(() => {
+        const entry: FocusEntry = { effect, cleanup: effect() };
+        mockFocusEntries.add(entry);
+        return () => {
+          mockFocusEntries.delete(entry);
+          entry.cleanup?.();
+        };
+      }, [effect]),
+  };
+});
+
+const blurScreen = () =>
+  act(() => {
+    mockFocusEntries.forEach((entry) => {
+      entry.cleanup?.();
+      entry.cleanup = undefined;
+    });
+  });
+const focusScreen = () =>
+  act(() => {
+    mockFocusEntries.forEach((entry) => {
+      entry.cleanup = entry.effect();
+    });
+  });
 
 const appearances = (n: number): PartAppearance[] =>
   Array.from({ length: n }, (_, i) => ({
@@ -43,6 +78,20 @@ describe('PartAppearanceList (GOO-987)', () => {
     expect(screen.getByText('Show fewer')).toBeTruthy();
 
     await fireEvent.press(fewer);
+    expect(quoteTexts()).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Show all 7 places this part showed up' })).toBeTruthy();
+  });
+
+  // The part screen stays mounted under a pushed entry, so Back would otherwise return to an
+  // expanded list. Leaving the screen collapses it, out of sight, before it is seen again.
+  it('collapses again after the screen loses focus and comes back', async () => {
+    await render(<PartAppearanceList appearances={appearances(7)} cap={100} onOpen={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId('appearance-toggle'));
+    expect(quoteTexts()).toHaveLength(7);
+
+    await blurScreen();
+    await focusScreen();
+
     expect(quoteTexts()).toHaveLength(3);
     expect(screen.getByRole('button', { name: 'Show all 7 places this part showed up' })).toBeTruthy();
   });
