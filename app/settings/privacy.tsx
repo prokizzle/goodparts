@@ -149,7 +149,7 @@ export default function PrivacyScreen() {
       <SettingsCard>
         <View style={styles.cardBody}>
           <Text style={[type.headline, { color: colors.textPrimary }]}>Your privacy rights</Text>
-          <Text style={[type.body, { color: colors.textSecondary }]}>Request access, a recipient list, withdrawal of future collection or sharing, deletion, or an appeal. Account-wide requests are handled by our privacy team. Until withdrawal is confirmed, stop submitting entries and disconnect GoodParts in ChatGPT settings. Do not include journal content or passwords in email.</Text>
+          <Text style={[type.body, { color: colors.textSecondary }]}>Request access, a recipient list, withdrawal of future collection or sharing, deletion, or an appeal. Account-wide requests are handled by our privacy team. Until withdrawal is confirmed, stop submitting entries. Do not include journal content or passwords in email.</Text>
           {/* GOO-668 C3: the in-app request, with a reference on the spot; email stays beside it. */}
           <TouchableOpacity activeOpacity={ActiveOpacity} accessibilityRole="button" onPress={() => router.push('/settings/privacy-request')} style={{ paddingVertical: Spacing.lg }}>
             <Text style={[type.body, { color: colors.primary }]}>Make a privacy request in the app</Text>

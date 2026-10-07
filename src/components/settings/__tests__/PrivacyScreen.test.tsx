@@ -223,9 +223,8 @@ describe('PrivacyScreen ChatGPT connection (GOO-901)', () => {
     await waitFor(() => expect(mockLoadChatGpt).toHaveBeenCalledWith(SIGNED_IN_UID));
     await act(async () => undefined);
 
-    // The card's heading and controls; the rights copy's pre-existing line about ChatGPT's own
-    // settings is not the card.
-    expect(screen.queryByText('ChatGPT')).toBeNull();
+    // No card, and since GOO-936 no other line names ChatGPT either.
+    expect(screen.queryByText(/ChatGPT/)).toBeNull();
     expect(screen.queryByText(/Connected since|Not connected|ChatGPT connection/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Disconnect ChatGPT' })).toBeNull();
   });
@@ -255,11 +254,14 @@ describe('PrivacyScreen ChatGPT connection (GOO-901)', () => {
     expect(mockLoadChatGpt).not.toHaveBeenCalled();
   });
 
-  it('does not point the rights copy at an in-app ChatGPT control', async () => {
+  it('keeps ChatGPT out of the rights copy while the connector is off', async () => {
+    // GOO-936: an instruction to use a feature nobody can reach is an App Review risk. A
+    // connected account still gets the ChatGPT card, which renders only when a grant exists.
     mockGetAccount.mockResolvedValue(SIGNED_IN);
     await render(<PrivacyScreen />);
 
-    expect(await screen.findByText(/stop submitting entries and disconnect GoodParts in ChatGPT settings/)).toBeTruthy();
+    const rights = await screen.findByText(/Until withdrawal is confirmed, stop submitting entries\./);
+    expect(rights.props.children).not.toMatch(/ChatGPT/);
     expect(screen.queryByText(/ChatGPT control on this screen/)).toBeNull();
   });
 });

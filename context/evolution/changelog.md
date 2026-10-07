@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-10-07 — Drop the ChatGPT instruction from the privacy rights copy (GOO-936)
+
+- Settings > Privacy & data no longer tells people to "disconnect GoodParts in ChatGPT settings".
+  The connector is off (`/mcp` returns 503), so it pointed at a feature nobody can reach. A
+  connected account still sees the ChatGPT card, which renders only when Auth lists a grant.
+  JS only, OTA-safe.
+- `CLOUD_DISCLOSURE` keeps "ChatGPT sharing requires a separate connection" (owner decision,
+  2026-10-07). It states that a separate route exists; it is not an instruction. Changing it
+  needs a new disclosure version, and older grants read as no grant, so every existing user
+  would be asked to consent again. Remove it in the next material revision of the disclosure.
+
 ## 2026-10-07 — Share background notification task handling
 
 - Silent-push and entry-processing tasks now share error reporting and journal refresh handling;
