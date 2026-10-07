@@ -2,15 +2,30 @@ import { BENIGN_IDIOMS, detectCrisisSignal, normalizeForMatch } from '../service
 import { isSelfName } from '../services/unsentLetterAddressee';
 import { PART_CRISIS_TERMS } from '../services/partCrisisTerms';
 
+/** The evaluated types (backend decision 028): polarized is an unordered pair (GOO-955). */
+export type SystemEdgeType = 'supportive' | 'polarized';
+
 export interface SystemEdge {
   id: string;
-  type: 'supportive';
+  type: SystemEdgeType;
   source: { id: string; name: string; role: string };
   target: { id: string; name: string; role: string };
   entries: { id: string; createdAt: string }[];
 }
 
 type Candidate = Record<string, unknown>;
+
+const PROTECTOR_ROLES = ['MANAGER', 'FIREFIGHTER', 'PROTECTOR', 'UNKNOWN'];
+/** Allowed endpoint roles per type; UNKNOWN stands in for one endpoint at most. */
+const ENDPOINT_ROLES: Record<SystemEdgeType, { source: string[]; target: string[] }> = {
+  supportive: { source: PROTECTOR_ROLES, target: ['EXILE', 'UNKNOWN'] },
+  polarized: { source: PROTECTOR_ROLES, target: PROTECTOR_ROLES },
+};
+
+function edgeType(value: unknown): SystemEdgeType | null {
+  return value === 'supportive' || value === 'polarized' ? value : null;
+}
+
 function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }
@@ -32,7 +47,8 @@ function isCrisisAdjacent(candidate: Candidate, side: 'source' | 'target'): bool
 function toEdge(value: unknown): SystemEdge | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const candidate = value as Candidate;
-  if (candidate.relationship_type !== 'supportive' ||
+  const type = edgeType(candidate.relationship_type);
+  if (!type ||
     typeof candidate.relationship_id !== 'string' ||
     typeof candidate.source_part_id !== 'string' || typeof candidate.source_name !== 'string' ||
     typeof candidate.source_role !== 'string' || typeof candidate.target_part_id !== 'string' ||
@@ -44,8 +60,9 @@ function toEdge(value: unknown): SystemEdge | null {
 
   const sourceRole = candidate.source_role.trim().toUpperCase();
   const targetRole = candidate.target_role.trim().toUpperCase();
-  if (!['MANAGER', 'FIREFIGHTER', 'PROTECTOR', 'UNKNOWN'].includes(sourceRole) ||
-    !['EXILE', 'UNKNOWN'].includes(targetRole) || (sourceRole === 'UNKNOWN' && targetRole === 'UNKNOWN')) return null;
+  const roles = ENDPOINT_ROLES[type];
+  if (!roles.source.includes(sourceRole) || !roles.target.includes(targetRole) ||
+    (sourceRole === 'UNKNOWN' && targetRole === 'UNKNOWN')) return null;
 
   const evidence = candidate.evidence.filter((entry): entry is Candidate =>
     typeof entry === 'object' && entry !== null && !Array.isArray(entry));
@@ -64,7 +81,7 @@ function toEdge(value: unknown): SystemEdge | null {
     .map((entry) => ({ id: String(entry.entryId), createdAt: typeof entry.createdAt === 'string' ? entry.createdAt : '' }));
   return {
     id: candidate.relationship_id,
-    type: 'supportive',
+    type,
     source: { id: candidate.source_part_id, name: candidate.source_name, role: candidate.source_role },
     target: { id: candidate.target_part_id, name: candidate.target_name, role: candidate.target_role },
     entries,

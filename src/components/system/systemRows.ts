@@ -1,6 +1,7 @@
 import type { SystemEdge } from '../../supabase/systemEdgesMapper';
 import type { KeyedLoadView } from '../../hooks/useKeyedLoad';
 import { formatEntryDate } from '../journal/journalEntrySelectors';
+import { SYSTEM_HANDOFF_COPY, SYSTEM_HANDOFF_COPY_REVIEWED } from '../../data/systemHandoffCopy';
 
 export const SYSTEM_COPY = {
   title: 'In your system',
@@ -10,20 +11,41 @@ export const SYSTEM_COPY = {
   dismissError: 'Couldn’t save that correction. The connection is back. Please try again.',
 } as const;
 
-/** Only the evaluated supportive type reaches this presentation layer (backend decision 028). */
-export function systemRows(view: KeyedLoadView<SystemEdge[]>, dismissed: readonly string[], partId?: string) {
+function rowText(edge: SystemEdge): { group: string; sentence: string } {
+  if (edge.type === 'polarized') {
+    return {
+      group: SYSTEM_HANDOFF_COPY.polarizedGroup,
+      sentence: SYSTEM_HANDOFF_COPY.polarizedSentence(edge.source.name, edge.target.name),
+    };
+  }
+  const unsettled = edge.source.role.trim().toUpperCase() === 'UNKNOWN' || edge.target.role.trim().toUpperCase() === 'UNKNOWN';
+  return {
+    group: 'Showing up together',
+    sentence: unsettled
+      ? `${edge.source.name} and ${edge.target.name} seem to show up together.`
+      : `${edge.source.name} seems to support ${edge.target.name}.`,
+  };
+}
+
+/**
+ * Only evaluated types reach this layer (backend decision 028). Polarized rows wait for their copy
+ * review (GOO-955), so until then the view shows supportive edges alone.
+ */
+export function systemRows(
+  view: KeyedLoadView<SystemEdge[]>,
+  dismissed: readonly string[],
+  partId?: string,
+  reviewed: boolean = SYSTEM_HANDOFF_COPY_REVIEWED,
+) {
   if (view.status !== 'ready') return [];
   const edges = view.value.filter(edge => !dismissed.includes(edge.id) &&
+    (reviewed || edge.type === 'supportive') &&
     (!partId || edge.source.id === partId || edge.target.id === partId));
   return (partId ? edges.slice(0, 3) : edges).map(edge => {
     const entries = [...new Map(edge.entries.map(entry => [entry.id, entry])).values()];
-    const unsettled = edge.source.role.trim().toUpperCase() === 'UNKNOWN' || edge.target.role.trim().toUpperCase() === 'UNKNOWN';
     return {
       id: edge.id,
-      group: 'Showing up together',
-      sentence: unsettled
-        ? `${edge.source.name} and ${edge.target.name} seem to show up together.`
-        : `${edge.source.name} seems to support ${edge.target.name}.`,
+      ...rowText(edge),
       count: `Seen in ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`,
       entries: entries.map(entry => ({
         id: entry.id,

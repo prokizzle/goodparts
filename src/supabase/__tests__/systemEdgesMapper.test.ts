@@ -28,7 +28,7 @@ describe('mapSystemEdges', () => {
 
   it('fails closed for unexpected containers, rows, types, roles and evidence', () => {
     expect(mapSystemEdges(null)).toEqual([]);
-    expect(mapSystemEdges([null, 'edge', candidate({ relationship_type: 'polarized' }),
+    expect(mapSystemEdges([null, 'edge', candidate({ relationship_type: 'protective' }),
       candidate({ source_role: 'EXILE' }), candidate({ target_role: 'MANAGER' }),
       candidate({ source_role: 'UNKNOWN', target_role: 'UNKNOWN' }),
       candidate({ evidence: null })])).toEqual([]);
@@ -76,5 +76,35 @@ describe('mapSystemEdges', () => {
     expect(mapSystemEdges([candidate({
       source_name_aliases: 'not-an-array', source_beliefs: [null, 3], target_triggers: {},
     })])).toHaveLength(1);
+  });
+
+  describe('polarized pairs (GOO-955)', () => {
+    const pair = (overrides: Record<string, unknown> = {}) => candidate({
+      relationship_type: 'polarized', target_part_id: 'part-c', target_name: 'The Risk Taker', target_role: 'FIREFIGHTER',
+      ...overrides,
+    });
+
+    it('maps a protector pair with its type', () => {
+      expect(mapSystemEdges([pair()])).toEqual([expect.objectContaining({
+        id: 'edge-1', type: 'polarized',
+        source: { id: 'part-a', name: 'The Guard', role: 'MANAGER' },
+        target: { id: 'part-c', name: 'The Risk Taker', role: 'FIREFIGHTER' },
+      })]);
+    });
+
+    it('never pairs an exile or a Self, and needs a known side', () => {
+      expect(mapSystemEdges([
+        pair({ target_role: 'EXILE' }), pair({ source_role: 'EXILE' }), pair({ target_role: 'SELF' }),
+        pair({ source_role: 'UNKNOWN', target_role: 'UNKNOWN' }),
+      ])).toEqual([]);
+    });
+
+    it('applies the same evidence floors and verdicts as supportive', () => {
+      const one = [{ entryId: 'entry-1', createdAt: 'now', sourceKind: 'lived_take' }];
+      expect(mapSystemEdges([pair({ evidence: one })])).toEqual([]);
+      expect(mapSystemEdges([pair({ evidence: one, user_verdict: 'confirmed', user_verdict_type: 'polarized' })])).toHaveLength(1);
+      expect(mapSystemEdges([pair({ user_verdict: 'dismissed', user_verdict_type: 'polarized' })])).toEqual([]);
+      expect(mapSystemEdges([pair({ target_role: 'UNKNOWN' })])).toEqual([]);
+    });
   });
 });

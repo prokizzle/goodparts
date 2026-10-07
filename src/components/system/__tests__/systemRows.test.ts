@@ -57,3 +57,12 @@ test('section presentation hides empty part detail and exposes failed correction
   expect(systemSectionView(1, false, 'part').hidden).toBe(false);
   expect(systemSectionView(0, true).error).toBe(SYSTEM_COPY.dismissError);
 });
+
+test('polarized pairs stay hidden until their copy is reviewed (GOO-955)', () => {
+  const pair: SystemEdge = { ...edge, id: 'pair', type: 'polarized', target: { id: 'other', name: 'The Risk Taker', role: 'FIREFIGHTER' } };
+  expect(systemRows(ready([edge, pair]), []).map(row => row.id)).toEqual(['edge']);
+  const reviewed = systemRows(ready([pair]), [], undefined, true);
+  expect(reviewed).toHaveLength(1);
+  expect(reviewed[0].group).toBe('Pulling in different directions');
+  expect(reviewed[0].sentence).toBe('The Planner and The Risk Taker seem to pull in different directions.');
+});

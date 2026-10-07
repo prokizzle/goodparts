@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-10-07 — System-view handoffs and polarized rows, hidden until review (GOO-955)
+
+- `systemEdgesMapper` accepts polarized pairs between protector-role parts, with the same evidence
+  floors and verdicts as supportive edges.
+- `systemHandoffs.ts` decides the protector-first handoff (a supportive edge from a known protector
+  role; the protected part is offered afterwards only on a settled 'granted' consent) and the
+  both-sides sequence for a polarized pair (static prompts, then an optional note).
+- `SYSTEM_HANDOFF_COPY_REVIEWED` is false, so polarized rows and both handoffs stay hidden until
+  the copy passes the GOO-711 owner review. No screen wiring yet; pure `src/` changes are OTA-safe.
 ## 2026-10-07 — Declare iOS collected data (GOO-919)
 
 - Added the eleven verified App Store privacy-label types to the native privacy manifest,
