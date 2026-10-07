@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-10-06 — Reuse Supabase detail mappers
+
+- Part and mention detail reads now use the existing shared row mappers, keeping their returned
+  shapes aligned with the journal's list loads.
+
 ## 2026-10-06 — Separate recording queue admission
 
 - WAV creation, durable queue admission, and pending-card notification now live in

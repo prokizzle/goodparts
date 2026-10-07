@@ -1120,8 +1120,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       return loadForCurrentSessionWithMonitoring(
         async () => {
           const part = await sb.loadPart(partId);
-          // Part.color is string | null (GOO-437); FSPart keeps `color?: string`.
-          return part ? { ...part, color: part.color ?? undefined } : null;
+          return part ? mapSupabasePart(part) : null;
         },
         session,
         null,
@@ -1187,21 +1186,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (USE_SUPABASE) {
       return loadForCurrentSessionWithMonitoring(
         async () => {
-          const m = await sb.loadMention(personId);
-          return m
-            ? {
-                id: m.id,
-                name: m.name,
-                canonicalName: m.canonicalName || m.name,
-                type: m.type,
-                relationship: m.relationship,
-                valence: m.valence,
-                frequency: m.frequency,
-                firstMentioned: m.firstMentioned,
-                lastMentioned: m.lastMentioned,
-                summary: m.summary,
-              }
-            : null;
+          const mention = await sb.loadMention(personId);
+          return mention ? mapSupabaseMention(mention) : null;
         },
         session,
         null,

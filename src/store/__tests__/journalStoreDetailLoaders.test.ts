@@ -183,6 +183,64 @@ describe.each(supabaseOnly)('$name (Firestore, unsupported)', ({ call }) => {
   });
 });
 
+describe('Supabase part and mention detail mappings', () => {
+  it('uses the shared part mapping and preserves the detail shape', async () => {
+    sbMock('loadPart').mockResolvedValueOnce({
+      id: 'p1',
+      name: 'Protector',
+      canonicalName: 'protector',
+      roleCategory: 'manager',
+      description: 'Keeps things organized.',
+      summary: 'Often takes charge.',
+      frequency: 3,
+      firstSeen: new Date('2026-01-01'),
+      lastSeen: new Date('2026-02-01'),
+      color: null,
+    });
+
+    await expect(store().loadPart('p1')).resolves.toEqual({
+      id: 'p1',
+      name: 'Protector',
+      canonicalName: 'protector',
+      roleCategory: 'manager',
+      description: 'Keeps things organized.',
+      summary: 'Often takes charge.',
+      frequency: 3,
+      firstSeen: new Date('2026-01-01'),
+      lastSeen: new Date('2026-02-01'),
+      color: undefined,
+    });
+  });
+
+  it('uses the shared mention mapping and its canonical-name fallback', async () => {
+    sbMock('loadMention').mockResolvedValueOnce({
+      id: 'm1',
+      name: 'Alex',
+      canonicalName: '',
+      type: 'person',
+      relationship: 'friend',
+      valence: 0.5,
+      frequency: 2,
+      firstMentioned: new Date('2026-01-01'),
+      lastMentioned: new Date('2026-02-01'),
+      summary: 'A supportive friend.',
+    });
+
+    await expect(store().loadMention('m1')).resolves.toEqual({
+      id: 'm1',
+      name: 'Alex',
+      canonicalName: 'Alex',
+      type: 'person',
+      relationship: 'friend',
+      valence: 0.5,
+      frequency: 2,
+      firstMentioned: new Date('2026-01-01'),
+      lastMentioned: new Date('2026-02-01'),
+      summary: 'A supportive friend.',
+    });
+  });
+});
+
 // The other half of the insight screen's distinction: a rejection is "couldn't load" (Retry),
 // and null is kept for an insight that is really not there ("no longer available").
 describe('loadInsight', () => {
