@@ -96,6 +96,9 @@ The quote must match the original transcript, come from an entry at least two we
 link back to that entry. A follow-up waits two weeks before another can be offered; choosing
 “Stop asking this” retires quote-backs for that subject. Letters, imported entries, and
 crisis-adjacent writing never supply a quote.
+On the card and the prompt screen, a quote-back names its source once: the line under the
+quote says "From an earlier entry" (or "About <name>" when the prompt names its person), and
+the one action is **Open entry**, shown only when the source can be opened (GOO-988).
 
 **Home-screen question widget (iOS).** When the user opts in, the iPhone Home Screen can show the
 same stable daily question as Home and open its prompt screen directly into recording. The widget

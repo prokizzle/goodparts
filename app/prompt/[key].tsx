@@ -12,6 +12,8 @@ import { stopInsightSpeech } from '../../src/services/insightSpeech';
 import { answersOnce, findPromptOption } from '../../src/components/journal/homePromptOptions';
 import {
   promptContextLevel,
+  QUOTE_SOURCE_LINK,
+  QUOTE_SOURCE_LINK_LABEL,
   promptProvenanceLabel,
   resolveSubjectInfo,
   type PromptContextLevel,
@@ -361,17 +363,16 @@ function QuoteBackContext({ quote, styles }: { quote: NonNullable<PromptOption['
   const router = useRouter();
   const { colors } = useTheme();
   return (
-    <View>
-      <SectionHead title="From an earlier entry" />
+    <View style={styles.quoteBack}>
       <Text style={styles.quote}>“{quote.quotedSnippet}”</Text>
       <TouchableOpacity
         onPress={() => router.push({ pathname: '/entry/[id]', params: { id: quote.sourceEntryId } })}
         accessibilityRole="link"
-        accessibilityLabel="Open the entry this quote came from"
+        accessibilityLabel={QUOTE_SOURCE_LINK_LABEL}
         activeOpacity={ActiveOpacity}
         style={styles.sourceLink}
       >
-        <Text style={[styles.linkText, { color: colors.accentText }]}>Open source entry</Text>
+        <Text style={[styles.linkText, { color: colors.accentText }]}>{QUOTE_SOURCE_LINK}</Text>
       </TouchableOpacity>
     </View>
   );
@@ -599,6 +600,9 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     profileLabel: { color: colors.textMuted },
     profileAbout: { marginTop: Spacing.sm, color: colors.textSecondary },
     entryTitle: { color: colors.textPrimary, marginBottom: Spacing.xs },
+    // No heading of its own: the provenance line above already says where the quote came from
+    // (GOO-988), so the block keeps the gap a section head would have given it.
+    quoteBack: { marginTop: Spacing.xxl },
     quote: {
       fontFamily: Typography.body.fontFamily,
       fontSize: 15,

@@ -6,7 +6,7 @@ import { ContentMenu } from '../../ContentMenu';
 import { GoodPartsIcon } from '../../GoodPartsIcon';
 import { PressableSurface, confirmDestructive } from '../../primitives';
 import { promptOptionKey } from '../homePromptOptions';
-import { promptCardBodyLabel } from '../promptCardModel';
+import { QUOTE_SOURCE_LINK, QUOTE_SOURCE_LINK_LABEL, promptCardBodyLabel } from '../promptCardModel';
 import type { PromptOption } from '../promptGenerator';
 import { RECORD_HIT_SLOP, makeStyles } from './PromptCard.styles';
 
@@ -120,15 +120,17 @@ export function PromptCard({
           </View>
         )}
       </View>
+      {/* The provenance line already says where the quote came from (GOO-988); this is the
+          one action on it, and only when there is somewhere to go. */}
       {quoteSourceEntryId && onOpenSource && (
         <TouchableOpacity
           onPress={() => onOpenSource(quoteSourceEntryId)}
           accessibilityRole="link"
-          accessibilityLabel="Open the entry this quote came from"
+          accessibilityLabel={QUOTE_SOURCE_LINK_LABEL}
           style={styles.quoteSource}
           activeOpacity={ActiveOpacity}
         >
-          <Text style={styles.quoteSourceLabel}>From an earlier entry</Text>
+          <Text style={styles.quoteSourceLabel}>{QUOTE_SOURCE_LINK}</Text>
         </TouchableOpacity>
       )}
       <View style={styles.actions}>

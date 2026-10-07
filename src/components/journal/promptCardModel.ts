@@ -57,12 +57,35 @@ export function promptContextLevel(option: PromptOption, info: PromptSubjectInfo
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** Where a quote-back prompt (GOO-757) comes from, when its text names no subject: its
+ *  provenance line on the home card and the detail screen (GOO-988). */
+export const QUOTE_SOURCE_LABEL = 'From an earlier entry';
+
+/** The one action a quote-back prompt offers: open the entry its quote came from (GOO-988). */
+export const QUOTE_SOURCE_LINK = 'Open entry';
+
+/** That link's accessibility label. It starts with the visible text so a Voice Control
+ *  user can say "Tap Open entry" (WCAG 2.5.3, Label in Name). */
+export const QUOTE_SOURCE_LINK_LABEL = `${QUOTE_SOURCE_LINK}, where this quote came from`;
+
 /** The line under a prompt card's headline saying where the prompt comes from. It names
- *  the subject only when the prompt text already does (see promptContextLevel). */
+ *  the subject only when the prompt text already does (see promptContextLevel).
+ *
+ *  A quote-back prompt that names nothing is labelled by its quote's source
+ *  (QUOTE_SOURCE_LABEL), never by a generic line, so the card says where it came from once
+ *  (GOO-988). A named subject still wins: "About <name>" says who it is about. */
 export function promptProvenanceLabel(option: PromptOption, info: PromptSubjectInfo | null): string {
+  const named = namedSubjectLabel(option, info);
+  if (named) return named;
+  if (option.quoteBack) return QUOTE_SOURCE_LABEL;
   if (!option.subject) return option.id ? 'Something new to explore' : "Today's question";
   if (option.subject.kind === 'entry') return 'From your first entry';
-  if (promptContextLevel(option, info) !== 'profile' || !info?.name) return 'From your recent entries';
+  return 'From your recent entries';
+}
+
+/** The subject's name, when the prompt text names it (promptContextLevel `profile`). */
+function namedSubjectLabel(option: PromptOption, info: PromptSubjectInfo | null): string | null {
+  if (!option.subject || promptContextLevel(option, info) !== 'profile' || !info?.name) return null;
   const name = capitalize(info.name.trim());
   if (option.subject.kind === 'mention') return `About ${name}`;
   return info.frequency && info.frequency > 1 ? `${name} · came up ${info.frequency} times` : name;

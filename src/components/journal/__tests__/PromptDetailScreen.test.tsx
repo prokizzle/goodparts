@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen, within } from '@testing-library/react-native';
 import PromptDetail from '../../../../app/prompt/[key]';
 import type { OnboardingProfile } from '../../../services/onboardingProfile';
 import { pinDay } from '../../../../test-support/localDayFixture';
@@ -18,6 +18,7 @@ import {
   mockGetProfile,
   mountStore,
   promptsReplaced,
+  quoteBackPrompt,
   recordButton,
   recordOpts,
   renderScreen,
@@ -86,6 +87,40 @@ describe('PromptDetail, context matched to the prompt', () => {
       expect(screen.queryByText(hidden, { exact: false })).toBeNull();
     }
     expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  // GOO-988: the provenance line under the headline says where a quote-back prompt comes from,
+  // once; the quote below it carries one action, "Open entry", and no heading of its own.
+  it('labels a quote-back prompt once and opens the entry its quote came from', async () => {
+    const quotePrompt = quoteBackPrompt('q1', 'What feels different about this now?', ['part', 'p1'], 'The meeting kept me up.', 'e7');
+    mountStore({ parts: [CRITIC], serverPrompts: [quotePrompt] });
+    mockRoute.key = 'q1';
+
+    await renderScreen();
+
+    expect(screen.getByText('“The meeting kept me up.”')).toBeTruthy();
+    expect(screen.getAllByText('From an earlier entry')).toHaveLength(1);
+    expect(screen.queryByText('From your recent entries')).toBeNull();
+    expect(screen.queryByText('Open source entry')).toBeNull();
+    const link = screen.getByRole('link', { name: 'Open entry, where this quote came from' });
+    expect(within(link).getByText('Open entry')).toBeTruthy();
+    await fireEvent.press(link);
+    expect(mockRoute.push).toHaveBeenCalledWith({ pathname: '/entry/[id]', params: { id: 'e7' } });
+  });
+
+  it('names the person a quote-back prompt names, with the same one link', async () => {
+    const quotePrompt = quoteBackPrompt('q2', 'What is alive with Rowan this week?', ['person', 'm1'], 'Rowan called again.', 'e8');
+    mountStore({ mentions: [{ id: 'm1', name: 'Rowan', type: 'person', frequency: 2 }], serverPrompts: [quotePrompt] });
+    mockRoute.key = 'q2';
+
+    await renderScreen();
+
+    expect(screen.getByText('About Rowan')).toBeTruthy();
+    expect(screen.queryByText('From an earlier entry')).toBeNull();
+    expect(screen.queryByText('From your recent entries')).toBeNull();
+    expect(screen.getAllByText('Open entry')).toHaveLength(1);
+    await fireEvent.press(screen.getByRole('link', { name: 'Open entry, where this quote came from' }));
+    expect(mockRoute.push).toHaveBeenCalledWith({ pathname: '/entry/[id]', params: { id: 'e8' } });
   });
 
   it('offers Retry when the quotes fail to load, rather than showing none', async () => {

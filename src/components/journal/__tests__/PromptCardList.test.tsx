@@ -1,7 +1,7 @@
 import { StyleSheet, Text } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { HitTarget } from '../../../design-tokens/spacing';
-import type { FSPart } from '../../../store/journalStore';
+import type { FSMention, FSPart } from '../../../store/journalStore';
 import { confirmDestructive } from '../../primitives/confirmDestructive';
 import { PromptCardList } from '../promptCards/PromptCardList';
 
@@ -194,6 +194,55 @@ it('puts the headline first, then where it comes from, then Record', async () =>
   expect(headline).toBeGreaterThanOrEqual(0);
   expect(headline).toBeLessThan(provenance);
   expect(provenance).toBeLessThan(texts.indexOf('Record'));
+});
+
+// GOO-988: a quote-back card says where its quote came from once, in the provenance line, and
+// offers one action, "Open entry". The generic "From your recent entries" never shows on it.
+const QUOTE_LINK = { name: 'Open entry, where this quote came from' };
+const quoteOption = {
+  id: 'q1',
+  text: 'What feels different about this now?',
+  subject: { kind: 'part' as const, id: 'p1' },
+  quoteBack: { quotedSnippet: 'The meeting kept me up.', sourceEntryId: 'e1' },
+};
+
+it('labels a quote-back card once and links to the entry the quote came from', async () => {
+  const onOpenSource = jest.fn();
+  await renderList({ options: [quoteOption], onOpenSource });
+  expect(screen.getByText('“The meeting kept me up.”')).toBeTruthy();
+  expect(screen.getAllByText('From an earlier entry')).toHaveLength(1);
+  expect(screen.queryByText(SERVER_PROVENANCE)).toBeNull();
+  expect(screen.getByRole('button', { name: `${quoteOption.text}, quote: The meeting kept me up., From an earlier entry` })).toBeTruthy();
+  const link = screen.getByRole('link', QUOTE_LINK);
+  expect(within(link).getByText('Open entry')).toBeTruthy();
+  await fireEvent.press(link);
+  expect(onOpenSource).toHaveBeenCalledWith('e1');
+});
+
+it('keeps the quote-back provenance but offers no link when the source cannot be opened', async () => {
+  await renderList({ options: [quoteOption] });
+  expect(screen.getAllByText('From an earlier entry')).toHaveLength(1);
+  expect(screen.queryByText(SERVER_PROVENANCE)).toBeNull();
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.queryByText('Open entry')).toBeNull();
+});
+
+it('names the person a quote-back card names, and still links to the source entry', async () => {
+  const onOpenSource = jest.fn();
+  const personQuote = {
+    id: 'q2',
+    text: 'What is alive with Rowan this week?',
+    subject: { kind: 'mention' as const, id: 'm1' },
+    quoteBack: { quotedSnippet: 'Rowan called again.', sourceEntryId: 'e2' },
+  };
+  const mentions: FSMention[] = [{ id: 'm1', name: 'Rowan', canonicalName: 'rowan', type: 'person', frequency: 2 }];
+  await renderList({ options: [personQuote], mentions, onOpenSource });
+  expect(screen.getByText('About Rowan')).toBeTruthy();
+  expect(screen.queryByText('From an earlier entry')).toBeNull();
+  expect(screen.queryByText(SERVER_PROVENANCE)).toBeNull();
+  await fireEvent.press(screen.getByRole('link', QUOTE_LINK));
+  expect(onOpenSource).toHaveBeenCalledWith('e2');
+  expect(screen.getByText('Open entry')).toBeTruthy();
 });
 
 // The prompt a live take is answering must not be retired out from under it.

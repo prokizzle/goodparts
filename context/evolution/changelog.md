@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-10-07 — Quote-back prompts show one attribution and one action (GOO-988)
+
+- A quote-back prompt (GOO-757) said where it came from twice: "From your recent entries" under
+  the quote and "From an earlier entry" beside it on the home card, plus a "From an earlier
+  entry" heading over the quote on the prompt detail screen.
+- Now `promptProvenanceLabel` returns "From an earlier entry" (`QUOTE_SOURCE_LABEL`) for a
+  quote-back prompt that names no subject, so the provenance line is the one attribution, on
+  the card and the detail screen. It never says "From your recent entries" there. A prompt that
+  names its person keeps "About <name>". The card's accessible name ends with that line.
+- The one action is "Open entry" (`QUOTE_SOURCE_LINK`): on the card only when it can open the
+  source, and on the detail screen in place of "Open source entry", which loses its heading.
+- Its accessibility label is now "Open entry, where this quote came from"
+  (`QUOTE_SOURCE_LINK_LABEL`), replacing "Open the entry this quote came from", so it starts
+  with the visible text and a Voice Control user can say "Tap Open entry" (WCAG 2.5.3).
+- App-side only; the worker and prompt payload are unchanged. JS only, OTA-safe. No
+  goodparts-web help article quotes these strings.
+
 ## 2026-10-07 — System-view handoffs and polarized rows, hidden until review (GOO-955)
 
 - `systemEdgesMapper` accepts polarized pairs between protector-role parts, with the same evidence

@@ -15,7 +15,14 @@ import { mockRecordingStore, resetPromptDetailMocks } from './promptDetailMocks'
 export const store = useJournalStore as unknown as UseBoundStore<StoreApi<Record<string, unknown>>>;
 export const mockGetProfile = getOnboardingProfile as jest.Mock;
 
-export type ServerPromptFixture = { id: string; type: string; text: string; targetKind: string | null; targetId: string | null };
+export type ServerPromptFixture = {
+  id: string;
+  type: string;
+  text: string;
+  targetKind: string | null;
+  targetId: string | null;
+  payload?: { source: string; quotedSnippet?: string; sourceEntryId?: string };
+};
 export const serverPrompt = (id: string, text: string, targetKind: string | null = null, targetId: string | null = null): ServerPromptFixture => ({
   id,
   type: 'gap_fill',
@@ -23,6 +30,14 @@ export const serverPrompt = (id: string, text: string, targetKind: string | null
   targetKind,
   targetId,
 });
+/** A quote-back server prompt (GOO-757): `serverPrompt` plus the quote and the entry it came from. */
+export const quoteBackPrompt = (
+  id: string,
+  text: string,
+  [targetKind, targetId]: [string, string],
+  quotedSnippet: string,
+  sourceEntryId: string,
+): ServerPromptFixture => ({ ...serverPrompt(id, text, targetKind, targetId), payload: { source: 'quote_back', quotedSnippet, sourceEntryId } });
 export const appearance = (quote: string, createdAt: string) => ({ entryId: `e-${createdAt}`, quote, sentiment: null, stance: null, createdAt });
 
 export function mountStore(patch: Record<string, unknown> = {}) {

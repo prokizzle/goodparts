@@ -1,5 +1,5 @@
 import type { FSMention, FSPart } from '../../../store/journalStore';
-import { textNames, promptCardBodyLabel, promptContextLevel, promptProvenanceLabel, resolveSubjectInfo } from '../promptCardModel';
+import { QUOTE_SOURCE_LABEL, QUOTE_SOURCE_LINK, textNames, promptCardBodyLabel, promptContextLevel, promptProvenanceLabel, resolveSubjectInfo } from '../promptCardModel';
 
 const part = { kind: 'part' as const, name: 'the Critic', frequency: 4 };
 
@@ -123,9 +123,28 @@ describe('promptProvenanceLabel', () => {
     expect(promptProvenanceLabel({ id: 's9', text: 'x', subject: null }, null)).toBe('Something new to explore');
     expect(promptProvenanceLabel({ id: null, text: 'x', subject: null }, null)).toBe("Today's question");
   });
+  // GOO-988: a quote-back prompt is labelled by where its quote came from, once. The generic
+  // lines ("From your recent entries", "From your first entry", ...) never show on one.
+  it('labels a quote-back prompt that names no subject by its quote\'s source', () => {
+    const quoteBack = { quotedSnippet: 'The meeting kept me up.', sourceEntryId: 'e1' };
+    expect(promptProvenanceLabel({ ...watchfulServerPrompt, quoteBack }, watchfulPart)).toBe('From an earlier entry');
+    expect(promptProvenanceLabel({ id: 's9', text: 'x', subject: null, quoteBack }, null)).toBe('From an earlier entry');
+    expect(promptProvenanceLabel({ id: null, text: 'x', subject: { kind: 'entry', id: 'e1' }, quoteBack }, { kind: 'entry', name: null, frequency: null })).toBe('From an earlier entry');
+    expect(QUOTE_SOURCE_LABEL).toBe('From an earlier entry');
+  });
+  it('still names the person a quote-back prompt names', () => {
+    const quoteBack = { quotedSnippet: 'She called again.', sourceEntryId: 'e2' };
+    expect(promptProvenanceLabel({ ...danielleServerPrompt, quoteBack }, danielle)).toBe('About Danielle');
+  });
   it('drops the count when it is unknown or 1', () => {
     expect(promptProvenanceLabel({ id: null, text: 'the Critic?', subject: { kind: 'part', id: 'p1' } }, { ...part, frequency: 1 })).toBe('The Critic');
     expect(promptProvenanceLabel({ id: null, text: 'the Critic?', subject: { kind: 'part', id: 'p1' } }, { ...part, frequency: null })).toBe('The Critic');
+  });
+});
+
+describe('QUOTE_SOURCE_LINK', () => {
+  it('is the one action a quote-back prompt offers', () => {
+    expect(QUOTE_SOURCE_LINK).toBe('Open entry');
   });
 });
 
@@ -164,6 +183,11 @@ describe('promptCardBodyLabel', () => {
   it('says "New." first on a card wearing the New chip', () => {
     expect(promptCardBodyLabel('What did Teddy say?', 'From your recent entries', true))
       .toBe('New. What did Teddy say?, From your recent entries');
+  });
+
+  it('ends a quote-back card\'s name with where its quote came from', () => {
+    expect(promptCardBodyLabel('What feels different now?', QUOTE_SOURCE_LABEL, false, 'The meeting kept me up.'))
+      .toBe('What feels different now?, quote: The meeting kept me up., From an earlier entry');
   });
 
   it('includes the quoted source line in the accessible card name', () => {
