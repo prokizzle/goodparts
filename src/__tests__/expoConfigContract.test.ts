@@ -120,6 +120,40 @@ describe('submission contract', () => {
   });
 });
 
+describe('iOS privacy manifest contract', () => {
+  // GOO-919: builds 99/100 declared no collected types despite an eleven-type label.
+  // The snapshot is a read-back of ASC, independent of the native build config.
+  const label = JSON.parse(
+    readFileSync(join(__dirname, '../../docs/app-store/privacy-label.json'), 'utf8'),
+  );
+
+  it('matches the verified privacy label without enabling tracking', () => {
+    expect(label.NSPrivacyCollectedDataTypes).toHaveLength(11);
+    expect(config.ios?.privacyManifests?.NSPrivacyCollectedDataTypes).toEqual(
+      label.NSPrivacyCollectedDataTypes,
+    );
+    expect(config.ios?.privacyManifests?.NSPrivacyTracking).toBe(false);
+    expect(label.NSPrivacyTracking).toBe(false);
+  });
+
+  it('keeps the existing required-reason API declarations', () => {
+    expect(config.ios?.privacyManifests?.NSPrivacyAccessedAPITypes).toEqual([
+      {
+        NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryFileTimestamp',
+        NSPrivacyAccessedAPITypeReasons: ['C617.1'],
+      },
+      {
+        NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults',
+        NSPrivacyAccessedAPITypeReasons: ['CA92.1'],
+      },
+      {
+        NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategorySystemBootTime',
+        NSPrivacyAccessedAPITypeReasons: ['35F9.1'],
+      },
+    ]);
+  });
+});
+
 describe('Android push notification contract', () => {
   // expo-notifications can request permission without Firebase, but cannot obtain the
   // Expo push token used for remote completion alerts. The resulting warning looks like

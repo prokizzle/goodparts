@@ -68,3 +68,78 @@ Both GoodParts Premium products still report **READY_TO_SUBMIT**:
 purchase-readiness work. No subscription, build attachment, review submission or release was
 changed. The version remains REJECTED with build 96; metadata correction is not a resubmission
 or launch approval. GOO-673's separate launch decision remains outstanding.
+
+## 2026-10-07 read-back for GOO-919
+
+Read the authenticated [App Privacy page](https://appstoreconnect.apple.com/apps/6757692886/distribution/privacy)
+without changing or publishing declarations. The page reports “Published 5 days ago” and eleven
+types. [privacy-label.json](privacy-label.json) records the manifest representation for the
+[native declaration decision](../../context/decisions/036-ios-privacy-manifest.md).
+
+| Data type | Purposes | Linked collection | Tracking |
+| --- | --- | --- | --- |
+| Name | App Functionality | Yes | No |
+| Email Address | App Functionality | Yes | No |
+| Health | App Functionality, Product Personalization | Yes | No |
+| Audio Data | App Functionality | Yes | No |
+| Other User Content | App Functionality, Product Personalization | Yes, see below | No |
+| User ID | App Functionality, Analytics | Yes | No |
+| Device ID | App Functionality, Analytics | Yes | No |
+| Purchase History | App Functionality, Analytics (added 2026-10-07, GOO-778: PostHog purchase_* events carry product_id and period) | Yes | No |
+| Product Interaction | App Functionality, Analytics | Yes | No |
+| Crash Data | App Functionality, Analytics | Yes | No |
+| Performance Data | App Functionality, Analytics | Yes | No |
+
+The published preview includes Other User Content under **both** Data Linked to You and Data
+Not Linked to You. Its summary says linked; opening its edit wizard shows unlinked selected,
+with the two purposes above and no tracking. Cancelled the wizard without publishing. The
+manifest uses `Linked: true` because the published preview declares linked collection and the
+app stores account-owned journals. The snapshot represents that aggregate declaration, not a
+raw export of Apple's inconsistent UI. Remote-label reconciliation remains a separate task.
+
+### Native delivery evidence
+
+Measured with Node 22.22.3, a clean `npm ci`, no tracked native directories and the installed
+`@expo/fingerprint` CLI, against parent `36a86c41` and this config change:
+
+| Platform | Before | After |
+| --- | --- | --- |
+| iOS | `3e030b837d094e8fe50635577bc497de781f4d3a` | `2be91f44779f9a11c6e4f2f35f5c18b092e5d835` |
+| Android | `1e568af4520c7c1cc4edf464dec884a312adb805` | `7996fd529fc2f0f7fe9d185907715b8813349f95` |
+
+Only the `expoConfig` fingerprint source changed on each platform. The iOS config is included
+in Android's config hash too; both platforms need replacement binaries to receive this runtime.
+No runtime override or fingerprint exclusion was added.
+
+Local `expo prebuild --platform ios --no-install --skip-dependency-update react,react-native`
+completed. `plutil` conversion and a Node assertion verified the generated app-level manifest
+contains all eleven expected dictionaries, the three API reasons, and `NSPrivacyTracking: false`.
+The Xcode project includes `PrivacyInfo.xcprivacy` in its Resources build phase. No package or
+lockfile changed. This verifies generation, not the final signed IPA.
+
+**Pending after the next iOS store build:** download its IPA and inspect the app-level manifest
+(not an SDK resource bundle's manifest):
+
+```bash
+unzip -p goodparts.ipa 'Payload/*.app/PrivacyInfo.xcprivacy' > /tmp/goodparts-privacy.plist
+plutil -convert json -o /tmp/goodparts-privacy.json /tmp/goodparts-privacy.plist
+node - <<'JS'
+const assert = require('node:assert/strict');
+const manifest = require('/tmp/goodparts-privacy.json');
+const expected = require('./apps/goodparts/app.json').expo.ios.privacyManifests;
+assert.equal(manifest.NSPrivacyTracking, false);
+assert.deepEqual(manifest.NSPrivacyCollectedDataTypes, expected.NSPrivacyCollectedDataTypes);
+for (const api of expected.NSPrivacyAccessedAPITypes) {
+  const actual = manifest.NSPrivacyAccessedAPITypes.find(
+    item => item.NSPrivacyAccessedAPIType === api.NSPrivacyAccessedAPIType,
+  );
+  for (const reason of api.NSPrivacyAccessedAPITypeReasons) {
+    assert.ok(actual?.NSPrivacyAccessedAPITypeReasons.includes(reason));
+  }
+}
+JS
+```
+
+Run the comparison from this release's repository checkout. Record the EAS build ID, source
+SHA and packaged manifest result here before closing GOO-919. No binary was built or submitted
+as part of the config fix.

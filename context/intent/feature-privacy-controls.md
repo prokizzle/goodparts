@@ -123,6 +123,8 @@ really been given a private place to think.
 
 ## Related
 
+- [036 — iOS privacy manifest](../decisions/036-ios-privacy-manifest.md) — collected-data
+  declarations follow the verified App Store label and ship with the next native build.
 - [002 — On-device transcription](../decisions/002-on-device-transcription.md) — the
   Private engine behind the choice above.
 - [003 — Cloud transcription](../decisions/003-cloud-transcription.md) — the Cloud

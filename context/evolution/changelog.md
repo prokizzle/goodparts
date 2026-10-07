@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-07 — Declare iOS collected data (GOO-919)
+
+- Added the eleven verified App Store privacy-label types to the native privacy manifest,
+  retaining no tracking and existing required-reason API declarations. The config contract
+  compares against an independent label snapshot; see [Decision 036](../decisions/036-ios-privacy-manifest.md).
+- Both runtime fingerprints moved. This requires replacement binaries; packaged-IPA verification
+  remains pending after the next iOS build. App Store Connect declarations were not changed.
+  
 ## 2026-10-07 — Drop the ChatGPT instruction from the privacy rights copy (GOO-936)
 
 - Settings > Privacy & data no longer tells people to "disconnect GoodParts in ChatGPT settings".
