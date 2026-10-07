@@ -6,7 +6,11 @@ import { VisitButton } from '../VisitButton';
 import { VISIT_COPY } from '../visitCopy';
 import { DepthConsentRow } from '../../part/DepthConsentRow';
 import { getPartDepthConsent, setPartDepthConsent } from '../../../supabase/journal';
-import { DEPTH_CONSENT_COPY, type DepthConsentStatus } from '../../../data/depthConsent';
+import {
+  DEPTH_CONSENT_COPY,
+  DEPTH_CONSENT_HINT_COPY,
+  type DepthConsentStatus,
+} from '../../../data/depthConsent';
 import * as depthConsentChanged from '../../../data/depthConsentChanged';
 import { Colors } from '../../../design-tokens/colors';
 import { FontFamilies, makeTypography } from '../../../design-tokens/typography';
@@ -36,6 +40,16 @@ jest.mock('../../../theme/ThemeContext', () => {
   return { useTheme: () => ({ colors: palette, type: makeTypography(palette, mockTextScale) }) };
 });
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
+// The sheet-copy flag behind VisitButton's `sheetReviewed` default, switchable per test so both of
+// its states stay pinned (GOO-978). Each test starts from the shipped value. defineProperty, not a
+// getter in a spread literal, which the spread helper reads once at mock time.
+const SHIPPED_SHEET_REVIEWED: boolean =
+  jest.requireActual('../../../data/depthConsent').DEPTH_CONSENT_SHEET_COPY_REVIEWED;
+let mockSheetReviewed = SHIPPED_SHEET_REVIEWED;
+jest.mock('../../../data/depthConsent', () => {
+  const actual = { ...jest.requireActual('../../../data/depthConsent') };
+  return Object.defineProperty(actual, 'DEPTH_CONSENT_SHEET_COPY_REVIEWED', { get: () => mockSheetReviewed });
+});
 
 const getConsent = getPartDepthConsent as jest.Mock;
 const setConsent = setPartDepthConsent as jest.Mock;
@@ -47,6 +61,7 @@ const button = (roleCategory: string | null) => (
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSheetReviewed = SHIPPED_SHEET_REVIEWED;
   mockUseSupabase = true;
   mockAccount = { uid: 'u1', accountDataGeneration: 0 };
   mockTextScale = 1;
@@ -148,21 +163,28 @@ it.each(['exile', 'manager'])('renders nothing and reads nothing without Supabas
 describe('beside the go-deeper row', () => {
   const withRow = (partId = 'part-1') => (
     <>
-      <DepthConsentRow partId={partId} />
+      <DepthConsentRow partId={partId} sheetReviewed />
       {button('exile')}
     </>
   );
-  const press = (label: string) =>
+  const tap = (element: Parameters<typeof fireEvent.press>[0]) =>
     act(async () => {
-      await fireEvent.press(screen.getByText(label));
+      await fireEvent.press(element);
     });
+  const checkbox = () => screen.getByRole('checkbox', { name: DEPTH_CONSENT_COPY.title });
+  const revoke = () => tap(checkbox());
+  // Every grant passes through the explanation sheet (GOO-978).
+  const grant = async () => {
+    await tap(checkbox());
+    await tap(screen.getByRole('button', { name: DEPTH_CONSENT_COPY.grantAction }));
+  };
 
   it('hides the Visit once going deeper is stopped', async () => {
     getConsent.mockResolvedValue('granted');
     await render(withRow());
     await screen.findByRole('button', { name: ENTRY });
 
-    await press(DEPTH_CONSENT_COPY.revokeAction);
+    await revoke();
 
     expect(setConsent).toHaveBeenCalledWith('part-1', 'revoked', 'u1');
     expect(screen.queryByRole('button', { name: ENTRY })).toBeNull();
@@ -171,10 +193,10 @@ describe('beside the go-deeper row', () => {
 
   it('offers the Visit once going deeper is allowed', async () => {
     await render(withRow());
-    await screen.findByText(DEPTH_CONSENT_COPY.grantAction);
+    await screen.findByText(DEPTH_CONSENT_COPY.notGrantedSubtitle);
     expect(screen.queryByRole('button', { name: ENTRY })).toBeNull();
 
-    await press(DEPTH_CONSENT_COPY.grantAction);
+    await grant();
 
     expect(screen.getByRole('button', { name: ENTRY })).toBeTruthy();
     expect(getConsent).toHaveBeenCalledTimes(2);
@@ -182,9 +204,9 @@ describe('beside the go-deeper row', () => {
 
   it('ignores a change to another part', async () => {
     await render(withRow('part-2'));
-    await screen.findByText(DEPTH_CONSENT_COPY.grantAction);
+    await screen.findByText(DEPTH_CONSENT_COPY.notGrantedSubtitle);
 
-    await press(DEPTH_CONSENT_COPY.grantAction);
+    await grant();
 
     expect(setConsent).toHaveBeenCalledWith('part-2', 'granted', 'u1');
     expect(screen.queryByRole('button', { name: ENTRY })).toBeNull();
@@ -225,5 +247,83 @@ describe('beside the go-deeper row', () => {
     await view.unmount();
 
     expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+});
+
+// GOO-978: an exile with no consent has no Visit, so a one-line hint points to the go-deeper row
+// at the bottom of the page. Its copy awaits owner review, so it is off unless `hintReviewed`; it
+// also waits on the sheet copy (`sheetReviewed`), since until then the row offers no grant.
+describe('the go-deeper hint', () => {
+  const exile = (hintReviewed?: boolean, sheetReviewed = true) => (
+    <VisitButton
+      partId="part-1"
+      partName="The Planner"
+      roleCategory="exile"
+      hintReviewed={hintReviewed}
+      sheetReviewed={sheetReviewed}
+    />
+  );
+  const hint = () => screen.queryByText(DEPTH_CONSENT_HINT_COPY.visitHint);
+
+  it('is hidden by default, while its copy awaits owner review', async () => {
+    await render(exile());
+    await act(async () => {});
+    expect(hint()).toBeNull();
+  });
+
+  it('is hidden while the sheet-copy flag is off, even with the hint copy reviewed', async () => {
+    mockSheetReviewed = false;
+    getConsent.mockResolvedValue('not_yet');
+    await render(<VisitButton partId="part-1" partName="The Planner" roleCategory="exile" hintReviewed />);
+    await act(async () => {});
+    expect(getConsent).toHaveBeenCalledWith('part-1');
+    expect(hint()).toBeNull();
+  });
+
+  it('follows the sheet-copy flag by default once it is on (signed off 2026-10-07)', async () => {
+    expect(SHIPPED_SHEET_REVIEWED).toBe(true);
+    getConsent.mockResolvedValue('not_yet');
+    await render(<VisitButton partId="part-1" partName="The Planner" roleCategory="exile" hintReviewed />);
+    expect(await screen.findByText(DEPTH_CONSENT_HINT_COPY.visitHint)).toBeTruthy();
+  });
+
+  it.each(['not_yet', 'revoked'])('points an exile whose consent is %s to the row below', async (status) => {
+    getConsent.mockResolvedValue(status);
+    await render(exile(true));
+    expect(await screen.findByText(DEPTH_CONSENT_HINT_COPY.visitHint)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ENTRY })).toBeNull();
+  });
+
+  it('is not shown while reading, or after a failed read', async () => {
+    getConsent.mockReturnValueOnce(new Promise(() => {}));
+    const view = await render(exile(true));
+    expect(hint()).toBeNull();
+    await view.unmount();
+
+    getConsent.mockRejectedValueOnce(new Error('offline'));
+    await render(exile(true));
+    await act(async () => {});
+    expect(hint()).toBeNull();
+  });
+
+  it('gives way to the Visit once going deeper is allowed', async () => {
+    await render(exile(true));
+    await screen.findByText(DEPTH_CONSENT_HINT_COPY.visitHint);
+
+    await act(async () => depthConsentChanged.notifyDepthConsentChanged({ partId: 'part-1', status: 'granted' }));
+
+    expect(hint()).toBeNull();
+    expect(screen.getByRole('button', { name: ENTRY })).toBeTruthy();
+  });
+
+  it('is never shown for a part that has a Visit without consent, or without Supabase', async () => {
+    const view = await render(<VisitButton partId="part-1" partName="The Planner" roleCategory="manager" hintReviewed />);
+    expect(hint()).toBeNull();
+    await view.unmount();
+
+    mockUseSupabase = false;
+    await render(exile(true));
+    await act(async () => {});
+    expect(hint()).toBeNull();
   });
 });

@@ -11,7 +11,19 @@ import { USE_SUPABASE } from '../../supabase/config';
 import { getPartDepthConsent } from '../../supabase/journal';
 import { useKeyedLoad } from '../../hooks/useKeyedLoad';
 import { accountDataKey, useResetOnAccountChange } from '../../hooks/useResetOnAccountChange';
-import { consentReadFrom, consentReadWithChange, visitConsentNeeded, visitPromptChoice } from './visitPrompt';
+import {
+  DEPTH_CONSENT_COPY_REVIEWED,
+  DEPTH_CONSENT_HINT_COPY,
+  DEPTH_CONSENT_HINT_COPY_REVIEWED,
+  DEPTH_CONSENT_SHEET_COPY_REVIEWED,
+} from '../../data/depthConsent';
+import {
+  consentReadFrom,
+  consentReadWithChange,
+  visitConsentNeeded,
+  visitDepthHintShown,
+  visitPromptChoice,
+} from './visitPrompt';
 import { useDepthConsentChange } from './useDepthConsentChange';
 import { VISIT_COPY, VISIT_LABELS } from './visitCopy';
 
@@ -20,6 +32,10 @@ interface VisitButtonProps {
   partName: string;
   /** Decides the prompt, and so whether the part's consent must be read first. */
   roleCategory: string | null | undefined;
+  /** Whether the go-deeper hint's copy has passed owner review (GOO-978). Tests pass it. */
+  hintReviewed?: boolean;
+  /** Whether the go-deeper sheet's copy has passed owner review; the hint waits on it. Tests pass it. */
+  sheetReviewed?: boolean;
 }
 
 /**
@@ -31,10 +47,20 @@ interface VisitButtonProps {
  * that read is in flight (the owner's call). No other part waits on a read. It is not disabled
  * during a take: a Visit never touches the microphone.
  *
- * The go-deeper row above it writes after this read, so its changes arrive through
+ * The go-deeper row below it writes after this read, so its changes arrive through
  * useDepthConsentChange: a revoke hides the Visit at once, and a grant offers it without a reload.
+ *
+ * In the Visit's place, an exile with no consent gets a one-line hint pointing to the go-deeper
+ * row at the bottom of the page (GOO-978), once DEPTH_CONSENT_HINT_COPY_REVIEWED and
+ * DEPTH_CONSENT_SHEET_COPY_REVIEWED are both set.
  */
-export function VisitButton({ partId, partName, roleCategory }: VisitButtonProps) {
+export function VisitButton({
+  partId,
+  partName,
+  roleCategory,
+  hintReviewed = DEPTH_CONSENT_HINT_COPY_REVIEWED,
+  sheetReviewed = DEPTH_CONSENT_SHEET_COPY_REVIEWED,
+}: VisitButtonProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const router = useRouter();
@@ -51,10 +77,16 @@ export function VisitButton({ partId, partName, roleCategory }: VisitButtonProps
       retry();
     }, [clearChange, retry]),
   );
-  const choice = visitPromptChoice(roleCategory, consentReadWithChange(consentReadFrom(needed, view), changed));
+  const read = consentReadWithChange(consentReadFrom(needed, view), changed);
+  const choice = visitPromptChoice(roleCategory, read);
 
   // The Firebase fallback has no Visit RPCs, so the entry hides, as SuggestNameCard does.
-  if (!USE_SUPABASE || choice.kind !== 'ready') return null;
+  if (!USE_SUPABASE) return null;
+  if (choice.kind !== 'ready') {
+    return visitDepthHintShown(roleCategory, read, hintReviewed, DEPTH_CONSENT_COPY_REVIEWED, sheetReviewed) ? (
+      <Text style={[type.footnote, styles.hint]}>{DEPTH_CONSENT_HINT_COPY.visitHint}</Text>
+    ) : null;
+  }
 
   return (
     <TouchableOpacity
@@ -89,4 +121,6 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     // Sized by type.subheadline, as Reflect's label beside it is, so it follows the in-app text
     // size. A bare fontWeight falls back to the system font; pair it with the bold face (GOO-502).
     label: { fontFamily: FontFamilies.sansBold, fontWeight: '600', color: colors.textPrimary },
+    // Its own line under the invitation pills, which wrap in a row.
+    hint: { flexBasis: '100%', color: colors.textSecondary },
   });

@@ -24,7 +24,10 @@ jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../SuggestNameCard', () => ({ SuggestNameCard: () => null }));
 const mockSystemRelationships = jest.fn((_props: unknown) => null);
 jest.mock('../../system/SystemRelationships', () => ({ SystemRelationships: (props: unknown) => mockSystemRelationships(props) }));
-jest.mock('../DepthConsentRow', () => ({ DepthConsentRow: () => null }));
+jest.mock('../DepthConsentRow', () => {
+  const { Text } = jest.requireActual('react-native');
+  return { DepthConsentRow: ({ partId }: { partId: string }) => <Text>{`depth-consent-row:${partId}`}</Text> };
+});
 // Stubs that record the props they render with (GOO-609). jest.fn, so clearAllMocks empties them
 // before each test and no test can pass on another's render.
 const mockVisitButton = jest.fn((_props: unknown) => null);
@@ -167,6 +170,29 @@ describe('PartDetail', () => {
     await render(<PartDetail />);
     expect(screen.getAllByLabelText('Loading').length).toBeGreaterThan(0);
     expect(screen.queryByText('Part not found')).toBeNull();
+  });
+});
+
+// GOO-978: the go-deeper checkbox row sits at the bottom of part detail, after where the part
+// showed up, not as the first block under its name.
+describe('the go-deeper row on part detail', () => {
+  const textsInOrder = (node: unknown): string[] => {
+    if (typeof node === 'string') return [node];
+    if (Array.isArray(node)) return node.flatMap(textsInOrder);
+    const children = (node as { children?: unknown } | null)?.children;
+    return children ? textsInOrder(children) : [];
+  };
+
+  it('renders for this part, below everything else', async () => {
+    mountStore();
+    await render(<PartDetail />);
+    await screen.findByText('No quotes recorded for this part yet.');
+
+    const texts = textsInOrder(screen.toJSON());
+    const row = texts.indexOf('depth-consent-row:part-1');
+    expect(row).toBe(texts.length - 1);
+    expect(row).toBeGreaterThan(texts.indexOf('Where it showed up'));
+    expect(row).toBeGreaterThan(texts.indexOf('The Planner'));
   });
 });
 

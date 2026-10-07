@@ -195,9 +195,6 @@ export default function PartDetail() {
 
         <SuggestNameCard partId={part.id} partName={part.name} entryCount={part.frequency} />
 
-        {/* Go-deeper consent (GOO-745); hidden whenever DEPTH_CONSENT_COPY_REVIEWED is false (GOO-711). */}
-        <DepthConsentRow partId={part.id} />
-
         {(part.summary || part.description) ? (
           <SurfaceCard style={styles.card}>
             {/* `||` (not `??`) so an empty-string summary falls through to description. */}
@@ -304,6 +301,10 @@ export default function PartDetail() {
             )}
           </View>
         )}
+
+        {/* Go-deeper consent (GOO-745), a checkbox row at the bottom (GOO-978, the owner's call
+            2026-10-07); hidden whenever DEPTH_CONSENT_COPY_REVIEWED is false (GOO-711). */}
+        <DepthConsentRow partId={part.id} />
       </View>
     </ScrollView>
   );

@@ -14,7 +14,12 @@
  * screen passes it into the consent load's `enabled`.
  */
 
-import { DEPTH_CONSENT_COPY_REVIEWED, type DepthConsentStatus } from '../../data/depthConsent';
+import {
+  DEPTH_CONSENT_COPY_REVIEWED,
+  DEPTH_CONSENT_HINT_COPY_REVIEWED,
+  DEPTH_CONSENT_SHEET_COPY_REVIEWED,
+  type DepthConsentStatus,
+} from '../../data/depthConsent';
 import { unblendingPromptsFor, type UnblendingPrompt } from '../../data/unblendingPrompts';
 import type { KeyedLoadView } from '../../hooks/useKeyedLoad';
 
@@ -113,4 +118,23 @@ const NO_GRANT: ConsentRead = { kind: 'settled', status: null };
  */
 export function roleOpenWithoutConsent(roleCategory: string | null | undefined): boolean {
   return visitPromptChoice(roleCategory, NO_GRANT).kind === 'ready';
+}
+
+/**
+ * Whether the Visit area shows its one-line hint pointing to the go-deeper row (GOO-978): only for
+ * a part the gate leaves without a Visit (an exile) whose consent read settled as 'not_yet' or
+ * 'revoked'. Not while loading, and not after a failed read, where the row says it could not load.
+ * Off until DEPTH_CONSENT_HINT_COPY_REVIEWED is set, and until DEPTH_CONSENT_SHEET_COPY_REVIEWED is
+ * too: before that the row offers no grant, so the hint would point at nothing.
+ */
+export function visitDepthHintShown(
+  roleCategory: string | null | undefined,
+  read: ConsentRead,
+  hintReviewed: boolean = DEPTH_CONSENT_HINT_COPY_REVIEWED,
+  reviewed: boolean = DEPTH_CONSENT_COPY_REVIEWED,
+  sheetReviewed: boolean = DEPTH_CONSENT_SHEET_COPY_REVIEWED,
+): boolean {
+  if (!hintReviewed || !reviewed || !sheetReviewed) return false;
+  if (read.kind !== 'settled' || read.status === null) return false;
+  return visitPromptChoice(roleCategory, read, reviewed).kind === 'unavailable';
 }

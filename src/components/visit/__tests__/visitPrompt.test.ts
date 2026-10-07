@@ -5,6 +5,7 @@ import {
   roleOffersExileForward,
   roleOpenWithoutConsent,
   visitConsentNeeded,
+  visitDepthHintShown,
   visitPromptChoice,
   visitRoleKey,
   type ConsentRead,
@@ -15,6 +16,21 @@ import {
   unblendingPromptsFor,
 } from '../../../data/unblendingPrompts';
 import type { DepthConsentStatus } from '../../../data/depthConsent';
+
+// The sheet-copy flag behind visitDepthHintShown's default, switchable per test so both of its
+// states stay pinned (GOO-978). Each test starts from the shipped value.
+const SHIPPED_SHEET_REVIEWED: boolean =
+  jest.requireActual('../../../data/depthConsent').DEPTH_CONSENT_SHEET_COPY_REVIEWED;
+let mockSheetReviewed = SHIPPED_SHEET_REVIEWED;
+// defineProperty, not a getter in a spread literal, which the spread helper reads once at mock time.
+jest.mock('../../../data/depthConsent', () => {
+  const actual = { ...jest.requireActual('../../../data/depthConsent') };
+  return Object.defineProperty(actual, 'DEPTH_CONSENT_SHEET_COPY_REVIEWED', { get: () => mockSheetReviewed });
+});
+
+beforeEach(() => {
+  mockSheetReviewed = SHIPPED_SHEET_REVIEWED;
+});
 
 // GOO-609: which prompt a part Visit asks. The exile prompt turns toward what a protector guards,
 // so it is offered only once the part's go-deeper consent is 'granted' (GOO-694/745). The server
@@ -197,5 +213,50 @@ describe('consentReadWithChange', () => {
   it('offers an exile its prompt after a grant, and none after a revoke', () => {
     expect(promptId('exile', consentReadWithChange(settled('not_yet'), 'granted'))).toBe('unblend-exile-hear');
     expect(promptId('exile', consentReadWithChange(settled('granted'), 'revoked'))).toBe('unavailable');
+  });
+});
+
+// GOO-978: an exile with no consent has no Visit, so a one-line hint points to the go-deeper row at
+// the bottom of the page. Its copy waits on owner review, so it is off by default.
+describe('visitDepthHintShown', () => {
+  it('is off by default, while the hint copy awaits owner review', () => {
+    expect(visitDepthHintShown('exile', settled('not_yet'))).toBe(false);
+  });
+
+  it('shows for an exile whose consent is settled and not granted', () => {
+    expect(visitDepthHintShown('exile', settled('not_yet'), true, true, true)).toBe(true);
+    expect(visitDepthHintShown('EXILE', settled('revoked'), true, true, true)).toBe(true);
+  });
+
+  it('stays hidden once granted, while loading, after a failed read, or with no read', () => {
+    expect(visitDepthHintShown('exile', settled('granted'), true)).toBe(false);
+    expect(visitDepthHintShown('exile', LOADING, true)).toBe(false);
+    expect(visitDepthHintShown('exile', settled(null), true)).toBe(false);
+    expect(visitDepthHintShown('exile', NOT_NEEDED, true)).toBe(false);
+  });
+
+  it('never shows for a part that has a Visit without consent', () => {
+    expect(visitDepthHintShown('manager', settled('not_yet'), true)).toBe(false);
+  });
+
+  it('never shows while the go-deeper copy itself is unreviewed', () => {
+    expect(visitDepthHintShown('exile', settled('not_yet'), true, false, true)).toBe(false);
+  });
+
+  it('never shows while the sheet copy is unreviewed, since the row then offers no grant', () => {
+    expect(visitDepthHintShown('exile', settled('not_yet'), true, true, false)).toBe(false);
+  });
+
+  it('follows the sheet-copy flag by default: hidden while it is off', () => {
+    mockSheetReviewed = false;
+    expect(visitDepthHintShown('exile', settled('not_yet'), true, true)).toBe(false);
+    expect(visitDepthHintShown('exile', settled('revoked'), true, true)).toBe(false);
+  });
+
+  it('follows the sheet-copy flag by default: shown once it is on (signed off 2026-10-07)', () => {
+    expect(SHIPPED_SHEET_REVIEWED).toBe(true);
+    mockSheetReviewed = true;
+    expect(visitDepthHintShown('exile', settled('not_yet'), true, true)).toBe(true);
+    expect(visitDepthHintShown('exile', settled('granted'), true, true)).toBe(false);
   });
 });

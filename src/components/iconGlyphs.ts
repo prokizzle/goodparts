@@ -1,7 +1,7 @@
 export type GoodPartsIconName =
   | 'activity' | 'add' | 'alert' | 'bell' | 'book' | 'calendar'
   | 'check' | 'chevronLeft' | 'chevronRight' | 'close' | 'cloud'
-  | 'compass' | 'feather' | 'flame' | 'gear' | 'hourglass'
+  | 'compass' | 'feather' | 'flame' | 'gear' | 'hourglass' | 'info'
   | 'layers' | 'lightbulb' | 'link' | 'lock' | 'merge' | 'more'
   | 'mic' | 'micFill' | 'moon' | 'pause' | 'paw' | 'pencil'
   | 'people' | 'pin' | 'refresh' | 'remove' | 'search' | 'sparkles' | 'speaker' | 'spinner'
@@ -31,6 +31,7 @@ export const IONICON_NAMES: Record<GoodPartsIconName, string> = {
   flame: 'flame-outline',
   gear: 'settings-outline',
   hourglass: 'hourglass-outline',
+  info: 'information-circle-outline',
   layers: 'layers-outline',
   lightbulb: 'bulb-outline',
   link: 'infinite',
