@@ -194,6 +194,27 @@ describe('the go-deeper row on part detail', () => {
     expect(row).toBeGreaterThan(texts.indexOf('Where it showed up'));
     expect(row).toBeGreaterThan(texts.indexOf('The Planner'));
   });
+
+  // GOO-987: a long list collapses to three quotes so the row is not pushed far down.
+  it('stays last under a collapsed list, which opens on three quotes every time', async () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({
+      entryId: `e${i}`, quote: `Line ${i}`, sentiment: null, stance: null, createdAt: '2026-08-01T10:00:00Z',
+    }));
+    mountStore({ loadPartAppearances: jest.fn().mockResolvedValue(many) });
+    await render(<PartDetail />);
+    await screen.findByText('“Line 0”');
+
+    expect(screen.queryByText('“Line 3”')).toBeNull();
+    expect(screen.getByText('Show all (8)')).toBeTruthy();
+    const texts = textsInOrder(screen.toJSON());
+    expect(texts.indexOf('depth-consent-row:part-1')).toBe(texts.length - 1);
+    expect(texts.indexOf('Show all (8)')).toBeLessThan(texts.indexOf('depth-consent-row:part-1'));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Show all 8 places this part showed up' }));
+    expect(screen.getByText('“Line 7”')).toBeTruthy();
+    await fireEvent.press(screen.getByText('“Line 7”'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/entry/[id]', params: { id: 'e7' } });
+  });
 });
 
 describe('unsent letters on part detail (GOO-787)', () => {

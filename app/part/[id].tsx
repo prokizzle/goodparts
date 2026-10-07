@@ -3,7 +3,7 @@ import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-nati
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../src/design-tokens/colors';
-import { FontFamilies, Typography } from '../../src/design-tokens/typography';
+import { Typography } from '../../src/design-tokens/typography';
 import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
 import { useTheme } from '../../src/theme/ThemeContext';
 import {
@@ -13,13 +13,12 @@ import {
   SkeletonCards,
   SkeletonRows,
   SurfaceCard,
-  PressableSurface,
 } from '../../src/components/primitives';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { partRoleGlyph } from '../../src/components/partRoleGlyph';
-import { partStanceLabel } from '../../src/components/partStanceLabel';
 import { SuggestNameCard } from '../../src/components/part/SuggestNameCard';
 import { DepthConsentRow } from '../../src/components/part/DepthConsentRow';
+import { PartAppearanceList, type PartAppearance } from '../../src/components/part/PartAppearanceList';
 import { useJournalStore, type FSPart } from '../../src/store/journalStore';
 import { formatEntryDate } from '../../src/components/journal/journalEntrySelectors';
 import { ContentMenu } from '../../src/components/ContentMenu';
@@ -35,16 +34,6 @@ import { partFields } from '../../src/services/contentActions';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { accountDataKey, useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
 import { useKeyedLoad } from '../../src/hooks/useKeyedLoad';
-
-type Appearance = {
-  entryId: string;
-  quote: string | null;
-  sentiment: number | null;
-  // Raw server value (GOO-377), not narrowed to the five-word vocabulary here —
-  // partStanceLabel is the only thing that decides whether it can be shown.
-  stance: string | null;
-  createdAt: string | null;
-};
 
 // Max appearances loaded + rendered (passed to loadPartAppearances as the limit).
 const APPEARANCE_CAP = 100;
@@ -70,7 +59,7 @@ export default function PartDetail() {
   // Appearances are keyed by id, so a previous part's quotes can never show for
   // this one, and a failed load is an error rather than "No quotes".
   const loadAppearances = useCallback(
-    (partId: string): Promise<Appearance[]> => loadPartAppearances(partId, APPEARANCE_CAP),
+    (partId: string): Promise<PartAppearance[]> => loadPartAppearances(partId, APPEARANCE_CAP),
     [loadPartAppearances],
   );
   const appearanceLoad = useKeyedLoad(id, loadAppearances);
@@ -259,47 +248,13 @@ export default function PartDetail() {
             </TouchableOpacity>
           </View>
         ) : (
-          <View style={styles.appearanceList}>
-            {appearanceLoad.view.value.map((a, i) => {
-              const dateLabel = a.createdAt ? formatEntryDate(new Date(a.createdAt)).date : null;
-              // How the user was meeting this part in that entry, when we have it.
-              // Null (historical row, unset, or a value outside the vocabulary) drops
-              // the chip entirely — the row is then byte-for-byte what it was before
-              // GOO-377, which is why this shipped as a per-appearance chip and not as
-              // a section that would have stood empty for every part on day one.
-              const stanceLabel = partStanceLabel(a.stance);
-              const openLabel = `Open the entry from ${dateLabel ?? 'this appearance'}`;
-              return (
-                <PressableSurface
-                  key={`${a.entryId}-${i}`}
-                  elevated={false}
-                  style={styles.appearance}
-                  onPress={() => router.push({ pathname: '/entry/[id]', params: { id: a.entryId } })}
-                  // The row is one accessibility element, so the chip's own text would
-                  // never be announced; it goes in the row's label instead.
-                  accessibilityLabel={
-                    stanceLabel ? `${openLabel}. How you met this part: ${stanceLabel}.` : openLabel
-                  }
-                >
-                  <View style={styles.appearanceMeta}>
-                    <Text style={styles.appearanceDate}>{dateLabel ?? 'Entry'}</Text>
-                    <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />
-                  </View>
-                  {a.quote ? <Text style={styles.quote} numberOfLines={3}>{`“${a.quote}”`}</Text> : null}
-                  {stanceLabel ? (
-                    <View style={styles.stance}>
-                      <Text style={styles.stanceText}>{stanceLabel}</Text>
-                    </View>
-                  ) : null}
-                </PressableSurface>
-              );
-            })}
-            {appearanceLoad.view.value.length >= APPEARANCE_CAP && (
-              <Text style={[type.caption, styles.cap]}>
-                Showing the {APPEARANCE_CAP} most recent.
-              </Text>
-            )}
-          </View>
+          // Keyed by part, so the list opens collapsed for every part (GOO-987).
+          <PartAppearanceList
+            key={part.id}
+            appearances={appearanceLoad.view.value}
+            cap={APPEARANCE_CAP}
+            onOpen={(entryId) => router.push({ pathname: '/entry/[id]', params: { id: entryId } })}
+          />
         )}
 
         {/* Go-deeper consent (GOO-745), a checkbox row at the bottom (GOO-978, the owner's call
@@ -354,40 +309,4 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
     empty: { marginTop: Spacing.xs, alignItems: 'flex-start' },
     emptyAction: { minHeight: HitTarget, justifyContent: 'center' },
     emptyActionText: { fontFamily: Typography.headline.fontFamily, fontSize: 14 },
-    appearanceList: { gap: Spacing.sm },
-    appearance: { padding: Spacing.md, borderRadius: Radius.lg, minHeight: HitTarget, justifyContent: 'center' },
-    appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    appearanceDate: {
-      fontFamily: FontFamilies.sansBold,
-      fontSize: 11.5,
-      fontWeight: '700',
-      color: colors.textMuted,
-      fontVariant: ['tabular-nums'],
-    },
-    cap: { textAlign: 'center', paddingTop: Spacing.xs },
-    // One tone for all five stances. The vocabulary is roughly ordered, so a colour
-    // ramp across it would read as a scale — and GOO-377 forbids anything that turns
-    // the label back into a number. alignSelf keeps the pill the width of its word.
-    stance: {
-      alignSelf: 'flex-start',
-      marginTop: Spacing.sm,
-      paddingHorizontal: Spacing.sm,
-      paddingVertical: Spacing.xs,
-      borderRadius: Radius.pill,
-      backgroundColor: colors.surface,
-    },
-    stanceText: {
-      fontFamily: Typography.captionBold.fontFamily,
-      fontSize: 11.5,
-      fontWeight: '600',
-      color: colors.textPrimary,
-    },
-    quote: {
-      marginTop: Spacing.sm,
-      fontFamily: Typography.body.fontFamily,
-      fontSize: 14,
-      lineHeight: 20,
-      fontStyle: 'italic',
-      color: colors.textSecondary,
-    },
   });
