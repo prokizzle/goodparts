@@ -117,8 +117,14 @@ contains all eleven expected dictionaries, the three API reasons, and `NSPrivacy
 The Xcode project includes `PrivacyInfo.xcprivacy` in its Resources build phase. No package or
 lockfile changed. This verifies generation, not the final signed IPA.
 
-**Pending after the next iOS store build:** download its IPA and inspect the app-level manifest
-(not an SDK resource bundle's manifest):
+**Verified on the store build (2026-10-07):** EAS build 541fd50d (1.0.0, build 102, commit 9b6c282c,
+runtime 410079a8…). Its IPA's app-level `Payload/*.app/PrivacyInfo.xcprivacy` passed the assertion
+below unchanged: `NSPrivacyTracking` false; `NSPrivacyCollectedDataTypes` deep-equal to
+`app.json` (11 types, all linked and not tracking, Purchase History with App Functionality and
+Analytics per GOO-778); all 3 required-reason API types present with their reasons. A separate
+comparison against `privacy-label.json` matched too.
+
+The check used for build 102, reusable for later store builds (inspect the app-level manifest, not an SDK resource bundle's):
 
 ```bash
 unzip -p goodparts.ipa 'Payload/*.app/PrivacyInfo.xcprivacy' > /tmp/goodparts-privacy.plist

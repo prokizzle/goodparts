@@ -27,9 +27,11 @@
 - Added the eleven verified App Store privacy-label types to the native privacy manifest,
   retaining no tracking and existing required-reason API declarations. The config contract
   compares against an independent label snapshot; see [Decision 036](../decisions/036-ios-privacy-manifest.md).
-- Both runtime fingerprints moved. This requires replacement binaries; packaged-IPA verification
-  remains pending after the next iOS build. App Store Connect declarations were not changed.
-  
+- Both runtime fingerprints moved. This requires replacement binaries. The packaged IPA of EAS
+  build 541fd50d (1.0.0, build 102) passed the app-level manifest check; see
+  [GOO-672 verification](../../docs/app-store/GOO-672-verification.md). App Store Connect
+  declarations were not changed.
+
 ## 2026-10-07 — Reuse Firestore detail mappers
 
 - Moved part and mention detail-document conversion out of the Zustand store and into
