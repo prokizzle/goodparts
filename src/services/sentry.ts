@@ -3,6 +3,7 @@ import type { Breadcrumb, BreadcrumbHint, Integration, Event } from '@sentry/cor
 import type { PlatformOSType } from 'react-native';
 import { isRunningInExpoGo } from 'expo';
 import { scrubBreadcrumbSafely, scrubEventSafely } from './sentryScrub';
+import { currentSentryUserId, scrubEventUser } from './sentryUser';
 
 const SENSITIVE_QUERY_KEYS = new Set([
   'token',
@@ -240,12 +241,13 @@ export function shouldReportToSentry(isDev: boolean, devOptIn?: string): boolean
  * The app's `beforeSend`: drop what `shouldReportToSentry` rules out, and scrub content from the
  * rest (GOO-865). Native crashes are sent by the native SDK and never pass through here; the
  * project's server-side scrubbers cover those. Never throws: an event that cannot be scrubbed is
- * cut down to its type and stack rather than sent as it is or lost.
+ * cut down to its type and stack rather than sent as it is or lost. `user` is kept only as the
+ * current app-scoped id (GOO-1016, sentryUser.ts), so a uid that leaks into it is dropped.
  */
 export function beforeSendEvent<E extends Event>(event: E, isDev: boolean, devOptIn?: string): E | null {
   if (!shouldReportToSentry(isDev, devOptIn)) return null;
   const scrubbed = scrubEventSafely(event);
-  return scrubbed && parameterizeRouteNames(scrubbed);
+  return scrubbed && scrubEventUser(parameterizeRouteNames(scrubbed), currentSentryUserId());
 }
 
 /**
@@ -254,7 +256,7 @@ export function beforeSendEvent<E extends Event>(event: E, isDev: boolean, devOp
  */
 export function beforeSendTransactionEvent<E extends Event>(event: E): E | null {
   const scrubbed = scrubEventSafely(event);
-  return scrubbed && parameterizeRouteNames(scrubbed);
+  return scrubbed && scrubEventUser(parameterizeRouteNames(scrubbed), currentSentryUserId());
 }
 
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;

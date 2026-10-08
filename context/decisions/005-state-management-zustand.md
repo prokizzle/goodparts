@@ -46,8 +46,8 @@ Around it:
   decisions live in testable functions.
 - **Non-React access via the store object.** `useJournalStore.getState()` is called from
   `src/services/notifications.ts` (push-driven refresh), from settings screens for
-  one-shot actions, and `useJournalStore.subscribe(...)` in `app/_layout.tsx` to push the
-  authenticated uid into Sentry.
+  one-shot actions, and `useJournalStore.subscribe(...)` (through `bindAppSentryUser` in
+  `app/_layout.tsx`) to set Sentry's user to an app-scoped id for the signed-in uid (GOO-1016).
 
 The store itself is excluded from coverage collection (`!src/store/journalStore.ts` in
 `collectCoverageFrom`) because it is I/O — see

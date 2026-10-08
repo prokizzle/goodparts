@@ -95,10 +95,28 @@ replaces the value of any query parameter in `SENSITIVE_QUERY_KEYS` —
 `password`, `secret`, `email`, `auth`, `authorization` — with `[filtered]`, and
 returns the URL unchanged if it does not parse.
 
-**Identity is the anonymous uid and nothing else.** `Sentry.setUser({ id: uid })`,
-driven from a `useJournalStore.subscribe` in the root layout plus an immediate
-read for the already-authenticated case. No email, no name, no IP-derived
-fields.
+**Identity is an app-scoped random id, never the uid (GOO-1016).** The apps share
+one sign-in, so a raw Supabase uid on events would let Sentry data be joined across
+apps. `bindAppSentryUser` (`src/services/sentryUserBinding.ts`), called from the root
+layout, follows the journal store's uid and sets `Sentry.setUser({ id })` to a
+`gp-` + 32-hex id minted on the device and kept in AsyncStorage
+(`goodparts:sentry-user-id`). It is stable for one account on one install, cleared
+at once on sign-out, and replaced when a different uid signs in. It is not derived
+from the uid. `beforeSendEvent` keeps `user` only as exactly that id and drops
+anything else (a leaked uid, email or IP). Native crashes read the native scope,
+which `setUser` fills, so the value set must be safe already. When no user is set
+(every cold launch until auth bootstrap and the AsyncStorage read resolve, signed
+out, or between clearing the user on a uid change and the new id resolving), the
+native SDKs on both iOS and Android put their own per-install installation id in
+`user.id`. Release-health sessions (`enableAutoSessionTracking: true`) carry that
+installation id as `did` at all times, whatever user is set: sentry-cocoa 8.58.0
+`SentryHub` and sentry-java 8.31.0 `Scope.startSession` take it from the
+installation, not from the scope user. It is random and app-scoped, so it does not
+join apps, but it is shared by every account on the install, so sessions, and
+native crashes from those moments, can link accounts on one device. `beforeSend`
+drops it from JS events; native crashes and sessions never reach `beforeSend`.
+The public subprocessor entry names both cases. Superseded: until GOO-1016 this set `{ id: uid }` and never cleared it on
+sign-out; issues created before then stay keyed to the old value.
 
 **`beforeSend` drops two classes of event, both dev-only.** Events raised under
 Jest on iOS in `__DEV__`, and stale-dev-build "native module missing" crashes

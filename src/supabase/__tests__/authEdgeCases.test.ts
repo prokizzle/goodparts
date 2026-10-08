@@ -418,6 +418,14 @@ describe('redeemPendingMergeClaim', () => {
     expect(mockClaimAnonymousData).not.toHaveBeenCalled();
   });
 
+  // GOO-1016: no Supabase uid, anonymous or permanent, may ride on a Sentry report.
+  function sentryContexts(): string {
+    return JSON.stringify([...mockCaptureMessage.mock.calls, ...mockCaptureException.mock.calls].map(([, ctx]) => ctx));
+  }
+  function expectNoUidSentToSentry(): void {
+    expect(sentryContexts()).not.toMatch(/anon-a|perm-b/);
+  }
+
   it('reports merged takes it could not re-own, unless the merge was simply not proven', async () => {
     storeClaims([claim({ sourceUid: null })]);
     mockClaimAnonymousData.mockResolvedValue(undefined);
@@ -425,6 +433,8 @@ describe('redeemPendingMergeClaim', () => {
     expect(mockCaptureMessage).toHaveBeenCalledWith('merged takes not re-owned', expect.objectContaining({
       tags: { flow: 'mergedTakeOwner', reason: expect.not.stringMatching(/^not-proven$/) },
     }));
+    expect(mockCaptureMessage.mock.calls.find(([m]) => m === 'merged takes not re-owned')?.[1]).not.toHaveProperty('extra');
+    expectNoUidSentToSentry();
   });
 
   it.each([
@@ -438,6 +448,8 @@ describe('redeemPendingMergeClaim', () => {
     expect(mockCaptureMessage).toHaveBeenCalledWith('merged take owner not persisted', expect.objectContaining({
       tags: { flow: 'mergedTakeOwner', outcome },
     }));
+    expect(mockCaptureMessage.mock.calls.find(([m]) => m === 'merged take owner not persisted')?.[1]).not.toHaveProperty('extra');
+    expectNoUidSentToSentry();
   });
 
   it('reports a re-own that does not finish in time', async () => {
@@ -451,15 +463,21 @@ describe('redeemPendingMergeClaim', () => {
     expect(mockCaptureMessage).toHaveBeenCalledWith('merged take owner not persisted', expect.objectContaining({
       tags: { flow: 'mergedTakeOwner', outcome: 'timed-out' },
     }));
+    expectNoUidSentToSentry();
   });
 
-  it('reports an observable redeem failure with a null anonymous uid when the claim has none', async () => {
-    storeClaims([claim({ sourceUid: null })]);
+  it.each([
+    ['has no anonymous source', null, false],
+    ['has an anonymous source', 'anon-a', true],
+  ])('reports an observable redeem failure for a claim that %s without either uid (GOO-1016)', async (_label, sourceUid, hasAnonymousSource) => {
+    storeClaims([claim({ sourceUid })]);
     mockClaimAnonymousData.mockRejectedValue({ code: 'P0001', message: 'claim_not_found' });
     await loadAuth().redeemPendingMergeClaim(() => true, 'perm-b', 'foreground');
     const reported = mockCaptureException.mock.calls.find(([, ctx]) => ctx?.tags?.flow === 'redeemPendingMergeClaim');
-    expect(reported?.[1]).toMatchObject({ extra: { anonymousUid: null } });
+    expect(reported?.[1]).toMatchObject({ extra: { hasAnonymousSource } });
+    expect(reported?.[1].extra).not.toHaveProperty('anonymousUid');
     expect(reported?.[1].tags).not.toHaveProperty('anonymousUid');
+    expectNoUidSentToSentry();
   });
 
   it('reports a gate held for too long, once per holder', async () => {

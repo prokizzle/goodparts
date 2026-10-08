@@ -9,6 +9,33 @@
   `entries.analysis_error`, which the worker now fills with that fixed copy instead of free text,
   so shipped bundles show plain sentences. Reading the code instead comes with decision 031's
   app step. JSON only, outside the Expo fingerprint inputs, so OTA-safe.
+## 2026-10-08 — Sentry gets an app-scoped id, never the Supabase uid (GOO-1016)
+
+- `Sentry.setUser` no longer receives the uid. `bindAppSentryUser` (`services/sentryUserBinding.ts`,
+  called from `app/_layout.tsx`) sets a `gp-` + 32-hex id minted on the device
+  (`services/sentryUser.ts`: Web Crypto when Hermes has it, else `Math.random`; never derived from
+  the uid) and kept in AsyncStorage under `goodparts:sentry-user-id` with the uid it belongs to.
+  Stable for one account on one install; cleared synchronously on every uid change, so sign-out
+  now clears the user (it used to keep the last uid) and an account change never shows the old id;
+  a different uid gets a fresh id, so two accounts on one device are not linked. A -> B -> A gives
+  A a new id (one slot).
+- `beforeSendEvent` / `beforeSendTransactionEvent` keep `user` only as exactly `{ id }` when it is
+  the current app-scoped id, and drop it otherwise (a leaked uid, email or IP). App-only, so the
+  four shared scrubber copies are unchanged. Native crashes read the native scope, which holds
+  the app-scoped id or nothing. With nothing set (every cold launch until auth bootstrap and the
+  AsyncStorage read resolve, signed out, or the moment between clearing the user on a uid change
+  and the new id resolving), the native SDKs on iOS and Android fill `user.id` with their own
+  per-install installation id. Release-health sessions carry that installation id as `did` all the
+  time, whatever user is set (sentry-cocoa 8.58.0 `SentryHub`, sentry-java 8.31.0
+  `Scope.startSession`). The id is random and scoped to this app, so the cross-app goal holds, but
+  it is the same for every account on the install, so sessions, and native crashes from those
+  moments, can link accounts on one device. JS events drop it in `beforeSend`; native crashes and
+  sessions never pass through `beforeSend`. The public Sentry entry names both cases.
+- `auth.ts` reports drop the uids they carried: `destinationUid`, `sourceUid` (merged-take
+  warnings) and the `anonymousUid` tag and extra on a redeem failure, now `hasAnonymousSource`.
+- `sentryPrivacyContract.test.ts` scans `app/` and `src/`: no Sentry scope setter but the layout's
+  `Sentry.setUser` reference, and no capture or breadcrumb call naming a uid or user id.
+- Existing Sentry issues keep the uid they were created with; nothing is re-keyed. JS-only, so OTA.
 
 ## 2026-10-08 — Collection consent covers every upload, asked inline, never in a modal (GOO-918)
 

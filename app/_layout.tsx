@@ -45,6 +45,7 @@ import {
   SENTRY_SAMPLE_RATES,
   shouldReportToSentry,
 } from "../src/services/sentry";
+import { bindAppSentryUser } from "../src/services/sentryUserBinding";
 import { configurePostHog } from "../src/services/posthog";
 import { useAppOpenedMetric } from "../src/hooks/useAppOpenedMetric";
 import {
@@ -248,15 +249,9 @@ function RootLayout() {
     });
   }, [fontsReady]);
 
-  useEffect(() => {
-    const unsub = useJournalStore.subscribe((state) => {
-      if (state.uid) Sentry.setUser({ id: state.uid });
-    });
-    // Fire immediately if already authenticated
-    const current = useJournalStore.getState().uid;
-    if (current) Sentry.setUser({ id: current });
-    return unsub;
-  }, []);
+  // Sentry's user is an app-scoped random id, never the Supabase uid (GOO-1016): one per account
+  // per install, cleared on sign-out and replaced on an account change. sentryUser.ts says why.
+  useEffect(() => bindAppSentryUser(useJournalStore, Sentry.setUser), []);
 
   if (!fontsReady) return null;
 

@@ -298,10 +298,10 @@ async function settleMergedTakes(
   if (decision.kind === 'skip') {
     // An outcome that proves no merge is the common case, not news.
     if (decision.reason !== 'not-proven') {
+      // No uid on the report (GOO-1016): Sentry never receives a Supabase uid.
       Sentry.captureMessage('merged takes not re-owned', {
         level: 'warning',
         tags: { flow: 'mergedTakeOwner', reason: decision.reason },
-        extra: { destinationUid },
       });
     }
     return;
@@ -320,7 +320,6 @@ async function settleMergedTakes(
         flow: 'mergedTakeOwner',
         outcome: durable === 'timed-out' ? 'timed-out' : 'write-failed',
       },
-      extra: { sourceUid: decision.owner.from, destinationUid: decision.owner.to },
     });
   }
 }
@@ -499,12 +498,13 @@ async function redeemOneClaim(
   if (shouldReportClaimFailure(failure, caller, foregroundFailureReportedFor.has(claimToken))) {
     foregroundFailureReportedFor.add(claimToken);
     const tags: Record<string, string> = { flow: 'redeemPendingMergeClaim', caller, failure };
-    if (isObservableClaimFailure(failure) && sourceUid) tags.anonymousUid = sourceUid;
+    // Whether the claim named an anonymous source, never the uid itself (GOO-1016).
+    const hasAnonymousSource = typeof sourceUid === 'string';
     // Still reported, so how often a committed merge loses its response stays countable.
     if (outcome.kind === 'spent' && outcome.consumed) tags.consumed = 'proven';
     Sentry.captureException(toError(redeemed.error), {
       tags,
-      extra: isObservableClaimFailure(failure) ? { anonymousUid: sourceUid ?? null } : undefined,
+      extra: isObservableClaimFailure(failure) ? { hasAnonymousSource } : undefined,
     });
   }
   return outcome;

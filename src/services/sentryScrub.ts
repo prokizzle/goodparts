@@ -30,8 +30,9 @@
  * body, URL, query string and headers), breadcrumbs (a fetch or http breadcrumb's URL is sanitized
  * as a span's is) and a transaction's spans (GOO-877: descriptions and attributes; a URL keeps its
  * path but loses credentials, sensitive parameters, email addresses and UUIDs). Not
- * scrubbed: `user` (only the pseudonymous account id `app/_layout.tsx` sets with `Sentry.setUser`;
- * `sendDefaultPii` is off), `fingerprint` and `transaction` (codes
+ * scrubbed here: `user` (GoodParts sets only an app-scoped random id, never the uid, and
+ * `beforeSendEvent` drops any other user value; see `sentryUser.ts`, GOO-1016), `fingerprint` and
+ * `transaction` (codes
  * and route names) and stack-frame `vars` (React Native captures none and the worker turns
  * local-variable capture off).
  */

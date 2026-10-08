@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/react-native';
 import type { Breadcrumb, Event } from '@sentry/core';
 import { filterAppBreadcrumb, sanitizeBreadcrumbUrl, beforeBreadcrumb, beforeSendEvent, beforeSendTransactionEvent, addAppBreadcrumb, buildSentryIntegrations, isDevOnlyNativeModuleError, resolveSentryDsn, shouldReportToSentry, SENTRY_SAMPLE_RATES } from '../sentry';
 import { FILTERED } from '../sentryScrub';
+import { bindSentryUser } from '../sentryUser';
 
 jest.mock('@sentry/react-native', () => ({
   addBreadcrumb: jest.fn(),
@@ -597,5 +598,49 @@ describe('shouldReportToSentry', () => {
   it('ignores the opt-in in a production build', () => {
     expect(shouldReportToSentry(false, '0')).toBe(true);
     expect(shouldReportToSentry(false, 'false')).toBe(true);
+  });
+});
+
+describe('the Sentry user on sent events (GOO-1016)', () => {
+  // Synthetic ids only (GOO-943).
+  const UID = '0c0c0c0c-3333-4333-8333-cccccccccccc';
+  const APP_ID = 'gp-' + 'c'.repeat(32);
+  let unbind: () => void = () => undefined;
+
+  async function signIn(): Promise<void> {
+    const state = { uid: UID };
+    unbind = bindSentryUser({
+      store: { getState: () => state, subscribe: () => () => undefined },
+      setUser: jest.fn(),
+      resolveId: async () => APP_ID,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+  }
+
+  afterEach(() => {
+    unbind();
+    // Leave no current id behind for other suites.
+    bindSentryUser({
+      store: { getState: () => ({ uid: null }), subscribe: () => () => undefined },
+      setUser: jest.fn(),
+      resolveId: async () => APP_ID,
+    })();
+  });
+
+  it('keeps only the app-scoped id on an error event', async () => {
+    await signIn();
+    const sent = beforeSendEvent({ user: { id: APP_ID, ip_address: '192.0.2.1' } }, false);
+    expect(sent?.user).toEqual({ id: APP_ID });
+  });
+
+  it('drops a raw uid that reached user.id on an error event', async () => {
+    await signIn();
+    const sent = beforeSendEvent({ event_id: 'e', user: { id: UID, email: 'synthetic@example.com' } }, false);
+    expect(sent).toEqual({ event_id: 'e' });
+  });
+
+  it('drops any user on a transaction when signed out', () => {
+    expect(beforeSendTransactionEvent({ type: 'transaction', user: { id: UID } })).toEqual({ type: 'transaction' });
   });
 });
