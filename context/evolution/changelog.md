@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-10-07 — Account-deletion scope lists session_apps; hook rollback steps (GOO-855, PR 1)
+
+- `src/data/account-deletion-scope.json` is regenerated from the backend manifest to include
+  `private.session_apps.user_id`. Data only, so the fingerprint is unchanged; the merge
+  publishes an OTA with no behaviour change.
+- `docs/rollback-runbook.md` adds the auth hook section. Before GOO-857, disable the hook; after
+  it, fix forward. It also covers the connector allowlist: never a public client, and how to
+  tell an already-removed row from a missed delete.
+- The client bind (`bindMintedSession`, ensure-bound for anonymous sessions) is PR 2.
+
 ## 2026-10-07 — Rollback runbook rolls the worker back on AWS (GOO-999)
 
 - `docs/rollback-runbook.md` §3 replaces the Cloud Run revision rollback with the AWS worker's

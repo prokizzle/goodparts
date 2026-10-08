@@ -1,4 +1,4 @@
-# Rollback runbook: OTA, store build, worker, migrations
+# Rollback runbook: OTA, store build, worker, migrations, auth hook
 
 What to do when something that just shipped is bad. Every command in §1, §2 and §4 was checked against the
 CLI help on 2026-10-02 (eas-cli 24.10.0, the `asc` CLI) and against
@@ -18,6 +18,7 @@ Rollback is a production change. Nick decides, in his own session, before any of
 | A store build (native) | Pause the rollout (§2); fix by OTA if the bug is JS | New build with a higher build number / versionCode |
 | The worker (AWS EC2) | `./worker/deploy.sh --image <previous ECR image>` (§3) | Fix forward with a normal `./worker/deploy.sh` |
 | A migration | No rollback: write a forward fix (§4) | Database restore only as a last resort |
+| The custom access token hook | Before GOO-857: turn the hook off (§5) | After GOO-857: fix forward with `create or replace` |
 
 ## 1. GoodParts: a bad OTA update
 
@@ -226,3 +227,118 @@ rows from what still holds them (`llm_calls`, `pipeline_jobs`, vendor records) w
 
 **Worker ordering.** A migration that the worker depends on goes live at merge, while the worker waits
 for `deploy.sh`. A rollback of either half has to keep the other half working: see §3's schema caveat.
+
+## 5. Auth: the custom access token hook
+
+GOO-855 adds `private.custom_access_token_hook`. GoTrue calls it on every token issue and
+refresh, for every app on the project (GoodParts, BecomingOne, Shanks Awareness, the ChatGPT
+connector). It stamps an `app` claim from `private.session_apps`. The function itself is shipped
+by a migration (§4), but whether GoTrue calls it is a project setting the owner changes by hand.
+`supabase/config.toml` enables it locally. Production's state is recorded in
+`backend/supabase/manifests/auth-config-drift.json`, and `check-auth-drift.mjs` reads it daily.
+
+The hook is written never to raise: on any error it logs a warning and returns the token
+unchanged. What it can still break is the claim: a missing or wrong `app`.
+
+This section was written with GOO-855 (2026-10-07), before the hook was first enabled in
+production; unlike §1–§4, its commands have not been checked against production yet.
+
+**5a. Before GOO-857 enforces: turn the hook off.** Today nothing reads the `app` claim: no
+policy, RPC or edge function checks it yet, so turning the hook off only removes the claim.
+GOO-854 then adds RESTRICTIVE policies in report-only form (`app is null or app = owner`); with
+those in place the same holds until GOO-857 enforces, because a token with no `app` claim still
+reads exactly what it read before GOO-855. Either way, turning the hook off is a safe and
+complete rollback. Use either:
+- Dashboard → Authentication → Hooks: disable the custom access token hook; or
+- the Management API (needs `SUPABASE_ACCESS_TOKEN`):
+
+```bash
+curl -sS -X PATCH "https://api.supabase.com/v1/projects/leedktubqleobkmejral/config/auth" \
+  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"hook_custom_access_token_enabled": false}'
+```
+
+Leave the function and `private.session_apps` in place; nothing else depends on the hook being
+on. Re-enable it with the same call (`true`, plus `hook_custom_access_token_uri` =
+`pg-functions://postgres/private/custom_access_token_hook`, the string in `config.toml`) once a
+forward fix has landed. Turning the hook off also makes `check-auth-drift.mjs` report a
+difference from the manifest until the manifest is updated.
+
+**5b. After GOO-857 enforces: fix forward.** Once the policies require the claim, a token with no
+`app` sees nothing, so turning the hook off locks every user out of their data. Fix the function
+with a new migration that does `create or replace function private.custom_access_token_hook`
+with the same signature, owner and grants (§4's forward-fix steps; the pgTAP hook matrix is
+`backend/supabase/tests/session_apps_test.sql`). It applies at merge, and the next refresh picks
+it up.
+
+**The connector allowlist.** A token with a `client_id` (an OAuth-server token, such as the
+ChatGPT connector's) is stamped only when its `client_id` has a row in
+`private.oauth_client_apps` **and** names a confidential client in `auth.oauth_clients`: not
+deleted, `client_type = 'confidential'`, `token_endpoint_auth_method` not `'none'`. It is then
+stamped with the `app` stored in the allowlist row. The table is empty by default, so until the
+owner adds a row every `client_id` token passes unstamped. Dynamic client registration is on in
+production, which is why any `client_id` is not enough (ADR 022 amendment). These are owner
+steps, run as `postgres` in the SQL editor, never by a client. No API role holds any privilege on
+the table, `service_role` included.
+
+**Never allowlist a public client.** A public client (PKCE, no secret,
+`token_endpoint_auth_method = 'none'`) can be driven by any app's code: BecomingOne or Shanks can
+run its authorization flow with their own session and receive its tokens. Its `client_id`
+proves nothing about the app. The hook ignores an allowlist row for a public or deleted client,
+so such a row is inert, but it must not be added: it records an approval that does not hold, and
+it would start stamping if the hook's client check were ever loosened. On 2026-10-07
+production's only client is the ChatGPT connector, registered dynamically as public / `none`, so
+there is nothing to allowlist yet. GOO-857 needs the connector to have a confidential
+registration, or a different binding, before it enforces (ADR 022 amendment).
+
+- **Check the client first** (read-only). `claims.client_id` is the client's `id` uuid;
+  `auth.oauth_clients` has no `client_id` column. Allowlist only if this returns exactly one row
+  with `client_type` `confidential`, `token_endpoint_auth_method` `client_secret_basic` or
+  `client_secret_post`, and `deleted_at` null, and the name and redirect URIs are the
+  connector's own registration:
+
+  ```sql
+  select id, client_name, client_uri, redirect_uris, registration_type, client_type,
+         token_endpoint_auth_method, created_at, deleted_at
+  from auth.oauth_clients
+  where id = '<client_id>'::uuid;
+  ```
+- **Allowlist** a reviewed confidential connector: insert one row naming `client_id` (the `id`
+  above, as canonical lowercase text: the hook compares it to `claims.client_id` as exact text, so
+  always write `'<client_id>'::uuid::text`, never the raw literal; the table's check constraint
+  refuses anything but a lowercase uuid), `app` (`goodparts` for the ChatGPT connector; the check allows `goodparts`,
+  `becomingone`, `shanks`, `simplerituals`) and `approved_by` (who approved it), plus an
+  optional `note`. `approved_at` defaults to now. GOO-857 must not enforce until the connector's
+  confidential `client_id`(s) are listed, or its tokens lose access.
+
+  ```sql
+  insert into private.oauth_client_apps (client_id, app, approved_by, note)
+  values ('<client_id>'::uuid::text, 'goodparts', '<who approved>', '<why>');
+  ```
+- **Un-allowlist** a `client_id` (a wrong or compromised registration): delete its row. The
+  hook reads the table at each token issue, so the next refresh drops the claim; tokens already
+  issued keep it until they expire. Cast the id the same way as the insert, then confirm the
+  statement reports `DELETE 1`. `DELETE 0` means no row matched, which has two causes: the row
+  was already removed (the client is not stamped), or the id was typed differently from the
+  stored row (the client is still stamped). Tell them apart with the read-only query below. No
+  row means the client is no longer allowlisted. A row means the delete missed it: retry with
+  the stored `client_id`.
+
+  ```sql
+  delete from private.oauth_client_apps where client_id = '<client_id>'::uuid::text;
+  -- After DELETE 0: is the client still allowlisted? (read-only)
+  select client_id, app, approved_by, approved_at
+    from private.oauth_client_apps
+   where client_id = lower(trim('<client_id>'));
+  ```
+
+**Never drop or rename `private.custom_access_token_hook` while the hook is enabled.** GoTrue
+calls the function by name on every sign-in and refresh. If the function is missing, every
+token issue fails, and every app on the project loses sign-in and refresh. The same applies to
+revoking `supabase_auth_admin`'s USAGE on `private` or EXECUTE on the function. To retire or
+rename it: turn the hook off (or point it at the new name) first, confirm, then migrate.
+
+**5c. Confirm.** Sign in and refresh on a GoodParts TestFlight build (and on BecomingOne or
+Shanks and the ChatGPT connector when available). Check Supabase Auth logs for hook errors.
+With the hook off, a decoded access token has no `app` claim. With it on, a bound GoodParts
+session's token carries `app: "goodparts"` and an unbound one is unchanged.
