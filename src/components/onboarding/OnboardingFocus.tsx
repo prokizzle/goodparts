@@ -7,7 +7,7 @@ interface OnboardingFocusProps {
   onSelect: (focus: FocusKey) => void;
 }
 
-const copy = STEP_COPY[6];
+const copy = STEP_COPY[7];
 
 const options: readonly OnboardingChoiceOption[] = FOCUS_OPTIONS.map((o) => ({ label: o.label }));
 

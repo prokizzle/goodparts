@@ -53,6 +53,7 @@ import {
 } from "../src/components/foregroundHandoff/ForegroundHandoff";
 import { PendingMergeFailurePresenter } from "../src/components/mergeClaim/PendingMergeFailurePresenter";
 import { SecurityNoticeFrame } from "../src/components/securityNotice/SecurityNoticeFrame";
+import { AnalyticsClaimPrompt } from "../src/components/consent/AnalyticsClaimPrompt";
 
 // Without a DSN (e.g. running the dev client against local Metro, which doesn't
 // load the EAS-only EXPO_PUBLIC_SENTRY_DSN) the native SDK can't connect and
@@ -415,6 +416,9 @@ function RootLayout() {
                     />
                     </Stack>
                     </HomePromptOptionsProvider>
+                    {/* GOO-969: the one analytics ask after a claim carried an anonymous grant
+                    in. After unlock, above every screen; it waits for onboarding to finish. */}
+                    <AnalyticsClaimPrompt />
                     <ForegroundHandoffPresenter />
                     <PendingMergeFailurePresenter />
                     </SecurityNoticeFrame>

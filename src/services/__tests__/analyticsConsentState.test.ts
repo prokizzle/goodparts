@@ -1,5 +1,14 @@
-import { deriveAnalyticsConsent, registeredAnalyticsVersions } from '../analyticsConsentState';
+import {
+  analyticsRevokesIn,
+  deriveAnalyticsConsent,
+  hasCarriedAnalyticsGrant,
+  hasUnseenAnalyticsRevoke,
+  registeredAnalyticsVersions,
+  withAnalyticsReceipt,
+  withAnalyticsRevoked,
+} from '../analyticsConsentState';
 import type { LedgerConsent } from '../consentLedgerState';
+import { ANALYTICS_CONSENT_VERSION } from '../analyticsDisclosure';
 import registry from '../consent-disclosures.json';
 
 function row(overrides: Partial<LedgerConsent> = {}): LedgerConsent {
@@ -70,7 +79,83 @@ describe('registeredAnalyticsVersions', () => {
     ).toEqual(['a']);
   });
 
-  it('finds none in the registry this build ships, so the gate stays shut (Needs Nick)', () => {
-    expect(registeredAnalyticsVersions(registry.disclosures)).toEqual([]);
+  // GOO-969: the build registers the disclosure Nick signed, so a ledger grant of it opens the gate.
+  it('finds the signed analytics disclosure in the registry this build ships', () => {
+    expect(registeredAnalyticsVersions(registry.disclosures)).toEqual([ANALYTICS_CONSENT_VERSION]);
+  });
+});
+
+describe('hasCarriedAnalyticsGrant (GOO-969)', () => {
+  it('finds a live analytics grant a claim carried in, the one decision 034 drops', () => {
+    expect(hasCarriedAnalyticsGrant([row({ carried: true })])).toBe(true);
+  });
+
+  it('ignores the account\'s own rows, revoked carried rows, other kinds and other apps', () => {
+    expect(hasCarriedAnalyticsGrant([row()])).toBe(false);
+    expect(hasCarriedAnalyticsGrant([row({ carried: true, revokedAt: '2026-11-03T00:00:00Z' })])).toBe(false);
+    expect(hasCarriedAnalyticsGrant([row({ carried: true, kind: 'collection' })])).toBe(false);
+    expect(hasCarriedAnalyticsGrant([row({ carried: true, app: 'becomingone' })])).toBe(false);
+  });
+});
+
+describe('withAnalyticsReceipt', () => {
+  it('adds a grant receipt to the rows, replacing the same row, never mutating', () => {
+    const rows = [row({ id: 1, revokedAt: '2026-11-03T00:00:00Z' }), row({ id: 2, kind: 'collection' })];
+    const next = withAnalyticsReceipt(rows, row({ id: 1 }));
+    expect(next).toEqual([row({ id: 2, kind: 'collection' }), row({ id: 1 })]);
+    expect(rows[0].revokedAt).toBe('2026-11-03T00:00:00Z');
+  });
+});
+
+describe('withAnalyticsRevoked', () => {
+  it('stamps the live analytics rows for GoodParts, own and carried, as revoke_consent does; nothing else', () => {
+    const at = '2026-11-04T00:00:00Z';
+    const rows = [
+      row({ id: 1 }),
+      row({ id: 2, carried: true }),
+      row({ id: 3, kind: 'collection' }),
+      row({ id: 4, app: 'becomingone' }),
+      row({ id: 5, revokedAt: '2026-11-03T00:00:00Z' }),
+    ];
+    expect(withAnalyticsRevoked(rows, at)).toEqual([
+      row({ id: 1, revokedAt: at }),
+      row({ id: 2, carried: true, revokedAt: at }),
+      rows[2],
+      rows[3],
+      rows[4],
+    ]);
+  });
+});
+
+describe('analyticsRevokesIn (GOO-969)', () => {
+  it('names the revoked analytics rows for GoodParts, own and carried, and the latest instant', () => {
+    const rows = [
+      row({ id: 1, revokedAt: '2026-11-03T00:00:00Z' }),
+      row({ id: 2, carried: true, revokedAt: '2026-11-04T00:00:00.123456+00:00' }),
+      row({ id: 3 }),
+      row({ id: 4, kind: 'collection', revokedAt: '2026-11-09T00:00:00Z' }),
+      row({ id: 5, app: 'becomingone', revokedAt: '2026-11-09T00:00:00Z' }),
+    ];
+    // Microseconds are cut, never rounded up: the instant read is never later than the server's.
+    expect(analyticsRevokesIn(rows)).toEqual({ ids: [1, 2], latestAt: Date.parse('2026-11-04T00:00:00.123Z') });
+  });
+
+  it('has no instant when there is no revoke, or none it can read', () => {
+    expect(analyticsRevokesIn([row()])).toEqual({ ids: [], latestAt: null });
+    expect(analyticsRevokesIn([row({ id: 7, revokedAt: 'garbage' })])).toEqual({ ids: [7], latestAt: null });
+  });
+});
+
+describe('hasUnseenAnalyticsRevoke (GOO-969)', () => {
+  const rows = [row({ id: 1, revokedAt: '2026-11-03T00:00:00Z' }), row({ id: 2 }), row({ id: 3, kind: 'collection', revokedAt: '2026-11-03T00:00:00Z' })];
+
+  it('is true for a revoked analytics row the grant\'s maker had not seen revoked', () => {
+    expect(hasUnseenAnalyticsRevoke(rows, [])).toBe(true);
+    expect(hasUnseenAnalyticsRevoke(rows, [2])).toBe(true);
+  });
+
+  it('is false when every revoke was seen, or there is none', () => {
+    expect(hasUnseenAnalyticsRevoke(rows, [1])).toBe(false);
+    expect(hasUnseenAnalyticsRevoke([row()], [])).toBe(false);
   });
 });

@@ -13,8 +13,8 @@ import {
 } from '../onboardingCopy';
 
 describe('TOTAL_ONBOARDING_STEPS', () => {
-  it('is 8', () => {
-    expect(TOTAL_ONBOARDING_STEPS).toBe(8);
+  it('is 9', () => {
+    expect(TOTAL_ONBOARDING_STEPS).toBe(9);
   });
 });
 
@@ -33,19 +33,28 @@ describe('STEP_COPY', () => {
     expect(STEP_COPY[3].ctaLabel).toBe('Continue');
   });
 
-  it('step 5 is the first-part step with Meet them CTA', () => {
-    expect(STEP_COPY[5].ctaLabel).toBe('Meet them');
-    expect(STEP_COPY[5].eyebrow).toBe('FIRST PART');
+  // GOO-969: the analytics ask comes right after permissions. Its answers are its own two equal
+  // buttons (AnalyticsConsentChoice), so it has no single call to action.
+  it('step 5 is the analytics step, right after permissions', () => {
+    expect(STEP_COPY[4].eyebrow).toBe('A FEW YESES');
+    expect(STEP_COPY[5].eyebrow).toBe('USAGE ANALYTICS');
+    expect(STEP_COPY[5].headline).toBe('Share usage analytics?');
+    expect(STEP_COPY[5].ctaLabel).toBe('');
   });
 
-  it('step 6 is the focus step', () => {
-    expect(STEP_COPY[6].headline).toBe('What brought you here?');
-    expect(STEP_COPY[6].eyebrow).toBe('YOUR FOCUS');
+  it('step 6 is the first-part step with Meet them CTA', () => {
+    expect(STEP_COPY[6].ctaLabel).toBe('Meet them');
+    expect(STEP_COPY[6].eyebrow).toBe('FIRST PART');
   });
 
-  it('step 7 introduces the first recording', () => {
-    expect(STEP_COPY[7].eyebrow).toBe('YOUR FIRST REFLECTION');
-    expect(STEP_COPY[7].ctaLabel).toBe('Start with this question');
+  it('step 7 is the focus step', () => {
+    expect(STEP_COPY[7].headline).toBe('What brought you here?');
+    expect(STEP_COPY[7].eyebrow).toBe('YOUR FOCUS');
+  });
+
+  it('step 8 introduces the first recording', () => {
+    expect(STEP_COPY[8].eyebrow).toBe('YOUR FIRST REFLECTION');
+    expect(STEP_COPY[8].ctaLabel).toBe('Start with this question');
   });
 
   it('intermediate steps have Continue CTA', () => {
@@ -63,19 +72,19 @@ describe('copyForStep', () => {
   });
 
   it('returns copy for last step', () => {
-    const copy = copyForStep(7);
+    const copy = copyForStep(8);
     expect(copy?.ctaLabel).toBe('Start with this question');
   });
 
   it('returns undefined for an out-of-range index', () => {
     expect(copyForStep(-1)).toBeUndefined();
-    expect(copyForStep(8)).toBeUndefined();
+    expect(copyForStep(9)).toBeUndefined();
   });
 });
 
 describe('skipOrDoneLabel', () => {
   it('returns Done on the last step', () => {
-    expect(skipOrDoneLabel(7, 8)).toBe('Done');
+    expect(skipOrDoneLabel(8, 9)).toBe('Done');
   });
 
   it('returns Skip on earlier steps', () => {

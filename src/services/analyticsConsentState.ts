@@ -7,8 +7,8 @@
  * - `withdrawn`: any active processing withdrawal, or a revoked analytics row and no live one.
  *   Deliberately broad: a withdrawal of anything stops analytics too.
  * - `declined`: the person said no on this device (a setter future consent UI will call).
- * - `none`: nothing recorded. The state before the ledger answers, and the state while no
- *   analytics disclosure is registered, which is every build until Nick registers one.
+ * - `none`: nothing recorded, or nothing for a version this build registers. The state before
+ *   the ledger answers.
  *
  * Only `granted` lets anything reach PostHog.
  */
@@ -44,4 +44,77 @@ export function registeredAnalyticsVersions(
   return disclosures
     .filter((disclosure) => disclosure.kind === 'analytics' && disclosure.app === CONSENT_APP)
     .map((disclosure) => disclosure.version);
+}
+
+/** A live analytics row for GoodParts, the account's own or one a claim carried in. */
+function isLiveAnalytics(row: LedgerConsent): boolean {
+  return row.kind === 'analytics' && row.app === CONSENT_APP && row.revokedAt === null;
+}
+
+/**
+ * A live analytics grant carried in from a claimed anonymous journal (GOO-969). The gate never
+ * counts it (decision 034), so the app asks the account itself, once.
+ */
+export function hasCarriedAnalyticsGrant(rows: readonly LedgerConsent[]): boolean {
+  return rows.some((row) => row.carried && isLiveAnalytics(row));
+}
+
+/** The rows with a `grant_consent` receipt in place of the row it names: what the ledger now holds. */
+export function withAnalyticsReceipt(rows: readonly LedgerConsent[], receipt: LedgerConsent): LedgerConsent[] {
+  return [...rows.filter((row) => row.id !== receipt.id), receipt];
+}
+
+/**
+ * The rows after `revoke_consent('analytics')` took force at `at`. It stamps the account's live
+ * rows and those a claim carried to it, so a revoke also settles the ask after a claim: the
+ * carried grant is gone for the account, on every device.
+ */
+export function withAnalyticsRevoked(rows: readonly LedgerConsent[], at: string): LedgerConsent[] {
+  return rows.map((row) => (isLiveAnalytics(row) ? { ...row, revokedAt: at } : row));
+}
+
+/** The analytics revokes a ledger answer shows, as a grant made against it is ordered after. */
+export interface AnalyticsRevokesSeen {
+  /** The revoked analytics rows (own or carried): the revokes the person had seen. */
+  readonly ids: readonly number[];
+  /** The latest of their server instants, in ms, or null when there is none it can read. */
+  readonly latestAt: number | null;
+}
+
+function isRevokedAnalytics(row: LedgerConsent): row is LedgerConsent & { readonly revokedAt: string } {
+  return row.kind === 'analytics' && row.app === CONSENT_APP && row.revokedAt !== null;
+}
+
+/**
+ * A ledger instant in ms. Postgres sends microseconds; they are cut to milliseconds, so the
+ * instant read is never later than the server's.
+ */
+export function ledgerMs(at: string): number | null {
+  const ms = Date.parse(at.replace(/(\.\d{3})\d+/, (_match, millis: string) => millis));
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * GOO-969: the revokes in `rows`. grant_consent refuses an analytics grant stamped no later than a
+ * revoke, comparing the device's clock with the server's; a grant is stamped after `latestAt` so a
+ * slow device clock never makes a re-enable look older than the revoke it follows.
+ */
+export function analyticsRevokesIn(rows: readonly LedgerConsent[]): AnalyticsRevokesSeen {
+  const revoked = rows.filter(isRevokedAnalytics);
+  const instants = revoked.flatMap((row) => {
+    const ms = ledgerMs(row.revokedAt);
+    return ms === null ? [] : [ms];
+  });
+  return {
+    ids: revoked.map((row) => row.id),
+    latestAt: instants.length > 0 ? Math.max(...instants) : null,
+  };
+}
+
+/**
+ * GOO-969: `rows` hold an analytics revoke a grant's maker had not seen (`seen`, the ids it saw
+ * revoked). The grant came before that revoke, whatever either clock says, so the revoke wins.
+ */
+export function hasUnseenAnalyticsRevoke(rows: readonly LedgerConsent[], seen: readonly number[]): boolean {
+  return rows.some((row) => isRevokedAnalytics(row) && !seen.includes(row.id));
 }

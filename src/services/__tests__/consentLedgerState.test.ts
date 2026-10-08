@@ -66,6 +66,11 @@ describe('classifyLedgerError', () => {
     expect(classifyLedgerError({ message: 'processing_withdrawn [code=P0001]' })).toBe('withdrawn');
   });
 
+  it('names an analytics grant a later revoke superseded, raw or rendered', () => {
+    expect(classifyLedgerError({ code: 'P0001', message: 'analytics_grant_superseded' })).toBe('superseded');
+    expect(classifyLedgerError({ message: 'analytics_grant_superseded [code=P0001]' })).toBe('superseded');
+  });
+
   it('names the server refusing the grant itself', () => {
     for (const code of [
       'unknown_consent_disclosure',

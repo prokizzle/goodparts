@@ -27,13 +27,20 @@ import {
  */
 export const CLOUD_DISCLOSURE_SHA256 = '6b92866d019935433ce2685f6bdd4139eb97fa74917f52d3fc7d71c787a24583';
 
+/**
+ * Lowercase hex sha256 of `ANALYTICS_DISCLOSURE_TEXT` (analyticsDisclosure.ts, GOO-969): what an
+ * analytics grant attests it showed. analyticsDisclosure.test.ts holds it to the text and to the
+ * registry copy, and pins that file's whole source to ANALYTICS_CONSENT_VERSION, which is why the
+ * hash lives here rather than beside the text.
+ */
+export const ANALYTICS_DISCLOSURE_SHA256 = 'a81beed8193a5daf3469c465d887f7f53bb2b993e9a5761d69731977cfb2da39';
+
 /** The app column every GoodParts grant carries until the JWT has an app claim (GOO-857). */
 export const CONSENT_APP = 'goodparts';
 
 /**
- * `analytics` is read for the analytics consent gate (GOO-776, analyticsConsentState.ts). No build
- * registers an analytics disclosure yet, and the database's kind check does not admit one, so no
- * such row exists today; reading it now means the gate opens the day one is recorded.
+ * `analytics` is read for the analytics consent gate (GOO-776, analyticsConsentState.ts) and
+ * granted from the analytics consent UI (GOO-969, analyticsIntent.ts).
  */
 export type ConsentKind = 'collection' | 'sharing' | 'analytics';
 
@@ -58,9 +65,12 @@ export interface LedgerConsent {
  *   reinstated (reinstating does not re-grant). The server wins; the device grant goes.
  * - `rejected`: the server refused the grant itself (an unknown or retired disclosure, a hash that
  *   is not the registered text, a version not yet published). A release bug: report it, keep the grant, never block on it.
+ * - `superseded`: an analytics grant older than a revoke the ledger already holds for the account
+ *   (`analytics_grant_superseded`, GOO-969). Settled: the revoke wins, the device grant goes and is
+ *   never resent, and the gate stays closed.
  * - `transient`: anything else, including a session that moved. Keep the grant; retry.
  */
-export type LedgerFailure = 'missing_rpc' | 'withdrawn' | 'rejected' | 'transient';
+export type LedgerFailure = 'missing_rpc' | 'withdrawn' | 'superseded' | 'rejected' | 'transient';
 
 const REJECTIONS: ReadonlySet<string> = new Set([
   'unknown_consent_disclosure',
@@ -85,6 +95,7 @@ export function classifyLedgerError(error: unknown): LedgerFailure {
   if (typeof message !== 'string') return 'transient';
   const code = withoutPostgrestDetail(message);
   if (code === 'processing_withdrawn') return 'withdrawn';
+  if (code === 'analytics_grant_superseded') return 'superseded';
   return REJECTIONS.has(code) ? 'rejected' : 'transient';
 }
 

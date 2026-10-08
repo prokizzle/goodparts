@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react-native';
 import { useOnboardingFlow } from '../useOnboardingFlow';
 import { saveOnboardingProfile } from '../../services/onboardingProfile';
 import { markOnboardingComplete } from '../../services/onboardingState';
+import { TOTAL_ONBOARDING_STEPS } from '../../components/onboarding/onboardingCopy';
 
 const mockSeed = jest.fn(), mockReplace = jest.fn();
 // The store's load state gates the seed: finishOnboarding must never seed off a load that is
@@ -38,7 +39,7 @@ it('seeds after the answers are persisted, without waiting for the network to fi
 it.each(['skip', 'advance'] as const)('routes %s completion through the same seed gate', async action => {
   const { result } = await renderHook(() => useOnboardingFlow());
   if (action === 'advance') {
-    for (let i = 0; i < 7; i++) await act(async () => result.current.actions.advance());
+    for (let i = 0; i < TOTAL_ONBOARDING_STEPS - 1; i++) await act(async () => result.current.actions.advance());
   }
   await act(async () => result.current.actions[action]()); await flush();
   expect(mockSeed).toHaveBeenCalledTimes(1);

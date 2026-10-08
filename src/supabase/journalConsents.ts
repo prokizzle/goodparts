@@ -1,5 +1,5 @@
 /**
- * The server consent ledger's two client calls (GOO-893, backend migration 20261002000001). Import
+ * The server consent ledger's client calls (GOO-893, backend migration 20261002000001). Import
  * from './journal'. Parsing and error classification are pure, in services/consentLedgerState.ts;
  * the outbox that decides when to call is services/consentLedger.ts.
  */
@@ -38,7 +38,9 @@ function ledgerError(error: { message: string; code?: string | null }): ConsentL
 export function ledgerFailureOf(error: unknown): LedgerFailure {
   if (typeof error !== 'object' || error === null) return 'transient';
   const failure = (error as { ledgerFailure?: unknown }).ledgerFailure;
-  return failure === 'missing_rpc' || failure === 'withdrawn' || failure === 'rejected' ? failure : 'transient';
+  return failure === 'missing_rpc' || failure === 'withdrawn' || failure === 'superseded' || failure === 'rejected'
+    ? failure
+    : 'transient';
 }
 
 /** Records a grant for `expectedUid`'s session; resolves with the server's row (possibly an earlier one). */
@@ -86,4 +88,41 @@ export async function revokeConnectorSharingRpc(expectedUid: string): Promise<nu
   );
   if (error) throw ledgerError(error);
   return typeof data === 'number' ? data : 0;
+}
+
+/** What `revoke_analytics_consent` did (GOO-969). Instants are the server's, as Postgres sends them. */
+export interface AnalyticsRevokeReceipt {
+  /** When the off took force. */
+  readonly at: string;
+  /** The account's analytics-off marker it replaced; null when there was none. */
+  readonly previousAt: string | null;
+  /** The analytics rows it stamped: the account's own and those a claim carried to it. */
+  readonly stampedIds: readonly number[];
+}
+
+function toRevokeReceipt(data: unknown): AnalyticsRevokeReceipt | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const { at, previous_at: previousAt, stamped_ids: stampedIds } = data as Record<string, unknown>;
+  if (typeof at !== 'string' || (previousAt !== null && typeof previousAt !== 'string')) return null;
+  if (!Array.isArray(stampedIds) || !stampedIds.every((id) => Number.isSafeInteger(id))) return null;
+  return { at, previousAt, stampedIds: stampedIds as number[] };
+}
+
+/**
+ * GOO-969: the account holder turns analytics off. `revoke_analytics_consent` stamps the account's
+ * live analytics rows directly; unlike collection and sharing it files no processing withdrawal,
+ * so nothing else stops. A resend under the same `clientKey` replays the first answer. Resolves
+ * with what it did, or null for an answer it cannot read.
+ */
+export async function revokeAnalyticsConsentRpc(
+  expectedUid: string,
+  clientKey: string,
+): Promise<AnalyticsRevokeReceipt | null> {
+  await requireSupabaseSession();
+  const { data, error } = await withExpectedCaller(
+    supabase.rpc('revoke_analytics_consent', { p_app: CONSENT_APP, p_client_key: clientKey }),
+    expectedUid,
+  );
+  if (error) throw ledgerError(error);
+  return toRevokeReceipt(data);
 }

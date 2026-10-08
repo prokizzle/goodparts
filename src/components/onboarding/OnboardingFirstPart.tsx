@@ -13,7 +13,7 @@ interface OnboardingFirstPartProps {
   onComplete: (firstPart: string | null) => void;
 }
 
-const copy = STEP_COPY[5];
+const copy = STEP_COPY[6];
 
 export function OnboardingFirstPart({ onComplete }: OnboardingFirstPartProps) {
   const { colors } = useTheme();

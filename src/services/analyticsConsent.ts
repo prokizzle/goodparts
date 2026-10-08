@@ -9,13 +9,19 @@
  */
 import disclosureRegistry from './consent-disclosures.json';
 import {
+  analyticsRevokesIn,
   deriveAnalyticsConsent,
+  hasCarriedAnalyticsGrant,
+  hasUnseenAnalyticsRevoke,
   registeredAnalyticsVersions,
+  withAnalyticsReceipt,
+  withAnalyticsRevoked,
   type AnalyticsConsentState,
+  type AnalyticsRevokesSeen,
 } from './analyticsConsentState';
 import type { LedgerConsent } from './consentLedgerState';
 
-export type { AnalyticsConsentState };
+export type { AnalyticsConsentState, AnalyticsRevokesSeen };
 
 /**
  * What a sink is told with each state: the account the state belongs to, and whether it comes from
@@ -37,6 +43,11 @@ let transient = false;
 let account: string | null = null;
 let lastLedger: { readonly rows: readonly LedgerConsent[]; readonly processingWithdrawn: boolean } | null = null;
 let locallyDeclined = false;
+/** The account whose revoke this device made and the ledger has not recorded yet (GOO-969). */
+let revokePendingFor: string | null = null;
+/** How many times each account's pending revoke was set, so a stale reader can tell it moved. */
+let revokePendingGenerations: ReadonlyMap<string, number> = new Map();
+let ledgerListeners: readonly (() => void)[] = [];
 let listeners: readonly ((next: AnalyticsConsentState) => void)[] = [];
 let sink: AnalyticsConsentSink | null = null;
 
@@ -77,10 +88,15 @@ function commit(next: AnalyticsConsentState, nextTransient = false): void {
   for (const listener of listeners) listener(next);
 }
 
+function declinedNow(): boolean {
+  return locallyDeclined || (account !== null && revokePendingFor === account);
+}
+
 /** `unreadable`: the ledger was asked for this account and gave no answer. */
 function recompute(unreadable = false): void {
+  const declined = declinedNow();
   if (!lastLedger) {
-    commit(locallyDeclined ? 'declined' : 'none', unreadable && !locallyDeclined);
+    commit(declined ? 'declined' : 'none', unreadable && !declined);
     return;
   }
   commit(
@@ -88,7 +104,7 @@ function recompute(unreadable = false): void {
       rows: lastLedger.rows,
       registeredVersions: REGISTERED_VERSIONS,
       processingWithdrawn: lastLedger.processingWithdrawn,
-      locallyDeclined,
+      locallyDeclined: declined,
     }),
   );
 }
@@ -118,6 +134,7 @@ export function applyLedgerAnalyticsConsent(
   if (uid !== account) return;
   lastLedger = ledger;
   recompute(ledger === null);
+  for (const listener of ledgerListeners) listener();
 }
 
 /**
@@ -128,6 +145,83 @@ export function noteAnalyticsProcessingWithdrawn(uid: string): void {
   if (uid !== account) return;
   lastLedger = { rows: lastLedger?.rows ?? [], processingWithdrawn: true };
   recompute();
+}
+
+/**
+ * GOO-969: the person turned analytics off on this device for `uid`, and the ledger has not
+ * recorded it yet (`true`), or it has, or they turned it back on (`false`). While pending, capture
+ * for that account stops at once, whatever the last ledger answer said.
+ *
+ * `since`: the {@link analyticsRevokePendingGeneration} a caller read before it looked at storage.
+ * When the flag was set for `uid` after that, this answer is older than the one in force and is
+ * ignored, so a restore's stale read never undoes a toggle made while it waited.
+ */
+export function setAnalyticsRevokePending(uid: string, pending: boolean, since?: number): void {
+  if (since !== undefined && since !== analyticsRevokePendingGeneration(uid)) return;
+  revokePendingGenerations = new Map([...revokePendingGenerations, [uid, analyticsRevokePendingGeneration(uid) + 1]]);
+  if (pending) revokePendingFor = uid;
+  else if (revokePendingFor === uid) revokePendingFor = null;
+  recompute();
+}
+
+/** The count {@link setAnalyticsRevokePending}'s `since` is checked against, for `uid`. */
+export function analyticsRevokePendingGeneration(uid: string): number {
+  return revokePendingGenerations.get(uid) ?? 0;
+}
+
+/**
+ * `grant_consent`'s receipt for `uid`, added to the last ledger answer so the gate opens without
+ * waiting for the next read. Ignored for another account, or before the ledger has answered.
+ */
+export function noteAnalyticsGrantRecorded(uid: string, receipt: LedgerConsent): void {
+  if (uid !== account || !lastLedger) return;
+  lastLedger = { ...lastLedger, rows: withAnalyticsReceipt(lastLedger.rows, receipt) };
+  recompute();
+}
+
+/** `revoke_consent('analytics')` took force for `uid` at `at`: the last answer's rows follow. */
+export function noteAnalyticsRevoked(uid: string, at: string): void {
+  if (uid !== account || !lastLedger) return;
+  lastLedger = { ...lastLedger, rows: withAnalyticsRevoked(lastLedger.rows, at) };
+  recompute();
+}
+
+const NO_REVOKES_SEEN: AnalyticsRevokesSeen = { ids: [], latestAt: null };
+
+/**
+ * GOO-969: the analytics revokes the last ledger answer for `uid` shows, as a grant made now is
+ * ordered after. None for another account, no account, or before the ledger has answered.
+ */
+export function analyticsRevokesSeen(uid: string | null): AnalyticsRevokesSeen {
+  if (uid === null || uid !== account || !lastLedger) return NO_REVOKES_SEEN;
+  return analyticsRevokesIn(lastLedger.rows);
+}
+
+/**
+ * GOO-969: the last ledger answer for `uid` holds an analytics revoke a grant's maker had not
+ * seen (`seen`). False when there is no answer for `uid` to tell by: the server still checks.
+ */
+export function analyticsRevokeUnseen(uid: string, seen: readonly number[]): boolean {
+  if (uid !== account || !lastLedger) return false;
+  return hasUnseenAnalyticsRevoke(lastLedger.rows, seen);
+}
+
+/**
+ * The account to ask about analytics after a claim (GOO-969): its ledger, just read, holds a live
+ * grant a claim carried in and nothing of its own. Null otherwise.
+ */
+export function analyticsClaimAskDue(): string | null {
+  // A ledger answer is only ever held for the current account, so lastLedger implies one.
+  if (!lastLedger || state !== 'none') return null;
+  return hasCarriedAnalyticsGrant(lastLedger.rows) ? account : null;
+}
+
+/** Called after each ledger answer for the current account. Returns the unsubscribe. */
+export function onAnalyticsLedgerApplied(listener: () => void): () => void {
+  ledgerListeners = [...ledgerListeners, listener];
+  return () => {
+    ledgerListeners = ledgerListeners.filter((candidate) => candidate !== listener);
+  };
 }
 
 /** For the future consent UI: the person declined (or took back a decline) on this device. */
@@ -143,6 +237,9 @@ export function resetAnalyticsConsentForTests(): void {
   account = null;
   lastLedger = null;
   locallyDeclined = false;
+  revokePendingFor = null;
+  revokePendingGenerations = new Map();
+  ledgerListeners = [];
   listeners = [];
   sink = null;
 }

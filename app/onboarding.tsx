@@ -9,6 +9,7 @@ import { OnboardingIFSIntro } from '../src/components/onboarding/OnboardingIFSIn
 import { OnboardingHowItWorks } from '../src/components/onboarding/OnboardingHowItWorks';
 import { OnboardingTranscription } from '../src/components/onboarding/OnboardingTranscription';
 import { OnboardingPermissions } from '../src/components/onboarding/OnboardingPermissions';
+import { OnboardingAnalytics } from '../src/components/onboarding/OnboardingAnalytics';
 import { OnboardingFirstPart } from '../src/components/onboarding/OnboardingFirstPart';
 import { OnboardingFocus } from '../src/components/onboarding/OnboardingFocus';
 import { OnboardingFirstRecording } from '../src/components/onboarding/OnboardingFirstRecording';
@@ -27,7 +28,8 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
   // voice model warms in the background (see useOnboardingFlow). A prep failure is
   // handled at the retry-able record affordance, never as an onboarding dead end.
   // The transcription engine-select step only appears once cloud transcription is
-  // enabled; with the flag off the flow is one step shorter.
+  // enabled; with the flag off the flow is one step shorter. The analytics ask (GOO-969)
+  // follows permissions in both, and declining it never blocks.
   const steps = cloudTranscriptionEnabled()
     ? [
         <OnboardingWelcome onNext={advance} />,
@@ -35,6 +37,7 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
         <OnboardingHowItWorks onNext={advance} />,
         <OnboardingTranscription onNext={advance} />,
         <OnboardingPermissions onNext={advance} />,
+        <OnboardingAnalytics onNext={advance} />,
         <OnboardingFirstPart onComplete={selectFirstPart} />,
         <OnboardingFocus onSelect={selectFocus} />,
         <OnboardingFirstRecording
@@ -49,6 +52,7 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
         <OnboardingIFSIntro onNext={advance} />,
         <OnboardingHowItWorks onNext={advance} />,
         <OnboardingPermissions onNext={advance} />,
+        <OnboardingAnalytics onNext={advance} />,
         <OnboardingFirstPart onComplete={selectFirstPart} />,
         <OnboardingFocus onSelect={selectFocus} />,
         <OnboardingFirstRecording

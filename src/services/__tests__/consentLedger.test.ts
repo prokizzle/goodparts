@@ -42,6 +42,12 @@ jest.mock('../analyticsConsent', () => ({
   setAnalyticsConsentAccount: (uid: string | null) => mockSetAnalyticsAccount(uid),
   applyLedgerAnalyticsConsent: (uid: string, ledger: unknown) => mockApplyAnalyticsLedger(uid, ledger),
 }));
+const mockRestoreAnalytics = jest.fn(async (_uid: string) => {});
+const mockSendAnalytics = jest.fn(async (_uid: string, _hooks: unknown) => {});
+jest.mock('../analyticsLedgerOutbox', () => ({
+  restoreAnalyticsIntent: (uid: string) => mockRestoreAnalytics(uid),
+  sendAnalyticsIntent: (uid: string, hooks: unknown) => mockSendAnalytics(uid, hooks),
+}));
 jest.mock('../../supabase/journal', () => ({
   grantConsentRpc: jest.fn(),
   myConsents: jest.fn(),
@@ -364,5 +370,38 @@ describe('analytics consent (GOO-776)', () => {
     mockMine.mockRejectedValue(new Error('offline'));
     await syncConsentLedger('u1');
     expect(mockApplyAnalyticsLedger).toHaveBeenLastCalledWith('u1', null);
+  });
+});
+
+describe('the analytics answer\'s outbox (GOO-969)', () => {
+  it('restores the analytics intent before the gate reads the ledger, then sends it after the cloud grant', async () => {
+    await store({ u1: { at: 5, version: V } });
+    await syncConsentLedger('u1');
+    expect(mockRestoreAnalytics).toHaveBeenCalledWith('u1');
+    expect(mockRestoreAnalytics.mock.invocationCallOrder[0]).toBeLessThan(
+      mockApplyAnalyticsLedger.mock.invocationCallOrder[0],
+    );
+    expect(mockSendAnalytics).toHaveBeenCalledWith('u1', expect.anything());
+    expect(mockGrant.mock.invocationCallOrder[0]).toBeLessThan(mockSendAnalytics.mock.invocationCallOrder[0]);
+  });
+
+  it('reports a refused analytics answer once, as the cloud grant\'s are', async () => {
+    mockSendAnalytics.mockImplementation(async (_uid, hooks) => {
+      const { report } = hooks as { report: (failure: string, error: unknown) => void };
+      report('rejected', new Error('disclosure_mismatch'));
+      report('rejected', new Error('disclosure_mismatch'));
+    });
+    await flushConsentOutbox('u1');
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(captureException.mock.calls[0][1]).toEqual({ tags: { flow: 'consentLedger', reason: 'rejected' } });
+  });
+
+  it('stops sending analytics answers once a backend without the ledger answered', async () => {
+    mockSendAnalytics.mockImplementationOnce(async (_uid, hooks) => {
+      (hooks as { onMissing: (error: unknown) => void }).onMissing(failure('missing_rpc'));
+    });
+    await flushConsentOutbox('u1');
+    await flushConsentOutbox('u1');
+    expect(mockSendAnalytics).toHaveBeenCalledTimes(1);
   });
 });

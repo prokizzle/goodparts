@@ -191,4 +191,149 @@ describe('analyticsConsent', () => {
     consent.resetAnalyticsConsentForTests();
     expect(consent.analyticsConsentState()).toBe('none');
   });
+  // GOO-969: a revoke made on this device stops capture at once, for that account only, until
+  // the ledger has recorded it.
+  it('declines while a revoke is pending for the current account, and only that account', () => {
+    const consent = load();
+    consent.setAnalyticsConsentAccount('user-1');
+    consent.applyLedgerAnalyticsConsent('user-1', { rows: [grant()], processingWithdrawn: false });
+
+    consent.setAnalyticsRevokePending('user-1', true);
+    expect(consent.analyticsConsentState()).toBe('declined');
+
+    consent.setAnalyticsConsentAccount('user-2');
+    consent.applyLedgerAnalyticsConsent('user-2', { rows: [grant()], processingWithdrawn: false });
+    expect(consent.analyticsConsentState()).toBe('granted');
+
+    // Another account's clear leaves user-1's pending revoke alone.
+    consent.setAnalyticsRevokePending('user-2', false);
+    consent.setAnalyticsConsentAccount('user-1');
+    consent.applyLedgerAnalyticsConsent('user-1', { rows: [grant()], processingWithdrawn: false });
+    expect(consent.analyticsConsentState()).toBe('declined');
+
+    consent.setAnalyticsRevokePending('user-1', false);
+    expect(consent.analyticsConsentState()).toBe('granted');
+  });
+
+  it('applies a grant receipt for the current account at once, without reading the ledger again', () => {
+    const consent = load();
+    consent.setAnalyticsConsentAccount('user-1');
+    consent.applyLedgerAnalyticsConsent('user-1', { rows: [], processingWithdrawn: false });
+
+    consent.noteAnalyticsGrantRecorded('user-2', grant());
+    expect(consent.analyticsConsentState()).toBe('none');
+
+    consent.noteAnalyticsGrantRecorded('user-1', grant());
+    expect(consent.analyticsConsentState()).toBe('granted');
+  });
+
+  it('waits for the ledger before applying a receipt it has no answer to add to', () => {
+    const consent = load();
+    consent.setAnalyticsConsentAccount('user-1');
+    consent.noteAnalyticsGrantRecorded('user-1', grant());
+    expect(consent.analyticsConsentState()).toBe('none');
+  });
+
+  it('applies a recorded revoke at once, so clearing the pending revoke does not grant again', () => {
+    const consent = load();
+    consent.setAnalyticsConsentAccount('user-1');
+    consent.applyLedgerAnalyticsConsent('user-1', { rows: [grant()], processingWithdrawn: false });
+    consent.setAnalyticsRevokePending('user-1', true);
+
+    consent.noteAnalyticsRevoked('user-2', '2026-11-04T00:00:00Z');
+    consent.noteAnalyticsRevoked('user-1', '2026-11-04T00:00:00Z');
+    consent.setAnalyticsRevokePending('user-1', false);
+
+    expect(consent.analyticsConsentState()).toBe('withdrawn');
+  });
+
+  it('ignores a recorded revoke before the ledger has answered', () => {
+    const consent = load();
+    consent.setAnalyticsConsentAccount('user-1');
+    consent.noteAnalyticsRevoked('user-1', '2026-11-04T00:00:00Z');
+    expect(consent.analyticsConsentState()).toBe('none');
+  });
+
+  describe('the revokes a grant is ordered after (GOO-969)', () => {
+    it('reads them from the last answer for the current account only', () => {
+      const consent = load();
+      const none = { ids: [], latestAt: null };
+      expect(consent.analyticsRevokesSeen(null)).toEqual(none);
+      consent.setAnalyticsConsentAccount('user-1');
+      expect(consent.analyticsRevokesSeen('user-1')).toEqual(none);
+      consent.applyLedgerAnalyticsConsent('user-1', {
+        rows: [grant({ id: 4, revokedAt: '2026-11-04T00:00:00Z' })],
+        processingWithdrawn: false,
+      });
+      expect(consent.analyticsRevokesSeen('user-1')).toEqual({ ids: [4], latestAt: Date.parse('2026-11-04T00:00:00Z') });
+      expect(consent.analyticsRevokesSeen('user-2')).toEqual(none);
+    });
+
+    it('tells a revoke a grant\'s maker had not seen, only with an answer for that account', () => {
+      const consent = load();
+      expect(consent.analyticsRevokeUnseen('user-1', [])).toBe(false);
+      consent.setAnalyticsConsentAccount('user-1');
+      expect(consent.analyticsRevokeUnseen('user-1', [])).toBe(false);
+      consent.applyLedgerAnalyticsConsent('user-1', {
+        rows: [grant({ id: 4, revokedAt: '2026-11-04T00:00:00Z' })],
+        processingWithdrawn: false,
+      });
+      expect(consent.analyticsRevokeUnseen('user-1', [])).toBe(true);
+      expect(consent.analyticsRevokeUnseen('user-1', [4])).toBe(false);
+      expect(consent.analyticsRevokeUnseen('user-2', [])).toBe(false);
+    });
+  });
+
+  describe('the ask after a claim', () => {
+    it('is due for the account whose only analytics grant was carried in by a claim', () => {
+      const consent = load();
+      expect(consent.analyticsClaimAskDue()).toBeNull();
+      consent.setAnalyticsConsentAccount('user-1');
+      expect(consent.analyticsClaimAskDue()).toBeNull();
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [], processingWithdrawn: false });
+      expect(consent.analyticsClaimAskDue()).toBeNull();
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [grant({ carried: true })], processingWithdrawn: false });
+      expect(consent.analyticsConsentState()).toBe('none');
+      expect(consent.analyticsClaimAskDue()).toBe('user-1');
+    });
+
+    it('is not due once the account answered for itself, or under a withdrawal, or unread', () => {
+      const consent = load();
+      consent.setAnalyticsConsentAccount('user-1');
+      consent.applyLedgerAnalyticsConsent('user-1', {
+        rows: [grant({ carried: true }), grant({ id: 2 })],
+        processingWithdrawn: false,
+      });
+      expect(consent.analyticsClaimAskDue()).toBeNull();
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [grant({ carried: true })], processingWithdrawn: true });
+      expect(consent.analyticsClaimAskDue()).toBeNull();
+      consent.applyLedgerAnalyticsConsent('user-1', null);
+      expect(consent.analyticsClaimAskDue()).toBeNull();
+    });
+
+    it('is not due once a revoke is recorded: revoke_consent retires the carried grant too', () => {
+      const consent = load();
+      consent.setAnalyticsConsentAccount('user-1');
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [grant({ carried: true })], processingWithdrawn: false });
+      expect(consent.analyticsClaimAskDue()).toBe('user-1');
+      consent.noteAnalyticsRevoked('user-1', '2026-11-04T00:00:00Z');
+      expect(consent.analyticsClaimAskDue()).toBeNull();
+      expect(consent.analyticsConsentState()).toBe('none');
+    });
+
+    it('tells ledger listeners after each answer for the current account, until they unsubscribe', () => {
+      const consent = load();
+      const listener = jest.fn();
+      const stop = consent.onAnalyticsLedgerApplied(listener);
+      consent.setAnalyticsConsentAccount('user-1');
+      consent.applyLedgerAnalyticsConsent('user-2', { rows: [], processingWithdrawn: false });
+      expect(listener).not.toHaveBeenCalled();
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [], processingWithdrawn: false });
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [], processingWithdrawn: false });
+      expect(listener).toHaveBeenCalledTimes(2);
+      stop();
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [], processingWithdrawn: false });
+      expect(listener).toHaveBeenCalledTimes(2);
+    });
+  });
 });

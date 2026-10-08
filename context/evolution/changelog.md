@@ -1,5 +1,55 @@
 # Changelog
 
+## 2026-10-08 — Analytics consent: onboarding step, Privacy & data toggle, ledger grant and revoke (GOO-969)
+
+- `analyticsDisclosure.ts` holds the analytics disclosure Nick signed on 2026-10-08, byte for byte
+  (`ANALYTICS_DISCLOSURE_TEXT`, `ANALYTICS_CONSENT_VERSION = '2026-10-08'`). Its sha256,
+  `ANALYTICS_DISCLOSURE_SHA256` (`a81beed8…da39`), lives in `consentLedgerState.ts`, and
+  `analyticsDisclosure.test.ts` holds the text, the hash and the generated registry row
+  (`consent-disclosures.json`, publishedAt `2026-10-08 07:54:28+00`) together and pins the
+  file's whole source to the version, like the cloud disclosure. `cloudDisclosure.ts` is
+  untouched. The registry row makes the gate's registered versions `['2026-10-08']`, so a
+  ledger grant of it now opens PostHog capture (decision 034).
+- Onboarding gains a step after permissions (`OnboardingAnalytics`, `STEP_COPY[5]`, nine steps,
+  eight with cloud transcription off). It shows the disclosure word for word and two answers,
+  Allow and Not now, that share one style (`AnalyticsConsentChoice`, `analyticsConsentStyles.ts`):
+  equally prominent, stacked, height floors rather than fixed heights for large text. Not now
+  moves on and records nothing. Allow stores the grant for the signed-in account (or, with no
+  session yet, unbound for the first account synced) and awaits `syncConsentLedger(uid)`,
+  bounded at 8 s (`ANALYTICS_LEDGER_WAIT_MS`); the step moves on whatever happens, and a grant
+  that did not land stays queued.
+- The queue (`analyticsIntentState.ts`, `analyticsIntentStore.ts`, key
+  `goodparts:analyticsConsentIntent`) is the cloud grant's outbox pattern: one unsent answer per
+  account, keyed `analytics:<version>:<at>`. `consentLedger` restores it before the gate reads the
+  ledger and sends it after the cloud grant (`analyticsLedgerOutbox.ts`, required lazily). A
+  receipt opens the gate at once (`noteAnalyticsGrantRecorded`); `processing_withdrawn` drops the
+  grant; a refusal is kept and reported once; a missing RPC stops sends until the account changes.
+- Settings › Privacy & data has a "Usage analytics" switch under GoodParts controls
+  (`AnalyticsConsentRow`). On opens the same disclosure in a sheet and grants only on Allow
+  (channel `app_settings`). Off revokes: `setAnalyticsRevokePending` stops capture before
+  anything is stored or sent, and the revoke goes to `revoke_analytics_consent('goodparts',
+  'analytics-revoke:<at>')` (`revokeAnalyticsConsentRpc`), held across relaunches until the ledger
+  records it. Every off has its own client key. The server's answer (`{at, previous_at,
+  stamped_ids}`, kept server-side in `profiles.analytics_revoke_receipt`) is the only thing that
+  credits this device's own off: a grant or a newer off that replaced an unrecorded off of this
+  device lists it (`afterRevokes`) and the outbox sends it first, so its stamped rows count as
+  seen, and the grant is re-timed past it only when `previous_at` was a marker the device knew.
+  The server instant is kept per account (`revokedAt`), so a re-enable is stamped after an off
+  that stamped no row, however slow the device clock runs. Any
+  withdrawal in force holds the switch off. The switch is shown whenever the screen has an
+  account, also while the withdrawals load or cannot be read (offline): then `paused` is `null`,
+  turning it off stays available (a revoke needs no network) and turning it on waits for them.
+  It is no longer remounted by each refresh.
+- After a claim: the gate still drops a carried grant. When the ledger shows a live carried
+  analytics row and nothing of the account's own, `AnalyticsClaimPrompt` (mounted in
+  `_layout.tsx`, after unlock, never during onboarding) asks once, and remembers the ask per uid
+  in the same store, whatever the answer. Not now (or a dismissal) also sends
+  `revoke_consent('analytics')`, which stamps the carried row too, so the answer sticks for the
+  account on every device and after a reinstall; `withAnalyticsRevoked` mirrors that locally.
+- Needs the backend half (`20261008…_analytics_consent.sql`): until it lands, grants are refused
+  as `unknown_consent_kind`, kept and reported once, and nothing is captured.
+- JS only under `src/` and `app/`, OTA-safe.
+
 ## 2026-10-08 — Insights tab shows progress toward the first insight, and each insight its evidence span (GOO-1007)
 
 - `insightProgress.ts`: before the first insight the empty state reads where the account stands

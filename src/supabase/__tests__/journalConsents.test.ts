@@ -13,7 +13,13 @@ jest.mock('../config', () => ({
   requireSupabaseSession: () => mockFake.requireSession().then(() => 'u1'),
 }));
 
-import { grantConsentRpc, ledgerFailureOf, myConsents, revokeConnectorSharingRpc } from '../journalConsents';
+import {
+  grantConsentRpc,
+  ledgerFailureOf,
+  myConsents,
+  revokeAnalyticsConsentRpc,
+  revokeConnectorSharingRpc,
+} from '../journalConsents';
 
 function callerHeader(call: FakeCall): unknown {
   return call.ops.find(([m, args]) => m === 'setHeader' && args[0] === EXPECTED_CALLER_HEADER)?.[1][1];
@@ -83,6 +89,9 @@ describe('grantConsentRpc', () => {
 
     mockFake.once(rpc('grant_consent'), { error: { message: 'disclosure_mismatch', code: '22023' } });
     expect(ledgerFailureOf(await grantConsentRpc(request, 'u1').catch((e: unknown) => e))).toBe('rejected');
+
+    mockFake.once(rpc('grant_consent'), { error: { message: 'analytics_grant_superseded', code: 'P0001' } });
+    expect(ledgerFailureOf(await grantConsentRpc(request, 'u1').catch((e: unknown) => e))).toBe('superseded');
   });
 
   it('refuses a receipt it cannot read', async () => {
@@ -128,6 +137,48 @@ describe('revokeConnectorSharingRpc', () => {
     expect(ledgerFailureOf(await revokeConnectorSharingRpc('u1').catch((e: unknown) => e))).toBe(
       'missing_rpc',
     );
+  });
+});
+
+describe('revokeAnalyticsConsentRpc (GOO-969)', () => {
+  const answer = {
+    at: '2026-10-09T00:00:00.123456+00:00',
+    previous_at: '2026-10-08T00:00:00+00:00',
+    stamped_ids: [5, 7],
+  };
+
+  it('turns the stated account’s analytics off for GoodParts under its client key, and reads what it did', async () => {
+    mockFake.on(rpc('revoke_analytics_consent'), { data: answer });
+
+    await expect(revokeAnalyticsConsentRpc('u1', 'analytics-revoke:9')).resolves.toEqual({
+      at: '2026-10-09T00:00:00.123456+00:00',
+      previousAt: '2026-10-08T00:00:00+00:00',
+      stampedIds: [5, 7],
+    });
+    const call = onlyCall('revoke_analytics_consent');
+    // Never a processing withdrawal: analytics is stamped directly, nothing else stops.
+    expect(call.args).toEqual([{ p_app: 'goodparts', p_client_key: 'analytics-revoke:9' }]);
+    expect(callerHeader(call)).toBe('u1');
+  });
+
+  it('reads no earlier marker and no stamped row as such', async () => {
+    mockFake.on(rpc('revoke_analytics_consent'), { data: { ...answer, previous_at: null, stamped_ids: [] } });
+    await expect(revokeAnalyticsConsentRpc('u1', 'k')).resolves.toEqual({
+      at: answer.at,
+      previousAt: null,
+      stampedIds: [],
+    });
+  });
+
+  it.each([7, null, { ...answer, at: 3 }, { ...answer, previous_at: 4 }, { ...answer, stamped_ids: 'x' },
+    { ...answer, stamped_ids: [1, 'x'] }])('reads an answer it cannot trust (%p) as no answer', async (data) => {
+    mockFake.on(rpc('revoke_analytics_consent'), { data });
+    await expect(revokeAnalyticsConsentRpc('u1', 'k')).resolves.toBeNull();
+  });
+
+  it('throws a classified error: a client key the server refuses', async () => {
+    mockFake.on(rpc('revoke_analytics_consent'), { error: { message: 'invalid_consent_client_key', code: '22023' } });
+    expect(ledgerFailureOf(await revokeAnalyticsConsentRpc('u1', 'k').catch((e: unknown) => e))).toBe('rejected');
   });
 });
 

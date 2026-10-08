@@ -33,6 +33,17 @@ const mockSyncConsentLedger = jest.fn(async (_uid: string) => {});
 jest.mock('../../../services/consentLedger', () => ({
   syncConsentLedger: (uid: string) => mockSyncConsentLedger(uid),
 }));
+const mockAnalyticsRow = jest.fn((_props: { uid: string; paused: boolean | null }) => null);
+const mockAnalyticsRowMounted = jest.fn();
+jest.mock('../AnalyticsConsentRow', () => {
+  const { useEffect } = jest.requireActual('react');
+  return {
+    AnalyticsConsentRow: (props: { uid: string; paused: boolean | null }) => {
+      useEffect(() => mockAnalyticsRowMounted(), []);
+      return mockAnalyticsRow(props);
+    },
+  };
+});
 const mockLoadChatGpt = jest.fn(async (_uid: string) => [] as unknown[]);
 jest.mock('../../../services/chatgptConnection', () => ({
   loadChatGptGrants: (uid: string) => mockLoadChatGpt(uid),
@@ -201,6 +212,62 @@ describe('PrivacyScreen account-wide controls', () => {
 
     expect(mockPush).toHaveBeenCalledWith('/settings/privacy-request');
     expect(screen.getByRole('link', { name: 'Email a privacy request instead' })).toBeTruthy();
+  });
+});
+
+describe('PrivacyScreen analytics toggle (GOO-969)', () => {
+  it('shows the toggle for the account the screen read, anonymous or not', async () => {
+    mockGetAccount.mockResolvedValue(ANONYMOUS);
+    await render(<PrivacyScreen />);
+    await waitFor(() => expect(mockAnalyticsRow).toHaveBeenLastCalledWith({ uid: ANON_UID, paused: false }));
+  });
+
+  it('holds it off while any withdrawal is in force, but not a reinstated one', async () => {
+    mockGetAccount.mockResolvedValue(SIGNED_IN);
+    mockActive.mockResolvedValue([
+      { scope: 'optional_sharing', requestedAt: 'x', requestedBy: SIGNED_IN_UID, effectiveAt: null, reinstatedAt: null },
+    ]);
+    await render(<PrivacyScreen />);
+    await waitFor(() => expect(mockAnalyticsRow).toHaveBeenLastCalledWith({ uid: SIGNED_IN_UID, paused: true }));
+
+    mockActive.mockResolvedValue([
+      { scope: 'collection', requestedAt: 'x', requestedBy: SIGNED_IN_UID, effectiveAt: null, reinstatedAt: 'y' },
+    ]);
+    mockAnalyticsRow.mockClear();
+    await render(<PrivacyScreen />);
+    await waitFor(() => expect(mockAnalyticsRow).toHaveBeenLastCalledWith({ uid: SIGNED_IN_UID, paused: false }));
+  });
+
+  it('is not shown without a session', async () => {
+    mockGetAccount.mockResolvedValue(NO_SESSION);
+    await render(<PrivacyScreen />);
+    expect(await screen.findByText('Sign in to manage account controls')).toBeTruthy();
+    expect(mockAnalyticsRow).not.toHaveBeenCalled();
+  });
+
+  it('stays, with the withdrawals unknown, when they could not be read: turning off needs no network', async () => {
+    mockGetAccount.mockResolvedValue(SIGNED_IN);
+    mockActive.mockRejectedValue(new Error('offline'));
+    await render(<PrivacyScreen />);
+    await waitFor(() => expect(screen.getByText(/couldn’t load your account controls/)).toBeTruthy());
+    expect(mockAnalyticsRow).toHaveBeenLastCalledWith({ uid: SIGNED_IN_UID, paused: null });
+  });
+
+  it('stays, with the withdrawals unknown, while they load, and is not remounted by a refresh', async () => {
+    mockGetAccount.mockResolvedValue(SIGNED_IN);
+    let finish: (rows: unknown[]) => void = () => {};
+    mockActive.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await render(<PrivacyScreen />);
+    await waitFor(() => expect(mockAnalyticsRow).toHaveBeenLastCalledWith({ uid: SIGNED_IN_UID, paused: null }));
+
+    await act(async () => finish([]));
+    await waitFor(() => expect(mockAnalyticsRow).toHaveBeenLastCalledWith({ uid: SIGNED_IN_UID, paused: false }));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Withdraw optional sharing' }));
+    await act(async () => confirmLastAlert());
+    await waitFor(() => expect(mockActive).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockAnalyticsRow).toHaveBeenLastCalledWith({ uid: SIGNED_IN_UID, paused: false }));
+    expect(mockAnalyticsRowMounted).toHaveBeenCalledTimes(1);
   });
 });
 

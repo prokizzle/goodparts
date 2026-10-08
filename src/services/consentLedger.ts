@@ -1,6 +1,7 @@
 /**
  * The device side of the server consent ledger (GOO-893): an outbox that sends the signed-in
- * account's cloud grant to `grant_consent`, and a restore that reconciles the device's grant with
+ * account's cloud grant to `grant_consent` (and, GOO-969, its unsent analytics answer, through
+ * analyticsLedgerOutbox.ts), and a restore that reconciles the device's grant with
  * `my_consents()` after a sign-in or a reinstall.
  *
  * The stored grant IS the outbox: a grant not yet acknowledged carries no `recorded` mark, and its
@@ -35,6 +36,11 @@ function supabaseEnabled(): boolean {
 
 function journal(): typeof import('../supabase/journal') {
   return require('../supabase/journal') as typeof import('../supabase/journal');
+}
+
+/** Required when used, like journal(): it pulls in AsyncStorage, which importers need not mock. */
+function analyticsOutbox(): typeof import('./analyticsLedgerOutbox') {
+  return require('./analyticsLedgerOutbox') as typeof import('./analyticsLedgerOutbox');
 }
 
 /** Failures already reported this session: a missing RPC or a release bug, once each, not per send. */
@@ -102,8 +108,16 @@ async function sendGrant(uid: string): Promise<void> {
   }
 }
 
+const analyticsHooks = { onMissing: noteMissingLedger, report: reportOnce };
+
+/** `uid`'s unsent analytics answer (GOO-969), after the cloud grant. */
+async function sendAnalytics(uid: string): Promise<void> {
+  if (ledgerMissing) return;
+  await analyticsOutbox().sendAnalyticsIntent(uid, analyticsHooks);
+}
+
 /**
- * Sends `uid`'s unacknowledged grant, if it has one. Only for the account signed in now: another
+ * Sends `uid`'s unacknowledged grants (cloud, then analytics), if it has any. Only for the account signed in now: another
  * account's grant waits until it signs in again. Never rejects. A no-op without the Supabase backend.
  */
 export function flushConsentOutbox(uid: string | null | undefined): Promise<void> {
@@ -112,6 +126,7 @@ export function flushConsentOutbox(uid: string | null | undefined): Promise<void
   const promise: Promise<void> = serially(async () => {
     if (queuedFlush?.promise === promise) queuedFlush = null;
     await sendGrant(uid);
+    await sendAnalytics(uid);
   });
   queuedFlush = { uid, promise };
   return promise;
@@ -124,6 +139,9 @@ async function restore(uid: string): Promise<void> {
     // same bind without awaiting it; reconciling before it lands would miss a server revoke of the
     // grant the bind is about to assign, and the outbox would then send it. Idempotent.
     await bindUnboundCloudConsent(uid);
+    // GOO-969: an analytics grant given with no account is this one's, and a revoke not yet
+    // recorded keeps capture stopped whatever the ledger is about to say.
+    await analyticsOutbox().restoreAnalyticsIntent(uid);
     const { myConsents, activeProcessingWithdrawals } = journal();
     const [rows, withdrawals] = await Promise.all([myConsents(uid), activeProcessingWithdrawals(uid)]);
     const withdrawn = activeProcessingWithdrawal(withdrawals, 'collection') !== null;

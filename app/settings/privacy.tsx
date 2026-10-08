@@ -6,6 +6,7 @@ import { Spacing } from '../../src/design-tokens/spacing';
 import { SettingsScreen, SettingsCard } from '../../src/components/settings/SettingsScreen';
 import { GoodPartsIcon, type GoodPartsIconName } from '../../src/components/GoodPartsIcon';
 import { ChatGptConnectionCard } from '../../src/components/settings/ChatGptConnectionCard';
+import { AnalyticsConsentRow } from '../../src/components/settings/AnalyticsConsentRow';
 
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { HEALTH_PRIVACY_URL, PRIVACY_REQUEST_URL } from '../../src/services/cloudDisclosure';
@@ -197,6 +198,16 @@ export default function PrivacyScreen() {
               </View>
             );
           }) : null}
+          {/* GOO-969: analytics, granted and revoked here. Any withdrawal in force also stops it
+              (decision 034), so the toggle is off and held while one is. It stays mounted while the
+              withdrawals load or fail to (paused null): turning it off needs no network, only
+              turning it on waits for them. */}
+          {account?.uid ? (
+            <AnalyticsConsentRow
+              uid={account.uid}
+              paused={loadingWithdrawals || withdrawalError ? null : withdrawals.some((row) => row.reinstatedAt === null)}
+            />
+          ) : null}
           {withdrawalError ? <Text style={[type.caption, { color: colors.errorText }]}>{withdrawalError}</Text> : null}
         </View>
       </SettingsCard>
