@@ -114,3 +114,29 @@ export function isTransientPushTokenServiceError(value: unknown): boolean {
     /received:\s*5\d\d\b/.test(m)
   );
 }
+
+/** What a dropped connection says, from fetch on either platform, or supabase-js wrapping it. */
+const TRANSPORT_MESSAGE = /network request failed|failed to fetch|fetch failed|timed out|aborted/i;
+
+/**
+ * True when the request never got a server answer: a thrown fetch TypeError, or supabase-js's
+ * wrapping of one (a message and no PostgREST code). The device is offline or the connection
+ * dropped, which is not a bug and must not be a Sentry event on a read that runs on every
+ * foreground.
+ */
+export function isTransportError(error: unknown): boolean {
+  if (error instanceof TypeError) return true;
+  return isTransportMessage(error);
+}
+
+/**
+ * Narrower than {@link isTransportError}: only an error whose message is a dropped connection,
+ * never a bare TypeError. For call sites whose `try` also runs local code, where a TypeError is
+ * more likely a bug than the network (GOO-968).
+ */
+export function isTransportMessage(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || Array.isArray(error)) return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  if (typeof code === 'string' && code.length > 0) return false;
+  return typeof message === 'string' && TRANSPORT_MESSAGE.test(message);
+}

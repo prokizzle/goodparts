@@ -241,3 +241,17 @@ describe('isTransientPushTokenServiceError (GOO-509)', () => {
     expect(isTransientPushTokenServiceError({ code: 504 })).toBe(false);
   });
 });
+
+describe('isTransportMessage', () => {
+  const { isTransportMessage } = require('../errors') as typeof import('../errors');
+  it('accepts a dropped-connection message, wrapped or a TypeError', () => {
+    expect(isTransportMessage(new Error('Error: fetch failed: The network connection was lost.'))).toBe(true);
+    expect(isTransportMessage(new TypeError('Network request failed'))).toBe(true);
+  });
+  it('rejects a bare TypeError from code, a PostgREST code, and non-objects', () => {
+    expect(isTransportMessage(new TypeError("Cannot read properties of undefined (reading 'x')"))).toBe(false);
+    expect(isTransportMessage({ code: 'PGRST301', message: 'fetch failed' })).toBe(false);
+    expect(isTransportMessage('fetch failed')).toBe(false);
+    expect(isTransportMessage(null)).toBe(false);
+  });
+});

@@ -44,22 +44,7 @@ export function securityNoticeFailure(error: unknown): SecurityNoticeFailure {
   return 'failed';
 }
 
-/** What a dropped connection says, from fetch on either platform, or supabase-js wrapping it. */
-const TRANSPORT_MESSAGE = /network request failed|failed to fetch|fetch failed|timed out|aborted/i;
-
-/**
- * True when the request never got a server answer: a thrown fetch TypeError, or supabase-js's
- * wrapping of one (a message and no PostgREST code). The device is offline or the connection
- * dropped, which is not a bug and must not be a Sentry event on a read that runs on every
- * foreground.
- */
-export function isTransportError(error: unknown): boolean {
-  if (error instanceof TypeError) return true;
-  if (!isRecord(error)) return false;
-  const { code, message } = error;
-  if (typeof code === 'string' && code.length > 0) return false;
-  return typeof message === 'string' && TRANSPORT_MESSAGE.test(message);
-}
+export { isTransportError } from '../utils/errors';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

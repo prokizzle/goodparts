@@ -305,6 +305,22 @@ describe('syncConsentLedger', () => {
     expect(captureException.mock.calls[0][1]).toEqual({ tags: { flow: 'consentLedger', reason: 'restore' } });
   });
 
+  it('does not report a restore that lost its connection (GOO-968)', async () => {
+    mockWithdrawals.mockRejectedValue(
+      new Error('Error: fetch failed: UnexpectedException: The network connection was lost. [details]'),
+    );
+    await syncConsentLedger('u1');
+    mockMine.mockRejectedValue(new TypeError('Network request failed'));
+    await syncConsentLedger('u1');
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('still reports a TypeError that is not a dropped connection (GOO-968)', async () => {
+    mockWithdrawals.mockRejectedValue(new TypeError("Cannot read properties of undefined (reading 'x')"));
+    await syncConsentLedger('u1');
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
   it('sends each grant that lands afterwards for the account synced last', async () => {
     await syncConsentLedger('u1');
     await syncConsentLedger('u2');

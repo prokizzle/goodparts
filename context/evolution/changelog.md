@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-08 — Consent ledger restore: a dropped connection is not a Sentry error (GOO-968)
+
+- `consentLedger` restore no longer reports a transport failure (`fetch failed`, `network request
+  failed`, timed out, aborted, or a thrown `TypeError`). It runs on every foreground, so a lost
+  connection while backgrounded paged as GOODPARTS-IOS-1T. The next foreground retries, and
+  analytics still fails closed. `isTransportError` moves from `securityNoticeRpc.ts` to
+  `utils/errors.ts` and is shared (re-exported there). src only, OTA-safe.
+
 ## 2026-10-08 — Analytics consent: onboarding step, Privacy & data toggle, ledger grant and revoke (GOO-969)
 
 - `analyticsDisclosure.ts` holds the analytics disclosure Nick signed on 2026-10-08, byte for byte

@@ -13,6 +13,7 @@
  * a send and then undoes that send's acknowledgement.
  */
 import * as Sentry from '@sentry/react-native';
+import { isTransportMessage } from '../utils/errors';
 import { AppState } from 'react-native';
 import {
   applyConsentLedgerUpdate,
@@ -156,7 +157,8 @@ async function restore(uid: string): Promise<void> {
     applyLedgerAnalyticsConsent(uid, null);
     // No ledger (an older database), or no answer: the device keeps what it holds, as before.
     if (journal().ledgerFailureOf(error) === 'missing_rpc') noteMissingLedger(error);
-    else reportOnce('restore', error);
+    // A dropped connection is the network, not a bug: the next foreground retries (GOO-968).
+    else if (!isTransportMessage(error)) reportOnce('restore', error);
   }
 }
 
