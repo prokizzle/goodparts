@@ -5,6 +5,9 @@ it('speaks summary then distinct detail without formatting or citation ordinals'
     detailBody: '# Notice\n1. [A pause](https://example.com) (entry 3)\n> helps `you`.' }))
     .toBe('Rest helps. Notice A pause helps you.');
   expect(insightSpeechText({ body: ' Same. ', detailBody: 'Same.' })).toBe('Same.');
+  // GOO-1010: a citation the text already parenthesized drops whole — no empty "()" is read.
+  expect(insightSpeechText({ body: 'It recurs ([entry:12345678-1234-1234-1234-123456789012], [entry:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee]).' }))
+    .toBe('It recurs.');
   expect(insightSpeechText({ body: '' })).toBe('');
 });
 

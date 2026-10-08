@@ -9,7 +9,7 @@ import { ReflectButton } from '../../src/components/ReflectButton';
 import { SelectableReflectText } from '../../src/components/SelectableReflectText';
 import { evidenceCaption, evidenceLabel } from '../../src/components/journal/insightEvidenceSelectors';
 import { currentInsight, insightDetailParagraphs } from '../../src/components/journal/insightDetailSelectors';
-import { entryRefLabel, splitEntryRefs } from '../../src/components/journal/insightRefs';
+import { CITATION_SEPARATOR, entryRefLabel, splitCitations } from '../../src/components/journal/insightRefs';
 import { InlineError, LOADING_REGION_A11Y, SectionHead, PressableSurface, Skeleton } from '../../src/components/primitives';
 import { Typography } from '../../src/design-tokens/typography';
 import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
@@ -139,10 +139,12 @@ export default function InsightDetail() {
             model is told not to repeat the summary in the detail.
             GOO-455: entry-citation tokens render as tappable links labeled from
             the cited entry (title, else date); legacy "(entry N)" prose falls
-            through as plain text. */}
+            through as plain text. GOO-1010: each citation group reads as a
+            parenthetical, "(Title A; Title B)" — the parentheses and separators
+            are plain text, outside the underlined links. */}
         {insightDetailParagraphs(insight).map((paragraph, index) => {
           const paragraphStyle = [type.body, styles.detail, index === 0 && styles.summaryLead];
-          const segments = splitEntryRefs(paragraph);
+          const segments = splitCitations(paragraph);
           if (segments.length === 1 && segments[0].kind === 'text') {
             return (
               <SelectableReflectText
@@ -158,16 +160,26 @@ export default function InsightDetail() {
             <Text key={index === 0 ? 'summary' : 'expanded'} style={paragraphStyle}>
               {segments.map((segment, si) => {
                 if (segment.kind === 'text') return <Text key={si}>{segment.text}</Text>;
-                const label = entryRefLabel(segment.id, insight.evidence);
                 return (
-                  <Text
-                    key={si}
-                    style={{ color: colors.accentText, textDecorationLine: 'underline' }}
-                    accessibilityRole="link"
-                    accessibilityLabel={`Open the entry: ${label}`}
-                    onPress={() => router.push({ pathname: '/entry/[id]', params: { id: segment.id } })}
-                  >
-                    {label}
+                  <Text key={si}>
+                    {segment.wrap ? '(' : null}
+                    {segment.ids.map((entryId, ri) => {
+                      const label = entryRefLabel(entryId, insight.evidence);
+                      return (
+                        <Text key={entryId}>
+                          {ri > 0 ? CITATION_SEPARATOR : null}
+                          <Text
+                            style={styles.citationLink}
+                            accessibilityRole="link"
+                            accessibilityLabel={`Open the entry: ${label}`}
+                            onPress={() => router.push({ pathname: '/entry/[id]', params: { id: entryId } })}
+                          >
+                            {label}
+                          </Text>
+                        </Text>
+                      );
+                    })}
+                    {segment.wrap ? ')' : null}
                   </Text>
                 );
               })}
@@ -217,6 +229,7 @@ export default function InsightDetail() {
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
   missing: { flex: 1, backgroundColor: colors.background, paddingHorizontal: Spacing.screenHorizontal },
+  citationLink: { color: colors.accentText, textDecorationLine: 'underline' },
   loader: { marginTop: Spacing.xxxl, gap: Spacing.md },
   loadError: { marginTop: Spacing.xxxl },
   missingTitle: { marginTop: Spacing.xxl, color: colors.textPrimary },

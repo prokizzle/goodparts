@@ -140,16 +140,16 @@ describe('insightFields', () => {
     expect(fields.find((f) => f.id === 'detail')).toBeUndefined();
   });
 
-  it('flattens entry-citation tokens to evidence labels in copy text (GOO-455)', () => {
+  it('flattens entry-citation tokens to parenthesized evidence labels in copy text (GOO-455, GOO-1010)', () => {
     const id = '11111111-2222-3333-4444-555555555555';
     const fields = insightFields({
       title: 'Push and pull',
-      body: `crashed after [entry:${id}].`,
+      body: `crashed again [entry:${id}].`,
       detailBody: `it began [entry:${id}] and kept going.`,
       evidence: [{ id, title: 'Sunday scaries' }],
     });
-    expect(fields.find((f) => f.id === 'body')?.value).toBe('crashed after Sunday scaries.');
-    expect(fields.find((f) => f.id === 'detail')?.value).toBe('it began Sunday scaries and kept going.');
+    expect(fields.find((f) => f.id === 'body')?.value).toBe('crashed again (Sunday scaries).');
+    expect(fields.find((f) => f.id === 'detail')?.value).toBe('it began (Sunday scaries) and kept going.');
   });
 
   it('marks both halves as generated, because both are', () => {

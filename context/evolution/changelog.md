@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-10-08 — Entry citations read as a parenthetical (GOO-1010)
+
+- The worker turns "(entry N)" into an `[entry:<uuid>]` token and consumes the parentheses with
+  it, so the detail screen put a bare underlined title mid-sentence: "…pulling away Building a
+  case." `insightRefs.ts` now splits text into `text` and `refs` segments (`splitCitations`), and
+  both the detail screen and `plainEntryRefs` render each group as "(Title)", with adjacent tokens
+  (separated by whitespace, commas or semicolons, or already in one parenthesis) as
+  "(Title A; Title B)". Each title is its own link; the parentheses and `; ` are plain text,
+  outside the underline.
+- Parentheses that already wrap the group are consumed and re-added once, never doubled. A group
+  inside a wider parenthetical ("(see [entry:…])") is not wrapped again. An unknown id keeps the
+  "an earlier entry" fallback, parenthesized like any other. Legacy "(entry N)" prose and the
+  date-only "(2026-10-08)" citations since GOO-1005 have no token and stay as written.
+- A prose citation stays a noun: "In [entry:…], you…" reads "In Morning walk, you…", not
+  "In (Morning walk), you…". A bare token after a preposition or at the start of a sentence is
+  left bare; "and"/"or" between two bare groups keeps the first one's form. Elsewhere a bare
+  token is a legacy parenthetical and is wrapped.
+- `plainEntryRefs` (brief card, insights tab, copy/share) gives "(Title A; Title B)". Speech drops
+  a whole group, so an already-parenthesized citation no longer leaves an empty "()".
+- Render-time only: stored insights fix themselves. JS only under `src/` and `app/`, OTA-safe.
+- Decision [037](../decisions/037-insight-entry-citations.md) records GOO-455 and this amendment.
+
 ## 2026-10-08 — Consent modals hug their content (GOO-1008)
 
 - The cloud-transcription consent modal and the depth consent sheet are a `ScrollView` card capped

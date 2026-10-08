@@ -64,6 +64,73 @@ describe('InsightDetail', () => {
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/entry/[id]', params: { id: 'entry-1' } });
   });
 
+  it('renders citation tokens as parenthetical links with the parentheses outside the link (GOO-1010)', async () => {
+    const idA = '11111111-2222-3333-4444-555555555555';
+    const idB = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+    const cited = {
+      ...insight,
+      body: `It keeps pulling away [entry:${idA}].`,
+      detailBody: `It recurs ([entry:${idA}], [entry:${idB}]) and settles [entry:99999999-8888-7777-6666-555555555555].`,
+      evidence: [
+        { id: idA, title: 'Sunday scaries', summary: 'A pause.', createdAt: new Date('2026-08-09') },
+        { id: idB, title: 'Building a case', summary: 'A wall.', createdAt: new Date('2026-08-10') },
+      ],
+    };
+    mockStore.mockImplementation((selector: (state: unknown) => unknown) => selector({
+      insights: [cited],
+      markInsightRead: jest.fn(),
+      loadInsight: jest.fn(),
+    }));
+
+    await render(<InsightDetail />);
+
+    expect(screen.getByText('It keeps pulling away (Sunday scaries).')).toBeTruthy();
+    expect(screen.getByText('It recurs (Sunday scaries; Building a case) and settles (an earlier entry).')).toBeTruthy();
+    const links = screen.getAllByRole('link');
+    expect(links.map((link) => link.props.children)).toEqual([
+      'Sunday scaries', 'Sunday scaries', 'Building a case', 'an earlier entry',
+    ]);
+    await fireEvent.press(links[2]);
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/entry/[id]', params: { id: idB } });
+  });
+
+  it('wraps no extra parentheses around a citation already inside a parenthetical', async () => {
+    const idA = '11111111-2222-3333-4444-555555555555';
+    mockStore.mockImplementation((selector: (state: unknown) => unknown) => selector({
+      insights: [{
+        ...insight,
+        body: `It recurs (see [entry:${idA}]).`,
+        detailBody: undefined,
+        evidence: [{ id: idA, title: 'Sunday scaries', summary: 'A pause.', createdAt: new Date('2026-08-09') }],
+      }],
+      markInsightRead: jest.fn(),
+      loadInsight: jest.fn(),
+    }));
+
+    await render(<InsightDetail />);
+
+    expect(screen.getByText('It recurs (see Sunday scaries).')).toBeTruthy();
+  });
+
+  it('renders a prose-form citation as a bare linked noun, not a parenthetical (GOO-1010)', async () => {
+    const idA = '11111111-2222-3333-4444-555555555555';
+    mockStore.mockImplementation((selector: (state: unknown) => unknown) => selector({
+      insights: [{
+        ...insight,
+        body: `In [entry:${idA}], you compared conflict styles.`,
+        detailBody: undefined,
+        evidence: [{ id: idA, title: 'Morning walk', summary: 'A pause.', createdAt: new Date('2026-08-09') }],
+      }],
+      markInsightRead: jest.fn(),
+      loadInsight: jest.fn(),
+    }));
+
+    await render(<InsightDetail />);
+
+    expect(screen.getByText('In Morning walk, you compared conflict styles.')).toBeTruthy();
+    expect(screen.getByRole('link').props.children).toBe('Morning walk');
+  });
+
   it('fetches and marks a cold-linked insight read', async () => {
     const markInsightRead = jest.fn();
     const loadInsight = jest.fn().mockResolvedValue(insight);

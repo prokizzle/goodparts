@@ -1,9 +1,9 @@
 import { insightDetailParagraphs } from './insightDetailSelectors';
-import { splitEntryRefs } from './insightRefs';
+import { splitCitations } from './insightRefs';
 
 export function insightSpeechText(insight: { body: string; detailBody?: string }): string {
   return insightDetailParagraphs(insight).map((paragraph) =>
-    splitEntryRefs(paragraph).map((segment) => segment.kind === 'text' ? segment.text : '').join('')
+    splitCitations(paragraph).map((segment) => segment.kind === 'text' ? segment.text : '').join('')
       .replace(/\(?\bentr(?:y|ies)\s+\d+(?:\s*(?:,|and|–|-)\s*\d+)*\)?/gi, '')
       .replace(/^\s*```[^\n]*$/gm, '')
       // Tag-like only: `<[^>]*>` also ate ordinary prose comparisons ("a < b > c"), which
