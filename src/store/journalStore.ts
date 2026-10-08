@@ -5,7 +5,9 @@ import { addAppBreadcrumb } from '../services/sentry';
 import { collection, query, orderBy, limit, getDocs, getDoc, doc, updateDoc, Timestamp } from 'firebase/firestore';
 import { abandonFirebaseAuth, auth, db, ensureAuthenticated } from '../firebase/config';
 import { USE_SUPABASE, abandonSupabaseBootstrap, ensureSupabaseAuth, startFreshSession, supabase } from '../supabase/config';
-import { redeemPendingMergeClaim } from '../supabase/auth';
+import { isNativeSignInActive, redeemPendingMergeClaim } from '../supabase/auth';
+import { ensureBoundOnLaunch } from '../supabase/ensureBoundOnLaunch';
+import { startOwedBoundSessionRefresh } from '../supabase/sessionBind';
 import * as sb from '../supabase/journal';
 import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboardingProfile';
 import { shouldSeedPrompts } from './onboardingSeedGate';
@@ -96,6 +98,19 @@ export type { PendingTranscription } from './pendingTranscriptions';
  */
 const loads = createLoadSequencer();
 let bootstrapGeneration = 0;
+
+/**
+ * Starts the bind refresh owed (GOO-855) once the launch bind has settled, unless a native sign-in
+ * is running then (it stays owed for that sign-in's own bootstrap). Never throws.
+ */
+async function startOwedRefreshAfter(launchBind: Promise<unknown> | null): Promise<void> {
+  try {
+    await launchBind;
+  } catch {
+    // ensureBoundOnLaunch never throws; if it ever did, the owed refresh still starts.
+  }
+  startOwedBoundSessionRefresh(isNativeSignInActive);
+}
 
 /**
  * Counts loadMoreEntries requests, so a page that is dropped clears the footer spinner only while
@@ -283,6 +298,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       }
       set({ uid, isAuthenticated: true });
       addAppBreadcrumb('auth', USE_SUPABASE ? 'Supabase auth ready' : 'Firebase auth ready');
+      // Bind an anonymous session no sign-in bound (GOO-855). Not awaited, never throws, at most
+      // once per session per launch; the rules live in services/sessionBindLaunch.ts. A concurrent
+      // bootstrap on the same session gets the bind already in flight, so whichever bootstrap
+      // finishes waits for it. Kept so the refresh it may owe starts only after this bootstrap's
+      // own reads (see below).
+      const launchBind = USE_SUPABASE ? ensureBoundOnLaunch() : null;
       // Finish a merge that did not complete at sign-in — a crash, a kill or a
       // dropped connection between switching sessions and redeeming leaves the claim
       // waiting. BEFORE loadAll, so a successful retry means this bootstrap already
@@ -378,6 +399,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // one. Detail screens that refetched at the swap hold answers from before the rows moved.
       get().markAccountDataChanged();
       addAppBreadcrumb('journal', 'Journal data loaded');
+      // GOO-855: the refresh a sign-in or the launch bind owes starts only now, unawaited, once
+      // this bootstrap's auth read, claim redemption and load are done (and the launch bind has
+      // settled), and only if no native sign-in is running by then. A refresh that hangs holds
+      // auth-js's session lock, and none of those reads, nor a sign-in's, has a way past it; see
+      // sessionBind.ts.
+      if (USE_SUPABASE) void startOwedRefreshAfter(launchBind);
       // A claim this bootstrap could not settle gets follow-ups, and so do rows it moved that the
       // load above did not put on screen. This bootstrap is often the one straight after a deferred
       // sign-in, and a user who then stays in the app produces no return to the foreground or

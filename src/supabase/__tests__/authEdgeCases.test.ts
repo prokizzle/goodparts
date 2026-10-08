@@ -82,6 +82,13 @@ jest.mock('expo-secure-store', () => ({
   },
 }));
 jest.mock('../config', () => ({ supabase: mockSupabase }));
+// The bind call itself is pinned in authSessionBind.test.ts; here it only has to settle, except
+// where a test makes it slow to spend the stale budget.
+const mockBindMintedSession = jest.fn();
+jest.mock('../sessionBind', () => ({
+  bindMintedSession: (...a: unknown[]) => mockBindMintedSession(...a),
+  oweBoundSessionRefresh: () => undefined,
+}));
 jest.mock('../journal', () => ({
   claimAnonymousData: (...a: unknown[]) => mockClaimAnonymousData(...a),
   createMergeClaim: (...a: unknown[]) => mockCreateMergeClaim(...a),
@@ -144,6 +151,7 @@ beforeEach(() => {
   mockPendingTakeCount.mockResolvedValue(0);
   mockConsentWaitingTakeCount.mockResolvedValue(0);
   mockAdoptMergedTakes.mockResolvedValue(true);
+  mockBindMintedSession.mockResolvedValue('done');
   mockAdoptOwnerlessTakesFor.mockResolvedValue(undefined);
   mockSupabase.auth.getSession.mockResolvedValue(session(ANON));
   mockSupabase.auth.getUser.mockResolvedValue({ data: { user: PERM }, error: null });
@@ -330,6 +338,38 @@ describe('nativeSignIn: switching to an existing account', () => {
     await expect(deletion).resolves.toMatchObject({ residueKnown: false });
   });
 
+  // GOO-855: the run after the last step() is the switch, the 20s bind, the 75s claim RPC and the
+  // 20s re-own. A working merge that spends most of each bound must not be superseded: at 125s
+  // since its last step() (past the old 120s budget, inside NATIVE_SIGN_IN_STALE_MS) a second
+  // sign-in is refused at once, and the first completes.
+  it('does not supersede a working merge whose bind, claim and re-own run long', async () => {
+    jest.useFakeTimers();
+    existingAccount();
+    const resolveAfter = <T,>(ms: number, value: T) => new Promise<T>((done) => setTimeout(() => done(value), ms));
+    mockSupabase.auth.signInWithIdToken.mockImplementation(() =>
+      resolveAfter(15_000, { data: { user: PERM, session: { access_token: 'minted' } }, error: null }),
+    );
+    mockBindMintedSession.mockImplementation(() => resolveAfter(19_900, 'done'));
+    mockClaimAnonymousData.mockImplementation(() => resolveAfter(74_000, undefined));
+    mockAdoptMergedTakes.mockImplementation(() => resolveAfter(19_000, true));
+    const auth = loadAuth();
+    let first: unknown = 'pending';
+    void auth.nativeSignIn('apple').then((user) => { first = user; }, (e: unknown) => { first = e; });
+    await flush();
+    expect(mockSupabase.auth.signInWithIdToken).toHaveBeenCalledTimes(1);
+
+    await jest.advanceTimersByTimeAsync(125_000);
+    expect(first).toBe('pending');
+    const second = auth.nativeSignIn('apple').catch((e: unknown) => e);
+    await flush();
+    await expect(second).resolves.toMatchObject({ name: 'SignInBusyError', reason: 'sign-in' });
+    expect(mockCaptureMessage).not.toHaveBeenCalledWith('native sign-in superseded after a stall', expect.anything());
+
+    await jest.advanceTimersByTimeAsync(15_000);
+    expect(first).toEqual(PERM);
+    expect(mockAppleToken).toHaveBeenCalledTimes(1);
+  });
+
   it('names a stalled sign-in as the holder when a later one supersedes it and still finds the gate taken', async () => {
     jest.useFakeTimers();
     existingAccount();
@@ -337,7 +377,8 @@ describe('nativeSignIn: switching to an existing account', () => {
     mockSupabase.auth.signInWithIdToken.mockReturnValueOnce(new Promise(() => {}));
     void auth.nativeSignIn('apple').catch(() => {});
     await flush();
-    await jest.advanceTimersByTimeAsync(121_000);
+    // Just past NATIVE_SIGN_IN_STALE_MS (140s), so the second flow supersedes the first.
+    await jest.advanceTimersByTimeAsync(141_000);
 
     const second = auth.nativeSignIn('apple').catch((e: unknown) => e);
     await jest.advanceTimersByTimeAsync(15_000);

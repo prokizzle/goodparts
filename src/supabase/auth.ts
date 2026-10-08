@@ -58,6 +58,7 @@ import {
 import { claimAnonymousData, createMergeClaim } from './journal';
 import { isSessionMismatch, withExpectedCaller } from './expectedCaller';
 import { deleteAccount as runAccountDeletion } from './accountDeletion';
+import { bindMintedSession, oweBoundSessionRefresh, type BindEvidence, type BindSite } from './sessionBind';
 
 export { AccountSessionChangedError } from './accountDeletion';
 
@@ -88,11 +89,17 @@ const mergeClaimGate = createClaimGate();
 /**
  * How long a native sign-in may go without progress before a new one may supersede it; see
  * nativeSignIn. Above the longest bounded RUN between two progress marks, not just the longest
- * single step: after the last `step()` that is the 75s claim RPC plus the 20s re-own of the merged
- * account's queued takes behind it (GOO-526), so a flow that is working is never superseded.
- * Anything else added to that run has to stay inside this budget.
+ * single step: after the last `step()` that is the 20s session bind (GOO-855), the 75s claim RPC
+ * and the 20s re-own of the merged account's queued takes behind it (GOO-526), so a flow that is
+ * working is never superseded. No `step()` can go between them: it throws once superseded, and
+ * the switch has already happened. Anything else added to that run has to stay inside this budget.
+ *
+ * Not covered: the switch itself, `signInWithIdToken`, also runs after the last `step()` and has
+ * no bound of its own (auth-js takes no abort signal). A switch that hangs past this budget lets a
+ * second sign-in supersede a flow that may still complete. Bounding it is a separate change to
+ * sign-in timing, deliberately left out of GOO-855.
  */
-const NATIVE_SIGN_IN_STALE_MS = 120_000;
+const NATIVE_SIGN_IN_STALE_MS = 140_000;
 /**
  * The stale window while the native Apple/Google sheet is still up, when the user is the one being
  * waited on (a password, a 2FA prompt). Longer, but not unlimited: a sheet can fail to resolve at
@@ -104,10 +111,33 @@ const NATIVE_SIGN_IN_SHEET_STALE_MS = 600_000;
  * Both run under the claim gate, so an unanswered request would hold it.
  */
 const SIGN_IN_STEP_TIMEOUT_MS = 20_000;
+/*
+ * Session binding (GOO-855, ADR 022). Every session a sign-in mints is bound to GoodParts right
+ * after the mint, with the sign-in's own id_token and the access token of the session the mint
+ * returned: after linkIdentity, in signInWithoutClaim, in switchAndRedeemClaim before the claim is
+ * bound or redeemed, and after a failed switch that did land (failedSwitchError for a carrying
+ * account, bindSessionFailedSwitchSaved for an empty one, in switchAndRedeemClaim and in
+ * signInWithoutClaim alike). Claim redemption is an RPC and mints nothing. Each bind, its retries
+ * of a provider or auth outage included, is bounded by SIGN_IN_STEP_TIMEOUT_MS and never fails the
+ * sign-in; see sessionBind.ts for the failure policy. The refresh a 'done' bind owes is not part of
+ * any of that: nativeSignIn records it once the whole flow has settled, and the store's next
+ * bootstrap starts it, unawaited, after its own claim redemption and load (a stalled refresh holds
+ * auth-js's session lock, which those need). An anonymous session no sign-in bound is handled at
+ * launch (ensureBoundOnLaunch.ts), which asks isNativeSignInActive first.
+ */
 /** The bound on an auth session read made while holding the claim gate. */
 const SESSION_READ_TIMEOUT_MS = 15_000;
+/** Binds a session this sign-in minted, with the evidence given, under the step bound. Never throws. */
+type FlowBind = (session: Session | null | undefined, evidence: BindEvidence, site: BindSite) => Promise<void>;
+/** A FlowBind with this sign-in's own id_token as the evidence. */
+type BindSession = (session: Session | null | undefined, site: BindSite) => Promise<void>;
 /** The native sign-in running now, and when it last made progress; see nativeSignIn. */
 let activeSignIn: { lastProgressAt: number; staleAfterMs: number } | null = null;
+
+/** Whether a native sign-in is running now. The launch bind waits for it to finish. */
+export function isNativeSignInActive(): boolean {
+  return activeSignIn !== null;
+}
 /** Whether the claim gate is held by a sign-in rather than a retry, for the busy copy. */
 let gateHeldBySignIn = false;
 /** The gate holder a wedge was last reported for, so a wedge is one event rather than one per resume. */
@@ -579,7 +609,14 @@ async function strandedSignInState(): Promise<AnonymousDataAtRisk> {
  * A superseded flow can still wake up later, when its stalled request finally answers. So every
  * step that changes something first calls `step()`, which throws SignInSupersededError once a
  * newer flow has replaced this one: a superseded flow never switches the device to its account,
- * mints, or renames whatever account is live.
+ * mints, or renames whatever account is live. The one thing it still does is bind a session its
+ * late, successful link already saved, before it stops (GOO-855).
+ *
+ * A session bound 'done' during the flow is owed its one refresh here, after the flow has settled
+ * either way (GOO-855). Owed, not started: the store's next bootstrap starts it once its own reads
+ * have settled, so a hung refresh holds up neither this flow nor that bootstrap; see sessionBind.ts.
+ * Not while a newer flow is running: that one binds its own session and owes its refresh, and the
+ * next auto-refresh stamps this one's claim.
  */
 export async function nativeSignIn(
   provider: NativeProvider,
@@ -604,6 +641,13 @@ export async function nativeSignIn(
     mine.lastProgressAt = Date.now();
     mine.staleAfterMs = NATIVE_SIGN_IN_STALE_MS;
   };
+  const owed: { refresh: { session: Session; site: BindSite } | null } = { refresh: null };
+  const bindFlow: FlowBind = async (session, evidence, site) => {
+    if ((await bindMintedSession(session, evidence, site, SIGN_IN_STEP_TIMEOUT_MS)) === 'done') {
+      // 'done' implies a session: with none, bindMintedSession answers 'skipped'.
+      owed.refresh = { session: session as Session, site };
+    }
+  };
   try {
     if (admission === 'supersede') {
       Sentry.captureMessage('native sign-in superseded after a stall', {
@@ -611,12 +655,14 @@ export async function nativeSignIn(
         tags: { flow: 'nativeSignIn' },
       });
     }
-    return await signInWithNativeToken(provider, step, callbacks);
+    return await signInWithNativeToken(provider, step, bindFlow, callbacks);
   } finally {
+    const newerFlowRunning = activeSignIn !== null && activeSignIn !== mine;
     // Only its own record: a superseded flow that finishes late must not clear the one that
     // replaced it.
     if (activeSignIn === mine) activeSignIn = null;
     releaseRecording();
+    if (owed.refresh && !newerFlowRunning) oweBoundSessionRefresh(owed.refresh.session, owed.refresh.site);
   }
 }
 
@@ -624,11 +670,14 @@ async function signInWithNativeToken(
   provider: NativeProvider,
   /** Marks progress, and throws if a newer sign-in has superseded this one; see nativeSignIn. */
   step: () => void,
+  bindFlow: FlowBind,
   callbacks: { onAnonymousClaimed?: (uid: string) => void | Promise<void> },
 ): Promise<User | null> {
   let anonymousClaimed = false;
   const { token, accessToken, fullName } =
     provider === 'apple' ? await appleToken() : await googleToken();
+  // The bind sends the id_token alone; the Google access token stays with the sign-in.
+  const bindSession: BindSession = (session, site) => bindFlow(session, { provider, idToken: token }, site);
   // The sheet can take as long as the user needs; that is progress, not a stall.
   step();
 
@@ -643,10 +692,18 @@ async function signInWithNativeToken(
 
   let user: User | null = null;
   const { data: linkData, error: linkError } = await supabase.auth.linkIdentity(linkCredentials);
-  step();
+  try {
+    step();
+  } catch (e) {
+    // A link that succeeded after a newer flow superseded this one has already saved its session:
+    // bind that session (bounded, never throws), so it is not left unbound, then stop. Nothing
+    // else of this flow runs: no claim, no account read or rename, no re-own.
+    if (!linkError) await bindSession(extractSession(linkData), 'linkIdentity');
+    throw e;
+  }
   if (linkError) {
     if (!isIdentityAlreadyLinked(linkError)) throw linkError;
-    const result = await signInToExistingAccount(provider, token, accessToken, step);
+    const result = await signInToExistingAccount(provider, token, accessToken, step, bindSession);
     user = result.user;
     if (result.claimedUid) {
       anonymousClaimed = true;
@@ -660,6 +717,8 @@ async function signInWithNativeToken(
     // Runtime returns { user, session } for the id-token path (the declared
     // OAuth-web return type doesn't cover it), so read defensively.
     user = extractUser(linkData);
+    // The link minted a new, permanent session; bind it with this sign-in's id_token.
+    await bindSession(extractSession(linkData), 'linkIdentity');
   }
 
   // The link succeeded but its (loosely-typed) response didn't carry the
@@ -711,6 +770,7 @@ async function signInToExistingAccount(
   token: string,
   accessToken: string | undefined,
   step: () => void,
+  bindSession: BindSession,
 ): Promise<{ user: User | null; claimedUid?: string }> {
   const release = await mergeClaimGate.acquire(MERGE_CLAIM_GATE_WAIT_MS);
   if (!release) {
@@ -739,11 +799,11 @@ async function signInToExistingAccount(
     // when there is no journal to carry. For an empty account, claim failures are housekeeping.
     const carrying = shouldBlockExistingAccountSignIn(stranded.entryCount, stranded.pendingTakeCount);
     // No session means no anonymous account to delete, so there is nothing to mint for.
-    if (!carrying && !(await hasLocalSession())) return signInWithoutClaim(credentials);
+    if (!carrying && !(await hasLocalSession())) return signInWithoutClaim(credentials, bindSession);
 
     const claim = await prepareMergeClaim(stranded, carrying, step);
-    if (!claim) return signInWithoutClaim(credentials);
-    return await switchAndRedeemClaim(claim, credentials, carrying, step);
+    if (!claim) return signInWithoutClaim(credentials, bindSession);
+    return await switchAndRedeemClaim(claim, credentials, bindSession, carrying, step);
   } finally {
     // Released before the display-name update, which does not touch the claim.
     gateHeldBySignIn = false;
@@ -755,9 +815,25 @@ type PreparedMergeClaim = { sourceUid: string; token: string };
 
 async function signInWithoutClaim(
   credentials: Parameters<typeof supabase.auth.signInWithIdToken>[0],
+  bindSession: BindSession,
 ): Promise<{ user: User | null }> {
-  const { data, error } = await supabase.auth.signInWithIdToken(credentials);
-  if (error) throw error;
+  // A failed switch can follow a saved session: a listener threw, which auth-js either rethrows or,
+  // for an AuthError, returns as { error }. There is no claim here to settle, but a permanent session
+  // the switch saved is unbound without one bounded attempt; keep the original error either way.
+  const failed = async (original: unknown): Promise<never> => {
+    await bindSessionFailedSwitchSaved(bindSession);
+    throw original;
+  };
+  let signedIn: Awaited<ReturnType<typeof supabase.auth.signInWithIdToken>>;
+  try {
+    signedIn = await supabase.auth.signInWithIdToken(credentials);
+  } catch (e) {
+    return failed(e);
+  }
+  const { data, error } = signedIn;
+  if (error) return failed(error);
+  // Under the claim gate, so bounded like every other step here.
+  await bindSession(data.session, 'signInWithoutClaim');
   return { user: data.user };
 }
 
@@ -827,6 +903,7 @@ async function prepareMergeClaim(
 async function switchAndRedeemClaim(
   claim: PreparedMergeClaim,
   credentials: Parameters<typeof supabase.auth.signInWithIdToken>[0],
+  bindSession: BindSession,
   carrying: boolean,
   step: () => void,
 ): Promise<{ user: User | null; claimedUid?: string }> {
@@ -844,10 +921,12 @@ async function switchAndRedeemClaim(
   }
 
   // A failed switch may have changed the live session before a listener threw. Re-read it for a
-  // carrying account; for an empty account, drop the claim and keep the switch's original error.
+  // carrying account; for an empty account, drop the claim, bind a permanent session the switch
+  // may have saved, and keep the switch's original error.
   const switchFailed = async (original: unknown): Promise<unknown> => {
-    if (carrying) return failedSwitchError(sourceUid, token, original);
+    if (carrying) return failedSwitchError(sourceUid, token, original, bindSession);
     await removeClaim(token);
+    await bindSessionFailedSwitchSaved(bindSession);
     return original;
   };
   let switched: Awaited<ReturnType<typeof supabase.auth.signInWithIdToken>>;
@@ -859,6 +938,10 @@ async function switchAndRedeemClaim(
   if (switched.error) throw await switchFailed(switched.error);
   const user = switched.data.user;
   if (!user?.id) throw await switchFailed(new Error('signInWithIdToken returned no user'));
+
+  // Bind the session the switch just minted, while its id_token is fresh, before the claim work.
+  // Bounded, and never throws: a slow or refused bind must not cost the merge.
+  await bindSession(switched.data.session, 'switchAndRedeemClaim');
 
   // Bind before redemption so an interrupted attempt remains tied to this destination account. If
   // this write is not durable, the unbound-claim verdict still requires proof of the live account.
@@ -905,23 +988,24 @@ async function switchAndRedeemClaim(
  *   - Anything else, or unreadable: this sign-in's claim is left unbound, which keeps any
  *     anonymous session from redeeming it, and the original error stands.
  */
-async function failedSwitchError(sourceUid: string, claimToken: string, original: unknown): Promise<unknown> {
-  let live: User | null = null;
-  try {
-    // Under a deadline, like every read made under the claim gate. A timeout leaves the claim unbound.
-    const { data } = await withAbortDeadline(SESSION_READ_TIMEOUT_MS, () =>
-      supabase.auth.getSession(),
-    );
-    live = data.session?.user ?? null;
-  } catch {
-    live = null;
-  }
+async function failedSwitchError(
+  sourceUid: string,
+  claimToken: string,
+  original: unknown,
+  bindSession: BindSession,
+): Promise<unknown> {
+  // A timeout or failed read leaves the claim unbound.
+  const liveSession = await readLiveSessionAfterSwitch();
+  const live: User | null = liveSession?.user ?? null;
   if (live?.id === sourceUid) {
     await removeClaim(claimToken);
     return original;
   }
   if (live && isPermanentSessionUserFor(live, live.id)) {
     await bindClaim(claimToken, live.id);
+    // The failed switch returned no session; the live one is the only copy of what it minted. If
+    // it is not this token's session after all, the server refuses the bind, harmlessly.
+    await bindSession(liveSession, 'failedSwitch');
     Sentry.captureException(toError(original), {
       tags: { flow: 'signInWithIdToken', settled: 'switched' },
     });
@@ -930,10 +1014,41 @@ async function failedSwitchError(sourceUid: string, claimToken: string, original
   return original;
 }
 
+/**
+ * The live session after a failed switch, read under a deadline like every read made under the
+ * claim gate. Null when there is none, or when the read fails or times out.
+ */
+async function readLiveSessionAfterSwitch(): Promise<Session | null> {
+  try {
+    const { data } = await withAbortDeadline(SESSION_READ_TIMEOUT_MS, () => supabase.auth.getSession());
+    return data.session ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * An empty account's failed switch (carrying=false, with or without a claim): if signInWithIdToken
+ * saved a permanent session before a listener threw, that session is the device's now and only
+ * this sign-in's id_token can bind it, so make one bounded bind attempt on it. Never throws;
+ * anything else binds nothing. If it is not this token's session after all, the server refuses
+ * the bind, harmlessly.
+ */
+async function bindSessionFailedSwitchSaved(bindSession: BindSession): Promise<void> {
+  const liveSession = await readLiveSessionAfterSwitch();
+  const live = liveSession?.user ?? null;
+  if (live && isPermanentSessionUserFor(live, live.id)) await bindSession(liveSession, 'failedSwitch');
+}
+
 function extractUser(data: unknown): User | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as { user?: User | null; session?: Session | null };
   return d.user ?? d.session?.user ?? null;
+}
+
+function extractSession(data: unknown): Session | null {
+  if (typeof data !== 'object' || data === null) return null;
+  return (data as { session?: Session | null }).session ?? null;
 }
 
 function hasName(user: User): boolean {

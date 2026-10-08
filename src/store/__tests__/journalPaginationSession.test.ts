@@ -5,6 +5,7 @@ jest.mock('../../firebase/config', () => ({}));
 jest.mock('firebase/firestore', () => ({}));
 jest.mock('../../supabase/config', () => ({ USE_SUPABASE: true }));
 jest.mock('../../supabase/auth', () => ({}));
+jest.mock('../../supabase/ensureBoundOnLaunch', () => ({ ensureBoundOnLaunch: jest.fn(async () => 'no-session') }));
 jest.mock('../../supabase/journal', () => ({ loadMoreEntries: jest.fn() }));
 jest.mock('../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));

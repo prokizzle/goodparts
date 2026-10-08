@@ -22,6 +22,7 @@ jest.mock('../../supabase/config', () => ({
   supabase: { auth: { onAuthStateChange: jest.fn(() => ({ data: { subscription: { unsubscribe: jest.fn() } } })) } },
 }));
 jest.mock('../../supabase/auth', () => ({ redeemPendingMergeClaim: jest.fn() }));
+jest.mock('../../supabase/ensureBoundOnLaunch', () => ({ ensureBoundOnLaunch: jest.fn(async () => 'no-session') }));
 const mockScheduleAfter = jest.fn();
 jest.mock('../../services/mergeClaimRetry', () => ({
   createMergeClaimRetry: () => ({ run: jest.fn(), scheduleAfter: (...args: unknown[]) => mockScheduleAfter(...args), cancel: jest.fn() }),
@@ -234,4 +235,57 @@ it('releases the legacy Firebase auth attempt on the same path', async () => {
   } finally {
     Object.defineProperty(sbConfig, 'USE_SUPABASE', { value: true, configurable: true });
   }
+});
+
+// GOO-855: the launch bind's only production wiring. journalStore.ts is excluded from coverage,
+// so these assertions are what keep the call in place, after the uid is adopted, and Supabase-only.
+describe('launch bind (ensureBoundOnLaunch)', () => {
+  const launch = jest.requireMock('../../supabase/ensureBoundOnLaunch');
+
+  it('runs once after a Supabase bootstrap adopts the account', async () => {
+    const seen: Array<{ uid: string | null; isAuthenticated: boolean }> = [];
+    launch.ensureBoundOnLaunch.mockImplementation(async () => {
+      seen.push({ uid: state().uid, isAuthenticated: state().isAuthenticated });
+      return 'no-session';
+    });
+    await state().initialize();
+    expect(launch.ensureBoundOnLaunch).toHaveBeenCalledTimes(1);
+    expect(launch.ensureBoundOnLaunch).toHaveBeenCalledWith();
+    expect(seen).toEqual([{ uid: 'user', isAuthenticated: true }]);
+  });
+
+  it('is not run by a stale bootstrap, only by the restart against the live account', async () => {
+    const seen: Array<string | null> = [];
+    launch.ensureBoundOnLaunch.mockImplementation(async () => {
+      seen.push(state().uid);
+      return 'no-session';
+    });
+    config.ensureSupabaseAuth.mockImplementationOnce(async () => {
+      // A switch lands while the auth read is in flight: this bootstrap is stale.
+      state().syncAuthSession('other', 'SIGNED_IN');
+      return 'user';
+    });
+    config.ensureSupabaseAuth.mockResolvedValue('other');
+    await state().initialize();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(config.ensureSupabaseAuth).toHaveBeenCalledTimes(2);
+    expect(launch.ensureBoundOnLaunch).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual(['other']);
+  });
+
+  it('is not run on the legacy Firebase path', async () => {
+    const fb = jest.requireMock('../../firebase/config');
+    const firestore = jest.requireMock('firebase/firestore');
+    config.USE_SUPABASE = false;
+    fb.ensureAuthenticated.mockResolvedValue('firebase-user');
+    firestore.getDocs.mockResolvedValue({ docs: [] });
+    try {
+      await state().initialize();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(state().uid).toBe('firebase-user');
+      expect(launch.ensureBoundOnLaunch).not.toHaveBeenCalled();
+    } finally {
+      config.USE_SUPABASE = true;
+    }
+  });
 });

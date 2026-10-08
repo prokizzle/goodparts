@@ -78,6 +78,8 @@ jest.mock('expo-secure-store', () => ({
   },
 }));
 jest.mock('../config', () => ({ supabase: mockSupabase }));
+// The bind call itself is pinned in authSessionBind.test.ts; here it only has to settle.
+jest.mock('../sessionBind', () => ({ bindMintedSession: async () => 'done', oweBoundSessionRefresh: () => undefined }));
 jest.mock('../journal', () => ({
   claimAnonymousData: (...args: unknown[]) => mockClaimAnonymousData(...args),
   createMergeClaim: (...args: unknown[]) => mockCreateMergeClaim(...args),

@@ -25,6 +25,7 @@ jest.mock('../../supabase/config', () => ({
   supabase: { auth: { onAuthStateChange: jest.fn(() => ({ data: { subscription: { unsubscribe: jest.fn() } } })) } },
 }));
 jest.mock('../../supabase/auth', () => ({ redeemPendingMergeClaim: jest.fn() }));
+jest.mock('../../supabase/ensureBoundOnLaunch', () => ({ ensureBoundOnLaunch: jest.fn(async () => 'no-session') }));
 jest.mock('../../supabase/journal', () => ({}));
 jest.mock('../../services/onboardingProfile', () => ({
   getOnboardingProfile: jest.fn(),
