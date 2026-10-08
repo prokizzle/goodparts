@@ -41,6 +41,10 @@ export const makeStyles = (colors: Colors, type: ThemedTypography) =>
       maxHeight: '50%',
       ...Shadow.hero,
     },
+    // The sheet's only child. A ScrollView defaults to flexGrow 1, and under Yoga's default
+    // stretch errata that filled the 50% cap even with two rows (GOO-1008). 0 makes the sheet
+    // hug its rows; the default flexShrink 1 still caps a long menu at 50% and scrolls it.
+    scroll: { flexGrow: 0 },
     row: {
       minHeight: HitTarget,
       flexDirection: 'row',

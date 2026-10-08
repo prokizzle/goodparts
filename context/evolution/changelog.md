@@ -7,6 +7,10 @@
   empty space below the buttons. Their `card` styles now set `flexGrow: 0`, and `cardContent` drops
   `flexGrow: 1`. The cards fit their content, keep the 90% cap, and still scroll past it.
 - `consentPanelHeight.styles.test.ts` pins both, in light and dark.
+- `ContentMenu` (the shared copy/share sheet, 7 callers) had the same symptom by another route. Its
+  unstyled inner `ScrollView` kept `flexGrow: 1`, and under Yoga's default stretch errata it filled
+  the sheet's 50% cap even with two rows. The ScrollView now takes `styles.scroll` (`flexGrow: 0`).
+  A sweep of every modal and sheet cleared RelationshipPicker, MoreWaysSheet and RecordingSheet.
 
 ## 2026-10-07 — Layered cloud consent: version 2026-10-08 hashes the title, summary and full text (GOO-1003)
 

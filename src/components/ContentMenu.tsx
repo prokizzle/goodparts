@@ -146,7 +146,7 @@ export function ContentMenu({
           {/* Bottom inset added at render: the sheet sits on the screen edge, and on a
               device with a home indicator the last row would otherwise land inside it. */}
           <Pressable accessible={false} style={[styles.sheet, { paddingBottom: styles.sheet.paddingVertical + insets.bottom }]} onPress={() => {}}>
-            <ScrollView bounces={false}>
+            <ScrollView bounces={false} style={styles.scroll}>
               {fields.map((field) => (
                 <TouchableOpacity activeOpacity={ActiveOpacity}
                   key={field.id}

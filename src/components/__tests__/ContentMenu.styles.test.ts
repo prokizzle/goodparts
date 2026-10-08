@@ -76,3 +76,11 @@ it('keeps the explicit color overrides on every text style (GOO-435)', () => {
   expect(styles.rowBadge.color).toBe(Colors.textMuted);
   expect(styles.shareLabel.color).toBe(Colors.primary);
 });
+
+it('lets the sheet hug its rows instead of filling the 50% cap (GOO-1008)', () => {
+  for (const colors of [Colors, ColorsDark]) {
+    const styles = makeStyles(colors, makeTypography(colors));
+    expect(styles.scroll.flexGrow).toBe(0);
+    expect(styles.sheet.maxHeight).toBe('50%');
+  }
+});
