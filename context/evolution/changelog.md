@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-08 — Consent modals hug their content (GOO-1008)
+
+- The cloud-transcription consent modal and the depth consent sheet are a `ScrollView` card capped
+  at `maxHeight: '90%'`. A ScrollView defaults to `flexGrow: 1`, so both stretched to the cap with
+  empty space below the buttons. Their `card` styles now set `flexGrow: 0`, and `cardContent` drops
+  `flexGrow: 1`. The cards fit their content, keep the 90% cap, and still scroll past it.
+- `consentPanelHeight.styles.test.ts` pins both, in light and dark.
+
 ## 2026-10-07 — Layered cloud consent: version 2026-10-08 hashes the title, summary and full text (GOO-1003)
 
 - `cloudDisclosure.ts` exports `CLOUD_DISCLOSURE_TITLE`, `CLOUD_DISCLOSURE_SUMMARY`,

@@ -23,6 +23,9 @@ export const makeStyles = (colors: Colors) =>
       width: '100%',
       maxHeight: '90%',
       maxWidth: 420,
+      // A ScrollView defaults to flexGrow 1, which stretched the card to maxHeight with empty space.
+      // 0 makes it hug its content; maxHeight still caps it, and it scrolls past that.
+      flexGrow: 0,
       borderRadius: Radius.xxl,
       // GOO-442: the one modal-panel fill — in dark this is a visible lift
       // above the card, which the scrim alone cannot provide.
@@ -31,7 +34,6 @@ export const makeStyles = (colors: Colors) =>
     // The ScrollView's `contentContainerStyle`: padding lives here so it applies to the
     // scrollable content itself.
     cardContent: {
-      flexGrow: 1,
       padding: Spacing.xxl,
     },
     // The disclosure's own text styles live with CloudDisclosureNotice; here only its spacing.

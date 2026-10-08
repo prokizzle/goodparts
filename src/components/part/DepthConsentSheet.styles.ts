@@ -19,10 +19,13 @@ export const makeSheetStyles = (colors: Colors) =>
       width: '100%',
       maxHeight: '90%',
       maxWidth: 420,
+      // A ScrollView defaults to flexGrow 1, which stretched the card to maxHeight with empty space.
+      // 0 makes it hug its content; maxHeight still caps it, and it scrolls past that.
+      flexGrow: 0,
       borderRadius: Radius.xxl,
       backgroundColor: colors.surfaceOverlay,
     },
-    cardContent: { flexGrow: 1, padding: Spacing.xxl },
+    cardContent: { padding: Spacing.xxl },
     title: { marginBottom: Spacing.sm, color: colors.textPrimary },
     body: { marginBottom: Spacing.md, color: colors.textSecondary },
     stance: { marginBottom: Spacing.xxl, color: colors.textMuted },
