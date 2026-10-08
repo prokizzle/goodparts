@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-10-08 — Generated copy of the analysis error codes (GOO-1039 PR A)
+
+- New generated file `src/services/analysis-error-codes.json`, a byte-for-byte copy of
+  `backend/supabase/manifests/analysis-error-codes.json` written by
+  `scripts/generate-app-contracts.mjs` (`--check` fails on drift). It maps each closed analysis
+  error code to its fixed user copy. No app code reads it yet: the app still shows
+  `entries.analysis_error`, which the worker now fills with that fixed copy instead of free text,
+  so shipped bundles show plain sentences. Reading the code instead comes with decision 031's
+  app step. JSON only, outside the Expo fingerprint inputs, so OTA-safe.
+
 ## 2026-10-08 — Collection consent covers every upload, asked inline, never in a modal (GOO-918)
 
 - New collection disclosure `2026-10-08.2`: the title is now "Store and analyse your journal in
