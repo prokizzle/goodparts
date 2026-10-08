@@ -56,6 +56,11 @@ answers and opens the real prompt screen; the user still chooses when to tap
 Record. Exploring first also completes onboarding to Home. Recording,
 transcription and analysis are never a condition for app access.
 
+**Past writing can be brought in from the last screen.** On the Supabase backend it also
+offers **Bring in past writing**, which opens the import of another journal's export (see
+[Bringing In Past Writing](feature-journal-import.md)). It needs no microphone and is never a
+condition for finishing onboarding.
+
 **Whatever recording needs is prepared in the background.** If the chosen way of
 turning speech into text requires a one-time preparation, it starts as soon as
 onboarding opens and runs while the user reads. Finishing onboarding never waits
@@ -142,6 +147,7 @@ retried at the point of use.
 - [IFS parts](./feature-ifs-parts.md) — the vocabulary introduced in step 2
 - [Guided prompts](./feature-guided-prompts.md) — consumes the two onboarding answers
 - [Privacy controls](./feature-privacy-controls.md) — the lock and transcription choices offered here
+- [Bringing in past writing](./feature-journal-import.md) — offered from the last step
 - [Reminders](./feature-reminders.md) — the optional notification permission asked for here
 - [Subscription and trial](./feature-subscription-and-trial.md) — what happens after the free entries run out
 - [ADR 002: On-device transcription](../decisions/002-on-device-transcription.md) — the preparation warmed in the background

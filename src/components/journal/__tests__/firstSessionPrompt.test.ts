@@ -247,3 +247,125 @@ describe('a transcript that is only punctuation', () => {
     expect(out?.text).not.toContain('"…"');
   });
 });
+
+describe('firstSessionPrompt — after a journal import (GOO-784, GOO-621)', () => {
+  const IMPORTED = { id: 'imp1', status: 'enriched', title: 'Old notes', transcript: 'Synthetic past writing.', source: 'import' };
+  // The take as the feed maps it: its entry_parts by name. Prompts carry no payload, as the server
+  // writes them (only a quote-back carries a source entry, and that is always an older one).
+  const TAKE = { ...ENTRY, source: 'take', parts: [{ name: 'Caretaker' }] };
+  const CARETAKER = { id: 'p1', name: 'Caretaker' };
+  const KEPT_FROM_IMPORT = { id: 'p2', name: 'Critic' };
+
+  it('still fires for the first real take, however many imported entries sit beside it', () => {
+    const out = firstSessionPrompt(
+      input({
+        entries: [TAKE, IMPORTED, { ...IMPORTED, id: 'imp2' }],
+        parts: [CARETAKER, KEPT_FROM_IMPORT],
+        prompts: [{ id: 'pr1', text: 'What is the Caretaker protecting you from?', targetKind: 'part', targetId: 'p1' }],
+      }),
+    );
+    expect(out).toEqual({ id: 'pr1', text: 'What is the Caretaker protecting you from?', subject: { kind: 'part', id: 'p1' } });
+  });
+
+  it('matches the take’s part by name whatever its case or spacing', () => {
+    const out = firstSessionPrompt(
+      input({
+        entries: [{ ...TAKE, parts: [{ name: ' caretaker ' }] }, IMPORTED],
+        parts: [CARETAKER],
+      }),
+    );
+    expect(out?.id).toBe('pr1');
+  });
+
+  it('does not fire with imports alone: an import is not a first session', () => {
+    expect(firstSessionPrompt(input({ entries: [IMPORTED] }))).toBeNull();
+  });
+
+  it('does not fire once there are two takes, imports or not', () => {
+    expect(firstSessionPrompt(input({ entries: [TAKE, { ...TAKE, id: 'e2' }, IMPORTED] }))).toBeNull();
+  });
+
+  it('skips a prompt about a part the take is not linked to: it came from the imported writing', () => {
+    const out = firstSessionPrompt(
+      input({
+        entries: [TAKE, IMPORTED],
+        parts: [CARETAKER, KEPT_FROM_IMPORT],
+        prompts: [
+          { id: 'old', text: 'From the import', targetKind: 'part', targetId: 'p2' },
+          { id: 'take', text: 'From the take', targetKind: 'part', targetId: 'p1' },
+        ],
+      }),
+    );
+    expect(out?.id).toBe('take');
+  });
+
+  it('skips person prompts: no client row ties a person to the take', () => {
+    const out = firstSessionPrompt(
+      input({
+        entries: [TAKE, IMPORTED],
+        parts: [CARETAKER],
+        mentions: [{ id: 'm1' }],
+        prompts: [
+          { id: 'person', text: 'What is alive with Robin?', targetKind: 'person', targetId: 'm1' },
+          { id: 'take', text: 'From the take', targetKind: 'part', targetId: 'p1' },
+        ],
+      }),
+    );
+    expect(out?.id).toBe('take');
+  });
+
+  it('waits while the take has a part and no prompt names it yet', () => {
+    expect(
+      firstSessionPrompt(
+        input({
+          entries: [TAKE, IMPORTED],
+          parts: [CARETAKER, KEPT_FROM_IMPORT],
+          prompts: [{ id: 'old', text: 'From the import', targetKind: 'part', targetId: 'p2' }],
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('grounds in the take itself when it has no part of its own, whatever the import brought in', () => {
+    const out = firstSessionPrompt(
+      input({
+        entries: [{ ...TAKE, parts: undefined }, IMPORTED],
+        parts: [KEPT_FROM_IMPORT, { id: 'p3' }],
+        mentions: [{ id: 'm1' }],
+        prompts: [
+          { id: 'old', text: 'From the import', targetKind: 'part', targetId: 'p2' },
+          { id: 'person', text: 'What is alive with Robin?', targetKind: 'person', targetId: 'm1' },
+        ],
+      }),
+    );
+    expect(out).toEqual({ id: null, text: 'What more is there to “A restless evening”?', subject: { kind: 'entry', id: 'e1' } });
+  });
+
+  // A returning user's takes can sit below a full page of imports: every import is stamped at
+  // admission, so 20 imports fill the first page and the veteran's 25 takes are off it.
+  const TWENTY_IMPORTS = Array.from({ length: 20 }, (_, i) => ({ ...IMPORTED, id: `imp-${i}` }));
+  const at = (ms: number) => new Date(ms);
+
+  it('does not fire for a veteran whose older takes an import pushed off the page', () => {
+    const olderTakes = Array.from({ length: 25 }, (_, i) => ({ id: `old-${i}`, createdAt: at(i) }));
+    const out = firstSessionPrompt(
+      input({
+        entries: [TAKE, ...TWENTY_IMPORTS],
+        parts: [CARETAKER],
+        hasMoreEntries: true,
+        livedTakes: [{ id: TAKE.id, createdAt: at(100) }, ...olderTakes],
+      }),
+    );
+    expect(out).toBeNull();
+  });
+
+  it('does not fire on a page full of imports with more to load when the takes could not be read', () => {
+    expect(firstSessionPrompt(input({ entries: [TAKE, ...TWENTY_IMPORTS], parts: [CARETAKER], hasMoreEntries: true, livedTakes: null }))).toBeNull();
+  });
+
+  it('still fires for a new account whose server list holds just this take, or not yet even that', () => {
+    const page = { entries: [TAKE, ...TWENTY_IMPORTS], parts: [CARETAKER], hasMoreEntries: true };
+    expect(firstSessionPrompt(input({ ...page, livedTakes: [{ id: TAKE.id, createdAt: at(1) }] }))?.id).toBe('pr1');
+    expect(firstSessionPrompt(input({ ...page, livedTakes: [] }))?.id).toBe('pr1');
+  });
+});

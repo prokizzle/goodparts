@@ -15,7 +15,7 @@ import { PipelineJob } from '../../data/pipeline';
 // ---------------------------------------------------------------------------
 
 function makeState(
-  entries: Array<{ id: string; transcript: string; status: string; createdAt?: Date }> = [],
+  entries: Array<{ id: string; transcript: string; status: string; createdAt?: Date; source?: string }> = [],
   insights: Array<{ id: string; type: string; title: string; body: string; icon: string; accentColor: string; priority: number; isRead: boolean }> = [],
   parts: Array<{ id: string; name: string; roleCategory: string }> = [],
   mentions: Array<{ id: string; name: string }> = [],
@@ -68,6 +68,30 @@ it('selectEntryDates returns sorted Date values, oldest last', () => {
   const dates = selectEntryDates(state);
   expect(dates[0]).toEqual(newer);
   expect(dates[1]).toEqual(older);
+});
+
+it('selectEntryDates counts lived takes only, so an import never makes a streak (decision 017)', () => {
+  const imported = daysAgo(0);
+  const take = daysAgo(3);
+  const state = makeState([
+    { id: 'i', transcript: '', status: 'enriched', createdAt: imported, source: 'import' },
+    { id: 't', transcript: '', status: 'enriched', createdAt: take, source: 'take' },
+  ]);
+  expect(selectEntryDates(state)).toEqual([take]);
+});
+
+it('selectEntryDates keeps the takes an import pushed off the page, from the server list (GOO-784)', () => {
+  const imported = daysAgo(0);
+  const pageTake = daysAgo(0);
+  const offPage = daysAgo(1);
+  const state = {
+    ...makeState([
+      { id: 'i', transcript: '', status: 'enriched', createdAt: imported, source: 'import' },
+      { id: 'new', transcript: '', status: 'enriched', createdAt: pageTake, source: 'take' },
+    ]),
+    livedTakes: [{ id: 'new', createdAt: pageTake }, { id: 'old', createdAt: offPage }],
+  };
+  expect(selectEntryDates(state)).toEqual([pageTake, offPage]);
 });
 
 it('selectEntryDates filters out non-Date createdAt values', () => {

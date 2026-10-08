@@ -13,7 +13,9 @@ import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import * as Sentry from '@sentry/react-native';
 import { useJournalStore } from '../../src/store/journalStore';
 import { isRunningStatus, stageLabelForStatus } from '../../src/data/pipelineUtils';
-import { formatEntryDate, statusBadge } from '../../src/components/journal/journalEntrySelectors';
+import { entryDateLine, entryDisplayDate, statusBadge } from '../../src/components/journal/journalEntrySelectors';
+import { isImportedEntry } from '../../src/data/entryProvenance';
+import { ImportedTag } from '../../src/components/journalImport/ImportedTag';
 import { ContentMenu } from '../../src/components/ContentMenu';
 import { LetterTag, useLetterLabel } from '../../src/components/letter/LetterTag';
 import { ReflectButton } from '../../src/components/ReflectButton';
@@ -152,7 +154,9 @@ export default function EntryDetail() {
     );
   }
 
-  const fmt = formatEntryDate(entry.createdAt);
+  // An import is dated by when it was written and marked as past writing (GOO-784, decision 017).
+  const imported = isImportedEntry(entry);
+  const fmt = entryDisplayDate(entry);
   // GOO-438: badge colour is a text duty, resolved through the active palette.
   const badge = statusBadge(colors, liveStatus);
   const analysis = entry.analysis;
@@ -207,12 +211,13 @@ export default function EntryDetail() {
         </View>
         {/* Renders nothing until there is something to copy — an entry still
             transcribing has no fields (GOO-366). */}
-        {/* An unsent letter is copy-only: it never leaves through the share sheet (GOO-787). */}
+        {/* An unsent letter is copy-only: it never leaves through the share sheet (GOO-787). Nor
+            does imported past writing (GOO-784: no share of the imported corpus). */}
         <ContentMenu
           fields={entryFields(entry)}
           shareHeading={entry.title || fmt.date}
           contentLabel="entry"
-          shareable={!entry.letter}
+          shareable={!entry.letter && !imported}
         />
       </View>
 
@@ -222,9 +227,10 @@ export default function EntryDetail() {
             screen moves from 1.69:1 to 2.15:1. */}
         <Text style={type.title}>{entry.title || fmt.date}</Text>
         <Text style={[type.subheadline, styles.dateLine]}>
-          {entry.title ? `${fmt.date} · ${fmt.time}` : fmt.time}
+          {entryDateLine(fmt, Boolean(entry.title))}
         </Text>
         {letterLabel ? <LetterTag label={letterLabel} style={styles.letterTag} /> : null}
+        {imported ? <ImportedTag style={styles.letterTag} /> : null}
 
         {isProcessing && (
           <SurfaceCard style={styles.statusCard}>

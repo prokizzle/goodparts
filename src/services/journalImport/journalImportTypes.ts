@@ -3,8 +3,8 @@
 // (backend decision 017) admits it.
 //
 // `sourceFormat` names the file format the unit was read from. It is not the backend's
-// `entry_imports.source_kind` (`chatgpt` | `text` | `file`); mapping one to the other, and any
-// journal-export provenance class (GOO-780), belongs to the admission step.
+// `entry_imports.source_kind` (`chatgpt` | `text` | `file` | `journal_export`): every format here is
+// a journal's history and is admitted as `journal_export` (GOO-780; see importSourceKind.ts).
 
 export type JournalExportFormat = 'dayone_json' | 'reflection_csv' | 'rosebud_markdown';
 

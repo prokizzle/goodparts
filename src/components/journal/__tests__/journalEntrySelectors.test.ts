@@ -1,4 +1,4 @@
-import { formatEntryDate, entrySnippet, statusBadge, entryStatusHint } from '../journalEntrySelectors';
+import { formatEntryDate, entrySnippet, statusBadge, entryStatusHint, entryDisplayDate, entryDateLine } from '../journalEntrySelectors';
 import { Colors, ColorsDark } from '../../../design-tokens/colors';
 
 // ---------------------------------------------------------------------------
@@ -119,5 +119,36 @@ describe('entryStatusHint', () => {
 
   it('flags an in-flight entry with the muted tone', () => {
     expect(entryStatusHint('received')).toEqual({ label: 'Still processing', tone: 'muted' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// entryDisplayDate / entryDateLine (GOO-784, decision 017)
+// ---------------------------------------------------------------------------
+
+describe('entryDisplayDate', () => {
+  const createdAt = new Date('2026-10-01T09:30:00');
+
+  it('dates a take by when it was made', () => {
+    expect(entryDisplayDate({ createdAt })).toEqual(formatEntryDate(createdAt));
+    expect(entryDisplayDate({ createdAt, source: 'take' })).toEqual(formatEntryDate(createdAt));
+  });
+
+  it('dates an import by when it was written, with no invented time', () => {
+    const occurredAt = new Date('2023-04-05T12:00:00');
+    expect(entryDisplayDate({ createdAt, occurredAt, source: 'import' })).toEqual({ date: formatEntryDate(occurredAt).date, time: '' });
+  });
+
+  it('labels an undated import Imported rather than giving it the admission date', () => {
+    expect(entryDisplayDate({ createdAt, source: 'import' })).toEqual({ date: 'Imported', time: '' });
+  });
+});
+
+describe('entryDateLine', () => {
+  it('joins what is there with a middle dot', () => {
+    expect(entryDateLine({ date: 'Fri, Mar 15', time: '9:30 AM' }, true)).toBe('Fri, Mar 15 · 9:30 AM');
+    expect(entryDateLine({ date: 'Fri, Mar 15', time: '9:30 AM' }, false)).toBe('9:30 AM');
+    expect(entryDateLine({ date: 'Imported', time: '' }, true)).toBe('Imported');
+    expect(entryDateLine({ date: 'Imported', time: '' }, false)).toBe('');
   });
 });

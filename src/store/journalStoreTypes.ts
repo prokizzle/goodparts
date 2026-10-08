@@ -1,4 +1,5 @@
 import type { EntryLetter } from '../data/model';
+import type { LivedTake } from '../data/entryProvenance';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
 import type { UnsentLetterAddressee } from '../services/unsentLetterAddressee';
 import type { PendingTranscription } from './pendingTranscriptions';
@@ -147,6 +148,12 @@ export interface JournalState {
   /** Feed pagination: whether another page likely exists, whether a page is in
    *  flight, and the last page-load error (entries stay visible on error). */
   hasMoreEntries: boolean;
+  /**
+   * The newest lived takes as the server lists them, apart from the feed (GOO-784, GOO-621): an
+   * import can fill the feed page, so the streak and the first-session hook read takes from here
+   * too. Null on the Firebase path, before a load, or when the read failed: the page is all there is.
+   */
+  livedTakes: LivedTake[] | null;
   isLoadingMore: boolean;
   entriesPageError: string | null;
   entryIds: string[];
@@ -242,6 +249,8 @@ export interface JournalState {
       sentiment: number | null;
       stance: string | null;
       createdAt: string | null;
+      source?: string;
+      occurredAt?: string;
     }>
   >;
   loadPart: (partId: string) => Promise<FSPart | null>;

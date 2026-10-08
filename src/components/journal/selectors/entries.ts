@@ -18,6 +18,8 @@ export function mapEntriesForDisplay(
     updatedAt?: Date;
     analysis?: { mood?: { primary?: string }; themes?: string[]; summary?: string };
     analysisError?: string;
+    source?: string;
+    occurredAt?: Date;
   }>,
 ): JournalEntry[] {
   return storeEntries.map((e) => ({
@@ -31,6 +33,10 @@ export function mapEntriesForDisplay(
     updatedAt: e.updatedAt,
     analysis: e.analysis,
     analysisError: e.analysisError,
+    // Provenance rides along so the card can tell an import from a take (GOO-784), and the
+    // first-session prompt can count takes only (decision 017).
+    ...(e.source ? { source: e.source } : {}),
+    ...(e.occurredAt ? { occurredAt: e.occurredAt } : {}),
   }));
 }
 

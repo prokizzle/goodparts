@@ -196,6 +196,19 @@ describe('mapEntriesForDisplay', () => {
     const result = mapEntriesForDisplay([{ id: 'x' }]);
     expect(result[0].partsCount).toBe(0);
   });
+
+  it('carries an import’s provenance and its own date, so the card can tell it from a take (GOO-784)', () => {
+    const occurredAt = new Date('2023-04-05T12:00:00Z');
+    const [imported, take] = mapEntriesForDisplay([
+      { id: 'i', source: 'import', occurredAt },
+      { id: 't', source: 'take' },
+    ]);
+    expect(imported.source).toBe('import');
+    expect(imported.occurredAt).toBe(occurredAt);
+    expect(take.source).toBe('take');
+    expect(take).not.toHaveProperty('occurredAt');
+    expect(mapEntriesForDisplay([{ id: 'x' }])[0]).not.toHaveProperty('source');
+  });
 });
 
 // ---------------------------------------------------------------------------

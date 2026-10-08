@@ -26,6 +26,7 @@ import {
   createEntryAudioUploadUrl,
   deleteEntryAudio,
   loadEntries,
+  loadLivedTakes,
   loadMoreEntries,
   reanalyzeEntry,
 } from '../journalEntries';
@@ -364,6 +365,26 @@ const ROW = {
   updated_at: null,
   entry_parts: [{ parts: { role_category: 'Protector', name: 'Critic' } }],
 };
+
+describe('loadLivedTakes (GOO-784, GOO-621)', () => {
+  it('reads the newest lived takes only, apart from the feed, as ids and dates', async () => {
+    mockFake.on(table('entries'), { data: [{ id: 't1', created_at: '2026-10-01T09:00:00Z' }], error: null });
+    await expect(loadLivedTakes(60)).resolves.toEqual([{ id: 't1', createdAt: new Date('2026-10-01T09:00:00Z') }]);
+    const call = onlyCall();
+    expect(opArgs(call, 'select')).toEqual(['id,created_at']);
+    expect(opArgs(call, 'eq')).toEqual(['source', 'take']);
+    expect(opArgs(call, 'order')).toEqual(['created_at', { ascending: false }]);
+    expect(opArgs(call, 'limit')).toEqual([60]);
+  });
+
+  it('reads no rows as none, and surfaces a read error', async () => {
+    mockFake.on(table('entries'), { data: null, error: null });
+    await expect(loadLivedTakes(60)).resolves.toEqual([]);
+    mockFake.reset();
+    mockFake.on(table('entries'), { data: null, error: PG_ERROR });
+    await expect(loadLivedTakes(60)).rejects.toThrow('permission denied [code=42501]');
+  });
+});
 
 describe('loadEntries', () => {
   it('reads newest-first with the part-role embed and the default page of 50, mapped to entries', async () => {

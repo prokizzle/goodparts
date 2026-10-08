@@ -137,4 +137,41 @@ describe('PartAppearanceList (GOO-987)', () => {
     expect(screen.getByText('curious')).toBeTruthy();
     expect(screen.getByLabelText('Open the entry from this appearance. How you met this part: curious.')).toBeTruthy();
   });
+
+  it('dates a quote from imported writing by when it was written, marks it, and orders it by that date (GOO-784)', async () => {
+    const onOpen = jest.fn();
+    await render(
+      <PartAppearanceList
+        appearances={[
+          // Kept today, so linked today; written years ago.
+          { entryId: 'imp', quote: 'Synthetic old line', sentiment: null, stance: null, createdAt: '2026-10-08T09:00:00Z', source: 'import', occurredAt: '2019-03-04T12:00:00Z' },
+          { entryId: 'take', quote: 'Synthetic lived line', sentiment: null, stance: null, createdAt: '2026-10-01T09:00:00Z', source: 'take' },
+        ]}
+        cap={100}
+        onOpen={onOpen}
+      />,
+    );
+    const quotes = screen.queryAllByText(/^“Synthetic .+”$/).map((n) => n.props.children);
+    expect(quotes).toEqual(['“Synthetic lived line”', '“Synthetic old line”']);
+    expect(screen.getByText('Mon, Mar 4')).toBeTruthy();
+    expect(screen.queryByText('Thu, Oct 8')).toBeNull();
+    expect(screen.getAllByText('From your past writing')).toHaveLength(1);
+    await fireEvent.press(screen.getByLabelText('Open the entry from Mon, Mar 4, from your past writing'));
+    expect(onOpen).toHaveBeenCalledWith('imp');
+  });
+
+  it('speaks an undated import as past writing, never "from Imported" (GOO-784)', async () => {
+    const onOpen = jest.fn();
+    await render(
+      <PartAppearanceList
+        appearances={[{ entryId: 'imp', quote: 'Synthetic undated line', sentiment: null, stance: null, createdAt: '2026-10-08T09:00:00Z', source: 'import' }]}
+        cap={100}
+        onOpen={onOpen}
+      />,
+    );
+    expect(screen.getByText('Imported')).toBeTruthy();
+    expect(screen.queryByLabelText(/from Imported/)).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Open the entry from your past writing'));
+    expect(onOpen).toHaveBeenCalledWith('imp');
+  });
 });

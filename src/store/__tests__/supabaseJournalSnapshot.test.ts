@@ -6,12 +6,13 @@ jest.mock('../../supabase/journal', () => ({
   loadInsights: jest.fn(),
   loadProfile: jest.fn(),
   loadPrompts: jest.fn(),
+  loadLivedTakes: jest.fn(),
   OPEN_PROMPTS_LIMIT: 50,
 }));
 
 import * as Sentry from '@sentry/react-native';
 import * as journal from '../../supabase/journal';
-import { loadSupabaseJournalSnapshot } from '../supabaseJournalSnapshot';
+import { LIVED_TAKES_LIMIT, loadSupabaseJournalSnapshot } from '../supabaseJournalSnapshot';
 
 const fallbackProfile: { trialEntriesUsed: number; subscriptionStatus: string | null } = {
   trialEntriesUsed: 4,
@@ -27,10 +28,11 @@ beforeEach(() => {
   (journal.loadInsights as jest.Mock).mockResolvedValue([{ id: 'insight' }]);
   (journal.loadProfile as jest.Mock).mockResolvedValue({ trialEntriesUsed: 5, subscriptionStatus: null });
   (journal.loadPrompts as jest.Mock).mockResolvedValue([{ id: 'fresh' }]);
+  (journal.loadLivedTakes as jest.Mock).mockResolvedValue([{ id: 'take', createdAt: new Date(0) }]);
 });
 
 describe('loadSupabaseJournalSnapshot', () => {
-  it('loads all six data sets with the requested entry window and prompt cap', async () => {
+  it('loads all seven data sets with the requested entry window and prompt cap', async () => {
     const snapshot = await loadSupabaseJournalSnapshot(80, () => fallbackProfile, () => fallbackPrompts);
 
     expect(journal.loadEntries).toHaveBeenCalledWith(81);
@@ -39,6 +41,7 @@ describe('loadSupabaseJournalSnapshot', () => {
     expect(journal.loadInsights).toHaveBeenCalledWith(20);
     expect(journal.loadProfile).toHaveBeenCalledTimes(1);
     expect(journal.loadPrompts).toHaveBeenCalledWith(50);
+    expect(journal.loadLivedTakes).toHaveBeenCalledWith(LIVED_TAKES_LIMIT);
     expect(snapshot).toEqual({
       entries: [{ id: 'entry' }],
       parts: [{ id: 'part' }],
@@ -46,6 +49,7 @@ describe('loadSupabaseJournalSnapshot', () => {
       insights: [{ id: 'insight' }],
       profile: { trialEntriesUsed: 5, subscriptionStatus: null },
       prompts: [{ id: 'fresh' }],
+      livedTakes: [{ id: 'take', createdAt: new Date(0) }],
     });
   });
 
@@ -67,6 +71,19 @@ describe('loadSupabaseJournalSnapshot', () => {
     });
     expect(Sentry.captureException).toHaveBeenNthCalledWith(2, profileError, {
       tags: { module: 'journal', flow: 'initialize', operation: 'loadProfile' },
+    });
+  });
+
+  it('leaves the lived takes unknown, and reports it, when their read fails', async () => {
+    const error = new Error('takes offline');
+    (journal.loadLivedTakes as jest.Mock).mockRejectedValue(error);
+
+    const snapshot = await loadSupabaseJournalSnapshot(50, () => fallbackProfile, () => fallbackPrompts);
+
+    expect(snapshot.livedTakes).toBeNull();
+    expect(snapshot.entries).toEqual([{ id: 'entry' }]);
+    expect(Sentry.captureException).toHaveBeenCalledWith(error, {
+      tags: { module: 'journal', flow: 'initialize', operation: 'loadLivedTakes' },
     });
   });
 

@@ -90,3 +90,8 @@ it('opens the daily prompt after persisting onboarding answers', async () => {
 
   expect(mockReplace).toHaveBeenCalledWith('/prompt/daily');
 });
+it('can finish into Bring in past writing, the no-microphone seed (GOO-621)', async () => {
+  const { result } = await renderHook(() => useOnboardingFlow());
+  await act(async () => result.current.actions.importPastWriting()); await flush();
+  expect(complete).toHaveBeenCalledTimes(1); expect(mockReplace).toHaveBeenCalledWith('/import');
+});

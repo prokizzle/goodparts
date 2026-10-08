@@ -5,12 +5,15 @@ import { useTheme } from '../../theme/ThemeContext';
 import { makeOnboardingStyles } from './onboardingStyles';
 import { STEP_COPY, type FocusKey } from './onboardingCopy';
 import { onboardingPreviewPrompts } from './onboardingPreviewPrompts';
+import { IMPORT_COPY } from '../journalImport/journalImportCopy';
 
 interface OnboardingFirstRecordingProps {
   firstPart: string | null;
   focus: FocusKey | null;
   onStartFirstPrompt: () => void;
   onExploreFirst: () => void;
+  /** Day-Zero seed without a microphone (GOO-621, GOO-784); absent where import is unavailable. */
+  onImportPast?: () => void;
 }
 
 const copy = STEP_COPY[7];
@@ -20,6 +23,7 @@ export function OnboardingFirstRecording({
   focus,
   onStartFirstPrompt,
   onExploreFirst,
+  onImportPast,
 }: OnboardingFirstRecordingProps) {
   const { colors, type } = useTheme();
   const base = makeOnboardingStyles(colors, type);
@@ -74,6 +78,18 @@ export function OnboardingFirstRecording({
       >
         <Text style={[type.captionBold, { color: colors.textSecondary }]}>Explore the journal first</Text>
       </TouchableOpacity>
+
+      {onImportPast ? (
+        <TouchableOpacity
+          style={styles.exploreButton}
+          onPress={onImportPast}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityHint={IMPORT_COPY.entryHint}
+        >
+          <Text style={[type.captionBold, { color: colors.textSecondary }]}>{IMPORT_COPY.title}</Text>
+        </TouchableOpacity>
+      ) : null}
     </ScrollView>
   );
 }

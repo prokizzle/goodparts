@@ -1,4 +1,4 @@
-import { decodeExportContent, htmlToText, normalizeEntryText } from '../journalImportText';
+import { decodeExportContent, htmlToText, normalizeEntryText, withoutUnsendableChars } from '../journalImportText';
 
 describe('decodeExportContent', () => {
   it('strips a byte-order mark from strings and bytes', () => {
@@ -38,5 +38,15 @@ describe('htmlToText', () => {
     expect(htmlToText('<p>hi &#99999999; &#x110000; &#xD800; &#55296; there</p>')).toBe(
       'hi &#99999999; &#x110000; &#xD800; &#55296; there',
     );
+  });
+});
+
+describe('withoutUnsendableChars', () => {
+  it('removes NUL and unpaired surrogates, and keeps a well-formed pair', () => {
+    expect(withoutUnsendableChars('a\u0000b\uD800c\uDC00d 😀')).toEqual({ text: 'abcd 😀', removed: true });
+  });
+
+  it('leaves clean text alone', () => {
+    expect(withoutUnsendableChars('a quiet synthetic walk 😀')).toEqual({ text: 'a quiet synthetic walk 😀', removed: false });
   });
 });

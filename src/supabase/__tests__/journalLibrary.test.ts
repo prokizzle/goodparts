@@ -481,27 +481,77 @@ describe('loadEntryPersons', () => {
 });
 
 describe('loadPartAppearances', () => {
-  it('asks for the newest 100 appearances with undated rows last', async () => {
+  const APPEARANCE_SELECT = 'entry_id,quote,sentiment,stance,created_at,entries!inner(source,occurred_at)';
+  const importedRead = (call: FakeCall) =>
+    table('entry_parts')(call) && call.ops.some(([method, args]) => method === 'eq' && args[0] === 'entries.source');
+  const livedRead = (call: FakeCall) => table('entry_parts')(call) && !importedRead(call);
+  const row = (entryId: string, createdAt: string | null, entries: Record<string, unknown> | null) => ({
+    entry_id: entryId,
+    quote: 'q',
+    sentiment: null,
+    stance: null,
+    created_at: createdAt,
+    entries,
+  });
+
+  it('asks for the newest 100 lived appearances and the 100 latest-written imports, undated rows last (GOO-784)', async () => {
     mockFake.on(table('entry_parts'), { data: [], error: null });
 
     await loadPartAppearances('p1');
 
-    expect(fromCalls('entry_parts')[0].ops).toEqual([
-      ['select', ['entry_id,quote,sentiment,stance,created_at']],
+    const [lived, imported] = fromCalls('entry_parts');
+    expect(lived.ops).toEqual([
+      ['select', [APPEARANCE_SELECT]],
       ['eq', ['part_id', 'p1']],
+      ['neq', ['entries.source', 'import']],
       ['order', ['created_at', { ascending: false, nullsFirst: false }]],
+      ['limit', [100]],
+    ]);
+    // An import is linked when it is kept, so its entry_parts.created_at is "today": it is ordered
+    // by when the writing happened instead, before the limit, not after it.
+    expect(imported.ops).toEqual([
+      ['select', [APPEARANCE_SELECT]],
+      ['eq', ['part_id', 'p1']],
+      ['eq', ['entries.source', 'import']],
+      ['order', ['entries(occurred_at)', { ascending: false, nullsFirst: false }]],
       ['limit', [100]],
     ]);
   });
 
-  it('honours a caller-supplied limit', async () => {
-    mockFake.on(table('entry_parts'), { data: [], error: null });
-    await loadPartAppearances('p1', 10);
-    expect(opArgs(fromCalls('entry_parts')[0], 'limit')).toEqual([10]);
+  it('honours a caller-supplied limit on both reads and on the merged list', async () => {
+    mockFake.on(livedRead, {
+      data: [row('t1', '2026-09-03T00:00:00Z', { source: 'take' }), row('t2', '2026-09-02T00:00:00Z', { source: 'take' })],
+      error: null,
+    });
+    mockFake.on(importedRead, { data: [row('i1', PAST, { source: 'import', occurred_at: '2026-09-04T00:00:00Z' })], error: null });
+
+    const appearances = await loadPartAppearances('p1', 2);
+
+    for (const call of fromCalls('entry_parts')) expect(opArgs(call, 'limit')).toEqual([2]);
+    expect(appearances.map((a) => a.entryId)).toEqual(['i1', 't1']);
+  });
+
+  it('keeps newer lived appearances when a part has more kept imports than the limit (GOO-784)', async () => {
+    // 100 imports kept today, all written years ago, against two takes from last month: the takes
+    // are the newest writing, so they lead, and the oldest imports are what the limit cuts.
+    const kept = Array.from({ length: 100 }, (_, i) =>
+      row(`i${i}`, NOW.toISOString(), { source: 'import', occurred_at: `20${String(19 - Math.floor(i / 12)).padStart(2, '0')}-01-01T00:00:00Z` }),
+    );
+    mockFake.on(livedRead, {
+      data: [row('t1', '2026-09-03T00:00:00Z', { source: 'take' }), row('t2', '2026-09-02T00:00:00Z', { source: 'take' })],
+      error: null,
+    });
+    mockFake.on(importedRead, { data: kept, error: null });
+
+    const appearances = await loadPartAppearances('p1');
+
+    expect(appearances).toHaveLength(100);
+    expect(appearances.slice(0, 2).map((a) => a.entryId)).toEqual(['t1', 't2']);
+    expect(appearances.map((a) => a.entryId)).not.toContain('i99');
   });
 
   it('carries stance raw and uncoerced, and drops rows with no entry (GOO-377)', async () => {
-    mockFake.on(table('entry_parts'), {
+    mockFake.on(livedRead, {
       data: [
         { entry_id: 'e1', quote: 'stop', sentiment: 0.2, stance: 'curious', created_at: PAST },
         { entry_id: 'e2', quote: undefined, sentiment: null, stance: 'not-a-known-stance', created_at: undefined },
@@ -510,6 +560,7 @@ describe('loadPartAppearances', () => {
       ],
       error: null,
     });
+    mockFake.on(importedRead, { data: [], error: null });
 
     await expect(loadPartAppearances('p1')).resolves.toEqual([
       { entryId: 'e1', quote: 'stop', sentiment: 0.2, stance: 'curious', createdAt: PAST },
@@ -518,9 +569,33 @@ describe('loadPartAppearances', () => {
     ]);
   });
 
-  it('throws when the read fails', async () => {
-    mockFake.on(table('entry_parts'), { data: null, error: { message: 'boom' } });
+  it('carries the entry’s provenance when it has one (GOO-784, GOO-621)', async () => {
+    mockFake.on(livedRead, { data: [row('e3', PAST, null)], error: null });
+    mockFake.on(importedRead, {
+      data: [
+        row('e1', PAST, { source: 'import', occurred_at: '2019-03-04T00:00:00Z' }),
+        row('e2', PAST, { source: 'import', occurred_at: null }),
+      ],
+      error: null,
+    });
+
+    await expect(loadPartAppearances('p1')).resolves.toEqual([
+      { entryId: 'e3', quote: 'q', sentiment: null, stance: null, createdAt: PAST },
+      { entryId: 'e1', quote: 'q', sentiment: null, stance: null, createdAt: PAST, source: 'import', occurredAt: '2019-03-04T00:00:00Z' },
+      { entryId: 'e2', quote: 'q', sentiment: null, stance: null, createdAt: PAST, source: 'import' },
+    ]);
+  });
+
+  it('throws when either read fails', async () => {
+    mockFake.on(livedRead, { data: null, error: { message: 'boom' } });
+    mockFake.on(importedRead, { data: [], error: null });
     await expect(loadPartAppearances('p1')).rejects.toThrow('boom');
+  });
+
+  it('throws when the imports read fails', async () => {
+    mockFake.on(livedRead, { data: [], error: null });
+    mockFake.on(importedRead, { data: null, error: { message: 'imports boom' } });
+    await expect(loadPartAppearances('p1')).rejects.toThrow('imports boom');
   });
 });
 

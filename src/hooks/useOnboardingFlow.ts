@@ -30,6 +30,8 @@ export interface OnboardingFlowActions {
   startFirstPrompt: () => void;
   /** Finish onboarding and open Home without starting a recording. */
   exploreJournal: () => void;
+  /** Finish onboarding and open Bring in past writing: a no-microphone seed (GOO-621, GOO-784). */
+  importPastWriting: () => void;
   skip: () => void;
   goBack: () => void;
 }
@@ -68,7 +70,7 @@ export function useOnboardingFlow(onComplete?: () => void): {
     focus: null,
   });
 
-  const finishOnboarding = useCallback((destination: '/journal' | '/prompt/daily' = '/journal') => {
+  const finishOnboarding = useCallback((destination: '/journal' | '/prompt/daily' | '/import' = '/journal') => {
     // Single write of both answers before marking onboarding complete. Best-effort:
     // a failed persist must never block finishing onboarding.
     // Stamped with the account that gave these answers: the profile is one device-wide
@@ -132,6 +134,7 @@ export function useOnboardingFlow(onComplete?: () => void): {
 
   const startFirstPrompt = useCallback(() => finishOnboarding('/prompt/daily'), [finishOnboarding]);
   const exploreJournal = useCallback(() => finishOnboarding('/journal'), [finishOnboarding]);
+  const importPastWriting = useCallback(() => finishOnboarding('/import'), [finishOnboarding]);
 
   return {
     state: { step, ...answers },
@@ -141,6 +144,7 @@ export function useOnboardingFlow(onComplete?: () => void): {
       selectFocus,
       startFirstPrompt,
       exploreJournal,
+      importPastWriting,
       skip: exploreJournal,
       goBack,
     },

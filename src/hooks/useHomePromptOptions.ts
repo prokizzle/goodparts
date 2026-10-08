@@ -128,6 +128,8 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
   const serverPrompts = withoutPendingTakePrompts(storedPrompts, pendingTakes);
   const parts = useJournalStore((s) => s.parts);
   const mentions = useJournalStore((s) => s.mentions);
+  const livedTakes = useJournalStore((s) => s.livedTakes);
+  const hasMoreEntries = useJournalStore((s) => s.hasMoreEntries);
   // The first-session hook (GOO-379): with exactly one entry, enriched, lead with a prompt
   // naming a part or person found in it. Null in every other case. It reads only the
   // record-answerable prompts: disambiguate (merge) and rename (GOO-296) prompts are acted on
@@ -138,6 +140,8 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
     parts,
     mentions,
     prompts: filterRecordAnswerablePrompts(serverPrompts),
+    livedTakes,
+    hasMoreEntries,
   });
   // The daily fallback keeps its subject, so a take answering "What is the Critic trying to
   // protect you from?" is stored against the Critic (GOO-716). Each option's key is stable across

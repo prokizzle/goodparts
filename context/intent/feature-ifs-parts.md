@@ -88,11 +88,19 @@ distinction the user may have wanted.
 - Opening an analyzed entry lists the parts found in it, each linking to the part.
 - A part opened from an entry displays correctly even when it is not among the parts already
   loaded for the catalog.
+- Parts noticed in writing brought in from another journal
+  ([Bringing In Past Writing](feature-journal-import.md)) are suggestions the person keeps,
+  renames, or lets go; only a kept one joins the catalog.
+- A kept part's quotes from past writing say **From your past writing** in **Where it showed
+  up**, are dated by when they were written, and are ordered and limited with its lived
+  appearances by that date, so many kept imports never push newer lived appearances out of the
+  100 shown.
 
 ## Related
 
 - [Project Intent](project-intent.md)
 - [Voice Journaling](feature-voice-journaling.md) — where parts come from
+- [Bringing In Past Writing](feature-journal-import.md) — parts suggested from imported writing
 - [Pipeline Visibility](feature-pipeline-visibility.md) — the analysis that detects and
   summarizes parts, and its progress
 - [People and Mentions](feature-people-and-mentions.md) — parts co-occurring with a person

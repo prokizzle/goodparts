@@ -55,6 +55,95 @@
   record refusal). Recording always starts; the take is kept on the device and its card ("Saved on
   this phone, not sent") offers the switch. src only; no package, lockfile or app.json change.
 
+## 2026-10-08 — Bring in past writing: pick or paste, review, consent-gated import, part suggestions (GOO-784, GOO-621)
+
+- New `/import` screen, reached from home's **More ways to begin** (`importPast`) and from the
+  last onboarding step (**Bring in past writing**, `importPastWriting`; Supabase only), needing no
+  microphone. Pick a Day One JSON, Reflection CSV or Rosebud Markdown export
+  (`pickJournalExport`: `expo-document-picker`, already in the binary since build 99 and imported
+  from `src/` for the first time; the picker's cached copy is deleted once read; 16 MB read cap,
+  checked against the larger of the picker's reported size and the cached file's own `File.size`
+  before `bytes()`, so a provider that reports no size cannot make the app read an over-cap file;
+  a cached copy whose size cannot be read (expo-file-system reports a failed stat as null) is
+  refused as unreadable, unread, and still deleted)
+  or paste text. `detectExportFormat` picks the parser from the name, mime type or content (a pasted CSV's
+  header is read as its first RFC 4180 record with `parseCsv`, from a 64 KB prefix, so quoted
+  headers and cells holding commas, doubled quotes or newlines are read as the parser reads them); a zip
+  is refused with a pointer to the JSON inside. Every format is admitted as `journal_export`
+  (`importSourceKind.ts`, a typed record so nothing defaults to `file`; GOO-780).
+- The review step (decision 017's open question): `reviewJournalImport` applies every
+  `import_entries` cap before confirm (50 entries, newest kept; 5 words; 20,000 and 200,000
+  characters by code point; the 4,000,000-byte cap measured as jsonb renders it), so a confirmed
+  import is never refused for size. It shows the count, the written date range, undated entries,
+  a note for every parser warning and cap drop, and each entry with Leave out / Put back (each
+  labelled with the entry's number, date and opening words for screen readers). A failed
+  parse stays a failure and a partial one is marked partial; neither is offered as ready. Imported
+  writing gets the crisis resources card a typed entry would.
+- Consent first (GOO-918): the screen uses GOO-918's gate, `useCollectionGrantStatus()` for the
+  status, `CollectionGrantNote({ status, onGranted })` for the note and `requireCollectionGrant`
+  (`services/collectionGrant.ts`) as the backstop; `mergedFrom` is not passed, since an import
+  belongs to the signed-in account alone. Until the status reads 'granted' the parsed import stays
+  on the phone under the inline note (never a modal), shown only beside a Confirm: a failed read
+  asks for no consent it could not use. 'missing' offers the collection switch, which reinstates an
+  active 'collection' withdrawal first and records the grant on `app_queued_prompt`; 'unknown'
+  says it couldn't check and offers the note's own Try again; the screen adds no retry.
+  `submitJournalImport` calls `requireCollectionGrant` right before `import_entries` and fails
+  closed; a refused Confirm says nothing was sent until the next Confirm, even when the next read
+  is 'granted'. `ImportScreen.test.tsx` runs the real gate, hook and note over faked services and
+  proves no upload without the grant, including a grant lost between review and confirm, a
+  withdrawal lifted from the note, and an offline check.
+- `importJournalEntries` calls `import_entries` through `withExpectedCaller` as the account that
+  minted the client key (`mintImportClientKey`, minted on confirm, reused for retries, reset when
+  the payload changes; a uid switch remounts the screen). Refusals map through `importRefusal`,
+  the RPC's own codes (not the admit manifest); a per-entry refusal names the entry.
+- After admission the screen shows the drain (`importProgress`, polled every 30 s while it runs;
+  a long-pending batch reads as settled per decision 020) and the parts suggested from the
+  writing (`loadJournalImportState`, `part_suggestion_run_status`, `part_suggestions`): Keep,
+  Rename then keep (`confirm_part_suggestion` with `p_name`), Not this, or Let all of these go.
+  Nothing joins the parts map until Keep. The end state never claims a kept part when none was
+  (`let_go`, counted from the batch's confirmed suggestions); a failed Let all of these go says so;
+  entries still unsettled once the import is overdue are counted as not finishing and the screen
+  stops polling for them. A file the picker reports as too big is deleted from the cache unread.
+  Keep, Rename and Not this are spoken with the part's name ("Keep: The Gardener"), and so are
+  the rename field, **Keep with this name** and **Cancel**, so two cards renaming at once differ. A suggestion
+  whose imported writing has all been deleted (`suggestion_evidence_missing`) says it can't be
+  kept and to choose Not this, and is not reported to Sentry.
+- The review removes NUL and unpaired surrogate characters from entry text, with a note: Postgres
+  refuses them in jsonb (22P05) on every retry, which read as a network fault.
+- Imported entries are marked apart: feed cards and entry detail show "From your past writing",
+  date it by `occurred_at` (date only), "Imported" when undated, and entry detail never offers
+  Share for one. A part kept from imported writing links its quotes on the day it is kept, so part
+  detail's **Where it showed up** reads `entries!inner(source, occurred_at)` beside each appearance,
+  dates an imported quote the same way, marks it "From your past writing" (row and screen-reader
+  label), and orders the list by when each was written (`appearancesByWhenWritten`, now in
+  `data/entryProvenance.ts`). `loadPartAppearances` applies that order before its limit: PostgREST
+  cannot order by the mixed key, so it reads lived links (`entries.source <> 'import'`, by
+  `created_at`) and imported ones (`= 'import'`, by `entries(occurred_at)` desc, nulls last) apart,
+  each limited to 100, and merges them, so kept imports never crowd newer lived appearances out of
+  "the 100 most recent". Client-only; no migration.
+  `importNoShareContract.test.ts` holds the flow's source to no share, clipboard or
+  link out.
+- Lived takes only (`data/entryProvenance.ts`): the prompt seed gate, the first-session prompt and
+  the streak and last-entry label ignore imports (decision 017). With imports beside the first
+  take, a part prompt leads only when its part is linked to the take (`entry_parts`, by name);
+  person prompts are skipped, as no client row ties a person to the take; a take with no part of
+  its own gets the entry-grounded prompt. No server prompt carries the entry that raised it (a
+  quote-back's source is always an older entry), so the first real take's hook still fires.
+  An import is stamped when admitted and can fill the feed's first page, pushing a returning
+  user's takes off it, so the page alone cannot say "one take" or date a streak. The journal
+  snapshot also reads the newest 60 takes (`loadLivedTakes`: `entries` where `source = 'take'`,
+  id and `created_at` only; optional, null on failure), and the first-session prompt, the streak
+  and last-entry label and the seed short-circuit count the page's takes and that list together
+  (`knownLivedTakes`). With imports on an incomplete page and no list, the hook stays quiet.
+  An undated imported appearance is spoken "Open the entry from your past writing", never
+  "from Imported".
+- Context: new feature intent `context/intent/feature-journal-import.md`, listed in the project
+  intent and linked from Onboarding (the last step's offer) and IFS Parts (suggestions, and
+  imported appearances ordered by when written).
+- src/ and app/ only: no package, lockfile or app.json change. Fingerprint measured before and
+  after: iOS `410079a8add908781fc796619ae31e9a51c0a2ef` (242 sources), Android
+  `9cb33a071e709110e8e99389791b332c7be74501` (243 sources), unchanged. OTA-safe.
+
 ## 2026-10-08 — Consent ledger restore: a dropped connection is not a Sentry error (GOO-968)
 
 - `consentLedger` restore no longer reports a transport failure (`fetch failed`, `network request

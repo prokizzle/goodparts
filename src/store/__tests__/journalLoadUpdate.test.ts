@@ -6,6 +6,7 @@ const feed: JournalLoadData = {
   mentions: [],
   insights: [],
   hasMoreEntries: true,
+  livedTakes: null,
 };
 
 describe('journalLoadSuccessUpdate', () => {

@@ -8,8 +8,9 @@ import { useTheme } from '../../theme/ThemeContext';
 import { PressableSurface } from '../primitives';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { partStanceLabel } from '../partStanceLabel';
-import { formatEntryDate } from '../journal/journalEntrySelectors';
+import { ImportedTag } from '../journalImport/ImportedTag';
 import { appearanceToggle, appearanceWindow } from './appearanceWindow';
+import { appearanceOpenLabel, appearancesByWhenWritten, appearanceWhen } from './appearanceProvenance';
 
 export type PartAppearance = {
   entryId: string;
@@ -19,6 +20,10 @@ export type PartAppearance = {
   // partStanceLabel is the only thing that decides whether it can be shown.
   stance: string | null;
   createdAt: string | null;
+  /** `entries.source`; 'import' marks imported past writing (GOO-784, GOO-621). */
+  source?: string;
+  /** `entries.occurred_at`: when imported writing says it happened. */
+  occurredAt?: string;
 };
 
 type Props = {
@@ -42,7 +47,8 @@ export function PartAppearanceList({ appearances, cap, onOpen }: Props) {
   // Collapse on blur rather than on focus, so the reset happens out of sight and the list never
   // flashes expanded on the way back.
   useFocusEffect(useCallback(() => () => setExpanded(false), []));
-  const view = appearanceWindow(appearances, expanded);
+  // By when each was written, so a quote from imported writing kept today does not lead.
+  const view = appearanceWindow(appearancesByWhenWritten(appearances), expanded);
   const toggle = appearanceToggle(view.total, expanded);
   // Under a collapsed preview the note would describe rows the reader cannot see.
   const showCapNote = appearances.length >= cap && (expanded || !view.canToggle);
@@ -84,11 +90,12 @@ function AppearanceRow({
   styles: Styles;
   mutedColor: string;
 }) {
-  const dateLabel = a.createdAt ? formatEntryDate(new Date(a.createdAt)).date : null;
+  const when = appearanceWhen(a);
+  const { dateLabel, imported } = when;
   // How the user was meeting this part in that entry, when we have it. Null (historical row,
   // unset, or a value outside the vocabulary) drops the chip entirely (GOO-377).
   const stanceLabel = partStanceLabel(a.stance);
-  const openLabel = `Open the entry from ${dateLabel ?? 'this appearance'}`;
+  const openLabel = appearanceOpenLabel(when);
   return (
     <PressableSurface
       elevated={false}
@@ -102,6 +109,7 @@ function AppearanceRow({
         <Text style={styles.date}>{dateLabel ?? 'Entry'}</Text>
         <GoodPartsIcon name="chevronRight" size={15} color={mutedColor} />
       </View>
+      {imported ? <ImportedTag style={styles.imported} /> : null}
       {a.quote ? <Text style={styles.quote} numberOfLines={3}>{`“${a.quote}”`}</Text> : null}
       {stanceLabel ? (
         <View style={styles.stance}>
@@ -128,6 +136,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     toggle: { minHeight: HitTarget, justifyContent: 'center', alignSelf: 'flex-start', paddingRight: Spacing.md },
     toggleText: { fontFamily: Typography.headline.fontFamily, fontSize: 14, color: colors.accentText },
     cap: { textAlign: 'center', paddingTop: Spacing.xs },
+    imported: { marginTop: Spacing.xs },
     // One tone for all five stances. The vocabulary is roughly ordered, so a colour ramp across
     // it would read as a scale — and GOO-377 forbids anything that turns the label back into a
     // number. alignSelf keeps the pill the width of its word.

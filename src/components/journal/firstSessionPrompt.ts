@@ -34,6 +34,11 @@
  * cannot race anything. It also means the hook is still there when they come back, which
  * is the point of a hook.
  *
+ * "One entry" means one lived take on the account, not on the loaded page (GOO-784, GOO-621).
+ * Imported past writing is not a session and is stamped when it is admitted, so an import can fill
+ * the page and push a returning user's takes off it; the server's own list of takes is counted
+ * too, and with imports on an incomplete page and no such list, the hook stays quiet.
+ *
  * ## Why one entry is enough to prove provenance
  *
  * The ticket asks for something detected in the first entry, and no client-side table maps
@@ -51,6 +56,7 @@
  */
 
 import { promptTargetSubject } from '../../data/reflectSubject';
+import { isImportedEntry, knownLivedTakes, livedEntries, type LivedTake } from '../../data/entryProvenance';
 import type { PromptOption, PromptOptionSource } from './promptGenerator';
 
 /** The entry fields this reads — a structural subset of `JournalEntry`. */
@@ -60,17 +66,29 @@ export interface FirstSessionEntry {
   /** The pipeline's title for the entry. Absent until analysis has run. */
   title?: string;
   transcript?: string;
+  /** `entries.source`: an import never counts as a session (decision 017). */
+  source?: string;
+  /** The parts linked to this entry (`entry_parts`), by name. Absent when none are linked. */
+  parts?: readonly { name: string }[];
 }
 
 export interface FirstSessionPromptInput {
-  /** The loaded feed, newest first. Only its length and its single element matter. */
+  /** The loaded feed, newest first. Only its lived takes count; imports sit beside them. */
   entries: readonly FirstSessionEntry[];
   /** Live pipeline statuses, which lead `entry.status` (only refreshed by loadAll). */
   liveStatuses: Readonly<Record<string, { status?: string } | undefined>>;
-  parts: readonly { id: string }[];
+  /** `name` lets a prompt be traced to the take's own parts when imports sit beside it. */
+  parts: readonly { id: string; name?: string }[];
   mentions: readonly { id: string }[];
   /** The record-answerable server prompts, priority-ordered (already filtered). */
   prompts: readonly PromptOptionSource[];
+  /**
+   * The newest lived takes as the server lists them, apart from the feed. Null or absent when they
+   * could not be read (or on the Firebase path): then the page is all there is.
+   */
+  livedTakes?: readonly LivedTake[] | null;
+  /** Whether the feed has older entries than the page holds. */
+  hasMoreEntries?: boolean;
 }
 
 /**
@@ -157,16 +175,32 @@ function entryGroundedPrompt(entry: FirstSessionEntry): PromptOption | null {
  * the app look like it was talking about someone else's data.
  */
 export function firstSessionPrompt(input: FirstSessionPromptInput): PromptOption | null {
-  if (input.entries.length !== 1) return null;
-  const entry = input.entries[0];
+  // Imported past writing is not a session (GOO-621): the first real take still gets its hook.
+  const lived = livedEntries(input.entries);
+  if (lived.length !== 1) return null;
+  const entry = lived[0];
+  const withImports = input.entries.some(isImportedEntry);
+  // "One take" is a fact about the account, not the page. Imports are stamped when admitted, so one
+  // can fill the page and push a veteran's takes off it (GOO-784): count the server's list of takes
+  // too, and with imports on an incomplete page and no list to check, assume there is more.
+  if (knownLivedTakes(input.entries, input.livedTakes).length !== 1) return null;
+  if (withImports && input.hasMoreEntries && !input.livedTakes) return null;
+  // With imports beside the take, "one entry, so every part came from it" no longer holds: the
+  // import's people, and any part kept from it, are in the catalogue too. The server stamps no
+  // prompt with the entry that raised it (a quote-back's source is always an older entry), so the
+  // proof is the take's own `entry_parts`: a part prompt counts only when its part is linked to the
+  // take. A person prompt cannot be traced that way, so it is skipped.
+  const takePartNames = new Set((entry.parts ?? []).map((p) => p.name.trim().toLowerCase()));
   // The live status leads the entry's own, which is only refreshed by a full reload — the
   // same precedence the entry screen and the handoff use. Without it this would wait for a
   // reload to notice an enrichment it is already watching.
   const status = input.liveStatuses[entry.id]?.status ?? entry.status;
   if (status !== 'enriched') return null;
 
-  const partIds = new Set(input.parts.map((p) => p.id));
-  const mentionIds = new Set(input.mentions.map((m) => m.id));
+  const partIds = new Set(
+    input.parts.filter((p) => !withImports || takePartNames.has((p.name ?? '').trim().toLowerCase())).map((p) => p.id),
+  );
+  const mentionIds = new Set(withImports ? [] : input.mentions.map((m) => m.id));
 
   for (const prompt of input.prompts) {
     const subject = promptTargetSubject(prompt.targetKind, prompt.targetId);
@@ -180,7 +214,8 @@ export function firstSessionPrompt(input: FirstSessionPromptInput): PromptOption
 
   // Something WAS detected, but no prompt names it yet — the normal post-enrichment
   // window described at the top of this file. The prompt is coming; show nothing new
-  // until it does rather than filling the space with a lesser question.
+  // until it does rather than filling the space with a lesser question. With imports, only the
+  // take's own parts say a prompt is coming; with none linked, the take itself is the subject.
   if (partIds.size > 0 || mentionIds.size > 0) return null;
 
   return entryGroundedPrompt(entry);

@@ -8,6 +8,7 @@ import {
   type PersonRow,
 } from './mappers';
 import type { Part, Mention } from '../data/model';
+import { appearancesByWhenWritten, IMPORTED_ENTRY_SOURCE } from '../data/entryProvenance';
 import { rowToEntryFindings, type EntryFindings, type EntryFindingsRow } from './entryFindingsMapper';
 
 export { loadInsight, loadInsights, markInsightRead } from './journalInsights';
@@ -177,40 +178,46 @@ export async function loadEntryFindings(entryId: string): Promise<EntryFindings 
 export async function loadPartAppearances(
   partId: string,
   limit = 100,
-): Promise<
-  { entryId: string; quote: string | null; sentiment: number | null; stance: string | null; createdAt: string | null }[]
-> {
+): Promise<PartAppearanceRow[]> {
   await requireSupabaseSession();
-  const { data, error } = await supabase
-    .from('entry_parts')
-    .select('entry_id,quote,sentiment,stance,created_at')
-    .eq('part_id', partId)
-    // nullsFirst:false — Postgres puts NULLs first on DESC by default.
-    .order('created_at', { ascending: false, nullsFirst: false })
-    // Bound the result — a frequent part could otherwise pull thousands of rows
-    // into a non-virtualized ScrollView.
-    .limit(limit);
+  // The screen orders by when the words were written (GOO-784, GOO-621): a take by its link's
+  // created_at, an import by its entry's occurred_at, because a part kept from imported writing
+  // links it with today's created_at. One query cannot order by that mixed key, so lived takes and
+  // imports are read apart, each in its own writing order and limit, and merged: the newest
+  // `limit` of the two lists together are the newest `limit` overall, so a part's many kept
+  // imports never push newer lived appearances out of "the 100 most recent".
+  const [lived, imported] = await Promise.all([
+    readAppearances(partId, limit, 'lived'),
+    readAppearances(partId, limit, 'imported'),
+  ]);
+  return appearancesByWhenWritten([...lived, ...imported]).slice(0, limit);
+}
+
+// `entries!inner` so the source filter narrows the links, not just the embedded entry.
+const APPEARANCE_SELECT = 'entry_id,quote,sentiment,stance,created_at,entries!inner(source,occurred_at)';
+
+async function readAppearances(
+  partId: string,
+  limit: number,
+  provenance: 'lived' | 'imported',
+): Promise<PartAppearanceRow[]> {
+  const query = supabase.from('entry_parts').select(APPEARANCE_SELECT).eq('part_id', partId);
+  const ordered =
+    provenance === 'lived'
+      ? query
+          .neq('entries.source', IMPORTED_ENTRY_SOURCE)
+          // nullsFirst:false — Postgres puts NULLs first on DESC by default.
+          .order('created_at', { ascending: false, nullsFirst: false })
+      : query
+          .eq('entries.source', IMPORTED_ENTRY_SOURCE)
+          // Ordered by the parent's to-one embed, before the limit: an undated import goes last.
+          .order('entries(occurred_at)', { ascending: false, nullsFirst: false });
+  // Bound the result — a frequent part could otherwise pull thousands of rows
+  // into a non-virtualized ScrollView.
+  const { data, error } = await ordered.limit(limit);
   if (error) throw fromPostgrestError(error);
-  return (
-    data as {
-      entry_id: string | null;
-      quote: string | null;
-      sentiment: number | null;
-      stance: string | null;
-      created_at: string | null;
-    }[]
-  )
-    .filter(
-      (
-        r,
-      ): r is {
-        entry_id: string;
-        quote: string | null;
-        sentiment: number | null;
-        stance: string | null;
-        created_at: string | null;
-      } => r.entry_id != null,
-    )
+  return (data as RawAppearanceRow[])
+    .filter((r): r is RawAppearanceRow & { entry_id: string } => r.entry_id != null)
     .map((r) => ({
       entryId: r.entry_id,
       quote: r.quote ?? null,
@@ -219,7 +226,31 @@ export async function loadPartAppearances(
       // is dropped, so there is one rule and no chance of two disagreeing.
       stance: typeof r.stance === 'string' ? r.stance : null,
       createdAt: r.created_at ?? null,
+      ...(r.entries?.source ? { source: r.entries.source } : {}),
+      ...(r.entries?.occurred_at ? { occurredAt: r.entries.occurred_at } : {}),
     }));
+}
+
+/** One appearance of a part; `source` and `occurredAt` come from the entry when it has them. */
+export interface PartAppearanceRow {
+  entryId: string;
+  quote: string | null;
+  sentiment: number | null;
+  stance: string | null;
+  createdAt: string | null;
+  /** `entries.source`: 'import' for imported past writing. */
+  source?: string;
+  /** `entries.occurred_at`: when imported writing says it happened. */
+  occurredAt?: string;
+}
+
+interface RawAppearanceRow {
+  entry_id: string | null;
+  quote: string | null;
+  sentiment: number | null;
+  stance: string | null;
+  created_at: string | null;
+  entries?: { source?: string | null; occurred_at?: string | null } | null;
 }
 
 /** Fetch one part by id — fallback when it isn't in the cached top-N parts list. */

@@ -353,6 +353,12 @@ function RootLayout() {
                       name="ask"
                       options={{ animation: "slide_from_right" }}
                     />
+                    {/* Bringing in past writing (GOO-784, GOO-621), from home. Pushed, like the
+                    letter. */}
+                    <Stack.Screen
+                      name="import"
+                      options={{ animation: "slide_from_right" }}
+                    />
                     {/* An unsent letter (GOO-787), from home, part or person detail. Pushed, like
                     the Visit: its Record opens the recording sheet over it. */}
                     <Stack.Screen

@@ -33,6 +33,27 @@ export function normalizeEntryText(text: string): string {
     .trim();
 }
 
+// U+0000 and a surrogate with no partner are valid in a JS string but not in Postgres text or
+// jsonb: PostgREST refuses the whole payload (22P05 "unsupported Unicode escape sequence") before
+// import_entries runs, on every retry. They carry no writing, so they are removed before review.
+// A well-formed surrogate pair (an emoji) is matched first and kept.
+const NUL = String.fromCharCode(0);
+const SURROGATES = /([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g;
+
+/** The text without characters the server cannot store, and whether any were removed. */
+export function withoutUnsendableChars(text: string): { text: string; removed: boolean } {
+  let removed = text.includes(NUL);
+  const cleaned = text
+    .split(NUL)
+    .join('')
+    .replace(SURROGATES, (_match, pair: string | undefined) => {
+      if (pair) return pair;
+      removed = true;
+      return '';
+    });
+  return { text: cleaned, removed };
+}
+
 const HTML_TAG = /<\/?[a-z][^>]*>/i;
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   amp: '&',

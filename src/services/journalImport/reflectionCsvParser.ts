@@ -26,7 +26,8 @@ import {
   warning,
 } from './journalImportTypes';
 
-const TEXT_COLUMNS = ['text', 'content', 'body', 'entry'];
+/** The header names a text column goes by; also how a pasted CSV is recognised. */
+export const REFLECTION_TEXT_COLUMNS: readonly string[] = ['text', 'content', 'body', 'entry'];
 const TITLE_COLUMNS = ['title'];
 // In priority order: the entry's own date first, then when the row was created.
 const DATE_COLUMNS = ['date', 'entry_date', 'created', 'created_at', 'createdat', 'creationdate', 'timestamp'];
@@ -61,7 +62,7 @@ export function parseReflectionCsv(text: string, ctx: DateContext): FormatParseO
       warnings: [],
     };
   }
-  const [textColumn] = findColumns(header, TEXT_COLUMNS);
+  const [textColumn] = findColumns(header, REFLECTION_TEXT_COLUMNS);
   if (textColumn === undefined) {
     return {
       ok: false,

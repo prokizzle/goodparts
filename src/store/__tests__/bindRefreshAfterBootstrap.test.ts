@@ -81,6 +81,7 @@ jest.mock('../../supabase/journal', () => ({
   loadInsights: jest.fn(async () => []),
   loadProfile: jest.fn(async () => ({ trialEntriesUsed: 0, subscriptionStatus: null })),
   loadPrompts: jest.fn(async () => []),
+  loadLivedTakes: jest.fn(async () => []),
 }));
 jest.mock('../../services/onboardingProfile', () => ({
   getOnboardingProfile: jest.fn(),

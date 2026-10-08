@@ -29,7 +29,7 @@ jest.mock('../../services/mergeClaimRetry', () => ({
 }));
 jest.mock('../../supabase/journal', () => ({
   loadEntries: jest.fn(), loadParts: jest.fn(), loadMentions: jest.fn(),
-  loadInsights: jest.fn(), loadProfile: jest.fn(), loadPrompts: jest.fn(),
+  loadInsights: jest.fn(), loadProfile: jest.fn(), loadPrompts: jest.fn(), loadLivedTakes: jest.fn(),
 }));
 jest.mock('../../services/onboardingProfile', () => ({
   getOnboardingProfile: jest.fn(),

@@ -69,6 +69,13 @@ describe('Reflection CSV export', () => {
     });
   });
 
+  it('reads quoted headers, with commas and doubled quotes inside them (GOO-784)', () => {
+    expect(parse('"Mood, 1-5","Text","Notes ""raw""","Date"\n3,"Hello, there",y,2025-01-01')).toMatchObject({
+      ok: true,
+      entries: [{ text: 'Hello, there' }],
+    });
+  });
+
   it('fails a CSV with no text column as unrecognized', () => {
     expect(parse('date,mood\n2024-01-01,ok')).toMatchObject({
       ok: false,

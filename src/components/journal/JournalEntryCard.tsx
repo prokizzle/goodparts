@@ -5,7 +5,10 @@ import { Radius, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { PressableSurface, SurfaceCard } from '../primitives';
-import { formatEntryDate, entrySnippet, entryStatusHint } from './journalEntrySelectors';
+import { entryDateLine, entryDisplayDate, entrySnippet, entryStatusHint, IMPORTED_UNDATED_LABEL } from './journalEntrySelectors';
+import { isImportedEntry } from '../../data/entryProvenance';
+import { ImportedTag } from '../journalImport/ImportedTag';
+import { importedEntryLabel } from '../journalImport/journalImportCopy';
 import { LetterTag, useLetterLabel } from '../letter/LetterTag';
 import { LETTER_LABELS } from '../letter/letterCopy';
 
@@ -17,7 +20,9 @@ interface JournalEntryCardProps {
 export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
-  const fmt = formatEntryDate(entry.createdAt);
+  // An import is dated by when it was written, and marked apart from lived entries (GOO-784).
+  const imported = isImportedEntry(entry);
+  const fmt = entryDisplayDate(entry);
   // No status pill on the feed card (GOO-310) — status filtering moved to the
   // Activity view. Only a still-processing or failed entry gets a quiet inline
   // hint; a completed entry (the common case) shows nothing.
@@ -30,7 +35,7 @@ export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
     <>
       <View style={styles.entryMetaRow}>
         <Text style={styles.entryMeta} numberOfLines={1}>
-          {fmt.date} · {fmt.time}
+          {entryDateLine(fmt, true)}
         </Text>
         {hint && (
           <Text style={[styles.statusHint, { color: hintColor }]} numberOfLines={1}>
@@ -40,6 +45,7 @@ export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
         {onPress && <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />}
       </View>
       {letterLabel ? <LetterTag label={letterLabel} style={styles.letterTag} /> : null}
+      {imported ? <ImportedTag style={styles.letterTag} /> : null}
       {entry.title ? (
         <Text style={styles.entryTitle} numberOfLines={1}>
           {entry.title}
@@ -70,7 +76,9 @@ export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
       accessibilityLabel={
         letterLabel
           ? LETTER_LABELS.card(letterLabel, fmt.date)
-          : entry.title
+          : imported
+            ? importedEntryLabel(entry.title, fmt.date === IMPORTED_UNDATED_LABEL ? null : fmt.date)
+            : entry.title
             ? `${entry.title}, journal entry from ${fmt.date}`
             : `Journal entry from ${fmt.date}`
       }

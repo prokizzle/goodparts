@@ -4,6 +4,7 @@ import { isMissingLetterColumnError } from './schemaErrors';
 import { fromPostgrestError } from '../utils/errors';
 import { rowToEntry, type EntryRow } from './mappers';
 import type { JournalEntry } from '../data/model';
+import type { LivedTake } from '../data/entryProvenance';
 
 // entry_parts(parts(...)) embeds each entry's part roles so the role filter pills
 // can match paged-in entries (GOO-311). supabase-js infers the to-one `parts`
@@ -57,6 +58,23 @@ export async function loadMoreEntries(beforeCreatedAt: string, limit = 20): Prom
       .order('created_at', { ascending: false })
       .limit(limit),
   );
+}
+
+/**
+ * The newest lived takes (`source = 'take'`), apart from the feed: an import's rows are stamped at
+ * admission and can fill the feed's first page, so the streak and the first-session hook read the
+ * account's takes from here rather than from the page (GOO-784, GOO-621).
+ */
+export async function loadLivedTakes(limit: number): Promise<LivedTake[]> {
+  await requireSupabaseSession();
+  const { data, error } = await supabase
+    .from('entries')
+    .select('id,created_at')
+    .eq('source', 'take')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw fromPostgrestError(error);
+  return ((data ?? []) as { id: string; created_at: string }[]).map((row) => ({ id: row.id, createdAt: new Date(row.created_at) }));
 }
 
 /** Re-run the pipeline for an existing entry (resets status + re-enqueues, server-side). */

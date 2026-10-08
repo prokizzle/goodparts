@@ -7,6 +7,7 @@ import {
 } from '../components/journal/selectors';
 import { generatePrompts, type PromptSeed } from '../components/journal/promptGenerator';
 import type { PipelineJob } from '../data/pipeline';
+import { knownLivedTakes, type LivedTake } from '../data/entryProvenance';
 import type { InsightEvidenceEntry, InsightPartReference } from '../data/model';
 
 // ---------------------------------------------------------------------------
@@ -24,7 +25,12 @@ interface StoreSlice {
     updatedAt?: Date;
     analysis?: { mood?: { primary?: string }; summary?: string };
     analysisError?: string;
+    /** `entries.source` and `occurred_at` (decision 017): imports never count as lived days. */
+    source?: string;
+    occurredAt?: Date;
   }>;
+  /** The newest lived takes apart from the feed; absent or null when the page is all there is. */
+  livedTakes?: LivedTake[] | null;
   insights: Array<{
     id: string; type: string; title: string; body: string;
     detailBody?: string;
@@ -46,16 +52,19 @@ export const selectRawEntries = (state: StoreSlice) => state.entries;
 export const selectRawInsights = (state: StoreSlice) => state.insights;
 export const selectRawParts = (state: StoreSlice) => state.parts;
 export const selectRawMentions = (state: StoreSlice) => state.mentions;
+export const selectLivedTakes = (state: StoreSlice) => state.livedTakes;
 
 // ---------------------------------------------------------------------------
 // Derived selectors — memoized via createSelector
 // ---------------------------------------------------------------------------
 
-/** Raw entry dates sorted descending — input to streak + last-entry label. */
+/** Lived entry dates sorted descending — input to streak + last-entry label. Imported past
+ *  writing is left out (decision 017): admitting an export is not a day of journaling. The takes
+ *  come from the page and the server's own list, since an import can fill the page (GOO-784). */
 export const selectEntryDates = createSelector(
-  [selectRawEntries],
-  (entries) =>
-    entries
+  [selectRawEntries, selectLivedTakes],
+  (entries, livedTakes) =>
+    knownLivedTakes(entries, livedTakes)
       .map((e) => e.createdAt)
       .filter((d): d is Date => d instanceof Date)
       .sort((a, b) => b.getTime() - a.getTime()),

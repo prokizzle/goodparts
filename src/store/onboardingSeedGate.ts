@@ -1,4 +1,5 @@
 import type { OnboardingProfile } from '../services/onboardingProfile';
+import { livedEntries } from '../data/entryProvenance';
 
 /**
  * Decide whether to fire the backend `seed_prompts` RPC for this session.
@@ -7,8 +8,9 @@ import type { OnboardingProfile } from '../services/onboardingProfile';
  * - Supabase path only (the RPC + worker seed stage live there; the Firebase
  *   fallback relies on client templating);
  * - never re-fire once seeded (`seededAt` stamped after a successful call);
- * - skip returning users who already have entries (entry-derived prompts will
- *   personalize the app, and the backend RPC no-ops for them anyway);
+ * - skip returning users who already have lived entries (entry-derived prompts will
+ *   personalize the app, and the backend RPC no-ops for them anyway). Imported past writing
+ *   does not count (decision 017): an account whose only entries are an import is still new;
  * - only worth a call when onboarding actually captured a hint to personalize on;
  * - never seed one account from another account's answers. The profile is a single
  *   device-wide record, so after a switch it can still hold the previous account's
@@ -22,15 +24,16 @@ import type { OnboardingProfile } from '../services/onboardingProfile';
  */
 export function shouldSeedPrompts(opts: {
   useSupabase: boolean;
-  entryCount: number;
+  /** The loaded entries. Only lived takes count; imports are ignored (see entryProvenance). */
+  entries: readonly object[];
   profile: OnboardingProfile;
   /** The account about to be seeded. */
   uid: string | null;
 }): boolean {
-  const { useSupabase, entryCount, profile, uid } = opts;
+  const { useSupabase, entries, profile, uid } = opts;
   if (!useSupabase) return false;
   if (profile.seededAt !== null) return false;
-  if (entryCount > 0) return false;
+  if (livedEntries(entries).length > 0) return false;
   if (profile.capturedForUid !== null && profile.capturedForUid !== uid) return false;
   return profile.firstPart !== null || profile.focus !== null;
 }

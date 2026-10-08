@@ -1,6 +1,7 @@
 import type { ThemeColors } from '../../design-tokens/colors';
 import { JournalEntry } from '../../data/model';
 import { isRunningStatus } from '../../data/pipelineUtils';
+import { isImportedEntry } from '../../data/entryProvenance';
 
 export function formatEntryDate(date?: Date): { date: string; time: string } {
   if (!date) return { date: '', time: '' };
@@ -8,6 +9,25 @@ export function formatEntryDate(date?: Date): { date: string; time: string } {
     date: date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
     time: date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
   };
+}
+
+/** The date an undated import shows instead of its admission date (decision 017). */
+export const IMPORTED_UNDATED_LABEL = 'Imported';
+
+/**
+ * The date an entry is shown under. A take: when it was made. An import (GOO-784, decision 017):
+ * when the writing happened, by date only, since many exports carry no time and one would be
+ * invented; and "Imported" when the export gave no date, never the day it was brought in.
+ */
+export function entryDisplayDate(entry: { createdAt?: Date; occurredAt?: Date; source?: string }): { date: string; time: string } {
+  if (!isImportedEntry(entry)) return formatEntryDate(entry.createdAt);
+  if (!entry.occurredAt) return { date: IMPORTED_UNDATED_LABEL, time: '' };
+  return { date: formatEntryDate(entry.occurredAt).date, time: '' };
+}
+
+/** "date · time", or whichever of them is there; the date only when `withDate`. */
+export function entryDateLine(fmt: { date: string; time: string }, withDate: boolean): string {
+  return [withDate ? fmt.date : '', fmt.time].filter((part) => part !== '').join(' · ');
 }
 
 export function entrySnippet(entry: Pick<JournalEntry, 'analysis' | 'transcript'>): string {

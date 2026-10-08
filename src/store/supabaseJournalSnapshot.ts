@@ -4,6 +4,13 @@ import { toError } from '../utils/errors';
 
 type Profile = Awaited<ReturnType<typeof sb.loadProfile>>;
 type ServerPrompts = Awaited<ReturnType<typeof sb.loadPrompts>>;
+/**
+ * How many of the newest lived takes the snapshot reads beside the feed. The streak and the
+ * last-entry label read lived days from these (an import can fill the feed page), so it covers
+ * well over the feed's first page.
+ */
+export const LIVED_TAKES_LIMIT = 60;
+
 type ProfileFallback = Omit<Profile, 'trialEntriesUsed'> & { trialEntriesUsed: number | null };
 
 /**
@@ -17,7 +24,7 @@ export async function loadSupabaseJournalSnapshot(
   fallbackProfile: () => ProfileFallback,
   fallbackPrompts: () => ServerPrompts,
 ) {
-  const [entries, parts, mentions, insights, profile, prompts] = await Promise.all([
+  const [entries, parts, mentions, insights, profile, prompts, livedTakes] = await Promise.all([
     // Probe one row beyond the current feed window so hasMore is exact.
     sb.loadEntries(reloadLimit + 1),
     sb.loadParts(20),
@@ -35,7 +42,14 @@ export async function loadSupabaseJournalSnapshot(
       return fallbackProfile();
     }),
     sb.loadPrompts(sb.OPEN_PROMPTS_LIMIT).catch(() => fallbackPrompts()),
+    // Optional: null leaves the feed page as the only account of lived takes, as before imports.
+    sb.loadLivedTakes(LIVED_TAKES_LIMIT).catch((error) => {
+      Sentry.captureException(toError(error), {
+        tags: { module: 'journal', flow: 'initialize', operation: 'loadLivedTakes' },
+      });
+      return null;
+    }),
   ]);
 
-  return { entries, parts, mentions, insights, profile, prompts };
+  return { entries, parts, mentions, insights, profile, prompts, livedTakes };
 }

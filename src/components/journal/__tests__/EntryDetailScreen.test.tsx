@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatEntryDate } from '../journalEntrySelectors';
 import { Linking, StyleSheet } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as Sentry from '@sentry/react-native';
@@ -373,5 +374,31 @@ describe('EntryDetail, an unsent letter', () => {
     await render(<EntryDetail />);
     expect(mockContentMenu).toHaveBeenLastCalledWith(expect.objectContaining({ shareable: true }));
     expect(screen.queryByText(/Unsent letter/)).toBeNull();
+  });
+});
+
+// GOO-784: imported past writing is marked apart from lived entries, dated by when it was written,
+// and never leaves through the share sheet.
+describe('EntryDetail, an imported entry', () => {
+  it('says it is from past writing, dates it by when it was written, and offers copy but never share', async () => {
+    const imported = { ...entry('entry-1', 'enriched'), source: 'import', occurredAt: new Date('2023-04-05T12:00:00Z') };
+    mountStore({ entries: [imported], parts: [], mentions: [] });
+    await render(<EntryDetail />);
+    expect(screen.getByText('From your past writing')).toBeTruthy();
+    expect(screen.getByText(formatEntryDate(new Date('2023-04-05T12:00:00Z')).date)).toBeTruthy();
+    expect(mockContentMenu).toHaveBeenLastCalledWith(expect.objectContaining({ shareable: false }));
+  });
+
+  it('heads an undated, untitled import Imported', async () => {
+    const imported = { ...entry('entry-1', 'enriched'), title: undefined, source: 'import' };
+    mountStore({ entries: [imported], parts: [], mentions: [] });
+    await render(<EntryDetail />);
+    expect(screen.getByText('Imported')).toBeTruthy();
+  });
+
+  it('leaves a take unmarked', async () => {
+    mountStore();
+    await render(<EntryDetail />);
+    expect(screen.queryByText('From your past writing')).toBeNull();
   });
 });

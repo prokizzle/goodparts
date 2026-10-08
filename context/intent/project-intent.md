@@ -83,6 +83,7 @@ uploaded audio (see [fail-safe destructive gating](../knowledge/patterns/fail-sa
 | [Guided Prompts](feature-guided-prompts.md) | Personalized prompts woven from the user's own parts and mentions, plus server-suggested ones. |
 | [Pipeline Visibility](feature-pipeline-visibility.md) | Live, honest progress for every entry moving through analysis, including failures. |
 | [Subscription and Trial](feature-subscription-and-trial.md) | Paid access with monthly and annual options. |
+| [Bringing In Past Writing](feature-journal-import.md) | Bring entries in from another journal's export, reviewed and consent-gated, with parts suggested from them. |
 | [Onboarding](feature-onboarding.md) | First-run explanation, focus question, and readying the app so the first recording works. |
 | [Privacy Controls](feature-privacy-controls.md) | App lock, a plain-language account of what happens to the data, and full export. |
 | [Reminders](feature-reminders.md) | Optional local reminders on a chosen time and set of weekdays. |

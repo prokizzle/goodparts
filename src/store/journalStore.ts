@@ -13,6 +13,7 @@ import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboard
 import { shouldSeedPrompts } from './onboardingSeedGate';
 import { deferSeedUntilGranted } from './seedGrantGate';
 import { collectionGrantStatus, requireCollectionGrant } from '../services/collectionGrant';
+import { knownLivedTakes } from '../data/entryProvenance';
 import { toError } from '../utils/errors';
 import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
 import { nextCursor, appendPage, computeHasMore } from './entriesPagination';
@@ -127,7 +128,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   accountDataGeneration: 0,
   entries: [], parts: [], mentions: [], insights: [],
   pipelineStatuses: {}, pipelineErrors: {}, entryIds: [],
-  hasMoreEntries: false, isLoadingMore: false, entriesPageError: null,
+  hasMoreEntries: false, isLoadingMore: false, entriesPageError: null, livedTakes: null,
   trialEntriesUsed: null,
   subscriptionStatus: null,
   serverPrompts: [],
@@ -156,6 +157,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       hasMoreEntries: false,
       isLoadingMore: false,
       entriesPageError: null,
+      livedTakes: null,
       trialEntriesUsed: null,
       subscriptionStatus: null,
       serverPrompts: [],
@@ -483,9 +485,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // retries next launch; the RPC is itself idempotent server-side.
     //
     // Cheap short-circuit BEFORE the AsyncStorage read: this runs on every
-    // bootstrap, but only the Supabase path with a brand-new (entry-less) user can
-    // ever seed, so skip the disk read on the Firebase path / for returning users.
-    if (!USE_SUPABASE || get().entries.length > 0) return;
+    // bootstrap, but only the Supabase path with a brand-new user (no lived take; an import
+    // does not count, decision 017) can ever seed, so skip the disk read on the Firebase path / for returning users.
+    if (!USE_SUPABASE || knownLivedTakes(get().entries, get().livedTakes).length > 0) return;
     // Scoped even though it writes no store state: `seed_prompts` is account-scoped on the
     // server, and the AsyncStorage read below is an await a switch can land inside. Seeding
     // one account's onboarding answers into another's prompts — and stamping the shared
@@ -502,7 +504,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // sign-in is possible, so the first account to bootstrap afterwards is the one that gave
       // the answers.
       const profile = stored.capturedForUid === null ? { ...stored, capturedForUid: session.uid } : stored;
-      if (!shouldSeedPrompts({ useSupabase: USE_SUPABASE, entryCount: get().entries.length, profile, uid: get().uid })) return;
+      if (!shouldSeedPrompts({ useSupabase: USE_SUPABASE, entries: get().entries, profile, uid: get().uid })) return;
       // The seed sends a self-reported focus and first part, so it waits for the collection grant
       // (GOO-918). Missing or unknown, nothing is sent or stamped, and the next grant that lands
       // runs this whole seed again; its stamp keeps it to once per account.
@@ -677,6 +679,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
             mentions: sbMentions,
             insights: sbInsights,
             hasMoreEntries: hasMore,
+            livedTakes: snapshot.livedTakes,
             account: {
               trialEntriesUsed: snapshot.profile.trialEntriesUsed,
               subscriptionStatus: snapshot.profile.subscriptionStatus,
@@ -713,6 +716,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
           insights,
           // The legacy Firestore path loads a single page and does not paginate.
           hasMoreEntries: false,
+          // Nor did it ever hold an import, so the page is every take it shows.
+          livedTakes: null,
         }, write, get().loadsApplied));
       });
     } catch (e) {
