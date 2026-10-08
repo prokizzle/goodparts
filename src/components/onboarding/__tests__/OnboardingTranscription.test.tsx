@@ -8,12 +8,27 @@ import {
   saveTranscriptionChoice,
 } from '../../../services/transcriptionPreference';
 import { prefetchWhisperModel } from '../../../services/recording';
+import {
+  CLOUD_DISCLOSURE_FULL,
+  CLOUD_DISCLOSURE_FULL_TITLE,
+  CLOUD_DISCLOSURE_LINK_LABEL,
+  CLOUD_DISCLOSURE_SUMMARY,
+  CLOUD_DISCLOSURE_TITLE,
+} from '../../../services/cloudDisclosure';
 
 jest.mock('../../../theme/ThemeContext', () => {
   const { Colors } = jest.requireActual('../../../design-tokens/colors');
   const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
   return { useTheme: () => ({ colors: Colors, type: makeTypography(Colors) }) };
 });
+const mockFocusLater = jest.fn((_ref: { current: unknown }) => () => {});
+jest.mock('../../../utils/accessibilityFocus', () => ({
+  focusAccessibilityLater: (ref: { current: unknown }) => mockFocusLater(ref),
+}));
+jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../../services/transcriptionPreference', () => ({
   saveTranscriptionChoice: jest.fn(),
@@ -52,6 +67,52 @@ beforeEach(() => {
 });
 
 describe('OnboardingTranscription', () => {
+  it('discloses through the shared notice: exactly the hashed title and summary', async () => {
+    await render(<OnboardingTranscription onNext={jest.fn()} />);
+
+    expect(screen.getByRole('header', { name: CLOUD_DISCLOSURE_TITLE })).toBeTruthy();
+    expect(screen.getByText(CLOUD_DISCLOSURE_SUMMARY, { exact: true })).toBeTruthy();
+    expect(screen.queryByText(CLOUD_DISCLOSURE_FULL)).toBeNull();
+  });
+
+  it('opens and closes the full disclosure in a sheet without saving or advancing', async () => {
+    const onNext = jest.fn();
+    await render(<OnboardingTranscription onNext={onNext} />);
+
+    await fireEvent.press(screen.getByRole('link', { name: CLOUD_DISCLOSURE_LINK_LABEL }));
+    expect(screen.getByRole('header', { name: CLOUD_DISCLOSURE_FULL_TITLE })).toBeTruthy();
+    expect(screen.getByText(CLOUD_DISCLOSURE_FULL, { exact: true })).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText(CLOUD_DISCLOSURE_FULL_TITLE)).toBeNull();
+
+    expect(mockSaveCloud).not.toHaveBeenCalled();
+    expect(mockSaveChoice).not.toHaveBeenCalled();
+    expect(onNext).not.toHaveBeenCalled();
+  });
+
+
+  it('returns focus to See details after every dismissal of the sheet, Close or back/swipe', async () => {
+    await render(<OnboardingTranscription onNext={jest.fn()} />);
+    const openFull = () => fireEvent.press(screen.getByRole('link', { name: CLOUD_DISCLOSURE_LINK_LABEL }));
+
+    // Each opening focuses the sheet's heading; each dismissal must focus the link again.
+    await openFull();
+    expect(mockFocusLater).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(mockFocusLater).toHaveBeenCalledTimes(2);
+
+    // Android back and the iOS page-sheet swipe both arrive as requestClose.
+    await openFull();
+    await fireEvent(screen.getByTestId('cloud-disclosure-sheet'), 'requestClose');
+    expect(screen.queryByText(CLOUD_DISCLOSURE_FULL_TITLE)).toBeNull();
+    expect(mockFocusLater).toHaveBeenCalledTimes(4);
+
+    await openFull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(mockFocusLater).toHaveBeenCalledTimes(6);
+  });
+
   it('records Cloud and its consent in one write, then advances', async () => {
     const onNext = jest.fn();
     await render(<OnboardingTranscription onNext={onNext} />);

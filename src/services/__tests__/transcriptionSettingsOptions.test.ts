@@ -5,8 +5,6 @@ import {
   effectiveDisplayedChoice,
 } from '../transcriptionSettingsOptions';
 
-const DISCLOSURE = 'Allow GoodParts to collect your recording…';
-
 describe('visibleTranscriptionOptions', () => {
   it('offers only Cloud when on-device is not selectable (v1)', () => {
     expect(visibleTranscriptionOptions(false)).toEqual([
@@ -20,16 +18,15 @@ describe('visibleTranscriptionOptions', () => {
 });
 
 describe('transcriptionSettingsNote', () => {
-  it('does not mention on-device transcription while it is unselectable', () => {
-    const note = transcriptionSettingsNote(DISCLOSURE, false);
-    expect(note).toBe(DISCLOSURE);
-    expect(note).not.toMatch(/on-device/i);
+  // The cloud disclosure is no longer a footnote: CloudDisclosureNotice owns it (GOO-1003).
+  it('has nothing to add while on-device transcription is unselectable', () => {
+    expect(transcriptionSettingsNote(false)).toBeNull();
   });
 
-  it('describes on-device transcription once it is selectable', () => {
-    const note = transcriptionSettingsNote(DISCLOSURE, true);
-    expect(note).toContain(DISCLOSURE);
+  it('describes on-device transcription once it is selectable, without the cloud disclosure', () => {
+    const note = transcriptionSettingsNote(true);
     expect(note).toMatch(/on-device/i);
+    expect(note).not.toMatch(/Allow GoodParts|cloud service providers/);
   });
 });
 

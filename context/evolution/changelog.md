@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-10-07 — Layered cloud consent: version 2026-10-08 hashes the title, summary and full text (GOO-1003)
+
+- `cloudDisclosure.ts` exports `CLOUD_DISCLOSURE_TITLE`, `CLOUD_DISCLOSURE_SUMMARY`,
+  `CLOUD_DISCLOSURE_FULL` (the `2026-10-07` text, byte-identical), `CLOUD_DISCLOSURE_LINK_LABEL`,
+  `CLOUD_DISCLOSURE_FULL_TITLE` and `CLOUD_DISCLOSURE_TEXT`, the first three joined by blank lines.
+- Strict re-consent: `CLOUD_CONSENT_VERSION` moves `2026-10-07` → `2026-10-08` and
+  `CLOUD_DISCLOSURE_SHA256` to `6b92866d…a24583`, the hash of `CLOUD_DISCLOSURE_TEXT`.
+  `consent-disclosures.json` is regenerated from the backend manifest;
+  `cloudConsentAccountContract.test.ts` approves the new source hash with `2026-10-08`.
+- `consentLedgerState.test.ts` holds the TEXT join and its hash. `privacyCopyClaims.test.ts` pins
+  the full-text claims to `CLOUD_DISCLOSURE_FULL` and requires the summary to name recordings,
+  journal text, mental-health insights, the purpose, "cloud service providers" and
+  "Settings › Privacy & data", with no overclaim.
+- JS only under `src/` and `app/`, OTA-safe. goodparts-web's help pages quote only the title and
+  "Not now", both unchanged.
+
 ## 2026-10-07 — Account-deletion scope lists session_apps; hook rollback steps (GOO-855, PR 1)
 
 - `src/data/account-deletion-scope.json` is regenerated from the backend manifest to include

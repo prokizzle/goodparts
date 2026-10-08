@@ -18,13 +18,14 @@ import {
 } from './transcriptionPreferenceState';
 
 /**
- * Lowercase hex sha256 of `CLOUD_DISCLOSURE`'s UTF-8 text: what a grant attests it showed, checked
+ * Lowercase hex sha256 of `CLOUD_DISCLOSURE_TEXT`'s UTF-8 text (the consent screen's title and
+ * summary and the full text behind "See details", GOO-1003): what a grant attests it showed, checked
  * by the server against its registry. consentLedgerState.test.ts holds it to the text and to the
  * generated registry copy (consent-disclosures.json), so wording edited without a
  * CLOUD_CONSENT_VERSION bump fails CI instead of producing grants nobody can verify. Kept out of
  * cloudDisclosure.ts, whose whole source is hashed by cloudConsentAccountContract.test.ts.
  */
-export const CLOUD_DISCLOSURE_SHA256 = '471c35244fcbe46f5dbe0bc5e5f8f43eca5f9f14c7f374d1e57294e8408f64a7';
+export const CLOUD_DISCLOSURE_SHA256 = '6b92866d019935433ce2685f6bdd4139eb97fa74917f52d3fc7d71c787a24583';
 
 /** The app column every GoodParts grant carries until the JWT has an app claim (GOO-857). */
 export const CONSENT_APP = 'goodparts';

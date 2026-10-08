@@ -1,9 +1,11 @@
-import { CLOUD_DISCLOSURE } from '../../src/services/cloudDisclosure';
 import React, { useRef, useState } from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { SettingsScreen, SettingsCard, SettingsGroupLabel } from '../../src/components/settings/SettingsScreen';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { InlineError } from '../../src/components/primitives';
+import { CloudDisclosureNotice } from '../../src/components/consent/CloudDisclosureNotice';
+import { CloudDisclosureFullSheet } from '../../src/components/consent/CloudDisclosureFull';
+import { useCloudDisclosureSheet } from '../../src/components/consent/useCloudDisclosureSheet';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { Spacing } from '../../src/design-tokens/spacing';
@@ -23,6 +25,7 @@ import { prefetchWhisperModel } from '../../src/services/recording';
 import { useJournalStore } from '../../src/store/journalStore';
 
 const OPTIONS = visibleTranscriptionOptions(ON_DEVICE_TRANSCRIPTION_SELECTABLE);
+const NOTE = transcriptionSettingsNote(ON_DEVICE_TRANSCRIPTION_SELECTABLE);
 
 type InlineFailure = { message: string; retry?: () => void };
 
@@ -34,6 +37,7 @@ export default function TranscriptionSettingsScreen() {
     effectiveDisplayedChoice(cachedTranscriptionPreference().choice, ON_DEVICE_TRANSCRIPTION_SELECTABLE),
   );
   const [failure, setFailure] = useState<InlineFailure | null>(null);
+  const disclosure = useCloudDisclosureSheet();
   // The last choice that actually persisted — what a failed save rolls back to.
   const saved = useRef(choice);
   // Only the newest selection may roll back or report.
@@ -118,9 +122,15 @@ export default function TranscriptionSettingsScreen() {
         <InlineError message={failure.message} onRetry={failure.retry} style={styles.error} />
       ) : null}
 
-      <Text style={[type.caption, { color: colors.textMuted }, styles.note]}>
-        {transcriptionSettingsNote(CLOUD_DISCLOSURE, ON_DEVICE_TRANSCRIPTION_SELECTABLE)}
-      </Text>
+      {/* Tapping Cloud is itself the grant, and the ledger hashes this disclosure, so it shows
+          whichever engine is chosen: it must be on screen before the tap, not after. */}
+      <CloudDisclosureNotice
+        onOpenFull={disclosure.openFull}
+        focusLinkSignal={disclosure.focusLinkSignal}
+        style={styles.notice}
+      />
+      <CloudDisclosureFullSheet visible={disclosure.fullOpen} onClose={disclosure.closeFull} />
+      {NOTE ? <Text style={[type.caption, { color: colors.textMuted }, styles.note]}>{NOTE}</Text> : null}
     </SettingsScreen>
   );
 }
@@ -137,5 +147,6 @@ const styles = StyleSheet.create({
   desc: { marginTop: Spacing.xs },
   check: { fontSize: 16, marginLeft: Spacing.md },
   error: { marginBottom: Spacing.sm, paddingHorizontal: Spacing.xs },
+  notice: { paddingHorizontal: Spacing.xs, marginTop: Spacing.lg },
   note: { paddingHorizontal: Spacing.xs, marginTop: Spacing.xs },
 });

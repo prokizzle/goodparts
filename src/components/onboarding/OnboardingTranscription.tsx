@@ -1,10 +1,12 @@
-import { CLOUD_DISCLOSURE } from '../../services/cloudDisclosure';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { Spacing } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { InlineError } from '../primitives/InlineError';
+import { CloudDisclosureNotice } from '../consent/CloudDisclosureNotice';
+import { CloudDisclosureFullSheet } from '../consent/CloudDisclosureFull';
+import { useCloudDisclosureSheet } from '../consent/useCloudDisclosureSheet';
 import { STEP_COPY } from './onboardingCopy';
 import { makeOnboardingStyles } from './onboardingStyles';
 import {
@@ -49,7 +51,6 @@ const copy = STEP_COPY[3];
 const SUB_COPY = CHOOSABLE
   ? copy.subCopy
   : 'Here is what happens to a recording after you stop talking.';
-const DISCLOSURE = CLOUD_DISCLOSURE;
 
 /**
  * The transcription engine-select step. This is the PRIMARY consent surface for
@@ -70,6 +71,7 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
   const [selected, setSelected] = useState(0);
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const disclosure = useCloudDisclosureSheet();
   // Read synchronously, so a second tap before the re-render cannot start a second write.
   const savingRef = useRef(false);
   // Back or Skip unmounts this step while its write is in flight; the result must not then
@@ -142,9 +144,12 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
         )}
       </View>
 
-      <Text style={[type.footnote, styles.disclosure, { color: colors.textSecondary }]}>
-        {DISCLOSURE}
-      </Text>
+      <CloudDisclosureNotice
+        onOpenFull={disclosure.openFull}
+        focusLinkSignal={disclosure.focusLinkSignal}
+        style={styles.disclosure}
+      />
+      <CloudDisclosureFullSheet visible={disclosure.fullOpen} onClose={disclosure.closeFull} />
 
       {saveFailed ? (
         <InlineError message={SAVE_FAILED_MESSAGE} onRetry={() => void handleContinue()} style={styles.error} />
@@ -167,7 +172,6 @@ export function OnboardingTranscription({ onNext }: OnboardingTranscriptionProps
 const styles = StyleSheet.create({
   text: { flex: 1 },
   desc: { marginTop: Spacing.xs },
-  // GOO-443: type.footnote owns the scaled line box.
   disclosure: { marginTop: Spacing.xl },
   error: { marginTop: Spacing.lg },
 });

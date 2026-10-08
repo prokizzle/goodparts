@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative } from 'path';
-import { CLOUD_DISCLOSURE } from '../services/cloudDisclosure';
+import { CLOUD_DISCLOSURE_FULL, CLOUD_DISCLOSURE_SUMMARY } from '../services/cloudDisclosure';
 
 /**
  * The app's privacy claims stay inside what the published policy says (GOO-868, GOO-878).
@@ -91,7 +91,7 @@ describe('Amazon Bedrock analysis disclosure', () => {
   ];
   const surfaces = {
     'privacy screen': readFileSync(join(ROOT, 'app', 'settings', 'privacy.tsx'), 'utf8'),
-    'cloud disclosure': CLOUD_DISCLOSURE,
+    'cloud disclosure': CLOUD_DISCLOSURE_FULL,
   };
 
   it.each(Object.entries(surfaces))('the %s names Bedrock, its region and its settings', (_label, text) => {
@@ -117,4 +117,36 @@ describe('Amazon Bedrock analysis disclosure', () => {
     expect(notes).toMatch(/Amazon Bedrock/);
     expect(notes).toMatch(/us-east-1/);
   });
+});
+
+/**
+ * The first screen of the layered cloud consent (GOO-1003). MHMD RCW 19.373.030(1)(c) asks the
+ * request itself to disclose the categories of health data, the purpose, the categories of
+ * recipients and how to withdraw; recipient names live in the full text behind "See details".
+ */
+describe('cloud disclosure summary', () => {
+  it('names the categories of data collected', () => {
+    expect(CLOUD_DISCLOSURE_SUMMARY).toMatch(/\brecordings\b/);
+    expect(CLOUD_DISCLOSURE_SUMMARY).toMatch(/\bjournal text\b/);
+    expect(CLOUD_DISCLOSURE_SUMMARY).toMatch(/\bmental-health insights\b/);
+  });
+
+  it('names the purpose', () => {
+    expect(CLOUD_DISCLOSURE_SUMMARY).toMatch(/to transcribe, store and analyse your journal/);
+  });
+
+  it('names the category of recipients', () => {
+    expect(CLOUD_DISCLOSURE_SUMMARY).toMatch(/\bcloud service providers\b/);
+  });
+
+  it('says how to withdraw, by the Settings path the app shows', () => {
+    expect(CLOUD_DISCLOSURE_SUMMARY).toMatch(/withdraw in Settings \u203a Privacy & data/);
+  });
+
+  it.each(OVERCLAIMS.map((pattern) => [String(pattern), pattern] as const))(
+    'makes no claim %s',
+    (_label, pattern) => {
+      expect(CLOUD_DISCLOSURE_SUMMARY).not.toMatch(pattern);
+    },
+  );
 });

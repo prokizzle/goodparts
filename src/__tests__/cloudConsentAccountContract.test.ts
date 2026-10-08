@@ -49,13 +49,13 @@ describe('RecordingProvider cloud consent wiring', () => {
 
 describe('cloud disclosure version', () => {
   it('requires a version change when disclosure copy changes', () => {
-    // Update this approved hash/version pair together when CLOUD_DISCLOSURE changes.
-    // A shipped wording needs a new version: 2026-10-07 names AWS as the worker host where
-    // 2026-10-01 named Google Cloud, so 2026-10-01 grants stop counting (GOO-996, decision 003).
-    // 2026-10-07 never shipped, so its tightened clause (one AWS region for worker and Bedrock)
-    // keeps the version and replaces the hash.
+    // Update this approved hash/version pair together when cloudDisclosure.ts changes.
+    // A shipped wording needs a new version. 2026-10-08 is the layered consent (GOO-1003): the
+    // grant is given on a first screen of title and summary, so the ledger hashes
+    // CLOUD_DISCLOSURE_TEXT (title, summary and full text) and 2026-10-07 grants stop counting
+    // (decision 003, "Layered consent").
     const approved = {
-      '4dfb8d8674a66b19a6aff4e7fd8da7a467eb4b8c0e01bea519244a1aecf57d8e': '2026-10-07',
+      '089f471c6c65447a34458be272ad394e9669ba1c92693ea2cf023c19d5d51ce5': '2026-10-08',
     };
     const disclosureSource = readFileSync(join(__dirname, '..', 'services/cloudDisclosure.ts'));
     const hash = createHash('sha256').update(disclosureSource).digest('hex');

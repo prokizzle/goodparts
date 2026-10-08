@@ -30,12 +30,14 @@ export function visibleTranscriptionOptions(onDeviceSelectable: boolean): readon
 }
 
 /**
- * The footnote under the engine list. On-device is only described when it is actually
- * selectable; otherwise the note must not promise a choice the build does not offer.
+ * The footnote under the engine list. The cloud disclosure is not part of it: the shared
+ * CloudDisclosureNotice renders that (GOO-1003). On-device is only described when it is actually
+ * selectable; otherwise there is nothing to add, and the note must not promise a choice the build
+ * does not offer.
  */
-export function transcriptionSettingsNote(cloudDisclosure: string, onDeviceSelectable: boolean): string {
-  if (!onDeviceSelectable) return cloudDisclosure;
-  return `${cloudDisclosure} On-device transcription keeps audio on your phone; journal text still syncs for analysis.`;
+export function transcriptionSettingsNote(onDeviceSelectable: boolean): string | null {
+  if (!onDeviceSelectable) return null;
+  return 'On-device transcription keeps audio on your phone; journal text still syncs for analysis.';
 }
 
 /** The choice this build should treat as selected: the flag can make a stored on-device

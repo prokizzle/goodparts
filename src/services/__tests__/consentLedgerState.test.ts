@@ -1,5 +1,10 @@
 import { createHash } from 'crypto';
-import { CLOUD_DISCLOSURE } from '../cloudDisclosure';
+import {
+  CLOUD_DISCLOSURE_FULL,
+  CLOUD_DISCLOSURE_SUMMARY,
+  CLOUD_DISCLOSURE_TEXT,
+  CLOUD_DISCLOSURE_TITLE,
+} from '../cloudDisclosure';
 import {
   CLOUD_DISCLOSURE_SHA256,
   CONSENT_APP,
@@ -22,8 +27,16 @@ const V = CLOUD_CONSENT_VERSION;
 describe('the disclosure hash', () => {
   // GOO-893: the server refuses a grant whose hash is not its registered text, so the text, this
   // constant and the backend registry (generated copy) must agree, or every grant is refused.
+  // GOO-1003: the person agrees on the summary screen, so the hashed text is the title, the
+  // summary and the full text behind "See details", in that order: the ledger proves the screen.
+  it('hashes the title, the summary and the full text, joined by blank lines', () => {
+    expect(CLOUD_DISCLOSURE_TEXT).toBe(
+      [CLOUD_DISCLOSURE_TITLE, CLOUD_DISCLOSURE_SUMMARY, CLOUD_DISCLOSURE_FULL].join('\n\n'),
+    );
+  });
+
   it('is the sha256 of the text the app shows', () => {
-    expect(createHash('sha256').update(CLOUD_DISCLOSURE, 'utf8').digest('hex')).toBe(CLOUD_DISCLOSURE_SHA256);
+    expect(createHash('sha256').update(CLOUD_DISCLOSURE_TEXT, 'utf8').digest('hex')).toBe(CLOUD_DISCLOSURE_SHA256);
   });
 
   it('is the registry\'s hash for the version the app grants, so a text edit needs a version bump', () => {

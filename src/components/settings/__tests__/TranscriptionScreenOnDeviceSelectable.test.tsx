@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import TranscriptionSettingsScreen from '../../../../app/settings/transcription';
 import { saveCloudChoiceWithConsent, saveTranscriptionChoice } from '../../../services/transcriptionPreference';
 import { prefetchWhisperModel } from '../../../services/recording';
+import { CLOUD_DISCLOSURE_SUMMARY } from '../../../services/cloudDisclosure';
 
 // Exercises the screen as it will behave once on-device transcription ships selectable — a
 // static per-file mock, not a per-test toggle, because the screen's OPTIONS list is computed
@@ -16,6 +17,8 @@ jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn() }) }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+jest.mock('../../../utils/accessibilityFocus', () => ({ focusAccessibilityLater: () => () => {} }));
+jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../../theme/ThemeContext', () => {
   const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
@@ -47,6 +50,30 @@ beforeEach(() => {
 });
 
 describe('TranscriptionSettingsScreen, on-device selectable', () => {
+  it('keeps the cloud disclosure on screen whichever engine is selected, beside the on-device note', async () => {
+    await render(<TranscriptionSettingsScreen />);
+    expect(screen.getByText(CLOUD_DISCLOSURE_SUMMARY, { exact: true })).toBeTruthy();
+    expect(screen.getByText(/On-device transcription keeps audio on your phone/)).toBeTruthy();
+
+    await fireEvent.press(option(/Private/));
+
+    await waitFor(() => expect(mockPrefetch).toHaveBeenCalled());
+    // Tapping Cloud from here is the grant, so the disclosure it hashes must already be visible.
+    expect(screen.getByText(CLOUD_DISCLOSURE_SUMMARY, { exact: true })).toBeTruthy();
+  });
+
+  it('shows the disclosure before the Cloud tap that grants consent from on-device', async () => {
+    await render(<TranscriptionSettingsScreen />);
+    await fireEvent.press(option(/Private/));
+    await waitFor(() => expect(mockPrefetch).toHaveBeenCalled());
+    expect(mockSaveCloud).not.toHaveBeenCalled();
+    expect(screen.getByText(CLOUD_DISCLOSURE_SUMMARY, { exact: true })).toBeTruthy();
+
+    await fireEvent.press(option(/Cloud/));
+
+    await waitFor(() => expect(mockSaveCloud).toHaveBeenCalledWith('u1', expect.any(Number), 'app_settings'));
+  });
+
   it('saves Private and starts the model download', async () => {
     await render(<TranscriptionSettingsScreen />);
     await fireEvent.press(option(/Private/));

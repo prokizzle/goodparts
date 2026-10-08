@@ -34,10 +34,8 @@ export const makeStyles = (colors: Colors) =>
       flexGrow: 1,
       padding: Spacing.xxl,
     },
-    title: { marginBottom: Spacing.sm },
-    // GOO-443: no lineHeight override — type.body carries the SCALED line box;
-    // a fixed 22 clipped descenders on every line at the largest text step.
-    body: { marginBottom: Spacing.xxl },
+    // The disclosure's own text styles live with CloudDisclosureNotice; here only its spacing.
+    notice: { marginBottom: Spacing.lg },
     primaryBtn: {
       height: 52,
       borderRadius: Radius.lg,

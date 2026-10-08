@@ -212,6 +212,27 @@ version and retires `2026-10-01` for new grants; recorded `2026-10-01` rows stay
 evidence (backend decision 023). This is JS under `src/` and `app/` only, so it reaches users by
 OTA, and the re-prompt happens when that OTA loads, not when the migration applies.
 
+### Layered consent amendment (GOO-1003), 2026-10-07
+
+The cloud consent is now two layers. The grant screen shows `CLOUD_DISCLOSURE_TITLE` ("Transcribe
+in the cloud?") and `CLOUD_DISCLOSURE_SUMMARY`, which names the categories of data (recordings,
+journal text, derived mental-health insights), the purpose (transcribe, store and analyse), the
+category of recipients ("our cloud service providers") and the withdrawal path ("Settings ›
+Privacy & data"): the four items MHMD RCW 19.373.030(1)(c) asks the request itself to disclose,
+with recipients as categories. "See details" opens `CLOUD_DISCLOSURE_FULL`, the `2026-10-07`
+text word for word, which names each recipient. Only `CloudDisclosureNotice` renders the title
+and summary, so the hashed text is the text every grant surface shows.
+
+The person agrees on the summary screen, so a grant attests both layers: the ledger hash is
+`sha256(CLOUD_DISCLOSURE_TEXT)`, the title, summary and full text joined by blank lines (the
+pattern of goodparts-web's `SHARING_CONSENT_TEXT`). The link label, the full-text sheet title and
+the button labels are chrome outside the hash. Any edit to the title, summary or full text needs a
+new version. `CLOUD_CONSENT_VERSION` is `2026-10-08` (the UTC date the text was written), with
+strict re-consent as in the GOO-996 amendment: every `2026-10-07` device grant and ledger row stops
+counting, cloud takes are parked and the person is asked again on the new screen.
+`20261008000010` seeds the new version and retires `2026-10-07` for new grants (backend decision
+023). JS under `src/` and `app/` only, so it is OTA-safe.
+
 ### Rollback safety amendment, 2026-09-19
 
 An unbound grant is serialized under its own `unboundCloudConsent` key, never as the legacy
@@ -279,8 +300,11 @@ registry `public.consent_disclosures`; backend decision 023 has the server side.
   when it rewrites; after a roll-forward the grant looks unacknowledged and is resent under the same
   key. No fingerprint input changed.
 - **Hash.** `CLOUD_DISCLOSURE_SHA256` (in `consentLedgerState.ts`, not `cloudDisclosure.ts`, whose
-  whole source the version test hashes) must equal the sha256 of `CLOUD_DISCLOSURE` and the
-  registry row in the generated `src/services/consent-disclosures.json`. Editing the text without
+  whole source the version test hashes) must equal the sha256 of the hashed disclosure text and
+  the registry row in the generated `src/services/consent-disclosures.json`. Since GOO-1003
+  (version 2026-10-08) that text is `CLOUD_DISCLOSURE_TEXT` =
+  `[CLOUD_DISCLOSURE_TITLE, CLOUD_DISCLOSURE_SUMMARY, CLOUD_DISCLOSURE_FULL].join('\n\n')`, the
+  layered screen the person agrees on; through 2026-10-07 it was the single `CLOUD_DISCLOSURE`. Editing the text without
   a version bump now fails `consentLedgerState.test.ts`, and a new version needs a registry row in
   a migration before the bundle that grants it ships, or every grant is refused as
   `unknown_consent_disclosure` (kept and reported, never blocking).
