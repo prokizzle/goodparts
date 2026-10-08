@@ -39,6 +39,11 @@ export interface JournalEntry {
   analysisError?: string;
   /** Set only for an unsent letter (GOO-787). */
   letter?: EntryLetter;
+  /** `entries.source`: 'take' or 'import' (GOO-620). Absent when the read did not select it. The
+   *  Insights tab counts enriched takes toward the worker's eligibility bar (GOO-1007). */
+  source?: string;
+  /** `entries.occurred_at`: when an import says the writing happened. Absent for a take. */
+  occurredAt?: Date;
   /** What the entry is about (`entries.subject_kind` / `subject_id`), set only when it names
    *  something. Home reads it to retire the day's part or person card once answered (GOO-910). */
   subject?: ReflectSubjectRef;

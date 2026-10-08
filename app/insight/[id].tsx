@@ -7,7 +7,7 @@ import { ContentMenu } from '../../src/components/ContentMenu';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { ReflectButton } from '../../src/components/ReflectButton';
 import { SelectableReflectText } from '../../src/components/SelectableReflectText';
-import { evidenceCaption, evidenceLabel } from '../../src/components/journal/insightEvidenceSelectors';
+import { evidenceCaption, evidenceLabel, evidenceSpan } from '../../src/components/journal/insightEvidenceSelectors';
 import { currentInsight, insightDetailParagraphs } from '../../src/components/journal/insightDetailSelectors';
 import { CITATION_SEPARATOR, entryRefLabel, splitCitations } from '../../src/components/journal/insightRefs';
 import { InlineError, LOADING_REGION_A11Y, SectionHead, PressableSurface, Skeleton } from '../../src/components/primitives';
@@ -192,6 +192,8 @@ export default function InsightDetail() {
         {insight.evidence.length > 0 ? (
           <View style={styles.section}>
             <SectionHead title="Entries behind this" style={styles.sectionHead} />
+            {/* GOO-1007: the count and date span the pattern was drawn from. */}
+            <Text style={[type.caption, styles.span, { color: colors.textMuted }]}>{evidenceSpan(insight.evidence)}</Text>
             <View style={styles.list}>
               {insight.evidence.map((entry) => (
                 <PressableSurface key={entry.id} elevated={false} style={styles.row} onPress={() => router.push({ pathname: '/entry/[id]', params: { id: entry.id } })} accessibilityLabel={`Open the entry: ${evidenceLabel(entry)}`}>
@@ -252,5 +254,6 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet
   rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.md },
   rowTitle: { flex: 1, color: colors.textPrimary },
   tabular: { fontVariant: ['tabular-nums'] },
+  span: { marginBottom: Spacing.sm, fontVariant: ['tabular-nums'] },
   partRow: { padding: Spacing.lg, borderRadius: Radius.lg, minHeight: HitTarget + Spacing.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 });

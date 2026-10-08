@@ -102,6 +102,9 @@ export interface FSEntry {
   /** The part, person, entry or insight the entry is about, set only when it names one. Home
    *  retires the day's card about a part or person answered today (GOO-910). */
   subject?: ReflectSubjectRef;
+  /** `entries.source` and `occurred_at` (GOO-620), for the Insights tab's progress (GOO-1007). */
+  source?: string;
+  occurredAt?: Date;
 }
 
 export interface JournalState {

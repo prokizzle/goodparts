@@ -408,6 +408,21 @@ describe('loadEntries', () => {
     expect(opArgs(mockFake.calls[1], 'select')?.[0]).toContain(',subject_kind,subject_id');
   });
 
+  // GOO-1007: the Insights tab counts enriched takes by coalesce(occurred_at, created_at), so both
+  // columns are read, in the fallback select too (they predate the letter columns).
+  it('reads the source and occurred_at with and without the letter columns', async () => {
+    mockFake.on(table('entries'), { data: [{ ...ROW, source: 'take', occurred_at: null }], error: null });
+    const [entry] = await loadEntries();
+    expect(opArgs(onlyCall(), 'select')?.[0]).toContain(',occurred_at,source,');
+    expect(entry.source).toBe('take');
+
+    mockFake.reset();
+    mockFake.once(table('entries'), { data: null, error: { message: 'column entries.letter_kind does not exist', code: '42703' } });
+    mockFake.on(table('entries'), { data: [], error: null });
+    await loadEntries();
+    expect(opArgs(mockFake.calls[1], 'select')?.[0]).toContain(',occurred_at,source,');
+  });
+
   // GOO-787: the feed shows an unsent letter's addressee.
   it('reads the letter columns and maps a letter entry', async () => {
     mockFake.on(table('entries'), {

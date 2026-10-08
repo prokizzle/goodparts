@@ -49,6 +49,18 @@ describe('rowToLetter (GOO-787)', () => {
 });
 
 describe('rowToEntry', () => {
+  // GOO-1007: the Insights tab counts enriched takes by their effective day, as the worker does.
+  it('carries the source and the occurred_at date, and only when set', () => {
+    const entry = rowToEntry({ ...baseEntry, source: 'import', occurred_at: '2026-08-01T09:00:00.000Z' });
+    expect(entry.source).toBe('import');
+    expect(entry.occurredAt).toEqual(new Date('2026-08-01T09:00:00.000Z'));
+    const take = rowToEntry({ ...baseEntry, source: 'take', occurred_at: null });
+    expect(take.source).toBe('take');
+    expect('occurredAt' in take).toBe(false);
+    expect('source' in rowToEntry(baseEntry)).toBe(false);
+    expect('occurredAt' in rowToEntry(baseEntry)).toBe(false);
+  });
+
   // GOO-910: home retires the day's part or person card once an entry about it lands today.
   it('carries the subject an entry is about, both halves or none', () => {
     expect(rowToEntry({ ...baseEntry, subject_kind: 'mention', subject_id: 'm1' }).subject).toEqual({ kind: 'mention', id: 'm1' });

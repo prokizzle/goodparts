@@ -46,6 +46,20 @@ describe('CollectionStateView', () => {
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 
+  it('empty renders a tabular, muted detail line under the text when given (GOO-1007)', async () => {
+    await render(<CollectionStateView {...base} detailText="4 of 6 entries · 2 of 3 days" />);
+    const detail = screen.getByTestId('collection-empty-detail');
+    expect(detail.props.children).toBe('4 of 6 entries · 2 of 3 days');
+    const style = StyleSheet.flatten(detail.props.style);
+    expect(style.fontVariant).toEqual(['tabular-nums']);
+    expect(style.color).toBe(Colors.textSecondary);
+  });
+
+  it('empty renders no detail line by default', async () => {
+    await render(<CollectionStateView {...base} />);
+    expect(screen.queryByTestId('collection-empty-detail')).toBeNull();
+  });
+
   it('empty ignores a label without a handler', async () => {
     await render(<CollectionStateView {...base} actionLabel="Record an entry" />);
     expect(screen.queryByRole('button')).toBeNull();

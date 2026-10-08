@@ -131,6 +131,26 @@ describe('InsightDetail', () => {
     expect(screen.getByRole('link').props.children).toBe('Morning walk');
   });
 
+  it('heads the entries behind it with their count and date span (GOO-1007)', async () => {
+    const spanned = {
+      ...insight,
+      evidence: [
+        { id: 'entry-1', title: 'Sunday', createdAt: new Date('2026-08-09T12:00:00.000Z') },
+        { id: 'entry-2', title: 'Monday', createdAt: new Date('2026-07-06T12:00:00.000Z') },
+      ],
+    };
+    mockStore.mockImplementation((selector: (state: unknown) => unknown) => selector({
+      insights: [spanned],
+      markInsightRead: jest.fn(),
+      loadInsight: jest.fn(),
+    }));
+
+    await render(<InsightDetail />);
+
+    expect(screen.getByText('Entries behind this')).toBeTruthy();
+    expect(screen.getByText('From 2 entries · Jul 6 – Aug 9')).toBeTruthy();
+  });
+
   it('fetches and marks a cold-linked insight read', async () => {
     const markInsightRead = jest.fn();
     const loadInsight = jest.fn().mockResolvedValue(insight);

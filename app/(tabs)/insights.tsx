@@ -1,4 +1,6 @@
 import { plainEntryRefs } from '../../src/components/journal/insightRefs';
+import { evidenceSpan } from '../../src/components/journal/insightEvidenceSelectors';
+import { insightEmptyCopy, insightProgress } from '../../src/components/journal/insightProgress';
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
@@ -22,7 +24,10 @@ export default function InsightsTab() {
   const router = useRouter();
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
-  const { insights, isLoading, error } = useJournalStore();
+  const { insights, entries, hasMoreEntries, isLoading, error } = useJournalStore();
+  // GOO-1007: below the worker's cold-start bar no insight can exist yet, so the empty state says
+  // how far along the account is rather than implying insights are on their way.
+  const empty = insightEmptyCopy(insightProgress(entries, hasMoreEntries));
   const retry = () => { void useJournalStore.getState().initialize(); };
 
   return (
@@ -39,44 +44,52 @@ export default function InsightsTab() {
         <CollectionStateView
           isLoading={isLoading}
           error={error}
-          emptyText="No insights yet. Keep journaling and patterns will surface here as your entries are analyzed."
+          emptyText={empty.text}
+          detailText={empty.detail}
           onRetry={retry}
           actionLabel="Record an entry"
           onAction={() => router.navigate('/journal')}
         />
       ) : (
-        insights.map((insight) => (
-          <View key={insight.id} style={styles.card}>
-            <View style={styles.cardMenu}>
-              <ContentMenu
-                fields={insightFields(insight)}
-                shareHeading={insight.title}
-                contentLabel="insight"
-              />
-            </View>
-            <TouchableOpacity
-              activeOpacity={ActiveOpacity}
-              onPress={() => router.push({ pathname: '/insight/[id]', params: { id: insight.id } })}
-              accessibilityRole="button"
-              accessibilityLabel={`Open insight: ${insight.title}`}
-              style={styles.cardTap}
-            >
-              {/* GOO-438: eyebrow is informational text — accentText (accent is
-                  1.98:1 on the light surface). The server-supplied accentColor is
-                  deliberately NOT used: one theme accent per view, and a server hex
-                  has no dark-mode pairing or contrast guarantee. */}
-              <Text style={[type.sectionEyebrow, styles.eyebrow, { color: colors.accentText }]}>{insight.type.toUpperCase()}</Text>
-              <Text numberOfLines={2} style={[type.title2, { fontSize: 20 }]}>{insight.title}</Text>
-              <Text numberOfLines={4} style={[type.subheadline, styles.body, { color: colors.textSecondary }]}>{plainEntryRefs(insight.body, insight.evidence)}</Text>
-              {/* GOO-438: link-like label (12px caption!) + its paired chevron are
-                  informational — accentText, matching ink for both. */}
-              <View style={styles.openRow}>
-                <Text style={[type.caption, { color: colors.accentText }]}>Read insight</Text>
-                <GoodPartsIcon name="chevronRight" size={13} color={colors.accentText} />
+        insights.map((insight) => {
+          // GOO-1007: how much the insight rests on, before it is opened; read in the card's label too.
+          const span = evidenceSpan(insight.evidence); // '' when nothing is cited
+          return (
+            <View key={insight.id} style={styles.card}>
+              <View style={styles.cardMenu}>
+                <ContentMenu
+                  fields={insightFields(insight)}
+                  shareHeading={insight.title}
+                  contentLabel="insight"
+                />
               </View>
-            </TouchableOpacity>
-          </View>
-        ))
+              <TouchableOpacity
+                activeOpacity={ActiveOpacity}
+                onPress={() => router.push({ pathname: '/insight/[id]', params: { id: insight.id } })}
+                accessibilityRole="button"
+                accessibilityLabel={span ? `Open insight: ${insight.title}. ${span}` : `Open insight: ${insight.title}`}
+                style={styles.cardTap}
+              >
+                {/* GOO-438: eyebrow is informational text — accentText (accent is
+                    1.98:1 on the light surface). The server-supplied accentColor is
+                    deliberately NOT used: one theme accent per view, and a server hex
+                    has no dark-mode pairing or contrast guarantee. */}
+                <Text style={[type.sectionEyebrow, styles.eyebrow, { color: colors.accentText }]}>{insight.type.toUpperCase()}</Text>
+                <Text numberOfLines={2} style={[type.title2, { fontSize: 20 }]}>{insight.title}</Text>
+                <Text numberOfLines={4} style={[type.subheadline, styles.body, { color: colors.textSecondary }]}>{plainEntryRefs(insight.body, insight.evidence)}</Text>
+                {span ? (
+                  <Text numberOfLines={2} style={[type.caption, styles.span, { color: colors.textMuted }]}>{span}</Text>
+                ) : null}
+                {/* GOO-438: link-like label (12px caption!) + its paired chevron are
+                    informational — accentText, matching ink for both. */}
+                <View style={styles.openRow}>
+                  <Text style={[type.caption, { color: colors.accentText }]}>Read insight</Text>
+                  <GoodPartsIcon name="chevronRight" size={13} color={colors.accentText} />
+                </View>
+              </TouchableOpacity>
+            </View>
+          );
+        })
       )}
     </ScrollView>
   );
@@ -92,5 +105,6 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) => StyleSheet.crea
   cardTap: { paddingRight: HitTarget },
   eyebrow: { marginBottom: Spacing.xs },
   body: { marginTop: Spacing.sm },
+  span: { marginTop: Spacing.sm, fontVariant: ['tabular-nums'] },
   openRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, marginTop: Spacing.md },
 });

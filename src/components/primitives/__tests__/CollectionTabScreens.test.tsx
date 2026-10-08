@@ -34,7 +34,9 @@ const mockStore = useJournalStore as unknown as jest.Mock & { getState: jest.Moc
 const initialize = jest.fn();
 
 function setStore(state: Record<string, unknown>) {
-  mockStore.mockReturnValue({ mentions: [], parts: [], insights: [], isLoading: false, error: null, ...state });
+  mockStore.mockReturnValue({
+    mentions: [], parts: [], insights: [], entries: [], hasMoreEntries: false, isLoading: false, error: null, ...state,
+  });
   mockStore.getState = jest.fn(() => ({ initialize }));
 }
 
@@ -119,5 +121,85 @@ describe('populated rows', () => {
     expect(screen.getByText('Body').props.numberOfLines).toBe(4);
     await fireEvent.press(screen.getByLabelText('Open insight: Rest follows honesty'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/insight/[id]', params: { id: 'i1' } });
+  });
+});
+
+describe('insights progress state (GOO-1007)', () => {
+  const BUILDING = 'Patterns show up once you’ve journaled on a few different days.';
+  const take = (day: string) => ({ id: day + Math.random(), status: 'enriched', source: 'take', createdAt: new Date(`${day}T12:00:00.000Z`) });
+
+  it('counts progress toward the bar below eligibility, span included', async () => {
+    setStore({ entries: [take('2026-09-01'), take('2026-09-01'), take('2026-09-04'), take('2026-09-04')] });
+    await render(<InsightsTab />);
+
+    expect(screen.getByText(BUILDING)).toBeTruthy();
+    expect(screen.getByText('4 of 6 entries · 2 of 3 days · 3 of 7 days spanned')).toBeTruthy();
+    expect(screen.queryByText(/No insights yet/)).toBeNull();
+    expect(screen.getByText('Record an entry')).toBeTruthy();
+  });
+
+  it('drops the span once it is met, leaving the partial counts', async () => {
+    setStore({ entries: [take('2026-09-01'), take('2026-09-08'), take('2026-09-08')] });
+    await render(<InsightsTab />);
+
+    expect(screen.getByText('3 of 6 entries · 2 of 3 days')).toBeTruthy();
+  });
+
+  it('says it is looking, with no counts, once the account is eligible', async () => {
+    setStore({
+      entries: ['2026-09-01', '2026-09-01', '2026-09-04', '2026-09-04', '2026-09-08', '2026-09-08'].map(take),
+    });
+    await render(<InsightsTab />);
+
+    expect(screen.getByText('Looking for patterns across your entries. Nothing stands out yet.')).toBeTruthy();
+    expect(screen.queryByText(BUILDING)).toBeNull();
+    expect(screen.queryByText(/ of 6 entries/)).toBeNull();
+  });
+
+  it('shows no counts while older entries are unloaded and the loaded ones fall short', async () => {
+    setStore({ entries: [take('2026-09-01')], hasMoreEntries: true });
+    await render(<InsightsTab />);
+
+    expect(screen.getByText('Patterns show up as your entries build up across different days.')).toBeTruthy();
+    expect(screen.queryByText(BUILDING)).toBeNull();
+    expect(screen.queryByText(/ of 6 entries/)).toBeNull();
+  });
+
+  it('shows the date span of the entries behind each insight card', async () => {
+    setStore({
+      insights: [
+        {
+          id: 'i1', type: 'pattern', title: 'Rest follows honesty', body: 'Body',
+          evidence: [
+            { id: 'e1', createdAt: new Date('2026-07-06T12:00:00.000Z') },
+            { id: 'e2', createdAt: new Date('2026-10-06T12:00:00.000Z') },
+          ],
+        },
+        { id: 'i2', type: 'pattern', title: 'Uncited', body: 'Other', evidence: [] },
+      ],
+    });
+    await render(<InsightsTab />);
+
+    const span = screen.getByText('From 2 entries · Jul 6 – Oct 6');
+    // Two lines: a long span at large text sizes wraps instead of truncating its end date.
+    expect(span.props.numberOfLines).toBe(2);
+    expect(flat(span.props.style).fontVariant).toEqual(['tabular-nums']);
+    expect(screen.getAllByText(/^From /)).toHaveLength(1);
+  });
+
+  it('reads the evidence span in the card label, and leaves it out when nothing is cited', async () => {
+    setStore({
+      insights: [
+        {
+          id: 'i1', type: 'pattern', title: 'Rest follows honesty', body: 'Body',
+          evidence: [{ id: 'e1', createdAt: new Date('2026-07-06T12:00:00.000Z') }],
+        },
+        { id: 'i2', type: 'pattern', title: 'Uncited', body: 'Other', evidence: [] },
+      ],
+    });
+    await render(<InsightsTab />);
+
+    expect(screen.getByLabelText('Open insight: Rest follows honesty. From 1 entry · Jul 6')).toBeTruthy();
+    expect(screen.getByLabelText('Open insight: Uncited')).toBeTruthy();
   });
 });

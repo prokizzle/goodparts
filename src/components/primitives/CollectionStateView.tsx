@@ -8,6 +8,8 @@ interface CollectionStateViewProps {
   isLoading: boolean;
   error: string | null;
   emptyText: string;
+  /** Empty state only: a secondary line under the text, such as progress counts (GOO-1007). */
+  detailText?: string;
   onRetry: () => void;
   /** Empty state only: one primary button. Rendered only when both are given. */
   actionLabel?: string;
@@ -23,6 +25,7 @@ export function CollectionStateView({
   isLoading,
   error,
   emptyText,
+  detailText,
   onRetry,
   actionLabel,
   onAction,
@@ -48,6 +51,7 @@ export function CollectionStateView({
   return (
     <View style={styles.container}>
       <Text style={styles.body}>{emptyText}</Text>
+      {detailText ? <Text testID="collection-empty-detail" style={styles.detail}>{detailText}</Text> : null}
       {actionLabel && onAction ? (
         <TouchableOpacity activeOpacity={ActiveOpacity} onPress={onAction} style={styles.button} accessibilityRole="button">
           <Text style={styles.buttonText}>{actionLabel}</Text>
@@ -118,6 +122,12 @@ const makeStyles = (
       ...type.subheadline,
       color: colors.textSecondary,
       textAlign: 'center',
+    },
+    detail: {
+      ...type.caption,
+      color: colors.textSecondary,
+      textAlign: 'center',
+      fontVariant: ['tabular-nums'],
     },
     button: {
       marginTop: 6,

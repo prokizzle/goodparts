@@ -39,6 +39,9 @@ export interface EntryRow {
   /** GOO-375's subject reference; read for GOO-910. Optional, as a select may omit it. */
   subject_kind?: string | null;
   subject_id?: string | null;
+  /** GOO-620's provenance; read for GOO-1007. Optional, as a select may omit them. */
+  source?: string | null;
+  occurred_at?: string | null;
 }
 
 /** The letter columns of an entries row, as a read that wants to know a letter's addressee. */
@@ -161,6 +164,8 @@ export function rowToEntry(r: EntryRow): JournalEntry {
     analysisError: r.analysis_error ?? undefined,
     ...letterField(r),
     ...subjectField(r),
+    ...(r.source ? { source: r.source } : {}),
+    ...(r.occurred_at ? { occurredAt: toDate(r.occurred_at) } : {}),
   };
 }
 

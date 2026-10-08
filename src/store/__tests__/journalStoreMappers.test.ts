@@ -265,6 +265,17 @@ describe('journalStoreMappers', () => {
     expect('letter' in toFSEntry({ id: 'e2', transcript: 'hi', status: 'enriched', partsCount: 0 })).toBe(false);
   });
 
+  // GOO-1007: the Insights tab's progress state reads both off the store's entries.
+  it('carries the source and the occurred date into the store entry, and only when set', () => {
+    const occurredAt = new Date('2026-08-01T09:00:00.000Z');
+    const entry = toFSEntry({ id: 'e1', transcript: 'hi', status: 'enriched', partsCount: 0, source: 'take', occurredAt });
+    expect(entry.source).toBe('take');
+    expect(entry.occurredAt).toBe(occurredAt);
+    const bare = toFSEntry({ id: 'e2', transcript: 'hi', status: 'enriched', partsCount: 0 });
+    expect('source' in bare).toBe(false);
+    expect('occurredAt' in bare).toBe(false);
+  });
+
   // GOO-910: home reads the subject off the store's entries to retire a card answered today.
   it('carries the subject an entry is about into the store entry, and only when set', () => {
     const subject = { kind: 'mention' as const, id: 'm1' };

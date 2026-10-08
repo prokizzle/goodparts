@@ -1,4 +1,4 @@
-import { evidenceLabel, evidenceCaption } from '../insightEvidenceSelectors';
+import { evidenceLabel, evidenceCaption, evidenceSpan } from '../insightEvidenceSelectors';
 
 describe('evidenceLabel', () => {
   it('prefers the entry title', () => {
@@ -47,5 +47,44 @@ describe('evidenceCaption', () => {
 
   it('is empty when the entry has no date', () => {
     expect(evidenceCaption({ id: 'e1' })).toBe('');
+  });
+});
+
+describe('evidenceSpan', () => {
+  const at = (iso: string) => new Date(`${iso}T12:00:00.000Z`);
+
+  it('is empty when the insight cites no entries', () => {
+    expect(evidenceSpan([])).toBe('');
+  });
+
+  it('gives a single date for one entry', () => {
+    expect(evidenceSpan([{ id: 'e1', createdAt: at('2026-07-06') }])).toBe('From 1 entry · Jul 6');
+  });
+
+  it('gives a single date when every cited entry is from one day', () => {
+    expect(evidenceSpan([{ id: 'e1', createdAt: at('2026-07-06') }, { id: 'e2', createdAt: at('2026-07-06') }]))
+      .toBe('From 2 entries · Jul 6');
+  });
+
+  it('spans the first to the last cited date, whatever order they come in', () => {
+    expect(evidenceSpan([
+      { id: 'e2', createdAt: at('2026-08-14') },
+      { id: 'e1', createdAt: at('2026-10-06') },
+      { id: 'e3', createdAt: at('2026-07-06') },
+    ])).toBe('From 3 entries · Jul 6 – Oct 6');
+  });
+
+  it('names the years when the span crosses one', () => {
+    expect(evidenceSpan([{ id: 'e1', createdAt: at('2025-12-28') }, { id: 'e2', createdAt: at('2026-01-04') }]))
+      .toBe('From 2 entries · Dec 28, 2025 – Jan 4, 2026');
+  });
+
+  it('counts undated entries but dates the span from the dated ones', () => {
+    expect(evidenceSpan([{ id: 'e1' }, { id: 'e2', createdAt: at('2026-07-06') }, { id: 'e3', createdAt: new Date('nope') }]))
+      .toBe('From 3 entries · Jul 6');
+  });
+
+  it('gives the count alone when no cited entry has a date', () => {
+    expect(evidenceSpan([{ id: 'e1' }, { id: 'e2' }])).toBe('From 2 entries');
   });
 });
