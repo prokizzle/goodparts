@@ -62,6 +62,15 @@ describe('the options', () => {
     expect(detail('appeal')).toMatch(/After sending, email us your reference and the reference of the request you’re appealing/);
   });
 
+  it('offers only the corrections the app can make (GOO-896)', () => {
+    const detail = PRIVACY_REQUEST_OPTIONS.find((option) => option.kind === 'correct')?.detail;
+    expect(detail).toMatch(/We don’t rewrite journal entries; you can rename, merge or delete parts yourself/);
+    // No per-entry delete exists, so the copy must never offer one as the remedy.
+    expect(detail).not.toMatch(/delete (an|the|that) entry/i);
+    // The 250-word statement is CCPA-only and GoodParts is below its thresholds; it stays out.
+    expect(privacyRequestNextStep('correct', 'account')).not.toMatch(/250 words/);
+  });
+
   it('keeps the account options for a signed-in journal', () => {
     expect(privacyRequestOptions('account')).toBe(PRIVACY_REQUEST_OPTIONS);
   });

@@ -85,6 +85,15 @@
   and shows a blocked revoke under "Cannot delete yet".
 - The goodparts-web help page (Account and devices › Deleting) says the same.
 - src/ only: no package, lockfile or app.json change, so this ships as an OTA update.
+## 2026-10-08 — Privacy request: correction says what it can and can't fix (GOO-896)
+
+- `privacyRequestCopy.ts`: the **Correct something** detail names account details (name or
+  email), says journal entries aren't rewritten and that parts can be renamed, merged or
+  deleted in the app. Its next step stays "Email privacy@ with your reference and what needs
+  fixing": no 250-word statement (CCPA-only; GoodParts is below its thresholds). No single-entry
+  delete exists until GOO-1040, so the copy never offers one; the test fails if it does.
+- Settings › Privacy & data: the **Your privacy rights** card now lists correction among the
+  requests. JS only, so OTA-safe.
 
 ## 2026-10-08 — Analytics consent: onboarding step, Privacy & data toggle, ledger grant and revoke (GOO-969)
 

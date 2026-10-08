@@ -37,7 +37,7 @@ export const PRIVACY_REQUEST_OPTIONS: readonly PrivacyRequestOption[] = [
   {
     kind: 'correct',
     title: 'Correct something',
-    detail: 'Fix personal data we hold that is wrong. After sending, email us your reference and what needs fixing.',
+    detail: 'Fix personal data we hold that is wrong, such as your name or email address. We don’t rewrite journal entries; you can rename, merge or delete parts yourself. After sending, email us your reference and what needs fixing.',
   },
   {
     kind: 'withdraw',
