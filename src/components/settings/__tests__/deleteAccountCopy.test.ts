@@ -191,3 +191,23 @@ describe('deleteAccountCopy — subscriptions (GOO-867, GOO-891)', () => {
     expect(deleteAccountCopy(false).dialogMessage).toMatch(/Deleting your data does not cancel/);
   });
 });
+
+describe('deleteAccountCopy — Sign in with Apple (GOO-837)', () => {
+  it('tells an iPhone Apple account that Apple will ask to confirm before anything is deleted', () => {
+    const { dialogMessage } = deleteAccountCopy(true, { appleConfirm: true });
+    expect(dialogMessage).toMatch(/Apple then asks you to confirm with your Apple ID/);
+    expect(dialogMessage).toMatch(/stop using Sign in with Apple/);
+    // The Apple step precedes the irreversibility line, which stays last.
+    expect(dialogMessage.endsWith('It cannot be undone.')).toBe(true);
+  });
+
+  it('says nothing about Apple otherwise', () => {
+    expect(deleteAccountCopy(true).dialogMessage).not.toMatch(/Apple ID/);
+    expect(deleteAccountCopy(true, { appleConfirm: false }).dialogMessage).toBe(deleteAccountCopy(true).dialogMessage);
+  });
+
+  it('never adds the Apple step to the signed-out dialog', () => {
+    // An anonymous journal has no Apple identity to revoke.
+    expect(deleteAccountCopy(false, { appleConfirm: true }).dialogMessage).toBe(deleteAccountCopy(false).dialogMessage);
+  });
+});

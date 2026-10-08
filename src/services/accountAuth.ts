@@ -1,6 +1,9 @@
 import type { User } from '@supabase/supabase-js';
+import { Platform } from 'react-native';
+import * as Sentry from '@sentry/react-native';
 
 import { USE_SUPABASE } from '../supabase/config';
+import { AppleRevokeError, revokeAppleSignIn } from '../supabase/appleRevoke';
 import {
   audioPurgeUnconfirmed,
   type AudioPurgeOutcome,
@@ -39,6 +42,9 @@ export interface Account {
   /** Set (true) only for an anonymous session. Linking an identity upgrades that session IN PLACE,
    *  keeping its uid, so a delete confirmed for an anonymous journal must also check this. */
   anonymous?: true;
+  /** Set (true) when an Apple identity is linked, even behind another provider. Deleting such an
+   *  account first asks Apple to confirm, so the delete dialog says so (GOO-837). */
+  appleLinked?: true;
 }
 
 export const SIGNED_OUT: Account = { signedIn: false, provider: null, name: null };
@@ -52,6 +58,10 @@ function toProvider(v: unknown): AuthProvider | null {
   return typeof v === 'string' && (PROVIDERS as readonly string[]).includes(v)
     ? (v as AuthProvider)
     : null;
+}
+
+function hasAppleIdentity(user: User | null): boolean {
+  return user?.identities?.some((i) => i.provider === 'apple') === true;
 }
 
 function readName(user: User): string | null {
@@ -70,23 +80,30 @@ export function deriveAccount(user: User | null): Account {
   const identity = user.identities?.find((i) => toProvider(i.provider) !== null);
   const provider = toProvider(identity?.provider) ?? toProvider(user.app_metadata?.provider);
   if (!provider) return { ...SIGNED_OUT, uid: user.id };
-  return { signedIn: true, provider, name: readName(user), uid: user.id };
+  const account: Account = { signedIn: true, provider, name: readName(user), uid: user.id };
+  return hasAppleIdentity(user) ? { ...account, appleLinked: true } : account;
 }
 
-export async function getAccount(): Promise<Account> {
-  if (!USE_SUPABASE) return { ...SIGNED_OUT };
+/** The account, and the live user it came from when getUser() answered (null otherwise). */
+async function readAccount(): Promise<{ account: Account; liveUser: User | null }> {
   try {
-    return deriveAccount(await currentUser());
+    const liveUser = await currentUser();
+    return { account: deriveAccount(liveUser), liveUser };
   } catch {
     // getUser() can fail offline while a linked session still lives locally.
     // Never map that to signed-out — delete_account uses getSession() and would
     // destroy the permanent account under "no account to delete" copy (GOO-376).
     try {
-      return { ...deriveAccount(await sessionUser()), identityUnknown: true };
+      return { account: { ...deriveAccount(await sessionUser()), identityUnknown: true }, liveUser: null };
     } catch {
-      return { ...ACCOUNT_IDENTITY_UNKNOWN };
+      return { account: { ...ACCOUNT_IDENTITY_UNKNOWN }, liveUser: null };
     }
   }
+}
+
+export async function getAccount(): Promise<Account> {
+  if (!USE_SUPABASE) return { ...SIGNED_OUT };
+  return (await readAccount()).account;
 }
 
 /** Block delete when identity could not be verified against the server. */
@@ -149,6 +166,40 @@ export interface AccountDeletion {
 const ACCOUNT_CHANGED_REASON =
   'Your account status changed since you opened Settings. Review it and try again.';
 
+/** The Apple sheet answered for a different Apple ID than the one on this account (GOO-837). */
+export const APPLE_REVOKE_MISMATCH_REASON =
+  'That Apple ID is not the one you signed in with. Nothing was deleted. Try again and choose the same Apple ID you use for GoodParts.';
+
+/** Apple could not be reached to disconnect Sign in with Apple, so the delete stopped (GOO-837). */
+export const APPLE_REVOKE_UNAVAILABLE_REASON =
+  'We could not reach Apple to disconnect Sign in with Apple, so nothing was deleted. Please try again.';
+
+/**
+ * Apple expects an account deletion to revoke the app's Sign in with Apple tokens (guideline
+ * 5.1.1(v)). That has to happen BEFORE the delete: afterwards there is no session left for the
+ * server to check the Apple ID against. The live user decides, not Account.provider, because Apple
+ * can sit behind a Google identity. A cancelled sheet rethrows as AuthCancelledError, and a failed
+ * revoke blocks the delete; either way nothing is deleted.
+ *
+ * Android cannot present the native Apple sheet, so no authorization code can be had there. The
+ * delete goes ahead without the revoke, and Sentry records that it happened (no user data).
+ */
+async function revokeAppleBeforeDelete(liveUser: User | null): Promise<void> {
+  if (!hasAppleIdentity(liveUser)) return;
+  if (Platform.OS !== 'ios') {
+    Sentry.captureMessage('apple_revoke_skipped_platform', { level: 'warning', tags: { platform: Platform.OS } });
+    return;
+  }
+  try {
+    await revokeAppleSignIn();
+  } catch (e) {
+    if (!(e instanceof AppleRevokeError)) throw e;
+    throw new AccountDeleteBlockedError(
+      e.reason === 'mismatch' ? APPLE_REVOKE_MISMATCH_REASON : APPLE_REVOKE_UNAVAILABLE_REASON,
+    );
+  }
+}
+
 /** Permanently delete the account + all its data (server-side cascade), then
  * drop to the signed-out (fresh anonymous) state. No-op backend call when
  * Supabase is disabled.
@@ -162,7 +213,7 @@ export async function deleteAccount(
   confirmed: Pick<Account, 'signedIn' | 'uid' | 'anonymous'>,
 ): Promise<AccountDeletion> {
   if (USE_SUPABASE) {
-    const current = await getAccount();
+    const { account: current, liveUser } = await readAccount();
     const blocked = accountDeleteBlockedReason(current);
     if (blocked) throw new AccountDeleteBlockedError(blocked);
     const anonymous = confirmed.anonymous === true;
@@ -174,6 +225,7 @@ export async function deleteAccount(
     ) {
       throw new AccountDeleteBlockedError(ACCOUNT_CHANGED_REASON);
     }
+    await revokeAppleBeforeDelete(liveUser);
     try {
       // Pinned again at the deletion's own session read, which is what the purge and the RPC act on.
       return { account: { ...SIGNED_OUT }, ...(await authDeleteAccount({ uid: confirmed.uid, anonymous })) };

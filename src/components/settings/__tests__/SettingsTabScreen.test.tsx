@@ -6,7 +6,13 @@ import Purchases from 'react-native-purchases';
 import { ReactNativeLegal } from 'react-native-legal';
 import SettingsTab from '../../../../app/(tabs)/settings';
 import { useJournalStore } from '../../../store/journalStore';
-import { deleteAccount, getAccount, signOut } from '../../../services/accountAuth';
+import {
+  AccountDeleteBlockedError,
+  AuthCancelledError,
+  deleteAccount,
+  getAccount,
+  signOut,
+} from '../../../services/accountAuth';
 import type { Account } from '../../../services/accountAuth';
 
 const mockPush = jest.fn();
@@ -101,6 +107,8 @@ jest.mock('../../../services/accountAuth', () => ({
   deleteAccount: jest.fn(),
   accountDeleteBlockedReason: jest.fn().mockReturnValue(null),
   SIGNED_OUT: { signedIn: false },
+  AuthCancelledError: class AuthCancelledError extends Error {},
+  AccountDeleteBlockedError: class AccountDeleteBlockedError extends Error {},
 }));
 jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: true }));
 jest.mock('../../../services/transcription/registry', () => ({ cloudTranscriptionEnabled: () => false }));
@@ -543,4 +551,61 @@ it('does not offer sign-in when the identity could not be verified (GOO-525)', a
   expect(screen.queryByText('Sign in')).toBeNull();
   await fireEvent.press(screen.getByText('Check sign-in'));
   expect(mockPush).not.toHaveBeenCalled();
+});
+
+describe('deleting an account with Sign in with Apple (GOO-837)', () => {
+  const appleAccount: Account = { signedIn: true, name: 'Sam', provider: 'apple', uid: 'u-apple', appleLinked: true };
+
+  async function confirmDelete(alert: jest.SpyInstance): Promise<void> {
+    await render(<SettingsTab />);
+    await waitFor(() => expect(screen.getByText('Sign out')).toBeTruthy());
+    await fireEvent.press(screen.getByText('Delete My Account and Data'));
+    const [, confirm] = alertButtons(alert);
+    await act(async () => {
+      confirm.onPress?.();
+    });
+  }
+
+  it('warns an iPhone Apple account that Apple will ask to confirm', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    (getAccount as jest.Mock).mockResolvedValue(appleAccount);
+    await render(<SettingsTab />);
+    await waitFor(() => expect(screen.getByText('Sign out')).toBeTruthy());
+    await fireEvent.press(screen.getByText('Delete My Account and Data'));
+    expect(alert.mock.calls[0][1]).toMatch(/Apple then asks you to confirm with your Apple ID/);
+    alert.mockRestore();
+  });
+
+  it('does not mention Apple for an account without it', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    (getAccount as jest.Mock).mockResolvedValue({ signedIn: true, name: 'Sam', provider: 'google', uid: 'u-g' });
+    await render(<SettingsTab />);
+    await waitFor(() => expect(screen.getByText('Sign out')).toBeTruthy());
+    await fireEvent.press(screen.getByText('Delete My Account and Data'));
+    expect(alert.mock.calls[0][1]).not.toMatch(/Apple ID/);
+    alert.mockRestore();
+  });
+
+  it('treats a cancelled Apple sheet as backing out: no failure copy, nothing reset', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    (getAccount as jest.Mock).mockResolvedValue(appleAccount);
+    (deleteAccount as jest.Mock).mockRejectedValue(new AuthCancelledError());
+    await confirmDelete(alert);
+    await waitFor(() => expect(deleteAccount).toHaveBeenCalled());
+    // Only the confirmation dialog itself was shown.
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(reset).not.toHaveBeenCalled();
+    expect(screen.getByText('Sign out')).toBeTruthy();
+    alert.mockRestore();
+  });
+
+  it('shows the blocked reason when Apple could not disconnect the sign-in', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    (getAccount as jest.Mock).mockResolvedValue(appleAccount);
+    (deleteAccount as jest.Mock).mockRejectedValue(new AccountDeleteBlockedError('Synthetic blocked reason.'));
+    await confirmDelete(alert);
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Cannot delete yet', 'Synthetic blocked reason.'));
+    expect(reset).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
 });

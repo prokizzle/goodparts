@@ -11,9 +11,16 @@ interface AuthMocks {
   nativeSignOut: jest.Mock;
   deleteAccount: jest.Mock;
   AccountSessionChangedError: new () => Error;
+  AuthCancelledError: new () => Error;
+  revokeAppleSignIn: jest.Mock;
+  AppleRevokeError: new (reason: 'mismatch' | 'unavailable') => Error & { reason: string };
+  captureMessage: jest.Mock;
 }
 
-function load(useSupabase: boolean): { mod: typeof import('../accountAuth'); auth: AuthMocks } {
+function load(
+  useSupabase: boolean,
+  platform: string = 'ios',
+): { mod: typeof import('../accountAuth'); auth: AuthMocks } {
   let mod!: typeof import('../accountAuth');
   const auth: AuthMocks = {
     currentUser: jest.fn(),
@@ -22,13 +29,27 @@ function load(useSupabase: boolean): { mod: typeof import('../accountAuth'); aut
     nativeSignOut: jest.fn(),
     deleteAccount: jest.fn(),
     AccountSessionChangedError: class AccountSessionChangedError extends Error {},
+    AuthCancelledError: class AuthCancelledError extends Error {},
+    revokeAppleSignIn: jest.fn().mockResolvedValue(undefined),
+    AppleRevokeError: class AppleRevokeError extends Error {
+      constructor(readonly reason: 'mismatch' | 'unavailable') {
+        super(reason);
+      }
+    },
+    captureMessage: jest.fn(),
   };
   jest.isolateModules(() => {
+    jest.doMock('react-native', () => ({ Platform: { OS: platform } }));
+    jest.doMock('@sentry/react-native', () => ({ captureMessage: auth.captureMessage }));
     jest.doMock('../../supabase/config', () => ({ USE_SUPABASE: useSupabase }));
     jest.doMock('../../supabase/auth', () => ({
       ...auth,
-      AuthCancelledError: class AuthCancelledError extends Error {},
+      AuthCancelledError: auth.AuthCancelledError,
       AccountSessionChangedError: auth.AccountSessionChangedError,
+    }));
+    jest.doMock('../../supabase/appleRevoke', () => ({
+      revokeAppleSignIn: auth.revokeAppleSignIn,
+      AppleRevokeError: auth.AppleRevokeError,
     }));
     mod = require('../accountAuth');
   });
@@ -58,7 +79,12 @@ describe('deriveAccount', () => {
       identities: [{ provider: 'apple' }] as never,
       user_metadata: { full_name: 'Nick Prokesch' },
     });
-    expect(mod.deriveAccount(user)).toEqual({ signedIn: true, provider: 'apple', name: 'Nick Prokesch' });
+    expect(mod.deriveAccount(user)).toEqual({
+      signedIn: true,
+      provider: 'apple',
+      name: 'Nick Prokesch',
+      appleLinked: true,
+    });
   });
 
   it('falls back to the name field and trims it', () => {
@@ -79,7 +105,14 @@ describe('deriveAccount', () => {
 
   it('signs in with a null name when the user has no metadata', () => {
     const user = mkUser({ identities: [{ provider: 'apple' }] as never });
-    expect(mod.deriveAccount(user)).toEqual({ signedIn: true, provider: 'apple', name: null });
+    expect(mod.deriveAccount(user)).toEqual({ signedIn: true, provider: 'apple', name: null, appleLinked: true });
+  });
+
+  it('marks an account holding Apple behind another provider as Apple-linked', () => {
+    // The first known identity names the provider; Apple can still sit behind it, and the
+    // delete dialog must say Apple will ask to confirm (GOO-837).
+    const user = mkUser({ identities: [{ provider: 'google' }, { provider: 'apple' }] as never });
+    expect(mod.deriveAccount(user)).toEqual({ signedIn: true, provider: 'google', name: null, appleLinked: true });
   });
 
   it('is signed out when no known provider is attached', () => {
@@ -103,7 +136,7 @@ describe('getAccount', () => {
     auth.currentUser.mockResolvedValue(
       mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
     );
-    expect(await mod.getAccount()).toEqual({ signedIn: true, provider: 'apple', name: 'Nick' });
+    expect(await mod.getAccount()).toEqual({ signedIn: true, provider: 'apple', name: 'Nick', appleLinked: true });
   });
 
   it('marks identity unknown and falls back to the local session when getUser fails', async () => {
@@ -116,6 +149,7 @@ describe('getAccount', () => {
       signedIn: true,
       provider: 'apple',
       name: 'Nick',
+      appleLinked: true,
       identityUnknown: true,
     });
   });
@@ -371,6 +405,119 @@ describe('deleteAccount', () => {
       outstandingArtifacts: 0,
       residueKnown: true,
     });
+    expect(auth.deleteAccount).not.toHaveBeenCalled();
+  });
+});
+
+describe('deleteAccount and Sign in with Apple (GOO-837)', () => {
+  const confirmed = { signedIn: true, uid: 'u1' };
+  const deleted = { audio: { kind: 'confirmed' }, outstandingArtifacts: 0, residueKnown: true };
+
+  it('revokes Apple before anything is deleted', async () => {
+    const { mod, auth } = load(true);
+    const order: string[] = [];
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
+    auth.revokeAppleSignIn.mockImplementation(async () => {
+      order.push('revoke');
+    });
+    auth.deleteAccount.mockImplementation(async () => {
+      order.push('delete');
+      return deleted;
+    });
+    await expect(mod.deleteAccount(confirmed)).resolves.toMatchObject({ account: mod.SIGNED_OUT });
+    expect(order).toEqual(['revoke', 'delete']);
+  });
+
+  it('revokes when Apple sits behind a Google identity on the live user', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(
+      mkUser({ id: 'u1', identities: [{ provider: 'google' }, { provider: 'apple' }] as never }),
+    );
+    auth.deleteAccount.mockResolvedValue(deleted);
+    await mod.deleteAccount(confirmed);
+    expect(auth.revokeAppleSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask Apple anything for a Google-only account', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'google' }] as never }));
+    auth.deleteAccount.mockResolvedValue(deleted);
+    await mod.deleteAccount(confirmed);
+    expect(auth.revokeAppleSignIn).not.toHaveBeenCalled();
+  });
+
+  it('does not ask Apple anything for an anonymous journal', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', is_anonymous: true }));
+    auth.deleteAccount.mockResolvedValue(deleted);
+    await mod.deleteAccount({ signedIn: false, uid: 'u1', anonymous: true });
+    expect(auth.revokeAppleSignIn).not.toHaveBeenCalled();
+  });
+
+  it('does not revoke before the re-check passes', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u2', identities: [{ provider: 'apple' }] as never }));
+    await expect(mod.deleteAccount(confirmed)).rejects.toBeInstanceOf(mod.AccountDeleteBlockedError);
+    expect(auth.revokeAppleSignIn).not.toHaveBeenCalled();
+  });
+
+  it('skips the revoke on Android, records it without PII, and still deletes', async () => {
+    // Android cannot present the native Apple sheet, so the code the revoke needs cannot be had.
+    const { mod, auth } = load(true, 'android');
+    auth.currentUser.mockResolvedValue(
+      mkUser({ id: 'u1', email: 'someone@example.com', identities: [{ provider: 'apple' }] as never }),
+    );
+    auth.deleteAccount.mockResolvedValue(deleted);
+    await expect(mod.deleteAccount(confirmed)).resolves.toMatchObject({ account: mod.SIGNED_OUT });
+    expect(auth.revokeAppleSignIn).not.toHaveBeenCalled();
+    expect(auth.captureMessage).toHaveBeenCalledWith('apple_revoke_skipped_platform', {
+      level: 'warning',
+      tags: { platform: 'android' },
+    });
+    expect(JSON.stringify(auth.captureMessage.mock.calls)).not.toMatch(/u1|example\.com/);
+    expect(auth.deleteAccount).toHaveBeenCalled();
+  });
+
+  it('aborts with nothing deleted when the Apple sheet is cancelled', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
+    const cancel = new auth.AuthCancelledError();
+    auth.revokeAppleSignIn.mockRejectedValue(cancel);
+    await expect(mod.deleteAccount(confirmed)).rejects.toBe(cancel);
+    expect(auth.deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it('blocks with same-Apple-ID copy when the code came from another Apple ID', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
+    auth.revokeAppleSignIn.mockRejectedValue(new auth.AppleRevokeError('mismatch'));
+    const rejection = mod.deleteAccount(confirmed).catch((e: unknown) => e);
+    await expect(rejection).resolves.toBeInstanceOf(mod.AccountDeleteBlockedError);
+    await expect(rejection).resolves.toMatchObject({ message: mod.APPLE_REVOKE_MISMATCH_REASON });
+    expect(mod.APPLE_REVOKE_MISMATCH_REASON).toMatch(/same Apple ID/i);
+    expect(mod.APPLE_REVOKE_MISMATCH_REASON).toMatch(/nothing was deleted/i);
+    expect(auth.deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it('blocks with try-again copy when Apple could not be reached', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
+    auth.revokeAppleSignIn.mockRejectedValue(new auth.AppleRevokeError('unavailable'));
+    const rejection = mod.deleteAccount(confirmed).catch((e: unknown) => e);
+    await expect(rejection).resolves.toBeInstanceOf(mod.AccountDeleteBlockedError);
+    await expect(rejection).resolves.toMatchObject({ message: mod.APPLE_REVOKE_UNAVAILABLE_REASON });
+    expect(mod.APPLE_REVOKE_UNAVAILABLE_REASON).toMatch(/could not reach Apple/i);
+    expect(mod.APPLE_REVOKE_UNAVAILABLE_REASON).toMatch(/nothing was deleted/i);
+    expect(mod.APPLE_REVOKE_UNAVAILABLE_REASON).toMatch(/try again/i);
+    expect(auth.deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it('passes any other revoke failure through with nothing deleted', async () => {
+    const { mod, auth } = load(true);
+    auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
+    const failure = new Error('unexpected');
+    auth.revokeAppleSignIn.mockRejectedValue(failure);
+    await expect(mod.deleteAccount(confirmed)).rejects.toBe(failure);
     expect(auth.deleteAccount).not.toHaveBeenCalled();
   });
 });

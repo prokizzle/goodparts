@@ -7,6 +7,29 @@
   connection while backgrounded paged as GOODPARTS-IOS-1T. The next foreground retries, and
   analytics still fails closed. `isTransportError` moves from `securityNoticeRpc.ts` to
   `utils/errors.ts` and is shared (re-exported there). src only, OTA-safe.
+## 2026-10-08 — Deleting an Apple-linked account revokes Sign in with Apple first (GOO-837)
+
+- New `src/supabase/appleRevoke.ts`: `appleAuthorizationCode()` opens Apple's sheet with no
+  scopes for a fresh authorization code (a cancel is `AuthCancelledError`), and
+  `revokeAppleSignIn()` sends it with `GOODPARTS_APPLE_CLIENT_ID` (`com.feelingmindful.goodparts`)
+  to the `apple-revoke` edge function. Every failure is an `AppleRevokeError`: `mismatch` for a
+  403 `apple_account_mismatch` (the code came from another Apple ID), `unavailable` for the rest.
+  Sentry gets `apple_revoke_failed` with the reason and HTTP status only; the code is never logged.
+- `accountAuth.deleteAccount` revokes after the re-check passes and before anything is deleted,
+  when the live user (not `Account.provider`, since Apple can sit behind Google) has an Apple
+  identity and the platform is iOS. A cancelled sheet rethrows and deletes nothing; a failed
+  revoke deletes nothing and throws `AccountDeleteBlockedError` with
+  `APPLE_REVOKE_MISMATCH_REASON` ("use the same Apple ID") or `APPLE_REVOKE_UNAVAILABLE_REASON`
+  ("could not reach Apple … nothing was deleted … try again"). On Android, which cannot show the
+  Apple sheet, the revoke is skipped, Sentry records `apple_revoke_skipped_platform` with only the
+  platform, and the delete continues.
+- `Account.appleLinked` (set only when true) marks an Apple identity anywhere on the account.
+  `deleteAccountCopy(signedIn, { appleConfirm })` adds "Apple then asks you to confirm with your
+  Apple ID…" before "It cannot be undone." for a signed-in Apple account on iPhone. The Settings
+  tab passes it, shows a cancelled Apple sheet as nothing at all (no failure alert, nothing reset),
+  and shows a blocked revoke under "Cannot delete yet".
+- The goodparts-web help page (Account and devices › Deleting) says the same.
+- src/ only: no package, lockfile or app.json change, so this ships as an OTA update.
 
 ## 2026-10-08 — Analytics consent: onboarding step, Privacy & data toggle, ledger grant and revoke (GOO-969)
 

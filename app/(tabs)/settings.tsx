@@ -30,6 +30,7 @@ import {
   deleteAccount as accountDeleteAccount,
   accountDeleteBlockedReason,
   AccountDeleteBlockedError,
+  AuthCancelledError,
   type Account,
   SIGNED_OUT,
   ACCOUNT_IDENTITY_UNKNOWN,
@@ -271,7 +272,11 @@ export default function SettingsTab() {
     }
     // Signed out still means "has data" — the bootstrap keeps an anonymous user, so
     // someone who never signed in still has entries on the server (GOO-376).
-    const copy = deleteAccountCopy(account.signedIn);
+    // An Apple-linked account on iPhone sees Apple's sheet after confirming, so the dialog says so
+    // first (GOO-837). Android skips that revoke, so it says nothing there.
+    const copy = deleteAccountCopy(account.signedIn, {
+      appleConfirm: Platform.OS === 'ios' && account.appleLinked === true,
+    });
     Alert.alert(
       copy.dialogTitle,
       copy.dialogMessage,
@@ -298,8 +303,12 @@ export default function SettingsTab() {
                 await useJournalStore.getState().initialize();
                 router.replace('/');
               } catch (error) {
+                // Cancelling Apple's confirmation sheet is the user backing out: nothing was
+                // deleted, and it is not a failure, so it gets no copy at all (GOO-837).
+                if (error instanceof AuthCancelledError) return;
                 // The server-side re-check inside deleteAccount() can block after the
-                // dialog opened (network dropped). Surface that reason with the same
+                // dialog opened (network dropped), and so can a failed Sign in with Apple revoke
+                // (GOO-837). Surface that reason with the same
                 // "Cannot delete yet" copy as the pre-dialog check; anything else is a
                 // genuine delete failure. Same copy object as the confirmation: telling
                 // someone who just confirmed "Delete My Data" that we could not delete

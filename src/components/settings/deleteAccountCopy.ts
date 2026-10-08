@@ -58,6 +58,24 @@ export interface DeleteAccountCopy {
   failureMessage: string;
 }
 
+export interface DeleteAccountCopyOptions {
+  /**
+   * The account has Sign in with Apple and this is an iPhone: confirming opens Apple's sheet, so
+   * Apple can be told to stop the sign-in before anything is deleted (GOO-837). Saying so up front
+   * keeps a second, unexplained confirmation from looking like something went wrong.
+   */
+  appleConfirm?: boolean;
+}
+
+const APPLE_CONFIRM_SENTENCE =
+  'Apple then asks you to confirm with your Apple ID, so GoodParts can stop using Sign in with Apple before anything is deleted.';
+const UNDONE_SENTENCE = 'It cannot be undone.';
+
+/** Puts the Apple step just before the closing irreversibility line. */
+function withAppleStep(message: string): string {
+  return `${message.slice(0, -UNDONE_SENTENCE.length)}${APPLE_CONFIRM_SENTENCE} ${UNDONE_SENTENCE}`;
+}
+
 /**
  * Plain, and deliberately not warm.
  *
@@ -99,21 +117,30 @@ export interface DeleteAccountCopy {
  * cancelled first, and that a web one does not (GOO-891, correcting GOO-867's "deleting does not
  * cancel a subscription"). The sentence is the one the web policy pages use.
  */
-export function deleteAccountCopy(signedIn: boolean): DeleteAccountCopy {
+export function deleteAccountCopy(signedIn: boolean, options: DeleteAccountCopyOptions = {}): DeleteAccountCopy {
   if (signedIn) {
-    return {
-      rowTitle: 'Delete My Account and Data',
-      dialogTitle: 'Delete your account and data?',
-      dialogMessage:
-        'This permanently deletes your Feeling Mindful account and everything saved to it: your GoodParts entries, parts, the people you have mentioned, and your insights; any reflections and meditation history saved to this account in Shanks Awareness Training or BecomingOne; and any rituals and completion history saved to this account in Simple Rituals. Data those apps keep in their own storage is not affected; delete it in that app. Backup copies are erased within six months. Your RevenueCat customer record is deleted soon after; payment and purchase records held by Stripe and the app stores are kept under their own terms, and error reports already sent to Sentry are kept until Sentry’s retention period ends. Deleting your account does not cancel an App Store or Google Play subscription; a web subscription is cancelled when the RevenueCat customer is deleted. Cancel a store subscription first in the App Store or Google Play. It cannot be undone.',
-      confirmLabel: 'Delete Everything',
-      partialTitle: 'Account deleted',
-      partialMessage:
-        'Your account and everything in it are deleted. Some recordings or transcripts could not be confirmed as removed yet. They are recorded for erasure and nothing you wrote remains.',
-      failureTitle: 'Delete failed',
-      failureMessage: 'We could not delete your account. Please try again.',
-    };
+    const copy = signedInCopy();
+    return options.appleConfirm ? { ...copy, dialogMessage: withAppleStep(copy.dialogMessage) } : copy;
   }
+  return signedOutCopy();
+}
+
+function signedInCopy(): DeleteAccountCopy {
+  return {
+    rowTitle: 'Delete My Account and Data',
+    dialogTitle: 'Delete your account and data?',
+    dialogMessage:
+      'This permanently deletes your Feeling Mindful account and everything saved to it: your GoodParts entries, parts, the people you have mentioned, and your insights; any reflections and meditation history saved to this account in Shanks Awareness Training or BecomingOne; and any rituals and completion history saved to this account in Simple Rituals. Data those apps keep in their own storage is not affected; delete it in that app. Backup copies are erased within six months. Your RevenueCat customer record is deleted soon after; payment and purchase records held by Stripe and the app stores are kept under their own terms, and error reports already sent to Sentry are kept until Sentry’s retention period ends. Deleting your account does not cancel an App Store or Google Play subscription; a web subscription is cancelled when the RevenueCat customer is deleted. Cancel a store subscription first in the App Store or Google Play. It cannot be undone.',
+    confirmLabel: 'Delete Everything',
+    partialTitle: 'Account deleted',
+    partialMessage:
+      'Your account and everything in it are deleted. Some recordings or transcripts could not be confirmed as removed yet. They are recorded for erasure and nothing you wrote remains.',
+    failureTitle: 'Delete failed',
+    failureMessage: 'We could not delete your account. Please try again.',
+  };
+}
+
+function signedOutCopy(): DeleteAccountCopy {
   return {
     rowTitle: 'Delete My Data',
     dialogTitle: 'Delete your data?',
