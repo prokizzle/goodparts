@@ -14,6 +14,7 @@ import {
 import {
   UPLOAD_TIMEOUT_MS,
   queueRuntime,
+  releaseHeldTranscript,
 } from '../transcriptionQueueRuntime';
 import {
   addresseeForJob,
@@ -37,7 +38,7 @@ import {
   notifyTranscribed,
 } from './notifications';
 import { discardUploadedAudio, uploadWavFile } from './audioUpload';
-import { cloudConsentGate, cloudOfflineGate, prepareTranscriber, sessionGateForJob } from './gates';
+import { collectionGate, cloudOfflineGate, prepareTranscriber, sessionGateForJob } from './gates';
 import { handleTranscriptionFailure } from './handleDrainError';
 import type { DrainIteration } from './types';
 
@@ -145,6 +146,7 @@ async function submitLocalTranscript(
 ): Promise<DrainIteration> {
   const ownership = drainStepForOwnership(job);
   if (ownership !== 'proceed') return ownership;
+  queueRuntime.heldTranscripts = new Map([...queueRuntime.heldTranscripts, [job.jobId, text]]);
   await notifyTranscribed(
     text,
     job.durationSec,
@@ -154,7 +156,9 @@ async function submitLocalTranscript(
     subjectForJob(job),
     uid,
     addresseeForJob(job),
+    job.mergedFrom,
   );
+  releaseHeldTranscript(job.jobId);
   await finishAcceptedJob(job);
   return 'continue';
 }
@@ -187,10 +191,13 @@ async function runTranscriptionAttempt(
   discardSignal: AbortSignal,
 ): Promise<DrainIteration> {
   if (queueRuntime.discardsInFlight.has(job.jobId)) {
+    releaseHeldTranscript(job.jobId);
     queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
     return 'continue';
   }
   try {
+    const held = queueRuntime.heldTranscripts.get(job.jobId);
+    if (held !== undefined) return await submitLocalTranscript(job, uid, held);
     if (
       shouldUseAsyncTranscription({
         engine: transcriber.id,
@@ -209,7 +216,7 @@ async function resolveTranscriberForJob(job: TranscriptionJob): Promise<{ transc
   let transcriber = getActiveTranscriber();
   const gatedTranscriberId = transcriber.id;
 
-  const consent = await cloudConsentGate(job, transcriber);
+  const consent = await collectionGate(job, transcriber);
   if (consent !== 'proceed') return consent;
 
   const offline = await cloudOfflineGate(job, transcriber);

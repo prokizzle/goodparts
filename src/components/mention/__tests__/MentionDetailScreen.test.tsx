@@ -4,6 +4,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import MentionDetail from '../../../../app/mention/[id]';
 import { useJournalStore } from '../../../store/journalStore';
 import { Colors } from '../../../design-tokens/colors';
+import { CollectionGrantRequiredError } from '../../../services/collectionGrant';
+import { COLLECTION_NOTE_COPY } from '../../consent/collectionNoteCopy';
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
@@ -23,7 +25,24 @@ jest.mock('../../../theme/ThemeContext', () => {
 jest.mock('../../ContentMenu', () => ({ ContentMenu: () => null }));
 jest.mock('../../ReflectButton', () => ({ ReflectButton: () => null }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
-jest.mock('../RelationshipPicker', () => ({ RelationshipPicker: () => null }));
+const mockPicker = jest.fn((_props: Record<string, unknown>) => null);
+jest.mock('../RelationshipPicker', () => ({ RelationshipPicker: (props: Record<string, unknown>) => mockPicker(props) }));
+// GOO-918: the collection gate, as the screen sees it. Granted unless a test says otherwise.
+const mockGate: {
+  status: 'granted' | 'missing' | 'unknown' | 'checking';
+  check: jest.Mock;
+  grant: jest.Mock;
+  granting: boolean;
+  grantFailed: boolean;
+} = {
+  status: 'granted',
+  check: jest.fn(async () => mockGate.status),
+  grant: jest.fn(async () => true),
+  granting: false,
+  grantFailed: false,
+};
+jest.mock('../../../hooks/useCollectionGrant', () => ({ useCollectionGrant: () => mockGate }));
+jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 // Stubs that record the props they render with (GOO-787).
 const mockLetterButton = jest.fn((_props: unknown) => null);
 const mockRecentLetters = jest.fn((_props: unknown) => null);
@@ -70,6 +89,50 @@ let identity = { uid: 'u1', epoch: 1 };
 beforeEach(() => {
   jest.clearAllMocks();
   identity = { uid: 'u1', epoch: 1 };
+  mockGate.status = 'granted';
+});
+
+const pickerProps = () => mockPicker.mock.calls[mockPicker.mock.calls.length - 1][0];
+
+describe('MentionDetail without the collection grant (GOO-918)', () => {
+  it('shows the inline note, and holds the relationship picker with the note inside it', async () => {
+    mockGate.status = 'missing';
+    mountStore();
+    await render(<MentionDetail />);
+    expect(screen.getByText(COLLECTION_NOTE_COPY.missing)).toBeTruthy();
+    expect(pickerProps().blocked).toBe(true);
+    expect(pickerProps().notice).toBeTruthy();
+  });
+
+  it('leaves the relationship picker open to choices under a grant', async () => {
+    mountStore();
+    await render(<MentionDetail />);
+    expect(screen.queryByText(COLLECTION_NOTE_COPY.missing)).toBeNull();
+    expect(pickerProps().blocked).toBe(false);
+  });
+
+  it('keeps the editor and the typed name, with no alert, when the rename is refused for the grant', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mountStore({ renamePerson: jest.fn().mockRejectedValue(new CollectionGrantRequiredError('missing')) });
+    await render(<MentionDetail />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Rename Sammy' }));
+    await fireEvent.changeText(screen.getByLabelText('Mention name'), 'Sam');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByDisplayValue('Sam')).toBeTruthy());
+    expect(alert).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
+  it('raises no alert when a relationship change is refused for the grant', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const updatePersonRelationship = jest.fn().mockRejectedValue(new CollectionGrantRequiredError('missing'));
+    mountStore({ updatePersonRelationship });
+    await render(<MentionDetail />);
+    await act(async () => (pickerProps().onSelect as (v: string) => void)('climbing partner'));
+    expect(updatePersonRelationship).toHaveBeenCalledWith('m1', 'climbing partner');
+    expect(alert).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
 });
 
 async function openMergeAlert(alertSpy: jest.SpyInstance): Promise<AlertButton[]> {

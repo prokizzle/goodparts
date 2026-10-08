@@ -7,6 +7,7 @@ import { SettingsScreen, SettingsCard } from '../../src/components/settings/Sett
 import { GoodPartsIcon, type GoodPartsIconName } from '../../src/components/GoodPartsIcon';
 import { ChatGptConnectionCard } from '../../src/components/settings/ChatGptConnectionCard';
 import { AnalyticsConsentRow } from '../../src/components/settings/AnalyticsConsentRow';
+import { CollectionConsentRow } from '../../src/components/settings/CollectionConsentRow';
 
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { HEALTH_PRIVACY_URL, PRIVACY_REQUEST_URL } from '../../src/services/cloudDisclosure';
@@ -145,6 +146,8 @@ export default function PrivacyScreen() {
     );
   };
 
+  const sharingWithdrawn = activeProcessingWithdrawal(withdrawals, 'optional_sharing') !== null;
+
   return (
     <SettingsScreen title="Privacy & data" subtitle="Your words stay yours">
       <SettingsCard>
@@ -178,26 +181,39 @@ export default function PrivacyScreen() {
               <Text style={[type.body, { color: colors.primary }]}>Sign in to manage account controls</Text>
             </TouchableOpacity>
           ) : null}
-          {!loadingWithdrawals && !withdrawalError && account?.uid ? (['collection', 'optional_sharing'] as const).map((scope) => {
-            const active = activeProcessingWithdrawal(withdrawals, scope) !== null;
-            return (
-              <View key={scope} style={styles.controlRow}>
-                <View style={styles.controlCopy}>
-                  <Text style={[type.body, { color: colors.textPrimary }]}>{scope === 'collection' ? 'Future collection' : 'Optional sharing'}</Text>
-                  <Text style={[type.caption, { color: colors.textSecondary }]}>{active ? `Withdrawn: ${withdrawalScopeLabel(scope)}` : `Currently allowing ${withdrawalScopeLabel(scope)}`}</Text>
-                </View>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  activeOpacity={ActiveOpacity}
-                  disabled={actionScope !== null}
-                  onPress={() => changeWithdrawal(scope, active)}
-                  style={[styles.actionButton, { borderColor: colors.hairline }, actionScope !== null && styles.disabled]}
-                >
-                  <Text style={[type.caption, { color: colors.primary }]}>{withdrawalActionLabel(scope, active)}</Text>
-                </TouchableOpacity>
+          {/* GOO-918: collection is a consent toggle. On grants (app_settings), reinstating a
+              withdrawal first; off is the withdrawal below, which also forgets this device's grant.
+              It stays mounted while the withdrawals load or fail to (withdrawn null): turning it
+              off is offered, turning it on waits for them. */}
+          {account?.uid ? (
+            <CollectionConsentRow
+              uid={account.uid}
+              withdrawn={loadingWithdrawals || withdrawalError ? null : activeProcessingWithdrawal(withdrawals, 'collection') !== null}
+              busy={actionScope !== null}
+              onTurnOff={() => changeWithdrawal('collection', false)}
+              onTurnedOn={() => {
+                void refreshWithdrawals();
+                void syncConsentLedger(account.uid as string);
+              }}
+            />
+          ) : null}
+          {!loadingWithdrawals && !withdrawalError && account?.uid ? (
+            <View style={styles.controlRow}>
+              <View style={styles.controlCopy}>
+                <Text style={[type.body, { color: colors.textPrimary }]}>Optional sharing</Text>
+                <Text style={[type.caption, { color: colors.textSecondary }]}>{sharingWithdrawn ? `Withdrawn: ${withdrawalScopeLabel('optional_sharing')}` : `Currently allowing ${withdrawalScopeLabel('optional_sharing')}`}</Text>
               </View>
-            );
-          }) : null}
+              <TouchableOpacity
+                accessibilityRole="button"
+                activeOpacity={ActiveOpacity}
+                disabled={actionScope !== null}
+                onPress={() => changeWithdrawal('optional_sharing', sharingWithdrawn)}
+                style={[styles.actionButton, { borderColor: colors.hairline }, actionScope !== null && styles.disabled]}
+              >
+                <Text style={[type.caption, { color: colors.primary }]}>{withdrawalActionLabel('optional_sharing', sharingWithdrawn)}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
           {/* GOO-969: analytics, granted and revoked here. Any withdrawal in force also stops it
               (decision 034), so the toggle is off and held while one is. It stays mounted while the
               withdrawals load or fail to (paused null): turning it off needs no network, only

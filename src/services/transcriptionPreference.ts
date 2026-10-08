@@ -8,13 +8,11 @@ import {
   grantConsent,
   dropGrant,
   bindUnboundConsent,
-  takeHasCloudConsent,
   type ConsentChannel,
   type TakeConsentOwner,
   type TranscriptionChoice,
   type TranscriptionPreference,
 } from './transcriptionPreferenceState';
-import { activeProcessingWithdrawal } from './processingWithdrawalState';
 
 const KEY = 'goodparts:transcriptionPreference';
 
@@ -158,26 +156,17 @@ export async function bindUnboundCloudConsent(uid: string): Promise<boolean> {
 }
 
 /**
- * Whether a queued take may go to the cloud engine now: its owner, or the anonymous account a proven
- * merge moved it from, holds consent for the CURRENT disclosure (GOO-654). Reads storage rather than
- * the cache, because the drain can reach a take on relaunch before the startup hydration has landed,
- * and an unhydrated cache reads as "no consent".
+ * Whether a queued take may be sent now: its owner, or the anonymous account a proven merge moved it
+ * from, holds the collection grant (GOO-654, GOO-918). A thin reading of `collectionGrantStatus`,
+ * the one definition: `onAuthorityFailure` runs when the answer is `unknown`, so the drain can tell
+ * "retry later" apart from "ask the person".
  */
 export async function hasCloudConsentForTake(take: TakeConsentOwner, onAuthorityFailure?: () => void): Promise<boolean> {
-  const consented = takeHasCloudConsent(await loadTranscriptionPreference(), take);
-  if (!consented) return false;
-  if (process.env.EXPO_PUBLIC_USE_SUPABASE !== 'true') return true;
-  try {
-    const { activeProcessingWithdrawals } = require('../supabase/journal') as typeof import('../supabase/journal');
-    const withdrawals = await activeProcessingWithdrawals(take.uid ?? null);
-    return activeProcessingWithdrawal(withdrawals, 'collection') === null;
-  } catch (error) {
-    onAuthorityFailure?.();
-    Sentry.captureException(error, { tags: { flow: 'cloudConsentWithdrawalCheck' } });
-    return false;
-  }
+  const { collectionGrantStatus } = require('./collectionGrant') as typeof import('./collectionGrant');
+  const status = await collectionGrantStatus(take.uid ?? null, { mergedFrom: take.mergedFrom });
+  if (status === 'unknown') onAuthorityFailure?.();
+  return status === 'granted';
 }
-
 
 // Tell the queue after any preference write lands, so parked work can be re-evaluated
 // when the engine changes as well as when consent is granted.

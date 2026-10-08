@@ -253,10 +253,15 @@ describe('resolvePeekSurface', () => {
 describe('consent waiting', () => {
   it('offers consent without suggesting that transcription is running', () => {
     const waiting = take({ status: 'consent' });
-    expect(pendingPeekContent(waiting, 0)).toMatchObject({
-      label: 'Waiting for your OK to transcribe',
-      controls: 'consent-discard',
+    // GOO-918: the card says the take is on the phone; its inline note explains and offers the
+    // collection switch, so the card carries no second explanation.
+    expect(pendingPeekContent(waiting, 0)).toEqual({
+      jobId: waiting.jobId,
+      status: 'consent',
+      extraCount: 0,
+      label: 'Saved on this phone, not sent',
       indeterminate: false,
+      controls: 'consent-discard',
     });
     expect(leadPendingTake([waiting, take({ createdAt: 2000 })])).toBe(waiting);
     expect(pendingCounts([waiting])).toEqual({ activeCount: 0, failedCount: 1, dismissibleCount: 0 });

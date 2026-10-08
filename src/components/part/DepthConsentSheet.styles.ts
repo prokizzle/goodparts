@@ -5,7 +5,7 @@ import type { useTheme } from '../../theme/ThemeContext';
 
 type Colors = ReturnType<typeof useTheme>['colors'];
 
-/** The transcription consent panel's shape (TranscriptionConsentModal.styles), for one consent language. */
+/** The depth consent panel's shape: a capped card that hugs its content (GOO-1008). */
 export const makeSheetStyles = (colors: Colors) =>
   StyleSheet.create({
     backdrop: {

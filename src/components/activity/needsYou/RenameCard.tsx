@@ -2,6 +2,7 @@ import type { FSPart } from '../../../store/journalStoreTypes';
 import type { RenameSuggestion } from '../../settings/renamePrompts';
 import { useRenameSuggestionActions } from '../../settings/useRenameSuggestionActions';
 import { DecisionCard } from './DecisionCard';
+import { CollectionConsentNoteAuto } from '../../consent/CollectionConsentNote';
 import { ProvenanceLine } from './ProvenanceLine';
 import { KEEP_THIS_NAME, keepNameLabel, promptReason, RENAME_NOTE, renameTitleLabel } from './needsYouCopy';
 import { RenameTitle } from './RenameTitle';
@@ -18,7 +19,7 @@ export function RenameCard({
   provenance: Provenance | null;
   online: boolean;
 }) {
-  const { busy, error, onRename, onDismiss } = useRenameSuggestionActions(suggestion);
+  const { busy, error, grantRefused, onRename, onDismiss } = useRenameSuggestionActions(suggestion);
   const { part, suggestedName } = suggestion;
   return (
     <DecisionCard
@@ -28,6 +29,7 @@ export function RenameCard({
       note={RENAME_NOTE}
       provenance={<ProvenanceLine provenance={provenance} />}
       error={error}
+      errorAside={grantRefused ? <CollectionConsentNoteAuto /> : null}
       online={online}
       busy={busy === 'rename' ? 'primary' : busy}
       primary={{

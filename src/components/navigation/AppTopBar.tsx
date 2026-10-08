@@ -38,7 +38,7 @@ export function AppTopBar() {
   const router = useRouter();
   const pathname = usePathname();
   const { isPro } = useRevenueCat();
-  const { showPaywall, takeInFlight: recording, reviewCloudConsent } = useRecording();
+  const { showPaywall, takeInFlight: recording } = useRecording();
   const jobs = usePipelineJobsContext();
   const partitioned = selectPartitionedJobs(jobs);
   const { inFlight } = partitioned;
@@ -149,7 +149,6 @@ export function AppTopBar() {
         {surface.kind === 'pending' && (
           <PendingTakePeek
             content={surface.content}
-            onConsent={reviewCloudConsent}
             onRetry={onRetryPending}
             onDiscard={onDiscardPending}
             onDismiss={resolvePendingTranscription}

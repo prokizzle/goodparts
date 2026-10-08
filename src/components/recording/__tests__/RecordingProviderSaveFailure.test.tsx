@@ -70,7 +70,6 @@ jest.mock('../../../services/transcriptionPreference', () => ({ bindUnboundCloud
 jest.mock('../../PaywallView', () => ({ PaywallView: () => null }));
 jest.mock('../RecordModal', () => ({ RecordModal: () => null }));
 jest.mock('../RecordingSheet', () => ({ RecordingSheet: () => null }));
-jest.mock('../TranscriptionConsentModal', () => ({ TranscriptionConsentModal: () => null }));
 
 function Probe() {
   const { beginRecord, openReflectRecord } = useRecording();

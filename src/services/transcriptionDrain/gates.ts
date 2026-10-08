@@ -46,10 +46,15 @@ export function sessionGateForJob(job: TranscriptionJob): { uid: string } | Drai
   return { uid };
 }
 
-export async function cloudConsentGate(job: TranscriptionJob, transcriber: Transcriber): Promise<DrainIteration | 'proceed'> {
-  if (transcriber.id !== 'cloudAssemblyAI') return 'proceed';
-  // GOO-893: a cloud take is a cue to send its owner's grant to the server consent ledger if it is
-  // still unacknowledged. Not awaited: an upload never waits on the ledger (decision 003).
+/**
+ * The collection gate (GOO-654, GOO-918), for EVERY engine: an on-device transcript is journal text
+ * the save sends to our servers just as a cloud one is, so a take without its owner's grant never
+ * transcribes or uploads. It parks until a grant lands, or defers while the grant cannot be checked.
+ * `_transcriber` is kept so the gate's call site still reads as one step of resolving the engine.
+ */
+export async function collectionGate(job: TranscriptionJob, _transcriber: Transcriber): Promise<DrainIteration | 'proceed'> {
+  // GOO-893: a take is a cue to send its owner's grant to the server consent ledger if it is still
+  // unacknowledged. Not awaited: an upload never waits on the ledger (decision 003).
   void flushConsentOutbox(job.uid);
   // hasCloudConsentForTake answers false for BOTH "this take has no consent" and "the
   // withdrawal authority could not be read" (fail-closed). Only the second is retryable, and
@@ -59,52 +64,62 @@ export async function cloudConsentGate(job: TranscriptionJob, transcriber: Trans
     authorityUnreadable = true;
   });
   // Any answer at all — granted, or an honest "no consent" — means the outage is over, so the
-  // next one starts from a full wake budget.
-  if (!authorityUnreadable) consentAuthorityFailures = 0;
+  // next one starts from a full wake budget. Not while this take holds a transcript its save could
+  // not check the grant for: the gate's read succeeding says nothing about the save's, and refilling
+  // the budget there would wake the drain forever (GOO-918 review).
+  if (!authorityUnreadable && !queueRuntime.heldTranscripts.has(job.jobId)) consentAuthorityFailures = 0;
   const ownership = drainStepForOwnership(job);
   if (ownership !== 'proceed') return ownership;
   if (consented) return 'proceed';
+  if (authorityUnreadable) return deferForUnreadableAuthority(job);
+  return parkForConsent(job);
+}
 
-  if (authorityUnreadable) {
-    // A take refused because the server could not be asked is waiting on the backend, not on
-    // the user — so it takes the same shape as cloudOfflineGate: DEFER (the job stays at the
-    // head of the runtime queue) and break, with a wake armed. Parking it here instead would
-    // drop it out of queueState, and a wake's drainTranscriptions() -> startNext() would then
-    // find nothing to re-check, leaving the take stuck once the wake had fired its one time. It
-    // is deliberately NOT added to consentWaiting either: nothing about a consent write unblocks
-    // it, and counting it there would report it to the user as waiting for a decision it is not
-    // waiting for.
-    Sentry.addBreadcrumb({
-      category: 'transcription',
-      level: 'info',
-      message: 'take deferred: withdrawal authority unreadable',
-      data: { jobId: job.jobId },
-    });
-    notifyOffline(job.jobId, job.uid);
-    queueRuntime.queueState = deferJob(queueRuntime.queueState, job.jobId);
-    // BOTH wakes, for the reason handleTranscriptionFailure arms both: the listener fires only on
-    // a connectivity TRANSITION, and neither reachable shape of this failure produces one. The
-    // authority read is a Supabase call that fails with the device nominally online, and on a
-    // build whose ExpoNetwork native module is missing (GOODPARTS-IOS-P, see expoNetwork.ts)
-    // loadNetwork() returns null so registerReconnectDrain() arms nothing at all. The timer is
-    // the wake that does not depend on the radio; it shares queueRuntime.retryTimer, which
-    // scheduleTranscriptionRetry replaces rather than stacks.
-    registerReconnectDrain();
-    consentAuthorityFailures += 1;
-    // The wake re-runs this gate, it never skips it: an unreadable authority must be asked
-    // again, never assumed. Same budget as a network-shaped transcribe failure (two waits, 5s
-    // then 20s) because it is the same class of transient backend unavailability. Spending it
-    // resolves nothing — unlike that path this one never fails the take, it just stops polling
-    // and leaves it deferred, where a new recording, a Retry, a relaunch or a real reconnect
-    // still re-checks it.
-    if (consentAuthorityFailures < MAX_NETWORK_ATTEMPTS) {
-      scheduleTranscriptionRetry(retryDelayMs(consentAuthorityFailures));
-    }
-    return 'break';
+/**
+ * A take refused because the server could not be asked is waiting on the backend, not on the user —
+ * so it takes the same shape as cloudOfflineGate: DEFER (the job stays at the head of the runtime
+ * queue) and break, with a wake armed. Parking it here instead would drop it out of queueState, and a
+ * wake's drainTranscriptions() -> startNext() would then find nothing to re-check, leaving the take
+ * stuck once the wake had fired its one time. It is deliberately NOT added to consentWaiting either:
+ * nothing about a consent write unblocks it, and counting it there would report it to the user as
+ * waiting for a decision it is not waiting for.
+ */
+export function deferForUnreadableAuthority(job: TranscriptionJob): DrainIteration {
+  Sentry.addBreadcrumb({
+    category: 'transcription',
+    level: 'info',
+    message: 'take deferred: withdrawal authority unreadable',
+    data: { jobId: job.jobId },
+  });
+  notifyOffline(job.jobId, job.uid);
+  queueRuntime.queueState = deferJob(queueRuntime.queueState, job.jobId);
+  // BOTH wakes, for the reason handleTranscriptionFailure arms both: the listener fires only on
+  // a connectivity TRANSITION, and neither reachable shape of this failure produces one. The
+  // authority read is a Supabase call that fails with the device nominally online, and on a
+  // build whose ExpoNetwork native module is missing (GOODPARTS-IOS-P, see expoNetwork.ts)
+  // loadNetwork() returns null so registerReconnectDrain() arms nothing at all. The timer is
+  // the wake that does not depend on the radio; it shares queueRuntime.retryTimer, which
+  // scheduleTranscriptionRetry replaces rather than stacks.
+  registerReconnectDrain();
+  consentAuthorityFailures += 1;
+  // The wake re-runs this gate, it never skips it: an unreadable authority must be asked
+  // again, never assumed. Same budget as a network-shaped transcribe failure (two waits, 5s
+  // then 20s) because it is the same class of transient backend unavailability. Spending it
+  // resolves nothing — unlike that path this one never fails the take, it just stops polling
+  // and leaves it deferred, where a new recording, a Retry, a relaunch or a real reconnect
+  // still re-checks it.
+  if (consentAuthorityFailures < MAX_NETWORK_ATTEMPTS) {
+    scheduleTranscriptionRetry(retryDelayMs(consentAuthorityFailures));
   }
+  return 'break';
+}
 
-  // Ordinary missing consent stays parked: only a consent write can unblock it, and
-  // resumeConsentWaitingTakes re-admits it from consentWaiting when one lands.
+/**
+ * Ordinary missing consent stays parked: only a consent write can unblock it, and
+ * resumeConsentWaitingTakes re-admits it from consentWaiting when one lands. The pending card shows
+ * the inline collection switch (PendingTakePeek).
+ */
+export function parkForConsent(job: TranscriptionJob): DrainIteration {
   Sentry.addBreadcrumb({
     category: 'transcription',
     level: 'info',

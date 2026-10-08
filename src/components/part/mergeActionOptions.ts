@@ -7,6 +7,7 @@
 import type { MergeCandidate } from './mergeCandidates';
 import { mergeCandidateName } from './mergeCandidates';
 import { offerMergeUndo, type MergeUndoDeps } from './mergeUndo';
+import { isCollectionGrantRequired } from '../../services/collectionGrant';
 
 export interface MergeCandidateActionsOptions {
   promptId: string;
@@ -52,8 +53,12 @@ export function partMergeActionOptions<P extends Named>(
     confirmMessage: `Keep “${name}” and move every entry from “${primary.name}” and “${secondary.name}” onto it.`,
     merge: (expectedUid) => deps.mergeParts(primary.id, secondary.id, name, expectedUid),
     afterMerge: () => offerMergeUndo(primary.id, { getUndoableMerge: deps.getUndoableMerge, undoMerge: deps.undoMerge }),
+    // A named merge refused for the collection grant (GOO-918) sent nothing; its message says so,
+    // and the surface shows the switch beside it.
     mergeFailedMessage: (error) =>
-      isNameCollision(error)
+      isCollectionGrantRequired(error)
+        ? error.message
+        : isNameCollision(error)
         ? `Another part already uses “${name}”. Rename one of them in Settings, then merge.`
         : PART_MERGE_FAILED,
     dismissFailedMessage: DISMISS_FAILED,

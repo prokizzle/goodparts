@@ -399,13 +399,14 @@ describe('consent-specific copy in anonymousDataWarning', () => {
   // pendingTakeCount is the WHOLE durable queue — ordinary transcribing takes, offline ones,
   // failed ones, and jobs owned by another account are all counted there. Only
   // consentWaitingTakeCount says a consent-waiting take is actually the reason, so only it may
-  // steer the user at the consent card and its Review button (GOO-676).
+  // steer the user at the consent card and its inline switch (GOO-676, GOO-918).
 
   it('names the consent card when a take is actually waiting for consent', () => {
     const message = anonymousDataWarning(0, 1, 1).message;
     expect(message).toContain('1 recording is waiting');
-    expect(message).toContain('Waiting for your OK to transcribe');
-    expect(message).toContain('Review cloud transcription');
+    expect(message).toContain('Saved on this phone, not sent');
+    expect(message).toContain('Store and analyse your journal in the cloud');
+    expect(message).not.toContain('Review cloud transcription');
     expect(message).toContain('Journal');
   });
 
@@ -416,25 +417,25 @@ describe('consent-specific copy in anonymousDataWarning', () => {
   it('keeps the previous, generic wording for an ordinary pending (transcribing) take', () => {
     // pendingTakeCount > 0 but nothing is parked on consent: no card to point at.
     const message = anonymousDataWarning(0, 1, 0).message;
-    expect(message).not.toContain('Waiting for your OK to transcribe');
-    expect(message).not.toContain('Review cloud transcription');
+    expect(message).not.toContain('Saved on this phone, not sent');
+    expect(message).not.toContain('Store and analyse');
     expect(message).not.toContain('waiting');
   });
 
   it('keeps the generic wording for a failed take, which needs Retry rather than consent', () => {
     const message = anonymousDataWarning(0, 1, 0).message;
-    expect(message).not.toContain('tap Review cloud transcription');
+    expect(message).not.toContain('turn on');
   });
 
   it('keeps the generic wording for a take owned by another account, which may not even render', () => {
     // Same shape at this layer as the ordinary/failed cases: pendingTakeCount counts it,
     // consentWaitingTakeCount does not, because granting consent here would not surface it.
     const message = anonymousDataWarning(0, 1, 0).message;
-    expect(message).not.toContain('Waiting for your OK to transcribe');
+    expect(message).not.toContain('Saved on this phone, not sent');
   });
 
   it('defaults to the generic wording when no consent-waiting count is passed at all', () => {
-    expect(anonymousDataWarning(0, 1).message).not.toContain('Waiting for your OK to transcribe');
+    expect(anonymousDataWarning(0, 1).message).not.toContain('Saved on this phone, not sent');
   });
 });
 

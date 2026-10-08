@@ -53,6 +53,13 @@ export const queueRuntime = {
   mergedOwners: [] as readonly MergedTakeOwner[],
   mergedOwnersChain: Promise.resolve(true) as Promise<boolean>,
   consentWaiting: new Set<string>(),
+  /**
+   * Transcripts produced on this run whose save has not landed yet, by jobId (GOO-918). A save
+   * refused because the grant could not be checked retries with this text instead of transcribing
+   * (and, on the cloud engine, paying for) the same audio again. Memory only, so it lives on the
+   * device and goes with the process; the save still checks the grant every time.
+   */
+  heldTranscripts: new Map<string, string>(),
   stopConsentListener: null as (() => void) | null,
   persistChain: Promise.resolve() as Promise<void>,
   persistedJobsUnreadable: false,
@@ -76,4 +83,10 @@ export const queueRuntime = {
 /** Stringified monotonic counter: "1", "2", "3", … (deterministic id source). */
 export function nextJobId(): string {
   return String(++queueRuntime.transcriptionSeq);
+}
+
+/** The take's transcript is no longer needed on this run: it was saved, failed or discarded. */
+export function releaseHeldTranscript(jobId: string): void {
+  if (!queueRuntime.heldTranscripts.has(jobId)) return;
+  queueRuntime.heldTranscripts = new Map([...queueRuntime.heldTranscripts].filter(([id]) => id !== jobId));
 }

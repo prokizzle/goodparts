@@ -5,6 +5,9 @@ import { askJournal } from '../../../services/recallClient';
 import { resetRecallClock } from '../../../services/recallAskClock';
 import { AskJournalScreen } from '../AskJournalScreen';
 import { RECALL_COPY } from '../recallCopy';
+import { CONSENT_ROW_LABEL } from '../../consent/consentToggleCopy';
+import { COLLECTION_NOTE_COPY } from '../../consent/collectionNoteCopy';
+import { CollectionGrantRequiredError } from '../../../services/collectionGrant';
 
 // GOO-788: wiring only. What each outcome shows is decided and tested in recallView.ts and the
 // gates; these check that the screen sends, drops, routes and renders what those return.
@@ -34,6 +37,22 @@ jest.mock('../askJournalFlag', () => ({
   },
 }));
 jest.mock('../../../services/recallClient', () => ({ askJournal: jest.fn() }));
+// GOO-918: the collection gate, as the screen sees it. Granted unless a test says otherwise.
+const mockGate: {
+  status: 'granted' | 'missing' | 'unknown' | 'checking';
+  check: jest.Mock;
+  grant: jest.Mock;
+  granting: boolean;
+  grantFailed: boolean;
+} = {
+  status: 'granted',
+  check: jest.fn(async () => mockGate.status),
+  grant: jest.fn(async () => true),
+  granting: false,
+  grantFailed: false,
+};
+jest.mock('../../../hooks/useCollectionGrant', () => ({ useCollectionGrant: () => mockGate }));
+jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 jest.mock('../../../store/journalStore', () => {
   const useJournalStore = (select: (s: Record<string, unknown>) => unknown) => select(mockStore.state);
   useJournalStore.getState = () => mockStore.state;
@@ -50,6 +69,9 @@ beforeEach(() => {
   mockPush.mockReset();
   ask.mockReset();
   mockFlag.on = true;
+  mockGate.status = 'granted';
+  mockGate.check.mockClear();
+  mockGate.grant.mockClear();
   mockStore.identity = { uid: 'u1', epoch: 1 };
   mockStore.state = {
     sessionEpoch: 1,
@@ -68,6 +90,53 @@ async function askQuestion(question = QUESTION) {
   await fireEvent.changeText(screen.getByLabelText(RECALL_COPY.inputLabel), question);
   await fireEvent.press(screen.getByRole('button', { name: RECALL_COPY.askButton }));
 }
+
+describe('asking without the collection grant (GOO-918)', () => {
+  it('shows the inline note, sends nothing and keeps the question; once granted, it asks', async () => {
+    mockGate.status = 'missing';
+    ask.mockResolvedValue({ ok: true, answer: { text: ANSWER, citeIds: ['e1'] } });
+    await render(<AskJournalScreen />);
+    expect(screen.getByText(COLLECTION_NOTE_COPY.missing)).toBeTruthy();
+    await askQuestion();
+    expect(ask).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(RECALL_COPY.inputLabel).props.value).toBe(QUESTION);
+
+    await fireEvent(screen.getByRole('switch', { name: CONSENT_ROW_LABEL.collection }), 'valueChange', true);
+    expect(mockGate.grant).toHaveBeenCalledTimes(1);
+    mockGate.status = 'granted';
+    await fireEvent.press(screen.getByRole('button', { name: RECALL_COPY.askButton }));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(ANSWER)).toBeTruthy();
+  });
+
+  it('says it could not check, and sends nothing, while the grant is unknown', async () => {
+    mockGate.status = 'unknown';
+    await render(<AskJournalScreen />);
+    await askQuestion();
+    expect(screen.getByText(COLLECTION_NOTE_COPY.unknown)).toBeTruthy();
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('shows no failure, and holds no cooldown, when the ask is refused for the grant', async () => {
+    ask.mockResolvedValueOnce({ ok: false, error: new CollectionGrantRequiredError('missing') });
+    await render(<AskJournalScreen />);
+    await askQuestion();
+    expect(screen.queryByText(RECALL_COPY.failed)).toBeNull();
+    expect(screen.getByLabelText(RECALL_COPY.inputLabel).props.value).toBe(QUESTION);
+    ask.mockResolvedValueOnce({ ok: true, answer: { text: ANSWER, citeIds: ['e1'] } });
+    await askQuestion();
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(RECALL_COPY.cooldown)).toBeNull();
+  });
+
+  it('never asks for the grant for a question that does not leave the device', async () => {
+    mockGate.status = 'missing';
+    await render(<AskJournalScreen />);
+    await askQuestion('mountains');
+    expect(screen.getByText(RECALL_COPY.thin)).toBeTruthy();
+    expect(mockGate.check).not.toHaveBeenCalled();
+  });
+});
 
 describe('AskJournalScreen', () => {
   it('sends the selected evidence for the signed-in account', async () => {

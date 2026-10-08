@@ -16,7 +16,7 @@ describe('nextStep', () => {
 
   it('clamps to the last step', () => {
     expect(nextStep(4, 5)).toBe(4);
-    expect(nextStep(8)).toBe(8);
+    expect(nextStep(7)).toBe(7);
   });
 
   it('accepts a custom total', () => {
@@ -39,7 +39,7 @@ describe('prevStep', () => {
 describe('isLastStep', () => {
   it('returns true on the last step', () => {
     expect(isLastStep(4, 5)).toBe(true);
-    expect(isLastStep(8)).toBe(true);
+    expect(isLastStep(7)).toBe(true);
   });
 
   it('returns false on earlier steps', () => {
@@ -60,10 +60,10 @@ describe('shouldComplete', () => {
   });
 
   it('uses TOTAL_ONBOARDING_STEPS as default total', () => {
-    // step 8 of 9 — last step, should complete
-    expect(shouldComplete(8)).toBe(true);
-    // step 7 of 9 — not last
-    expect(shouldComplete(7)).toBe(false);
+    // step 7 of 8 — last step, should complete
+    expect(shouldComplete(7)).toBe(true);
+    // step 6 of 8 — not last
+    expect(shouldComplete(6)).toBe(false);
   });
 });
 
@@ -85,7 +85,7 @@ describe('dotCount', () => {
   });
 
   it('uses TOTAL_ONBOARDING_STEPS as default', () => {
-    expect(dotCount()).toBe(8);
+    expect(dotCount()).toBe(7);
   });
 });
 

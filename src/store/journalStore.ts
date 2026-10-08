@@ -11,6 +11,8 @@ import { startOwedBoundSessionRefresh } from '../supabase/sessionBind';
 import * as sb from '../supabase/journal';
 import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboardingProfile';
 import { shouldSeedPrompts } from './onboardingSeedGate';
+import { deferSeedUntilGranted } from './seedGrantGate';
+import { collectionGrantStatus, requireCollectionGrant } from '../services/collectionGrant';
 import { toError } from '../utils/errors';
 import { dateFromTimestamp, sortByCreatedAtDesc } from './dateHelpers';
 import { nextCursor, appendPage, computeHasMore } from './entriesPagination';
@@ -501,6 +503,15 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // the answers.
       const profile = stored.capturedForUid === null ? { ...stored, capturedForUid: session.uid } : stored;
       if (!shouldSeedPrompts({ useSupabase: USE_SUPABASE, entryCount: get().entries.length, profile, uid: get().uid })) return;
+      // The seed sends a self-reported focus and first part, so it waits for the collection grant
+      // (GOO-918). Missing or unknown, nothing is sent or stamped, and the next grant that lands
+      // runs this whole seed again; its stamp keeps it to once per account.
+      const grant = await collectionGrantStatus(session.uid);
+      if (!session.isCurrent()) return;
+      if (grant !== 'granted') {
+        deferSeedUntilGranted(() => get().maybeSeedOnboardingPrompts());
+        return;
+      }
       if (stored.capturedForUid === null) {
         await saveOnboardingProfile(profile);
         // That write is an await too. Without this check a switch landing inside it would
@@ -531,6 +542,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     const session = captureSession(() => get().sessionIdentity());
     const trimmed = transcript.trim();
     if (!trimmed) throw new Error('Cannot save an empty entry');
+    // GOO-918: nothing is sent, on either backend, without the collection grant of the account the
+    // entry belongs to (or, for a take a proven merge re-owned, of the account that recorded it).
+    await requireCollectionGrant(hooks?.expectedUid ?? uid, { mergedFrom: hooks?.consentMergedFrom });
     const submitDeps = {
       uid,
       session,
@@ -911,6 +925,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   // owner-scoped write path). Each reloads so the parts list reflects the change.
   renamePart: async (partId, name) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
+    await requireCollectionGrant(get().uid);
     const result = await sb.renamePart(partId, name);
     // On collision the server did NOT mutate — leave the list as-is; the caller
     // decides whether to merge. Only reload when the rename actually applied.
@@ -922,6 +937,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // Read-only (no store mutation) — the caller applies a pick via renamePart. Scoped anyway:
     // the caller RENDERS these suggestions, and a pick applies renamePart to a part id from
     // the previous account (GOO-556).
+    // The edge function quotes the person's own entries to the LLM: a send of journal text (GOO-918).
+    await requireCollectionGrant(get().uid);
     const session = captureSession(() => get().sessionIdentity());
     const suggestions = await sb.suggestPartNames(partId, limit);
     // 'insufficient' is the existing shape for "nothing to offer", so a dropped response
@@ -936,11 +953,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   mergeParts: async (primaryId, secondaryId, name, expectedUid) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
     const session = captureSession(() => get().sessionIdentity());
+    // A merge without a name sends ids only; one that names the merged part sends that name.
+    if (name) await requireCollectionGrant(expectedUidForSession(session.uid, expectedUid));
     await sb.mergeParts(primaryId, secondaryId, name ?? null, null, expectedUidForSession(session.uid, expectedUid));
     if (session.isCurrent()) await get().loadAll();
   },
   renamePerson: async (personId, name) => {
     if (!USE_SUPABASE) throw new Error('Mentions management requires the Supabase backend');
+    await requireCollectionGrant(get().uid);
     const result = await sb.renamePerson(personId, name);
     // On collision the server did NOT mutate — leave the list as-is; the caller decides
     // whether to merge. Same contract as renamePart.
@@ -949,6 +969,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   },
   updatePersonRelationship: async (personId, relationship) => {
     if (!USE_SUPABASE) throw new Error('Mentions management requires the Supabase backend');
+    await requireCollectionGrant(get().uid);
     await sb.updatePersonRelationship(personId, relationship);
     await get().loadAll();
   },

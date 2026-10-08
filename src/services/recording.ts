@@ -148,6 +148,11 @@ export interface TranscriptionCallbacks {
     /** Who the take is addressed to when it is an unsent letter, re-validated from the job
      *  (addresseeForJob); null for every other take (GOO-786). */
     addressee?: UnsentLetterAddressee | null,
+    /**
+     * The anonymous account a proven merge moved this take from (GOO-526), whose collection grant
+     * covers it. The save's own grant check (GOO-918) needs it to admit what the drain admitted.
+     */
+    mergedFrom?: string,
   ) => Promise<void>;
   /** Fired on transcribe error, timeout, empty/no-speech, OR save failure. */
   onFailed: (jobId: string, error: string) => void;

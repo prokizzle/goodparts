@@ -25,6 +25,8 @@ jest.mock('../../../utils/accessibilityFocus', () => ({ focusAccessibilityLater:
 jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 jest.mock('../../../services/accountAuth', () => ({ getAccount: jest.fn() }));
 jest.mock('../../../services/transcriptionPreference', () => ({ forgetCloudConsent: jest.fn() }));
+// The collection toggle reads the device grant; this file is about the analytics row (GOO-918).
+jest.mock('../CollectionConsentRow', () => ({ CollectionConsentRow: () => null }));
 jest.mock('../../../services/consentLedger', () => ({ syncConsentLedger: jest.fn(async () => {}) }));
 jest.mock('../../../services/chatgptConnection', () => ({
   loadChatGptGrants: jest.fn(async () => []),

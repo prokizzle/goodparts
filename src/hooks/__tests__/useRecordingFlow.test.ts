@@ -236,12 +236,13 @@ describe('unsent-letter addressee wiring', () => {
     const callbacks = configureTranscription.mock.calls.at(-1)[0];
     await act(async () => {
       await callbacks.onTranscribed('text', 10, null, 'j1', 'k1', null, 'u1', addressee);
-      await callbacks.onTranscribed('text', 10, null, 'j2', 'k2', null, 'u1');
+      await callbacks.onTranscribed('text', 10, null, 'j2', 'k2', null, 'u1', null, 'anon');
       await callbacks.onAudioUploaded('u1/a.wav', 600, null, 'j3', null, 'u1', addressee);
       await callbacks.onAudioUploaded('u1/b.wav', 600, null, 'j4', null, 'u1');
     });
-    expect(options.saveEntry).toHaveBeenNthCalledWith(1, 'text', 10, null, 'j1', 'k1', null, 'u1', addressee);
-    expect(options.saveEntry).toHaveBeenNthCalledWith(2, 'text', 10, null, 'j2', 'k2', null, 'u1', null);
+    expect(options.saveEntry).toHaveBeenNthCalledWith(1, 'text', 10, null, 'j1', 'k1', null, 'u1', addressee, undefined);
+    // A merged take's anonymous owner rides along, so the save's grant check admits it (GOO-918).
+    expect(options.saveEntry).toHaveBeenNthCalledWith(2, 'text', 10, null, 'j2', 'k2', null, 'u1', null, 'anon');
     expect(options.submitAudioEntry).toHaveBeenNthCalledWith(1, 'u1/a.wav', 600, null, 'j3', null, 'u1', addressee);
     expect(options.submitAudioEntry).toHaveBeenNthCalledWith(2, 'u1/b.wav', 600, null, 'j4', null, 'u1', null);
   });

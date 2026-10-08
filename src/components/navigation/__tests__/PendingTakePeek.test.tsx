@@ -4,6 +4,16 @@ import { render, screen, fireEvent } from '@testing-library/react-native';
 import { PendingTakePeek } from '../PendingTakePeek';
 import { pendingPeekContent } from '../peekSurfaceState';
 import type { PendingTranscription } from '../../../store/pendingTranscriptions';
+import { COLLECTION_NOTE_COPY } from '../../consent/collectionNoteCopy';
+
+const mockConsentNote = jest.fn((_props: { missingMessage?: string }) => null);
+jest.mock('../../consent/CollectionConsentNote', () => ({
+  CollectionConsentNoteAuto: (props: { missingMessage?: string }) => {
+    mockConsentNote(props);
+    const { Text } = require('react-native');
+    return <Text>collection note</Text>;
+  },
+}));
 
 jest.mock('../../../theme/ThemeContext', () => ({
   useTheme: () => ({
@@ -36,7 +46,6 @@ async function renderPeek(
   content: ReturnType<typeof pendingPeekContent>,
   handlers: {
     onRetry?: jest.Mock;
-    onConsent?: jest.Mock;
     onDiscard?: jest.Mock;
     onDismiss?: jest.Mock;
   } = {},
@@ -44,9 +53,8 @@ async function renderPeek(
   const onDismiss = handlers.onDismiss ?? jest.fn();
   const onRetry = handlers.onRetry ?? jest.fn();
   const onDiscard = handlers.onDiscard ?? jest.fn();
-  const onConsent = handlers.onConsent ?? jest.fn();
-  await render(<PendingTakePeek onDismiss={onDismiss} onConsent={onConsent} content={content} onRetry={onRetry} onDiscard={onDiscard} />);
-  return { onRetry, onDiscard, onConsent, onDismiss };
+  await render(<PendingTakePeek onDismiss={onDismiss} content={content} onRetry={onRetry} onDiscard={onDiscard} />);
+  return { onRetry, onDiscard, onDismiss };
 }
 
 describe('PendingTakePeek', () => {
@@ -72,11 +80,21 @@ describe('PendingTakePeek', () => {
 });
 
 
-it('opens consent for a saved take without retrying it', async () => {
-  const { onConsent, onRetry } = await renderPeek(pendingPeekContent(take({ status: 'consent' }), 0));
-  await fireEvent.press(screen.getByLabelText('Review cloud transcription'));
-  expect(onConsent).toHaveBeenCalledTimes(1);
+// GOO-918: no modal. A take parked for want of the collection grant shows the inline note with
+// the collection switch, worded for a recording, beside Discard; there is no consent button.
+it('shows the inline collection note for a take waiting on consent, beside Discard', async () => {
+  const { onRetry, onDiscard } = await renderPeek(pendingPeekContent(take({ jobId: 'w1', status: 'consent' }), 0));
+  expect(screen.getByText('collection note')).toBeTruthy();
+  expect(mockConsentNote).toHaveBeenCalledWith({ missingMessage: COLLECTION_NOTE_COPY.missingRecording });
+  expect(screen.queryByLabelText('Review cloud transcription')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Discard recording'));
+  expect(onDiscard).toHaveBeenCalledWith('w1');
   expect(onRetry).not.toHaveBeenCalled();
+});
+
+it('shows no collection note on any other take', async () => {
+  await renderPeek(pendingPeekContent(take({ status: 'failed' }), 0));
+  expect(screen.queryByText('collection note')).toBeNull();
 });
 
 

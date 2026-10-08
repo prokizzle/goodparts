@@ -27,6 +27,7 @@ jest.mock('../../../../services/onboardingProfile', () => ({
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('../../../../hooks/useNetworkStatus', () => ({ useNetworkStatus: () => true }));
 jest.mock('../../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
+jest.mock('../../../consent/CollectionConsentNote', () => ({ CollectionConsentNoteAuto: () => null }));
 jest.mock('../../../../theme/ThemeContext', () =>
   require('../../../journal/__tests__/journalTabMocks').journalTabModuleMocks.themeContext(),
 );

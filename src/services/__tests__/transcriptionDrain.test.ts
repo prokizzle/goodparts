@@ -207,7 +207,9 @@ it('rechecks a changed engine before it sends audio', async () => {
   queue();
   drain.setActiveTranscriberResolver(jest.fn().mockReturnValueOnce({ ...engine, id: 'whisperOnDevice' }).mockReturnValue(engine));
   await drain.drainTranscriptions();
-  expect(mockConsent).toHaveBeenCalledTimes(1);
+  // The collection gate asks for every engine (GOO-918), so the first pass under the stale
+  // on-device engine asks too, and the re-run under cloud asks again before anything is sent.
+  expect(mockConsent).toHaveBeenCalledTimes(2);
   expect(callbacks.onTranscribed).toHaveBeenCalledTimes(1);
 });
 it.each(['before-upload', 'after-upload', 'after-transcribe'])('defers when a session disappears %s', async phase => {

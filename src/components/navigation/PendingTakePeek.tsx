@@ -14,17 +14,17 @@ import { FontFamilies } from '../../design-tokens/typography';
 import { Motion } from '../../design-tokens/motion';
 import { useReduceMotionLive } from '../../hooks/useReduceMotionLive';
 import { peekActionSlots, type PendingPeekContent } from './peekSurfaceState';
+import { CollectionConsentNoteAuto } from '../consent/CollectionConsentNote';
+import { COLLECTION_NOTE_COPY } from '../consent/collectionNoteCopy';
 
 /** Button text and its screen-reader label, which differ for Retry. */
 const PRIMARY_ACTIONS = {
   retry: { text: 'Retry', a11yLabel: 'Retry transcription' },
-  consent: { text: 'Review cloud transcription', a11yLabel: 'Review cloud transcription' },
   ok: { text: 'OK', a11yLabel: 'OK' },
 } as const;
 
 interface PendingTakePeekProps {
   content: PendingPeekContent;
-  onConsent: () => void;
   /** Re-enqueue the take's on-disk WAV. */
   onRetry: (jobId: string) => void;
   /** Delete the WAV and drop the take. */
@@ -47,7 +47,7 @@ const SHIMMER_WIDTH_RATIO = 0.4;
  * What it says and which controls it offers are decided in `peekSurfaceState.ts`
  * so they are covered by tests; this file only renders and animates.
  */
-export function PendingTakePeek({ content, onRetry, onDiscard, onConsent, onDismiss }: PendingTakePeekProps) {
+export function PendingTakePeek({ content, onRetry, onDiscard, onDismiss }: PendingTakePeekProps) {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
   // The live hook, not Reanimated's useReducedMotion (captured at launch, never updates).
@@ -132,13 +132,16 @@ export function PendingTakePeek({ content, onRetry, onDiscard, onConsent, onDism
         </View>
       )}
 
+      {/* A take waiting for the collection grant (GOO-918): the note says it is on the phone and
+          offers the switch inline. Turning it on resumes the take; nothing opens over the app. */}
+      {slots.primary === 'consent' && <CollectionConsentNoteAuto missingMessage={COLLECTION_NOTE_COPY.missingRecording} />}
+
       {(slots.primary || slots.showDiscard) && (
-        <View style={slots.primary && slots.showDiscard ? styles.actionRow : undefined}>
-          {slots.primary && (
+        <View style={slots.primary && slots.primary !== 'consent' && slots.showDiscard ? styles.actionRow : undefined}>
+          {slots.primary && slots.primary !== 'consent' && (
             <TouchableOpacity
               onPress={() => {
-                if (slots.primary === 'consent') onConsent();
-                else if (slots.primary === 'ok') onDismiss(content.jobId);
+                if (slots.primary === 'ok') onDismiss(content.jobId);
                 else onRetry(content.jobId);
               }}
               activeOpacity={0.74}

@@ -29,6 +29,9 @@ import { captureSession } from '../../store/sessionScope';
 import { USE_SUPABASE } from '../../supabase/config';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
+import { CollectionConsentNote } from '../consent/CollectionConsentNote';
+import { useCollectionGrant } from '../../hooks/useCollectionGrant';
+import { isCollectionGrantRequired } from '../../services/collectionGrant';
 import { AskJournalResult } from './AskJournalResult';
 import { ASK_JOURNAL_ENABLED } from './askJournalFlag';
 import { recallCitations } from './recallCitations';
@@ -102,6 +105,8 @@ function AskSession({ onLeave }: { onLeave: () => void }) {
   const insets = useSafeAreaInsets();
   const [question, setQuestion] = useState('');
   const [phase, setPhase] = useState<Phase>(IDLE);
+  // GOO-918: a question is never sent without the collection grant; the inline note offers it.
+  const collection = useCollectionGrant();
   // Synchronous, so a second tap before the asking state renders cannot send twice.
   const busy = useRef(false);
   const mounted = useRef(true);
@@ -152,6 +157,9 @@ function AskSession({ onLeave }: { onLeave: () => void }) {
         showPreflight(preflight);
         return;
       }
+      // Only a question that would leave the device needs the grant (GOO-918). Without it nothing is
+      // sent and the question stays, with the inline note beside it.
+      if ((await collection.check()) !== 'granted') return;
       // Captured before the send: a reply for a session that is gone is dropped, not shown.
       const scope = captureSession(() => useJournalStore.getState().sessionIdentity());
       const previous = markAsked(now);
@@ -159,6 +167,13 @@ function AskSession({ onLeave }: { onLeave: () => void }) {
       const fetch = await askJournal(recallRequestBody(question, preflight.selection), scope.uid);
       if (!mounted.current) return;
       if (!scope.isCurrent()) {
+        setPhase(IDLE);
+        return;
+      }
+      // Refused for the grant (withdrawn since the check): nothing was asked, so no cooldown and no
+      // failure; the note (told by the refusal) shows why.
+      if (!fetch.ok && isCollectionGrantRequired(fetch.error)) {
+        restoreLastAskedAt(now, previous);
         setPhase(IDLE);
         return;
       }
@@ -190,6 +205,7 @@ function AskSession({ onLeave }: { onLeave: () => void }) {
           {RECALL_COPY.title}
         </Text>
         <Text style={[type.subheadline, styles.intro, { color: colors.textSecondary }]}>{RECALL_COPY.intro}</Text>
+        <CollectionConsentNote gate={collection} style={styles.note} />
         <TextInput
           value={question}
           onChangeText={setQuestion}
@@ -252,6 +268,7 @@ const styles = StyleSheet.create({
   },
   title: { marginTop: Spacing.lg },
   intro: { marginTop: Spacing.sm },
+  note: { marginTop: Spacing.lg },
   unavailable: { marginTop: Spacing.xxl },
   input: {
     marginTop: Spacing.xl,

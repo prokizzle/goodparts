@@ -24,8 +24,7 @@ export type NoteRecordTap = (outcome: RecordTapOutcome, said?: string | null) =>
  * Speaks, to VoiceOver and TalkBack, the status a blocked record tap on this screen leaves
  * (afterRecordTap has the rules). Takes the recording flow's `error`, `hint`, `recording` and
  * `takeInFlight`, and returns the function a record control calls with how its tap went: the
- * gate from beginRecord's onRefused, or 'dispatched' from its onStart, which also runs on the
- * consent sheet's Accept.
+ * gate from beginRecord's onRefused, or 'dispatched' from its onStart.
  *
  * Scoped to taps made on this screen, not to every status change. Home stays mounted under the
  * prompt screen and reads the same status, so a change-driven announcement would speak twice,

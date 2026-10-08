@@ -86,7 +86,7 @@ describe('useBlockedStartAnnouncement', () => {
   // left (an auto-stop's hint, a failed save's error). Spoken, it would talk over the sheet.
   it.each([
     ['paywall', { hint: 'Recording stopped because GoodParts was interrupted. Saving your entry…' }],
-    ['consent', { error: SAVE_FAILED }],
+    ['paywall', { error: SAVE_FAILED }],
   ] as const)('says nothing for a tap the %s refuses, whatever an earlier take left', async (reason, leftover) => {
     const { tap, later } = await mount({ ...IDLE, ...leftover });
     await tap(reason);

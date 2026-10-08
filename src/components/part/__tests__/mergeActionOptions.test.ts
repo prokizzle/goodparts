@@ -8,6 +8,7 @@ import {
   personMergeActionOptions,
 } from '../mergeActionOptions';
 import { offerMergeUndo } from '../mergeUndo';
+import { CollectionGrantRequiredError } from '../../../services/collectionGrant';
 
 jest.mock('../mergeUndo', () => ({ offerMergeUndo: jest.fn().mockResolvedValue(true) }));
 
@@ -71,6 +72,17 @@ describe('partMergeActionOptions', () => {
       'Another part already uses “Guardian”. Rename one of them in Settings, then merge.',
     );
     expect(mergeFailureText(o, 'merged_name_collision')).toBe(PART_MERGE_FAILED);
+  });
+});
+
+describe('a merge refused for the collection grant (GOO-918)', () => {
+  it.each(['missing', 'unknown'] as const)('says nothing was sent (%s), not "try again"', (status) => {
+    const o = partMergeActionOptions(
+      { prompt: prompt(null), primary, secondary },
+      { mergeParts: jest.fn(), getUndoableMerge: jest.fn(), undoMerge: jest.fn(), report: jest.fn() },
+    );
+    const refusal = new CollectionGrantRequiredError(status);
+    expect(mergeFailureText(o, refusal)).toBe(refusal.message);
   });
 });
 

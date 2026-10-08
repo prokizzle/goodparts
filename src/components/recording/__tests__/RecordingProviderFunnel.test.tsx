@@ -104,7 +104,6 @@ jest.mock('../../PaywallView', () => ({
 }));
 jest.mock('../RecordModal', () => ({ RecordModal: () => null }));
 jest.mock('../RecordingSheet', () => ({ RecordingSheet: () => null }));
-jest.mock('../TranscriptionConsentModal', () => ({ TranscriptionConsentModal: () => null }));
 
 function Controls() {
   const { beginRecord, showPaywall } = useRecording();

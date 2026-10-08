@@ -9,6 +9,9 @@ import { useJournalStore } from '../src/store/journalStore';
 import { captureSession } from '../src/store/sessionScope';
 import { USE_SUPABASE } from '../src/supabase/config';
 import { createSelfFindingVisit, type CreateSelfFindingVisitInput } from '../src/supabase/journal';
+import { useCollectionGrant } from '../src/hooks/useCollectionGrant';
+import { CollectionConsentNote } from '../src/components/consent/CollectionConsentNote';
+import { isCollectionGrantRequired } from '../src/services/collectionGrant';
 import { useAnnounceOnEnter } from '../src/hooks/useAnnounceOnEnter';
 import { visitSaveRefusal, visitSaveShouldReport } from '../src/components/visit/visitErrors';
 import type { VisitPhase } from '../src/components/visit/visitPhase';
@@ -78,6 +81,8 @@ function SelfFindingSession({ onLeave }: { onLeave: () => void }) {
   const [draft, setDraft] = useState(EMPTY_SELF_FINDING_DRAFT);
   const [phase, setPhase] = useState<VisitPhase>(DRAFT);
   const [sent, setSent] = useState<CreateSelfFindingVisitInput | null>(null);
+  // GOO-918: a practice's note is never sent without the collection grant; the inline note offers it.
+  const collection = useCollectionGrant();
   // "Another prompt" is gone once the user is closing, so this is the prompt they chose done on.
   const prompt = selfFindingPromptAt(start.offset, turns);
   const footer = selfFindingFooter(phase, sent !== null);
@@ -99,9 +104,16 @@ function SelfFindingSession({ onLeave }: { onLeave: () => void }) {
     if (busy.current || footer.saveDisabled) return;
     busy.current = true;
     Keyboard.dismiss();
+    // Nothing is sent without the collection grant (GOO-918). Asked before anything changes, so a
+    // refusal leaves the practice as it is, with the inline note beside it.
+    if ((await collection.check()) !== 'granted') {
+      busy.current = false;
+      return;
+    }
     // Captured before the send: an answer that lands after the session moved belongs to a
     // session that is gone.
     const session = captureSession(() => useJournalStore.getState().sessionIdentity());
+    const before = { sent, phase };
     const payload = selfFindingPayloadToSend(sent, phase, {
       promptId: prompt.id,
       clientKey: start.clientKey,
@@ -116,6 +128,15 @@ function SelfFindingSession({ onLeave }: { onLeave: () => void }) {
       if (!mounted.current) return;
       setPhase(session.isCurrent() ? { kind: 'saved', visitId: id } : ACCOUNT_CHANGED);
     } catch (error) {
+      // Refused for the grant (withdrawn since the check): nothing was sent, so the practice goes
+      // back to what it was, and the note (told by the refusal) shows why.
+      if (isCollectionGrantRequired(error)) {
+        if (mounted.current) {
+          setSent(before.sent);
+          setPhase(before.phase);
+        }
+        return;
+      }
       const refusal = session.isCurrent() ? visitSaveRefusal(error) : 'account_changed';
       // Reported whether or not the user is still here. The error carries the server's code,
       // never the note.
@@ -151,6 +172,7 @@ function SelfFindingSession({ onLeave }: { onLeave: () => void }) {
             <SelfFindingRecent />
           </>
         )}
+        {closing && phase.kind !== 'saved' ? <CollectionConsentNote gate={collection} style={styles.note} /> : null}
         {/* Once a note is sent it was written, whether or not the save lands (GOO-760). The saved
             panel shows its own. */}
         {phase.kind !== 'saved' && sent ? <CrisisResourcesCard texts={[sent.note]} /> : null}
@@ -172,4 +194,5 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   scroll: { flex: 1 },
   content: { paddingHorizontal: Spacing.screenHorizontal, paddingBottom: Spacing.xxxl },
+  note: { marginTop: Spacing.md },
 });

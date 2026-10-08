@@ -143,8 +143,8 @@ jest.mock('../../../hooks/useRecordingFlow', () => ({
       const callbacks: TranscriptionCallbacks = {
         onPending: (jobId, durationSec, promptId, createdAt, status = 'transcribing') =>
           void opts().addPendingTranscription({ jobId, durationSec, promptId, createdAt, status }),
-        onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee) => {
-          await opts().saveEntry(text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee ?? null);
+        onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee, mergedFrom) => {
+          await opts().saveEntry(text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee ?? null, mergedFrom);
           opts().resolvePendingTranscription(jobId);
         },
         onFailed: (jobId, error) => void opts().failPendingTranscription(jobId, error),
@@ -187,7 +187,6 @@ jest.mock('../../PaywallView', () => ({
 }));
 jest.mock('../RecordModal', () => ({ RecordModal: () => null }));
 jest.mock('../RecordingSheet', () => ({ RecordingSheet: () => null }));
-jest.mock('../TranscriptionConsentModal', () => ({ TranscriptionConsentModal: () => null }));
 
 /** The paywall's visibility, as everything outside the provider can read it. */
 function Probe() {
@@ -621,5 +620,25 @@ describe.each<Path>(['short', 'long'])('a %s unsent-letter take', (path) => {
     expect(mockDeleteEntryAudio).not.toHaveBeenCalled();
     expect(paywallShown()).toBe(false);
     await until(() => persistedJobs().length === 0);
+  });
+});
+
+// GOO-918: the drain admits a take a proven merge re-owned on the merged-from account's grant. The
+// store's addEntry backstop checks the grant again, so this provider must hand it the same
+// merged-from account, or the take the drain admitted would be refused and parked.
+describe('a take a proven merge re-owned', () => {
+  it('hands the merged-from account to addEntry beside the owner', async () => {
+    mockStore.addEntry.mockResolvedValue('entry-1');
+    await mountWithQueuedTake('short', { mergedFrom: 'anon-merged' });
+    await until(() => mockStore.resolvePendingTranscription.mock.calls.length === 1);
+    expect(mockStore.addEntry).toHaveBeenCalledTimes(1);
+    expect(mockStore.addEntry.mock.calls[0][3]).toMatchObject({ expectedUid: 'u1', consentMergedFrom: 'anon-merged' });
+  });
+
+  it('hands a take recorded by its owner no merged-from account', async () => {
+    mockStore.addEntry.mockResolvedValue('entry-1');
+    await mountWithQueuedTake('short');
+    await until(() => mockStore.resolvePendingTranscription.mock.calls.length === 1);
+    expect(mockStore.addEntry.mock.calls[0][3]).toMatchObject({ expectedUid: 'u1', consentMergedFrom: undefined });
   });
 });

@@ -25,7 +25,7 @@ import {
  * CLOUD_CONSENT_VERSION bump fails CI instead of producing grants nobody can verify. Kept out of
  * cloudDisclosure.ts, whose whole source is hashed by cloudConsentAccountContract.test.ts.
  */
-export const CLOUD_DISCLOSURE_SHA256 = '6b92866d019935433ce2685f6bdd4139eb97fa74917f52d3fc7d71c787a24583';
+export const CLOUD_DISCLOSURE_SHA256 = 'eab0d5c5760bdd1ea879061b3f516b0d694f3e6a27764e32cf4b9fbb43b36480';
 
 /**
  * Lowercase hex sha256 of `ANALYTICS_DISCLOSURE_TEXT` (analyticsDisclosure.ts, GOO-969): what an

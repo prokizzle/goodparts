@@ -6,6 +6,8 @@ import PartsSettingsScreen from '../../../../app/settings/parts';
 import { useJournalStore } from '../../../store/journalStore';
 import { selectMergeCandidates } from '../../part/mergeCandidates';
 import { selectRenameSuggestions } from '../renamePrompts';
+import * as Sentry from '@sentry/react-native';
+import { CollectionGrantRequiredError } from '../../../services/collectionGrant';
 
 const mockReplace = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn(), replace: mockReplace }) }));
@@ -20,6 +22,12 @@ jest.mock('../../part/mergeCandidates', () => ({
   selectMergeCandidates: jest.fn(),
 }));
 jest.mock('../renamePrompts', () => ({ selectRenameSuggestions: jest.fn() }));
+jest.mock('../../consent/CollectionConsentNote', () => ({
+  CollectionConsentNoteAuto: () => {
+    const { Text } = require('react-native');
+    return <Text>collection note</Text>;
+  },
+}));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
 jest.mock('../../../theme/ThemeContext', () => {
   const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
@@ -95,6 +103,32 @@ describe('PartsSettingsScreen', () => {
 
     await waitFor(() => expect(screen.getByText(/couldn’t merge these parts/)).toBeTruthy());
     expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+  });
+
+  // GOO-918: a named merge needs the collection grant, so the switch sits over the duplicates too.
+  it('offers the collection switch over possible duplicates, with no renames listed', async () => {
+    setup([a, b], { duplicates: [{ prompt, primary: a, secondary: b }] });
+    await render(<PartsSettingsScreen />);
+    expect(screen.getAllByText('collection note')).toHaveLength(1);
+  });
+
+  it('shows one collection switch for both duplicates and renames', async () => {
+    setup([a, b], { duplicates: [{ prompt, primary: a, secondary: b }], renames: [{ prompt, part: b, suggestedName: 'The Planner' }] });
+    await render(<PartsSettingsScreen />);
+    expect(screen.getAllByText('collection note')).toHaveLength(1);
+  });
+
+  it('explains a duplicate merge refused for the grant without reporting it', async () => {
+    const spy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const refusal = new CollectionGrantRequiredError('missing');
+    setup([a, b], { duplicates: [{ prompt, primary: a, secondary: b }] });
+    actions.mergeParts.mockRejectedValue(refusal);
+    await render(<PartsSettingsScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Merge The Planner and The Organizer' }));
+    await act(async () => buttonsOf(spy)[1].onPress?.());
+    await waitFor(() => expect(screen.getByText(refusal.message)).toBeTruthy());
+    expect(Sentry.captureException).not.toHaveBeenCalled();
     spy.mockRestore();
   });
 
@@ -209,6 +243,20 @@ describe('PartsSettingsScreen', () => {
     expect(actions.resolvePrompt).not.toHaveBeenCalled();
     expect(screen.queryByText(/couldn’t merge these parts/)).toBeNull();
     spy.mockRestore();
+  });
+
+  // GOO-918: a suggested rename refused for the collection grant says nothing was sent, with the
+  // inline collection note over the suggestions.
+  it('says a rename refused for the grant sent nothing, under the collection note', async () => {
+    const { CollectionGrantRequiredError } = require('../../../services/collectionGrant');
+    const refusal = new CollectionGrantRequiredError('missing');
+    setup([b], { renames: [{ prompt, part: b, suggestedName: 'The Planner' }] });
+    actions.renamePart.mockRejectedValue(refusal);
+    await render(<PartsSettingsScreen />);
+    expect(screen.getByText('collection note')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Rename The Organizer to The Planner' }));
+    await waitFor(() => expect(screen.getByText(refusal.message)).toBeTruthy());
+    expect(screen.queryByText(/couldn’t rename this part/)).toBeNull();
   });
 
   it('shows a failed rename inline', async () => {

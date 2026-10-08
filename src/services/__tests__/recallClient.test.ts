@@ -1,6 +1,7 @@
 import { requireSupabaseSession, supabase } from '../../supabase/config';
 import { EXPECTED_CALLER_HEADER } from '../../supabase/expectedCaller';
 import { RECALL_CLIENT_TIMEOUT_MS, RecallTimeoutError, askJournal } from '../recallClient';
+import { CollectionGrantRequiredError, collectionGrantStatus } from '../collectionGrant';
 
 // GOO-788: the one I/O call in recall. Every failure is a failed fetch; nothing throws.
 
@@ -9,7 +10,19 @@ jest.mock('../../supabase/config', () => ({
   supabase: { functions: { invoke: jest.fn() } },
 }));
 
+jest.mock('../collectionGrant', () => {
+  const actual = jest.requireActual('../collectionGrant');
+  const collectionGrantStatus = jest.fn();
+  // The real refusal, over the mocked status (the real one would read device storage).
+  const requireCollectionGrant = async (uid: string | null, options = {}) => {
+    const status = await collectionGrantStatus(uid, options);
+    if (status !== 'granted') throw new actual.CollectionGrantRequiredError(status);
+  };
+  return { ...actual, collectionGrantStatus, requireCollectionGrant };
+});
+
 const invoke = supabase.functions.invoke as jest.Mock;
+const grantStatus = collectionGrantStatus as jest.Mock;
 const session = requireSupabaseSession as jest.Mock;
 
 const BODY = { question: 'garden', evidence: [{ id: 'e1', kind: 'entry' as const }] };
@@ -18,6 +31,18 @@ beforeEach(() => {
   jest.useRealTimers();
   invoke.mockReset();
   session.mockReset().mockResolvedValue('uid-1');
+  grantStatus.mockReset().mockResolvedValue('granted');
+});
+
+describe('askJournal without the collection grant (GOO-918)', () => {
+  it.each(['missing', 'unknown'] as const)('returns a %s refusal as a failed fetch, without invoking', async (status) => {
+    grantStatus.mockResolvedValue(status);
+    const fetch = await askJournal(BODY, 'uid-1');
+    expect(fetch).toEqual({ ok: false, error: expect.any(CollectionGrantRequiredError) });
+    expect(fetch.ok === false && (fetch.error as CollectionGrantRequiredError).status).toBe(status);
+    expect(grantStatus).toHaveBeenCalledWith('uid-1', {});
+    expect(invoke).not.toHaveBeenCalled();
+  });
 });
 
 describe('askJournal', () => {

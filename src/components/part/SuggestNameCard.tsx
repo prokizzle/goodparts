@@ -12,6 +12,8 @@ import type { PartNameSuggestion } from '../../supabase/journal';
 import { canSuggestNames, dedupeSuggestions } from './suggestNames';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 import { InlineError } from '../primitives/InlineError';
+import { CollectionConsentNoteAuto } from '../consent/CollectionConsentNote';
+import { isCollectionGrantRequired } from '../../services/collectionGrant';
 import { Skeleton } from '../primitives/Skeleton';
 import { LOADING_REGION_A11Y } from '../primitives/skeletonLayout';
 
@@ -63,6 +65,8 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
   const [suggestions, setSuggestions] = useState<PartNameSuggestion[]>([]);
   const [applying, setApplying] = useState<string | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
+  // A fetch the store refused for the collection grant (GOO-918): nothing was sent.
+  const [fetchRefusal, setFetchRefusal] = useState<string | null>(null);
 
   // The requests outlive a quick back-navigation; don't setState after unmount.
   const alive = useRef(true);
@@ -82,6 +86,7 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
     if (busy.current) return;
     busy.current = true;
     setPhase('loading');
+    setFetchRefusal(null);
     try {
       const res = await withTimeout(suggestPartNames(partId, MAX_SUGGESTIONS), REQUEST_TIMEOUT_MS);
       if (!alive.current) return;
@@ -92,8 +97,16 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
       }
       setSuggestions(cleaned);
       setPhase('ready');
-    } catch {
-      if (alive.current) setPhase('error');
+    } catch (error) {
+      if (!alive.current) return;
+      // The edge function quotes the person's entries to the LLM, so the store refuses the fetch
+      // without the collection grant. Nothing was sent: say so beside the switch, keep the button.
+      if (isCollectionGrantRequired(error)) {
+        setFetchRefusal(error.message);
+        setPhase('idle');
+        return;
+      }
+      setPhase('error');
     } finally {
       busy.current = false;
     }
@@ -118,8 +131,10 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
     let result: Awaited<ReturnType<typeof renamePart>>;
     try {
       result = await renamePart(partId, name);
-    } catch {
-      if (alive.current && session.isCurrent()) setApplyError(RENAME_FAILED);
+    } catch (error) {
+      // A refusal for the collection grant (GOO-918) sent nothing, and says so; the note beside the
+      // chips offers the switch.
+      if (alive.current && session.isCurrent()) setApplyError(isCollectionGrantRequired(error) ? error.message : RENAME_FAILED);
       release();
       return;
     }
@@ -160,8 +175,10 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
                   // the card must not stay locked.
                   release();
                   if (session.isCurrent()) router.back();
-                } catch {
-                  if (alive.current && session.isCurrent()) setApplyError(MERGE_FAILED);
+                } catch (error) {
+                  if (alive.current && session.isCurrent()) {
+                    setApplyError(isCollectionGrantRequired(error) ? error.message : MERGE_FAILED);
+                  }
                   release();
                 }
               })();
@@ -247,6 +264,7 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
           ))}
         </View>
         {applyError ? <InlineError message={applyError} /> : null}
+        <CollectionConsentNoteAuto />
       </View>
     );
   }
@@ -283,7 +301,7 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
     );
   }
 
-  return (
+  const suggestButton = (
     <TouchableOpacity
       onPress={fetchSuggestions}
       style={styles.suggestBtn}
@@ -294,6 +312,14 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
       <GoodPartsIcon name="sparkles" size={15} color={colors.primary} />
       <Text style={styles.suggestBtnText}>Suggest a name</Text>
     </TouchableOpacity>
+  );
+  if (!fetchRefusal) return suggestButton;
+  return (
+    <View style={styles.suggestions}>
+      {suggestButton}
+      <InlineError message={fetchRefusal} />
+      <CollectionConsentNoteAuto />
+    </View>
   );
 }
 

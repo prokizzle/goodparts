@@ -56,6 +56,9 @@ import { LetterComposer } from '../src/components/letter/LetterComposer';
 import { LetterRecordBar } from '../src/components/letter/LetterRecordBar';
 import { LetterDonePanel } from '../src/components/letter/LetterDonePanel';
 import { useLetterLeaveGuard } from '../src/components/letter/useLetterLeaveGuard';
+import { useCollectionGrant } from '../src/hooks/useCollectionGrant';
+import { CollectionConsentNote } from '../src/components/consent/CollectionConsentNote';
+import { isCollectionGrantRequired } from '../src/services/collectionGrant';
 
 const DRAFT: LetterSavePhase = { kind: 'draft' };
 const SAVING: LetterSavePhase = { kind: 'saving' };
@@ -114,6 +117,8 @@ function LetterSession({ onLeave }: { onLeave: () => void }) {
   const { recording, takeInFlight, activePromptKey, error, hint, beginRecord, takeOutcomes, handOffRecordTap, showPaywall } =
     useRecording();
   const { allGranted, refresh: refreshPermission } = usePermissions();
+  // GOO-918: a typed letter is never sent without the collection grant; the inline note offers it.
+  const collection = useCollectionGrant();
   const ownTake = activePromptKey === start.promptKey;
   // A take for this key was seen recording, so its save outcome is on its way. Set while rendering,
   // React's pattern for state that follows an input; a new Record tap clears it.
@@ -151,9 +156,16 @@ function LetterSession({ onLeave }: { onLeave: () => void }) {
     if (busy.current || footer.saveDisabled || addressee === null) return;
     busy.current = true;
     Keyboard.dismiss();
+    // Nothing is sent without the collection grant (GOO-918). Asked before anything changes, so a
+    // refusal leaves the letter exactly as written, with the inline note beside it.
+    if ((await collection.check()) !== 'granted') {
+      busy.current = false;
+      return;
+    }
     // Captured before the send: an answer that lands after the session moved belongs to a session
     // that is gone.
     const session = captureSession(() => useJournalStore.getState().sessionIdentity());
+    const before = { sent, phase };
     const payload = letterPayloadToSend(sent, phase, { text: draft.text, addressee });
     setSent(payload);
     setPhase(SAVING);
@@ -167,6 +179,15 @@ function LetterSession({ onLeave }: { onLeave: () => void }) {
       if (!mounted.current) return;
       setPhase(session.isCurrent() ? SAVED : { kind: 'failed', ...letterSaveFailure(null, false) });
     } catch (e) {
+      // The store refused it for the grant (withdrawn since the check): nothing was sent, so the
+      // letter goes back to what it was, and the note (told by the refusal) shows why.
+      if (isCollectionGrantRequired(e)) {
+        if (mounted.current) {
+          setSent(before.sent);
+          setPhase(before.phase);
+        }
+        return;
+      }
       const failure = letterSaveFailure(e, session.isCurrent());
       if (failure.refusal === 'gate' && isTrialExhaustedError(e)) showPaywall('trial_gate');
       if (mounted.current) setPhase({ kind: 'failed', ...failure });
@@ -236,6 +257,7 @@ function LetterSession({ onLeave }: { onLeave: () => void }) {
             onChange={() => setStep(draft.kind !== null && stepAfterKind(draft) === 'addressee' ? 'addressee' : 'kind')}
           />
         )}
+        {composing && draft.mode === 'write' ? <CollectionConsentNote gate={collection} style={styles.note} /> : null}
         {/* Once a letter is sent it was written, whether or not the save lands (GOO-760). The done
             panel shows its own. */}
         {!done && sent ? <CrisisResourcesCard texts={[sent.text]} /> : null}
@@ -278,4 +300,5 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   scroll: { flex: 1 },
   content: { paddingHorizontal: Spacing.screenHorizontal, paddingBottom: Spacing.xxxl },
+  note: { marginTop: Spacing.md },
 });

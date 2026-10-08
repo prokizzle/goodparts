@@ -8,8 +8,7 @@ import { CLOUD_CONSENT_VERSION } from '../services/transcriptionPreferenceState'
  *
  * The rules are pure and pinned in transcriptionPreferenceState.test.ts, and the drain is driven
  * through a harness in recordingConsentWait.test.ts. What neither reaches is RecordingProvider,
- * which no test renders: it is where the record-time prompt reads the grant, where Accept writes
- * it, and where a device-wide grant is bound to the first account signed in. A provider that read
+ * where a device-wide grant is bound to the first account signed in. A provider that read
  * or wrote consent without the account would type-check (`uid` is nullable) and pass every test,
  * and it would hand one account's consent to the next account on the device.
  */
@@ -18,16 +17,11 @@ const read = (relative: string) => readFileSync(join(__dirname, '..', relative),
 const provider = read('components/recording/RecordingProvider.tsx');
 
 describe('RecordingProvider cloud consent wiring', () => {
-  it('prompts on the signed-in account\'s own grant', () => {
-    expect(provider).toMatch(
-      /consentGrantedAt: cloudConsentGrantedAtFor\(\s*cachedTranscriptionPreference\(\),\s*useJournalStore\.getState\(\)\.uid,\s*\)/,
-    );
-  });
-
-  it('records an accepted prompt for the signed-in account', () => {
-    expect(provider).toContain(
-      "void saveCloudConsent(useJournalStore.getState().uid, Date.now(), 'app_record_prompt');",
-    );
+  // GOO-918: no record-time prompt. A take with no grant records, is kept on the device and parks;
+  // its pending card offers the collection switch inline (useCollectionGrant, for the account
+  // signed in). A provider that wrote a grant on a tap would grant without the text being shown.
+  it('never asks for or records consent on a record tap', () => {
+    expect(provider).not.toMatch(/saveCloudConsent|TranscriptionConsentModal|shouldPromptCloudConsent|app_record_prompt/);
   });
 
   it('binds an unbound grant to the account on every uid change, before the session resume', () => {
@@ -53,9 +47,10 @@ describe('cloud disclosure version', () => {
     // A shipped wording needs a new version. 2026-10-08 is the layered consent (GOO-1003): the
     // grant is given on a first screen of title and summary, so the ledger hashes
     // CLOUD_DISCLOSURE_TEXT (title, summary and full text) and 2026-10-07 grants stop counting
-    // (decision 003, "Layered consent").
+    // (decision 003, "Layered consent"). 2026-10-08.2 retitles it "Store and analyse your journal
+    // in the cloud?" (GOO-918): summary and full text unchanged, 2026-10-08 grants stop counting.
     const approved = {
-      '089f471c6c65447a34458be272ad394e9669ba1c92693ea2cf023c19d5d51ce5': '2026-10-08',
+      'c413583a56f042efef3631c3c4b86021e2bb199c7f296fe80f2a88aed7e8d08c': '2026-10-08.2',
     };
     const disclosureSource = readFileSync(join(__dirname, '..', 'services/cloudDisclosure.ts'));
     const hash = createHash('sha256').update(disclosureSource).digest('hex');

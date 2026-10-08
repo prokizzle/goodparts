@@ -51,6 +51,9 @@ interface UseRecordingFlowOptions {
     ownerUid: string | null,
     /** Who an unsent letter is addressed to, from the job; null for any other take (GOO-786). */
     addressee: UnsentLetterAddressee | null,
+    /** The anonymous account a proven merge moved the take from, whose collection grant covers
+     *  this save (GOO-918). Undefined for every other take. */
+    consentMergedFrom?: string,
   ) => Promise<unknown>;
   /**
    * Store action: admit an audio-first entry from an already-uploaded WAV (a
@@ -232,12 +235,12 @@ export function useRecordingFlow({
           // Only when it names something, so a card for a take about nothing has no key for it.
           ...(subject ? { subject } : {}),
         }),
-      onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee) => {
+      onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee, mergedFrom) => {
         // Resolve-after-insert: saveEntry inserts the real entry (submit_entry +
         // loadAll) and only THEN do we drop the pending card — same macrotask, no
         // awaited I/O between the two store writes — so React 18 batches "entry
         // present + card gone" into a single render (no double-show, no gap).
-        await wiring.current.saveEntry(text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee ?? null);
+        await wiring.current.saveEntry(text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee ?? null, mergedFrom);
         wiring.current.resolvePendingTranscription(jobId);
       },
       onFailed: (jobId, err) => wiring.current.failPendingTranscription(jobId, err),

@@ -1,5 +1,50 @@
 # Changelog
 
+## 2026-10-08 — Collection consent covers every upload, asked inline, never in a modal (GOO-918)
+
+- New collection disclosure `2026-10-08.2`: the title is now "Store and analyse your journal in
+  the cloud?" (summary and full text unchanged byte for byte), with a new `CLOUD_DISCLOSURE_SHA256`
+  (`eab0d5c5…6480`) and registry row. Every `2026-10-08` device grant stops counting, so everyone
+  is asked once more. `CLOUD_DISCLOSURE_FULL_TITLE` is "How cloud storage and analysis work".
+- Onboarding asks both consents on one card (`OnboardingConsent`, before permissions; 8 steps):
+  two toggles, both off, "Allow both" or "Continue" (records only what is on, on `app_onboarding`).
+  The transcription and analytics steps are gone. Back to the card shows a grant already in force
+  as on and held, captioned to Settings › Privacy & data, and never records it again. Settings › Privacy & data gains the collection
+  toggle (`CollectionConsentRow`: on grants on `app_settings`, reinstating an active withdrawal
+  first; off is the existing withdrawal). Both use `ConsentToggleRow`, whose "Learn more" opens
+  the complete signed text.
+- One predicate, `collectionGrantStatus(uid, { mergedFrom })` (`services/collectionGrant.ts`):
+  `granted` (current-version device grant, or the merged-from account's for that take, and no
+  active 'collection' withdrawal), `missing`, or `unknown` (withdrawal authority unreadable; fails
+  closed). Firebase mode uses the device grant alone. `hasCloudConsentForTake` is now a reading of
+  it. `requireCollectionGrant` throws `CollectionGrantRequiredError` (its `status`, alias `reason`)
+  before any network call; `isCollectionGrantRequiredError` is the guard, `mergedFrom` takes null.
+- Backstops: `journalStore.addEntry` (both backends; a drain take passes `consentMergedFrom`),
+  `renamePart`, `mergeParts` with a name, `renamePerson`, `updatePersonRelationship`,
+  `createPartVisit`, `createSelfFindingVisit`, `askJournal` (a refusal is a failed fetch) and
+  `suggestPartNames` (its edge function quotes the person's entries to the LLM).
+- The drain's collection gate runs for every engine: an on-device (Whisper) take with no grant
+  parks as consent-waiting like a cloud take, and resumes when a grant lands. A save refused by the
+  backstop parks (missing) or defers (unknown) the take, never fails it.
+- `seed_prompts` waits for the grant: `maybeSeedOnboardingPrompts` checks it after its own gate
+  and, without it, retries on the next grant write that lands (`store/seedGrantGate.ts`), still at
+  most once per account.
+- Inline note (`CollectionConsentNote`, `useCollectionGrant`) on the letter composer, Visit,
+  self-finding, Ask, part settings (rename and merge), suggested renames, the name suggestion card,
+  the mention screen and its relationship picker (held, with the note inside, typed words kept),
+  and the parked take's card. Screens check before sending, so a refusal leaves the text as
+  written. Turning the switch on records the grant on `app_queued_prompt` (work held on the device
+  waiting for it) and never changes the transcription choice. `unknown` says it could not check and
+  sends nothing. The contract's names wrap these for other surfaces: `CollectionGrantNote({ status,
+  onGranted })` and `useCollectionGrantStatus()` (`{ status, refresh }`, null while checking).
+  A merge refused for the grant (Home banner, Needs you, Settings › Parts duplicates) and a rename
+  refused in Needs you say nothing was sent beside the switch, and are not reported to Sentry.
+  Settings › Parts shows one switch over both duplicates and suggested renames.
+- The record-tap consent modal is gone (`TranscriptionConsentModal`, `consentDecline`,
+  `reviewCloudConsent`, `shouldPromptCloudConsent`, `cloudConsentGrantedAtFor`, the `consent`
+  record refusal). Recording always starts; the take is kept on the device and its card ("Saved on
+  this phone, not sent") offers the switch. src only; no package, lockfile or app.json change.
+
 ## 2026-10-08 — Consent ledger restore: a dropped connection is not a Sentry error (GOO-968)
 
 - `consentLedger` restore no longer reports a transport failure (`fetch failed`, `network request

@@ -26,7 +26,7 @@ jest.mock('../../primitives', () => {
 });
 jest.mock('../../../revenuecat/provider', () => ({ useRevenueCat: () => ({ isPro: false }) }));
 jest.mock('../../recording/RecordingProvider', () => ({
-  useRecording: () => ({ showPaywall: mockShowPaywall, takeInFlight: false, reviewCloudConsent: jest.fn() }),
+  useRecording: () => ({ showPaywall: mockShowPaywall, takeInFlight: false }),
 }));
 jest.mock('../../../store/journalStore', () => ({
   useJournalStore: (select: (state: unknown) => unknown) =>

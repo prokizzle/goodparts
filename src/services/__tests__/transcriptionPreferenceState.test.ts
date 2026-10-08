@@ -7,10 +7,8 @@ import {
   setChoice,
   grantConsent,
   bindUnboundConsent,
-  cloudConsentGrantedAtFor,
   takeHasCloudConsent,
   resolveEffectiveEngine,
-  shouldPromptCloudConsent,
   type TranscriptionPreference,
 } from '../transcriptionPreferenceState';
 
@@ -191,18 +189,6 @@ describe('bindUnboundConsent', () => {
   });
 });
 
-describe('cloudConsentGrantedAtFor', () => {
-  it("is the account's own current grant, or null", () => {
-    const pref = withGrants({ a: current(5) }, current(9));
-    expect(cloudConsentGrantedAtFor(pref, 'a')).toBe(5);
-    // Another account on the same device must consent itself; an unbound grant is nobody's yet.
-    expect(cloudConsentGrantedAtFor(pref, 'b')).toBeNull();
-    expect(cloudConsentGrantedAtFor(pref, null)).toBeNull();
-    // Not fooled by names on Object.prototype.
-    expect(cloudConsentGrantedAtFor(pref, 'constructor')).toBeNull();
-  });
-});
-
 describe('takeHasCloudConsent', () => {
   const pref = withGrants({ owner: current(5), anon: current(6) });
 
@@ -263,10 +249,3 @@ describe('resolveEffectiveEngine', () => {
   });
 });
 
-describe('shouldPromptCloudConsent', () => {
-  it('prompts only for cloud without prior consent', () => {
-    expect(shouldPromptCloudConsent({ engine: 'cloudAssemblyAI', consentGrantedAt: null })).toBe(true);
-    expect(shouldPromptCloudConsent({ engine: 'cloudAssemblyAI', consentGrantedAt: 5 })).toBe(false);
-    expect(shouldPromptCloudConsent({ engine: 'whisperOnDevice', consentGrantedAt: null })).toBe(false);
-  });
-});

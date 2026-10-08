@@ -31,6 +31,8 @@ import { loadParts } from '../../../src/supabase/journal';
 import { ActiveOpacity } from '../../../src/design-tokens/interaction';
 import { accountDataKey, useResetOnAccountChange } from '../../../src/hooks/useResetOnAccountChange';
 import { captureSession, type SessionScope } from '../../../src/store/sessionScope';
+import { CollectionConsentNoteAuto } from '../../../src/components/consent/CollectionConsentNote';
+import { isCollectionGrantRequired } from '../../../src/services/collectionGrant';
 import { useWindowInsets } from '../../../src/components/securityNotice/ModalSafeArea';
 
 type ActionError = { where: 'name' | 'merge' | 'delete'; message: string };
@@ -205,10 +207,13 @@ export default function ManagePart() {
       // Drop the cached picker list so it re-fetches next open — the just-merged
       // secondary is gone now, and the stale list would still offer it.
       setPickerParts(null);
-    } catch {
+    } catch (error) {
       // Same scope as the success path: a merge offered under the previous account must not
       // raise an error on the new account's screen either.
       if (!offeredIn.isCurrent()) return;
+      // A merge that names the part is refused without the collection grant (GOO-918): nothing was
+      // sent, and the inline note under the name says why and offers the switch.
+      if (isCollectionGrantRequired(error)) return;
       setActionError({ where: 'merge', message: 'Could not merge these parts. Please try again.' });
     } finally {
       // Don't setState after router.back() unmounts this screen; only un-freeze
@@ -246,7 +251,10 @@ export default function ManagePart() {
         setPart({ ...part, name: trimmed, canonicalName: res.canonicalName });
         setName(trimmed); // normalize the field to the saved (trimmed) value
       }
-    } catch {
+    } catch (error) {
+      // Refused without the collection grant (GOO-918): nothing was sent, the typed name stays, and
+      // the inline note under the name says why and offers the switch.
+      if (isCollectionGrantRequired(error)) return;
       setActionError({ where: 'name', message: 'Could not rename this part. Please try again.' });
     } finally {
       setBusy(false);
@@ -343,6 +351,7 @@ export default function ManagePart() {
             <Text style={[styles.ctaText, { color: colors.textOnPrimary }]}>Save name</Text>
           </TouchableOpacity>
           {errorAt('name')}
+          <CollectionConsentNoteAuto />
 
           {/* Merge */}
           <Text style={[type.microWide, styles.sectionLabel, { color: colors.textSecondary }]}>MERGE</Text>

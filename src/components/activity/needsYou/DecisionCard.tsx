@@ -24,6 +24,8 @@ interface DecisionCardProps {
   note: string;
   provenance: ReactNode;
   error: string | null;
+  /** Shown under the error, e.g. the collection switch after a refused send (GOO-918). */
+  errorAside?: ReactNode;
   online: boolean;
   busy: 'primary' | 'dismiss' | null;
   primary: DecisionAction;
@@ -38,7 +40,19 @@ interface DecisionCardProps {
  * colour; only an error uses the error ink. No fixed heights or line clamps: this is the place
  * the whole reason is read, so Dynamic Type grows the card and the actions wrap.
  */
-export function DecisionCard({ title, titleLabel, reason, note, provenance, error, online, busy, primary, dismiss }: DecisionCardProps) {
+export function DecisionCard({
+  title,
+  titleLabel,
+  reason,
+  note,
+  provenance,
+  error,
+  errorAside,
+  online,
+  busy,
+  primary,
+  dismiss,
+}: DecisionCardProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const markActed = useContext(NeedsYouActedContext);
@@ -62,6 +76,7 @@ export function DecisionCard({ title, titleLabel, reason, note, provenance, erro
       <Text style={[type.footnote, styles.note]}>{note}</Text>
       {provenance}
       {errorText ? <InlineError message={errorText} style={styles.error} /> : null}
+      {errorAside ? <View style={styles.error}>{errorAside}</View> : null}
       <View style={styles.actions}>
         <TouchableOpacity
           onPress={act(primary.onPress)}

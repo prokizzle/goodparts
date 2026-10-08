@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, Button } from 'react-native';
+import { Button } from 'react-native';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 import { RecordingProvider, useRecording } from '../RecordingProvider';
 
@@ -32,18 +32,15 @@ jest.mock('../../../services/transcriptionPreference', () => ({
 jest.mock('../../PaywallView', () => ({ PaywallView: () => null }));
 jest.mock('../RecordModal', () => ({ RecordModal: () => null }));
 jest.mock('../RecordingSheet', () => ({ RecordingSheet: () => null }));
-jest.mock('../TranscriptionConsentModal', () => ({
-  TranscriptionConsentModal: ({ visible, onAccept, onDecline }: {
-    visible: boolean; onAccept: () => void; onDecline: () => void;
-  }) => {
-    const { Button, View } = require('react-native');
-    return visible ? <View><Button title="Accept" onPress={onAccept} /><Button title="Decline" onPress={onDecline} /></View> : null;
-  },
-}));
+// GOO-918: recording never asks for consent. A take with no collection grant records and is kept on
+// the device; the drain parks it as consent-waiting, and its pending card offers the collection
+// switch inline (PendingTakePeek). No modal, no grant written here.
+const mockRefused = jest.fn();
+const mockStarted = jest.fn();
 
 function Controls() {
-  const { reviewCloudConsent, beginRecord } = useRecording();
-  return <><Button title="Review" onPress={reviewCloudConsent} /><Button title="Record" onPress={() => beginRecord(null)} /></>;
+  const { beginRecord } = useRecording();
+  return <Button title="Record" onPress={() => beginRecord(null, { onRefused: mockRefused, onStart: mockStarted })} />;
 }
 
 beforeEach(() => {
@@ -52,48 +49,22 @@ beforeEach(() => {
   mockSaveConsent.mockResolvedValue(true);
 });
 
-async function review() {
+it('starts a cloud take with no grant on the tap: no prompt, no refusal, no grant recorded', async () => {
   await render(<RecordingProvider><Controls /></RecordingProvider>);
-  await fireEvent.press(screen.getByText('Review'));
-}
-
-it('accepts for the queued take’s owner without opening the mic', async () => {
-  await review();
-  await fireEvent.press(screen.getByText('Accept'));
-  expect(mockSaveConsent).toHaveBeenCalledWith('owner', expect.any(Number), 'app_queued_prompt');
-  expect(mockHandleMic).not.toHaveBeenCalled();
-});
-
-it('declines without granting consent or opening the mic', async () => {
-  await review();
-  await fireEvent.press(screen.getByText('Decline'));
-  expect(mockSaveConsent).not.toHaveBeenCalled();
-  expect(mockHandleMic).not.toHaveBeenCalled();
-  expect(screen.queryByText('Accept')).toBeNull();
-});
-
-it('does not grant consent to a different account after a session switch', async () => {
-  await review();
-  mockStore.uid = 'different';
-  await fireEvent.press(screen.getByText('Accept'));
-  expect(mockSaveConsent).not.toHaveBeenCalled();
-  expect(mockHandleMic).not.toHaveBeenCalled();
-});
-
-it('explains a failed consent write and keeps the mic closed', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  mockSaveConsent.mockResolvedValue(false);
-  await review();
-  await fireEvent.press(screen.getByText('Accept'));
-  expect(alert).toHaveBeenCalledWith('Couldn’t save your OK', expect.stringContaining('still waiting'));
-  expect(mockHandleMic).not.toHaveBeenCalled();
-  alert.mockRestore();
-});
-
-it('still starts a new take after reviewing a queued take', async () => {
-  await review();
-  await fireEvent.press(screen.getByText('Decline'));
   await fireEvent.press(screen.getByText('Record'));
-  await fireEvent.press(screen.getByText('Accept'));
   expect(mockHandleMic).toHaveBeenCalledWith(null, null, null, null);
+  expect(mockStarted).toHaveBeenCalledTimes(1);
+  expect(mockRefused).not.toHaveBeenCalled();
+  expect(mockSaveConsent).not.toHaveBeenCalled();
+  expect(screen.queryByText('Continue with cloud')).toBeNull();
+});
+
+it('offers no consent review on the recording context', async () => {
+  let context: Record<string, unknown> = {};
+  function Probe() {
+    context = useRecording() as unknown as Record<string, unknown>;
+    return null;
+  }
+  await render(<RecordingProvider><Probe /></RecordingProvider>);
+  expect(context).not.toHaveProperty('reviewCloudConsent');
 });

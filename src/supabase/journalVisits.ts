@@ -10,6 +10,7 @@ import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
 import { fromPostgrestError } from '../utils/errors';
 import { isMissingRpcError } from './schemaErrors';
+import { requireCollectionGrant } from '../services/collectionGrant';
 import type { PartStance } from '../data/partStances';
 
 /** One stored part Visit. `stance` is kept raw, so partStanceLabel decides what is shown. */
@@ -75,6 +76,8 @@ async function createVisit(args: CreateVisitArgs, expectedUid: string | null): P
  * the same payload, not an edited one.
  */
 export async function createPartVisit(input: CreatePartVisitInput, expectedUid: string | null): Promise<string> {
+  // A Visit's note is journal text: never sent without the collection grant (GOO-918).
+  await requireCollectionGrant(expectedUid);
   return createVisit({
     p_kind: 'part',
     p_part_id: input.partId,
@@ -173,6 +176,7 @@ export async function createSelfFindingVisit(
   input: CreateSelfFindingVisitInput,
   expectedUid: string | null,
 ): Promise<string> {
+  await requireCollectionGrant(expectedUid);
   return createVisit({
     p_kind: 'self_finding',
     p_part_id: null,

@@ -81,13 +81,14 @@ export async function notifyTranscribed(
   subject: ReflectSubjectRef | null,
   ownerUid: string | null,
   addressee: UnsentLetterAddressee | null,
+  mergedFrom?: string,
 ): Promise<void> {
   const cb = queueRuntime.transcriptionCallbacks;
   // No callback ⇒ nothing can save this yet. Reject so the worker retains the
   // WAV + persisted meta and the job auto-retries on the next launch (once a
   // callback is wired), rather than being silently dropped.
   if (!cb) throw new Error('Transcription handler not configured');
-  await cb.onTranscribed(text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee);
+  await cb.onTranscribed(text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee, mergedFrom);
 }
 
 export async function notifyAudioUploaded(

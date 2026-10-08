@@ -7,6 +7,7 @@ import { mergeCandidateName, type MergeCandidate } from '../../part/mergeCandida
 import { partMergeActionOptions, personMergeActionOptions } from '../../part/mergeActionOptions';
 import { useMergeCandidateActions } from '../../part/useMergeCandidateActions';
 import { DecisionCard } from './DecisionCard';
+import { CollectionConsentNoteAuto } from '../../consent/CollectionConsentNote';
 import { ProvenanceLine } from './ProvenanceLine';
 import {
   KEEP_SEPARATE,
@@ -43,7 +44,7 @@ export function PartMergeCard({ candidate, provenance, online }: MergeCardProps<
   const mergeParts = useJournalStore((s) => s.mergeParts);
   const getUndoableMerge = useJournalStore((s) => s.getUndoableMerge);
   const undoMerge = useJournalStore((s) => s.undoMerge);
-  const { busy, error, onMerge, onDismiss } = useMergeCandidateActions(
+  const { busy, error, grantRefused, onMerge, onDismiss } = useMergeCandidateActions(
     partMergeActionOptions(candidate, { mergeParts, getUndoableMerge, undoMerge, report: Sentry.captureException }),
   );
   const { primary, secondary } = candidate;
@@ -55,6 +56,7 @@ export function PartMergeCard({ candidate, provenance, online }: MergeCardProps<
       note={partMergeNote(mergeCandidateName(candidate))}
       provenance={<ProvenanceLine provenance={provenance} />}
       error={error}
+      errorAside={grantRefused ? <CollectionConsentNoteAuto /> : null}
       online={online}
       busy={cardBusy(busy)}
       primary={{ label: 'Merge', accessibilityLabel: `Merge ${primary.name} and ${secondary.name}`, onPress: onMerge }}

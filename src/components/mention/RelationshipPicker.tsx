@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActiveOpacity } from '../../design-tokens/interaction';
@@ -14,19 +14,27 @@ interface RelationshipPickerProps {
   current?: string;
   onSelect: (relationship: string | null) => void;
   onClose: () => void;
+  /**
+   * Holds every choice while true (GOO-918: no collection grant). Typed words stay in the field, so
+   * they can be saved once the hold lifts.
+   */
+  blocked?: boolean;
+  /** Shown at the top of the sheet: the inline collection note while the choices are held. */
+  notice?: ReactNode;
 }
 
 /** GOO-457: correct a detected relationship. Sheet chrome mirrors ContentMenu
  *  (scrim + overlay tokens, tap-outside closes, inner press-swallower); the
  *  options are radios; "something else" is free text because the DB column is.
  *  Selecting hands the field to the user; Clear returns it to the model. */
-export function RelationshipPicker({ visible, personName, current, onSelect, onClose }: RelationshipPickerProps) {
+export function RelationshipPicker({ visible, personName, current, onSelect, onClose, blocked = false, notice }: RelationshipPickerProps) {
   const { colors, type } = useTheme();
   const insets = useSafeAreaInsets();
   const styles = makeStyles(colors);
   const [custom, setCustom] = useState('');
 
   const commit = (value: string | null) => {
+    if (blocked) return;
     setCustom('');
     onSelect(value);
   };
@@ -57,6 +65,7 @@ export function RelationshipPicker({ visible, personName, current, onSelect, onC
           <Text style={[type.sectionEyebrow, styles.heading, { color: colors.textSecondary }]} numberOfLines={2}>
             {`How do you know ${personName}?`}
           </Text>
+          {notice}
           <ScrollView bounces={false}>
             {RELATIONSHIP_OPTIONS.map((option) => {
               const selected = current?.toLowerCase() === option;
@@ -64,10 +73,11 @@ export function RelationshipPicker({ visible, personName, current, onSelect, onC
                 <TouchableOpacity
                   key={option}
                   activeOpacity={ActiveOpacity}
-                  style={styles.row}
+                  style={[styles.row, blocked && styles.held]}
                   onPress={() => commit(option)}
+                  disabled={blocked}
                   accessibilityRole="radio"
-                  accessibilityState={{ checked: selected }}
+                  accessibilityState={{ checked: selected, disabled: blocked }}
                 >
                   <Text style={[type.body, { color: colors.textPrimary }]}>{relationshipLabel(option)}</Text>
                   {selected ? <GoodPartsIcon name="check" size={16} color={colors.accentText} /> : null}
@@ -89,9 +99,9 @@ export function RelationshipPicker({ visible, personName, current, onSelect, onC
                 activeOpacity={ActiveOpacity}
                 style={styles.saveCustom}
                 onPress={() => custom.trim() && commit(custom.trim().toLowerCase())}
-                disabled={!custom.trim()}
+                disabled={blocked || !custom.trim()}
                 accessibilityRole="button"
-                accessibilityState={{ disabled: !custom.trim() }}
+                accessibilityState={{ disabled: blocked || !custom.trim() }}
               >
                 <Text style={[type.captionBoldLabel, { color: custom.trim() ? colors.accentText : colors.textMuted }]}>
                   Save
@@ -101,8 +111,9 @@ export function RelationshipPicker({ visible, personName, current, onSelect, onC
             {current ? (
               <TouchableOpacity
                 activeOpacity={ActiveOpacity}
-                style={styles.row}
+                style={[styles.row, blocked && styles.held]}
                 onPress={() => commit(null)}
+                disabled={blocked}
                 accessibilityRole="button"
                 accessibilityHint="Removes your correction so the app can suggest again"
               >
@@ -134,6 +145,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       maxHeight: '60%',
     },
     heading: { paddingVertical: Spacing.sm },
+    held: { opacity: 0.4 },
     row: {
       minHeight: HitTarget,
       flexDirection: 'row',

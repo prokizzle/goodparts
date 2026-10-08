@@ -9,6 +9,7 @@ import {
   MergeCandidateBanner,
 } from '../MergeCandidateBanner';
 import { useJournalStore } from '../../../store/journalStore';
+import { CollectionGrantRequiredError } from '../../../services/collectionGrant';
 
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
@@ -33,6 +34,12 @@ jest.mock('../../../theme/ThemeContext', () => {
   return { useTheme: () => ({ colors, type: makeTypography(colors) }) };
 });
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
+jest.mock('../../consent/CollectionConsentNote', () => ({
+  CollectionConsentNoteAuto: () => {
+    const { Text } = require('react-native');
+    return <Text>collection note</Text>;
+  },
+}));
 
 const mockStore = useJournalStore as unknown as jest.Mock & { getState: () => unknown };
 let identity = { uid: 'u1', epoch: 1 };
@@ -106,6 +113,39 @@ async function answerConfirm(index: 0 | 1) {
 }
 
 describe('MergeCandidateBanner', () => {
+  // GOO-918: a named merge needs the collection grant. The refusal is expected, not a fault: it is
+  // not reported, it says nothing was sent, and the note beside it offers the switch.
+  it.each(['missing', 'unknown'] as const)('explains a merge refused for the grant (%s) and offers the switch', async (status) => {
+    const refusal = new CollectionGrantRequiredError(status);
+    setState({ mergeParts: jest.fn().mockRejectedValue(refusal) });
+    await render(<MergeCandidateBanner />);
+    expect(screen.queryByText('collection note')).toBeNull();
+    await press(MERGE);
+    await answerConfirm(1);
+    expect(screen.getByText(refusal.message)).toBeTruthy();
+    expect(screen.queryByText(MERGE_FAILED_MESSAGE)).toBeNull();
+    expect(screen.getByText('collection note')).toBeTruthy();
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+    expect(state.resolvePrompt).not.toHaveBeenCalled();
+  });
+
+  it('drops the note when a later merge fails for another reason', async () => {
+    const mergeParts = jest
+      .fn()
+      .mockRejectedValueOnce(new CollectionGrantRequiredError('missing'))
+      .mockRejectedValueOnce(new Error('rpc'));
+    setState({ mergeParts });
+    await render(<MergeCandidateBanner />);
+    await press(MERGE);
+    await answerConfirm(1);
+    alertSpy.mockClear();
+    await press(MERGE);
+    await answerConfirm(1);
+    expect(screen.queryByText('collection note')).toBeNull();
+    expect(screen.getByText(MERGE_FAILED_MESSAGE)).toBeTruthy();
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+  });
+
   it('renders nothing when there are no merge candidates', async () => {
     setState({ serverPrompts: [] });
     await render(<MergeCandidateBanner />);

@@ -1,6 +1,6 @@
 /**
- * What the analytics consent UI calls (GOO-969): the onboarding step, the Privacy & data toggle
- * and the one ask after a claim.
+ * What the analytics consent UI calls (GOO-969): the onboarding consent card (GOO-918), the
+ * Privacy & data toggle and the one ask after a claim.
  *
  * A grant is stored as the account's unsent answer, then `syncConsentLedger` sends it, and its
  * receipt opens the gate (analyticsLedgerOutbox.ts). The caller waits for that, so the grant is in

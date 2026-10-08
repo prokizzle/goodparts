@@ -90,7 +90,6 @@ describe('PromptDetail, a take for this prompt', () => {
   it.each([
     ['the voice model is still preparing', 'model', { hint: 'Voice model is preparing' }],
     ['the trial paywall opens', 'paywall', {}],
-    ['cloud consent is declined', 'consent', {}],
   ])('keeps Record when a tap never starts a take: %s', async (_why, reason, status) => {
     // Each gate refuses before dispatch, so the provider names no prompt and nothing records.
     mockBeginRecord.mockImplementation((_id, opts) => {
@@ -168,7 +167,7 @@ describe('PromptDetail, a take for this prompt', () => {
 
   // The provider starts every attempt from no status, so a refused retry clears the failed save's
   // error too. The take was still never saved, and the tap never started one.
-  it.each(['paywall', 'consent'])(
+  it.each(['paywall'])(
     'claims no answer, and keeps Record, when the %s refuses a retry after a failed save',
     async (reason) => {
       await renderScreen();

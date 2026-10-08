@@ -34,9 +34,9 @@ describe('afterRecordTap', () => {
     });
   });
 
-  // PR #554 (Copilot): the paywall and the consent sheet raise no status of their own, so a status
-  // in the render after such a refusal is one an earlier take left, not this tap's.
-  it.each(['paywall', 'consent'] as const)('says nothing for a tap the %s refuses, whatever status is showing', (reason) => {
+  // PR #554 (Copilot): the paywall raises no status of its own, so a status in the render after
+  // its refusal is one an earlier take left, not this tap's. Consent never refuses a tap (GOO-918).
+  it.each(['paywall'] as const)('says nothing for a tap the %s refuses, whatever status is showing', (reason) => {
     expect(afterRecordTap(reason, IDLE)).toEqual({ say: null, keepListening: false });
     expect(afterRecordTap(reason, { ...IDLE, status: 'Could not save your recording. Try again.' })).toEqual({
       say: null,

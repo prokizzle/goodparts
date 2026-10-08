@@ -4,12 +4,15 @@ import { render, screen, fireEvent, act } from '@testing-library/react-native';
 
 import { MERGE_FAILED, NAME_TAKEN, RENAME_FAILED, SuggestNameCard } from '../SuggestNameCard';
 import { useJournalStore } from '../../../store/journalStore';
+import { CollectionGrantRequiredError } from '../../../services/collectionGrant';
 
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
 jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: true }));
 const mockBack = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: mockBack }) }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
+const mockNote = jest.fn((_props: unknown) => null);
+jest.mock('../../consent/CollectionConsentNote', () => ({ CollectionConsentNoteAuto: (props: unknown) => mockNote(props) }));
 jest.mock('../../../theme/ThemeContext', () => {
   const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
   const colors = {
@@ -87,6 +90,64 @@ describe('SuggestNameCard', () => {
   it('renders the suggestions as chips', async () => {
     await renderReady();
     expect(screen.getByLabelText('Rename this part to The Planner')).toBeTruthy();
+  });
+
+  // GOO-918: a rename refused for the collection grant says nothing was sent, beside the inline
+  // note with the switch, and never as an alert.
+  it('says a rename refused for the grant sent nothing, with the collection note beside the chips', async () => {
+    const refusal = new CollectionGrantRequiredError('missing');
+    setState({ renamePart: jest.fn().mockRejectedValue(refusal) });
+    await renderReady();
+    expect(mockNote).toHaveBeenCalled();
+    await pressAsync('Rename this part to The Planner');
+    expect(screen.getByText(refusal.message)).toBeTruthy();
+    expect(screen.queryByText(RENAME_FAILED)).toBeNull();
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  // GOO-918: the fetch itself quotes the person's entries to the LLM, so the store refuses it too.
+  it.each(['missing', 'unknown'] as const)(
+    'says a fetch refused for the grant (%s) sent nothing, with the note and the button kept',
+    async (status) => {
+      const refusal = new CollectionGrantRequiredError(status);
+      setState({ suggestPartNames: jest.fn().mockRejectedValue(refusal) });
+      await render(<SuggestNameCard partId="p1" partName="Old name" entryCount={3} />);
+      mockNote.mockClear();
+      await pressAsync('Suggest a name for this part');
+      expect(screen.getByText(refusal.message)).toBeTruthy();
+      expect(screen.queryByText('Couldn’t get suggestions.')).toBeNull();
+      expect(screen.queryByText("Couldn't get suggestions.")).toBeNull();
+      expect(mockNote).toHaveBeenCalled();
+      expect(screen.getByLabelText('Suggest a name for this part')).toBeTruthy();
+    },
+  );
+
+  it('clears the refusal once a later fetch goes through', async () => {
+    const refusal = new CollectionGrantRequiredError('missing');
+    const fetchNames = jest
+      .fn()
+      .mockRejectedValueOnce(refusal)
+      .mockResolvedValueOnce({ source: 'llm', suggestions: [{ name: 'The Planner' }] });
+    setState({ suggestPartNames: fetchNames });
+    await render(<SuggestNameCard partId="p1" partName="Old name" entryCount={3} />);
+    await pressAsync('Suggest a name for this part');
+    await pressAsync('Suggest a name for this part');
+    expect(screen.queryByText(refusal.message)).toBeNull();
+    expect(screen.getByLabelText('Rename this part to The Planner')).toBeTruthy();
+  });
+
+  it('says a named merge refused for the grant sent nothing', async () => {
+    const refusal = new CollectionGrantRequiredError('missing');
+    setState({
+      renamePart: jest.fn().mockResolvedValue({ collision: true, collisionPartId: 'p2' }),
+      mergeParts: jest.fn().mockRejectedValue(refusal),
+    });
+    await renderReady();
+    await pressAsync('Rename this part to The Planner');
+    const buttons = alertSpy.mock.calls[0][2] as AlertButton[];
+    await act(async () => buttons[1].onPress?.());
+    expect(screen.getByText(refusal.message)).toBeTruthy();
+    expect(screen.queryByText(MERGE_FAILED)).toBeNull();
   });
 
   it('shows a failed rename inline, under the chips, and keeps them tappable', async () => {

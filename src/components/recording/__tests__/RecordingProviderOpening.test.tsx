@@ -36,7 +36,6 @@ jest.mock('../../../services/transcription/registry', () => ({
 jest.mock('../../../services/transcriptionPreference', () => ({ bindUnboundCloudConsent: jest.fn() }));
 jest.mock('../../PaywallView', () => ({ PaywallView: () => null }));
 jest.mock('../RecordModal', () => ({ RecordModal: () => null }));
-jest.mock('../TranscriptionConsentModal', () => ({ TranscriptionConsentModal: () => null }));
 jest.mock('../RecordingSheet', () => ({
   RecordingSheet: ({ opening, onStop, minimal }: { opening: boolean; onStop: () => void; minimal?: boolean }) => {
     mockRecordingSheet({ opening, minimal });

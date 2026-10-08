@@ -18,8 +18,7 @@ export function recordStatusAnnouncement(
 /**
  * How a record tap went: `dispatched` from beginRecord's onStart (a start went to the recorder,
  * which can still fail as it settles), or the gate that refused it, from beginRecord's onRefused
- * (RecordRefusal). A take the consent sheet held is refused on the tap, then dispatched if the
- * sheet's Accept starts it.
+ * (RecordRefusal).
  */
 export type RecordTapOutcome = 'dispatched' | RecordRefusal;
 
@@ -49,10 +48,9 @@ const SAY_NOTHING: RecordTapAnnouncement = { say: null, keepListening: false };
  *
  * - Once the take is recording, nothing: RecordingSheet is a started take's feedback, and a
  *   later hint (the time limit, an auto-stop) does not answer the tap.
- * - Refused by the paywall or the consent sheet, nothing: the sheet is the feedback, and neither
- *   raises a status, so any status in that render is one an earlier take left (an auto-stop's
- *   hint, a failed save's error). Spoken, it would talk over the sheet (PR #554). Accept reports
- *   the held take as dispatched.
+ * - Refused by the paywall, nothing: the paywall is the feedback and raises no status, so any
+ *   status in that render is one an earlier take left (an auto-stop's hint, a failed save's
+ *   error). Spoken, it would talk over the paywall (PR #554).
  * - A status: speak it, unless those words were already spoken for this tap. For the voice
  *   model's refusal that is the render right after the tap, where the provider puts the model's
  *   status, so a second tap refused the same way is spoken again even though the status did not
@@ -69,7 +67,7 @@ export function afterRecordTap(
   flow: RecordFlowAfterTap,
   said: string | null = null,
 ): RecordTapAnnouncement {
-  if (flow.recording || outcome === 'paywall' || outcome === 'consent') return SAY_NOTHING;
+  if (flow.recording || outcome === 'paywall') return SAY_NOTHING;
   return {
     say: flow.status !== said ? flow.status : null,
     keepListening: outcome === 'dispatched' && flow.takeInFlight,

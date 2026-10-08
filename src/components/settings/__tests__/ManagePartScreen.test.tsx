@@ -5,6 +5,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import ManagePart from '../../../../app/settings/part/[id]';
 import { useJournalStore } from '../../../store/journalStore';
 import { accountDataKey, useResetOnAccountChange } from '../../../hooks/useResetOnAccountChange';
+import { CollectionGrantRequiredError } from '../../../services/collectionGrant';
+import { COLLECTION_NOTE_COPY } from '../../consent/collectionNoteCopy';
+import { CONSENT_ROW_LABEL } from '../../consent/consentToggleCopy';
 
 const mockBack = jest.fn();
 let mockIdentity = { uid: 'u1', epoch: 1 };
@@ -26,6 +29,22 @@ jest.mock('../../../store/journalStore', () => {
   store.getState = () => ({ sessionIdentity: () => mockIdentity });
   return { useJournalStore: store };
 });
+// GOO-918: the collection gate, as the screen sees it. Granted unless a test says otherwise.
+const mockGate: {
+  status: 'granted' | 'missing' | 'unknown' | 'checking';
+  check: jest.Mock;
+  grant: jest.Mock;
+  granting: boolean;
+  grantFailed: boolean;
+} = {
+  status: 'granted',
+  check: jest.fn(async () => mockGate.status),
+  grant: jest.fn(async () => true),
+  granting: false,
+  grantFailed: false,
+};
+jest.mock('../../../hooks/useCollectionGrant', () => ({ useCollectionGrant: () => mockGate }));
+jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 jest.mock('../../../theme/ThemeContext', () => {
   const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
   const { Colors: palette, makeRoles } = jest.requireActual('../../../design-tokens/colors');
@@ -55,6 +74,43 @@ const buttonsOf = (spy: jest.SpyInstance, call = 0) => spy.mock.calls[call][2] a
 beforeEach(() => {
   jest.clearAllMocks();
   mockIdentity = { uid: 'u1', epoch: 1 };
+  mockGate.status = 'granted';
+});
+
+describe('ManagePart without the collection grant (GOO-918)', () => {
+  it('shows the inline note with the collection switch, and turning it on grants', async () => {
+    mockGate.status = 'missing';
+    setup([a, b]);
+    await render(<ManagePart />);
+    await waitFor(() => expect(screen.getByText(COLLECTION_NOTE_COPY.missing)).toBeTruthy());
+    await fireEvent(screen.getByRole('switch', { name: CONSENT_ROW_LABEL.collection }), 'valueChange', true);
+    expect(mockGate.grant).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the typed name and shows no failure line when the rename is refused for the grant', async () => {
+    setup([a, b]);
+    actions.renamePart.mockRejectedValue(new CollectionGrantRequiredError('missing'));
+    await render(<ManagePart />);
+    await fireEvent.changeText(screen.getByLabelText('Part name'), 'The Dreamer');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save name' }));
+    await waitFor(() => expect(actions.renamePart).toHaveBeenCalled());
+    expect(screen.queryByText('Could not rename this part. Please try again.')).toBeNull();
+    expect(screen.getByDisplayValue('The Dreamer')).toBeTruthy();
+  });
+
+  it('shows no failure line when a named merge is refused for the grant', async () => {
+    const spy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    setup([a, b]);
+    actions.renamePart.mockResolvedValue({ collision: true, collisionPartId: 'b' });
+    actions.mergeParts.mockRejectedValue(new CollectionGrantRequiredError('missing'));
+    await render(<ManagePart />);
+    await fireEvent.changeText(screen.getByLabelText('Part name'), 'The Organizer');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save name' }));
+    await act(async () => buttonsOf(spy)[1].onPress?.());
+    expect(actions.mergeParts).toHaveBeenCalled();
+    expect(screen.queryByText('Could not merge these parts. Please try again.')).toBeNull();
+    spy.mockRestore();
+  });
 });
 
 describe('ManagePart', () => {

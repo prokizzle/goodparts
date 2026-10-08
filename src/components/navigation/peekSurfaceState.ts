@@ -157,10 +157,10 @@ export function pendingPeekContent(
     };
   }
   if (take.status === 'consent') {
+    // GOO-918: the panel's inline collection note says why and offers the switch.
     return {
       ...base,
-      label: 'Waiting for your OK to transcribe',
-      detail: 'Your recording is saved. Review cloud transcription to continue.',
+      label: 'Saved on this phone, not sent',
       indeterminate: false,
       controls: 'consent-discard',
     };

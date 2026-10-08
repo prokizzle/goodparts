@@ -11,6 +11,9 @@ import { CRISIS_RESOURCES } from '../../../data/crisisResources';
 import { formatEntryDate } from '../../journal/journalEntrySelectors';
 import { SELF_FINDING_COPY } from '../selfFindingCopy';
 import { selfFindingPromptAt, selfFindingStartOffset } from '../selfFindingDraft';
+import { CONSENT_ROW_LABEL } from '../../consent/consentToggleCopy';
+import { COLLECTION_NOTE_COPY } from '../../consent/collectionNoteCopy';
+import { CollectionGrantRequiredError } from '../../../services/collectionGrant';
 
 // GOO-706: the self-finding practice. One question at a time, then an optional word and note,
 // saved once as a self_finding Visit with no part. Nothing is written before Save.
@@ -43,6 +46,22 @@ jest.mock('../../../supabase/config', () => ({
 }));
 jest.mock('../../../supabase/journal', () => ({ createSelfFindingVisit: jest.fn(), listSelfFindingVisits: jest.fn() }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
+// GOO-918: the collection gate, as the screen sees it. Granted unless a test says otherwise.
+const mockGate: {
+  status: 'granted' | 'missing' | 'unknown' | 'checking';
+  check: jest.Mock;
+  grant: jest.Mock;
+  granting: boolean;
+  grantFailed: boolean;
+} = {
+  status: 'granted',
+  check: jest.fn(async () => mockGate.status),
+  grant: jest.fn(async () => true),
+  granting: false,
+  grantFailed: false,
+};
+jest.mock('../../../hooks/useCollectionGrant', () => ({ useCollectionGrant: () => mockGate }));
+jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 jest.mock('../../../services/crisisResourceLink', () => ({ openCrisisResource: jest.fn() }));
 jest.mock('../../../services/openExternalLink', () => ({
   createLinkTaps: () => ({ open: jest.fn(async () => 'system'), cancel: jest.fn() }),
@@ -98,6 +117,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockCanGoBack = true;
   mockUseSupabase = true;
+  mockGate.status = 'granted';
   now = OPENED;
   jest.spyOn(Date, 'now').mockImplementation(() => now);
   mountStore();
@@ -106,6 +126,44 @@ beforeEach(() => {
 });
 
 afterEach(() => jest.restoreAllMocks());
+
+describe('saving without the collection grant (GOO-918)', () => {
+  it('shows the inline note, sends nothing and keeps the note; once granted, Save sends it', async () => {
+    mockGate.status = 'missing';
+    await openAndClose();
+    await fireEvent.changeText(noteField(), 'Slower breath.');
+    expect(screen.getByText(COLLECTION_NOTE_COPY.missing)).toBeTruthy();
+    await fireEvent.press(saveButton());
+    expect(createVisit).not.toHaveBeenCalled();
+    expect(noteField().props.value).toBe('Slower breath.');
+
+    await fireEvent(screen.getByRole('switch', { name: CONSENT_ROW_LABEL.collection }), 'valueChange', true);
+    expect(mockGate.grant).toHaveBeenCalledTimes(1);
+    mockGate.status = 'granted';
+    await fireEvent.press(saveButton());
+    expect(createVisit).toHaveBeenCalledTimes(1);
+    expect(sentInputs()[0].note).toBe('Slower breath.');
+  });
+
+  it('says it could not check, and sends nothing, while the grant is unknown', async () => {
+    mockGate.status = 'unknown';
+    await openAndClose();
+    await fireEvent.press(saveButton());
+    expect(screen.getByText(COLLECTION_NOTE_COPY.unknown)).toBeTruthy();
+    expect(createVisit).not.toHaveBeenCalled();
+  });
+
+  it('keeps the practice a draft when the creator refuses it for the grant', async () => {
+    createVisit.mockRejectedValueOnce(new CollectionGrantRequiredError('missing'));
+    await openAndClose();
+    await fireEvent.changeText(noteField(), 'Slower breath.');
+    await fireEvent.press(saveButton());
+    expect(createVisit).toHaveBeenCalledTimes(1);
+    expect(noteField().props.value).toBe('Slower breath.');
+    expect(noteField().props.editable).not.toBe(false);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+});
 
 describe('the start', () => {
   it('opens on its intro and one question, with nothing to save yet', async () => {

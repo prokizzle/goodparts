@@ -7,6 +7,7 @@ import { isSessionMismatch } from '../../supabase/expectedCaller';
 import { confirmDestructive } from '../primitives/confirmDestructive';
 import { actionDoneAnnouncement } from '../activity/needsYou/needsYouCopy';
 import { mergeFailureText, type MergeCandidateActionsOptions } from './mergeActionOptions';
+import { isCollectionGrantRequired } from '../../services/collectionGrant';
 
 /** Shared session-safe controls for a disambiguation prompt's merge and dismissal. Every surface
  *  showing the prompt (banners, the Needs you inbox, Settings > Parts) acts through this, and
@@ -17,11 +18,14 @@ export function useMergeCandidateActions(options: MergeCandidateActionsOptions |
   const resolvePrompt = useJournalStore((s) => s.resolvePrompt);
   const [busy, setBusy] = useState<'merge' | 'dismiss' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The last merge was refused for the collection grant (GOO-918): the surface shows the switch.
+  const [grantRefused, setGrantRefused] = useState(false);
 
   const runMerge = async (offeredIn: SessionScope) => {
     if (!options || !offeredIn.isCurrent()) return;
     setBusy('merge');
     setError(null);
+    setGrantRefused(false);
     try {
       await options.merge(offeredIn.uid);
       if (!offeredIn.isCurrent()) return;
@@ -40,8 +44,13 @@ export function useMergeCandidateActions(options: MergeCandidateActionsOptions |
       if (!told) AccessibilityInfo.announceForAccessibility(actionDoneAnnouncement('merge'));
     } catch (e) {
       if (isSessionMismatch(e)) return;
-      options.reportMergeFailure(e);
-      if (offeredIn.isCurrent()) setError(mergeFailureText(options, e));
+      // A refusal for the collection grant is the person's choice, not a fault: never reported.
+      const refused = isCollectionGrantRequired(e);
+      if (!refused) options.reportMergeFailure(e);
+      if (offeredIn.isCurrent()) {
+        setError(mergeFailureText(options, e));
+        setGrantRefused(refused);
+      }
     } finally {
       setBusy(null);
     }
@@ -64,6 +73,7 @@ export function useMergeCandidateActions(options: MergeCandidateActionsOptions |
     if (!offeredIn.isCurrent()) return;
     setBusy('dismiss');
     setError(null);
+    setGrantRefused(false);
     try {
       await resolvePrompt(options.promptId, 'dismissed', offeredIn.uid);
       AccessibilityInfo.announceForAccessibility(actionDoneAnnouncement('dismissSeparate'));
@@ -76,5 +86,5 @@ export function useMergeCandidateActions(options: MergeCandidateActionsOptions |
     }
   };
 
-  return { busy, error, onMerge, onDismiss };
+  return { busy, error, grantRefused, onMerge, onDismiss };
 }

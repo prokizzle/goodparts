@@ -9,6 +9,9 @@ import { useJournalStore, type FSPart } from '../../src/store/journalStore';
 import { captureSession } from '../../src/store/sessionScope';
 import { USE_SUPABASE } from '../../src/supabase/config';
 import { createPartVisit, getPartDepthConsent, type CreatePartVisitInput } from '../../src/supabase/journal';
+import { useCollectionGrant } from '../../src/hooks/useCollectionGrant';
+import { CollectionConsentNote } from '../../src/components/consent/CollectionConsentNote';
+import { isCollectionGrantRequired } from '../../src/services/collectionGrant';
 import { useKeyedLoad } from '../../src/hooks/useKeyedLoad';
 import { accountDataKey, useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
 import { useAnnounceOnEnter } from '../../src/hooks/useAnnounceOnEnter';
@@ -142,6 +145,8 @@ function VisitSession({ part, onLeave }: { part: FSPart; onLeave: () => void }) 
   const insets = useSafeAreaInsets();
   const [sent, setSent] = useState<CreatePartVisitInput | null>(null);
   const choice = useVisitPrompt(part, sent !== null);
+  // GOO-918: a Visit's note is never sent without the collection grant; the inline note offers it.
+  const collection = useCollectionGrant();
   // Lazy, so the key is minted once for this screen instance and render stays pure (React Compiler).
   const [start] = useState(() => visitStart(part.id, Date.now()));
   const [draft, setDraft] = useState(EMPTY_VISIT_DRAFT);
@@ -174,9 +179,16 @@ function VisitSession({ part, onLeave }: { part: FSPart; onLeave: () => void }) 
     if (busy.current || footer.saveDisabled || choice.kind !== 'ready') return;
     busy.current = true;
     Keyboard.dismiss();
+    // Nothing is sent without the collection grant (GOO-918). Asked before anything changes, so a
+    // refusal leaves the Visit as it is, with the inline note beside it.
+    if ((await collection.check()) !== 'granted') {
+      busy.current = false;
+      return;
+    }
     // Captured before the send: an answer that lands after the session moved belongs to a
     // session that is gone, and must not be shown or passed to part detail.
     const session = captureSession(() => useJournalStore.getState().sessionIdentity());
+    const before = { sent, phase };
     const payload = visitPayloadToSend(sent, phase, {
       partId: part.id,
       promptId: choice.prompt.id,
@@ -198,6 +210,15 @@ function VisitSession({ part, onLeave }: { part: FSPart; onLeave: () => void }) 
       notifyVisitSaved(savedVisitRow(id, payload));
       if (mounted.current) setPhase({ kind: 'saved', visitId: id });
     } catch (error) {
+      // Refused for the grant (withdrawn since the check): nothing was sent, so the Visit goes back
+      // to what it was, and the note (told by the refusal) shows why.
+      if (isCollectionGrantRequired(error)) {
+        if (mounted.current) {
+          setSent(before.sent);
+          setPhase(before.phase);
+        }
+        return;
+      }
       const refusal = session.isCurrent() ? visitSaveRefusal(error) : 'account_changed';
       // Reported whether or not the user is still here. The error carries the server's code,
       // never the note.
@@ -230,6 +251,9 @@ function VisitSession({ part, onLeave }: { part: FSPart; onLeave: () => void }) 
             onNote={(note) => setDraft((d) => withNote(d, note))}
           />
         ) : null}
+        {phase.kind !== 'saved' && choice.kind === 'ready' ? (
+          <CollectionConsentNote gate={collection} style={styles.note} />
+        ) : null}
         {/* Once a note is sent it was written, whether or not the save lands, so a note that
             reads as crisis gets the resources now (GOO-760). The saved panel shows its own. */}
         {phase.kind !== 'saved' && sent ? <CrisisResourcesCard texts={[sent.note]} /> : null}
@@ -245,4 +269,5 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   scroll: { flex: 1 },
   content: { paddingHorizontal: Spacing.screenHorizontal, paddingBottom: Spacing.xxxl },
+  note: { marginTop: Spacing.md },
 });

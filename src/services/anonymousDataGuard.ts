@@ -127,7 +127,7 @@ export interface AnonymousDataWarning {
  * `consentWaitingTakeCount` — not the bare `pendingTakeCount` — decides whether the copy points
  * the user at the consent-waiting card. `pendingTakeCount` is the WHOLE durable queue: ordinary
  * transcribing takes, offline ones, failed ones, and jobs owned by another account are all
- * counted there, and none of those is fixed by "tap Review cloud transcription" — a failed take
+ * counted there, and none of those is fixed by turning on collection from the card — a failed take
  * needs Retry, and a foreign job may not even be rendered in this session (GOO-676). Naming
  * consent only when a consent-waiting take is actually the reason keeps the guard's other
  * pending-take states on the previous, generic wording instead of sending the user looking for a
@@ -157,8 +157,8 @@ export function anonymousDataWarning(
       'and try signing in again later.' +
       (consentWaitingTakeCount > 0
         ? ` ${consentWaitingTakeCount === 1 ? '1 recording is' : `${consentWaitingTakeCount} recordings are`} waiting to finish. ` +
-          'Open Journal and find the waiting recording. If it says “Waiting for your OK to transcribe”, ' +
-          'tap Review cloud transcription. Let it finish, then try signing in again.'
+          'Open Journal and find the waiting recording. If it says “Saved on this phone, not sent”, ' +
+          'turn on “Store and analyse your journal in the cloud” on it. Let it finish, then try signing in again.'
         : ''),
   };
 }

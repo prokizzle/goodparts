@@ -129,7 +129,7 @@ interface TakeState {
  *   the question with Record, and with the save's error under it when the take still held the
  *   live session (a take a newer start superseded reports no error). That Record withdraws the
  *   proof (`retake`), whatever
- *   the tap comes to, so a retry the paywall or the consent sheet refuses still leaves the
+ *   the tap comes to, so a retry the paywall refuses still leaves the
  *   question with Record. The outcome is this take's own, not the flow's app-wide error: an
  *   attempt elsewhere (another prompt, none, a reflection) cannot vouch for this key's failed
  *   save by clearing that error, and a model refusal or a consent write elsewhere cannot undo a
@@ -285,8 +285,8 @@ export default function PromptDetail() {
   const onRecord = () => {
     if (recordDisabled) return;
     retake();
-    // How the tap went, so only a status it raised is spoken: onStart when the take is dispatched
-    // (on this tap, or later on the consent sheet's Accept), onRefused with the gate that refused it.
+    // How the tap went, so only a status it raised is spoken: onStart when the take is dispatched,
+    // onRefused with the gate that refused it.
     const onStart = () => noteRecordTap('dispatched');
     beginRecord(option.id, { promptText: option.text, subject: option.subject, promptKey: key, onStart, onRefused: noteRecordTap });
   };

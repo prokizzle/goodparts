@@ -5,6 +5,8 @@ import { NeedsYouSection } from '../NeedsYouSection';
 import { useJournalStore } from '../../../../store/journalStore';
 import { parsePromptPayload } from '../../../../supabase/promptPayload';
 import { offerMergeUndo } from '../../../part/mergeUndo';
+import * as Sentry from '@sentry/react-native';
+import { CollectionGrantRequiredError } from '../../../../services/collectionGrant';
 
 const mockPush = jest.fn();
 let mockOnline = true;
@@ -13,6 +15,12 @@ jest.mock('../../../../hooks/useNetworkStatus', () => ({ useNetworkStatus: () =>
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 jest.mock('../../../part/mergeUndo', () => ({ offerMergeUndo: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
+jest.mock('../../../consent/CollectionConsentNote', () => ({
+  CollectionConsentNoteAuto: () => {
+    const { Text } = require('react-native');
+    return <Text>collection note</Text>;
+  },
+}));
 const mockFocusLater = jest.fn((_ref: { current: unknown }) => () => undefined);
 jest.mock('../../../../utils/accessibilityFocus', () => ({
   focusAccessibilityLater: (ref: { current: unknown }) => mockFocusLater(ref),
@@ -194,6 +202,31 @@ describe('NeedsYouSection (GOO-941)', () => {
     expect(state.resolvePrompt).toHaveBeenCalledWith('rn', 'answered', 'u1');
     await press('Keep this name: The Hazy One. You won’t be asked again.');
     expect(state.resolvePrompt).toHaveBeenCalledWith('rn', 'dismissed', 'u1');
+  });
+
+  // GOO-918: a named merge or a rename needs the collection grant; the refusal is expected, so it is
+  // explained beside the switch and not reported.
+  it('explains a part merge refused for the grant beside the switch, without reporting it', async () => {
+    const refusal = new CollectionGrantRequiredError('missing');
+    setState({ mergeParts: jest.fn().mockRejectedValue(refusal) });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<NeedsYouSection />);
+    expect(screen.queryByText('collection note')).toBeNull();
+    await press('Merge Fixer and The Protector');
+    await act(async () => (alert.mock.calls[0][2] as AlertButton[])[1].onPress?.());
+    expect(screen.getByText(refusal.message)).toBeTruthy();
+    expect(screen.getAllByText('collection note')).toHaveLength(1);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
+  it('explains a rename refused for the grant beside the switch', async () => {
+    const refusal = new CollectionGrantRequiredError('missing');
+    setState({ renamePart: jest.fn().mockRejectedValue(refusal) });
+    await render(<NeedsYouSection />);
+    await press('Rename The Hazy One to The Unplugged Part');
+    expect(screen.getByText(refusal.message)).toBeTruthy();
+    expect(screen.getAllByText('collection note')).toHaveLength(1);
   });
 
   it('names being offline when an action fails without a connection, and keeps the card', async () => {

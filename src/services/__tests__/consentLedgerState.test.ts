@@ -45,6 +45,15 @@ describe('the disclosure hash', () => {
     );
     expect(row?.textSha256).toBe(CLOUD_DISCLOSURE_SHA256);
   });
+
+  // GOO-918: the consent covers storing and analysing the journal, not only transcription, so the
+  // title says so (Nick, 2026-10-08). Summary and full text are unchanged; the title alone moves
+  // the hash, and the new version re-asks every person once.
+  it('titles the collection consent as storing and analysing the journal, the hash covering it', () => {
+    expect(CLOUD_DISCLOSURE_TITLE).toBe('Store and analyse your journal in the cloud?');
+    expect(CLOUD_DISCLOSURE_TEXT.startsWith(`${CLOUD_DISCLOSURE_TITLE}\n\n`)).toBe(true);
+    expect(CLOUD_DISCLOSURE_SHA256).toBe('eab0d5c5760bdd1ea879061b3f516b0d694f3e6a27764e32cf4b9fbb43b36480');
+  });
 });
 
 describe('cloudConsentClientKey', () => {

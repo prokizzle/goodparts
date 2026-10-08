@@ -18,6 +18,9 @@ import { partRoleGlyph } from '../../src/components/partRoleGlyph';
 import { mentionTypeGlyph } from '../../src/components/mentionTypeGlyph';
 import { mentionSubtypeLabel, valenceLabel } from '../../src/components/mention/mentionLabel';
 import { RelationshipPicker } from '../../src/components/mention/RelationshipPicker';
+import { CollectionConsentNote } from '../../src/components/consent/CollectionConsentNote';
+import { useCollectionGrant } from '../../src/hooks/useCollectionGrant';
+import { isCollectionGrantRequired } from '../../src/services/collectionGrant';
 import { isRenameDirty, planRename } from '../../src/components/mention/mentionRename';
 import { roleCategoryToColor } from '../../src/design-tokens/colors';
 import { useJournalStore, type FSMention } from '../../src/store/journalStore';
@@ -104,6 +107,8 @@ export default function MentionDetail() {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [pickingRelationship, setPickingRelationship] = useState(false);
+  // GOO-918: a name or a relationship is never sent without the collection grant.
+  const collection = useCollectionGrant();
   // The rename RPC can still be in flight when the user swipes back, and setState on an
   // unmounted screen is a React warning plus a leak. Guarded rather than cancelled because
   // the request itself should still complete — the rename is wanted either way.
@@ -241,8 +246,11 @@ export default function MentionDetail() {
           },
         ],
       );
-    } catch {
+    } catch (error) {
       if (!mounted.current) return;
+      // Refused without the collection grant: nothing was sent, the editor keeps the typed name,
+      // and the inline note says why and offers the switch. No alert.
+      if (isCollectionGrantRequired(error)) return;
       Alert.alert('Rename failed', 'Could not rename this mention. Please try again.');
     } finally {
       if (mounted.current) setBusy(false);
@@ -356,6 +364,8 @@ export default function MentionDetail() {
           </View>
         </View>
 
+        <CollectionConsentNote gate={collection} />
+
         {mention.summary ? (
           <SurfaceCard style={styles.card}>
             <Text style={type.body}>{mention.summary}</Text>
@@ -368,6 +378,10 @@ export default function MentionDetail() {
         visible={pickingRelationship}
         personName={mention.name || mention.canonicalName}
         current={mention.relationship}
+        // Without the grant the choices are held and the note sits in the sheet, so typed words
+        // stay there until the switch is on (GOO-918).
+        blocked={collection.status !== 'granted'}
+        notice={<CollectionConsentNote gate={collection} />}
         onClose={() => setPickingRelationship(false)}
         onSelect={(value) => {
           setPickingRelationship(false);
@@ -387,7 +401,11 @@ export default function MentionDetail() {
                   : prev,
               );
             })
-            .catch(() => Alert.alert('Could not update', 'The relationship change did not save. Please try again.'));
+            .catch((error: unknown) => {
+              // Refused without the collection grant: the inline note says why. No alert.
+              if (isCollectionGrantRequired(error)) return;
+              Alert.alert('Could not update', 'The relationship change did not save. Please try again.');
+            });
         }}
       />
         {!editing && (

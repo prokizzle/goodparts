@@ -45,6 +45,11 @@ export interface EntrySubmitOptions {
    * Omitted, the action names the uid it started under.
    */
   expectedUid?: string | null;
+  /**
+   * The anonymous account a proven merge moved this take from (GOO-526). Its collection grant
+   * covers this one save, as it did at the drain's gate (GOO-918).
+   */
+  consentMergedFrom?: string;
 }
 
 export interface PipelineStatusRecord {

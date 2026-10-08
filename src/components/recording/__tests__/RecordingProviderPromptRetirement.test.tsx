@@ -110,15 +110,6 @@ jest.mock('../../../services/transcriptionPreference', () => ({
 jest.mock('../../PaywallView', () => ({ PaywallView: () => null }));
 jest.mock('../RecordModal', () => ({ RecordModal: () => null }));
 jest.mock('../RecordingSheet', () => ({ RecordingSheet: () => null }));
-jest.mock('../TranscriptionConsentModal', () => ({
-  TranscriptionConsentModal: ({ visible, onAccept, onDecline }: {
-    visible: boolean; onAccept: () => void; onDecline: () => void;
-  }) => {
-    const { Button, View } = require('react-native');
-    return visible ? <View><Button title="Accept" onPress={onAccept} /><Button title="Decline" onPress={onDecline} /></View> : null;
-  },
-}));
-
 function Controls() {
   const { beginRecord, takeInFlight } = useRecording();
   return (
@@ -199,13 +190,10 @@ it('retires nothing when a dispatched start never comes up', async () => {
   expect(mockRetire).not.toHaveBeenCalled();
 });
 
-it('retires the prompt of a take held for cloud consent and started on accept', async () => {
+it('retires the prompt of a cloud take started with no collection grant (GOO-918: no consent hold)', async () => {
   mockEngine = 'cloudAssemblyAI';
   await render(<RecordingProvider><Controls /></RecordingProvider>);
   await press('Answer s1');
-  expect(mockHandleMic).not.toHaveBeenCalled();
-
-  await press('Accept');
   expect(mockHandleMic).toHaveBeenCalledWith('s1', null, null, null);
   await recordThenStop();
   expect(mockRetire).toHaveBeenCalledTimes(1);
@@ -247,21 +235,6 @@ describe('a blocked start does not consume its prompt, even when a later free ta
     mockModelPhase = 'ready';
     await screen.rerender(<RecordingProvider><Controls /></RecordingProvider>);
     await press('Speak freely');
-    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null, null);
-    await recordThenStop();
-    expect(mockRetire).not.toHaveBeenCalled();
-  });
-
-  it('by a declined cloud consent', async () => {
-    mockEngine = 'cloudAssemblyAI';
-    await render(<RecordingProvider><Controls /></RecordingProvider>);
-    await press('Answer s1');
-    await press('Decline'); // drops the held s1 take
-    expect(mockHandleMic).not.toHaveBeenCalled();
-
-    // The free take asks again, and is accepted.
-    await press('Speak freely');
-    await press('Accept');
     expect(mockHandleMic).toHaveBeenCalledWith(null, null, null, null);
     await recordThenStop();
     expect(mockRetire).not.toHaveBeenCalled();
@@ -393,28 +366,14 @@ describe('the prompt the take in flight answers', () => {
     expect(activeKey()).toBe('none');
   });
 
-  it('is none while cloud consent holds the take, and the take’s key once Accept starts it', async () => {
+  it('is the take’s key at once for a cloud take with no collection grant (GOO-918)', async () => {
     mockEngine = 'cloudAssemblyAI';
     holdNativeStart();
     await render(<RecordingProvider><KeyedControls /></RecordingProvider>);
     await press('Answer s1');
-    expect(activeKey()).toBe('none');
-
-    await press('Accept');
 
     expect(mockHandleMic).toHaveBeenCalledWith('s1', null, 's1', null);
     expect(activeKey()).toBe('s1');
-  });
-
-  it('is none when the held take is declined', async () => {
-    mockEngine = 'cloudAssemblyAI';
-    await render(<RecordingProvider><KeyedControls /></RecordingProvider>);
-    await press('Answer s1');
-
-    await press('Decline');
-
-    expect(mockHandleMic).not.toHaveBeenCalled();
-    expect(activeKey()).toBe('none');
   });
 });
 
@@ -483,7 +442,7 @@ describe('with App Lock on, leaving the app unmounts the provider mid-take', () 
 });
 
 // beginRecord's onStart is how home and the prompt screen learn that a tap's take was dispatched,
-// on the tap itself or later on the consent sheet's Accept, so they can speak a start that then
+// on the tap itself, so they can speak a start that then
 // fails (GOO-726). Every screen test mocks beginRecord and runs onStart itself, so only this file
 // sees the provider run it. Keep onStart and both of its calls when rebasing onto GOO-725, which
 // adds promptKey beside it (FU Ruling 5).
@@ -546,38 +505,19 @@ describe('onStart runs exactly when a start is dispatched', () => {
     expect(onStart).not.toHaveBeenCalled();
   });
 
-  it('does not run while cloud consent holds the take, and runs once when Accept starts it', async () => {
+  it('runs on the tap for a cloud take with no collection grant: nothing holds it (GOO-918)', async () => {
     mockEngine = 'cloudAssemblyAI';
     await render(<RecordingProvider><StartControls /></RecordingProvider>);
     await press('Answer s1');
-    expect(dispatched).toBe(false);
-    expect(onStart).not.toHaveBeenCalled();
-
-    await press('Accept');
-
+    expect(dispatched).toBe(true);
     expect(mockHandleMic).toHaveBeenCalledWith('s1', null, null, null);
     expect(onStart).toHaveBeenCalledTimes(1);
-  });
-
-  it('never runs for a held take that is declined, even when the next take is accepted', async () => {
-    mockEngine = 'cloudAssemblyAI';
-    await render(<RecordingProvider><StartControls /></RecordingProvider>);
-    await press('Answer s1');
-    await press('Decline');
-    expect(onStart).not.toHaveBeenCalled();
-
-    // The next take asks again; its Accept must not run the declined take's callback.
-    await press('Record without a callback');
-    await press('Accept');
-
-    expect(mockHandleMic).toHaveBeenCalledWith(null, null, null, null);
-    expect(onStart).not.toHaveBeenCalled();
   });
 });
 
 // How a refused tap tells home and the prompt screen what to say (PR #554, Copilot): only the voice
-// model answers with a status. The paywall and the consent sheet are their own feedback, and a
-// status showing then is one an earlier take left.
+// model answers with a status. The paywall is its own feedback, and a status showing then is one an
+// earlier take left. Consent never refuses a tap (GOO-918).
 describe('onRefused says which gate refused the tap', () => {
   const onRefused = jest.fn();
   const onStart = jest.fn();
@@ -595,7 +535,6 @@ describe('onRefused says which gate refused the tap', () => {
   it.each([
     ['model', 'a voice model that is not ready', () => { mockModelPhase = 'checking'; }],
     ['paywall', 'the trial paywall', () => { mockTrialBlocked = true; }],
-    ['consent', 'the cloud consent sheet', () => { mockEngine = 'cloudAssemblyAI'; }],
   ])('runs once with %s when %s refuses the start', async (reason, _gate, block) => {
     block();
     await render(<RecordingProvider><RefusalControls /></RecordingProvider>);
@@ -608,14 +547,12 @@ describe('onRefused says which gate refused the tap', () => {
     expect(mockHandleMic).not.toHaveBeenCalled();
   });
 
-  it('does not run again when Accept starts the take the consent sheet held', async () => {
+  it('does not run for a cloud take with no collection grant, which starts (GOO-918)', async () => {
     mockEngine = 'cloudAssemblyAI';
     await render(<RecordingProvider><RefusalControls /></RecordingProvider>);
     await press('Answer s1');
 
-    await press('Accept');
-
-    expect(onRefused).toHaveBeenCalledTimes(1);
+    expect(onRefused).not.toHaveBeenCalled();
     expect(onStart).toHaveBeenCalledTimes(1);
   });
 
@@ -662,7 +599,7 @@ describe('a new attempt starts from no status', () => {
 
   it.each([
     ['the trial paywall', LEFTOVER, () => { mockTrialBlocked = true; }],
-    ['the cloud consent sheet', SAVE_FAILED, () => { mockEngine = 'cloudAssemblyAI'; }],
+    ['the trial paywall, over a failed save', SAVE_FAILED, () => { mockTrialBlocked = true; }],
   ])('shows nothing once %s refuses the tap', async (_gate, leftover, block) => {
     block();
     await renderWith(leftover);
@@ -751,13 +688,11 @@ describe('takeOutcomes', () => {
     expect(outcomes()).toEqual({});
   });
 
-  it('forgets a key when the consent sheet dispatches the held start for it', async () => {
+  it('forgets a key when a cloud take with no collection grant is dispatched for it (GOO-918)', async () => {
     mockEngine = 'cloudAssemblyAI';
     await render(<RecordingProvider><OutcomeControls /></RecordingProvider>);
     await settle('s1', false);
-    await press('Card s1'); // held behind the consent sheet: not a dispatch
-    expect(outcomes()).toEqual({ s1: 'failed' });
-    await press('Accept');
+    await press('Card s1');
     expect(mockHandleMic).toHaveBeenCalledWith('s1', null, 's1', null);
     expect(outcomes()).toEqual({});
   });
@@ -771,8 +706,7 @@ describe('takeOutcomes', () => {
   });
 });
 
-// GOO-786: a letter's addressee rides beginRecord's options to the flow, on the direct dispatch
-// and on the one the cloud-consent sheet resumes, exactly as the subject does.
+// GOO-786: a letter's addressee rides beginRecord's options to the flow, exactly as the subject does.
 describe('an unsent letter\'s addressee', () => {
   const addressee = { kind: 'to_self_future' as const };
   function LetterControls() {
@@ -786,12 +720,10 @@ describe('an unsent letter\'s addressee', () => {
     expect(mockHandleMic).toHaveBeenCalledWith(null, null, null, addressee);
   });
 
-  it('reaches handleMic when cloud consent held the take and Accept starts it', async () => {
+  it('reaches handleMic for a cloud take with no collection grant (GOO-918)', async () => {
     mockEngine = 'cloudAssemblyAI';
     await render(<RecordingProvider><LetterControls /></RecordingProvider>);
     await press('Write letter');
-    expect(mockHandleMic).not.toHaveBeenCalled();
-    await press('Accept');
     expect(mockHandleMic).toHaveBeenCalledWith(null, null, null, addressee);
   });
 });

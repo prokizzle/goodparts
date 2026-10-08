@@ -1,5 +1,5 @@
 /** The cloud disclosure a grant was given against; bump it when `CLOUD_DISCLOSURE_TEXT` changes. */
-export const CLOUD_CONSENT_VERSION = '2026-10-08';
+export const CLOUD_CONSENT_VERSION = '2026-10-08.2';
 
 export type TranscriptionChoice = 'cloud' | 'onDevice';
 
@@ -267,14 +267,6 @@ export function restoreGrant(pref: TranscriptionPreference, uid: string, at: num
   });
 }
 
-/** When `uid` consented to the current disclosure, or null: the record-time prompt's input. */
-export function cloudConsentGrantedAtFor(
-  pref: TranscriptionPreference,
-  uid: string | null,
-): number | null {
-  return ownGrant(pref, uid)?.at ?? null;
-}
-
 /** The owner a queued take carries, and the anonymous account a proven merge moved it from. */
 export interface TakeConsentOwner {
   readonly uid?: string | null;
@@ -311,12 +303,4 @@ export function resolveEffectiveEngine(input: {
   if (!input.cloudEnabled) return 'whisperOnDevice';
   if (input.choice === 'onDevice' && input.onDeviceSelectable !== false) return 'whisperOnDevice';
   return 'cloudAssemblyAI';
-}
-
-/** Just-in-time consent: prompt only before a first cloud upload with no prior consent. */
-export function shouldPromptCloudConsent(input: {
-  engine: EffectiveEngine;
-  consentGrantedAt: number | null;
-}): boolean {
-  return input.engine === 'cloudAssemblyAI' && input.consentGrantedAt === null;
 }

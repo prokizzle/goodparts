@@ -13,7 +13,7 @@ interface OnboardingFirstRecordingProps {
   onExploreFirst: () => void;
 }
 
-const copy = STEP_COPY[8];
+const copy = STEP_COPY[7];
 
 export function OnboardingFirstRecording({
   firstPart,

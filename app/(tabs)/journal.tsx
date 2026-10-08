@@ -278,8 +278,8 @@ export default function JournalTab() {
       // as subject_kind/subject_id. Distinct from the prompt id above, which only says which
       // question was answered and is deleted with the prompt row.
       subject: option?.subject ?? null,
-      // How the tap went, so only a status it raised is spoken: dispatched on this tap, or later
-      // on the consent sheet's Accept, whose start can fail as well; or the gate that refused it.
+      // How the tap went, so only a status it raised is spoken: dispatched on this tap, or the gate
+      // that refused it.
       onStart: () => noteRecordTap('dispatched'),
       onRefused: noteRecordTap,
     });

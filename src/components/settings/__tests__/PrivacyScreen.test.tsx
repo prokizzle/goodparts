@@ -44,6 +44,18 @@ jest.mock('../AnalyticsConsentRow', () => {
     },
   };
 });
+interface CollectionRowProps {
+  uid: string;
+  withdrawn: boolean | null;
+  busy?: boolean;
+  onTurnOff: () => void;
+  onTurnedOn: () => void;
+}
+const mockCollectionRow = jest.fn((_props: CollectionRowProps) => null);
+jest.mock('../CollectionConsentRow', () => ({
+  CollectionConsentRow: (props: CollectionRowProps) => mockCollectionRow(props),
+}));
+const collectionRow = () => mockCollectionRow.mock.lastCall?.[0] as CollectionRowProps;
 const mockLoadChatGpt = jest.fn(async (_uid: string) => [] as unknown[]);
 jest.mock('../../../services/chatgptConnection', () => ({
   loadChatGptGrants: (uid: string) => mockLoadChatGpt(uid),
@@ -100,8 +112,10 @@ describe('PrivacyScreen account-wide controls', () => {
     mockGetAccount.mockResolvedValue(ANONYMOUS);
     await render(<PrivacyScreen />);
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Withdraw future collection' })).toBeTruthy());
-    expect(screen.getByRole('button', { name: 'Withdraw optional sharing' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Withdraw optional sharing' })).toBeTruthy());
+    // GOO-918: collection is the consent toggle, which withdraws when turned off; no second control.
+    expect(screen.queryByRole('button', { name: 'Withdraw future collection' })).toBeNull();
+    expect(collectionRow()).toMatchObject({ uid: ANON_UID, withdrawn: false, busy: false });
     expect(screen.queryByText('Sign in to manage account controls')).toBeNull();
     expect(mockActive).toHaveBeenCalledWith(ANON_UID);
   });
@@ -118,7 +132,9 @@ describe('PrivacyScreen account-wide controls', () => {
   it('withdraws for an anonymous session pinned to the uid the user confirmed', async () => {
     mockGetAccount.mockResolvedValue(ANONYMOUS);
     await render(<PrivacyScreen />);
-    await fireEvent.press(await screen.findByRole('button', { name: 'Withdraw future collection' }));
+    await waitFor(() => expect(collectionRow()?.withdrawn).toBe(false));
+    await act(async () => collectionRow().onTurnOff());
+    expect(jest.mocked(Alert.alert).mock.calls.at(-1)?.[0]).toBe('Withdraw future collection?');
 
     confirmLastAlert();
 
@@ -140,13 +156,15 @@ describe('PrivacyScreen account-wide controls', () => {
     expect(mockForget).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['collection', 'Withdraw future collection'],
-    ['optional_sharing', 'Withdraw optional sharing'],
-  ])('closes the analytics gate at once on a %s withdrawal, then re-reads the ledger (GOO-776)', async (scope, label) => {
+  it.each(['collection', 'optional_sharing'])('closes the analytics gate at once on a %s withdrawal, then re-reads the ledger (GOO-776)', async (scope) => {
     mockGetAccount.mockResolvedValue(SIGNED_IN);
     await render(<PrivacyScreen />);
-    await fireEvent.press(await screen.findByRole('button', { name: label }));
+    if (scope === 'collection') {
+      await waitFor(() => expect(collectionRow()?.withdrawn).toBe(false));
+      await act(async () => collectionRow().onTurnOff());
+    } else {
+      await fireEvent.press(await screen.findByRole('button', { name: 'Withdraw optional sharing' }));
+    }
 
     confirmLastAlert();
 
@@ -180,7 +198,8 @@ describe('PrivacyScreen account-wide controls', () => {
 
     expect(mockPush).toHaveBeenCalledWith('/settings/sign-in');
     expect(mockActive).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Withdraw future collection' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Withdraw optional sharing' })).toBeNull();
+    expect(mockCollectionRow).not.toHaveBeenCalled();
   });
 
   it('shows the inline error and no controls when withdrawals cannot be read', async () => {
@@ -189,7 +208,9 @@ describe('PrivacyScreen account-wide controls', () => {
     await render(<PrivacyScreen />);
 
     expect(await screen.findByText(/couldn’t load your account controls/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Withdraw future collection' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Withdraw optional sharing' })).toBeNull();
+    // The collection toggle stays, with the withdrawals unknown: it can be turned off, not on.
+    expect(collectionRow()).toMatchObject({ uid: ANON_UID, withdrawn: null });
   });
 
   it('reports a failed withdrawal without claiming success', async () => {
@@ -212,6 +233,59 @@ describe('PrivacyScreen account-wide controls', () => {
 
     expect(mockPush).toHaveBeenCalledWith('/settings/privacy-request');
     expect(screen.getByRole('link', { name: 'Email a privacy request instead' })).toBeTruthy();
+  });
+});
+
+describe('PrivacyScreen collection toggle (GOO-918)', () => {
+  it('tells the toggle when a collection withdrawal is in force, ignoring a reinstated one', async () => {
+    mockGetAccount.mockResolvedValue(SIGNED_IN);
+    mockActive.mockResolvedValue([
+      { scope: 'collection', requestedAt: 'x', requestedBy: SIGNED_IN_UID, effectiveAt: 'x', reinstatedAt: null },
+    ]);
+    await render(<PrivacyScreen />);
+    await waitFor(() => expect(collectionRow()).toMatchObject({ uid: SIGNED_IN_UID, withdrawn: true }));
+
+    mockActive.mockResolvedValue([
+      { scope: 'optional_sharing', requestedAt: 'x', requestedBy: SIGNED_IN_UID, effectiveAt: 'x', reinstatedAt: null },
+    ]);
+    mockCollectionRow.mockClear();
+    await render(<PrivacyScreen />);
+    await waitFor(() => expect(collectionRow()).toMatchObject({ uid: SIGNED_IN_UID, withdrawn: false }));
+  });
+
+  it('re-reads the withdrawals and syncs the ledger once the toggle has turned collection on', async () => {
+    mockGetAccount.mockResolvedValue(SIGNED_IN);
+    await render(<PrivacyScreen />);
+    await waitFor(() => expect(collectionRow()?.withdrawn).toBe(false));
+
+    await act(async () => collectionRow().onTurnedOn());
+
+    await waitFor(() => expect(mockActive).toHaveBeenCalledTimes(2));
+    expect(mockSyncConsentLedger).toHaveBeenCalledWith(SIGNED_IN_UID);
+    expect(mockWithdraw).not.toHaveBeenCalled();
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  it('cancelling the withdrawal changes nothing', async () => {
+    mockGetAccount.mockResolvedValue(SIGNED_IN);
+    await render(<PrivacyScreen />);
+    await waitFor(() => expect(collectionRow()?.withdrawn).toBe(false));
+    await act(async () => collectionRow().onTurnOff());
+    expect(mockWithdraw).not.toHaveBeenCalled();
+    expect(mockForget).not.toHaveBeenCalled();
+  });
+
+  it('holds the toggle while a withdrawal is being changed', async () => {
+    mockGetAccount.mockResolvedValue(SIGNED_IN);
+    let finish: (at: string) => void = () => {};
+    mockWithdraw.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await render(<PrivacyScreen />);
+    await waitFor(() => expect(collectionRow()?.withdrawn).toBe(false));
+    await act(async () => collectionRow().onTurnOff());
+    await act(async () => confirmLastAlert());
+    await waitFor(() => expect(collectionRow().busy).toBe(true));
+    await act(async () => finish('2026-10-01T00:00:00Z'));
+    await waitFor(() => expect(collectionRow().busy).toBe(false));
   });
 });
 
@@ -311,7 +385,7 @@ describe('PrivacyScreen ChatGPT connection (GOO-901)', () => {
   it('never reads grants for an anonymous journal, or with no session', async () => {
     mockGetAccount.mockResolvedValue(ANONYMOUS);
     await render(<PrivacyScreen />);
-    await screen.findByRole('button', { name: 'Withdraw future collection' });
+    await screen.findByRole('button', { name: 'Withdraw optional sharing' });
     expect(screen.queryByText('ChatGPT')).toBeNull();
 
     mockGetAccount.mockResolvedValue(NO_SESSION);

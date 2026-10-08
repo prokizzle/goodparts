@@ -6,7 +6,7 @@ import {
   persistNetworkAttempt,
   persistMergedSubjectFallback,
 } from '../transcriptionPersistence';
-import { queueRuntime } from '../transcriptionQueueRuntime';
+import { queueRuntime, releaseHeldTranscript } from '../transcriptionQueueRuntime';
 import {
   addresseeForJob,
   defer as deferJob,
@@ -27,13 +27,17 @@ import {
 } from '../transcription/cloudAssemblyAI';
 import { normalizeRecordingError } from '../recordingUtils';
 import { LETTER_COPY } from '../../components/letter/letterCopy';
+import { isCollectionGrantRequired } from '../collectionGrant';
 import { drainStepForOwnership } from './ownership';
+import { deferForUnreadableAuthority, parkForConsent } from './gates';
 import { notifyFailed } from './notifications';
 import { registerReconnectDrain } from './network';
 import { scheduleTranscriptionRetry } from './workerControl';
 import type { DrainIteration } from './types';
 
 export async function handleTranscriptionFailure(job: TranscriptionJob, e: unknown): Promise<DrainIteration> {
+  // A refused grant keeps the transcript for the save's retry; any other failure starts over.
+  if (!isCollectionGrantRequired(e)) releaseHeldTranscript(job.jobId);
   if (queueRuntime.discardsInFlight.has(job.jobId)) {
     queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
     return 'continue';
@@ -43,6 +47,14 @@ export async function handleTranscriptionFailure(job: TranscriptionJob, e: unkno
     if (ownership !== 'proceed') return ownership;
     queueRuntime.queueState = parkJob(queueRuntime.queueState, job.jobId);
     return 'continue';
+  }
+  if (isCollectionGrantRequired(e)) {
+    // The save's own grant check refused it (GOO-918): the grant was withdrawn, or could not be
+    // read, between the drain's gate and the save. Nothing was sent, so the take waits exactly as
+    // it would have at the gate, never as a failure.
+    const ownership = drainStepForOwnership(job);
+    if (ownership !== 'proceed') return ownership;
+    return e.reason === 'missing' ? parkForConsent(job) : deferForUnreadableAuthority(job);
   }
   if (shouldRecoverMergedSubject(job, e)) {
     const ownership = drainStepForOwnership(job);

@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import { Alert, Modal } from 'react-native';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Modal } from 'react-native';
 import { useRecordingFlow } from '../../hooks/useRecordingFlow';
 import { useJournalStore } from '../../store/journalStore';
 import { resumeTranscriptionForSession } from '../../services/recording';
@@ -17,23 +17,12 @@ import { RecordingSheet } from './RecordingSheet';
 import { shouldShowRecordingSheet } from './recordingSheetState';
 import { formatRecordingDuration } from '../../services/recordingFlowMessages';
 import { isRecordingActive, markJobSubmitted, workerJobSignal } from '../../services/recording';
-import { TranscriptionConsentModal } from './TranscriptionConsentModal';
-import {
-  activeTranscriberId,
-  ON_DEVICE_TRANSCRIPTION_SELECTABLE,
-} from '../../services/transcription/registry';
-import { cloudConsentGrantedAtFor, shouldPromptCloudConsent } from '../../services/transcriptionPreferenceState';
-import {
-  bindUnboundCloudConsent,
-  cachedTranscriptionPreference,
-  saveCloudConsent,
-  saveTranscriptionChoice,
-} from '../../services/transcriptionPreference';
+import { activeTranscriberId } from '../../services/transcription/registry';
+import { bindUnboundCloudConsent } from '../../services/transcriptionPreference';
 import { syncConsentLedger } from '../../services/consentLedger';
 import { journalHistory, sessionSourceFor } from '../../services/funnelEventProps';
 import { trackFirstSessionCompleted, trackFirstSessionStarted } from '../../services/funnelMetrics';
 import type { PaywallSource, SessionSource } from '../../services/posthogEvents';
-import { declineCloudConsent } from './consentDecline';
 import { promptToRetire } from './promptRetirement';
 import { forgetTakeOutcome, settleTakeOutcome, type TakeOutcomes } from './takeOutcomes';
 import { useResetOnAccountChange } from '../../hooks/useResetOnAccountChange';
@@ -46,22 +35,21 @@ import { isEyesClosedRecordingEnabled } from '../../services/eyesClosedMode';
  * The gate that refused a record tap, as BeginRecordOptions.onRefused reports it:
  * - `model`: the on-device voice model is not ready. The provider raises its status (preparing,
  *   or a failed download) in the same render, and that status is the tap's only feedback.
- * - `paywall`: the trial is used up, and the paywall opens.
- * - `consent`: a cloud take has no consent yet, and the consent sheet opens holding the take.
- * The paywall and the consent sheet are their own feedback: neither raises a status.
+ * - `paywall`: the trial is used up, and the paywall opens. The paywall is its own feedback: it
+ *   raises no status.
+ * Consent never refuses a tap (GOO-918): a take with no collection grant records and is kept on
+ * the device, and its pending card offers the collection switch inline.
  */
-export type RecordRefusal = 'model' | 'paywall' | 'consent';
+export type RecordRefusal = 'model' | 'paywall';
 
 interface BeginRecordOptions {
-  /** Run when a fresh start is dispatched — gate + single-start guard passed — on the tap or
-   *  later on the consent sheet's Accept (home and the prompt screen speak a start that then
-   *  fails). Not run for a stop, a blocked gate, or an in-flight start. The async native start
-   *  may still fail afterward. */
+  /** Run when a fresh start is dispatched — gate + single-start guard passed — on the tap (home
+   *  and the prompt screen speak a start that then fails). Not run for a stop, a blocked gate, or
+   *  an in-flight start. The async native start may still fail afterward. */
   onStart?: () => void;
   /** Run when a gate refuses the tap, with the gate (RecordRefusal), so home and the prompt
    *  screen speak only a status the tap raised (PR #554). Not run for a stop, or for a start
-   *  already in flight: that take answers the tap. A take the consent sheet holds is refused
-   *  here on the tap, then reported through onStart if Accept starts it. */
+   *  already in flight: that take answers the tap. */
   onRefused?: (reason: RecordRefusal) => void;
   /**
    * The key of the prompt card this take answers (`promptOptionKey`), published as
@@ -109,8 +97,6 @@ interface RecordingContextValue {
    *  opts.onRefused says which gate blocked it. Every attempt past the single-start
    *  guard first clears the hint and error the last take left. */
   beginRecord: (promptId: string | null, opts?: BeginRecordOptions) => boolean;
-  /** Review consent for saved audio without starting a new recording. */
-  reviewCloudConsent: () => void;
   /** Open the reflect-record modal on a subject — an insight, part, mention or
    *  entry (GOO-317, generalised in GOO-375). */
   openReflectRecord: (subject: ReflectSubject) => void;
@@ -231,21 +217,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     setPaywallVisible(true);
   }, []);
   const [reflectSubject, setReflectSubject] = useState<ReflectSubject | null>(null);
-  const [consentVisible, setConsentVisible] = useState(false);
   const [hapticOnly, setHapticOnly] = useState(false);
-  // Non-null means this modal is for saved audio, never a request to start the mic.
-  const queuedConsentUidRef = useRef<string | null>(null);
-  const reviewCloudConsent = useCallback(() => {
-    const owner = useJournalStore.getState().uid;
-    if (!owner) return;
-    queuedConsentUidRef.current = owner;
-    setConsentVisible(true);
-  }, []);
-  // Why the last consent decline did not stick, shown on the record surface once the modal has
-  // closed. Cleared by the next record attempt, which asks again.
-  const [consentSaveError, setConsentSaveError] = useState<string | null>(null);
-  // Held while a decline's write is in flight; see declineCloudConsent.
-  const decliningRef = useRef(false);
   const startPendingRef = useRef(false);
   // Render-visible mirror of startPendingRef. The ref exists because the single-start
   // guard has to be readable SYNCHRONOUSLY inside beginRecord — a state read there would
@@ -257,10 +229,6 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     startPendingRef.current = v;
     setStartPendingState(v);
   }, []);
-  // The take (promptId + begin options) held while the cloud-consent modal is open, so
-  // the consent handlers can start it exactly as a normal dispatch would (incl. promptKey).
-  const pendingPromptIdRef = useRef<string | null>(null);
-  const pendingOptsRef = useRef<BeginRecordOptions | null>(null);
   // The prompt the in-flight take answers, held for the life of the take so the sheet can
   // echo it. State, not a ref: the sheet has to re-render when it is set.
   const [activePromptText, setActivePromptText] = useState<string | undefined>(undefined);
@@ -349,6 +317,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       subject: ReflectSubjectRef | null,
       ownerUid: string | null,
       addressee: UnsentLetterAddressee | null,
+      consentMergedFrom?: string,
     ) =>
       admitWhilePurchaseSyncs(
         () =>
@@ -363,6 +332,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
             // The account that recorded the take, so the server refuses the save if the
             // session has since moved to a different one (GOO-557).
             expectedUid: ownerUid,
+            // The grant the drain admitted a merged take on covers its save too (GOO-918).
+            consentMergedFrom,
           }),
         purchaseSync,
         workerJobSignal(jobId),
@@ -432,10 +403,6 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // effective engine. Cloud flag OFF ⇒ always whisper ⇒ unchanged behavior.
   const cloudEngine = activeTranscriberId() === 'cloudAssemblyAI';
   const { state: whisperPrep, retry: retryModel } = useWhisperModelPreparation(!cloudEngine);
-  // Force a re-render after a local transcription-choice change (the choice lives in a
-  // module cache, not React state), so `cloudEngine` + the whisper-prep hook above re-sync
-  // to the new engine — e.g. after a consent decline switches cloud → on-device.
-  const [, bumpChoice] = useReducer((n: number) => n + 1, 0);
   const model = recordModelStatus(whisperPrep);
 
   // Only surface the model's preparing/retry line AFTER the user taps record while it
@@ -477,9 +444,9 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     if (!recording && !startPending) setHapticOnly(false);
   }, [recording, startPending]);
 
-  // A normal tap and a consent-held tap both dispatch the same take. Keeping the mutable
-  // prompt state beside that one dispatch prevents one path from saving a differently-attributed
-  // take or leaving the previous card's outcome visible.
+  // Every start goes through this one dispatch. Keeping the mutable prompt state beside it
+  // prevents a start from saving a differently-attributed take or leaving the previous card's
+  // outcome visible.
   const dispatchStart = useCallback(
     (promptId: string | null, opts?: BeginRecordOptions | null) => {
       setStartPending(true);
@@ -518,12 +485,10 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       // echo — and on stop retire — a prompt that take never answered (GOO-729).
       if (isRecordingActive()) return false;
       // A new attempt starts from no status; it gets its own outcome. The hint or error the last
-      // take or start left (an auto-stop, the time-limit warning, a failed save) and the line a
-      // failed consent decline left are not this attempt's. Kept, they would be drawn under the
-      // control just tapped, and would hide the voice model's status behind them. The paywall
-      // and the consent sheet raise no status, so after them nothing shows (PR #554).
+      // take or start left (an auto-stop, the time-limit warning, a failed save) is not this
+      // attempt's. Kept, it would be drawn under the control just tapped, and would hide the voice
+      // model's status behind it. The paywall raises no status, so after it nothing shows (PR #554).
       clearStatus();
-      setConsentSaveError(null);
 
       // The cloud engine records without a local model; only the on-device engine
       // needs whisper ready before starting a take.
@@ -538,9 +503,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         return false;
       }
 
-      // Trial gate BEFORE the consent gate: a trial-blocked user must hit the paywall,
-      // never the consent modal (else they could start a take from the modal handlers
-      // without ever passing the trial check). The gate fails OPEN while RC is
+      // The trial gate. It fails OPEN while RC is
       // unsettled OR the catalog never loaded (GOO-484): a paywall with nothing to
       // sell is a hard lock, and the server's trial_exhausted backstop still enforces
       // the limit — a rejected take lands on a failed card with its WAV retained.
@@ -558,29 +521,9 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         return false;
       }
 
-      // Just-in-time consent safety net: a cloud upload with no recorded consent
-      // (residual case — onboarding/Settings are the primary consent surfaces). Hold the
-      // take (promptId + opts) until the user answers the modal; the consent handlers
-      // start it, recording its prompt just like a normal dispatch.
-      if (
-        cloud &&
-        shouldPromptCloudConsent({
-          engine: 'cloudAssemblyAI',
-          // The signed-in account's own grant (GOO-654): another account's consent on this
-          // device does not cover this one, which sees the disclosure and answers for itself.
-          consentGrantedAt: cloudConsentGrantedAtFor(
-            cachedTranscriptionPreference(),
-            useJournalStore.getState().uid,
-          ),
-        })
-      ) {
-        queuedConsentUidRef.current = null;
-        pendingPromptIdRef.current = promptId;
-        pendingOptsRef.current = opts ?? null;
-        setConsentVisible(true);
-        opts?.onRefused?.('consent');
-        return false;
-      }
+      // No consent gate here (GOO-918): recording works without the collection grant. The take is
+      // kept on the device, the drain parks it as consent-waiting for every engine, and its
+      // pending card offers the collection switch inline. Nothing leaves the phone until then.
       dispatchStart(promptId, opts);
       return true;
     },
@@ -602,86 +545,15 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   );
   const showPaywall = openPaywall;
 
-  // Resolve the consent modal by starting the held take. Accept stamps consent and
-  // records via cloud; decline switches to on-device and records with whisper (the
-  // background worker downloads the model on demand if it isn't present yet).
-  const handleConsentAccept = useCallback(() => {
-    // A decline still being written owns the modal: its choice is already in the cache, so a
-    // take started here would be drained on-device under a consent the user just gave.
-    if (decliningRef.current) return;
-    setConsentVisible(false);
-    if (queuedConsentUidRef.current !== null) {
-      const owner = queuedConsentUidRef.current;
-      if (owner !== useJournalStore.getState().uid) return;
-      void saveCloudConsent(owner, Date.now(), 'app_queued_prompt').then((saved) => {
-        if (!saved) Alert.alert('Couldn’t save your OK', 'Your recording is still waiting. Please try again.');
-      });
-      return;
-    }
-    // Not awaited: the user consented to this take here, and the take goes ahead either way. A
-    // write that fails only rolls the stamp back, so the next cloud take asks again.
-    // For the account signed in now, which is the one that saw the disclosure (GOO-654).
-    void saveCloudConsent(useJournalStore.getState().uid, Date.now(), 'app_record_prompt');
-    const promptId = pendingPromptIdRef.current;
-    const opts = pendingOptsRef.current;
-    pendingPromptIdRef.current = null;
-    pendingOptsRef.current = null;
-    dispatchStart(promptId, opts);
-  }, [dispatchStart]);
-
-  const handleConsentDecline = useCallback(() => {
-    if (queuedConsentUidRef.current !== null) {
-      setConsentVisible(false);
-      return; // Keep the saved take parked; declining never deletes its audio.
-    }
-    // v1 (GOO-574): with on-device not selectable there is no second engine to fall back to.
-    // Writing the on-device choice anyway would store a preference the resolver ignores, leave
-    // consent unstamped, and re-open this modal on the next record tap — a loop with no exit.
-    // So decline means "not this take": drop the held take and record nothing. The next tap
-    // asks again, which is what the failed-write path already does.
-    if (!ON_DEVICE_TRANSCRIPTION_SELECTABLE) {
-      setConsentVisible(false);
-      pendingPromptIdRef.current = null;
-      pendingOptsRef.current = null;
-      setStartPending(false);
-      setConsentSaveError(null);
-      return;
-    }
-    // Decline → transcribe on-device from now on. The whisper model may still need to
-    // download, so don't start a take with no feedback: clear the held take, free the
-    // start guard, surface the existing "getting ready" hint, and force a re-render so the
-    // model-prep hook re-enables for the now-effective whisper engine. The user records
-    // once it's ready.
-    //
-    // The modal stays up, and Accept is ignored, until the choice is written; once it settles
-    // the modal closes and the held take is dropped either way (see declineCloudConsent). A
-    // failure is said on the record surface, and the next record tap asks again.
-    void declineCloudConsent(decliningRef, {
-      save: () => saveTranscriptionChoice('onDevice'),
-      settle: (saveError) => {
-        setConsentVisible(false);
-        pendingPromptIdRef.current = null;
-        pendingOptsRef.current = null;
-        setStartPending(false);
-        setConsentSaveError(saveError);
-        // Nothing was stored, so the engine is still cloud: no model to prepare, no re-render.
-        if (saveError) return;
-        setRecordBlockedByModel(true);
-        bumpChoice();
-      },
-    });
-  }, [setStartPending]);
-
   // Surface the model's preparing/retry line through the same hint/error channel the
   // record surfaces already render — but ONLY once the user has tapped record while it
   // wasn't ready, so the idle footer stays quiet on launch. Live recording-flow
   // messages always take precedence.
   const showModelStatus = recordBlockedByModel && !model.ready;
-  const mergedError = error ?? consentSaveError ?? (showModelStatus ? model.error : null);
+  const mergedError = error ?? (showModelStatus ? model.error : null);
   const mergedHint = hint ?? (showModelStatus ? model.hint : null);
 
-  // The flow's own `error`, never mergedError: the model status and the consent line are never a
-  // save's error. One provider speaks, so home and the prompt screen do not each say it.
+  // The flow's own `error`, never mergedError: the model status is never a save's error. One provider speaks, so home and the prompt screen do not each say it.
   useFailedSaveAnnouncement(failedSaves, { error, takeInFlight, reflectModalOpen: reflectSubject !== null });
   // The voice model failing to prepare after a tap was already answered (with "preparing"): the
   // footer shows its error, and no tap is left to speak it (GOO-754). Counted when the error itself
@@ -695,7 +567,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     if (showModelStatus && model.error !== null && model.error !== previous) setModelFailures((n) => n + 1);
   }, [model.error, showModelStatus]);
   useFailedSaveAnnouncement(modelFailures, {
-    // Only while the footer shows it: a take's own error or the consent line comes first there.
+    // Only while the footer shows it: a take's own error comes first there.
     error: mergedError === model.error ? mergedError : null,
     takeInFlight,
     reflectModalOpen: reflectSubject !== null,
@@ -717,18 +589,17 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       error: mergedError,
       hint: mergedHint,
       beginRecord,
-      reviewCloudConsent,
       openReflectRecord,
       takeInFlight,
       showPaywall,
       activePromptText,
       activePromptKey: takeInFlight ? activePromptKey : null,
       handoffBlocked:
-        takeInFlight || paywallVisible || !!reflectSubject || consentVisible,
+        takeInFlight || paywallVisible || !!reflectSubject,
       takeOutcomes,
       handOffRecordTap,
     }),
-    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, reviewCloudConsent, openReflectRecord, takeInFlight, showPaywall, activePromptText, activePromptKey, paywallVisible, reflectSubject, consentVisible, takeOutcomes, handOffRecordTap],
+    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, openReflectRecord, takeInFlight, showPaywall, activePromptText, activePromptKey, paywallVisible, reflectSubject, takeOutcomes, handOffRecordTap],
   );
 
   return (
@@ -769,11 +640,6 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
           onStop={() => void stop()}
         />
       ) : null}
-      <TranscriptionConsentModal
-        visible={consentVisible}
-        onAccept={handleConsentAccept}
-        onDecline={handleConsentDecline}
-      />
     </RecordingContext.Provider>
   );
 }

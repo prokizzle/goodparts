@@ -1,6 +1,5 @@
-import React from 'react';
 import { AccessibilityInfo } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import JournalTab from '../../../../app/(tabs)/journal';
 import {
   IDLE_RECORDING,
@@ -9,7 +8,6 @@ import {
   mockHandOffRecordTap,
   mockHome,
   refuseStart,
-  type BeginRecordOpts,
 } from './journalTabMocks';
 import { beforeEachJournalTab, speakFreely } from './journalTabHarness';
 
@@ -77,31 +75,6 @@ describe('JournalTab, a blocked start is announced', () => {
     expect(announce).toHaveBeenLastCalledWith('Could not start recording');
   });
 
-  // The consent sheet holds the take, so the tap itself is refused with nothing to say. The
-  // sheet's Accept dispatches it later through opts.onStart, and a start that then fails must
-  // still be spoken.
-  it('announces the error a take the consent sheet held fails with, after Accept', async () => {
-    let held: BeginRecordOpts | undefined;
-    mockBeginRecord.mockImplementation((_id, opts) => {
-      held = opts;
-      return refuseStart('consent', opts);
-    });
-    await render(<JournalTab />);
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Record: Prompt a' }));
-    // Accept dispatches the held take: in flight from this render, as on a tap.
-    await act(async () => {
-      mockHome.recording = { ...IDLE_RECORDING, takeInFlight: true };
-      held?.onStart?.();
-    });
-    expect(announce).not.toHaveBeenCalled();
-    mockHome.recording = { ...IDLE_RECORDING, error: 'Could not start recording' };
-    await screen.rerender(<JournalTab />);
-
-    expect(announce).toHaveBeenCalledTimes(1);
-    expect(announce).toHaveBeenLastCalledWith('Could not start recording');
-  });
-
   it('announces nothing for a status no tap on home raised', async () => {
     mockHome.recording = { ...IDLE_RECORDING, hint: HINT };
     await render(<JournalTab />);
@@ -110,13 +83,13 @@ describe('JournalTab, a blocked start is announced', () => {
     expect(announce).not.toHaveBeenCalled();
   });
 
-  // PR #554 (Copilot): the paywall and the consent sheet raise no status, so the status in the
+  // PR #554 (Copilot): the paywall raises no status (consent never refuses a tap, GOO-918), so the status in the
   // render after the tap is whatever an earlier take left. Spoken, it answers a tap it is not
   // about and talks over the sheet. (The provider now also clears it as the attempt begins; this
   // mock keeps it, so the screen's own rule is what is tested.)
   it.each([
     ['the paywall', 'paywall', { hint: 'Recording stopped because GoodParts was interrupted. Saving your entry…' }],
-    ['the consent sheet', 'consent', { error: 'Could not save your recording. Try again.' }],
+    ['the paywall, over a failed save', 'paywall', { error: 'Could not save your recording. Try again.' }],
   ])('announces nothing when %s refuses the tap, whatever an earlier take left', async (_by, reason, leftover) => {
     mockHome.recording = { ...IDLE_RECORDING, ...leftover };
     mockBeginRecord.mockImplementation((_id, opts) => refuseStart(reason, opts));

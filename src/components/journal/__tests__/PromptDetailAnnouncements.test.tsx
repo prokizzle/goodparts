@@ -7,7 +7,6 @@ import {
   mockHandOffRecordTap,
   mockRecordingStore,
   refuseStart,
-  type BeginRecordOpts,
 } from './promptDetailMocks';
 import { SAVE_FAILED, beforeEachPromptDetail, recordButton, renderScreen } from './promptDetailHarness';
 
@@ -84,40 +83,13 @@ describe('PromptDetail, recording', () => {
     expect(announce).not.toHaveBeenCalled();
   });
 
-  // The consent sheet holds the take, so the tap is refused with nothing to say yet; its Accept
-  // dispatches the take through opts.onStart, and a start that then fails is still spoken.
-  it('announces the error a take the consent sheet held fails with, after Accept', async () => {
-    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
-    let held: BeginRecordOpts | undefined;
-    mockBeginRecord.mockImplementation((_id, opts) => {
-      held = opts;
-      return refuseStart('consent', opts);
-    });
-    pinDay(() => true);
-    await renderScreen();
-
-    await fireEvent.press(recordButton());
-    // Accept dispatches the held take: in flight from this render, as on a tap.
-    await act(async () => {
-      mockRecordingStore.setState({ takeInFlight: true, activePromptKey: 'daily' });
-      held?.onStart?.();
-    });
-    expect(announce).not.toHaveBeenCalled();
-    await act(async () =>
-      mockRecordingStore.setState({ error: 'Could not start recording', takeInFlight: false, activePromptKey: null }),
-    );
-
-    expect(announce).toHaveBeenCalledTimes(1);
-    expect(announce).toHaveBeenLastCalledWith('Could not start recording');
-  });
-
-  // PR #554 (Copilot): the paywall and the consent sheet raise no status, so what shows under
+  // PR #554 (Copilot): the paywall raises no status (consent never refuses a tap, GOO-918), so what shows under
   // Record in the render after the tap is what an earlier take left. It is not this tap's to
   // speak. (The provider now also clears it as the attempt begins; this mock keeps it, so the
   // screen's own rule is what is tested.)
   it.each([
     ['the paywall', 'paywall', { hint: 'Recording stopped because GoodParts was interrupted. Saving your entry…' }],
-    ['the consent sheet', 'consent', { error: SAVE_FAILED }],
+    ['the paywall, over a failed save', 'paywall', { error: SAVE_FAILED }],
   ])('announces nothing when %s refuses the tap, whatever an earlier take left', async (_by, reason, leftover) => {
     const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
     mockRecordingStore.setState(leftover);

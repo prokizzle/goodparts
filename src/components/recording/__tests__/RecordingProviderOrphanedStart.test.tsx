@@ -74,7 +74,6 @@ jest.mock('../RecordModal', () => ({
   },
 }));
 jest.mock('../RecordingSheet', () => ({ RecordingSheet: () => null }));
-jest.mock('../TranscriptionConsentModal', () => ({ TranscriptionConsentModal: () => null }));
 
 /** The prompt screen's Record, wired as app/prompt/[key].tsx wires it. */
 function PromptScreen() {

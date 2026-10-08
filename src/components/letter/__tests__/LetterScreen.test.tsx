@@ -7,6 +7,9 @@ import { useJournalStore } from '../../../store/journalStore';
 import { confirmDestructive } from '../../primitives/confirmDestructive';
 import { SAVE_GATE_MESSAGE } from '../../../services/recordingFlowMessages';
 import { LETTER_COPY } from '../letterCopy';
+import { CONSENT_ROW_LABEL } from '../../consent/consentToggleCopy';
+import { COLLECTION_NOTE_COPY } from '../../consent/collectionNoteCopy';
+import { CollectionGrantRequiredError } from '../../../services/collectionGrant';
 
 // GOO-787: the unsent-letter flow, end to end. Choose who, write or record, and it is saved to the
 // journal. Nothing is written before Save or before a take stops, and nothing sends or shares it.
@@ -67,6 +70,22 @@ jest.mock('../../visit/VisitButton', () => ({ VisitButton: (props: unknown) => m
 jest.mock('../../primitives/confirmDestructive', () => ({ confirmDestructive: jest.fn() }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 jest.mock('../../../services/crisisResourceLink', () => ({ openCrisisResource: jest.fn() }));
+// GOO-918: the collection gate, as each screen sees it. Granted unless a test says otherwise.
+const mockGate: {
+  status: 'granted' | 'missing' | 'unknown' | 'checking';
+  check: jest.Mock;
+  grant: jest.Mock;
+  granting: boolean;
+  grantFailed: boolean;
+} = {
+  status: 'granted',
+  check: jest.fn(async () => mockGate.status),
+  grant: jest.fn(async () => true),
+  granting: false,
+  grantFailed: false,
+};
+jest.mock('../../../hooks/useCollectionGrant', () => ({ useCollectionGrant: () => mockGate }));
+jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 jest.mock('../../../services/openExternalLink', () => ({
   createLinkTaps: () => ({ open: jest.fn(async () => 'system'), cancel: jest.fn() }),
 }));
@@ -144,6 +163,7 @@ beforeEach(() => {
   mockUseSupabase = true;
   mockParams = {};
   mockGranted = true;
+  mockGate.status = 'granted';
   jest.spyOn(Date, 'now').mockImplementation(() => OPENED);
   addEntry = jest.fn().mockResolvedValue('entry-1');
   beginRecord = jest.fn(() => true);
@@ -324,6 +344,52 @@ describe('a typed letter', () => {
     await fireEvent.press(saveButton());
     await fireEvent.press(button(LETTER_COPY.saving));
     expect(addEntry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a typed letter without the collection grant (GOO-918)', () => {
+  const collectionSwitch = () => screen.getByRole('switch', { name: CONSENT_ROW_LABEL.collection });
+
+  it('shows the inline note, sends nothing on Save and keeps the words; once granted, Save sends', async () => {
+    mockGate.status = 'missing';
+    await toCritic();
+    await fireEvent.changeText(letterField(), FIVE);
+    expect(screen.getByText(COLLECTION_NOTE_COPY.missing)).toBeTruthy();
+    await fireEvent.press(saveButton());
+    expect(mockGate.check).toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
+    expect(letterField().props.value).toBe(FIVE);
+    expect(letterField().props.editable).not.toBe(false);
+
+    await fireEvent(collectionSwitch(), 'valueChange', true);
+    expect(mockGate.grant).toHaveBeenCalledTimes(1);
+    mockGate.status = 'granted';
+    await fireEvent.press(saveButton());
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry.mock.calls[0][0]).toBe(FIVE);
+  });
+
+  it('says it could not check, and sends nothing, while the grant is unknown', async () => {
+    mockGate.status = 'unknown';
+    await toCritic();
+    await fireEvent.changeText(letterField(), FIVE);
+    await fireEvent.press(saveButton());
+    expect(screen.getByText(COLLECTION_NOTE_COPY.unknown)).toBeTruthy();
+    expect(addEntry).not.toHaveBeenCalled();
+  });
+
+  it('keeps the letter a draft when the store refuses it for the grant', async () => {
+    addEntry.mockRejectedValueOnce(new CollectionGrantRequiredError('missing'));
+    await toCritic();
+    await fireEvent.changeText(letterField(), FIVE);
+    await fireEvent.press(saveButton());
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(LETTER_COPY.failedRetry)).toBeNull();
+    expect(letterField().props.value).toBe(FIVE);
+    expect(letterField().props.editable).not.toBe(false);
+    await fireEvent.press(saveButton());
+    expect(addEntry).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText(LETTER_COPY.savedTitle)).toBeTruthy();
   });
 });
 

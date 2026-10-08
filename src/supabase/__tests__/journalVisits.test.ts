@@ -15,7 +15,19 @@ jest.mock('../config', () => ({
 // The barrel also loads journalWithdrawals, whose real Sentry import leaves a timer running.
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn(), captureMessage: jest.fn() }));
 
+jest.mock('../../services/collectionGrant', () => {
+  const actual = jest.requireActual('../../services/collectionGrant');
+  const collectionGrantStatus = jest.fn();
+  // The real refusal, over the mocked status (the real one would read device storage).
+  const requireCollectionGrant = async (uid: string | null, options = {}) => {
+    const status = await collectionGrantStatus(uid, options);
+    if (status !== 'granted') throw new actual.CollectionGrantRequiredError(status);
+  };
+  return { ...actual, collectionGrantStatus, requireCollectionGrant };
+});
+
 import * as Sentry from '@sentry/react-native';
+import { CollectionGrantRequiredError, collectionGrantStatus } from '../../services/collectionGrant';
 
 import {
   createPartVisit,
@@ -82,7 +94,30 @@ function callerHeader(call: FakeCall): unknown {
   return call.ops.find(([m, args]) => m === 'setHeader' && args[0] === EXPECTED_CALLER_HEADER)?.[1][1];
 }
 
-beforeEach(() => mockFake.reset());
+beforeEach(() => {
+  mockFake.reset();
+  jest.mocked(collectionGrantStatus).mockReset().mockResolvedValue('granted');
+});
+
+describe('creating a Visit without the collection grant (GOO-918)', () => {
+  const creators = [
+    ['part Visit', () => createPartVisit(INPUT, 'u1')],
+    ['self-finding practice', () => createSelfFindingVisit(SELF_INPUT, 'u1')],
+  ] as const;
+
+  it.each(creators)('refuses a %s before any network call when the grant is missing', async (_kind, create) => {
+    jest.mocked(collectionGrantStatus).mockResolvedValue('missing');
+    await expect(create()).rejects.toBeInstanceOf(CollectionGrantRequiredError);
+    expect(collectionGrantStatus).toHaveBeenCalledWith('u1', {});
+    expect(mockFake.calls).toHaveLength(0);
+  });
+
+  it.each(creators)('refuses a %s while the grant cannot be checked', async (_kind, create) => {
+    jest.mocked(collectionGrantStatus).mockResolvedValue('unknown');
+    await expect(create()).rejects.toMatchObject({ reason: 'unknown' });
+    expect(mockFake.calls).toHaveLength(0);
+  });
+});
 
 it('is served from the journal barrel, which is the path tests mock', () => {
   expect(journal.createPartVisit).toBe(createPartVisit);

@@ -15,6 +15,7 @@ import { partMergeActionOptions } from '../../src/components/part/mergeActionOpt
 import { useMergeCandidateActions } from '../../src/components/part/useMergeCandidateActions';
 import { InlineError } from '../../src/components/primitives';
 import { useRenameSuggestionActions } from '../../src/components/settings/useRenameSuggestionActions';
+import { CollectionConsentNoteAuto } from '../../src/components/consent/CollectionConsentNote';
 import {
   KEEP_SEPARATE,
   KEEP_THIS_NAME,
@@ -237,6 +238,11 @@ export default function PartsSettingsScreen() {
 
   return (
     <SettingsScreen title="Parts" subtitle={subtitle}>
+      {/* A rename, or a merge under a name, sends the name: without the collection grant it is
+          refused (GOO-918). One switch covers both sections. */}
+      {duplicates.length > 0 || renameSuggestions.length > 0 ? (
+        <CollectionConsentNoteAuto style={styles.collectionNote} />
+      ) : null}
       {duplicates.length > 0 && (
         <>
           <Text style={[type.sectionEyebrow, styles.dupHeader, { color: colors.textSecondary }]}>
@@ -385,6 +391,7 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
     marginLeft: Spacing.xs,
   },
+  collectionNote: { marginBottom: Spacing.sm },
   dupRow: {
     paddingVertical: Spacing.lg,
     paddingHorizontal: Spacing.lg,

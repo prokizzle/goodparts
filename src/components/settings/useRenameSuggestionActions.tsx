@@ -9,6 +9,7 @@ import { DISMISS_FAILED, PART_MERGE_FAILED } from '../part/mergeActionOptions';
 import { actionDoneAnnouncement } from '../activity/needsYou/needsYouCopy';
 import { RENAME_CONFLICT, RENAME_FAILED, renameCollisionAlert } from './renameCollisionAlert';
 import type { RenameSuggestion } from './renamePrompts';
+import { isCollectionGrantRequired } from '../../services/collectionGrant';
 
 type Named = { id: string; name: string };
 
@@ -26,6 +27,8 @@ export function useRenameSuggestionActions<P extends Named>(suggestion: RenameSu
   const undoMerge = useJournalStore((s) => s.undoMerge);
   const [busy, setBusy] = useState<'rename' | 'dismiss' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The last rename (or its merge) was refused for the collection grant (GOO-918).
+  const [grantRefused, setGrantRefused] = useState(false);
   const { prompt, part, suggestedName } = suggestion;
 
   // Retiring the prompt is best-effort cleanup, not part of the rename's success — the worker
@@ -40,6 +43,7 @@ export function useRenameSuggestionActions<P extends Named>(suggestion: RenameSu
     if (busy) return;
     setBusy('rename');
     setError(null);
+    setGrantRefused(false);
     // Captured before `part.id` is sent: the rename, its collision Alert and the merge that
     // Alert offers can each finish after an account switch, and must then not act on the
     // previous account's part through the new account's writes.
@@ -75,7 +79,11 @@ export function useRenameSuggestionActions<P extends Named>(suggestion: RenameSu
           const told = await offerMergeUndo(otherId, { getUndoableMerge, undoMerge });
           if (!told) AccessibilityInfo.announceForAccessibility(actionDoneAnnouncement('merge'));
         } catch (e) {
-          if (session.isCurrent() && !isSessionMismatch(e)) setError(PART_MERGE_FAILED);
+          // A refusal for the collection grant (GOO-918) sent nothing, and says so.
+          if (session.isCurrent() && !isSessionMismatch(e)) {
+            setError(isCollectionGrantRequired(e) ? e.message : PART_MERGE_FAILED);
+            setGrantRefused(isCollectionGrantRequired(e));
+          }
         } finally {
           setBusy(null);
         }
@@ -87,8 +95,10 @@ export function useRenameSuggestionActions<P extends Named>(suggestion: RenameSu
         onMerge: () => void runMerge(),
       });
       Alert.alert(alert.title, alert.message, alert.buttons, alert.options);
-    } catch {
-      setError(RENAME_FAILED);
+    } catch (e) {
+      // A refusal for the collection grant (GOO-918) sent nothing, and says so.
+      setError(isCollectionGrantRequired(e) ? e.message : RENAME_FAILED);
+      setGrantRefused(isCollectionGrantRequired(e));
       setBusy(null);
     }
   };
@@ -99,6 +109,7 @@ export function useRenameSuggestionActions<P extends Named>(suggestion: RenameSu
     if (!session.isCurrent()) return;
     setBusy('dismiss');
     setError(null);
+    setGrantRefused(false);
     try {
       await resolvePrompt(prompt.id, 'dismissed', session.uid);
       AccessibilityInfo.announceForAccessibility(actionDoneAnnouncement('dismissName'));
@@ -111,5 +122,5 @@ export function useRenameSuggestionActions<P extends Named>(suggestion: RenameSu
     }
   };
 
-  return { busy, error, onRename, onDismiss };
+  return { busy, error, grantRefused, onRename, onDismiss };
 }

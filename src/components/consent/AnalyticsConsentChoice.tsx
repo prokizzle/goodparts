@@ -30,8 +30,8 @@ function openHealthPrivacy() {
 /**
  * The analytics disclosure Nick signed (GOO-969), word for word, and its two answers. Allow and
  * Not now share one style, so neither is the more prominent (analyticsConsentStyles.ts), and they
- * stack so each keeps its full width at any text size. Used by the onboarding step, the Privacy &
- * data toggle and the ask after a claim; the caller decides what each answer does.
+ * stack so each keeps its full width at any text size. Used by the Privacy & data toggle and the
+ * ask after a claim (onboarding uses a toggle row, GOO-918); the caller decides what each answer does.
  */
 export function AnalyticsConsentChoice({ onAllow, onNotNow, busy = false }: AnalyticsConsentChoiceProps) {
   const { colors, type } = useTheme();

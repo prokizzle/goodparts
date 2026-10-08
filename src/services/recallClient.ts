@@ -15,6 +15,7 @@ import { requireSupabaseSession, supabase } from '../supabase/config';
 import { EXPECTED_CALLER_HEADER } from '../supabase/expectedCaller';
 import type { RecallFetch } from './recallOutcome';
 import { type RecallRequestBody, recallFetchFromInvoke } from './recallRequest';
+import { requireCollectionGrant } from './collectionGrant';
 
 /** How long the app waits for an answer: past the server's 22-second deadline. */
 export const RECALL_CLIENT_TIMEOUT_MS = 30_000;
@@ -32,6 +33,9 @@ export async function askJournal(body: RecallRequestBody, expectedUid: string | 
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    // The question is journal text the server answers from the journal: never sent without the
+    // collection grant (GOO-918). A refusal comes back as a failed fetch, like every other failure.
+    await requireCollectionGrant(expectedUid);
     await requireSupabaseSession();
     const invoked = supabase.functions.invoke('recall-answer', {
       body,

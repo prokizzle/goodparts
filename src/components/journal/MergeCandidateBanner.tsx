@@ -9,6 +9,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useJournalStore } from '../../store/journalStore';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { InlineError } from '../primitives/InlineError';
+import { CollectionConsentNoteAuto } from '../consent/CollectionConsentNote';
 import { SectionLink } from '../primitives/SectionHead';
 import { selectMergeCandidates } from '../part/mergeCandidates';
 import { DISMISS_FAILED, PART_MERGE_FAILED, partMergeActionOptions } from '../part/mergeActionOptions';
@@ -66,7 +67,7 @@ export function MergeCandidateBanner() {
   if (!candidate) return null;
 
   const { primary, secondary } = candidate;
-  const { busy, error, onMerge, onDismiss } = actions;
+  const { busy, error, grantRefused, onMerge, onDismiss } = actions;
   const reason = promptReason(candidate.prompt);
 
   return (
@@ -99,6 +100,8 @@ export function MergeCandidateBanner() {
         </Text>
       ) : null}
       {error ? <InlineError message={error} style={styles.error} /> : null}
+      {/* A merge refused for the collection grant (GOO-918): the switch, beside what was refused. */}
+      {grantRefused ? <CollectionConsentNoteAuto style={styles.error} /> : null}
       <View style={styles.actions}>
         <TouchableOpacity
           onPress={onMerge}
