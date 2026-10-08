@@ -39,7 +39,7 @@ npm run test:ci       # CI mode with --forceExit --coverage; the only run that c
 npx jest path/to/test # Single test file
 ```
 
-`@testing-library/react-native` was **deliberately removed** and render tests abandoned. The standing convention is to push every branch decision into a pure, covered `.ts` helper and keep `.tsx` as thin glue. When a `.tsx` prop is load-bearing, move it into a covered module rather than writing a comment above it.
+`@testing-library/react-native` v14 is back for seam tests only: where a covered pure `.ts` module meets the `.tsx` that calls it (`context/decisions/011-testing-strategy.md`). Its `render()` is async (`await render(...)`); `react-test-renderer` is banned from `src/` (GOO-393). `.tsx` stays out of coverage and RTL has no layout engine, so style math goes in pure `.ts` helpers. The standing convention is to push every branch decision into a pure, covered `.ts` helper and keep `.tsx` as thin glue. When a `.tsx` prop is load-bearing, move it into a covered module rather than writing a comment above it.
 
 For Zustand stores, reset state in `beforeEach`:
 

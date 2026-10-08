@@ -39,6 +39,8 @@ lived in an excluded file too. Two ways to cover one anyway:
   function: `services/__tests__/recordingDiscardRace.test.ts` mocks only the native and network
   edges and lets the queue, persistence and drain run for real.
 
+Component tests use `@testing-library/react-native` v14, whose `render()` is async (`await render(...)`). `react-test-renderer` is banned from `src/` (GOO-393).
+
 ## Environment Variables
 
 | Variable | Required | Purpose |
@@ -100,8 +102,9 @@ app/
     ├── _layout.tsx        # Stack navigator for activity screens
     ├── index.tsx          # Activity feed
     ├── [id].tsx           # Single job detail
-    └── queue.tsx          # Pipeline queue view
 ```
+
+More stacks under `app/`: `entry/`, `part/`, `mention/`, `insight/`, `prompt/`, `visit/`, `settings/` (sub-screens), plus `ask`, `history`, `letter`, `system`, `self-finding`.
 
 ### State Management
 
@@ -111,7 +114,7 @@ app/
 
 1. User records → `src/services/recording.ts` buffers PCM, writes one WAV on stop, and a background worker transcribes the whole file (no live preview; the take returns to the feed immediately with a pending card)
 2. Entry submitted via `submit_entry` RPC → `entries` row, status `"received"` (Firebase path: `addDoc` to `users/{uid}/entries`)
-3. Worker pipeline (`backend/worker/`, on AWS): `received → cleaning → analyzing → detecting_persons → mapping → forecasting → synthesizing → enriched`, then post-enrichment stages (suggest-prompts, part summaries)
+3. Worker pipeline (`backend/worker/`, on AWS): `received → cleaning → analyzing → detecting_persons → mapping → enriched`, then post-enrichment stages (suggest-prompts, part summaries). The Firebase fallback alone adds `forecasting → synthesizing`.
 4. `usePipelineJobs` subscribes to Supabase Realtime (or Firestore snapshots) for live progress
 5. On pipeline completion (`enriched` or `failed`), store reloads all data
 
@@ -132,7 +135,7 @@ app/
 
 ### Pipeline Stages
 
-Defined in `src/data/pipeline.ts`. Each stage has a `key`, `gentle` (user-facing), `tech` (technical description), `icon`, and `sub` (sub-steps). The `usePipelineJobs` hook maps entry statuses to these stages and computes progress for the UI.
+Defined in `src/data/pipeline.ts`, ordered by the generated `src/data/entry-stage-keys.ts` (do not edit; regenerate with `node scripts/generate-app-contracts.mjs` from the repo root). Each stage has a `key`, `gentle` (user-facing), `tech` (technical description), `icon`, and `sub` (sub-steps). The `usePipelineJobs` hook maps entry statuses to these stages and computes progress for the UI.
 
 ### Navigation
 
@@ -144,4 +147,4 @@ GitHub Actions (`.github/workflows/ci.yml`) on the self-hosted Linux pool. The `
 
 ## EAS Build
 
-Three profiles in `eas.json`: `development` (dev client, internal), `preview` (simulator, internal), `production` (auto-increment). App store connect ID: `6757692886`.
+Five profiles in `eas.json`: `development` (dev client, internal), `preview` (simulator, internal), `production` (auto-increment), `development-tf` (dev client via TestFlight / Play internal) and `internal` (production-channel AAB to Play internal). App store connect ID: `6757692886`. Every push to `main` publishes a production OTA via `.eas/workflows/publish-production-update.yml`. Merged is not shipped: confirm in `eas workflow:runs`.

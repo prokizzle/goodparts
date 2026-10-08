@@ -8,9 +8,9 @@ beyond mounting what the helper says to mount.
 
 This is a direct consequence of how coverage is configured. `collectCoverageFrom` in
 `package.json` is `src/**/*.ts` — `.tsx` is not collected at all — with a 100% global
-threshold, and `@testing-library/react-native` was deliberately removed so there is no
-render-test path. A decision written inline in JSX is therefore a decision nothing can
-test and nothing will notice breaking. Moving it one file over makes it a covered unit.
+threshold. `@testing-library/react-native` is used only for seam tests, never for
+coverage. A decision written inline in JSX is therefore a decision coverage cannot reach
+and nothing will notice breaking. Moving it one file over makes it a covered unit.
 
 The same reasoning applies to impure modules that are explicitly excluded from coverage
 (`src/store/journalStore.ts`, `src/hooks/useRecordingFlow.ts`,
