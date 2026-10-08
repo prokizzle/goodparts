@@ -1,7 +1,7 @@
 /**
  * Content scrubbing for Sentry events and breadcrumbs (GOO-865, GOO-666 finding E5).
  *
- * Good Parts is a journaling app: an entry, its transcript, a part's or person's name, a letter
+ * GoodParts is a journaling app: an entry, its transcript, a part's or person's name, a letter
  * and its addressee are all things a user said in private. None of it may reach Sentry, which is
  * a third party that keeps events for 90 days and may use "non-identifying" service data for its
  * own purposes. Most capture sites already send only codes and ids, but three paths could carry
