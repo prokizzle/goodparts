@@ -23,6 +23,16 @@
   "It may still be loading, or it has been removed." beside Retry instead.
 - Letters lists every letter again. `openableLetterRows` (GOO-787), which left out letters whose
   entry the feed had not loaded, is removed with its tests.
+## 2026-10-09 — Generated contract copies for single-entry delete (GOO-1040 PR 1)
+
+- `src/services/admit-rejection-codes.json` gains `entry_deleted` (a deleted take's replay,
+  `provesNoEntryRow` false until PR 3 adds it to `PRE_INSERT_SERVER_REJECTIONS` in the same change)
+  and `entry_deleting` (recoverable: the entry is under a begun delete).
+  `src/data/account-deletion-scope.json` gains `public.entry_deletions.user_id`. Both are
+  byte-for-byte copies written by `scripts/generate-app-contracts.mjs` from the backend manifests.
+- No app code reads the new rows yet: the audio cleanup whitelist is unchanged, and the delete-
+  account copy names no new item. JSON in `src/` only, outside the Expo fingerprint, so OTA-safe;
+  there is nothing to ship until PR 3 adds the app's delete.
 
 ## 2026-10-08 — System view handoffs into Visits and both sides (GOO-979)
 
