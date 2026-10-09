@@ -1,14 +1,14 @@
 /**
  * Copy for polarized system rows and the system-view Visit handoffs (GOO-955).
  *
- * NOT YET REVIEWED. This wording goes through the GOO-711 owner review, the same path as the
- * depth-consent control, before it ships. Until the enabling commit sets
- * SYSTEM_HANDOFF_COPY_REVIEWED to true, polarized rows and both handoffs stay hidden, so the
- * system view shows exactly what it shows today.
+ * REVIEWED: Nick approved this wording on 2026-10-07 through the GOO-711 owner review, the same
+ * path as the depth-consent control, not by a clinician (GOO-979 comment). A change to any string
+ * here needs that review again before it ships. Setting SYSTEM_HANDOFF_COPY_REVIEWED to false
+ * hides polarized rows and both handoffs, so the system view shows supportive edges alone.
  */
 
-/** Set by the enabling commit after the GOO-711 owner review. False hides everything below. */
-export const SYSTEM_HANDOFF_COPY_REVIEWED = false;
+/** Nick's GOO-711 owner review, 2026-10-07. False hides everything below. */
+export const SYSTEM_HANDOFF_COPY_REVIEWED = true;
 
 export const SYSTEM_HANDOFF_COPY = {
   polarizedGroup: 'Pulling in different directions',

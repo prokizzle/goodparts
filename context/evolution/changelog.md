@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-10-08 — System view handoffs into Visits and both sides (GOO-979)
+
+- The system view groups rows: "Showing up together", then "Pulling in different directions".
+  Polarized pairs now show, under the second heading. On part detail, the group heads show only
+  when both groups do.
+- A supportive row whose first part is a known protector offers "Visit {protector} first". The
+  Visit route carries ids only (`partId`, `edgeId`): part names are journal content, and a route
+  reaches navigation state, Sentry breadcrumbs and logs. The Visit re-reads the edge by id and
+  shows the opener above the question. While loading, after a failed read, or with the edge gone,
+  it is a plain Visit. After the save, "Visit {guarded} too?" shows only on a settled 'granted'
+  go-deeper consent for that part, read after the save. It replaces this Visit and never starts
+  on its own.
+- A polarized row offers "Hear both sides", which opens `/both-sides/[edgeId]`. Each side's two
+  prompts show in turn with Next, then a closing reflection prompt with Done. Every prompt is
+  read-only: there is no input and nothing saves. Saving a note waits for GOO-1045. Loading, failed and gone states show Back
+  only.
+- Opened from an edge, the Visit and the both-sides screen offer "I'm too blended right now",
+  which pushes Self-Finding. On the Visit it shows only until a stance is chosen or a note typed.
+- Copy: `SYSTEM_HANDOFF_COPY_REVIEWED` is true after Nick's GOO-711 owner review of the handoff
+  copy on 2026-10-07. The new `SYSTEM_BOTH_SIDES_COPY_REVIEWED` is true after his review of the
+  title, Next, Done and the too-blended label on 2026-10-08. Setting either back to false hides
+  what it gates.
+- A Visit opened from an edge does not record the edge yet; that column is GOO-1045. Only `src/`
+  and `app/` changed, so this ships OTA.
+
 ## 2026-10-08 — Generated copy of the analysis error codes (GOO-1039 PR A)
 
 - New generated file `src/services/analysis-error-codes.json`, a byte-for-byte copy of

@@ -343,6 +343,11 @@ function RootLayout() {
                       options={{ animation: "slide_from_right" }}
                     />
                     <Stack.Screen name="system" options={{ animation: "slide_from_right" }} />
+                    {/* Both sides of a polarized pair (GOO-979), from the system view. Pushed. */}
+                    <Stack.Screen
+                      name="both-sides"
+                      options={{ animation: "slide_from_right" }}
+                    />
                     {/* Ask your journal (GOO-788), from home. Pushed, like self-finding. */}
                     <Stack.Screen
                       name="ask"

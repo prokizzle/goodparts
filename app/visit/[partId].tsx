@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Sentry from '@sentry/react-native';
@@ -44,6 +44,9 @@ import { VisitInputs } from '../../src/components/visit/VisitInputs';
 import { VisitSaveBar } from '../../src/components/visit/VisitSaveBar';
 import { VisitSavedPanel } from '../../src/components/visit/VisitSavedPanel';
 import { CrisisResourcesCard } from '../../src/components/journal/CrisisResourcesCard';
+import { tooBlendedOffer } from '../../src/components/system/tooBlended';
+import { TooBlendedButton } from '../../src/components/system/TooBlendedButton';
+import { useVisitHandoff } from '../../src/components/visit/useVisitHandoff';
 
 const DRAFT: VisitPhase = { kind: 'draft' };
 const SAVING: VisitPhase = { kind: 'saving' };
@@ -63,15 +66,16 @@ const PART_LOADING: VisitNoticeBody = { kind: 'loading' };
  * switch; a sign-out and the sign-in after it both are (see visitAccountEpoch).
  */
 export default function VisitRoute() {
-  const { partId } = useLocalSearchParams<{ partId: string }>();
+  // Opened from a system edge, the route carries its id (GOO-979); never a name.
+  const { partId, edgeId } = useLocalSearchParams<{ partId: string; edgeId?: string }>();
   const uid = useJournalStore((s) => s.uid);
   const [account, setAccount] = useState(() => initialVisitAccountEpoch(uid));
   const next = nextVisitAccountEpoch(account, uid);
   if (next !== account) setAccount(next);
-  return <VisitScreen key={`${partId}#${next.restarts}`} partId={partId} />;
+  return <VisitScreen key={`${partId}#${next.restarts}`} partId={partId} edgeId={edgeId} />;
 }
 
-function VisitScreen({ partId }: { partId: string }) {
+function VisitScreen({ partId, edgeId }: { partId: string; edgeId?: string }) {
   const router = useRouter();
   const { part, view, retry } = useVisitPart(partId);
   // Opened by a link, the Visit has no screen under it to go back to.
@@ -82,7 +86,7 @@ function VisitScreen({ partId }: { partId: string }) {
 
   // The Firebase fallback has no Visit RPCs, and every load above stays off.
   if (!USE_SUPABASE) return <VisitNotice body={{ kind: 'message', message: VISIT_COPY.unavailable }} onBack={leave} />;
-  if (part !== null) return <VisitSession part={part} onLeave={leave} />;
+  if (part !== null) return <VisitSession part={part} edgeId={edgeId} onLeave={leave} />;
   if (view.status === 'loading') return <VisitNotice body={PART_LOADING} onBack={leave} />;
   if (view.status === 'error') {
     return <VisitNotice body={{ kind: 'error', message: VISIT_COPY.partLoadError, onRetry: retry }} onBack={leave} />;
@@ -140,8 +144,9 @@ function useVisitPrompt(part: FSPart, sent: boolean): VisitPromptChoice {
   return shownVisitPrompt(kept, choice);
 }
 
-function VisitSession({ part, onLeave }: { part: FSPart; onLeave: () => void }) {
-  const { colors } = useTheme();
+function VisitSession({ part, edgeId, onLeave }: { part: FSPart; edgeId?: string; onLeave: () => void }) {
+  const { colors, type } = useTheme();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const [sent, setSent] = useState<CreatePartVisitInput | null>(null);
   const choice = useVisitPrompt(part, sent !== null);
@@ -152,6 +157,10 @@ function VisitSession({ part, onLeave }: { part: FSPart; onLeave: () => void }) 
   const [draft, setDraft] = useState(EMPTY_VISIT_DRAFT);
   const [phase, setPhase] = useState<VisitPhase>(DRAFT);
   const footer = visitFooter(phase, choice.kind === 'ready', sent !== null);
+  const handoff = useVisitHandoff(part.id, edgeId, phase.kind === 'saved');
+  // The guarded part's Visit replaces this one rather than stacking on it, as the self-finding
+  // handoff does: this Visit is saved, and back from the next leads to where the user came from.
+  const offer = handoff.offer;
   // Synchronous, so a second tap before the saving state renders cannot send twice.
   const busy = useRef(false);
   // Cleared on unmount: a save that lands after the user left sets no state. Part detail is still
@@ -238,11 +247,21 @@ function VisitSession({ part, onLeave }: { part: FSPart; onLeave: () => void }) 
         contentContainerStyle={[styles.content, { paddingTop: insets.top + Spacing.sm }]}
       >
         <VisitBack onPress={onLeave} />
+        {handoff.opener ? <Text style={[type.body, styles.opener, { color: colors.textSecondary }]}>{handoff.opener}</Text> : null}
         <VisitPromptCard part={part} choice={choice} />
+        {/* Opened from an edge, before the user starts: no word chosen, no note, nothing sent (GOO-979). */}
+        <TooBlendedButton
+          offer={tooBlendedOffer(handoff.opener !== null, draft.stance !== null || draft.note !== '' || sent !== null)}
+        />
         {/* Nothing to answer until the question is on screen. Once saved, the panel replaces
             the answers and Save, and carries Reflect and the way back itself. */}
         {phase.kind === 'saved' ? (
-          <VisitSavedPanel subject={partSubject(part)} note={sent?.note ?? null} onBackToPart={onLeave} />
+          <VisitSavedPanel
+            subject={partSubject(part)}
+            note={sent?.note ?? null}
+            onBackToPart={onLeave}
+            offer={offer ? { label: offer.label, onPress: () => router.replace(offer.route) } : null}
+          />
         ) : choice.kind === 'ready' ? (
           <VisitInputs
             draft={draft}
@@ -270,4 +289,5 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: { paddingHorizontal: Spacing.screenHorizontal, paddingBottom: Spacing.xxxl },
   note: { marginTop: Spacing.md },
+  opener: { marginTop: Spacing.sm },
 });

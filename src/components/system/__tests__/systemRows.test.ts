@@ -1,5 +1,5 @@
 import type { SystemEdge } from '../../../supabase/systemEdgesMapper';
-import { systemRows, SYSTEM_COPY, systemScopeKey, systemSectionView } from '../systemRows';
+import { systemGroupHeadsShown, systemGroups, systemRows, SYSTEM_COPY, systemScopeKey, systemSectionView } from '../systemRows';
 
 const edge: SystemEdge = {
   id: 'edge', type: 'supportive',
@@ -53,16 +53,53 @@ test('account scopes remount synchronously and unavailable scopes fail closed', 
 
 test('section presentation hides empty part detail and exposes failed corrections', () => {
   expect(systemSectionView(0, false, 'part')).toEqual({ hidden: true, empty: false, heading: SYSTEM_COPY.title, error: null });
-  expect(systemSectionView(0, false)).toEqual({ hidden: false, empty: true, heading: 'Showing up together', error: null });
+  expect(systemSectionView(0, false)).toEqual({ hidden: false, empty: true, heading: null, error: null });
   expect(systemSectionView(1, false, 'part').hidden).toBe(false);
   expect(systemSectionView(0, true).error).toBe(SYSTEM_COPY.dismissError);
 });
 
 test('polarized pairs stay hidden until their copy is reviewed (GOO-955)', () => {
   const pair: SystemEdge = { ...edge, id: 'pair', type: 'polarized', target: { id: 'other', name: 'The Risk Taker', role: 'FIREFIGHTER' } };
-  expect(systemRows(ready([edge, pair]), []).map(row => row.id)).toEqual(['edge']);
+  expect(systemRows(ready([edge, pair]), [], undefined, false).map(row => row.id)).toEqual(['edge']);
   const reviewed = systemRows(ready([pair]), [], undefined, true);
   expect(reviewed).toHaveLength(1);
   expect(reviewed[0].group).toBe('Pulling in different directions');
   expect(reviewed[0].sentence).toBe('The Planner and The Risk Taker seem to pull in different directions.');
+});
+
+test('a mixed list groups rows under their own headings, together first (GOO-979)', () => {
+  const pair: SystemEdge = { ...edge, id: 'pair', type: 'polarized', target: { id: 'other', name: 'The Risk Taker', role: 'FIREFIGHTER' } };
+  const rows = systemRows(ready([pair, edge, { ...edge, id: 'edge-2' }]), [], undefined, true);
+  expect(systemGroups(rows).map(g => [g.heading, g.rows.map(r => r.id)])).toEqual([
+    ['Showing up together', ['edge', 'edge-2']],
+    ['Pulling in different directions', ['pair']],
+  ]);
+  expect(systemGroups(systemRows(ready([edge]), [])).map(g => g.heading)).toEqual(['Showing up together']);
+  expect(systemGroups([])).toEqual([]);
+});
+
+test('group heads: always on the system screen, on part detail only when both groups show', () => {
+  expect(systemGroupHeadsShown(1)).toBe(true);
+  expect(systemGroupHeadsShown(1, 'part')).toBe(false);
+  expect(systemGroupHeadsShown(2, 'part')).toBe(true);
+});
+
+test('a protector-first row offers its Visit by ids only (GOO-979)', () => {
+  const pair: SystemEdge = { ...edge, id: 'pair', type: 'polarized', target: { id: 'other', name: 'The Risk Taker', role: 'FIREFIGHTER' } };
+  const [support, polar] = systemRows(ready([edge, pair]), [], undefined, true, false);
+  expect(support.visit).toEqual({
+    label: 'Visit The Planner first',
+    route: { pathname: '/visit/[partId]', params: { partId: 'protector', edgeId: 'edge' } },
+  });
+  expect(polar.visit).toBeNull();
+  expect(systemRows(ready([{ ...edge, source: { ...edge.source, role: 'UNKNOWN' } }]), [], undefined, true)[0].visit).toBeNull();
+  expect(systemRows(ready([edge]), [], undefined, false)[0].visit).toBeNull();
+});
+
+test('a polarized row offers both sides by edge id once its own copy is reviewed too (GOO-979)', () => {
+  const pair: SystemEdge = { ...edge, id: 'pair', type: 'polarized', target: { id: 'other', name: 'The Risk Taker', role: 'FIREFIGHTER' } };
+  expect(systemRows(ready([pair]), [], undefined, true, true)[0].visit).toEqual({
+    label: 'Hear both sides', route: { pathname: '/both-sides/[edgeId]', params: { edgeId: 'pair' } },
+  });
+  expect(systemRows(ready([pair]), [], undefined, true, false)[0].visit).toBeNull();
 });

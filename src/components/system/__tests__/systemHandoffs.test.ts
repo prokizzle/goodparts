@@ -14,11 +14,12 @@ const polarized: SystemEdge = {
 };
 const granted = { kind: 'settled', status: 'granted' } as const;
 
-test('ships hidden: the copy is not reviewed yet', () => {
-  expect(SYSTEM_HANDOFF_COPY_REVIEWED).toBe(false);
-  expect(systemHandoff(supportive)).toBeNull();
-  expect(systemHandoff(polarized)).toBeNull();
-  expect(protectedPartOffer(systemHandoff(supportive, true), granted)).toBeNull();
+test('ships reviewed (Nick, 2026-10-07), and the flag still hides everything when off', () => {
+  expect(SYSTEM_HANDOFF_COPY_REVIEWED).toBe(true);
+  expect(systemHandoff(supportive)?.kind).toBe('protector_first');
+  expect(systemHandoff(supportive, false)).toBeNull();
+  expect(systemHandoff(polarized, false)).toBeNull();
+  expect(protectedPartOffer(systemHandoff(supportive, true), granted, false)).toBeNull();
 });
 
 test('a supportive edge from a known protector opens that protector first', () => {
@@ -28,7 +29,7 @@ test('a supportive edge from a known protector opens that protector first', () =
     guarded: { id: 'small', name: 'The Small One' },
     action: 'Visit The Planner first',
     opener: 'The Planner may be looking out for The Small One. You can get to know The Planner first.',
-    route: { pathname: '/visit/[partId]', params: { partId: 'planner' } },
+    route: { pathname: '/visit/[partId]', params: { partId: 'planner', edgeId: 'edge' } },
   });
 });
 

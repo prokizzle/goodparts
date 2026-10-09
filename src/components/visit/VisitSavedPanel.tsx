@@ -6,6 +6,7 @@ import { ActiveOpacity } from '../../design-tokens/interaction';
 import type { ReflectSubject } from '../../data/reflectSubject';
 import { ReflectButton } from '../ReflectButton';
 import { CrisisResourcesCard } from '../journal/CrisisResourcesCard';
+import { detectCrisisSignal } from '../../services/crisisSignal';
 import { VISIT_COPY } from './visitCopy';
 
 interface VisitSavedPanelProps {
@@ -14,6 +15,11 @@ interface VisitSavedPanelProps {
   /** The note as it was saved, or null: it gets the crisis resources an entry would. */
   note: string | null;
   onBackToPart: () => void;
+  /**
+   * A Visit opened from a system edge offers the guarded part next (GOO-979), or null. The user
+   * starts it; nothing auto-starts. A note that reads as crisis withholds it.
+   */
+  offer?: { label: string; onPress: () => void } | null;
 }
 
 /**
@@ -22,11 +28,14 @@ interface VisitSavedPanelProps {
  * sheet; the microphone is reached from there, and only if the user records.
  *
  * A note that reads as crisis gets the entry screen's reviewed crisis resources, ahead of the
- * offer to say more (GOO-760). The card decides for itself and renders nothing otherwise.
+ * offer to say more (GOO-760). The card decides for itself and renders nothing otherwise. The
+ * same check withholds the guarded-part offer: right after the crisis resources is no time to
+ * invite the user toward another part.
  */
-export function VisitSavedPanel({ subject, note, onBackToPart }: VisitSavedPanelProps) {
+export function VisitSavedPanel({ subject, note, onBackToPart, offer = null }: VisitSavedPanelProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
+  const shownOffer = offer && !detectCrisisSignal([note]).detected ? offer : null;
   return (
     <View style={styles.panel}>
       <Text style={type.title3} accessibilityRole="header">
@@ -34,6 +43,11 @@ export function VisitSavedPanel({ subject, note, onBackToPart }: VisitSavedPanel
       </Text>
       <Text style={[type.body, styles.body]}>{VISIT_COPY.savedBody}</Text>
       <CrisisResourcesCard texts={[note]} />
+      {shownOffer ? (
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={shownOffer.onPress} accessibilityRole="button" style={styles.back}>
+          <Text style={[type.subheadline, styles.backText, { color: colors.accentText }]}>{shownOffer.label}</Text>
+        </TouchableOpacity>
+      ) : null}
       <Text style={[type.subheadline, styles.lead]}>{VISIT_COPY.reflectLead}</Text>
       <ReflectButton subject={subject} style={styles.reflect} />
       <TouchableOpacity
