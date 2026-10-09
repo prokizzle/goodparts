@@ -13,6 +13,7 @@ import {
   deriveAnalyticsConsent,
   hasCarriedAnalyticsGrant,
   hasUnseenAnalyticsRevoke,
+  ledgerMs,
   registeredAnalyticsVersions,
   withAnalyticsReceipt,
   withAnalyticsRevoked,
@@ -41,7 +42,16 @@ let state: AnalyticsConsentState = 'none';
 /** The state came from an unreadable ledger, not from an answer. */
 let transient = false;
 let account: string | null = null;
-let lastLedger: { readonly rows: readonly LedgerConsent[]; readonly processingWithdrawn: boolean } | null = null;
+/**
+ * The last ledger answer. `revokeMarker` is the account's analytics off marker as the server sends
+ * it (null: none), read with the rows (GOO-1015); absent when it was not read.
+ */
+type LedgerAnswer = {
+  readonly rows: readonly LedgerConsent[];
+  readonly processingWithdrawn: boolean;
+  readonly revokeMarker?: string | null;
+};
+let lastLedger: LedgerAnswer | null = null;
 let locallyDeclined = false;
 /** The account whose revoke this device made and the ledger has not recorded yet (GOO-969). */
 let revokePendingFor: string | null = null;
@@ -129,7 +139,7 @@ export function setAnalyticsConsentAccount(uid: string | null): void {
  */
 export function applyLedgerAnalyticsConsent(
   uid: string,
-  ledger: { readonly rows: readonly LedgerConsent[]; readonly processingWithdrawn: boolean } | null,
+  ledger: LedgerAnswer | null,
 ): void {
   if (uid !== account) return;
   lastLedger = ledger;
@@ -180,10 +190,24 @@ export function noteAnalyticsGrantRecorded(uid: string, receipt: LedgerConsent):
 }
 
 /** `revoke_consent('analytics')` took force for `uid` at `at`: the last answer's rows follow. */
-export function noteAnalyticsRevoked(uid: string, at: string): void {
+export function noteAnalyticsRevoked(uid: string, at: string, source: { readonly serverInstant: boolean } = { serverInstant: true }): void {
   if (uid !== account || !lastLedger) return;
-  lastLedger = { ...lastLedger, rows: withAnalyticsRevoked(lastLedger.rows, at) };
+  const { revokeMarker: marker, ...rest } = lastLedger;
+  lastLedger = {
+    ...rest,
+    rows: withAnalyticsRevoked(lastLedger.rows, at),
+    // This device's own off is the newest the server recorded (GOO-1015), while the marker is known.
+    // An instant from this device's clock is not the server's: the marker becomes unknown, so the
+    // next grant claims nothing seen rather than a time a fast clock put past revokes made elsewhere.
+    ...(marker === undefined || !source.serverInstant ? {} : { revokeMarker: laterInstant(marker, at) }),
+  };
   recompute();
+}
+
+/** The later of a known marker (or none) and `at`, as written. */
+function laterInstant(marker: string | null, at: string): string {
+  if (marker === null) return at;
+  return (ledgerMs(at) ?? -Infinity) > (ledgerMs(marker) ?? -Infinity) ? at : marker;
 }
 
 const NO_REVOKES_SEEN: AnalyticsRevokesSeen = { ids: [], latestAt: null };
@@ -195,6 +219,18 @@ const NO_REVOKES_SEEN: AnalyticsRevokesSeen = { ids: [], latestAt: null };
 export function analyticsRevokesSeen(uid: string | null): AnalyticsRevokesSeen {
   if (uid === null || uid !== account || !lastLedger) return NO_REVOKES_SEEN;
   return analyticsRevokesIn(lastLedger.rows);
+}
+
+/**
+ * GOO-1015: the newest server revoke instant (ms) a grant made now for `uid` has seen: the last
+ * answer's revoked analytics rows and its off marker. Null when that answer shows none; undefined
+ * when there is no answer for `uid`, or it did not read the marker, so nothing can be claimed seen.
+ */
+export function analyticsRevokeSeenAt(uid: string | null): number | null | undefined {
+  if (uid === null || uid !== account || !lastLedger || lastLedger.revokeMarker === undefined) return undefined;
+  const instants = [analyticsRevokesIn(lastLedger.rows).latestAt, lastLedger.revokeMarker === null ? null : ledgerMs(lastLedger.revokeMarker)]
+    .filter((ms): ms is number => ms !== null);
+  return instants.length === 0 ? null : Math.max(...instants);
 }
 
 /**

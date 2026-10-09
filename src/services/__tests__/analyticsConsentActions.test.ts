@@ -10,7 +10,7 @@ import {
 } from '../analyticsConsentActions';
 import { loadAnalyticsIntents, resetAnalyticsIntentStoreForTests } from '../analyticsIntentStore';
 import { ANALYTICS_CONSENT_VERSION } from '../analyticsDisclosure';
-import { analyticsClaimAskDue, analyticsRevokesSeen, setAnalyticsRevokePending } from '../analyticsConsent';
+import { analyticsClaimAskDue, analyticsRevokeSeenAt, analyticsRevokesSeen, setAnalyticsRevokePending } from '../analyticsConsent';
 import { syncConsentLedger } from '../consentLedger';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn(), setItem: jest.fn() }));
@@ -18,6 +18,7 @@ jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 jest.mock('../analyticsConsent', () => ({
   analyticsClaimAskDue: jest.fn(() => null),
   analyticsRevokesSeen: jest.fn(() => ({ ids: [], latestAt: null })),
+  analyticsRevokeSeenAt: jest.fn(() => undefined),
   setAnalyticsRevokePending: jest.fn(),
 }));
 jest.mock('../consentLedger', () => ({ syncConsentLedger: jest.fn(async () => {}) }));
@@ -51,6 +52,17 @@ describe('grantAnalyticsConsent', () => {
     });
     expect(setAnalyticsRevokePending).toHaveBeenCalledWith('u1', false);
     expect(mockSync).toHaveBeenCalledWith('u1');
+  });
+
+  // GOO-1015: the grant carries the newest revoke instant its maker had seen, for the server check.
+  it('carries the newest revoke instant the ledger answer showed, and none when it did not say', async () => {
+    (analyticsRevokeSeenAt as jest.Mock).mockReturnValue(120);
+    await grantAnalyticsConsent('u1', 'app_settings', 42);
+    expect(analyticsRevokeSeenAt).toHaveBeenCalledWith('u1');
+    await expect(pendingAnalyticsIntent('u1')).resolves.toMatchObject({ seenRevokeAt: 120 });
+    (analyticsRevokeSeenAt as jest.Mock).mockReturnValue(undefined);
+    await grantAnalyticsConsent('u1', 'app_settings', 43);
+    await expect(pendingAnalyticsIntent('u1')).resolves.not.toHaveProperty('seenRevokeAt');
   });
 
   it('is stamped after the latest revoke it has seen, and carries which revokes those were', async () => {

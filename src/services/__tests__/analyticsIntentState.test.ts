@@ -147,6 +147,51 @@ describe('newAnalyticsGrant (GOO-969)', () => {
   });
 });
 
+// GOO-1015: the newest server revoke instant a grant had seen, which the server refuses it past.
+describe('the revoke instant a grant has seen (GOO-1015)', () => {
+  const input = { now: 50, version: 'v', channel: 'app_settings' as const, seen: { ids: [], latestAt: null } };
+
+  it('is not claimed when the ledger answer did not say', () => {
+    expect(newAnalyticsGrant(EMPTY_ANALYTICS_INTENTS, 'u1', input)).not.toHaveProperty('seenRevokeAt');
+    expect(newAnalyticsGrant(EMPTY_ANALYTICS_INTENTS, 'u1', { ...input, seenAt: undefined })).not.toHaveProperty('seenRevokeAt');
+  });
+
+  it('is none (0) when the answer showed none, and the later of it and this device\'s own recorded off', () => {
+    expect(newAnalyticsGrant(EMPTY_ANALYTICS_INTENTS, 'u1', { ...input, seenAt: null })).toMatchObject({ seenRevokeAt: 0 });
+    const own = { ...EMPTY_ANALYTICS_INTENTS, revokedAt: { u1: 80 } };
+    expect(newAnalyticsGrant(own, 'u1', { ...input, seenAt: 60 })).toMatchObject({ seenRevokeAt: 80 });
+    expect(newAnalyticsGrant(own, 'u1', { ...input, seenAt: 90 })).toMatchObject({ seenRevokeAt: 90 });
+  });
+
+  it('stamps the grant after the off marker it saw, so a slow clock is not refused by the timestamp check', () => {
+    expect(newAnalyticsGrant(EMPTY_ANALYTICS_INTENTS, 'u1', { ...input, seenAt: 70 })).toMatchObject({ at: 71, knownRevokeAt: 70, seenRevokeAt: 70 });
+  });
+
+  it('counts the marker it saw as known when its own revoke is answered', () => {
+    const sent = { kind: 'revoke', at: 9 } as const;
+    const behind = { ...grant, at: 20, afterRevokes: [9], knownRevokeAt: 40, seenRevokeAt: 70 };
+    const next = withOwnRevokeRecorded(withAnalyticsIntent(EMPTY_ANALYTICS_INTENTS, 'u1', behind), 'u1', sent,
+      { atMs: 100, previousMs: 70, stampedIds: [] });
+    expect(analyticsIntentFor(next, 'u1')).toMatchObject({ at: 101, seenRevokeAt: 100 });
+  });
+
+  it('is kept across a restart', () => {
+    const state = withAnalyticsIntent(EMPTY_ANALYTICS_INTENTS, 'u1', { ...grant, seenRevokeAt: 0 });
+    expect(analyticsIntentFor(parseAnalyticsIntents(serializeAnalyticsIntents(state)), 'u1')).toMatchObject({ seenRevokeAt: 0 });
+  });
+
+  it('moves past the grant\'s own revoke when nothing else came between, and only then', () => {
+    const sent = { kind: 'revoke', at: 9 } as const;
+    const answer = (previousMs: number | null) => ({ atMs: 100, previousMs, stampedIds: [5] });
+    const waiting = (g: AnalyticsIntent) => withAnalyticsIntent(EMPTY_ANALYTICS_INTENTS, 'u1', g);
+    const behind = { ...grant, at: 20, afterRevokes: [9], knownRevokeAt: 60, seenRevokeAt: 60 };
+    expect(analyticsIntentFor(withOwnRevokeRecorded(waiting(behind), 'u1', sent, answer(60)), 'u1')).toMatchObject({ seenRevokeAt: 100 });
+    expect(analyticsIntentFor(withOwnRevokeRecorded(waiting(behind), 'u1', sent, answer(70)), 'u1')).toMatchObject({ seenRevokeAt: 60 });
+    const unknown = { ...grant, at: 20, afterRevokes: [9] };
+    expect(analyticsIntentFor(withOwnRevokeRecorded(waiting(unknown), 'u1', sent, answer(null)), 'u1')).not.toHaveProperty('seenRevokeAt');
+  });
+});
+
 describe('newAnalyticsRevoke (GOO-969)', () => {
   it('is a new off, sent after the unrecorded own revokes of the answer it replaces', () => {
     expect(newAnalyticsRevoke(EMPTY_ANALYTICS_INTENTS, 'u1', 30)).toEqual({ kind: 'revoke', at: 30 });

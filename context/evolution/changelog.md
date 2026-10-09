@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-10-09 — An analytics grant says which revokes it saw (GOO-1015)
+
+- When the person says yes to analytics, the grant stores `seenRevokeAt`, the newest server revoke
+  instant the last ledger answer showed. That covers its revoked rows, the account's off marker (now
+  read with `my_consents()` through `loadAnalyticsRevokeMarker`), and this device's own recorded
+  off. The outbox sends it as `p_seen_revoked_at`, and the server refuses the grant past any newer
+  account_holder revoke, whatever the device's clock says.
+- Nothing is claimed when the answer did not read the marker: the grant sends no such field and
+  the server checks timestamps alone. "Saw none" is sent as the epoch.
+- A grant waiting behind this device's own unrecorded off moves its seen instant past that off once
+  the server records it, only when nothing else came between.
+- The off marker is validated at millisecond precision (`ledgerMs`). Postgres sends microseconds,
+  which Hermes' `Date.parse` refuses, so a valid marker would have read as unknown and the grant
+  would have claimed nothing.
+
 ## 2026-10-09 — Entry detail opens any entry, not only the feed's newest page (GOO-1047)
 
 - "Open entry" on a quote prompt card always landed on "Entry not found". Entry detail read its

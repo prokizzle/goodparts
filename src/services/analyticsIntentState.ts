@@ -42,6 +42,13 @@ export type AnalyticsIntent =
       readonly afterRevokes?: readonly number[];
       /** The latest server revoke instant (ms) the device knew of when it was given. */
       readonly knownRevokeAt?: number;
+      /**
+       * GOO-1015: the newest server revoke instant (ms) its maker had seen, rows and off marker
+       * alike, 0 for none; sent with it, and the server refuses it past any newer account_holder
+       * revoke. Absent when the ledger answer it was made from did not say: the server then checks
+       * timestamps alone.
+       */
+      readonly seenRevokeAt?: number;
     }
   | {
       readonly kind: 'revoke';
@@ -103,6 +110,7 @@ function toIntent(value: unknown): AnalyticsIntent | null {
     channel: value.channel as AnalyticsConsentChannel,
     ...afterRevokesField(value),
     ...instantField(value, 'knownRevokeAt'),
+    ...instantField(value, 'seenRevokeAt'),
   } as const;
   if (!Array.isArray(value.seenRevokes)) return grant;
   return { ...grant, seenRevokes: value.seenRevokes.filter((id): id is number => Number.isSafeInteger(id)) };
@@ -187,6 +195,11 @@ export interface AnalyticsGrantInput {
   readonly channel: AnalyticsConsentChannel;
   /** The revoked rows the last ledger answer shows, and the latest of their instants. */
   readonly seen: { readonly ids: readonly number[]; readonly latestAt: number | null };
+  /**
+   * GOO-1015: the newest server revoke instant (ms) that answer shows, its off marker included;
+   * null for none, undefined when it did not say.
+   */
+  readonly seenAt?: number | null;
 }
 
 /** The ledger's idempotency key for this device's revoke: a resend of it replays its answer. */
@@ -226,7 +239,9 @@ export function newAnalyticsRevoke(state: AnalyticsIntents, uid: string, now: nu
  * first (`afterRevokes`), and only what the server says they did is credited to the grant.
  */
 export function newAnalyticsGrant(state: AnalyticsIntents, key: string, input: AnalyticsGrantInput): AnalyticsGrant {
-  const floors = [input.seen.latestAt, state.revokedAt[key] ?? null].filter((ms): ms is number => ms !== null);
+  // The off marker it saw counts too (GOO-1015): an off that stamped no row is still one it follows.
+  const floors = [input.seen.latestAt, state.revokedAt[key] ?? null, input.seenAt ?? null]
+    .filter((ms): ms is number => ms !== null);
   const known = floors.length === 0 ? undefined : Math.max(...floors);
   const afterRevokes = unrecordedRevokes(state, key);
   return {
@@ -237,6 +252,7 @@ export function newAnalyticsGrant(state: AnalyticsIntents, key: string, input: A
     seenRevokes: [...input.seen.ids],
     ...withAfterRevokes(afterRevokes),
     ...(known === undefined ? {} : { knownRevokeAt: known }),
+    ...(input.seenAt === undefined ? {} : { seenRevokeAt: Math.max(input.seenAt ?? 0, state.revokedAt[key] ?? 0) }),
   };
 }
 
@@ -273,10 +289,16 @@ function orderedAfterOwnRevoke(
 ): AnalyticsGrant {
   const rest = withoutOwnRevoke(grant, sentAt);
   if (!answer) return rest;
-  const known = Math.max(rest.knownRevokeAt ?? -Infinity, ownLatest ?? -Infinity);
+  const known = Math.max(rest.knownRevokeAt ?? -Infinity, ownLatest ?? -Infinity, rest.seenRevokeAt ?? -Infinity);
   const followsOnlyIt = answer.previousMs === null || answer.previousMs <= known;
-  const at = followsOnlyIt && answer.atMs !== null ? Math.max(rest.at, answer.atMs + 1) : rest.at;
-  return { ...rest, at, seenRevokes: union(rest.seenRevokes ?? [], answer.stampedIds) };
+  const ordered = followsOnlyIt && answer.atMs !== null;
+  const at = ordered ? Math.max(rest.at, (answer.atMs as number) + 1) : rest.at;
+  // GOO-1015: its own revoke is one the grant has seen, so the server does not refuse it past it.
+  // Not past an off made elsewhere in between: that one the grant did not see.
+  const seenRevokeAt = ordered && rest.seenRevokeAt !== undefined
+    ? { seenRevokeAt: Math.max(rest.seenRevokeAt, answer.atMs as number) }
+    : {};
+  return { ...rest, at, seenRevokes: union(rest.seenRevokes ?? [], answer.stampedIds), ...seenRevokeAt };
 }
 
 /**

@@ -11,7 +11,7 @@
  */
 import * as Sentry from '@sentry/react-native';
 import { ANALYTICS_CONSENT_VERSION } from './analyticsDisclosure';
-import { analyticsClaimAskDue, analyticsRevokesSeen, setAnalyticsRevokePending } from './analyticsConsent';
+import { analyticsClaimAskDue, analyticsRevokeSeenAt, analyticsRevokesSeen, setAnalyticsRevokePending } from './analyticsConsent';
 import {
   UNBOUND,
   analyticsIntentFor,
@@ -65,6 +65,7 @@ export async function grantAnalyticsConsent(
     version: ANALYTICS_CONSENT_VERSION,
     channel,
     seen: analyticsRevokesSeen(uid),
+    seenAt: analyticsRevokeSeenAt(uid),
   };
   try {
     await updateAnalyticsIntents((state) => withAnalyticsIntent(state, key, newAnalyticsGrant(state, key, input)));

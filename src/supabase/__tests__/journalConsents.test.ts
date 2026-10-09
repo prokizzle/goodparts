@@ -1,7 +1,7 @@
 /**
  * The consent ledger's two client calls (GOO-893), driven through the recording Supabase fake.
  */
-import { createFakeSupabase, rpc, type FakeCall } from './fakeSupabaseClient';
+import { createFakeSupabase, opArgs, rpc, table, type FakeCall } from './fakeSupabaseClient';
 import { EXPECTED_CALLER_HEADER } from '../expectedCaller';
 
 const mockFake = createFakeSupabase();
@@ -16,6 +16,7 @@ jest.mock('../config', () => ({
 import {
   grantConsentRpc,
   ledgerFailureOf,
+  loadAnalyticsRevokeMarker,
   myConsents,
   revokeAnalyticsConsentRpc,
   revokeConnectorSharingRpc,
@@ -51,6 +52,65 @@ const request = {
 };
 
 beforeEach(() => mockFake.reset());
+
+// GOO-1015: an analytics grant says which revokes its maker had seen, so the server can refuse it
+// past a revoke made elsewhere, whatever the device clock says. A grant that knows none sends none,
+// and the server keeps its timestamp check alone.
+describe('grantConsentRpc, the revoke instant a grant saw (GOO-1015)', () => {
+  it('sends it when the grant knows it', async () => {
+    mockFake.on(rpc('grant_consent'), { data: { ...receipt, kind: 'analytics' } });
+    await grantConsentRpc({ ...request, kind: 'analytics', seenRevokedAt: '2026-10-09T10:00:00.123Z' }, 'u1');
+    expect(onlyCall('grant_consent').args[0]).toMatchObject({ p_seen_revoked_at: '2026-10-09T10:00:00.123Z' });
+  });
+
+  it('sends no such key when it does not', async () => {
+    mockFake.on(rpc('grant_consent'), { data: receipt });
+    await grantConsentRpc(request, 'u1');
+    expect(onlyCall('grant_consent').args[0]).not.toHaveProperty('p_seen_revoked_at');
+  });
+});
+
+describe('loadAnalyticsRevokeMarker (GOO-1015)', () => {
+  it('reads the account\'s GoodParts analytics off marker, as the server holds it', async () => {
+    mockFake.on(table('profiles'), { data: { analytics_revoked_at: { goodparts: '2026-10-09T10:00:00.123456+00:00', shanks: 'x' } } });
+    await expect(loadAnalyticsRevokeMarker('u1')).resolves.toBe('2026-10-09T10:00:00.123456+00:00');
+    const call = mockFake.calls[0];
+    expect(opArgs(call, 'select')).toEqual(['analytics_revoked_at']);
+    expect(opArgs(call, 'eq')).toEqual(['user_id', 'u1']);
+  });
+
+  it('reads a microsecond marker on an engine whose Date.parse takes at most milliseconds (Hermes)', async () => {
+    const nodeParse = Date.parse;
+    const hermesParse = jest
+      .spyOn(Date, 'parse')
+      .mockImplementation((text: string) => (/\.\d{4,}/.test(text) ? Number.NaN : nodeParse(text)));
+    try {
+      mockFake.on(table('profiles'), { data: { analytics_revoked_at: { goodparts: '2026-10-09T10:00:00.654321+00:00' } } });
+      await expect(loadAnalyticsRevokeMarker('u1')).resolves.toBe('2026-10-09T10:00:00.654321+00:00');
+    } finally {
+      hermesParse.mockRestore();
+    }
+  });
+
+  it('is null when the account never turned analytics off here', async () => {
+    mockFake.on(table('profiles'), { data: { analytics_revoked_at: {} } });
+    await expect(loadAnalyticsRevokeMarker('u1')).resolves.toBeNull();
+    mockFake.reset();
+    mockFake.on(table('profiles'), { data: null });
+    await expect(loadAnalyticsRevokeMarker('u1')).resolves.toBeNull();
+  });
+
+  it('rejects a failed read or a marker it cannot read', async () => {
+    mockFake.on(table('profiles'), { data: null, error: { message: 'permission denied', code: '42501' } });
+    await expect(loadAnalyticsRevokeMarker('u1')).rejects.toThrow('permission denied');
+    mockFake.reset();
+    mockFake.on(table('profiles'), { data: { analytics_revoked_at: { goodparts: 7 } } });
+    await expect(loadAnalyticsRevokeMarker('u1')).rejects.toThrow('profiles returned an analytics marker this build cannot read');
+    mockFake.reset();
+    mockFake.on(table('profiles'), { data: { analytics_revoked_at: ['2026-10-09T10:00:00Z'] } });
+    await expect(loadAnalyticsRevokeMarker('u1')).rejects.toThrow('cannot read');
+  });
+});
 
 describe('grantConsentRpc', () => {
   it('records the grant for the stated account, for GoodParts, and reads the receipt', async () => {

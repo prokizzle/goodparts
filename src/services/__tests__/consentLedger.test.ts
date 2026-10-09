@@ -17,7 +17,7 @@ import {
   serializeTranscriptionPreference,
   type CloudConsentGrant,
 } from '../transcriptionPreferenceState';
-import { activeProcessingWithdrawals, grantConsentRpc, myConsents } from '../../supabase/journal';
+import { activeProcessingWithdrawals, grantConsentRpc, loadAnalyticsRevokeMarker, myConsents } from '../../supabase/journal';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn(), setItem: jest.fn() }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
@@ -52,6 +52,7 @@ jest.mock('../../supabase/journal', () => ({
   grantConsentRpc: jest.fn(),
   myConsents: jest.fn(),
   activeProcessingWithdrawals: jest.fn(),
+  loadAnalyticsRevokeMarker: jest.fn(),
   ledgerFailureOf: (e: unknown) => (e as { ledgerFailure?: string } | null)?.ledgerFailure ?? 'transient',
 }));
 
@@ -62,6 +63,7 @@ const captureException = Sentry.captureException as jest.Mock;
 const mockGrant = grantConsentRpc as jest.Mock;
 const mockMine = myConsents as jest.Mock;
 const mockWithdrawals = activeProcessingWithdrawals as jest.Mock;
+const mockMarker = loadAnalyticsRevokeMarker as jest.Mock;
 
 let disk: string | null = null;
 const failure = (ledgerFailure: string) => Object.assign(new Error(ledgerFailure), { ledgerFailure });
@@ -87,6 +89,7 @@ beforeEach(async () => {
   mockGrant.mockResolvedValue(receipt());
   mockMine.mockResolvedValue([]);
   mockWithdrawals.mockResolvedValue([]);
+  mockMarker.mockResolvedValue(null);
   await store({});
 });
 
@@ -349,10 +352,26 @@ describe('analytics consent (GOO-776)', () => {
     mockMine.mockResolvedValue([analyticsRow]);
     await syncConsentLedger('u1');
     expect(mockSetAnalyticsAccount).toHaveBeenCalledWith('u1');
-    expect(mockApplyAnalyticsLedger).toHaveBeenCalledWith('u1', { rows: [analyticsRow], processingWithdrawn: false });
+    expect(mockApplyAnalyticsLedger).toHaveBeenCalledWith('u1', { rows: [analyticsRow], processingWithdrawn: false, revokeMarker: null });
     expect(mockSetAnalyticsAccount.mock.invocationCallOrder[0]).toBeLessThan(
       mockApplyAnalyticsLedger.mock.invocationCallOrder[0],
     );
+  });
+
+  // GOO-1015: the off marker is read with the rows, so a grant made now can say which revokes it saw.
+  it('hands the gate the account\'s analytics off marker with the rows', async () => {
+    mockMarker.mockResolvedValue('2026-10-09T10:00:00.123456+00:00');
+    await syncConsentLedger('u1');
+    expect(mockMarker).toHaveBeenCalledWith('u1');
+    expect(mockApplyAnalyticsLedger).toHaveBeenLastCalledWith('u1', {
+      rows: [], processingWithdrawn: false, revokeMarker: '2026-10-09T10:00:00.123456+00:00',
+    });
+  });
+
+  it('still reads the ledger when the marker cannot be read, claiming nothing about it', async () => {
+    mockMarker.mockRejectedValue(new Error('offline'));
+    await syncConsentLedger('u1');
+    expect(mockApplyAnalyticsLedger).toHaveBeenLastCalledWith('u1', { rows: [], processingWithdrawn: false });
   });
 
   it('counts a withdrawal of either scope, but not a reinstated one', async () => {
@@ -360,13 +379,13 @@ describe('analytics consent (GOO-776)', () => {
       { scope: 'sharing', requestedAt: 'x', requestedBy: 'u1', effectiveAt: null, reinstatedAt: null },
     ]);
     await syncConsentLedger('u1');
-    expect(mockApplyAnalyticsLedger).toHaveBeenLastCalledWith('u1', { rows: [], processingWithdrawn: true });
+    expect(mockApplyAnalyticsLedger).toHaveBeenLastCalledWith('u1', { rows: [], processingWithdrawn: true, revokeMarker: null });
 
     mockWithdrawals.mockResolvedValue([
       { scope: 'collection', requestedAt: 'x', requestedBy: 'u1', effectiveAt: null, reinstatedAt: 'y' },
     ]);
     await syncConsentLedger('u1');
-    expect(mockApplyAnalyticsLedger).toHaveBeenLastCalledWith('u1', { rows: [], processingWithdrawn: false });
+    expect(mockApplyAnalyticsLedger).toHaveBeenLastCalledWith('u1', { rows: [], processingWithdrawn: false, revokeMarker: null });
   });
 
   it('forgets the watched account on sign-out, so a foreground does not pick it back up', async () => {

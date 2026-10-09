@@ -84,6 +84,8 @@ async function send(uid: string, intent: AnalyticsIntent): Promise<void> {
         channel: intent.channel,
         clientKey: analyticsClientKey(intent),
         grantedAt: new Date(intent.at).toISOString(),
+        // GOO-1015: what its maker had seen of revokes; the server refuses it past a newer one.
+        ...(intent.seenRevokeAt === undefined ? {} : { seenRevokedAt: new Date(intent.seenRevokeAt).toISOString() }),
       },
       uid,
     );
@@ -91,7 +93,7 @@ async function send(uid: string, intent: AnalyticsIntent): Promise<void> {
     return;
   }
   const receipt = await journal().revokeAnalyticsConsentRpc(uid, analyticsRevokeClientKey(intent));
-  noteAnalyticsRevoked(uid, receipt?.at ?? new Date().toISOString());
+  noteAnalyticsRevoked(uid, receipt?.at ?? new Date().toISOString(), { serverInstant: receipt !== null });
   await recordOwnRevoke(uid, intent, receipt);
 }
 
@@ -136,7 +138,7 @@ async function sendOwnRevokesFirst(uid: string, hooks: AnalyticsOutboxHooks): Pr
  */
 async function settleSuperseded(uid: string, grant: AnalyticsIntent): Promise<void> {
   await clear(uid, grant);
-  noteAnalyticsRevoked(uid, new Date().toISOString());
+  noteAnalyticsRevoked(uid, new Date().toISOString(), { serverInstant: false });
 }
 
 /** Sends `uid`'s unsent analytics answer, if it has one. Never rejects. */

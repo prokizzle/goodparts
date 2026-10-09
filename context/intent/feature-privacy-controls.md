@@ -170,3 +170,14 @@ did not see. Withdrawing collection revokes the server record and forgets the de
 restore asks again. Collection and sharing are separate rows; the app writes collection only, as
 the ChatGPT connector's consent page does not record a sharing grant yet. Decision 003 (GOO-893
 amendment) has the rules.
+
+### October 2026 analytics revoke across devices (GOO-1015)
+
+An analytics yes is a server grant like collection's (GOO-969), and turning analytics off on any
+device revokes it for the account. A device can say yes while another device's off has not reached
+it yet. Each grant therefore names the newest revoke its device had seen: the revoked ledger rows,
+the account's off marker, and its own recorded off. The server refuses a grant made past a newer
+off the person set, whatever the device's clock says, so an off from one device is never undone by
+a stale yes from another. When a device could not read the marker, its grant claims nothing and
+the server compares timestamps alone. Server instants are read at millisecond precision on every
+JS engine.

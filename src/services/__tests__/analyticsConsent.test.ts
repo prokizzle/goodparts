@@ -284,6 +284,72 @@ describe('analyticsConsent', () => {
     });
   });
 
+  // GOO-1015: the newest server revoke instant a grant made now has seen, which the server checks
+  // the grant against. Unknown (undefined) until a ledger answer carried the off marker, so a grant
+  // never claims to have seen everything when the marker was not read.
+  describe('the revoke instant a grant made now has seen (GOO-1015)', () => {
+    it('is unknown with no answer, or an answer that did not read the off marker', () => {
+      const consent = load();
+      expect(consent.analyticsRevokeSeenAt(null)).toBeUndefined();
+      consent.setAnalyticsConsentAccount('user-1');
+      expect(consent.analyticsRevokeSeenAt('user-1')).toBeUndefined();
+      consent.applyLedgerAnalyticsConsent('user-1', {
+        rows: [grant({ id: 4, revokedAt: '2026-11-04T00:00:00Z' })],
+        processingWithdrawn: false,
+      });
+      expect(consent.analyticsRevokeSeenAt('user-1')).toBeUndefined();
+    });
+
+    it('is none when the answer shows no revoke and no marker, and the newest of both otherwise', () => {
+      const consent = load();
+      consent.setAnalyticsConsentAccount('user-1');
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [grant()], processingWithdrawn: false, revokeMarker: null });
+      expect(consent.analyticsRevokeSeenAt('user-1')).toBeNull();
+      consent.applyLedgerAnalyticsConsent('user-1', {
+        rows: [grant({ id: 4, revokedAt: '2026-11-04T00:00:00Z' })],
+        processingWithdrawn: false,
+        revokeMarker: '2026-11-05T00:00:00.123456+00:00',
+      });
+      expect(consent.analyticsRevokeSeenAt('user-1')).toBe(Date.parse('2026-11-05T00:00:00.123Z'));
+      expect(consent.analyticsRevokeSeenAt('user-2')).toBeUndefined();
+    });
+
+    it('moves past this device\'s own recorded revoke while the marker is known', () => {
+      const consent = load();
+      consent.setAnalyticsConsentAccount('user-1');
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [grant()], processingWithdrawn: false, revokeMarker: null });
+      consent.noteAnalyticsRevoked('user-1', '2026-11-06T00:00:00Z');
+      expect(consent.analyticsRevokeSeenAt('user-1')).toBe(Date.parse('2026-11-06T00:00:00Z'));
+      consent.noteAnalyticsProcessingWithdrawn('user-1');
+      expect(consent.analyticsRevokeSeenAt('user-1')).toBeUndefined();
+    });
+
+    // Review of 274a3de3: a revoke known only by this device's clock is not a server instant. On a
+    // fast clock it would claim revokes made elsewhere as seen and get a grant past them.
+    it('stops claiming anything seen after an off known only by the device clock', () => {
+      const consent = load();
+      consent.setAnalyticsConsentAccount('user-1');
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [], processingWithdrawn: false, revokeMarker: null });
+      consent.noteAnalyticsRevoked('user-1', '2026-11-06T00:00:00Z', { serverInstant: false });
+      expect(consent.analyticsRevokeSeenAt('user-1')).toBeUndefined();
+      expect(consent.analyticsConsentState()).not.toBe('granted');
+    });
+
+    it('keeps the later of the marker and an own off, and ignores an off it cannot read', () => {
+      const consent = load();
+      consent.setAnalyticsConsentAccount('user-1');
+      const marker = '2026-11-05T00:00:00.000+00:00';
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [], processingWithdrawn: false, revokeMarker: marker });
+      consent.noteAnalyticsRevoked('user-1', '2026-11-01T00:00:00Z');
+      expect(consent.analyticsRevokeSeenAt('user-1')).toBe(Date.parse(marker));
+      consent.noteAnalyticsRevoked('user-1', 'not a time');
+      expect(consent.analyticsRevokeSeenAt('user-1')).toBe(Date.parse(marker));
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [], processingWithdrawn: false, revokeMarker: 'not a time' });
+      consent.noteAnalyticsRevoked('user-1', '2026-11-07T00:00:00Z');
+      expect(consent.analyticsRevokeSeenAt('user-1')).toBe(Date.parse('2026-11-07T00:00:00Z'));
+    });
+  });
+
   describe('the ask after a claim', () => {
     it('is due for the account whose only analytics grant was carried in by a claim', () => {
       const consent = load();

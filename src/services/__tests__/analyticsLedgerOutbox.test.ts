@@ -89,6 +89,19 @@ describe('sendAnalyticsIntent: a grant', () => {
     await expect(intentOf('u1')).resolves.toBeNull();
   });
 
+  // GOO-1015: the newest revoke instant the grant's maker had seen goes with it; none when unknown
+  // (the call above sends no such field), 1970 for "saw none".
+  it('sends the revoke instant its maker had seen, so the server refuses it past a newer one', async () => {
+    await store('u1', { ...GRANT, seenRevokeAt: Date.parse('2026-10-09T10:00:00.123Z') });
+    mockGrant.mockResolvedValue(receipt());
+    await sendAnalyticsIntent('u1', hooks);
+    expect(mockGrant.mock.calls[0][0]).toMatchObject({ seenRevokedAt: '2026-10-09T10:00:00.123Z' });
+    mockGrant.mockClear();
+    await store('u1', { ...GRANT, seenRevokeAt: 0 });
+    await sendAnalyticsIntent('u1', hooks);
+    expect(mockGrant.mock.calls[0][0]).toMatchObject({ seenRevokedAt: '1970-01-01T00:00:00.000Z' });
+  });
+
   it('sends nothing for an account with no answer, and never another account\'s', async () => {
     await store('u2', GRANT);
     await sendAnalyticsIntent('u1', hooks);
@@ -125,7 +138,7 @@ describe('sendAnalyticsIntent: a grant', () => {
     await expect(intentOf('u1')).resolves.toBeNull();
     // The gate never opens on it, and the account reads as revoked.
     expect(noteAnalyticsGrantRecorded).not.toHaveBeenCalled();
-    expect(noteAnalyticsRevoked).toHaveBeenCalledWith('u1', expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
+    expect(noteAnalyticsRevoked).toHaveBeenCalledWith('u1', expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), { serverInstant: false });
     expect(setAnalyticsRevokePending).not.toHaveBeenCalled();
     // Reported through the ledger's once-a-session hook.
     expect(hooks.report).toHaveBeenCalledWith('superseded', error);
@@ -202,7 +215,7 @@ describe('sendAnalyticsIntent: a revoke', () => {
     await sendAnalyticsIntent('u1', hooks);
 
     expect(mockRevoke).toHaveBeenCalledWith('u1', `analytics-revoke:${REVOKE.at}`);
-    expect(noteAnalyticsRevoked).toHaveBeenCalledWith('u1', AT);
+    expect(noteAnalyticsRevoked).toHaveBeenCalledWith('u1', AT, { serverInstant: true });
     expect(setAnalyticsRevokePending).toHaveBeenCalledWith('u1', false);
     await expect(intentOf('u1')).resolves.toBeNull();
   });
@@ -259,7 +272,7 @@ describe('sendAnalyticsIntent: a revoke', () => {
     await store('u1', REVOKE);
     mockRevoke.mockResolvedValue(null);
     await sendAnalyticsIntent('u1', hooks);
-    expect(noteAnalyticsRevoked).toHaveBeenCalledWith('u1', expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
+    expect(noteAnalyticsRevoked).toHaveBeenCalledWith('u1', expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), { serverInstant: false });
     expect((await loadAnalyticsIntents()).revokedAt).toEqual({});
     await expect(intentOf('u1')).resolves.toBeNull();
   });

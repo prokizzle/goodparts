@@ -143,13 +143,20 @@ async function restore(uid: string): Promise<void> {
     // GOO-969: an analytics grant given with no account is this one's, and a revoke not yet
     // recorded keeps capture stopped whatever the ledger is about to say.
     await analyticsOutbox().restoreAnalyticsIntent(uid);
-    const { myConsents, activeProcessingWithdrawals } = journal();
-    const [rows, withdrawals] = await Promise.all([myConsents(uid), activeProcessingWithdrawals(uid)]);
+    const { myConsents, activeProcessingWithdrawals, loadAnalyticsRevokeMarker } = journal();
+    // GOO-1015: the analytics off marker, read with the rows, so a grant made now can tell the
+    // server which revokes it saw. Unreadable is unknown, not "none": the grant then claims nothing.
+    const [rows, withdrawals, revokeMarker] = await Promise.all([
+      myConsents(uid),
+      activeProcessingWithdrawals(uid),
+      loadAnalyticsRevokeMarker(uid).catch((): undefined => undefined),
+    ]);
     const withdrawn = activeProcessingWithdrawal(withdrawals, 'collection') !== null;
     // Analytics stops for a withdrawal of either scope (decision 034).
     applyLedgerAnalyticsConsent(uid, {
       rows,
       processingWithdrawn: withdrawals.some((row) => row.reinstatedAt === null),
+      ...(revokeMarker === undefined ? {} : { revokeMarker }),
     });
     await applyConsentLedgerUpdate((pref) => reconcileWithLedger(pref, uid, rows, withdrawn));
   } catch (error) {
