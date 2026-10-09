@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-10-09 — Entry detail opens any entry, not only the feed's newest page (GOO-1047)
+
+- "Open entry" on a quote prompt card always landed on "Entry not found". Entry detail read its
+  entry only from the store, which holds the feed's newest 20 until the feed pages, and quote-backs
+  echo older entries on purpose. System rows, notifications and letters open older entries too.
+  Recall cites only entries the store holds (its candidates come from them), so it was not affected.
+- Entry detail now reads an entry the feed does not hold by id (`loadEntry`: the feed's columns
+  and letter fallback, `toFSEntry`, RLS-scoped). While the read runs it shows loading. It says
+  "Entry not found" only when the server answers with no row (deleted, or another account's), or
+  when the route has no id. Until an account is signed in it stays on loading, so a cold-start link
+  never reads as gone. A failed read offers Retry, and an account change reads again.
+- The entry is held in the store's `detachedEntries`, apart from `entries`. In the feed it would
+  move the paging cursor (the last element's created_at) past every row in between, and loadAll
+  would drop it. The reflection watcher writes a late reflection to it. A settled pipeline and
+  a retry re-read it after the feed reload, which cannot reach it, and the screen re-reads it when
+  the live status settles on one the held row does not say (the watcher skips its reload while
+  another load runs). The account clears it.
+- A failed read says "Couldn’t load this entry. Check your connection." beside Retry, following
+  the part and insight screens' wording. Nick reviewed it on 2026-10-09
+  (`ENTRY_LOAD_ERROR_REVIEWED = true`). Set back to false, the screen shows the existing
+  "It may still be loading, or it has been removed." beside Retry instead.
+- Letters lists every letter again. `openableLetterRows` (GOO-787), which left out letters whose
+  entry the feed had not loaded, is removed with its tests.
+
 ## 2026-10-08 — System view handoffs into Visits and both sides (GOO-979)
 
 - The system view groups rows: "Showing up together", then "Pulling in different directions".

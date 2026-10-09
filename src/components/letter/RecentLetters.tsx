@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../theme/ThemeContext';
@@ -12,7 +12,6 @@ import { useKeyedLoad } from '../../hooks/useKeyedLoad';
 import { accountDataKey, useResetOnAccountChange } from '../../hooks/useResetOnAccountChange';
 import { LETTER_COPY, LETTER_LABELS } from './letterCopy';
 import { entryLetterLabel, letterRowDate } from './letterLabel';
-import { openableLetterRows } from './letterRows';
 
 /** How many letters a detail screen lists: the newest few, as Recent Visits does. */
 export const RECENT_LETTERS_LIMIT = 5;
@@ -24,7 +23,8 @@ type RecentLettersProps = { partId: string; personId?: never } | { personId: str
 
 /**
  * The letters to or from a part, or to a person, on its detail screen (GOO-787), newest first. Each
- * row opens the letter's entry, so only a letter the journal has loaded is listed (letterRows).
+ * row opens the letter's entry, which entry detail reads by id when the feed has not paged it in
+ * (GOO-1047), so every letter is listed.
  *
  * Rows only: no count, no "showing N" (decision 018). Loading and an empty list render nothing, as
  * Recent Visits does, and "Write a letter" is the empty state; a failed load is not "none", so it
@@ -39,11 +39,7 @@ export function RecentLetters(props: RecentLettersProps) {
   const { view, retry } = useKeyedLoad(USE_SUPABASE ? id : undefined, load);
   const parts = useJournalStore((s) => s.parts);
   const mentions = useJournalStore((s) => s.mentions);
-  const entries = useJournalStore((s) => s.entries);
-  const rows = useMemo(
-    () => (view.status === 'ready' ? openableLetterRows(view.value, entries) : []),
-    [view, entries],
-  );
+  const rows = view.status === 'ready' ? view.value : [];
   const accountKey = useJournalStore((s) => accountDataKey(s.uid, s.accountDataGeneration));
   useResetOnAccountChange(accountKey, useCallback(() => retry(), [retry]));
 

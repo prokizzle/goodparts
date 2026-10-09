@@ -8,6 +8,9 @@ import { useJournalStore } from '../../../store/journalStore';
 import { CRISIS_RESOURCES } from '../../../data/crisisResources';
 import { markFirstCompletionSeen } from '../../../services/firstCompletionSeen';
 import { REFLECTION_WAIT_MS } from '../../../store/entryReflection';
+import { recallCitations } from '../../recall/recallCitations';
+import { systemRows } from '../../system/systemRows';
+import type { SystemEdge } from '../../../supabase/systemEdgesMapper';
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -32,6 +35,11 @@ jest.mock('../../ContentMenu', () => ({ ContentMenu: (props: unknown) => mockCon
 jest.mock('../../ReflectButton', () => ({ ReflectButton: () => null }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../../services/firstCompletionSeen', () => ({ markFirstCompletionSeen: jest.fn() }));
+let mockLoadErrorReviewed = false;
+jest.mock('../entryDetailCopy', () => {
+  const actual = jest.requireActual('../entryDetailCopy');
+  return Object.defineProperty({ ...actual }, 'ENTRY_LOAD_ERROR_REVIEWED', { get: () => mockLoadErrorReviewed });
+});
 
 const mockStore = useJournalStore as unknown as jest.Mock;
 
@@ -50,7 +58,11 @@ function entry(id: string, status: string) {
 
 function mountStore(overrides: Record<string, unknown> = {}) {
   const state = {
+    uid: 'u1',
+    accountDataGeneration: 0,
     entries: [entry('entry-1', 'enriched'), entry('entry-2', 'enriched')],
+    detachedEntries: {},
+    loadEntry: jest.fn().mockResolvedValue(null),
     pipelineStatuses: {},
     watchPipeline: jest.fn(() => () => {}),
     watchReflection: jest.fn(() => () => {}),
@@ -68,6 +80,7 @@ const mockMarkSeen = markFirstCompletionSeen as jest.Mock;
 beforeEach(() => {
   jest.clearAllMocks();
   mockId = 'entry-1';
+  mockLoadErrorReviewed = false;
   mockMarkSeen.mockResolvedValue(undefined);
 });
 
@@ -400,5 +413,162 @@ describe('EntryDetail, an imported entry', () => {
     mountStore();
     await render(<EntryDetail />);
     expect(screen.queryByText('From your past writing')).toBeNull();
+  });
+});
+
+// GOO-1047: the store holds the feed's newest page, and quote-backs, recall, the system view and
+// letters open older entries. Entry detail reads one by id: loading while it reads, the entry once
+// held, "Entry not found" only when the server confirms it is gone, and Retry when the read failed.
+describe('EntryDetail, an entry outside the feed', () => {
+  const OLD = '0d1e2f30-4152-4637-8899-aabbccddeeff';
+  const older = { ...entry(OLD, 'enriched'), title: 'An older Sunday', transcript: 'An older take.' };
+
+  /** A store whose loadEntry holds what it reads, as the real one does. */
+  function mountOutsideFeed(read: () => Promise<unknown>) {
+    const state = mountStore({ entries: [entry('entry-1', 'enriched')] }) as Record<string, unknown> & {
+      detachedEntries: Record<string, unknown>;
+      loadEntry: jest.Mock;
+    };
+    state.loadEntry.mockImplementation(async (id: string) => {
+      const value = await read();
+      if (value) state.detachedEntries = { ...state.detachedEntries, [id]: value };
+      return value;
+    });
+    return state;
+  }
+
+  it('reads it by id while showing loading, then shows it', async () => {
+    mockId = OLD;
+    let resolve!: (v: unknown) => void;
+    const state = mountOutsideFeed(() => new Promise((r) => { resolve = r; }));
+    const view = await render(<EntryDetail />);
+    expect(screen.getByLabelText('Loading')).toBeTruthy();
+    expect(screen.queryByText('Entry not found')).toBeNull();
+    expect(state.loadEntry).toHaveBeenCalledWith(OLD);
+    resolve(older);
+    await waitFor(() => expect(state.loadEntry).toHaveBeenCalledTimes(1));
+    await view.rerender(<EntryDetail />);
+    await waitFor(() => expect(screen.getByText('An older Sunday')).toBeTruthy());
+  });
+
+  it('shows an entry already held without reading it again', async () => {
+    mockId = OLD;
+    const state = mountStore({ entries: [], detachedEntries: { [OLD]: older } });
+    await render(<EntryDetail />);
+    expect(screen.getByText('An older Sunday')).toBeTruthy();
+    expect(state.loadEntry).not.toHaveBeenCalled();
+  });
+
+  it('says Entry not found only when the server confirms it is gone or another account\'s', async () => {
+    mockId = OLD;
+    mountOutsideFeed(async () => null);
+    await render(<EntryDetail />);
+    await waitFor(() => expect(screen.getByText('Entry not found')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('offers Retry when the read failed, not "not found", and reads again on Retry', async () => {
+    mockId = OLD;
+    let fail = true;
+    const state = mountOutsideFeed(async () => {
+      if (fail) throw new Error('offline');
+      return older;
+    });
+    const view = await render(<EntryDetail />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy());
+    fail = false;
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(state.loadEntry).toHaveBeenCalledTimes(2));
+    await view.rerender(<EntryDetail />);
+    await waitFor(() => expect(screen.getByText('An older Sunday')).toBeTruthy());
+  });
+
+  it('says it could not load, once that sentence is reviewed', async () => {
+    mockLoadErrorReviewed = true;
+    mockId = OLD;
+    mountOutsideFeed(async () => { throw new Error('offline'); });
+    await render(<EntryDetail />);
+    await waitFor(() => expect(screen.getByText('Couldn’t load this entry. Check your connection.')).toBeTruthy());
+    expect(screen.queryByText('Entry not found')).toBeNull();
+  });
+
+  it('reads again for the new account when the account changes', async () => {
+    mockId = OLD;
+    const state = mountOutsideFeed(async () => null);
+    const view = await render(<EntryDetail />);
+    await waitFor(() => expect(screen.getByText('Entry not found')).toBeTruthy());
+    state.uid = 'u2';
+    await view.rerender(<EntryDetail />);
+    await waitFor(() => expect(state.loadEntry).toHaveBeenCalledTimes(2));
+  });
+
+  it('says Entry not found for a route with no id, without reading', async () => {
+    mockId = '';
+    const state = mountStore();
+    await render(<EntryDetail />);
+    expect(screen.getByText('Entry not found')).toBeTruthy();
+    expect(state.loadEntry).not.toHaveBeenCalled();
+  });
+
+  it('waits on loading, not "not found", until the account is known (a cold-start link)', async () => {
+    mockId = OLD;
+    const state = mountOutsideFeed(async () => older);
+    state.uid = null;
+    const view = await render(<EntryDetail />);
+    expect(screen.getByLabelText('Loading')).toBeTruthy();
+    expect(screen.queryByText('Entry not found')).toBeNull();
+    expect(state.loadEntry).not.toHaveBeenCalled();
+    state.uid = 'u1';
+    await view.rerender(<EntryDetail />);
+    await waitFor(() => expect(state.loadEntry).toHaveBeenCalledWith(OLD));
+  });
+
+  it('re-reads a held entry whose pipeline settled while the feed was loading', async () => {
+    mockId = OLD;
+    const state = mountStore({
+      entries: [],
+      detachedEntries: { [OLD]: { ...older, status: 'received', analysis: undefined } },
+      pipelineStatuses: { [OLD]: { status: 'enriched' } },
+    }) as Record<string, unknown> & { loadEntry: jest.Mock };
+    state.loadEntry.mockResolvedValue(older);
+    await render(<EntryDetail />);
+    await waitFor(() => expect(state.loadEntry).toHaveBeenCalledWith(OLD));
+  });
+
+  it('does not re-read a held entry that already matches its pipeline', async () => {
+    mockId = OLD;
+    const state = mountStore({
+      entries: [],
+      detachedEntries: { [OLD]: older },
+      pipelineStatuses: { [OLD]: { status: 'enriched' } },
+    }) as Record<string, unknown> & { loadEntry: jest.Mock };
+    await render(<EntryDetail />);
+    expect(state.loadEntry).not.toHaveBeenCalled();
+  });
+
+  // Each link that names an older entry: the id it routes with opens that entry by id.
+  const recallId = recallCitations([OLD], { entries: [older], parts: [], mentions: [] })[0].href.params.id;
+  const edge: SystemEdge = {
+    id: 'edge-1', type: 'supportive',
+    source: { id: 'p-guard', name: 'The Guard', role: 'MANAGER' },
+    target: { id: 'p-small', name: 'The Small One', role: 'EXILE' },
+    entries: [{ id: OLD, createdAt: '2026-08-01T10:00:00Z' }],
+  } as SystemEdge;
+  const systemId = systemRows({ status: 'ready', value: [edge] }, [])[0].entries[0].route.params.id;
+  // A quote card's "Open entry" sends its quoteBack.sourceEntryId (PromptCardList.test.tsx), which
+  // Home routes to /entry/[id] unchanged (app/(tabs)/journal.tsx openEntry).
+  const quoteId = { quotedSnippet: 'The meeting kept me up.', sourceEntryId: OLD }.sourceEntryId;
+
+  it.each([
+    ['a quote card', quoteId],
+    ['a recall citation', recallId],
+    ['a system row', systemId],
+  ])('opens the entry %s links to when the feed does not hold it', async (_source, id) => {
+    mockId = id;
+    const state = mountOutsideFeed(async () => older);
+    const view = await render(<EntryDetail />);
+    expect(state.loadEntry).toHaveBeenCalledWith(OLD);
+    await view.rerender(<EntryDetail />);
+    await waitFor(() => expect(screen.getByText('An older Sunday')).toBeTruthy());
   });
 });

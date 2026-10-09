@@ -33,6 +33,7 @@ jest.mock('../../supabase/auth', () => ({ redeemPendingMergeClaim: jest.fn() }))
 jest.mock('../../supabase/ensureBoundOnLaunch', () => ({ ensureBoundOnLaunch: jest.fn(async () => 'no-session') }));
 jest.mock('../../supabase/journal', () => ({
   loadInsight: jest.fn(),
+  loadEntry: jest.fn(),
   loadEntryParts: jest.fn(),
   loadEntryPersons: jest.fn(),
   loadPartAppearances: jest.fn(),
@@ -62,6 +63,8 @@ const loaders: Loader[] = [
   // Copilot on PR #382: loadInsight still swallowed a failure into null, so the insight screen's
   // new Retry never showed and an outage read as "Insight no longer available".
   { name: 'loadInsight', call: () => store().loadInsight('i1'), empty: null },
+  // GOO-1047: entry detail's read of an entry outside the feed's page.
+  { name: 'loadEntry', call: () => store().loadEntry('e1'), empty: null },
   { name: 'loadEntryParts', call: () => store().loadEntryParts('e1'), empty: [] },
   { name: 'loadEntryPersons', call: () => store().loadEntryPersons('e1'), empty: [] },
   { name: 'loadPartAppearances', call: () => store().loadPartAppearances('p1', 10), empty: [] },
@@ -71,10 +74,10 @@ const loaders: Loader[] = [
   { name: 'loadMention', call: () => store().loadMention('m1'), empty: null },
 ];
 const firestoreLoaders = loaders.filter((l) =>
-  ['loadInsight', 'loadEntryParts', 'loadEntryPersons', 'loadPart', 'loadMention'].includes(l.name),
+  ['loadInsight', 'loadEntry', 'loadEntryParts', 'loadEntryPersons', 'loadPart', 'loadMention'].includes(l.name),
 );
 /** The single-document reads; the rest read a subcollection. */
-const docReads = ['loadInsight', 'loadPart', 'loadMention'];
+const docReads = ['loadInsight', 'loadEntry', 'loadPart', 'loadMention'];
 const supabaseOnly = loaders.filter((l) => !firestoreLoaders.includes(l));
 
 /** A real Firestore answer for each loader, used to prove stale successful reads are still dropped. */
@@ -85,6 +88,9 @@ function firestoreSuccess(name: string): unknown {
       id: 'i1',
       data: () => ({ type: 'pattern', title: 'Rest', body: 'A quiet observation.', icon: '', priority: 1, isRead: false }),
     };
+  }
+  if (name === 'loadEntry') {
+    return { exists: () => true, id: 'e1', data: () => ({ transcript: 'An older take.', status: 'enriched' }) };
   }
   if (name === 'loadPart') {
     return { exists: () => true, id: 'p1', data: () => ({ name: 'Protector', roleCategory: 'manager' }) };

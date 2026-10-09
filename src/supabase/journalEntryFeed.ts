@@ -26,11 +26,33 @@ type EntriesSelect = (columns: string) => PromiseLike<{ data: unknown; error: { 
  * run the letter migration (isMissingLetterColumnError): the journal still loads, with no letter
  * shown. Every other error surfaces.
  */
-async function selectEntriesWithLetterFallback(select: EntriesSelect): Promise<JournalEntry[]> {
+async function selectWithLetterFallback(select: EntriesSelect): Promise<unknown> {
   let { data, error } = await select(ENTRIES_SELECT);
   if (error && isMissingLetterColumnError(error)) ({ data, error } = await select(LEGACY_ENTRIES_SELECT));
   if (error) throw fromPostgrestError(error);
-  return (data as unknown as EntryRow[]).map(rowToEntry);
+  return data;
+}
+
+async function selectEntriesWithLetterFallback(select: EntriesSelect): Promise<JournalEntry[]> {
+  return ((await selectWithLetterFallback(select)) as unknown as EntryRow[]).map(rowToEntry);
+}
+
+/** entries.id is a uuid; anything else is not an entry, and Postgres would answer it with 22P02. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * One entry by id, with the feed's columns and mapping (GOO-1047): entry detail opens any of the
+ * account's entries, not only the ones the feed has paged in. Null when no row comes back, which
+ * under RLS means deleted or another account's, and for an id that is not a uuid. A failed read
+ * throws, so the screen offers retry rather than "not found".
+ */
+export async function loadEntry(entryId: string): Promise<JournalEntry | null> {
+  if (!UUID.test(entryId)) return null;
+  await requireSupabaseSession();
+  const row = await selectWithLetterFallback((columns) =>
+    supabase.from('entries').select(columns).eq('id', entryId).maybeSingle(),
+  );
+  return row ? rowToEntry(row as unknown as EntryRow) : null;
 }
 
 export async function loadEntries(limit = 50): Promise<JournalEntry[]> {

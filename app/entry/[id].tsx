@@ -25,6 +25,8 @@ import { entryFields } from '../../src/services/contentActions';
 import { entryReflectionCard } from '../../src/components/journal/entryReflectionCard';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { useKeyedLoad } from '../../src/hooks/useKeyedLoad';
+import { accountDataKey, useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
+import { ENTRY_DETAIL_COPY, ENTRY_LOAD_ERROR_REVIEWED, entryLoadErrorMessage } from '../../src/components/journal/entryDetailCopy';
 import { retryOutcome } from '../../src/services/reanalyzeGate';
 import { markFirstCompletionSeen } from '../../src/services/firstCompletionSeen';
 import { reflectionWatchDeadline } from '../../src/store/entryReflection';
@@ -49,7 +51,17 @@ export default function EntryDetail() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
-  const entry = useJournalStore((s) => s.entries.find((e) => e.id === id));
+  // The feed's page first, then an entry this screen read by id because the feed has not paged it
+  // in (GOO-1047): quote-backs, recall, the system view and letters all open older entries.
+  const feedEntry = useJournalStore((s) => s.entries.find((e) => e.id === id));
+  const heldEntry = useJournalStore((s) => (id ? s.detachedEntries[id] : undefined));
+  const entry = feedEntry ?? heldEntry;
+  const loadEntry = useJournalStore((s) => s.loadEntry);
+  // The read belongs to the account that asked: it waits for one (a cold-start link can mount this
+  // before sign-in lands, and no account would read as "gone"), and a switch reads again.
+  const accountKey = useJournalStore((s) => accountDataKey(s.uid, s.accountDataGeneration));
+  const byId = useKeyedLoad(id, loadEntry, !entry && accountKey !== null);
+  useResetOnAccountChange(accountKey, byId.retry);
   const pipeline = useJournalStore((s) => (id ? s.pipelineStatuses[id] : undefined));
   const watchPipeline = useJournalStore((s) => s.watchPipeline);
   const watchReflection = useJournalStore((s) => s.watchReflection);
@@ -79,6 +91,18 @@ export default function EntryDetail() {
   // Only the known in-flight stages count as processing — 'unknown'/legacy
   // statuses are terminal and must not get stuck in the loading state.
   const isProcessing = !!entry && isRunningStatus(liveStatus);
+
+  // A held entry is refreshed by the pipeline watcher's reload, which it skips while another load
+  // runs. When the live status has settled on something the held row does not say, read it again
+  // (GOO-1047). Keyed on the two statuses, so a read that answers the same row does not repeat.
+  const heldStatus = feedEntry ? undefined : heldEntry?.status;
+  const settledStatus = pipeline?.status && !isRunningStatus(pipeline.status) ? pipeline.status : undefined;
+  useEffect(() => {
+    if (!id || !heldStatus || !settledStatus || heldStatus === settledStatus) return;
+    loadEntry(id).catch(() => {
+      // Reported by loadEntry; the screen keeps the row it has.
+    });
+  }, [id, heldStatus, settledStatus, loadEntry]);
 
   // Subscribe to live pipeline status only while a known stage is in flight.
   // (An external subscription — the one job an effect is for here.)
@@ -134,6 +158,9 @@ export default function EntryDetail() {
   const letterLabel = useLetterLabel(entry?.letter);
 
   if (!entry) {
+    // Gone only when the server said so; a failed read is not a missing entry.
+    const confirmedGone = !id || (byId.view.status === 'ready' && byId.view.value === null);
+    const failed = !!id && byId.view.status === 'error';
     return (
       <View style={[styles.notFound, { paddingTop: insets.top + Spacing.xxxl }]}>
         <TouchableOpacity
@@ -146,10 +173,16 @@ export default function EntryDetail() {
           <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
           <Text style={styles.backText}>Back</Text>
         </TouchableOpacity>
-        <Text style={[type.title2, styles.notFoundTitle]}>Entry not found</Text>
-        <Text style={[type.subheadline, styles.notFoundBody]}>
-          It may still be loading, or it has been removed.
-        </Text>
+        {confirmedGone ? (
+          <>
+            <Text style={[type.title2, styles.notFoundTitle]}>{ENTRY_DETAIL_COPY.notFoundTitle}</Text>
+            <Text style={[type.subheadline, styles.notFoundBody]}>{ENTRY_DETAIL_COPY.notFoundBody}</Text>
+          </>
+        ) : failed ? (
+          <InlineError message={entryLoadErrorMessage(ENTRY_LOAD_ERROR_REVIEWED)} onRetry={byId.retry} style={styles.notFoundBody} />
+        ) : (
+          <SkeletonRows />
+        )}
       </View>
     );
   }

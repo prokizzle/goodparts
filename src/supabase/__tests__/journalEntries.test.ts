@@ -26,6 +26,7 @@ import {
   createEntryAudioUploadUrl,
   deleteEntryAudio,
   loadEntries,
+  loadEntry,
   loadLivedTakes,
   loadMoreEntries,
   reanalyzeEntry,
@@ -383,6 +384,44 @@ describe('loadLivedTakes (GOO-784, GOO-621)', () => {
     mockFake.reset();
     mockFake.on(table('entries'), { data: null, error: PG_ERROR });
     await expect(loadLivedTakes(60)).rejects.toThrow('permission denied [code=42501]');
+  });
+});
+
+// GOO-1047: entry detail opens any of the account's entries by id, not only the feed's first page.
+describe('loadEntry', () => {
+  const ID = '5a7c9e1b-3d5f-4a8c-9e2b-4d6f8a0c2e4b';
+
+  it('reads that one entry with the feed\'s columns and maps it like the feed', async () => {
+    mockFake.on(table('entries'), { data: { ...ROW, id: ID }, error: null });
+    const entry = await loadEntry(ID);
+    const call = onlyCall();
+    expect(opArgs(call, 'select')?.[0]).toMatch(/entry_parts\(parts\(role_category,name\)\).*,letter_addressee_name$/);
+    expect(opArgs(call, 'eq')).toEqual(['id', ID]);
+    expect(opArgs(call, 'maybeSingle')).toEqual([]);
+    expect(entry).toMatchObject({ id: ID, transcript: 'clean', parts: [{ name: 'Critic', roleCategory: 'protector' }] });
+  });
+
+  it('answers null when no row comes back: deleted, or another account\'s under RLS', async () => {
+    mockFake.on(table('entries'), { data: null, error: null });
+    await expect(loadEntry(ID)).resolves.toBeNull();
+  });
+
+  it('reads again without the letter columns while the database has none', async () => {
+    mockFake.once(table('entries'), { data: null, error: { message: 'column entries.letter_kind does not exist', code: '42703' } });
+    mockFake.on(table('entries'), { data: { ...ROW, id: ID }, error: null });
+    await expect(loadEntry(ID)).resolves.toMatchObject({ id: ID });
+    expect(opArgs(mockFake.calls[1], 'select')?.[0]).not.toContain('letter_');
+    expect(opArgs(mockFake.calls[1], 'eq')).toEqual(['id', ID]);
+  });
+
+  it('surfaces a read error, so the screen can offer retry rather than not found', async () => {
+    mockFake.on(table('entries'), { data: null, error: PG_ERROR });
+    await expect(loadEntry(ID)).rejects.toThrow('permission denied [code=42501]');
+  });
+
+  it('answers null for an id that is not a uuid, without asking the server', async () => {
+    await expect(loadEntry('not-an-entry')).resolves.toBeNull();
+    expect(mockFake.calls).toHaveLength(0);
   });
 });
 

@@ -53,7 +53,6 @@ beforeEach(() => {
     accountDataGeneration: 0,
     parts: [{ id: 'p1', name: 'The Inner Critic' }],
     mentions: [],
-    entries: [{ id: 'e1' }, { id: 'e2' }, { id: 'e3' }],
   };
   forPart.mockResolvedValue([TO_PART, FROM_PART]);
   forPerson.mockResolvedValue([]);
@@ -117,22 +116,14 @@ it('reads nothing on the Firebase fallback', async () => {
   expect(screen.queryByText(LETTER_COPY.recentTitle)).toBeNull();
 });
 
-// GOO-787 review: entry detail opens only an entry the journal has loaded, so a row it could not open
-// is left out rather than leading to "Entry not found".
-it('lists only the letters entry detail can open', async () => {
-  mockStore = { ...mockStore, entries: [{ id: 'e1' }] };
+// GOO-1047: entry detail reads an entry by id, so a letter the feed has not paged in is listed and
+// opens like any other. (GOO-787 had left such letters out, because they opened to "Entry not found".)
+it('lists every letter, including ones whose entry the feed has not loaded', async () => {
+  mockStore = { ...mockStore, entries: [] };
   await render(<RecentLetters partId="p1" />);
   expect(await screen.findByText(LETTER_COPY.recentTitle)).toBeTruthy();
   expect(screen.getAllByRole('button').map((r) => r.props.accessibilityLabel)).toEqual([
+    `To The Inner Critic, ${letterRowDate(TO_PART.createdAt)}`,
     `From The Inner Critic, ${letterRowDate(FROM_PART.createdAt)}`,
   ]);
-  expect(screen.queryByText('Easing off')).toBeNull();
-});
-
-it('renders nothing when no letter is one entry detail can open', async () => {
-  mockStore = { ...mockStore, entries: [] };
-  await render(<RecentLetters partId="p1" />);
-  await act(async () => {});
-  expect(forPart).toHaveBeenCalled();
-  expect(screen.queryByText(LETTER_COPY.recentTitle)).toBeNull();
 });

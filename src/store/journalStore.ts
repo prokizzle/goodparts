@@ -69,6 +69,7 @@ import {
   toFSEntry,
   toFSInsight,
 } from './journalStoreMappers';
+import { withDetachedEntry, withDetachedReflection } from './detachedEntries';
 import type {
   EntrySubmitOptions,
   FSEntry,
@@ -121,13 +122,27 @@ async function startOwedRefreshAfter(launchBind: Promise<unknown> | null): Promi
  */
 let loadMoreGeneration = 0;
 
+/**
+ * Re-reads an entry entry detail holds by id, after the feed reload a settled pipeline or a retry
+ * triggers, which cannot reach it (GOO-1047). Best effort: loadEntry already reported a failure,
+ * and the screen keeps what it showed.
+ */
+async function refreshDetachedEntry(get: () => JournalState, entryId: string): Promise<void> {
+  if (!get().detachedEntries[entryId]) return;
+  try {
+    await get().loadEntry(entryId);
+  } catch {
+    // Reported by loadEntry's monitoring; nothing for the caller to do.
+  }
+}
+
 export const useJournalStore = create<JournalState>((set, get) => ({
   uid: null, isAuthenticated: false, isLoading: true, isAnonymous: false, posthogAliasPrevious: false,
   loadsApplied: 0,
   sessionEpoch: 0,
   accountDataGeneration: 0,
   entries: [], parts: [], mentions: [], insights: [],
-  pipelineStatuses: {}, pipelineErrors: {}, entryIds: [],
+  pipelineStatuses: {}, pipelineErrors: {}, entryIds: [], detachedEntries: {},
   hasMoreEntries: false, isLoadingMore: false, entriesPageError: null, livedTakes: null,
   trialEntriesUsed: null,
   subscriptionStatus: null,
@@ -154,6 +169,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       pipelineStatuses: {},
       pipelineErrors: {},
       entryIds: [],
+      detachedEntries: {},
       hasMoreEntries: false,
       isLoadingMore: false,
       entriesPageError: null,
@@ -876,7 +892,10 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         isLoading: get().isLoading,
       }),
       applySnapshotUpdate: (update) => set((s) => ({ ...s, ...update })),
-      reloadAll: () => get().loadAll(),
+      // An entry read by id is not in the feed loadAll reloads, so it is re-read too (GOO-1047).
+      reloadAll: async () => {
+        await Promise.all([get().loadAll(), refreshDetachedEntry(get, entryId)]);
+      },
       clearPipelineStatus: (id) => {
         if (!(id in get().pipelineStatuses)) return;
         set((s) => {
@@ -902,7 +921,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       untilMs,
       applyReflection: (reflection) => {
         const entries = withEntryReflection(get().entries, entryId, reflection);
-        if (entries) set({ entries });
+        if (entries) {
+          set({ entries });
+          return;
+        }
+        const detachedEntries = withDetachedReflection(get().detachedEntries, entryId, reflection);
+        if (detachedEntries) set({ detachedEntries });
       },
     });
   },
@@ -924,6 +948,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       return { pipelineErrors: nextErrors, pipelineStatuses: nextStatuses };
     });
     await get().loadAll();
+    await refreshDetachedEntry(get, entryId);
   },
 
   // Part management (Supabase-only — parts are server-owned; the RPCs are the
@@ -1037,6 +1062,28 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         extra: { insightId },
       });
     });
+  },
+
+  loadEntry: async (entryId) => {
+    const { uid } = get();
+    if (!uid) return null;
+    const session = captureSession(() => get().sessionIdentity());
+    const entry = await loadForCurrentSessionWithMonitoring(
+      async () => {
+        if (USE_SUPABASE) {
+          const found = await sb.loadEntry(entryId);
+          return found ? toFSEntry(found) : null;
+        }
+        const snap = await getDoc(doc(db, 'users', uid, 'entries', entryId));
+        return snap.exists() ? mapFirestoreEntries({ forEach: (apply) => apply(snap) })[0] : null;
+      },
+      session,
+      null,
+      { flow: 'loadEntry', entryId },
+    );
+    // Scoped like loadInsight (GOO-556): a session that moved gets nothing, not the old account's row.
+    if (!session.write(() => set((state) => ({ detachedEntries: withDetachedEntry(state, entryId, entry) })))) return null;
+    return entry;
   },
 
   loadInsight: async (insightId) => {

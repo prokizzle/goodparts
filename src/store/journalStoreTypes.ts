@@ -158,6 +158,11 @@ export interface JournalState {
   entriesPageError: string | null;
   entryIds: string[];
   /**
+   * Entries entry detail read by id because the feed has not paged them in (GOO-1047), keyed by
+   * id. Apart from `entries`, so the feed's order and paging cursor never see them.
+   */
+  detachedEntries: Record<string, FSEntry>;
+  /**
    * Free-trial entries used (server counter); gates recording before the paywall. Null until a
    * profile read has answered for this account: a failed read on a cold start used to leave the
    * initial 0 standing, which read as "no free takes used" (GOO-547).
@@ -230,6 +235,11 @@ export interface JournalState {
   retireServerPrompt: (promptId: string) => void;
   markInsightRead: (insightId: string) => void;
   loadInsight: (insightId: string) => Promise<FSInsight | null>;
+  /**
+   * One entry by id, for entry detail when the feed does not hold it (GOO-1047). Held in
+   * `detachedEntries`; null when it is gone or another account's. A failed read rejects.
+   */
+  loadEntry: (entryId: string) => Promise<FSEntry | null>;
   partById: (id: string) => FSPart | undefined;
   loadEntryParts: (
     entryId: string,
