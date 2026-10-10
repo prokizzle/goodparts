@@ -14,6 +14,11 @@
 - The off marker is validated at millisecond precision (`ledgerMs`). Postgres sends microseconds,
   which Hermes' `Date.parse` refuses, so a valid marker would have read as unknown and the grant
   would have claimed nothing.
+## 2026-10-09 — Deletion-scope contract regenerated: Shanks content reviewers (SAT-126)
+
+- `src/data/account-deletion-scope.json` is regenerated from the backend manifest, which now lists
+  `public.shanks_content_reviewers.user_id` among the account-level rows deleted with the account.
+  Generated copy only: the delete dialog and every GoodParts behaviour are unchanged.
 
 ## 2026-10-09 — Entry detail opens any entry, not only the feed's newest page (GOO-1047)
 
