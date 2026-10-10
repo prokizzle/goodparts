@@ -1,6 +1,7 @@
 # 032 — PostHog identifies by a random analytics id; account deletion erases the PostHog person and the RevenueCat customer
 
 **Status:** decided (GOO-867), 2026-10-01. Supersedes 030 §3 for PostHog; RevenueCat is unchanged.
+Amended 2026-10-09 by GOO-1017: one analytics id per app (§1a).
 **Related:** 007 (RevenueCat), 029 (PostHog privacy guardrails), 030 (taxonomy and identity),
 GOO-666 (processor contracts, findings E7, E8, E12), GOO-670 (deletion register), GOO-764
 
@@ -44,6 +45,28 @@ No build ships `EXPO_PUBLIC_POSTHOG_*` yet, so the identity can change without m
 A random id has no secret to manage and still joins to the account through our own `profiles`
 table, so the purchase funnel can still be joined to subscription state on our side. A vendor
 cannot make that join.
+
+### 1a. One id per app (GOO-1017, 2026-10-09)
+
+The account is shared by GoodParts, BecomingOne, Shanks and Simple Rituals, and the GOO-850
+decision (2026-10-08) forbids using data across apps. One id per account would join the apps'
+events the day a second app adopted PostHog. So the id is per (account, app):
+
+- GoodParts keeps `profiles.analytics_id`, unchanged. Every GoodParts person already in PostHog
+  keeps its id, and nothing in the app changes.
+- Each other app gets its own random id in `public.app_analytics_ids` (`user_id`, `app`,
+  `analytics_id`), created on first use. Server-only: no client privilege.
+- `analytics_identity()` keeps its zero-argument signature and reads the app from the token's
+  `app` claim. A `goodparts` claim and no claim at all both return `profiles.analytics_id`: every
+  GoodParts build before its session bind runs unbound, so old bundles are unaffected.
+- Every id is erased the same way (§4): the vendor trigger registers each per-app id beside the
+  GoodParts one, a claimed or erased source's per-app ids are kept in `claimed_analytics_ids`, and
+  `analytics_ids_owned` counts them. The worker deletes each `posthog_person` row by its ref and
+  needed no code change.
+- `delete_app_data(p_app)` still leaves analytics ids alone; they go with the account.
+
+`backend/supabase/migrations/20261009012000_analytics_id_per_app.sql`; pgTAP
+`analytics_id_per_app_test.sql`.
 
 ### 2. RevenueCat keeps the uid
 
