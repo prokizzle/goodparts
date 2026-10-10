@@ -42,6 +42,7 @@ import {
   workerReleased,
 } from './transcriptionDrain';
 import { wavPathForJob } from './recordingPaths';
+import { reownOwedEntryDeleteCancels } from './entryDeleteOwedCancels';
 
 export async function markJobSubmitted(jobId: string, entryId: string): Promise<void> {
   await persistMarkSubmitted(jobId, entryId);
@@ -176,6 +177,8 @@ export function discardTranscription(jobId: string): Promise<DiscardOutcome> {
  */
 export function adoptMergedTakes(owner: MergedTakeOwner): Promise<boolean> {
   if (!recordMergedTakeOwner(owner)) return Promise.resolve(false);
+  // The merge moved the anonymous account's entries, a stamped one included (GOO-1040).
+  reownOwedEntryDeleteCancels(owner);
   void restampAndResume();
   return persistMergedOwners();
 }

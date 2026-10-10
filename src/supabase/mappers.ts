@@ -42,6 +42,11 @@ export interface EntryRow {
   /** GOO-620's provenance; read for GOO-1007. Optional, as a select may omit them. */
   source?: string | null;
   occurred_at?: string | null;
+  /** The keys a take is admitted under (GOO-1040 links a held take by them). Optional, as a select may omit them. */
+  client_submit_key?: string | null;
+  audio_object_key?: string | null;
+  /** GOO-1040's delete stamp. Optional: a database before the column, or a narrower select, omits it. */
+  deleting_at?: string | null;
 }
 
 /** The letter columns of an entries row, as a read that wants to know a letter's addressee. */
@@ -166,6 +171,9 @@ export function rowToEntry(r: EntryRow): JournalEntry {
     ...subjectField(r),
     ...(r.source ? { source: r.source } : {}),
     ...(r.occurred_at ? { occurredAt: toDate(r.occurred_at) } : {}),
+    ...(r.deleting_at ? { deletingAt: toDate(r.deleting_at) } : {}),
+    ...(r.client_submit_key ? { clientSubmitKey: r.client_submit_key } : {}),
+    ...(r.audio_object_key ? { audioObjectKey: r.audio_object_key } : {}),
   };
 }
 

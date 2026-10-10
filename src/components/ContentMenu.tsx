@@ -43,6 +43,8 @@ export interface ContentMenuAction {
   id: string;
   label: string;
   onPress: () => void;
+  /** Irreversible (deleting an entry, GOO-1040): the label takes the error ink, as part delete does. */
+  destructive?: boolean;
 }
 
 interface ContentMenuProps {
@@ -56,6 +58,11 @@ interface ContentMenuProps {
    *  with no fields; every other caller passes none. */
   actions?: readonly ContentMenuAction[];
   /**
+   * How the trigger's hint names `actions` after copy and share ("and other actions"), in the
+   * caller's reviewed copy. Used only while there are actions.
+   */
+  actionsHint?: string;
+  /**
    * The trigger's accessible name, in place of "Options for this <contentLabel>". For a menu
    * repeated down a list, where every trigger would otherwise share one name and none would
    * say which item it belongs to (GOO-726).
@@ -63,6 +70,11 @@ interface ContentMenuProps {
   triggerLabel?: string;
   /** Dims the trigger and ignores taps, for a moment when the menu's actions must not run. */
   disabled?: boolean;
+  /**
+   * Says the trigger is busy to assistive tech, for work one of its actions started that is still
+   * running (an entry delete, GOO-1040). Retry buttons say the same while they run.
+   */
+  busy?: boolean;
   /**
    * False for content that must never leave the app through the share sheet: an unsent letter
    * (GOO-787, backend decision 019). The menu then offers copy only, and says so.
@@ -75,8 +87,10 @@ export function ContentMenu({
   shareHeading = null,
   contentLabel,
   actions = [],
+  actionsHint,
   triggerLabel,
   disabled = false,
+  busy = false,
   shareable = true,
 }: ContentMenuProps) {
   const { colors, type } = useTheme();
@@ -124,14 +138,14 @@ export function ContentMenu({
       <TouchableOpacity activeOpacity={ActiveOpacity}
         onPress={() => setOpen(true)}
         disabled={disabled}
-        accessibilityState={{ disabled }}
+        accessibilityState={{ disabled, busy }}
         style={styles.trigger}
         accessibilityRole="button"
         accessibilityLabel={triggerLabel ?? contentMenuTriggerLabel(fields.length > 0, shareable, contentLabel)}
         // Three dots read as "dot dot dot" without this. The hint has to match what the
         // sheet actually contains — promising copy and share to someone whose only option
         // is an action is worse than saying nothing.
-        accessibilityHint={contentMenuTriggerHint(fields.length > 0, shareable)}
+        accessibilityHint={contentMenuTriggerHint(fields.length > 0, shareable, actions.length > 0 ? actionsHint : undefined)}
       >
         <GoodPartsIcon name="more" size={18} color={disabled ? colors.textMuted : colors.textSecondary} />
       </TouchableOpacity>
@@ -191,7 +205,7 @@ export function ContentMenu({
                   accessibilityRole="button"
                   accessibilityLabel={action.label}
                 >
-                  <Text style={styles.rowLabel}>{action.label}</Text>
+                  <Text style={[styles.rowLabel, action.destructive && styles.rowLabelDestructive]}>{action.label}</Text>
                 </TouchableOpacity>
               ))}
             </ScrollView>

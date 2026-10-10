@@ -84,3 +84,8 @@ it('lets the sheet hug its rows instead of filling the 50% cap (GOO-1008)', () =
     expect(styles.sheet.maxHeight).toBe('50%');
   }
 });
+
+it('inks a destructive action in the error colour, in both palettes (GOO-1040)', () => {
+  expect(makeStyles(Colors, makeTypography(Colors)).rowLabelDestructive.color).toBe(Colors.errorText);
+  expect(makeStyles(ColorsDark, makeTypography(ColorsDark)).rowLabelDestructive.color).toBe(ColorsDark.errorText);
+});

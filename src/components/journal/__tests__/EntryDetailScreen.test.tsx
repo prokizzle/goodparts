@@ -19,6 +19,7 @@ let mockId = 'entry-1';
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: mockId }),
   useRouter: () => ({ push: mockPush, back: mockBack, replace: jest.fn() }),
+  useIsFocused: () => true,
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
@@ -40,6 +41,7 @@ jest.mock('../entryDetailCopy', () => {
   const actual = jest.requireActual('../entryDetailCopy');
   return Object.defineProperty({ ...actual }, 'ENTRY_LOAD_ERROR_REVIEWED', { get: () => mockLoadErrorReviewed });
 });
+jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: true }));
 
 const mockStore = useJournalStore as unknown as jest.Mock;
 
@@ -69,6 +71,7 @@ function mountStore(overrides: Record<string, unknown> = {}) {
     loadEntryParts: jest.fn().mockResolvedValue([]),
     loadEntryPersons: jest.fn().mockResolvedValue([]),
     retryEntry: jest.fn().mockResolvedValue(undefined),
+    entryDeletesInFlight: [],
     ...overrides,
   };
   mockStore.mockImplementation((selector: (s: unknown) => unknown) => selector(state));
@@ -279,6 +282,20 @@ describe('EntryDetail', () => {
     await waitFor(() =>
       expect(screen.getByText(/re-run the analysis five times today/)).toBeTruthy(),
     );
+    expect(screen.queryByText(/Couldn’t restart the analysis/)).toBeNull();
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  // GRK-17: reanalyze_entry refuses an entry under a begun delete with entry_deleting.
+  it('says the entry is being deleted when Retry meets a delete stamp, and keeps it out of Sentry', async () => {
+    (Sentry.captureException as jest.Mock).mockClear();
+    const retryEntry = jest.fn().mockRejectedValueOnce(new Error('entry_deleting [code=P0001]'));
+    mountStore({ entries: [entry('entry-1', 'failed')], retryEntry });
+
+    await render(<EntryDetail />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry analysis' }));
+
+    await waitFor(() => expect(screen.getByText('This entry is being deleted. Delete it again to finish.')).toBeTruthy());
     expect(screen.queryByText(/Couldn’t restart the analysis/)).toBeNull();
     expect(Sentry.captureException).not.toHaveBeenCalled();
   });
@@ -570,5 +587,19 @@ describe('EntryDetail, an entry outside the feed', () => {
     expect(state.loadEntry).toHaveBeenCalledWith(OLD);
     await view.rerender(<EntryDetail />);
     await waitFor(() => expect(screen.getByText('An older Sunday')).toBeTruthy());
+  });
+});
+
+// GOO-1040: the delete copy is reviewed (GRK-10, GRK-13), so a settled entry's menu carries the
+// destructive Delete entry action; EntryDetailDelete.test.tsx covers the flow and the hidden state.
+describe('EntryDetail, with the delete copy reviewed', () => {
+  it('offers Delete entry as a destructive action', async () => {
+    mountStore();
+    await render(<EntryDetail />);
+    expect(mockContentMenu).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        actions: [expect.objectContaining({ id: 'delete', label: 'Delete entry', destructive: true })],
+      }),
+    );
   });
 });

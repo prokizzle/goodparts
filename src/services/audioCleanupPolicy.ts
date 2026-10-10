@@ -14,6 +14,9 @@ import { PurchaseSyncCancelledError, PurchaseUnconfirmedError } from './purchase
  */
 export const TRANSCRIPTION_HANDLER_UNCONFIGURED = 'Transcription handler not configured';
 
+/** The admit refusal for a take whose entry was deleted (GOO-1040). */
+export const ENTRY_DELETED_REFUSAL = 'entry_deleted';
+
 /**
  * Rejections that prove NO entry row anywhere references the uploaded object.
  *
@@ -70,6 +73,8 @@ export const PRE_INSERT_SERVER_REJECTIONS = new Set([
   'subject_incomplete_no_entry',
   'subject_kind_unknown_no_entry',
   'subject_not_owned_no_entry',
+  // GOO-1040: the take's entry was deleted, and its tombstone refuses every later admit of the key.
+  ENTRY_DELETED_REFUSAL,
 ]);
 
 function errorMessage(e: unknown): string {
@@ -129,4 +134,12 @@ export function shouldDiscardUploadedAudio(e: unknown): boolean {
     message === TRANSCRIPTION_HANDLER_UNCONFIGURED ||
     PRE_INSERT_SERVER_REJECTIONS.has(message)
   );
+}
+
+/**
+ * Whether an admit failed because the take's entry was deleted (GOO-1040), bare or as
+ * fromPostgrestError renders it. No retry can admit the take again, so the drain removes it.
+ */
+export function isEntryDeletedRefusal(e: unknown): boolean {
+  return withoutPostgrestDetail(errorMessage(e)) === ENTRY_DELETED_REFUSAL;
 }

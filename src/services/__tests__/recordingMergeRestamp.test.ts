@@ -337,6 +337,29 @@ describe('a queued take after a proven merge', () => {
     await expect(rec.pendingTakeCount()).resolves.toBe(0);
   });
 
+  // GOO-1040: claim_anonymous_data moved the anonymous account's entries, a stamped one included,
+  // and the anonymous account is never current again, so its owed cancels go with the takes.
+  it('moves the merged account’s owed entry delete cancels to the account it merged into', async () => {
+    seed([]);
+    live = 'perm-b';
+    let rec!: Recording;
+    let owed!: typeof import('../entryDeleteOwedCancels');
+    jest.isolateModules(() => {
+      rec = require('../recording');
+      owed = require('../entryDeleteOwedCancels');
+    });
+    rec.configureTranscription(callbacks());
+    owed.oweEntryDeleteCancel('anon-a', 'entry-1');
+    owed.oweEntryDeleteCancel('other-c', 'entry-2');
+
+    await expect(rec.adoptMergedTakes(MERGE)).resolves.toBe(true);
+    await settleAll();
+
+    expect(owed.owedEntryDeleteCancels('anon-a')).toEqual([]);
+    expect(owed.owedEntryDeleteCancels('perm-b')).toEqual(['entry-1']);
+    expect(owed.owedEntryDeleteCancels('other-c')).toEqual(['entry-2']);
+  });
+
   it('is re-owned on the next launch from the recorded merge alone', async () => {
     seed([take('1', 'anon-a')], [MERGE]);
     live = 'perm-b';

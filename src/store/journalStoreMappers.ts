@@ -56,6 +56,9 @@ export function toFSEntry(x: JournalEntry): FSEntry {
     ...(x.subject ? { subject: x.subject } : {}),
     ...(x.source ? { source: x.source } : {}),
     ...(x.occurredAt ? { occurredAt: x.occurredAt } : {}),
+    ...(x.deletingAt ? { deletingAt: x.deletingAt } : {}),
+    ...(x.clientSubmitKey ? { clientSubmitKey: x.clientSubmitKey } : {}),
+    ...(x.audioObjectKey ? { audioObjectKey: x.audioObjectKey } : {}),
   };
 }
 

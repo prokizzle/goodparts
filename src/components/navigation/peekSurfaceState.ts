@@ -21,6 +21,13 @@ import {
   TRANSCRIPT_TOO_SHORT_MESSAGE,
   TRANSCRIPT_TOO_SHORT_STUCK_MESSAGE,
 } from '../../services/transcriptAdmission';
+import {
+  DELETE_ENTRY_COPY,
+  DELETE_ENTRY_COPY_REVIEWED,
+  entryDeletedTakePurge,
+  entryDeletingTakeMessage,
+} from '../journal/deleteEntryCopy';
+import { isEntryDeletingCard } from '../../services/entryDeletingRefusal';
 import type { PendingTranscription } from '../../store/pendingTranscriptions';
 import type { PipelineJob } from '../../data/pipeline';
 import { peekSummary, type PeekSummary } from './activityDrawerState';
@@ -137,6 +144,16 @@ export function leadPendingTake(
   return lead;
 }
 
+/**
+ * A failed take's detail line. One held as entry_deleting keeps the refusal as its error, which is
+ * what names it to the delete plan (isEntryDeletingCard), and shows the reviewed words instead
+ * (GRK-17); unreviewed, the line it showed before.
+ */
+function failedTakeDetail(take: PendingTranscription): string {
+  const held = isEntryDeletingCard(take) ? entryDeletingTakeMessage(DELETE_ENTRY_COPY_REVIEWED) : null;
+  return held ?? take.error ?? GENERIC_FAILURE_DETAIL;
+}
+
 /** Resolve one take into the panel's status line, detail and controls. */
 export function pendingPeekContent(
   take: PendingTranscription,
@@ -147,11 +164,17 @@ export function pendingPeekContent(
     // Neither purge state leaves anything to re-transcribe: the audio is gone either
     // way, so Retry could only fail. They diverge on what remains to clean up — see
     // `PendingPeekControls`.
-    const purge = thinTakePurge(take);
+    // A take whose entry was deleted reads the same way, with its own label (GOO-1040).
+    const deleted = entryDeletedTakePurge(take);
+    const purge = thinTakePurge(take) ?? deleted;
     return {
       ...base,
-      label: purge ? 'Nothing to work with yet' : "Couldn't finish this entry",
-      detail: take.error ?? GENERIC_FAILURE_DETAIL,
+      label: deleted
+        ? DELETE_ENTRY_COPY.takeEntryDeletedLabel
+        : purge
+          ? 'Nothing to work with yet'
+          : "Couldn't finish this entry",
+      detail: failedTakeDetail(take),
       indeterminate: false,
       controls: purge === 'clean' ? 'dismiss' : purge === 'stuck' ? 'discard-only' : 'retry-discard',
     };
@@ -250,7 +273,7 @@ export function pendingCounts(pending: readonly PendingTranscription[]): Pending
   let failedCount = 0;
   let dismissibleCount = 0;
   for (const take of pending) {
-    if (thinTakePurge(take) === 'clean') dismissibleCount += 1;
+    if (thinTakePurge(take) === 'clean' || entryDeletedTakePurge(take) === 'clean') dismissibleCount += 1;
     else if (isBlocked(take)) failedCount += 1;
     else activeCount += 1;
   }

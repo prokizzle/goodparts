@@ -28,6 +28,9 @@ import {
 import { normalizeRecordingError } from '../recordingUtils';
 import { LETTER_COPY } from '../../components/letter/letterCopy';
 import { isCollectionGrantRequired } from '../collectionGrant';
+import { isEntryDeletedRefusal } from '../audioCleanupPolicy';
+import { removeDeletedEntryTake } from './entryDeletedTake';
+import { isEntryDeletingRefusal } from '../entryDeletingRefusal';
 import { drainStepForOwnership } from './ownership';
 import { deferForUnreadableAuthority, parkForConsent } from './gates';
 import { notifyFailed } from './notifications';
@@ -42,6 +45,8 @@ export async function handleTranscriptionFailure(job: TranscriptionJob, e: unkno
     queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
     return 'continue';
   }
+  if (isEntryDeletedRefusal(e)) return removeDeletedEntryTake(job, e);
+  if (isEntryDeletingRefusal(e)) return holdEntryDeletingTake(job, e);
   if (e instanceof TranscribeOwnershipMismatchError) {
     const ownership = drainStepForOwnership(job);
     if (ownership !== 'proceed') return ownership;
@@ -142,6 +147,27 @@ async function holdRefusedLetter(job: TranscriptionJob, e: unknown): Promise<Dra
       job.uid,
     );
   }
+  queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
+  return 'continue';
+}
+
+/**
+ * The server refused this take because its entry carries a delete stamp (GOO-1040): a delete there
+ * answered 'kept', or its cancel is still owed. The entry row exists and references the upload, so
+ * the audio and the WAV stay (shouldDiscardUploadedAudio keeps it), and a Retry once the stamp
+ * clears re-admits that entry. A refusal working as designed, so no Sentry event. The card keeps
+ * the refusal's own message, which is what names it to the delete plan (isEntryDeletingCard).
+ */
+async function holdEntryDeletingTake(job: TranscriptionJob, e: unknown): Promise<DrainIteration> {
+  const ownership = drainStepForOwnership(job);
+  if (ownership !== 'proceed') return ownership;
+  Sentry.addBreadcrumb({
+    category: 'transcription',
+    level: 'info',
+    message: 'holding a take whose entry is being deleted',
+    data: { jobId: job.jobId },
+  });
+  notifyFailed(job.jobId, normalizeRecordingError(e, 'Transcription failed'), job.uid);
   queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
   return 'continue';
 }

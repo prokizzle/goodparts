@@ -46,6 +46,17 @@ export function isMissingLetterColumnError(error: unknown): boolean {
 }
 
 /**
+ * True only while the app is ahead of the migration that adds entries.deleting_at (GOO-1040,
+ * 20261009001000). The column is read so the entry screen can offer a kept delete again; a
+ * database without it has no stamp to read.
+ */
+export function isMissingDeleteStampColumnError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  return code === '42703' && typeof message === 'string' && message.includes('deleting_at');
+}
+
+/**
  * PostgREST's answer when a function is not in its schema cache, and Postgres' own
  * undefined_function for a request that gets past it. Either one means this bundle is
  * talking to a database that has not run the migration creating the function.

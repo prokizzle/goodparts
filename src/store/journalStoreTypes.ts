@@ -111,6 +111,11 @@ export interface FSEntry {
   /** `entries.source` and `occurred_at` (GOO-620), for the Insights tab's progress (GOO-1007). */
   source?: string;
   occurredAt?: Date;
+  /** `entries.deleting_at`, a kept delete's stamp: the entry screen offers the delete again (GOO-1040). */
+  deletingAt?: Date;
+  /** The keys a take was admitted under; a confirmed delete links held takes by them (GOO-1040). */
+  clientSubmitKey?: string;
+  audioObjectKey?: string;
 }
 
 export interface JournalState {
@@ -180,6 +185,12 @@ export interface JournalState {
    */
   pendingTranscriptions: PendingTranscription[];
   /**
+   * Entries this account is deleting right now (GOO-1040). The detail screen disables its menu from
+   * this rather than its own state, which ends when the screen does: reopening an entry mid-delete
+   * must not offer Delete again.
+   */
+  entryDeletesInFlight: string[];
+  /**
    * One-shot notice for a deferred merge claim that came back spent, published by the merge retry
    * once nothing it is still doing could contradict it (services/mergeClaimRetry.ts).
    */
@@ -222,6 +233,23 @@ export interface JournalState {
   watchReflection: (entryId: string, untilMs: number) => () => void;
   subscribeServerPrompts: () => () => void;
   retryEntry: (entryId: string) => Promise<void>;
+  /**
+   * Deletes one entry everywhere and checks it is gone (GOO-1040). Resolves with the flow's result,
+   * refusals included; rejects only on an unexpected failure. Supabase only.
+   */
+  deleteEntry: (
+    entryId: string,
+    options: {
+      liveStatus: string;
+      expectedUid?: string | null;
+      /** A collection withdrawal stands, so a received or transcribing take is parked (entryDeleteParked). */
+      collectionWithdrawn?: boolean;
+      /** The entry carries a delete stamp a kept delete left (entries.deleting_at). */
+      deleteStamped?: boolean;
+      /** The entry's submit keys, which link a held take to it (entryDeleteTakeLink). */
+      entryKeys?: import('../services/entryDeleteTakeLink').EntryTakeKeys;
+    },
+  ) => Promise<import('../services/entryDeleteFlow').EntryDeleteResult>;
   renamePart: (partId: string, name: string) => Promise<sb.RenamePartResult>;
   suggestPartNames: (partId: string, limit?: number) => Promise<sb.PartNameSuggestions>;
   deletePart: (partId: string) => Promise<void>;

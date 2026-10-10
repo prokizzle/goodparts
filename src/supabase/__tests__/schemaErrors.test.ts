@@ -2,6 +2,7 @@ import {
   isMissingEmbedError,
   isMissingInsightDetailColumnError,
   isMissingLetterColumnError,
+  isMissingDeleteStampColumnError,
   isMissingRpcError,
   PGRST_MISSING_RELATIONSHIP,
 } from '../schemaErrors';
@@ -79,6 +80,17 @@ describe('isMissingLetterColumnError (GOO-787)', () => {
     expect(isMissingLetterColumnError({ code: '42501', message: 'letter_kind' })).toBe(false);
     expect(isMissingLetterColumnError(null)).toBe(false);
     expect(isMissingLetterColumnError('letter_kind')).toBe(false);
+  });
+});
+
+describe('isMissingDeleteStampColumnError (GOO-1040)', () => {
+  it('matches only an undefined deleting_at column', () => {
+    expect(isMissingDeleteStampColumnError({ code: '42703', message: 'column entries.deleting_at does not exist' })).toBe(true);
+    expect(isMissingDeleteStampColumnError({ code: '42703', message: 'column entries.letter_kind does not exist' })).toBe(false);
+    expect(isMissingDeleteStampColumnError({ code: '42703' })).toBe(false);
+    expect(isMissingDeleteStampColumnError({ code: '42501', message: 'deleting_at' })).toBe(false);
+    expect(isMissingDeleteStampColumnError(null)).toBe(false);
+    expect(isMissingDeleteStampColumnError('deleting_at')).toBe(false);
   });
 });
 

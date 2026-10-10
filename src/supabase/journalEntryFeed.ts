@@ -1,6 +1,6 @@
 /** Entry feed reads and reanalysis, separate from the submission and audio-storage adapter. */
 import { supabase, requireSupabaseSession } from './config';
-import { isMissingLetterColumnError } from './schemaErrors';
+import { isMissingDeleteStampColumnError, isMissingLetterColumnError } from './schemaErrors';
 import { fromPostgrestError } from '../utils/errors';
 import { rowToEntry, type EntryRow } from './mappers';
 import type { JournalEntry } from '../data/model';
@@ -14,23 +14,42 @@ import type { LivedTake } from '../data/entryProvenance';
 // them too. Home retires the day's part or person card answered today from them (GOO-910).
 // occurred_at/source (GOO-620, 2026-09) predate the letter columns too; the Insights tab counts
 // enriched takes by their effective day from them (GOO-1007).
+// client_submit_key/audio_object_key (2026-07) predate the letter columns too; a confirmed delete
+// links a held take to its entry by them (entryDeleteTakeLink, GOO-1040).
 const LEGACY_ENTRIES_SELECT =
-  'id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,reflection,created_at,updated_at,occurred_at,source,subject_kind,subject_id,entry_parts(parts(role_category,name))';
+  'id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,reflection,created_at,updated_at,occurred_at,source,subject_kind,subject_id,client_submit_key,audio_object_key,entry_parts(parts(role_category,name))';
 /** The unsent letter's addressee (GOO-787), so the feed and entry detail can show it. */
-const ENTRIES_SELECT = `${LEGACY_ENTRIES_SELECT},letter_kind,letter_part_id,letter_person_id,letter_addressee_name`;
+const LETTER_ENTRIES_SELECT = `${LEGACY_ENTRIES_SELECT},letter_kind,letter_part_id,letter_person_id,letter_addressee_name`;
+/**
+ * The delete stamp (GOO-1040): a delete answered 'kept' leaves it, and the entry screen offers that
+ * delete again once no withdrawal stands, whatever the frozen status reads (entryDeleteParked).
+ * RLS limits the read to this account's own entries.
+ */
+const ENTRIES_SELECT = `${LETTER_ENTRIES_SELECT},deleting_at`;
 
 type EntriesSelect = (columns: string) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
 
+/** The read to try next after `error`, or null when the error is not one a narrower read avoids. */
+function narrowerSelect(columns: string, error: unknown): string | null {
+  if (columns === ENTRIES_SELECT && isMissingDeleteStampColumnError(error)) return LETTER_ENTRIES_SELECT;
+  if (columns !== LEGACY_ENTRIES_SELECT && isMissingLetterColumnError(error)) return LEGACY_ENTRIES_SELECT;
+  return null;
+}
+
 /**
- * Reads entries with the letter columns, and again without them only while the database has not
- * run the letter migration (isMissingLetterColumnError): the journal still loads, with no letter
- * shown. Every other error surfaces.
+ * Reads entries with the letter columns and the delete stamp, stepping down only while the
+ * database has not run the migration adding one (isMissingDeleteStampColumnError, then
+ * isMissingLetterColumnError): the journal still loads, with no stamp or letter shown. Every other
+ * error surfaces.
  */
 async function selectWithLetterFallback(select: EntriesSelect): Promise<unknown> {
-  let { data, error } = await select(ENTRIES_SELECT);
-  if (error && isMissingLetterColumnError(error)) ({ data, error } = await select(LEGACY_ENTRIES_SELECT));
-  if (error) throw fromPostgrestError(error);
-  return data;
+  let columns: string | null = ENTRIES_SELECT;
+  for (;;) {
+    const { data, error } = await select(columns);
+    if (!error) return data;
+    columns = narrowerSelect(columns, error);
+    if (columns === null) throw fromPostgrestError(error);
+  }
 }
 
 async function selectEntriesWithLetterFallback(select: EntriesSelect): Promise<JournalEntry[]> {

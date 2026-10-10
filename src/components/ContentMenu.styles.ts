@@ -57,6 +57,11 @@ export const makeStyles = (colors: Colors, type: ThemedTypography) =>
       ...type.body,
       color: colors.textPrimary,
     },
+    /** An irreversible action's label (GOO-1040), in the same error ink as the part delete row. */
+    rowLabelDestructive: {
+      ...type.body,
+      color: colors.errorText,
+    },
     /** Marks a field the model wrote, so provenance is visible before it is copied. */
     rowBadge: {
       ...type.caption,

@@ -14,6 +14,7 @@ const mockNetwork = jest.fn();
 const mockListen = jest.fn();
 const mockCapture = jest.fn();
 let mockNetworkMissing = false;
+let mockDeleteCopyReviewed = true;
 let mockNetworkListenerMissing = false;
 jest.mock('expo-file-system/legacy', () => ({ documentDirectory: 'file:///docs/', FileSystemUploadType: { BINARY_CONTENT: 0 }, getInfoAsync: (...a: unknown[]) => mockInfo(...a), uploadAsync: (...a: unknown[]) => mockUpload(...a), deleteAsync: (...a: unknown[]) => mockDeleteWav(...a) }));
 jest.mock('@react-native-async-storage/async-storage', () => ({ setItem: jest.fn().mockResolvedValue(undefined) }));
@@ -21,6 +22,10 @@ jest.mock('@sentry/react-native', () => ({ captureException: (...a: unknown[]) =
 jest.mock('../../supabase/journal', () => ({ createEntryAudioUploadUrl: (...a: unknown[]) => mockTarget(...a), deleteEntryAudio: (...a: unknown[]) => mockDeleteAudio(...a) }));
 jest.mock('../transcriptionPreference', () => ({ hasCloudConsentForTake: (...a: unknown[]) => mockConsent(...a) }));
 jest.mock('../transcription/cloudAssemblyAI', () => ({ TranscribeOwnershipMismatchError: class extends Error {} }));
+jest.mock('../../components/journal/deleteEntryCopy', () => {
+  const actual = { ...jest.requireActual('../../components/journal/deleteEntryCopy') };
+  return Object.defineProperty(actual, 'DELETE_ENTRY_COPY_REVIEWED', { get: () => mockDeleteCopyReviewed });
+});
 jest.mock('expo-network', () => {
   if (mockNetworkMissing) throw new Error('native module missing');
   return {
@@ -46,6 +51,7 @@ beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
   mockNetworkMissing = false;
   mockNetworkListenerMissing = false;
+  mockDeleteCopyReviewed = true;
   jest.resetModules();
   {
     runtime = require('../transcriptionQueueRuntime').queueRuntime;
@@ -614,4 +620,175 @@ it('treats a letter rejection on a take with no addressee as an ordinary failure
   await run();
   expect(callbacks.onTranscribed).toHaveBeenCalledTimes(1);
   expect(callbacks.onFailed).toHaveBeenCalledTimes(1);
+});
+
+// GOO-1040 review: a take whose entry exists but carries a delete stamp (another device's delete
+// answered 'kept', or its cancel is still owed). The row references the upload, so the audio and
+// the WAV stay; the server refusing on purpose is not a fault, so nothing reaches Sentry. The card
+// keeps its existing line until reviewed copy for it exists.
+describe('a take whose entry is being deleted (GOO-1040)', () => {
+  const refusal = () => fromPostgrestError({ message: 'entry_deleting', code: 'P0001', details: '', hint: '' });
+
+  it.each([
+    ['a long take', 200],
+    ['a short take', 10],
+  ])('keeps %s and its recording, fails its card, and reports nothing', async (_label, durationSec) => {
+    queue({ durationSec });
+    const submit = durationSec === 10 ? callbacks.onTranscribed : callbacks.onAudioUploaded;
+    submit.mockRejectedValueOnce(refusal());
+    await run();
+    expect(mockDeleteAudio).not.toHaveBeenCalled();
+    expect(mockDeleteWav).not.toHaveBeenCalled();
+    expect(runtime.persistedJobs).toHaveLength(1);
+    expect(callbacks.onFailed).toHaveBeenCalledWith('1', 'entry_deleting [code=P0001]');
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing for a take discarded meanwhile', async () => {
+    queue({ durationSec: 200 });
+    callbacks.onAudioUploaded.mockImplementationOnce(async () => {
+      runtime.discardsInFlight = new Map([...runtime.discardsInFlight, ['1', Promise.resolve('discarded' as const)]]);
+      throw refusal();
+    });
+    await run();
+    expect(callbacks.onFailed).not.toHaveBeenCalled();
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  it('leaves the take alone after the account changed', async () => {
+    queue({ durationSec: 200 });
+    callbacks.onAudioUploaded.mockImplementationOnce(async () => {
+      uid = 'u2';
+      throw refusal();
+    });
+    await run();
+    expect(callbacks.onFailed).not.toHaveBeenCalled();
+    expect(runtime.persistedJobs).toHaveLength(1);
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+});
+
+describe('a take whose entry was deleted (GOO-1040)', () => {
+  const { DELETE_ENTRY_COPY } = jest.requireActual('../../components/journal/deleteEntryCopy');
+  const refusal = () => fromPostgrestError({ message: 'entry_deleted', code: 'P0001', details: '', hint: '' });
+
+  it.each([
+    ['a long take, whose upload it also removes', 200],
+    ['a short take', 10],
+  ])('removes %s from this phone, so Retry can never send the deleted recording again', async (_label, durationSec) => {
+    queue({ durationSec });
+    const submit = durationSec === 10 ? callbacks.onTranscribed : callbacks.onAudioUploaded;
+    submit.mockRejectedValueOnce(refusal());
+    await run();
+    if (durationSec === 200) expect(mockDeleteAudio).toHaveBeenCalledWith('u1/take.wav');
+    expect(mockDeleteWav).toHaveBeenCalledWith('take.wav', { idempotent: true });
+    expect(runtime.persistedJobs).toEqual([]);
+    expect(runtime.queueState.queue).toEqual([]);
+    expect(callbacks.onFailed).toHaveBeenCalledWith('1', DELETE_ENTRY_COPY.takeEntryDeleted);
+    // The server refusing on purpose is not a fault.
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  it('says the removal did not finish when the recording stayed', async () => {
+    queue({ durationSec: 200 });
+    callbacks.onAudioUploaded.mockRejectedValueOnce(refusal());
+    mockDeleteWav.mockRejectedValueOnce(new Error('disk'));
+    await run();
+    expect(runtime.persistedJobs).toHaveLength(1);
+    expect(callbacks.onFailed).toHaveBeenCalledWith('1', DELETE_ENTRY_COPY.takeEntryDeletedKept);
+  });
+
+  it('keeps the line it showed before while the copy is unreviewed, and still removes the take', async () => {
+    mockDeleteCopyReviewed = false;
+    queue({ durationSec: 200 });
+    callbacks.onAudioUploaded.mockRejectedValueOnce(new Error('entry_deleted'));
+    await run();
+    expect(runtime.persistedJobs).toEqual([]);
+    expect(callbacks.onFailed).toHaveBeenCalledWith('1', 'entry_deleted');
+  });
+
+  it('removes nothing when the account changed before it could', async () => {
+    queue({ durationSec: 200 });
+    callbacks.onAudioUploaded.mockImplementationOnce(async () => {
+      uid = 'u2';
+      throw new Error('entry_deleted');
+    });
+    await run();
+    expect(mockDeleteWav).not.toHaveBeenCalled();
+    expect(runtime.persistedJobs).toHaveLength(1);
+    expect(callbacks.onFailed).not.toHaveBeenCalled();
+  });
+
+  // GOO-1040: a take held as entry_deleting whose entry this phone just confirmed deleted gets what
+  // Retry would give it, without a round trip: its WAV and record go, and the entry-deleted card.
+  describe('settling a held take after its entry’s delete is confirmed', () => {
+    const settle = (jobId: string) =>
+      (require('../transcriptionDrain/entryDeletedTake') as typeof import('../transcriptionDrain/entryDeletedTake'))
+        .settleTakeOfDeletedEntry(jobId);
+    function hold(patch: Partial<TranscriptionJob> = {}) {
+      const j = { ...job, ...patch };
+      runtime.queueState = { activeId: null, queue: [] };
+      runtime.persistedJobs = [j];
+    }
+
+    it('removes the WAV and the record, and shows the entry-deleted line', async () => {
+      hold();
+      await expect(settle('1')).resolves.toBe(true);
+      expect(mockDeleteWav).toHaveBeenCalledWith('take.wav', { idempotent: true });
+      expect(runtime.persistedJobs).toEqual([]);
+      expect(callbacks.onFailed).toHaveBeenCalledWith('1', DELETE_ENTRY_COPY.takeEntryDeleted);
+      expect(mockDeleteAudio).not.toHaveBeenCalled();
+    });
+
+    it('says the removal did not finish when the recording stayed', async () => {
+      hold();
+      mockDeleteWav.mockRejectedValueOnce(new Error('disk'));
+      await expect(settle('1')).resolves.toBe(false);
+      expect(runtime.persistedJobs).toHaveLength(1);
+      expect(callbacks.onFailed).toHaveBeenCalledWith('1', DELETE_ENTRY_COPY.takeEntryDeletedKept);
+    });
+
+    it('keeps the old line while the copy is unreviewed, and still removes the take', async () => {
+      mockDeleteCopyReviewed = false;
+      hold();
+      await expect(settle('1')).resolves.toBe(true);
+      expect(callbacks.onFailed).toHaveBeenCalledWith('1', 'entry_deleted');
+    });
+
+    it('reads a take already gone as settled, touching nothing', async () => {
+      runtime.persistedJobs = [];
+      await expect(settle('1')).resolves.toBe(true);
+      expect(mockDeleteWav).not.toHaveBeenCalled();
+      expect(callbacks.onFailed).not.toHaveBeenCalled();
+    });
+
+    it('leaves a take a Retry queued, or a discard is removing, to that path', async () => {
+      queue();
+      await expect(settle('1')).resolves.toBe(false);
+      hold();
+      runtime.discardsInFlight = new Map([['1', Promise.resolve('discarded' as const)]]);
+      await expect(settle('1')).resolves.toBe(false);
+      expect(mockDeleteWav).not.toHaveBeenCalled();
+      expect(callbacks.onFailed).not.toHaveBeenCalled();
+    });
+
+    it('shows nothing for a take discarded while it was being removed', async () => {
+      hold();
+      mockDeleteWav.mockImplementationOnce(async () => {
+        runtime.discardsInFlight = new Map([['1', Promise.resolve('discarded' as const)]]);
+      });
+      await settle('1');
+      expect(callbacks.onFailed).not.toHaveBeenCalled();
+    });
+  });
+
+  it('shows nothing for a take discarded while it was being removed', async () => {
+    queue({ durationSec: 200 });
+    callbacks.onAudioUploaded.mockRejectedValueOnce(new Error('entry_deleted'));
+    mockDeleteWav.mockImplementationOnce(async () => {
+      runtime.discardsInFlight = new Map([...runtime.discardsInFlight, ['1', Promise.resolve('discarded' as const)]]);
+    });
+    await run();
+    expect(callbacks.onFailed).not.toHaveBeenCalled();
+  });
 });

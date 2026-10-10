@@ -181,3 +181,12 @@ off the person set, whatever the device's clock says, so an off from one device 
 a stale yes from another. When a device could not read the marker, its grant claims nothing and
 the server compares timestamps alone. Server instants are read at millisecond precision on every
 JS engine.
+
+### October 2026 single-entry delete (GOO-1040)
+
+A person can delete one entry from its menu. The app checks that the entry, its recording and
+transcript, and the insights and prompts that cite or quote it are gone, and lists anything it
+couldn't confirm instead of calling it gone. Part and person summaries refresh. Parts and people
+stay until the person changes them. The action shows only while its copy is marked reviewed
+(`DELETE_ENTRY_COPY_REVIEWED`, true since Nick's approval of 2026-10-09 with App Compliance's
+GRK-13 edits), and decision 038 has the rules.

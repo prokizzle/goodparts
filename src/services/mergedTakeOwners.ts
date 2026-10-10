@@ -187,6 +187,11 @@ export function unionMergedTakeOwners(
  * The owner a take stamped `uid` has after the listed merges: the destination for a merged source,
  * and `uid` itself otherwise, including a missing or empty one. One hop only.
  */
+export function ownerAfterMerge(uid: string, list: readonly MergedTakeOwner[]): string;
+export function ownerAfterMerge(
+  uid: string | null | undefined,
+  list: readonly MergedTakeOwner[],
+): string | null | undefined;
 export function ownerAfterMerge(
   uid: string | null | undefined,
   list: readonly MergedTakeOwner[],

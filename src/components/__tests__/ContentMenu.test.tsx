@@ -40,3 +40,52 @@ it('offers copy only, and says so, for content that is never shared', async () =
   expect(screen.queryByText('Share…')).toBeNull();
   expect(share).not.toHaveBeenCalled();
 });
+
+// GOO-1040: deleting an entry rides this sheet as a destructive action below copy and share.
+it('offers a destructive action below copy and share, in the error ink, and names it in the hint', async () => {
+  const onPress = jest.fn();
+  const { Colors } = jest.requireActual('../../design-tokens/colors');
+  await render(
+    <ContentMenu
+      fields={FIELDS}
+      contentLabel="entry"
+      actions={[{ id: 'delete', label: 'Delete entry', destructive: true, onPress }]}
+      actionsHint="and other actions"
+    />,
+  );
+  const trigger = screen.getByRole('button', { name: 'Copy or share this entry' });
+  expect(trigger.props.accessibilityHint).toBe('Opens a menu of things you can copy or share, and other actions');
+  await fireEvent.press(trigger);
+  const label = screen.getByText('Delete entry');
+  expect(label.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ color: Colors.errorText })]));
+  await fireEvent.press(screen.getByRole('button', { name: 'Delete entry' }));
+  expect(onPress).toHaveBeenCalledTimes(1);
+});
+
+it('adds no clause for actions without the caller’s words for them', async () => {
+  await render(
+    <ContentMenu fields={FIELDS} contentLabel="entry" actions={[{ id: 'x', label: 'X', onPress: jest.fn() }]} />,
+  );
+  const trigger = screen.getByRole('button', { name: 'Copy or share this entry' });
+  expect(trigger.props.accessibilityHint).toBe('Opens a menu of things you can copy or share');
+});
+
+it('adds no clause when there are no actions, whatever the caller passes', async () => {
+  await render(<ContentMenu fields={FIELDS} contentLabel="entry" actionsHint="and other actions" />);
+  const trigger = screen.getByRole('button', { name: 'Copy or share this entry' });
+  expect(trigger.props.accessibilityHint).toBe('Opens a menu of things you can copy or share');
+});
+
+// GOO-1040: while an entry delete runs, the trigger says it is busy, not only disabled, as the
+// entry screen's Retry does, so VoiceOver does not read a menu that went dead for no reason.
+it('reads as busy and disabled while the caller says work is running', async () => {
+  await render(<ContentMenu fields={FIELDS} contentLabel="entry" disabled busy />);
+  const trigger = screen.getByRole('button', { name: 'Copy or share this entry' });
+  expect(trigger.props.accessibilityState).toEqual({ disabled: true, busy: true });
+});
+
+it('is not busy unless the caller says so', async () => {
+  await render(<ContentMenu fields={FIELDS} contentLabel="entry" disabled />);
+  const trigger = screen.getByRole('button', { name: 'Copy or share this entry' });
+  expect(trigger.props.accessibilityState).toEqual({ disabled: true, busy: false });
+});

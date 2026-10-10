@@ -59,6 +59,20 @@ describe('JobErrorPanel', () => {
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
+  // GRK-17: Retry on an entry under a begun delete is refused with entry_deleting.
+  it('says the entry is being deleted for an entry_deleting refusal, and keeps it out of Sentry', async () => {
+    const Sentry = require('@sentry/react-native');
+    Sentry.captureException.mockClear();
+    mockRetryEntry.mockRejectedValueOnce(new Error('entry_deleting [code=P0001]'));
+    await render(<JobErrorPanel job={job} />);
+
+    await fireEvent.press(screen.getByRole('button'));
+
+    await waitFor(() => expect(screen.getByText('This entry is being deleted. Delete it again to finish.')).toBeTruthy());
+    expect(screen.queryByText('Retry failed. Please try again.')).toBeNull();
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
   it('tells the user about the daily allowance and does not report it to Sentry', async () => {
     const Sentry = require('@sentry/react-native');
     Sentry.captureException.mockClear();

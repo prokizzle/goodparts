@@ -44,6 +44,14 @@ export interface JournalEntry {
   source?: string;
   /** `entries.occurred_at`: when an import says the writing happened. Absent for a take. */
   occurredAt?: Date;
+  /** `entries.deleting_at`: a begun delete's stamp, left on purpose after a 'kept' answer so the
+   *  delete can be retried (GOO-1040). Absent when unstamped or on a database before the column. */
+  deletingAt?: Date;
+  /** `entries.client_submit_key` and `audio_object_key`: the keys a take was admitted under. A
+   *  confirmed delete links this phone's held takes to the entry by them (GOO-1040). The audio key
+   *  carries the account's uid: kept in memory, never reported. */
+  clientSubmitKey?: string;
+  audioObjectKey?: string;
   /** What the entry is about (`entries.subject_kind` / `subject_id`), set only when it names
    *  something. Home reads it to retire the day's part or person card once answered (GOO-910). */
   subject?: ReflectSubjectRef;

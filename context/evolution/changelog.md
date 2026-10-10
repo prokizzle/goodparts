@@ -1,5 +1,124 @@
 # Changelog
 
+## 2026-10-09 — Single-entry delete, behind a copy-review flag (GOO-1040 PR 3)
+
+- The entry screen's menu gains a destructive **Delete entry** action. It shows only when all of
+  these hold: `DELETE_ENTRY_COPY_REVIEWED` is true (it is: approved by Nick, 2026-10-09, with App
+  Compliance's GRK-13 edits), the backend is Supabase, the RPCs are deployed, and the entry is
+  not processing. Decision 038 has the flow:
+  1. plan on the phone;
+  2. begin;
+  3. remove the owner's recording;
+  4. delete;
+  5. verify, with one rescrub on residue;
+  6. local cleanup, only after a confirmed delete.
+- New: `deleteEntryCopy.ts` (all strings, plus pure `summarizeEntryDeletion` and `refusalMessage`),
+  `entryDeletePlan.ts`, `entryDeleteFlow.ts`, `entryDeleteAnswer.ts`, `entryDeleteRuntime.ts`
+  (lazily loaded by the store), `entryDeleteAvailability.ts`, `store/entryDeleteUpdate.ts` and
+  `supabase/journalEntryDelete.ts`. The store gains a `deleteEntry` action.
+- `ContentMenuAction.destructive` renders in `colors.errorText`. The trigger hint names the extra
+  actions.
+- `entry_deleted` joins `PRE_INSERT_SERVER_REJECTIONS`, because the backend manifest now marks it
+  `provesNoEntryRow: true`. The generated `admit-rejection-codes.json` is regenerated.
+- Review fixes:
+  - a `kept` or `refused` answer after the recording was removed carries `recordingRemoved`, and
+    its copy says the recording went instead of "Nothing was deleted";
+  - a `delete_entry` refusal clears the stamp with `cancel_entry_delete`;
+  - a `delete_entry` that throws is verified rather than reported as failed;
+  - a begin refused as `entry_already_deleted` is verified, and this phone's take discarded;
+  - the store's drop and reload choice moved into `entryDeleteStoreEffect`, and the action gained
+    a real-store test;
+  - the missing-RPC copy points at a relaunch, not an app update;
+  - second review: a begin that throws, and an `unknown` result, clear the stamp with
+    `cancel_entry_delete`; the flow checks the session before each step and stops after an account
+    switch, owing the cancel to that account (`entryDeleteOwedCancels.ts`), which its next journal
+    load sends;
+  - the recording counts as removed only when Storage lists it among the removed objects;
+  - a remove that throws no longer says the recording couldn't be removed (it may have been), and
+    the store reloads after it;
+  - an unsubmitted take's refusal follows its state: wait (or reconnect), retry or discard from the
+    journal's top panel, or choose whether to send it;
+  - the menu hint's clause for the action moved into `deleteEntryCopy.ts`;
+  - after the rebase onto PR 1's final contract, a `delete_entry` refusal carries `stampCleared`
+    and the store reloads after it, because `cancel_entry_delete` can now fail a parked take with
+    no recording as `audio_missing` even when this phone removed nothing. PR 1 added no refusal
+    code; its held post-enrichment re-send and resynthesis need nothing from the app;
+  - a new delete takes over a cancel an earlier attempt owed only once begin answers `begun`, so a
+    plan or begin refusal no longer drops the cancel the old stamp still needs;
+  - a missing `delete_entry` (PGRST202, or 42883 from a function it calls) cannot have committed:
+    the flow clears the stamp and returns an `unknown_refusal` that still carries
+    `recordingRemoved`, instead of rethrowing with the stamp left;
+  - a delete that throws reloads the journal before rethrowing, since begin's failure path has
+    already sent a cancel;
+  - a begin refused as `entry_already_deleted` or `entry_not_found` reloads the journal, so the
+    gone row leaves the feed even when verify could not confirm it.
+  - PR 1's final head ships `begin_entry_delete` with no client grant, so begin's "permission
+    denied for function begin_entry_delete" (42501) reads like a missing RPC: the action hides
+    with the existing "isn't available yet" line, and no cancel is sent. Other 42501s surface.
+- The begin grant ships with this PR (`*_entry_delete_begin_grant.sql`, merged only once the PR 2
+  worker is verified); the 42501 handling stays for a build that reaches a phone first.
+- The journal keeps showing an entry under a begun delete (decision 038): `loadEntries` and
+  `loadMoreEntries` read no `deleting_at` filter, and a test pins that, so a `kept` delete stays
+  reachable for a retry. No new string.
+- A take held as `entry_deleting` with no `submittedEntryId` may be the deleted entry's own, so a
+  confirmed delete counts it in `localKept` (the plan's `heldJobIds`) instead of reporting a clean
+  delete, and never discards it. No new string: the existing partial line names it.
+- A take parked by a collection withdrawal (`received`, or `transcribing`) is offered **Delete
+  entry** and planned, although its status reads as processing: decision 032 step 1 says no worker
+  runs it while the withdrawal stands, so begin stamps it. The screen asks
+  `active_processing_withdrawals` only for such a take, and an unreadable answer keeps the action
+  hidden. A take at that status that is really running is refused by begin as `entry_in_flight`,
+  with the existing "still being processed" line. No new string.
+- A delete answered `kept` leaves its stamp, and a reinstatement then left the frozen take reading
+  as processing with **Delete entry** hidden, though the server would take the delete. The app now
+  reads `entries.deleting_at` for its own entries (`loadEntries` and `loadMoreEntries` select it,
+  stepping down to the read without it while the database lacks the column) and carries it as
+  `deletingAt`. Once no collection withdrawal stands, a stamped entry is offered **Delete entry**
+  and planned as a retry whatever its status reads (`deletableWhileRunning`); the screen asks for
+  the withdrawal only for a stamped entry still reading as running. A `kept` result now always
+  reloads the journal, so the stamp is read.
+- GRK-17's three strings (approved by Nick, 2026-10-09, owner session; per App Compliance), in
+  `DELETE_ENTRY_STAMP_COPY` behind the same review flag:
+  - Retry refused with `entry_deleting`, on the entry screen and the activity card: "This entry is
+    being deleted. Delete it again to finish.";
+  - a pending recording card held as `entry_deleting`, instead of the raw
+    `entry_deleting [code=P0001]`: "This recording’s entry is being deleted. Delete that entry
+    again to finish, then discard this recording." (the card keeps the refusal as its error, which
+    the delete plan reads);
+  - a delete in progress: "Deleting this entry…" under the entry's title, announced once as the
+    delete starts (`useAnnounceOnEnter`), not when a screen opens on a delete already running.
+  No help article quotes these moments, so goodparts-web is unchanged.
+- Review fix: the entry screen's Retry is disabled while its delete runs (a retry then could only
+  meet the stamp and say "Delete it again" beside "Deleting this entry…"), and a delete that
+  starts clears an earlier Retry line.
+- A take held as `entry_deleting` for the entry this phone just confirmed deleted no longer keeps
+  "Delete that entry again to finish". The feed reads `client_submit_key` and `audio_object_key`,
+  the server's own keys for the refusal, so the delete links each held take to its entry
+  (`entryDeleteTakeLink.ts`) and settles this entry's as Retry would: WAV and record removed, the
+  existing entry-deleted card (`settleTakeOfDeletedEntry`). Another entry's held take is left
+  alone and no longer counted in `localKept`. No new copy, no server change.
+- "Deleting this entry…" is also a polite live region, beside the one-shot announcement.
+- Decision 038 records the two-phone stamp race as an accepted v1 risk (follow-up GOO-1050).
+- Launch sweep for stamps left behind (PR 2 defers all model work while one stands): once per
+  session, after the journal loads and with no delete running on this phone, the owed cancels are
+  sent, then each stamped entry older than 10 minutes (15 by the device clock, a 5-minute skew
+  allowance) has its delete re-run once, oldest first, and its stamp cancelled only if that was
+  kept, refused with the stamp standing, or threw (`entryDeleteSweep.ts`,
+  `entryDeleteSweepRuntime.ts`, `loadStampedEntries`). No prompt, no copy.
+- Owed cancels persist in AsyncStorage per account and are read back on the first flush of a
+  launch; nothing is written over a stored list that could not be read.
+- Review fixes: a re-run refused by this phone's own plan (cards not in yet at launch) defers the
+  entry for a later load instead of cancelling its stamp; changes made to the owed cancels before
+  the launch's read are replayed onto the stored list rather than undone by it.
+- A cancel refused as `session_mismatch` (the account switched before it was sent) is owed again,
+  durably, to its own account, with no Sentry report; other cancel failures are still reported.
+- With GOO-1047's entries opened outside the feed: `loadEntry` reads the same columns and steps
+  down the same way, so such an entry carries its stamp and submit keys; a confirmed delete drops it
+  from `detachedEntries`, and any other delete that reloads re-reads it, since `loadAll` never
+  reaches it.
+- `src/` and `app/` only. The fingerprint is unchanged (iOS `410079a8…`, Android `9cb33a07…`),
+  so this is OTA-safe.
+
 ## 2026-10-09 — An analytics grant says which revokes it saw (GOO-1015)
 
 - When the person says yes to analytics, the grant stores `seenRevokeAt`, the newest server revoke

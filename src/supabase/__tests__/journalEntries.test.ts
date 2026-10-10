@@ -395,7 +395,8 @@ describe('loadEntry', () => {
     mockFake.on(table('entries'), { data: { ...ROW, id: ID }, error: null });
     const entry = await loadEntry(ID);
     const call = onlyCall();
-    expect(opArgs(call, 'select')?.[0]).toMatch(/entry_parts\(parts\(role_category,name\)\).*,letter_addressee_name$/);
+    // The feed's columns, the delete stamp (GOO-1040) included.
+    expect(opArgs(call, 'select')?.[0]).toMatch(/entry_parts\(parts\(role_category,name\)\).*,letter_addressee_name,deleting_at$/);
     expect(opArgs(call, 'eq')).toEqual(['id', ID]);
     expect(opArgs(call, 'maybeSingle')).toEqual([]);
     expect(entry).toMatchObject({ id: ID, transcript: 'clean', parts: [{ name: 'Critic', roleCategory: 'protector' }] });
@@ -417,6 +418,26 @@ describe('loadEntry', () => {
   it('surfaces a read error, so the screen can offer retry rather than not found', async () => {
     mockFake.on(table('entries'), { data: null, error: PG_ERROR });
     await expect(loadEntry(ID)).rejects.toThrow('permission denied [code=42501]');
+  });
+
+  // GOO-1040 with GOO-1047: an entry opened by id carries the delete stamp and submit keys too, so
+  // its screen offers a kept delete again and links held takes, and steps down without the column.
+  it('carries the delete stamp and submit keys, and reads again without the stamp while the column is missing', async () => {
+    mockFake.on(table('entries'), {
+      data: { ...ROW, id: ID, deleting_at: '2026-10-09T08:00:00Z', client_submit_key: '3-1700' },
+      error: null,
+    });
+    await expect(loadEntry(ID)).resolves.toMatchObject({
+      deletingAt: new Date('2026-10-09T08:00:00Z'),
+      clientSubmitKey: '3-1700',
+    });
+    mockFake.reset();
+    mockFake.once(table('entries'), { data: null, error: { message: 'column entries.deleting_at does not exist', code: '42703' } });
+    mockFake.on(table('entries'), { data: { ...ROW, id: ID }, error: null });
+    await expect(loadEntry(ID)).resolves.toMatchObject({ id: ID });
+    const fallback = opArgs(mockFake.calls[1], 'select')?.[0] as string;
+    expect(fallback).not.toContain('deleting_at');
+    expect(fallback).toContain('letter_kind');
   });
 
   it('answers null for an id that is not a uuid, without asking the server', async () => {
@@ -490,7 +511,7 @@ describe('loadEntries', () => {
       error: null,
     });
     const [entry] = await loadEntries();
-    expect(opArgs(onlyCall(), 'select')?.[0]).toMatch(/,letter_kind,letter_part_id,letter_person_id,letter_addressee_name$/);
+    expect(opArgs(onlyCall(), 'select')?.[0]).toMatch(/,letter_kind,letter_part_id,letter_person_id,letter_addressee_name(,|$)/);
     expect(entry.letter).toEqual({ kind: 'to_part', partId: 'p1', name: 'The Critic' });
   });
 
@@ -508,6 +529,59 @@ describe('loadEntries', () => {
     mockFake.on(table('entries'), { data: null, error: { message: 'column entries.title does not exist', code: '42703' } });
     await expect(loadEntries()).rejects.toThrow('column entries.title does not exist');
     expect(mockFake.calls).toHaveLength(1);
+  });
+
+  // GOO-1040: a delete answered 'kept' leaves its stamp, so the entry screen can offer the delete
+  // again for an entry whose status still reads as running once no withdrawal stands.
+  // GOO-1040: the keys a take is admitted under, so a confirmed delete can tell which held take
+  // the server refused for this entry. They predate the letter columns, so every read has them.
+  it('reads the entry’s submit keys in every read, and maps them', async () => {
+    mockFake.on(table('entries'), { data: [{ ...ROW, client_submit_key: '3-1700', audio_object_key: 'u1/3-1700.wav' }], error: null });
+    const [entry] = await loadEntries();
+    expect(opArgs(onlyCall(), 'select')?.[0]).toContain(',client_submit_key,audio_object_key');
+    expect(entry).toMatchObject({ clientSubmitKey: '3-1700', audioObjectKey: 'u1/3-1700.wav' });
+
+    mockFake.reset();
+    mockFake.once(table('entries'), { data: null, error: { message: 'column entries.letter_kind does not exist', code: '42703' } });
+    mockFake.on(table('entries'), { data: [], error: null });
+    await loadEntries();
+    expect(opArgs(mockFake.calls[1], 'select')?.[0]).toContain(',client_submit_key,audio_object_key');
+  });
+
+  it('reads the delete stamp and maps it onto the entry', async () => {
+    mockFake.on(table('entries'), { data: [{ ...ROW, deleting_at: '2026-10-09T08:00:00Z' }], error: null });
+    const [entry] = await loadEntries();
+    expect(opArgs(onlyCall(), 'select')?.[0]).toMatch(/,deleting_at$/);
+    expect(entry.deletingAt).toEqual(new Date('2026-10-09T08:00:00Z'));
+  });
+
+  it('reads again with the letter columns but no stamp while the database has no deleting_at', async () => {
+    mockFake.once(table('entries'), { data: null, error: { message: 'column entries.deleting_at does not exist', code: '42703' } });
+    mockFake.on(table('entries'), { data: [ROW], error: null });
+    const [entry] = await loadEntries();
+    expect(mockFake.calls).toHaveLength(2);
+    const fallback = opArgs(mockFake.calls[1], 'select')?.[0] as string;
+    expect(fallback).not.toContain('deleting_at');
+    expect(fallback).toContain('letter_kind');
+    expect('deletingAt' in entry).toBe(false);
+  });
+
+  it('steps down to the oldest read when the database has neither the stamp nor the letter columns', async () => {
+    mockFake.once(table('entries'), { data: null, error: { message: 'column entries.deleting_at does not exist', code: '42703' } });
+    mockFake.once(table('entries'), { data: null, error: { message: 'column entries.letter_kind does not exist', code: '42703' } });
+    mockFake.on(table('entries'), { data: [ROW], error: null });
+    await expect(loadEntries()).resolves.toHaveLength(1);
+    expect(mockFake.calls).toHaveLength(3);
+    const last = opArgs(mockFake.calls[2], 'select')?.[0] as string;
+    expect(last).not.toContain('letter_');
+    expect(last).not.toContain('deleting_at');
+  });
+
+  it('surfaces a missing column the oldest read still meets, rather than looping', async () => {
+    const missing = { data: null, error: { message: 'column entries.letter_kind does not exist', code: '42703' } };
+    mockFake.on(table('entries'), missing);
+    await expect(loadEntries()).rejects.toThrow('column entries.letter_kind does not exist');
+    expect(mockFake.calls).toHaveLength(2);
   });
 });
 
@@ -539,6 +613,24 @@ describe('loadMoreEntries', () => {
     await expect(loadMoreEntries('cursor', 3)).resolves.toHaveLength(1);
     expect(opArgs(mockFake.calls[1], 'lt')).toEqual(['created_at', 'cursor']);
     expect(opArgs(mockFake.calls[1], 'limit')).toEqual([3]);
+  });
+});
+
+// GOO-1040 (app decision 038): an entry under a begun delete stays in the journal. A `kept` answer
+// leaves the stamp on purpose so the delete can be retried, and an owed cancel is lost on a
+// relaunch; hiding a stamped row would leave an entry nothing in the app can reach, retry or cancel.
+describe('an entry under a begun delete', () => {
+  const STAMPED = { ...ROW, deleting_at: '2026-10-09T00:00:00Z' };
+  // The select names the column (the screen reads the stamp); no other op may mention it.
+  const filtersDeletingAt = (call: FakeCall) =>
+    JSON.stringify(call.ops.filter(([method]) => method !== 'select')).includes('deleting_at');
+
+  it('is listed by the first page and by a later page, with no deleting_at filter', async () => {
+    mockFake.on(table('entries'), { data: [STAMPED], error: null });
+    await expect(loadEntries()).resolves.toMatchObject([{ id: 'e1', deletingAt: new Date(STAMPED.deleting_at) }]);
+    await expect(loadMoreEntries('2026-10-10T00:00:00Z')).resolves.toMatchObject([{ id: 'e1' }]);
+    expect(mockFake.calls).toHaveLength(2);
+    expect(mockFake.calls.filter(filtersDeletingAt)).toEqual([]);
   });
 });
 

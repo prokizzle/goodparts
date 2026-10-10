@@ -7,6 +7,17 @@ import {
 
 const FALLBACK = 'Generic copy.';
 
+let mockDeleteCopyReviewed = true;
+// defineProperty, not a getter in a spread literal, which the spread helper reads once at mock time.
+jest.mock('../../components/journal/deleteEntryCopy', () => {
+  const actual = { ...jest.requireActual('../../components/journal/deleteEntryCopy') };
+  return Object.defineProperty(actual, 'DELETE_ENTRY_COPY_REVIEWED', { get: () => mockDeleteCopyReviewed });
+});
+
+beforeEach(() => {
+  mockDeleteCopyReviewed = true;
+});
+
 // The shape fromPostgrestError actually produces: the marker plus the appended code.
 const quotaError = () => new Error(`${REANALYZE_QUOTA_MARKER} [code=P0001]`);
 
@@ -57,3 +68,22 @@ it('treats a consent withdrawal as a refusal, not a fault', () => {
   expect(outcome.message.toLowerCase()).toContain('existing entries');
 });
 
+// GOO-1040: while an entry carries a delete stamp (a delete answered 'kept', or a cancel still
+// owed), reanalyze_entry refuses with entry_deleting. A refusal working as designed stays out of
+// Sentry, and says what finishes it (GRK-17), on either surface.
+describe('retryOutcome on an entry being deleted', () => {
+  const BEING_DELETED = 'This entry is being deleted. Delete it again to finish.';
+
+  it('says the entry is being deleted, and keeps it out of Sentry, bare or as fromPostgrestError renders it', () => {
+    expect(retryOutcome(new Error('entry_deleting'), FALLBACK)).toEqual({ message: BEING_DELETED, report: false });
+    expect(retryOutcome(new Error('entry_deleting [code=P0001]'), FALLBACK)).toEqual({
+      message: BEING_DELETED,
+      report: false,
+    });
+  });
+
+  it('keeps the surface’s own line while the copy is unreviewed', () => {
+    mockDeleteCopyReviewed = false;
+    expect(retryOutcome(new Error('entry_deleting'), FALLBACK)).toEqual({ message: FALLBACK, report: false });
+  });
+});

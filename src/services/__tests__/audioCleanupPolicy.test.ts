@@ -1,6 +1,7 @@
 import { fromPostgrestError } from '../../utils/errors';
 import {
   TRANSCRIPTION_HANDLER_UNCONFIGURED,
+  isEntryDeletedRefusal,
   shouldDiscardUploadedAudio,
 } from '../audioCleanupPolicy';
 import { PurchaseSyncCancelledError, PurchaseUnconfirmedError } from '../purchaseSyncAdmission';
@@ -166,5 +167,21 @@ describe('shouldDiscardUploadedAudio', () => {
       expect(shouldDiscardUploadedAudio(new Error('subject_incomplete'))).toBe(false);
       expect(shouldDiscardUploadedAudio(new Error('subject_kind_unknown'))).toBe(false);
     });
+  });
+});
+
+describe('isEntryDeletedRefusal (GOO-1040)', () => {
+  it('recognises entry_deleted bare and as fromPostgrestError renders it', () => {
+    expect(isEntryDeletedRefusal(new Error('entry_deleted'))).toBe(true);
+    expect(isEntryDeletedRefusal(fromPostgrestError({ message: 'entry_deleted', code: 'P0001', details: '', hint: '' }))).toBe(true);
+  });
+
+  it.each([
+    ['another rejection', new Error('storage_path_not_owned')],
+    ['a code merely starting like it', new Error('entry_deleted_extra')],
+    ['a non-object', 'entry_deleted'],
+    ['null', null],
+  ])('ignores %s', (_label, error) => {
+    expect(isEntryDeletedRefusal(error)).toBe(false);
   });
 });

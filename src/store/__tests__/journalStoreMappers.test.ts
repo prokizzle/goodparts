@@ -276,6 +276,21 @@ describe('journalStoreMappers', () => {
     expect('occurredAt' in bare).toBe(false);
   });
 
+  // GOO-1040: the entry screen reads a kept delete's stamp off the store's entry.
+  it('carries the submit keys into the store entry, and only when set', () => {
+    const entry = toFSEntry({ id: 'e1', transcript: 'hi', status: 'failed', partsCount: 0, clientSubmitKey: 'k', audioObjectKey: 'u1/k.wav' });
+    expect(entry).toMatchObject({ clientSubmitKey: 'k', audioObjectKey: 'u1/k.wav' });
+    const bare = toFSEntry({ id: 'e2', transcript: 'hi', status: 'enriched', partsCount: 0 });
+    expect('clientSubmitKey' in bare).toBe(false);
+    expect('audioObjectKey' in bare).toBe(false);
+  });
+
+  it('carries the delete stamp into the store entry, and only when set', () => {
+    const deletingAt = new Date('2026-10-09T08:00:00.000Z');
+    expect(toFSEntry({ id: 'e1', transcript: 'hi', status: 'received', partsCount: 0, deletingAt }).deletingAt).toBe(deletingAt);
+    expect('deletingAt' in toFSEntry({ id: 'e2', transcript: 'hi', status: 'enriched', partsCount: 0 })).toBe(false);
+  });
+
   // GOO-910: home reads the subject off the store's entries to retire a card answered today.
   it('carries the subject an entry is about into the store entry, and only when set', () => {
     const subject = { kind: 'mention' as const, id: 'm1' };

@@ -25,6 +25,9 @@ import {
 } from './pendingTranscriptions';
 import { pendingTranscriptionsAfterSessionChange } from './pendingTranscriptionSession';
 import { captureSession, expectedUidForSession } from './sessionScope';
+import { entryDeleteStoreEffect, withoutDeletedEntry } from './entryDeleteUpdate';
+import { startEntryDeleteSweep } from '../services/entryDeleteSweepRuntime';
+import { flushOwedEntryDeleteCancels } from '../services/entryDeleteOwedCancels';
 import { authSessionTransition } from './authSessionSync';
 import { isStaleBootstrapAfterAuthRead } from './bootstrapSessionCheck';
 import { createLoadSequencer } from './loadSequence';
@@ -84,6 +87,7 @@ import { createReflectionWatcher } from './reflectionWatcher';
 import { withEntryReflection } from './entryReflection';
 import { loadSupabaseJournalSnapshot } from './supabaseJournalSnapshot';
 import { resetRecallClock } from '../services/recallAskClock';
+import { pendingTakeStatusForDelete } from '../services/entryDeletePlan';
 
 export type {
   EntrySubmitOptions,
@@ -148,6 +152,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   subscriptionStatus: null,
   serverPrompts: [],
   pendingTranscriptions: [],
+  entryDeletesInFlight: [],
   pendingMergeFailureNotice: null,
   pendingMergeFailureNoticeQueue: [],
   error: null,
@@ -178,6 +183,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       subscriptionStatus: null,
       serverPrompts: [],
       pendingTranscriptions: pendingTranscriptionsAfterSessionChange(get().pendingTranscriptions),
+      entryDeletesInFlight: [],
       pendingMergeFailureNotice: null,
       pendingMergeFailureNoticeQueue: [],
       error: null,
@@ -652,6 +658,20 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // below and the store is written when they resolve, so a sign-out or an account switch
     // in between would otherwise land the old session's rows under the new one (GOO-556).
     const session = captureSession(() => get().sessionIdentity());
+    // A single-entry delete this account could not finish clearing (session switch, failed cancel)
+    // left its stamp; this account is current again, so send the cancel now (GOO-1040). Best effort.
+    // A cancel that went through commits after this load's fetches read the journal (it clears the
+    // stamp, may fail a parked take), so one more load follows, as deleteEntry's does. It cannot
+    // loop: that load's flush finds nothing owed, or only cancels that fail.
+    if (USE_SUPABASE) {
+      void flushOwedEntryDeleteCancels(
+        uid,
+        (entryId) => sb.cancelEntryDelete(entryId, uid),
+        (error) => Sentry.captureException(error, { tags: { flow: 'entryDelete' } }),
+      ).then((anySent) => {
+        if (anySent && session.isCurrent()) void get().loadAll();
+      });
+    }
     // Taken before any await, so the order is the order the loads started in (GOO-523).
     const ticket = loads.begin();
     try {
@@ -683,12 +703,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         // writes no data: what it fetched is older than what is on screen. One that started before
         // a newer load FAILED writes its data but leaves that error standing (GOO-523; see
         // loadSequence.ts).
+        let applied = false;
         session.write(() => {
           const write = loads.claimSuccess(ticket);
           if (write === 'skip') {
             set({ isLoading: false });
             return;
           }
+          applied = true;
           set(journalLoadSuccessUpdate({
             entries: sbEntries.sort(sortByCreatedAtDesc),
             parts: sbParts,
@@ -703,6 +725,18 @@ export const useJournalStore = create<JournalState>((set, get) => ({
             },
           }, write, get().loadsApplied));
         });
+        // Once the journal has loaded for this session, resolve delete stamps left behind (GOO-1040):
+        // owed cancels first, then a re-run of each old stamp's delete, cancelling one it does not
+        // resolve. Once per session; it waits while a delete runs on this phone (entryDeleteSweep).
+        if (applied && session.uid) {
+          void startEntryDeleteSweep({
+            uid: session.uid,
+            epoch: get().sessionEpoch,
+            isCurrent: session.isCurrent,
+            deleteEntry: (entryId, options) => get().deleteEntry(entryId, options),
+            reload: () => void get().loadAll(),
+          });
+        }
         return;
       }
 
@@ -949,6 +983,57 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     });
     await get().loadAll();
     await refreshDetachedEntry(get, entryId);
+  },
+
+  deleteEntry: async (entryId, { liveStatus, expectedUid, collectionWithdrawn, deleteStamped, entryKeys }) => {
+    if (!USE_SUPABASE) throw new Error('Deleting an entry requires the Supabase backend');
+    const session = captureSession(() => get().sessionIdentity());
+    const uid = expectedUidForSession(session.uid, expectedUid);
+    if (!uid) throw new Error('Not authenticated');
+    // Loaded on demand: it brings in the recording queue, which the store otherwise never loads.
+    const { deleteEntryEverywhere } =
+      require('../services/entryDeleteRuntime') as typeof import('../services/entryDeleteRuntime');
+    // A take whose entry was deleted, or is being deleted, is named as such: the plan does not count
+    // it as owed (GOO-1040).
+    const pendingStatuses = Object.fromEntries(
+      get().pendingTranscriptions.map((take) => [take.jobId, pendingTakeStatusForDelete(take)]),
+    );
+    set((s) => ({ entryDeletesInFlight: [...s.entryDeletesInFlight.filter((id) => id !== entryId), entryId] }));
+    try {
+      const result = await deleteEntryEverywhere({
+        entryId,
+        uid,
+        liveStatus,
+        isCurrent: session.isCurrent,
+        pendingStatuses,
+        collectionWithdrawn,
+        deleteStamped,
+        entryKeys,
+      });
+      // Only a delete verify confirmed leaves the store; the reload that follows is the authority.
+      // Not awaited: the caller shows the result and leaves the screen now, rather than after a
+      // reload during which the screen would show the entry as not found.
+      const effect = entryDeleteStoreEffect(result);
+      if (effect.drop) session.write(() => set((s) => withoutDeletedEntry(s, entryId)));
+      if (effect.reload && session.isCurrent()) {
+        void get().loadAll();
+        // loadAll never reaches an entry held outside the feed (GOO-1047): re-read that one too, so
+        // its stamp, or the cancel that cleared it, shows. A confirmed delete has dropped it.
+        if (!effect.drop && entryId in get().detachedEntries) {
+          get().loadEntry(entryId).catch(() => {
+            // Reported by loadEntry; the screen keeps the row it has.
+          });
+        }
+      }
+      return result;
+    } catch (e) {
+      // A throw (begin's answer lost) comes after the flow sent cancel_entry_delete, which can fail
+      // a parked take with no recording (audio_missing): reload so the journal shows it.
+      if (session.isCurrent()) void get().loadAll();
+      throw e;
+    } finally {
+      set((s) => ({ entryDeletesInFlight: s.entryDeletesInFlight.filter((id) => id !== entryId) }));
+    }
   },
 
   // Part management (Supabase-only — parts are server-owned; the RPCs are the

@@ -49,6 +49,24 @@ describe('rowToLetter (GOO-787)', () => {
 });
 
 describe('rowToEntry', () => {
+  // GOO-1040: a delete answered 'kept' leaves entries.deleting_at set; a read without the column
+  // (an older database) carries no stamp, as does a null one.
+  it('carries the submit keys only when set', () => {
+    const keyed = rowToEntry({ ...baseEntry, client_submit_key: '3-1700', audio_object_key: 'u1/3-1700.wav' });
+    expect(keyed).toMatchObject({ clientSubmitKey: '3-1700', audioObjectKey: 'u1/3-1700.wav' });
+    const bare = rowToEntry({ ...baseEntry, client_submit_key: null, audio_object_key: '' });
+    expect('clientSubmitKey' in bare).toBe(false);
+    expect('audioObjectKey' in bare).toBe(false);
+  });
+
+  it('carries the delete stamp only when set', () => {
+    expect(rowToEntry({ ...baseEntry, deleting_at: '2026-10-09T08:00:00.000Z' }).deletingAt).toEqual(
+      new Date('2026-10-09T08:00:00.000Z'),
+    );
+    expect('deletingAt' in rowToEntry({ ...baseEntry, deleting_at: null })).toBe(false);
+    expect('deletingAt' in rowToEntry(baseEntry)).toBe(false);
+  });
+
   // GOO-1007: the Insights tab counts enriched takes by their effective day, as the worker does.
   it('carries the source and the occurred_at date, and only when set', () => {
     const entry = rowToEntry({ ...baseEntry, source: 'import', occurred_at: '2026-08-01T09:00:00.000Z' });

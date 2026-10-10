@@ -358,3 +358,44 @@ describe('purged takes and the attention badge', () => {
     ).toEqual({ inFlightCount: 0, failedCount: 0, activityCount: 1 });
   });
 });
+
+describe('a take whose entry was deleted (GOO-1040)', () => {
+  const { DELETE_ENTRY_COPY } = jest.requireActual('../../journal/deleteEntryCopy');
+
+  it('only acknowledges one that left nothing on the phone, and counts it as dismissible', () => {
+    const cleared = take({ status: 'failed', error: DELETE_ENTRY_COPY.takeEntryDeleted });
+    expect(pendingPeekContent(cleared, 0)).toMatchObject({
+      label: DELETE_ENTRY_COPY.takeEntryDeletedLabel,
+      detail: DELETE_ENTRY_COPY.takeEntryDeleted,
+      controls: 'dismiss',
+    });
+    expect(pendingCounts([cleared])).toEqual({ activeCount: 0, failedCount: 0, dismissibleCount: 1 });
+  });
+
+  it('offers Discard alone, never Retry, for one whose removal did not finish', () => {
+    const stuck = take({ status: 'failed', error: DELETE_ENTRY_COPY.takeEntryDeletedKept });
+    expect(pendingPeekContent(stuck, 0)).toMatchObject({
+      label: DELETE_ENTRY_COPY.takeEntryDeletedLabel,
+      controls: 'discard-only',
+    });
+    expect(pendingCounts([stuck])).toEqual({ activeCount: 0, failedCount: 1, dismissibleCount: 0 });
+  });
+});
+
+// GRK-17: a take the server held as entry_deleting showed the raw `entry_deleting [code=P0001]`.
+describe('a take whose entry is being deleted (GOO-1040)', () => {
+  const { DELETE_ENTRY_STAMP_COPY } = jest.requireActual('../../journal/deleteEntryCopy');
+
+  it('says what finishes it instead of the raw refusal, and keeps Retry and Discard', () => {
+    const held = take({ status: 'failed', error: 'entry_deleting [code=P0001]' });
+    expect(pendingPeekContent(held, 0)).toMatchObject({
+      label: "Couldn't finish this entry",
+      detail: DELETE_ENTRY_STAMP_COPY.takeHeld,
+      controls: 'retry-discard',
+    });
+  });
+
+  it('leaves any other failure line as it was', () => {
+    expect(pendingPeekContent(take({ status: 'failed', error: 'Network down' }), 0).detail).toBe('Network down');
+  });
+});

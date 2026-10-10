@@ -236,4 +236,12 @@ describe('the menu trigger (GOO-787)', () => {
     expect(contentMenuTriggerLabel(false, false, 'prompt')).toBe('Options for this prompt');
     expect(contentMenuTriggerHint(false, false)).toBe('Opens a menu of actions');
   });
+
+  // GOO-1040: the clause is the caller's copy (the entry's comes from the reviewed delete module).
+  it('names the actions below the fields in the caller’s words', () => {
+    expect(contentMenuTriggerHint(true, true, 'and more')).toBe('Opens a menu of things you can copy or share, and more');
+    expect(contentMenuTriggerHint(true, false, 'and more')).toBe('Opens a menu of things you can copy, and more');
+    expect(contentMenuTriggerHint(false, true, 'and more')).toBe('Opens a menu of actions');
+    expect(contentMenuTriggerHint(true, true)).toBe('Opens a menu of things you can copy or share');
+  });
 });

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type RoleKey } from '../../src/design-tokens/colors';
 import { HitTarget, hitSlopToReach, Radius, Spacing } from '../../src/design-tokens/spacing';
@@ -30,6 +30,20 @@ import { ENTRY_DETAIL_COPY, ENTRY_LOAD_ERROR_REVIEWED, entryLoadErrorMessage } f
 import { retryOutcome } from '../../src/services/reanalyzeGate';
 import { markFirstCompletionSeen } from '../../src/services/firstCompletionSeen';
 import { reflectionWatchDeadline } from '../../src/store/entryReflection';
+import { USE_SUPABASE } from '../../src/supabase/config';
+import { captureSession } from '../../src/store/sessionScope';
+import { confirmDestructive } from '../../src/components/primitives/confirmDestructive';
+import { isEntryDeleteUnavailable } from '../../src/services/entryDeleteAvailability';
+import { deletableWhileRunning, needsWithdrawalAnswer } from '../../src/services/entryDeleteParked';
+import { collectionWithdrawnFor } from '../../src/services/entryDeleteWithdrawal';
+import {
+  DELETE_ENTRY_COPY,
+  DELETE_ENTRY_COPY_REVIEWED,
+  deleteEntryActionVisible,
+  entryDeletingProgressMessage,
+  summarizeEntryDeletion,
+} from '../../src/components/journal/deleteEntryCopy';
+import { useAnnounceOnEnter } from '../../src/hooks/useAnnounceOnEnter';
 
 /** Shown when a retry failed for any reason other than the daily allowance. */
 const RETRY_GENERIC_MESSAGE = 'Couldn\u2019t restart the analysis. Check your connection and try again.';
@@ -68,6 +82,20 @@ export default function EntryDetail() {
   const loadEntryParts = useJournalStore((s) => s.loadEntryParts);
   const loadEntryPersons = useJournalStore((s) => s.loadEntryPersons);
   const retryEntry = useJournalStore((s) => s.retryEntry);
+  const deleteEntry = useJournalStore((s) => s.deleteEntry);
+  // Read from the store, not this screen's state: a delete outlives the screen that started it, and
+  // reopening the entry while it runs must not offer Delete again (GOO-1040).
+  const deletingInStore = useJournalStore((s) => !!id && s.entryDeletesInFlight.includes(id));
+  // Whether this screen is still the one on top. A delete resolves after the user may have gone back
+  // or opened another screen; only a screen still showing leaves with router.back().
+  const isFocused = useIsFocused();
+  const showingRef = useRef(false);
+  useEffect(() => {
+    showingRef.current = isFocused;
+    return () => {
+      showingRef.current = false;
+    };
+  }, [isFocused]);
 
   // Collapse state is keyed by the entry it was opened on, so opening one long
   // transcript never leaves the next entry expanded (GOO-380) — and, unlike a
@@ -82,6 +110,11 @@ export default function EntryDetail() {
   // entry's request was still in flight -- indefinitely, if that request never settled.
   const [retryingFor, setRetryingFor] = useState<string | null>(null);
   const retrying = !!id && retryingFor === id;
+  // Keyed by entry for the same reasons as the retry state above (GOO-1040).
+  const [deletingFor, setDeletingFor] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<{ entryId: string; message: string } | null>(null);
+  // Set when a delete found the database without the RPCs; the flag module holds it for the run.
+  const [deleteUnavailableSeen, setDeleteUnavailableSeen] = useState(false);
 
   // Prefer the live pipeline status (seeded by watchPipeline) over the possibly
   // stale entry.status, so the screen reacts the moment a stage completes.
@@ -91,6 +124,25 @@ export default function EntryDetail() {
   // Only the known in-flight stages count as processing — 'unknown'/legacy
   // statuses are terminal and must not get stuck in the loading state.
   const isProcessing = !!entry && isRunningStatus(liveStatus);
+  // A take a collection withdrawal holds at received or transcribing is not in flight (decision 032
+  // step 1), so it can be deleted although its status reads as processing. Nor is an entry whose
+  // delete was answered 'kept' (its stamp stays, its status frozen) once no withdrawal stands: the
+  // delete is retried (GOO-1040). Asked only for such an entry, and only once the action can show;
+  // until the answer lands it is treated as processing.
+  const loadWithdrawn = useCallback(
+    () => collectionWithdrawnFor(useJournalStore.getState().sessionIdentity().uid),
+    [],
+  );
+  const deleteStamped = !!entry?.deletingAt;
+  const withdrawal = useKeyedLoad(
+    id,
+    loadWithdrawn,
+    !!entry && needsWithdrawalAnswer(liveStatus, deleteStamped) && USE_SUPABASE && DELETE_ENTRY_COPY_REVIEWED,
+  );
+  const withdrawn = withdrawal.view.status === 'ready' && withdrawal.view.value;
+  const deletableAnyway =
+    withdrawal.view.status === 'ready' &&
+    deletableWhileRunning(liveStatus, { collectionWithdrawn: withdrawn, stamped: deleteStamped });
 
   // A held entry is refreshed by the pipeline watcher's reload, which it skips while another load
   // runs. When the live status has settled on something the held row does not say, read it again
@@ -156,6 +208,12 @@ export default function EntryDetail() {
   const persons = rows?.persons ?? [];
   // Who an unsent letter is to (GOO-787), by the live roster name when the store still holds it.
   const letterLabel = useLetterLabel(entry?.letter);
+  const deleting = !!id && (deletingFor === id || deletingInStore);
+  // Above the not-found return, as every hook is: a confirmed delete drops the entry mid-render.
+  // GRK-17: a visible line while the delete runs, spoken as it starts (not when a screen opens on a
+  // delete already running: nothing the user just did started it).
+  const deletingLine = deleting ? entryDeletingProgressMessage(DELETE_ENTRY_COPY_REVIEWED) : null;
+  useAnnounceOnEnter(deletingLine !== null, deletingLine ?? '');
 
   if (!entry) {
     // Gone only when the server said so; a failed read is not a missing entry.
@@ -208,7 +266,7 @@ export default function EntryDetail() {
     // as the free failed-entry retry and every concurrent one as a metered re-run, so an
     // accidental double tap spends the user's daily allowance and enqueues duplicate
     // pipelines. JobErrorPanel already guards this way.
-    if (!id || retrying) return;
+    if (!id || retrying || deleting) return;
     setRetryingFor(id);
     setRetryFailedFor(null);
     void retryEntry(id).catch((e) => {
@@ -222,6 +280,72 @@ export default function EntryDetail() {
       // during a slow retry must not clear a NEWER entry's pending state.
     }).finally(() => setRetryingFor((current) => (current === id ? null : current)));
   };
+
+  const onDeleteEntry = () => {
+    if (!id || deleting) return;
+    const entryId = id;
+    const statusAtOffer = liveStatus;
+    const withdrawnAtOffer = withdrawn;
+    const stampedAtOffer = deleteStamped;
+    // The keys a take is admitted under, read now: a confirmed delete links this phone's held takes
+    // to the entry by them after the row is gone (entryDeleteTakeLink). With neither (a placeholder
+    // row, say), none are passed, so the delete keeps the fail-safe rule for held takes.
+    const keysAtOffer =
+      entry.clientSubmitKey || entry.audioObjectKey
+        ? { clientSubmitKey: entry.clientSubmitKey ?? null, audioObjectKey: entry.audioObjectKey ?? null }
+        : undefined;
+    // Captured as the confirm opens, as the part delete does: the Alert can be answered after an
+    // account switch, and the delete must never run under the account that is current then.
+    const offeredIn = captureSession(() => useJournalStore.getState().sessionIdentity());
+    confirmDestructive({
+      title: DELETE_ENTRY_COPY.confirmTitle,
+      message: DELETE_ENTRY_COPY.confirmMessage,
+      confirmLabel: DELETE_ENTRY_COPY.confirmLabel,
+      onConfirm: () => {
+        if (!offeredIn.isCurrent()) return;
+        setDeletingFor(entryId);
+        setDeleteError(null);
+        // An earlier Retry line no longer holds once a delete starts: its result says what is true.
+        setRetryFailedFor((current) => (current === entryId ? null : current));
+        void deleteEntry(entryId, {
+          liveStatus: statusAtOffer,
+          expectedUid: offeredIn.uid,
+          collectionWithdrawn: withdrawnAtOffer,
+          deleteStamped: stampedAtOffer,
+          entryKeys: keysAtOffer,
+        })
+          .then((result) => {
+            if (!offeredIn.isCurrent()) return;
+            const summary = summarizeEntryDeletion(result);
+            if (summary.presentation === 'inline') {
+              // Expected refusals are the server or this phone saying "not yet": no Sentry (GOO-659).
+              if (summary.hideAction) setDeleteUnavailableSeen(true);
+              setDeleteError({ entryId, message: summary.message });
+              return;
+            }
+            Alert.alert(summary.title, summary.message);
+            if (summary.leave && showingRef.current) router.back();
+          })
+          .catch((e: unknown) => {
+            if (!offeredIn.isCurrent()) return;
+            Sentry.captureException(e, { tags: { flow: 'entryDelete', entryId } });
+            setDeleteError({ entryId, message: DELETE_ENTRY_COPY.errorMessage });
+          })
+          .finally(() => setDeletingFor((current) => (current === entryId ? null : current)));
+      },
+    });
+  };
+  // Hidden while the copy is unreviewed (GRK-10), off Supabase, without the RPCs, and while the
+  // entry is still being processed, unless a withdrawal parked it or a kept delete stamped it.
+  const showDelete = deleteEntryActionVisible({
+    reviewed: DELETE_ENTRY_COPY_REVIEWED,
+    useSupabase: USE_SUPABASE,
+    rpcMissing: deleteUnavailableSeen || isEntryDeleteUnavailable(),
+    isProcessing: isProcessing && !deletableAnyway,
+  });
+  const deleteActions = showDelete
+    ? [{ id: 'delete', label: DELETE_ENTRY_COPY.actionLabel, destructive: true, onPress: onDeleteEntry }]
+    : [];
 
   return (
     <ScrollView
@@ -251,6 +375,10 @@ export default function EntryDetail() {
           shareHeading={entry.title || fmt.date}
           contentLabel="entry"
           shareable={!entry.letter && !imported}
+          actions={deleteActions}
+          actionsHint={DELETE_ENTRY_COPY.menuHintActions}
+          disabled={deleting}
+          busy={deleting}
         />
       </View>
 
@@ -264,6 +392,17 @@ export default function EntryDetail() {
         </Text>
         {letterLabel ? <LetterTag label={letterLabel} style={styles.letterTag} /> : null}
         {imported ? <ImportedTag style={styles.letterTag} /> : null}
+        {deletingLine ? (
+          // A polite live region as well as the one-shot announcement: a second route to screen
+          // readers (Android reads live regions; VoiceOver hears the announcement).
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[type.footnote, styles.deletingLine, { color: colors.textSecondary }]}
+          >
+            {deletingLine}
+          </Text>
+        ) : null}
+        {deleteError?.entryId === id ? <InlineError message={deleteError.message} style={styles.deleteError} /> : null}
 
         {isProcessing && (
           <SurfaceCard style={styles.statusCard}>
@@ -292,9 +431,10 @@ export default function EntryDetail() {
             <TouchableOpacity activeOpacity={ActiveOpacity}
               style={styles.retryBtn}
               onPress={onRetryAnalysis}
-              disabled={retrying}
+              // A delete under way stamps the entry, so a retry now could only meet entry_deleting.
+              disabled={retrying || deleting}
               accessibilityRole="button"
-              accessibilityState={{ disabled: retrying, busy: retrying }}
+              accessibilityState={{ disabled: retrying || deleting, busy: retrying }}
               accessibilityLabel="Retry analysis"
             >
               {/* GOO-437: on-primary-fill ink — flips with the palette. */}
@@ -531,6 +671,8 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     backgroundColor: colors.primary,
   },
   retryError: { marginTop: Spacing.sm },
+  deleteError: { marginTop: Spacing.sm },
+  deletingLine: { marginTop: Spacing.sm },
   // GOO-437: on-primary ink (white was 2.15:1 on the dark palette's sage primary).
   retryText: { fontFamily: Typography.headline.fontFamily, fontSize: 14, color: colors.textOnPrimary },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },

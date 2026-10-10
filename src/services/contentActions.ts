@@ -206,8 +206,13 @@ export function contentMenuTriggerLabel(hasFields: boolean, shareable: boolean, 
   return shareable ? `Copy or share this ${contentLabel}` : `Copy from this ${contentLabel}`;
 }
 
-/** The trigger's hint, matching what the sheet actually contains. */
-export function contentMenuTriggerHint(hasFields: boolean, shareable: boolean): string {
+/**
+ * The trigger's hint, matching what the sheet actually contains. Actions below the fields are named
+ * in the caller's words (`actionsClause`), so their copy is reviewed with the feature that adds
+ * them: the entry's Delete entry clause lives in deleteEntryCopy.ts (GOO-1040).
+ */
+export function contentMenuTriggerHint(hasFields: boolean, shareable: boolean, actionsClause?: string): string {
   if (!hasFields) return 'Opens a menu of actions';
-  return shareable ? 'Opens a menu of things you can copy or share' : 'Opens a menu of things you can copy';
+  const base = shareable ? 'Opens a menu of things you can copy or share' : 'Opens a menu of things you can copy';
+  return actionsClause ? `${base}, ${actionsClause}` : base;
 }

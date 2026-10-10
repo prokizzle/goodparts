@@ -18,6 +18,8 @@
  */
 
 import { CONSENT_WITHDRAWN_MESSAGE, isProcessingWithdrawnRefusal } from './consentGate';
+import { isEntryDeletingRefusal } from './entryDeletingRefusal';
+import { DELETE_ENTRY_COPY_REVIEWED, entryDeletingRetryMessage } from '../components/journal/deleteEntryCopy';
 
 /**
  * The server's marker for the daily allowance.
@@ -66,6 +68,12 @@ export function retryOutcome(value: unknown, fallback: string): RetryOutcome {
   // event — reporting it would bury real pipeline faults under a setting working correctly.
   if (isProcessingWithdrawnRefusal(value)) {
     return { message: CONSENT_WITHDRAWN_MESSAGE, report: false };
+  }
+  // reanalyze_entry refuses an entry that carries a delete stamp (GOO-1040): the server doing its
+  // job, so no Sentry. Its line (GRK-17) says deleting it again finishes it; unreviewed, the
+  // surface's own line stands.
+  if (isEntryDeletingRefusal(value)) {
+    return { message: entryDeletingRetryMessage(DELETE_ENTRY_COPY_REVIEWED) ?? fallback, report: false };
   }
   return { message: fallback, report: true };
 }
