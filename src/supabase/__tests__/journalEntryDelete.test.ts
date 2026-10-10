@@ -38,7 +38,7 @@ beforeEach(() => mockFake.reset());
 describe('the four RPCs', () => {
   it('begins as the stated caller and reads the recording key', async () => {
     mockFake.on(rpc('begin_entry_delete'), { data: { entry_id: 'entry-1', outcome: 'begun', audio_object_key: 'u1/a.wav' } });
-    await expect(beginEntryDelete('entry-1', 'u1')).resolves.toEqual({ outcome: 'begun', audioObjectKey: 'u1/a.wav' });
+    await expect(beginEntryDelete('entry-1', 'u1', null)).resolves.toEqual({ outcome: 'begun', audioObjectKey: 'u1/a.wav' });
     const call = onlyCall('begin_entry_delete');
     expect(call.args).toEqual([{ p_entry_id: 'entry-1' }]);
     expect(callerHeader(call)).toBe('u1');
@@ -48,7 +48,7 @@ describe('the four RPCs', () => {
     mockFake.on(rpc('cancel_entry_delete'), { data: { entry_id: 'entry-1', outcome: 'cancelled' } });
     mockFake.on(rpc('delete_entry'), { data: DELETED });
     mockFake.on(rpc('verify_entry_deleted'), { data: DELETED });
-    await expect(cancelEntryDelete('entry-1', 'u1')).resolves.toEqual({ outcome: 'cancelled' });
+    await expect(cancelEntryDelete('entry-1', 'u1', null)).resolves.toEqual({ outcome: 'cancelled' });
     await expect(deleteEntry('entry-1', 'u1')).resolves.toMatchObject({ outcome: 'deleted' });
     await expect(verifyEntryDeleted('entry-1', 'u1')).resolves.toMatchObject({ outcome: 'deleted' });
     for (const name of ['cancel_entry_delete', 'delete_entry', 'verify_entry_deleted']) {
@@ -59,7 +59,7 @@ describe('the four RPCs', () => {
   it('throws the unavailable error when the database has no such function', async () => {
     mockFake.on(rpc('begin_entry_delete'), { error: { message: 'not found', code: 'PGRST202' } });
     mockFake.on(rpc('verify_entry_deleted'), { error: { message: 'undefined function', code: '42883' } });
-    await expect(beginEntryDelete('entry-1', 'u1')).rejects.toBeInstanceOf(EntryDeleteUnavailableError);
+    await expect(beginEntryDelete('entry-1', 'u1', null)).rejects.toBeInstanceOf(EntryDeleteUnavailableError);
     await expect(verifyEntryDeleted('entry-1', 'u1')).rejects.toBeInstanceOf(EntryDeleteUnavailableError);
   });
 
@@ -67,7 +67,7 @@ describe('the four RPCs', () => {
     mockFake.on(rpc('begin_entry_delete'), {
       error: { message: 'permission denied for function begin_entry_delete', code: '42501' },
     });
-    await expect(beginEntryDelete('entry-1', 'u1')).rejects.toBeInstanceOf(EntryDeleteUnavailableError);
+    await expect(beginEntryDelete('entry-1', 'u1', null)).rejects.toBeInstanceOf(EntryDeleteUnavailableError);
   });
 
   it('passes on any other permission refusal, and a grant denial from the other three', async () => {
@@ -75,7 +75,7 @@ describe('the four RPCs', () => {
     mockFake.on(rpc('delete_entry'), {
       error: { message: 'permission denied for function delete_entry', code: '42501' },
     });
-    await expect(beginEntryDelete('entry-1', 'u1')).rejects.toThrow('app_not_allowed [code=42501]');
+    await expect(beginEntryDelete('entry-1', 'u1', null)).rejects.toThrow('app_not_allowed [code=42501]');
     await expect(deleteEntry('entry-1', 'u1')).rejects.toThrow(
       'permission denied for function delete_entry [code=42501]',
     );
@@ -91,9 +91,76 @@ describe('the four RPCs', () => {
     await expect(deleteEntry('entry-1', 'u1')).rejects.toThrow('delete_entry returned an unexpected response');
   });
 
+  // GOO-1050: a stamp token makes the begin the stamp's owner, and cancel and delete act only under it.
+  it('sends the stamp token to begin and cancel, and never to delete or verify', async () => {
+    mockFake.on(rpc('begin_entry_delete'), {
+      data: { entry_id: 'entry-1', outcome: 'begun', audio_object_key: null, stamp: 's-1' },
+    });
+    mockFake.on(rpc('cancel_entry_delete'), { data: { entry_id: 'entry-1', outcome: 'cancelled', superseded: true } });
+    mockFake.on(rpc('delete_entry'), { data: DELETED });
+    mockFake.on(rpc('verify_entry_deleted'), { data: DELETED });
+    await expect(beginEntryDelete('entry-1', 'u1', 's-1')).resolves.toEqual({ outcome: 'begun', audioObjectKey: null });
+    await expect(cancelEntryDelete('entry-1', 'u1', 's-1')).resolves.toEqual({ outcome: 'cancelled' });
+    await expect(deleteEntry('entry-1', 'u1')).resolves.toMatchObject({ outcome: 'deleted' });
+    await verifyEntryDeleted('entry-1', 'u1');
+    for (const name of ['begin_entry_delete', 'cancel_entry_delete']) {
+      expect(onlyCall(name).args).toEqual([{ p_entry_id: 'entry-1', p_stamp: 's-1' }]);
+    }
+    for (const name of ['delete_entry', 'verify_entry_deleted']) {
+      expect(onlyCall(name).args).toEqual([{ p_entry_id: 'entry-1' }]);
+    }
+  });
+
+  it('sends no token when it has none, as builds before GOO-1050 did', async () => {
+    mockFake.on(rpc('cancel_entry_delete'), { data: { entry_id: 'entry-1', outcome: 'cancelled' } });
+    await cancelEntryDelete('entry-1', 'u1', null);
+    expect(onlyCall('cancel_entry_delete').args).toEqual([{ p_entry_id: 'entry-1' }]);
+  });
+
+  // The migration and the OTA ship apart: a database without the token forms still deletes.
+  it.each(['begin_entry_delete', 'cancel_entry_delete'])(
+    'falls back to %s without a token on a database that has no token form',
+    async (name) => {
+      const answers: Record<string, unknown> = {
+        begin_entry_delete: { entry_id: 'entry-1', outcome: 'begun', audio_object_key: null },
+        cancel_entry_delete: { entry_id: 'entry-1', outcome: 'cancelled' },
+      };
+      mockFake.once(rpc(name), { error: { message: 'Could not find the function', code: 'PGRST202' } });
+      mockFake.on(rpc(name), { data: answers[name] });
+      const call = { begin_entry_delete: beginEntryDelete, cancel_entry_delete: cancelEntryDelete }[name] as (
+        id: string,
+        uid: string,
+        stamp: string,
+      ) => Promise<unknown>;
+      await expect(call('entry-1', 'u1', 's-1')).resolves.toBeTruthy();
+      expect(mockFake.calls.filter(rpc(name)).map((c) => c.args)).toEqual([
+        [{ p_entry_id: 'entry-1', p_stamp: 's-1' }],
+        [{ p_entry_id: 'entry-1' }],
+      ]);
+    },
+  );
+
+  it('is unavailable when neither form exists', async () => {
+    mockFake.on(rpc('begin_entry_delete'), { error: { message: 'Could not find the function', code: 'PGRST202' } });
+    await expect(beginEntryDelete('entry-1', 'u1', 's-1')).rejects.toBeInstanceOf(EntryDeleteUnavailableError);
+    expect(mockFake.calls.filter(rpc('begin_entry_delete'))).toHaveLength(2);
+  });
+
+  it('does not fall back on 42883, which a body that ran raised', async () => {
+    mockFake.on(rpc('cancel_entry_delete'), { error: { message: 'function private.x does not exist', code: '42883' } });
+    await expect(cancelEntryDelete('entry-1', 'u1', 's-1')).rejects.toBeInstanceOf(EntryDeleteUnavailableError);
+    expect(mockFake.calls.filter(rpc('cancel_entry_delete'))).toHaveLength(1);
+  });
+
+  it('does not fall back on any other error', async () => {
+    mockFake.on(rpc('cancel_entry_delete'), { error: { message: 'session_mismatch', code: 'P0001' } });
+    await expect(cancelEntryDelete('entry-1', 'u1', 's-1')).rejects.toThrow('session_mismatch [code=P0001]');
+    expect(mockFake.calls.filter(rpc('cancel_entry_delete'))).toHaveLength(1);
+  });
+
   it('sends nothing without a session', async () => {
     mockFake.failSession(new Error('no session'));
-    await expect(beginEntryDelete('entry-1', 'u1')).rejects.toThrow('no session');
+    await expect(beginEntryDelete('entry-1', 'u1', null)).rejects.toThrow('no session');
     expect(mockFake.calls).toHaveLength(0);
   });
 });

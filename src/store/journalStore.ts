@@ -666,7 +666,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     if (USE_SUPABASE) {
       void flushOwedEntryDeleteCancels(
         uid,
-        (entryId) => sb.cancelEntryDelete(entryId, uid),
+        (entryId, stamp) => sb.cancelEntryDelete(entryId, uid, stamp),
         (error) => Sentry.captureException(error, { tags: { flow: 'entryDelete' } }),
       ).then((anySent) => {
         if (anySent && session.isCurrent()) void get().loadAll();

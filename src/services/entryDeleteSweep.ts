@@ -9,12 +9,21 @@
  *
  *   1. the user's intent first: the full delete runs again, once (entryDeleteFlow through the store,
  *      the held-take settle on a confirmed delete included);
- *   2. only if that was kept, refused by the server with the stamp still standing, or threw, the
- *      stamp is cancelled, so the entry shows normally with Delete offered. A flow that already
- *      cleared or owes the stamp (not_started, unknown, a refusal with stampCleared) gets no second
- *      cancel. A refusal from this phone's own plan sent nothing and may come only from timing (at
+ *   2. only if that was kept or refused by the server with the stamp still standing, the stamp is
+ *      cancelled, so the entry shows normally with Delete offered. A flow that already cleared or
+ *      owes the stamp (not_started, unknown, a refusal with stampCleared) gets no second cancel, nor
+ *      does one that threw: a begin that threw has cancelled under its token already, and a throw
+ *      before begin sent nothing, so its stamp waits for the next sweep or the backend's backstop. A refusal from this phone's own plan sent nothing and may come only from timing (at
  *      launch the pending-take cards can arrive after the journal), so the entry is deferred: its
  *      stamp stands, and a later load of the session sweeps again.
+ *
+ * Stamp ownership (GOO-1050): the re-run's begin takes the stamp over under its own token, so a
+ * kept re-run is cancelled under that token and never clears a stamp another phone took over
+ * since. A re-run whose begin refused owns nothing, and its stamp is cancelled with no token: begin
+ * refuses for a blocker (entry_in_flight) that delete_entry re-checks, so a delete still under way
+ * on another phone would be refused by it as well. A re-run that threw gets no cancel of its own: a
+ * cancel owed with no token outlives the moment it was meant for, and a flush could send it after
+ * another phone's begin had taken the stamp over.
  *
  * Entries run one at a time, oldest stamp first. One a delete on this phone is running is skipped,
  * and the sweep stops once the account is no longer current; a cancel it cannot send then is owed
@@ -25,7 +34,8 @@
  * "now" exists, so a stamp is due only when the device reads it as older than the grace plus an
  * allowance for skew. A device running slow only sweeps later (the backend's 24h backstop bounds
  * that); one running fast by more than the allowance could sweep a stamp younger than 10 minutes,
- * which matters only for another phone's live delete (this phone's own are skipped): GOO-1050.
+ * which matters only for another phone's live delete (this phone's own are skipped): the re-run's
+ * begin then takes that stamp over, and whichever delete gets there first finishes it.
  */
 import type { EntryDeleteResult } from './entryDeleteFlow';
 import { isPlanRefusal } from './entryDeletePlan';
@@ -47,6 +57,7 @@ export type EntryDeleteSweepBreadcrumb =
   | 'deleted'
   | 'cancelled'
   | 'cleared_by_flow'
+  | 'threw'
   | 'deferred'
   | 'skipped_in_flight'
   | 'unavailable';
@@ -61,8 +72,8 @@ export interface EntryDeleteSweepDeps {
   now: () => number;
   /** The full delete, run again (the store's deleteEntry). */
   redelete: (entry: StampedEntry) => Promise<EntryDeleteResult>;
-  /** Records a cancel for this account, durably (entryDeleteOwedCancels). */
-  oweCancel: (entryId: string) => void;
+  /** Records a cancel for this account under a stamp token (null: none), durably (entryDeleteOwedCancels). */
+  oweCancel: (entryId: string, stamp: string | null) => void;
   /** Sends this account's owed cancels, and reloads what they changed. Never rejects. */
   sendOwedCancels: () => Promise<void>;
   breadcrumb: (outcome: EntryDeleteSweepBreadcrumb, entryId: string) => void;
@@ -96,8 +107,8 @@ function breadcrumbFor(result: EntryDeleteResult): EntryDeleteSweepBreadcrumb {
   return result.kind === 'deleted' ? 'deleted' : 'cleared_by_flow';
 }
 
-async function cancelStamp(entryId: string, deps: EntryDeleteSweepDeps): Promise<void> {
-  deps.oweCancel(entryId);
+async function cancelStamp(entryId: string, stamp: string | null, deps: EntryDeleteSweepDeps): Promise<void> {
+  deps.oweCancel(entryId, stamp);
   deps.breadcrumb('cancelled', entryId);
   if (deps.isCurrent()) await deps.sendOwedCancels();
 }
@@ -108,8 +119,9 @@ async function sweepOne(entry: StampedEntry, deps: EntryDeleteSweepDeps): Promis
   try {
     result = await deps.redelete(entry);
   } catch (e) {
+    // No cancel here (GOO-1050): see the module doc.
     deps.reportError(e);
-    await cancelStamp(entry.id, deps);
+    deps.breadcrumb('threw', entry.id);
     return 'next';
   }
   const next = afterRedelete(result);
@@ -121,7 +133,7 @@ async function sweepOne(entry: StampedEntry, deps: EntryDeleteSweepDeps): Promis
     deps.breadcrumb('deferred', entry.id);
     return 'deferred';
   }
-  if (next === 'cancel') await cancelStamp(entry.id, deps);
+  if (next === 'cancel') await cancelStamp(entry.id, result.kind === 'kept' ? (result.stamp ?? null) : null, deps);
   else deps.breadcrumb(breadcrumbFor(result), entry.id);
   return 'next';
 }

@@ -22,6 +22,15 @@
  * A proven merge moves an anonymous account's owed cancels to the account its journal merged into
  * (reownOwedEntryDeleteCancels): claim_anonymous_data moves the stamped entry with the rest, and the
  * anonymous account is never current again, so its cancel would otherwise never be sent.
+ *
+ * Each cancel is owed under the stamp token of the attempt that owed it (GOO-1050), so it clears only
+ * a stamp that attempt's begin set; another phone's later begin has taken the stamp over, and its
+ * delete is left to finish. An entry can be owed under several tokens: a later attempt whose begin
+ * never reached the server owes its own, while only the earlier one still owns the stamp. Each is
+ * sent (a superseded one changes nothing), and only a begin that answers 'begun' forgets them all.
+ * Stored as one {entryId, stamp} per token; a cancel with no token is stored as the bare id, the
+ * form builds before GOO-1050 wrote, and is sent without one. A rollback to such a build drops the
+ * tokened ones from the list; its launch sweep, which cancels without a token, still clears them.
  */
 import * as Sentry from '@sentry/react-native';
 import { isEntryDeleteInFlight } from './entryDeleteInFlight';
@@ -30,10 +39,12 @@ import type { MergedTakeOwner } from './mergedTakeOwners';
 
 export const OWED_CANCELS_KEY = 'goodparts.entryDeleteOwedCancels.v1';
 
-let owed: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+/** Each owed entry's stamp tokens, null for a cancel owed with none. */
+type OwedEntries = ReadonlyMap<string, ReadonlySet<string | null>>;
+type OwedMap = ReadonlyMap<string, OwedEntries>;
+let owed: OwedMap = new Map();
 /** 'unread' until the store is read; 'readable' lets writes through; 'unreadable' never does. */
 let storeState: 'unread' | 'readable' | 'unreadable' = 'unread';
-type OwedMap = ReadonlyMap<string, ReadonlySet<string>>;
 /** Changes made before the launch's read, replayed onto the stored list once it is read. */
 let beforeRead: ReadonlyArray<(map: OwedMap) => OwedMap> = [];
 let hydration: Promise<void> | null = null;
@@ -52,22 +63,40 @@ function reportStorage(error: unknown): void {
   Sentry.captureException(error, { tags: { flow: 'entryDeleteOwedCancels' } });
 }
 
-/** The stored lists, keeping only string ids under each account; throws on a value that is not one. */
-function parseStored(raw: string | null): Map<string, Set<string>> {
+/** One stored element: a bare id (no token) or {entryId, stamp}; null for anything else. */
+function parseOwed(item: unknown): readonly [string, string | null] | null {
+  if (typeof item === 'string') return [item, null];
+  if (typeof item !== 'object' || item === null) return null;
+  const { entryId, stamp } = item as { entryId?: unknown; stamp?: unknown };
+  if (typeof entryId !== 'string' || (typeof stamp !== 'string' && stamp !== null)) return null;
+  return [entryId, stamp];
+}
+
+/** The stored lists, keeping only readable elements under each account; throws on a value that is not one. */
+function parseStored(raw: string | null): Map<string, OwedEntries> {
   if (raw === null) return new Map();
   const value: unknown = JSON.parse(raw);
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('owed entry delete cancels: stored value is not an object');
   }
-  const lists = Object.entries(value as Record<string, unknown>).map(([uid, ids]) => {
-    const kept = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
-    return [uid, new Set(kept)] as const;
+  const lists = Object.entries(value as Record<string, unknown>).map(([uid, items]) => {
+    const kept = Array.isArray(items) ? items.map(parseOwed).filter((e) => e !== null) : [];
+    return [uid, kept.reduce<OwedEntries>((map, [entryId, stamp]) => withToken(map, entryId, stamp), new Map())] as const;
   });
-  return new Map(lists.filter(([, ids]) => ids.size > 0));
+  return new Map(lists.filter(([, entries]) => entries.size > 0));
 }
 
 function serialize(): string {
-  return JSON.stringify(Object.fromEntries([...owed].map(([uid, ids]) => [uid, [...ids]])));
+  return JSON.stringify(
+    Object.fromEntries(
+      [...owed].map(([uid, entries]) => [
+        uid,
+        [...entries].flatMap(([entryId, stamps]) =>
+          [...stamps].map((stamp) => (stamp === null ? entryId : { entryId, stamp })),
+        ),
+      ]),
+    ),
+  );
 }
 
 /** Writes memory to the store, in order, once it has been read. Never rejects. */
@@ -117,15 +146,20 @@ function sendingKey(uid: string, entryId: string): string {
   return `${uid}\u0000${entryId}`;
 }
 
-function withEntriesIn(map: OwedMap, uid: string, entries: ReadonlySet<string>): OwedMap {
+function withEntriesIn(map: OwedMap, uid: string, entries: OwedEntries): OwedMap {
   const next = new Map(map);
   if (entries.size === 0) next.delete(uid);
   else next.set(uid, entries);
   return next;
 }
 
-function idsIn(map: OwedMap, uid: string): string[] {
-  return [...(map.get(uid) ?? [])];
+function entriesIn(map: OwedMap, uid: string): OwedEntries {
+  return map.get(uid) ?? new Map();
+}
+
+/** The entries with one more token owed for `entryId`. */
+function withToken(entries: OwedEntries, entryId: string, stamp: string | null): OwedEntries {
+  return new Map([...entries, [entryId, new Set([...(entries.get(entryId) ?? []), stamp])]]);
 }
 
 /** Applies a change to memory, writes it, and keeps it for the read's replay while that is due. */
@@ -136,24 +170,30 @@ function change(apply: (map: OwedMap) => OwedMap): void {
 }
 
 export function owedEntryDeleteCancels(uid: string): string[] {
-  return [...(owed.get(uid) ?? [])];
+  return [...(owed.get(uid)?.keys() ?? [])];
 }
 
-export function oweEntryDeleteCancel(uid: string, entryId: string): void {
-  change((map) => withEntriesIn(map, uid, new Set([...idsIn(map, uid), entryId])));
+/** Owes a cancel under the attempt's stamp token, beside any other token the entry is owed under. */
+export function oweEntryDeleteCancel(uid: string, entryId: string, stamp: string | null = null): void {
+  change((map) => withEntriesIn(map, uid, withToken(entriesIn(map, uid), entryId, stamp)));
 }
 
+/** Forgets every token owed for the entry: a begin that answered 'begun' has taken the stamp over. */
 export function forgetOwedEntryDeleteCancel(uid: string, entryId: string): void {
-  change((map) => withEntriesIn(map, uid, new Set(idsIn(map, uid).filter((id) => id !== entryId))));
+  change((map) => withEntriesIn(map, uid, new Map([...entriesIn(map, uid)].filter(([id]) => id !== entryId))));
 }
 
 /** Moves every cancel `owner.from` owes to `owner.to`, the account a proven merge moved its entries into. */
 export function reownOwedEntryDeleteCancels(owner: MergedTakeOwner): void {
   change((map) => {
-    const moved = idsIn(map, owner.from);
-    if (moved.length === 0) return map;
-    const without = withEntriesIn(map, owner.from, new Set());
-    return withEntriesIn(without, owner.to, new Set([...idsIn(without, owner.to), ...moved]));
+    const moved = entriesIn(map, owner.from);
+    if (moved.size === 0) return map;
+    const without = withEntriesIn(map, owner.from, new Map());
+    const merged = [...moved].reduce(
+      (entries, [entryId, stamps]) => [...stamps].reduce((acc, stamp) => withToken(acc, entryId, stamp), entries),
+      entriesIn(without, owner.to),
+    );
+    return withEntriesIn(without, owner.to, merged);
   });
 }
 
@@ -167,9 +207,12 @@ export async function settleEntryDeleteCancel(uid: string, entryId: string): Pro
   await (sending.get(sendingKey(uid, entryId)) ?? Promise.resolve());
 }
 
-async function sendOne(uid: string, entryId: string, cancel: (entryId: string) => Promise<unknown>): Promise<unknown> {
+/** cancel_entry_delete for one entry, under the stamp token it is owed with (null: none). */
+export type OwedCancelSender = (entryId: string, stamp: string | null) => Promise<unknown>;
+
+async function sendOne(uid: string, entryId: string, stamp: string | null, cancel: OwedCancelSender): Promise<unknown> {
   const key = sendingKey(uid, entryId);
-  const sent = cancel(entryId);
+  const sent = cancel(entryId, stamp);
   const settled = sent.then(
     () => undefined,
     () => undefined,
@@ -194,7 +237,7 @@ async function sendOne(uid: string, entryId: string, cancel: (entryId: string) =
  */
 export async function flushOwedEntryDeleteCancels(
   uid: string,
-  cancel: (entryId: string) => Promise<unknown>,
+  cancel: OwedCancelSender,
   reportError: (error: unknown) => void,
 ): Promise<boolean> {
   // A launch reads what an earlier one owed first. Awaited only until it has run, so a flush in a
@@ -203,16 +246,19 @@ export async function flushOwedEntryDeleteCancels(
   const entryIds = owedEntryDeleteCancels(uid);
   let anySent = false;
   for (const entryId of entryIds) {
-    if (!owedEntryDeleteCancels(uid).includes(entryId) || isEntryDeleteInFlight(uid, entryId)) continue;
+    const stamps = owed.get(uid)?.get(entryId);
+    if (!stamps || isEntryDeleteInFlight(uid, entryId)) continue;
     forgetOwedEntryDeleteCancel(uid, entryId);
-    try {
-      await sendOne(uid, entryId, cancel);
-      anySent = true;
-    } catch (e) {
-      // A cancel naming its own account, sent after a switch, is refused as session_mismatch: the
-      // expected answer, so it is owed again for that account and not reported.
-      if (!isSessionMismatch(e)) reportError(e);
-      oweEntryDeleteCancel(uid, entryId);
+    for (const stamp of stamps) {
+      try {
+        await sendOne(uid, entryId, stamp, cancel);
+        anySent = true;
+      } catch (e) {
+        // A cancel naming its own account, sent after a switch, is refused as session_mismatch: the
+        // expected answer, so it is owed again for that account and not reported.
+        if (!isSessionMismatch(e)) reportError(e);
+        oweEntryDeleteCancel(uid, entryId, stamp);
+      }
     }
   }
   return anySent;

@@ -112,7 +112,7 @@ describe('owed cancels across a relaunch (GOO-1040)', () => {
     freshModules();
     const cancel = jest.fn(async () => ({ outcome: 'cancelled' }));
     await expect(api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn())).resolves.toBe(true);
-    expect(cancel).toHaveBeenCalledWith('entry-1');
+    expect(cancel).toHaveBeenCalledWith('entry-1', null);
     await api.owedEntryDeleteCancelsWritten();
     expect(JSON.parse(mockStored.get(KEY) ?? '{}')).toEqual({});
   });
@@ -168,6 +168,90 @@ describe('owed cancels across a relaunch (GOO-1040)', () => {
   });
 });
 
+// GOO-1050: a cancel is owed under the stamp token of the attempt that owes it, so it clears only a
+// stamp that attempt's begin set. A cancel owed with no token (an earlier build's) clears any.
+describe('owed cancels carry their stamp token (GOO-1050)', () => {
+  it('sends each owed cancel under its own token, and none under none', async () => {
+    api.oweEntryDeleteCancel('u1', 'entry-1', 's-1');
+    api.oweEntryDeleteCancel('u1', 'entry-2');
+    const cancel = jest.fn(async () => ({ outcome: 'cancelled' }));
+    await api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn());
+    expect(cancel.mock.calls).toEqual([
+      ['entry-1', 's-1'],
+      ['entry-2', null],
+    ]);
+  });
+
+  // Review: a later attempt whose begin never reached the server owes its own token too, and only
+  // the earlier one still owns the stamp. Every token is sent; a superseded one changes nothing.
+  it('keeps every token owed for one entry and sends each, until a begin takes the entry over', async () => {
+    api.oweEntryDeleteCancel('u1', 'entry-1', 's-1');
+    api.oweEntryDeleteCancel('u1', 'entry-1', 's-2');
+    api.oweEntryDeleteCancel('u1', 'entry-1', 's-2');
+    await api.owedEntryDeleteCancelsWritten();
+    expect(JSON.parse(mockStored.get(KEY) ?? '{}')).toEqual({
+      u1: [
+        { entryId: 'entry-1', stamp: 's-1' },
+        { entryId: 'entry-1', stamp: 's-2' },
+      ],
+    });
+    const cancel = jest.fn(async () => ({ outcome: 'cancelled' }));
+    await api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn());
+    expect(cancel.mock.calls).toEqual([
+      ['entry-1', 's-1'],
+      ['entry-1', 's-2'],
+    ]);
+    api.oweEntryDeleteCancel('u1', 'entry-1', 's-1');
+    api.oweEntryDeleteCancel('u1', 'entry-1', 's-2');
+    api.forgetOwedEntryDeleteCancel('u1', 'entry-1');
+    expect(api.owedEntryDeleteCancels('u1')).toEqual([]);
+  });
+
+  it('owes again only the token whose cancel failed', async () => {
+    api.oweEntryDeleteCancel('u1', 'entry-1', 's-1');
+    api.oweEntryDeleteCancel('u1', 'entry-1', 's-2');
+    const failing = jest.fn(async (_id: string, stamp: string | null) =>
+      stamp === 's-1' ? Promise.reject(new Error('offline')) : { outcome: 'cancelled' },
+    );
+    await api.flushOwedEntryDeleteCancels('u1', failing, jest.fn());
+    const cancel = jest.fn(async () => ({ outcome: 'cancelled' }));
+    await api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn());
+    expect(cancel.mock.calls).toEqual([['entry-1', 's-1']]);
+  });
+
+  it('writes the token beside its entry and reads it back, and reads an earlier build’s ids as tokenless', async () => {
+    api.oweEntryDeleteCancel('u1', 'entry-1', 's-1');
+    api.oweEntryDeleteCancel('u1', 'entry-2');
+    await api.owedEntryDeleteCancelsWritten();
+    expect(JSON.parse(mockStored.get(KEY) ?? '{}')).toEqual({ u1: [{ entryId: 'entry-1', stamp: 's-1' }, 'entry-2'] });
+
+    mockStored.set(KEY, JSON.stringify({ u1: [{ entryId: 'entry-1', stamp: 's-1' }, 'entry-2', { entryId: 7 }, { stamp: 's' }, { entryId: 'entry-3', stamp: 5 }] }));
+    freshModules();
+    const cancel = jest.fn(async () => ({ outcome: 'cancelled' }));
+    await api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn());
+    expect(cancel.mock.calls).toEqual([
+      ['entry-1', 's-1'],
+      ['entry-2', null],
+    ]);
+  });
+
+  it('owes a failed cancel again under its token', async () => {
+    api.oweEntryDeleteCancel('u1', 'entry-1', 's-1');
+    await api.flushOwedEntryDeleteCancels('u1', jest.fn(async () => Promise.reject(new Error('offline'))), jest.fn());
+    const cancel = jest.fn(async () => ({ outcome: 'cancelled' }));
+    await api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn());
+    expect(cancel.mock.calls).toEqual([['entry-1', 's-1']]);
+  });
+
+  it('moves the tokens with a merge’s re-own', async () => {
+    api.oweEntryDeleteCancel('anon-a', 'entry-1', 's-1');
+    api.reownOwedEntryDeleteCancels({ from: 'anon-a', to: 'perm-b' });
+    const cancel = jest.fn(async () => ({ outcome: 'cancelled' }));
+    await api.flushOwedEntryDeleteCancels('perm-b', cancel, jest.fn());
+    expect(cancel.mock.calls).toEqual([['entry-1', 's-1']]);
+  });
+});
+
 describe('owed entry delete cancels (GOO-1040)', () => {
   it('starts empty, and keeps each account’s cancels apart', () => {
     expect(api.owedEntryDeleteCancels('u1')).toEqual([]);
@@ -206,12 +290,13 @@ describe('owed entry delete cancels (GOO-1040)', () => {
   });
 
   it('sends each owed cancel once its account is current, and only that account’s', async () => {
-    api.oweEntryDeleteCancel('u1', 'entry-1');
+    api.oweEntryDeleteCancel('u1', 'entry-1', 's-1');
     api.oweEntryDeleteCancel('u2', 'entry-2');
     const cancel = jest.fn(async () => ({ outcome: 'cancelled' }));
     await api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn());
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(cancel).toHaveBeenCalledWith('entry-1');
+    // The token it was owed under travels with it (GOO-1050).
+    expect(cancel).toHaveBeenCalledWith('entry-1', 's-1');
     expect(api.owedEntryDeleteCancels('u1')).toEqual([]);
     expect(api.owedEntryDeleteCancels('u2')).toEqual(['entry-2']);
   });
@@ -271,7 +356,7 @@ describe('owed entry delete cancels (GOO-1040)', () => {
     });
     await api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn());
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(cancel).toHaveBeenCalledWith('entry-1');
+    expect(cancel).toHaveBeenCalledWith('entry-1', null);
   });
 
   it('never cancels the stamp of a delete that is running, and keeps it owed', async () => {

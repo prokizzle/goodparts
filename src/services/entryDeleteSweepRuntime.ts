@@ -30,7 +30,11 @@ function reportError(error: unknown): void {
 export function startEntryDeleteSweep(hooks: EntryDeleteSweepHooks): Promise<'ran' | 'skipped'> {
   const { uid } = hooks;
   const sendOwedCancels = async (): Promise<void> => {
-    const anySent = await flushOwedEntryDeleteCancels(uid, (entryId) => cancelEntryDelete(entryId, uid), reportError);
+    const anySent = await flushOwedEntryDeleteCancels(
+      uid,
+      (entryId, stamp) => cancelEntryDelete(entryId, uid, stamp),
+      reportError,
+    );
     if (anySent && hooks.isCurrent()) hooks.reload();
   };
   return runEntryDeleteSweep(
@@ -49,7 +53,7 @@ export function startEntryDeleteSweep(hooks: EntryDeleteSweepHooks): Promise<'ra
           deleteStamped: true,
           entryKeys: entry.entryKeys,
         }),
-      oweCancel: (entryId) => oweEntryDeleteCancel(uid, entryId),
+      oweCancel: (entryId, stamp) => oweEntryDeleteCancel(uid, entryId, stamp),
       sendOwedCancels,
       drainOwedCancels: sendOwedCancels,
       breadcrumb: (outcome, entryId) =>

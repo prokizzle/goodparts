@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-10-10 — A delete stamp belongs to the begin that set it (GOO-1050)
+
+- Each delete attempt makes a stamp token (`entryDeleteStamp.ts`, a v4 uuid, made before begin so
+  a lost begin answer can still be cancelled under it). `entryDeleteRuntime.ts` binds it into
+  begin, cancel and the owed cancel; `entryDeleteFlow.ts` is unchanged apart from a `kept` result
+  carrying it back for the launch sweep. `delete_entry` takes no token: a delete that already
+  removed the recording finishes even after another phone's begin took the stamp over.
+- `journalEntryDelete.ts` sends `p_stamp` to begin and cancel and, on `PGRST202` from a database
+  without the token forms, sends the call again without it.
+- `journalEntryDelete.ts` falls back on `PGRST202` only, never `42883`.
+- The journal-load flush sends each owed cancel under the token it was owed with (PR #978 review).
+  `beginEntryDelete` and `cancelEntryDelete` take the token as a required argument, null for
+  none, so a call that drops it fails `tsc`.
+- The owed-cancel ledger keeps every token owed for an entry (`{entryId, stamp}` each) and sends
+  each; it still reads an earlier build's bare ids, sent with no token. The launch sweep cancels a
+  kept re-run under its token and a refused begin with none. A re-run that threw gets no cancel
+  from the sweep (PR #978 review): the flow already cancelled under its token, and a cancel owed
+  with no token could be flushed after another phone's begin. No copy changes. Decision 038,
+  *Stamp ownership* and *Known gaps*.
+
 ## 2026-10-09 — Single-entry delete, behind a copy-review flag (GOO-1040 PR 3)
 
 - The entry screen's menu gains a destructive **Delete entry** action. It shows only when all of

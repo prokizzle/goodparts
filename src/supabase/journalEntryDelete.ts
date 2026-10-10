@@ -12,6 +12,12 @@
  * decision 032, rollout). Postgres refuses that call before the body runs, so nothing committed and
  * there is no stamp to clear. Only begin, and only that message: any other 42501 (app_not_allowed,
  * oauth_client_refused) still surfaces.
+ *
+ * Begin and cancel carry the attempt's stamp token when it has one (GOO-1050): the begin records it
+ * as the stamp's owner, and cancel then acts only while it still is. delete_entry takes no token: a
+ * phone that already removed the recording always finishes its delete. A database without the
+ * token forms (the migration and the OTA ship apart) answers PGRST202, which nothing committed, so
+ * the call is sent again without the token, as builds before GOO-1050 did.
  */
 import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
@@ -33,27 +39,47 @@ import type { StampedEntry } from '../services/entryDeleteSweep';
 type EntryDeleteRpc = 'begin_entry_delete' | 'cancel_entry_delete' | 'delete_entry' | 'verify_entry_deleted';
 
 const BEGIN_NOT_GRANTED = 'permission denied for function begin_entry_delete';
+const NO_SUCH_SIGNATURE = 'PGRST202';
 
 function isBeginNotGranted(rpc: EntryDeleteRpc, error: { code?: string; message?: string }): boolean {
   return rpc === 'begin_entry_delete' && error.code === '42501' && error.message === BEGIN_NOT_GRANTED;
 }
 
-async function callEntryDeleteRpc(rpc: EntryDeleteRpc, entryId: string, expectedUid: string): Promise<unknown> {
+async function callEntryDeleteRpc(
+  rpc: EntryDeleteRpc,
+  entryId: string,
+  expectedUid: string,
+  stamp: string | null = null,
+): Promise<unknown> {
   await requireSupabaseSession();
-  const { data, error } = await withExpectedCaller(supabase.rpc(rpc, { p_entry_id: entryId }), expectedUid);
+  const args = stamp === null ? { p_entry_id: entryId } : { p_entry_id: entryId, p_stamp: stamp };
+  const { data, error } = await withExpectedCaller(supabase.rpc(rpc, args), expectedUid);
   if (error) {
+    // PGRST202 only: PostgREST found no such signature. A 42883 comes from inside a body that ran,
+    // and retrying the one-argument form would silently drop the ownership check.
+    if (stamp !== null && error.code === NO_SUCH_SIGNATURE) return callEntryDeleteRpc(rpc, entryId, expectedUid);
     if (isMissingRpcError(error) || isBeginNotGranted(rpc, error)) throw new EntryDeleteUnavailableError(rpc);
     throw fromPostgrestError(error);
   }
   return data;
 }
 
-export async function beginEntryDelete(entryId: string, expectedUid: string): Promise<BeginEntryDeleteAnswer> {
-  return parseBeginEntryDeleteAnswer(await callEntryDeleteRpc('begin_entry_delete', entryId, expectedUid));
+// The stamp token is required (null for none), never defaulted: a caller that drops it would send
+// the legacy form and bypass stamp ownership (GOO-1050), and tsc now refuses that call.
+export async function beginEntryDelete(
+  entryId: string,
+  expectedUid: string,
+  stamp: string | null,
+): Promise<BeginEntryDeleteAnswer> {
+  return parseBeginEntryDeleteAnswer(await callEntryDeleteRpc('begin_entry_delete', entryId, expectedUid, stamp));
 }
 
-export async function cancelEntryDelete(entryId: string, expectedUid: string): Promise<CancelEntryDeleteAnswer> {
-  return parseCancelEntryDeleteAnswer(await callEntryDeleteRpc('cancel_entry_delete', entryId, expectedUid));
+export async function cancelEntryDelete(
+  entryId: string,
+  expectedUid: string,
+  stamp: string | null,
+): Promise<CancelEntryDeleteAnswer> {
+  return parseCancelEntryDeleteAnswer(await callEntryDeleteRpc('cancel_entry_delete', entryId, expectedUid, stamp));
 }
 
 export async function deleteEntry(entryId: string, expectedUid: string): Promise<EntryDeleteAnswer> {

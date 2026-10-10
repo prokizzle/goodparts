@@ -30,6 +30,8 @@ jest.mock('../recordingTranscriptionStartup', () => ({ ensureTranscriptionStartu
 jest.mock('../recordingQueueControls', () => ({ discardTranscription: (id: string) => mockDiscard(id) }));
 const mockSettle = jest.fn(async (_jobId: string) => true);
 jest.mock('../transcriptionDrain/entryDeletedTake', () => ({ settleTakeOfDeletedEntry: (id: string) => mockSettle(id) }));
+let mockStampCount = 0;
+jest.mock('../entryDeleteStamp', () => ({ newEntryDeleteStamp: () => `s-${++mockStampCount}` }));
 jest.mock('../transcriptionQueueRuntime', () => ({
   get queueRuntime() {
     return mockRuntime;
@@ -56,6 +58,7 @@ const DELETED = { entryId: 'entry-1', outcome: 'deleted', refusal: null, artifac
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockStampCount = 0;
   mockRuntime.persistedJobs = [];
   mockRuntime.wavListingUnreadable = false;
   mockSb.beginEntryDelete.mockResolvedValue({ outcome: 'begun', audioObjectKey: 'u1/a.wav' });
@@ -87,7 +90,7 @@ describe('deleteEntryEverywhere', () => {
       answer: DELETED,
       localKept: 0,
     });
-    expect(mockSb.beginEntryDelete).toHaveBeenCalledWith('entry-1', 'u1');
+    expect(mockSb.beginEntryDelete).toHaveBeenCalledWith('entry-1', 'u1', 's-1');
     expect(mockSb.removeOwnEntryAudio).toHaveBeenCalledWith('u1/a.wav', 'u1');
     expect(mockSb.deleteEntry).toHaveBeenCalledWith('entry-1', 'u1');
     expect(mockSb.verifyEntryDeleted).toHaveBeenCalledWith('entry-1', 'u1');
@@ -114,7 +117,7 @@ describe('deleteEntryEverywhere', () => {
     await expect(deleteEntryEverywhere({ ...REQUEST, liveStatus: 'received', collectionWithdrawn: true })).resolves.toEqual(
       { kind: 'deleted', answer: DELETED, localKept: 0 },
     );
-    expect(mockSb.beginEntryDelete).toHaveBeenCalledWith('entry-1', 'u1');
+    expect(mockSb.beginEntryDelete).toHaveBeenCalledWith('entry-1', 'u1', 's-1');
   });
 
   it('carries the delete stamp to the plan, so a kept entry reinstated since reaches begin', async () => {
@@ -123,7 +126,7 @@ describe('deleteEntryEverywhere', () => {
       answer: DELETED,
       localKept: 0,
     });
-    expect(mockSb.beginEntryDelete).toHaveBeenCalledWith('entry-1', 'u1');
+    expect(mockSb.beginEntryDelete).toHaveBeenCalledWith('entry-1', 'u1', 's-1');
   });
 
   it('refuses a received take before begin when no withdrawal parks it', async () => {
@@ -139,7 +142,7 @@ describe('deleteEntryEverywhere', () => {
     await expect(deleteEntryEverywhere(REQUEST)).resolves.toEqual({
       kind: 'not_started',
     });
-    expect(mockSb.cancelEntryDelete).toHaveBeenCalledWith('entry-1', 'u1');
+    expect(mockSb.cancelEntryDelete).toHaveBeenCalledWith('entry-1', 'u1', 's-1');
     expect(Sentry.captureException).toHaveBeenCalledWith(failure, { tags: { flow: 'entryDelete', entryId: 'entry-1' } });
     expect(Sentry.captureMessage).toHaveBeenCalledWith('entryDelete', {
       level: 'warning',
@@ -291,6 +294,38 @@ describe('deleteEntryEverywhere', () => {
     await Promise.all([deleting, flushing]);
     expect(mockSb.beginEntryDelete).toHaveBeenCalledTimes(1);
     expect(owedEntryDeleteCancels('u1')).toEqual([]);
+  });
+
+  // GOO-1050: one stamp token per attempt. Its begin records it, so its cancel clears only a stamp it
+  // set; a later attempt, here or on another phone, takes the stamp over with its own. delete_entry
+  // takes none: an attempt that removed the recording finishes its delete even after a takeover.
+  it('sends one token per attempt to begin and cancel, none to delete, and a new one the next attempt', async () => {
+    mockSb.deleteEntry.mockResolvedValueOnce({ entryId: 'entry-1', outcome: 'refused', refusal: 'delete_not_begun', artifacts: [] });
+    await expect(deleteEntryEverywhere(REQUEST)).resolves.toMatchObject({ kind: 'refused', refusal: 'delete_not_begun' });
+    expect(mockSb.beginEntryDelete).toHaveBeenLastCalledWith('entry-1', 'u1', 's-1');
+    expect(mockSb.deleteEntry).toHaveBeenLastCalledWith('entry-1', 'u1');
+    expect(mockSb.cancelEntryDelete).toHaveBeenLastCalledWith('entry-1', 'u1', 's-1');
+    await deleteEntryEverywhere(REQUEST);
+    expect(mockSb.beginEntryDelete).toHaveBeenLastCalledWith('entry-1', 'u1', 's-2');
+  });
+
+  it('owes a cancel it cannot send under the attempt’s token', async () => {
+    const isCurrent = jest.fn().mockReturnValueOnce(false);
+    await deleteEntryEverywhere({ ...REQUEST, isCurrent });
+    const cancel = jest.fn(async () => ({ outcome: 'cancelled' }));
+    await flushOwedEntryDeleteCancels('u1', cancel, jest.fn());
+    expect(cancel.mock.calls).toEqual([['entry-1', 's-1']]);
+  });
+
+  it('hands a kept delete’s token back with its result, so the launch sweep can cancel under it', async () => {
+    const kept = { entryId: 'entry-1', outcome: 'kept', refusal: null, artifacts: [] };
+    mockSb.deleteEntry.mockResolvedValueOnce(kept);
+    await expect(deleteEntryEverywhere(REQUEST)).resolves.toEqual({
+      kind: 'kept',
+      answer: kept,
+      recordingRemoved: true,
+      stamp: 's-1',
+    });
   });
 
   it('passes this phone’s pending-take cards to the plan, so the refusal names what clears it', async () => {

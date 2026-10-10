@@ -2,7 +2,7 @@
 import type { StampedEntry } from '../entryDeleteSweep';
 
 const mockLoadStamped = jest.fn<Promise<StampedEntry[]>, [string]>();
-const mockCancel = jest.fn(async (_id: string, _uid: string) => ({ outcome: 'cancelled' }));
+const mockCancel = jest.fn(async (_id: string, _uid: string, _stamp?: string | null) => ({ outcome: 'cancelled' }));
 const mockBreadcrumb = jest.fn();
 const mockCapture = jest.fn();
 const mockStored = new Map<string, string>();
@@ -21,7 +21,7 @@ jest.mock('@sentry/react-native', () => ({
 }));
 jest.mock('../../supabase/journal', () => ({
   loadStampedEntries: (uid: string) => mockLoadStamped(uid),
-  cancelEntryDelete: (id: string, uid: string) => mockCancel(id, uid),
+  cancelEntryDelete: (id: string, uid: string, stamp?: string | null) => mockCancel(id, uid, stamp),
 }));
 
 let runtime: typeof import('../entryDeleteSweepRuntime');
@@ -38,7 +38,12 @@ beforeEach(() => {
 });
 
 const OLD = new Date(Date.now() - 60 * 60_000);
-const KEPT = { kind: 'kept', answer: { entryId: 'e1', outcome: 'kept', refusal: null, artifacts: [] }, recordingRemoved: false };
+const KEPT = {
+  kind: 'kept',
+  answer: { entryId: 'e1', outcome: 'kept', refusal: null, artifacts: [] },
+  recordingRemoved: false,
+  stamp: 's-kept',
+};
 
 type Hooks = import('../entryDeleteSweepRuntime').EntryDeleteSweepHooks;
 function hooks(over: Partial<Record<keyof Hooks, unknown>> = {}): Hooks & { deleteEntry: jest.Mock; reload: jest.Mock } {
@@ -67,7 +72,8 @@ describe('startEntryDeleteSweep', () => {
       deleteStamped: true,
       entryKeys: { clientSubmitKey: 'k', audioObjectKey: null },
     });
-    expect(mockCancel).toHaveBeenCalledWith('e1', 'u1');
+    // Under the re-run's own stamp token (GOO-1050).
+    expect(mockCancel).toHaveBeenCalledWith('e1', 'u1', 's-kept');
     expect(h.reload).toHaveBeenCalled();
     expect(owed.owedEntryDeleteCancels('u1')).toEqual([]);
     expect(mockBreadcrumb).toHaveBeenCalledWith(
@@ -80,7 +86,7 @@ describe('startEntryDeleteSweep', () => {
     mockLoadStamped.mockResolvedValue([]);
     const h = hooks();
     await runtime.startEntryDeleteSweep(h);
-    expect(mockCancel).toHaveBeenCalledWith('e0', 'u1');
+    expect(mockCancel).toHaveBeenCalledWith('e0', 'u1', null);
     expect(h.reload).toHaveBeenCalledTimes(1);
   });
 

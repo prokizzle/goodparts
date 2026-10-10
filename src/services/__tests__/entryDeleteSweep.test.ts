@@ -24,6 +24,7 @@ const KEPT: EntryDeleteResult = {
   kind: 'kept',
   answer: { entryId: 'e', outcome: 'kept', refusal: null, artifacts: [] },
   recordingRemoved: false,
+  stamp: 's-kept',
 };
 
 function stamped(id: string, minutesAgo: number, over: Partial<StampedEntry> = {}): StampedEntry {
@@ -42,7 +43,7 @@ function deps(over: Partial<EntryDeleteSweepDeps> = {}): EntryDeleteSweepDeps & 
       order.push(`redelete:${entry.id}`);
       return DELETED;
     }),
-    oweCancel: jest.fn((entryId: string) => {
+    oweCancel: jest.fn((entryId: string, _stamp: string | null) => {
       order.push(`owe:${entryId}`);
     }),
     sendOwedCancels: jest.fn(async () => {
@@ -82,20 +83,32 @@ describe('sweepStampedEntries', () => {
     expect(d.redelete).not.toHaveBeenCalled();
   });
 
-  it('cancels a stamp whose re-run was kept, so the entry shows with Delete offered', async () => {
+  // GOO-1050: under the re-run's own stamp token, so it never clears a stamp another phone's begin
+  // took over since.
+  it('cancels a stamp whose re-run was kept, under the re-run’s token, so the entry shows with Delete offered', async () => {
     const d = deps({ redelete: jest.fn(async () => KEPT) });
     await api.sweepStampedEntries(d);
-    expect(d.oweCancel).toHaveBeenCalledWith('a');
+    expect(d.oweCancel).toHaveBeenCalledWith('a', 's-kept');
     expect(d.sendOwedCancels).toHaveBeenCalledTimes(1);
     expect(d.breadcrumb).toHaveBeenCalledWith('cancelled', 'a');
   });
 
-  it('cancels a stamp whose re-run begin refused', async () => {
+  it('cancels a kept re-run that carries no token with none', async () => {
+    const { stamp: _none, ...untokened } = KEPT as Extract<EntryDeleteResult, { kind: 'kept' }>;
+    const d = deps({ redelete: jest.fn(async () => untokened) });
+    await api.sweepStampedEntries(d);
+    expect(d.oweCancel).toHaveBeenCalledWith('a', null);
+  });
+
+  // GOO-1050: begin refused, so no token of this phone owns the stamp. It is cancelled with none: a
+  // begin refusal is a blocker delete_entry re-checks, so any delete still under way elsewhere would
+  // be refused by it too.
+  it('cancels a stamp whose re-run begin refused, with no token', async () => {
     const d = deps({
       redelete: jest.fn(async () => ({ kind: 'refused', refusal: 'entry_in_flight', recordingRemoved: false }) as EntryDeleteResult),
     });
     await api.sweepStampedEntries(d);
-    expect(d.oweCancel).toHaveBeenCalledWith('a');
+    expect(d.oweCancel).toHaveBeenCalledWith('a', null);
   });
 
   // Review: at launch the pending-take cards may not be in yet, so this phone's plan can refuse for
@@ -113,12 +126,17 @@ describe('sweepStampedEntries', () => {
     },
   );
 
-  it('cancels when the re-run threw, and reports it', async () => {
+  // GOO-1050 review (PR #978): a re-run throws when its begin failed, after the flow has cancelled
+  // (or owes the cancel) under the re-run's token, or before it began at all. A cancel with no token
+  // owed here could be flushed after another phone's begin took the stamp over, and clear its stamp.
+  it('owes no cancel when the re-run threw, and reports it', async () => {
     const failure = new Error('offline');
     const d = deps({ redelete: jest.fn(async () => Promise.reject(failure)) });
     await api.sweepStampedEntries(d);
     expect(d.reportError).toHaveBeenCalledWith(failure);
-    expect(d.oweCancel).toHaveBeenCalledWith('a');
+    expect(d.oweCancel).not.toHaveBeenCalled();
+    expect(d.sendOwedCancels).not.toHaveBeenCalled();
+    expect(d.breadcrumb).toHaveBeenCalledWith('threw', 'a');
   });
 
   it.each([
@@ -184,7 +202,7 @@ describe('sweepStampedEntries', () => {
       }),
     });
     await api.sweepStampedEntries(d);
-    expect(d.oweCancel).toHaveBeenCalledWith('a');
+    expect(d.oweCancel).toHaveBeenCalledWith('a', 's-kept');
     expect(d.sendOwedCancels).not.toHaveBeenCalled();
   });
 

@@ -48,6 +48,12 @@
  * once that session is current again. A cancel that fails is owed the same way. A cancel an earlier
  * attempt owed is taken over (takeOverCancel) only once begin answers 'begun' and re-stamps the entry.
  *
+ * Each attempt owns the stamp its begin set (GOO-1050): the runtime binds one stamp token into begin,
+ * cancel and oweCancel, so this flow's cancel acts only while no later begin (another phone's, say)
+ * has taken the stamp over; it is answered then without clearing anything, and the delete that took
+ * over finishes. delete_entry takes no token: this flow may already have removed the recording, so
+ * its delete finishes even after a takeover, and the other phone's delete then re-scrubs.
+ *
  * Every effect is injected, so the order and every branch are tested without supabase-js, Storage
  * or the queue. Telemetry carries the flow, the entry id and a reason: never content, and never the
  * storage key, which carries the account's uid (GOO-1016).
@@ -138,7 +144,8 @@ export type EntryDeleteResult =
   | { kind: 'unavailable' }
   /** Removing the recording failed, so the delete was cancelled. The remove may still have landed. */
   | { kind: 'not_started' }
-  | { kind: 'kept'; answer: EntryDeleteAnswer; recordingRemoved: boolean }
+  /** `stamp`: the attempt's stamp token, which still owns the kept stamp (set by the runtime, GOO-1050). */
+  | { kind: 'kept'; answer: EntryDeleteAnswer; recordingRemoved: boolean; stamp?: string }
   /** Confirmed by verify. `localKept` counts this phone's takes for the entry that were not discarded. */
   | { kind: 'deleted'; answer: EntryDeleteAnswer; localKept: number }
   /** Nothing confirmed whether the entry is gone, or the session changed before it could be. */

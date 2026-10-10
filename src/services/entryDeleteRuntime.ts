@@ -24,6 +24,7 @@ import { markEntryDeleteUnavailable } from './entryDeleteAvailability';
 import { runEntryDelete, type EntryDeleteResult } from './entryDeleteFlow';
 import type { EntryDeleteQueueSnapshot, PendingTakeStatuses } from './entryDeletePlan';
 import { forgetOwedEntryDeleteCancel, oweEntryDeleteCancel, settleEntryDeleteCancel } from './entryDeleteOwedCancels';
+import { newEntryDeleteStamp } from './entryDeleteStamp';
 import { joinEntryDelete } from './entryDeleteInFlight';
 import { ownerAfterMerge } from './mergedTakeOwners';
 import { settleTakeOfDeletedEntry } from './transcriptionDrain/entryDeletedTake';
@@ -82,12 +83,16 @@ async function runOnce({
   // sends nothing, so the earlier stamp would otherwise be left with nothing to clear it. While this
   // attempt runs, a flush skips the entry (entryDeleteInFlight).
   await settleEntryDeleteCancel(uid, entryId);
-  return runEntryDelete(
+  // This attempt's stamp token (GOO-1050): begin records it, and this attempt's cancel, sent or
+  // owed, acts only while it is still the latest begin's. delete_entry takes none. Made before begin, so a begin whose
+  // answer is lost is still cancelled under it.
+  const stamp = newEntryDeleteStamp();
+  const result = await runEntryDelete(
     { entryId, uid, liveStatus, pendingStatuses, collectionWithdrawn, deleteStamped, entryKeys },
     {
       queueSnapshot: entryDeleteQueueSnapshot,
-      begin: (id) => beginEntryDelete(id, uid),
-      cancel: (id) => cancelEntryDelete(id, uid),
+      begin: (id) => beginEntryDelete(id, uid, stamp),
+      cancel: (id) => cancelEntryDelete(id, uid, stamp),
       removeOwnAudio: (key) => removeOwnEntryAudio(key, uid),
       deleteEntry: (id) => deleteEntry(id, uid),
       verify: (id) => verifyEntryDeleted(id, uid),
@@ -96,7 +101,7 @@ async function runOnce({
       isCurrent,
       // Owed to the account a proven merge moved the entry into, if one did meanwhile: the source
       // account is never current again, and the claim moved the stamped entry (GOO-1040).
-      oweCancel: (id) => oweEntryDeleteCancel(ownerAfterMerge(uid, queueRuntime.mergedOwners), id),
+      oweCancel: (id) => oweEntryDeleteCancel(ownerAfterMerge(uid, queueRuntime.mergedOwners), id, stamp),
       takeOverCancel: (id) => forgetOwedEntryDeleteCancel(uid, id),
       markUnavailable: markEntryDeleteUnavailable,
       warn: (reason) => {
@@ -107,4 +112,6 @@ async function runOnce({
       },
     },
   );
+  // A kept delete keeps its stamp; the launch sweep cancels it under this token if the re-run fails.
+  return result.kind === 'kept' ? { ...result, stamp } : result;
 }

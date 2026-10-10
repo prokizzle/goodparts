@@ -165,10 +165,14 @@ is backend decision 032 (`begin_entry_delete`, `cancel_entry_delete`, `delete_en
   3. honours the user's intent first: the full delete runs again once, through the store's
      `deleteEntry` as a retry of a stamped entry (storage removal, `delete_entry`, verify, and the
      held-take settle on a confirmed delete);
-  4. only if that answered `kept`, was refused by the server with the stamp still standing, or
-     threw, it cancels the stamp, so the entry shows normally with Delete offered. A flow that
-     already cleared or owes the stamp (`not_started`, `unknown`, a refusal with `stampCleared`)
-     gets no second cancel, and missing RPCs stop the sweep. A refusal from this phone's own plan
+  4. only if that answered `kept` or was refused by the server with the stamp still standing, it
+     cancels the stamp, so the entry shows normally with Delete offered: a `kept` re-run under its
+     own stamp token, a refused begin, which owns nothing, with none (*Stamp ownership*). A flow
+     that already cleared or owes the stamp (`not_started`, `unknown`, a refusal with
+     `stampCleared`) gets no second cancel, nor does one that threw: a begin that threw has already
+     cancelled under its token, and a throw before begin sent nothing, so that stamp waits for the
+     next sweep or the backstop. A tokenless cancel owed after a throw could be flushed after
+     another phone's begin and clear its stamp (PR #978 review). Missing RPCs stop the sweep. A refusal from this phone's own plan
      (`isPlanRefusal`) sent nothing and can be timing alone: at launch the pending-take cards may
      arrive after the journal, so a take held as `entry_deleting` reads as owed. That entry is
      deferred, not cancelled: its stamp stands, and the session is freed so a later load sweeps
@@ -186,9 +190,12 @@ is backend decision 032 (`begin_entry_delete`, `cancel_entry_delete`, `delete_en
     device reads it as at least 15 minutes old. A slow device clock only sweeps later, and a stamp
     that reads as in the future waits. A clock more than 5 minutes fast can take a stamp younger
     than 10 minutes; this phone's own live deletes are skipped regardless, so that only matters for
-    another phone's live delete, the race below.
+    another phone's live delete, whose stamp the re-run's begin then takes over (*Stamp ownership*);
+    whichever delete gets there first finishes it.
   - **Owed cancels persist.** `entryDeleteOwedCancels.ts` writes every change to AsyncStorage
-    (`goodparts.entryDeleteOwedCancels.v1`, a list per account; entry ids only), the store the
+    (`goodparts.entryDeleteOwedCancels.v1`, a list per account: one `{entryId, stamp}` per token
+    owed, or the bare entry id for a cancel owed with no token, the form builds before GOO-1050
+    wrote), the store the
     queue's merged-owner list and other device state use, and the first flush of a launch reads it
     back. Changes made before that read (an owe, a forget, a merge's re-own) are replayed onto the
     stored list once it is read, so a cancel forgotten meanwhile stays forgotten and a re-own moves
@@ -204,6 +211,34 @@ is backend decision 032 (`begin_entry_delete`, `cancel_entry_delete`, `delete_en
     failed cancel is still reported.
   - **The backstop.** A user who never reopens the app is bounded by the backend's 24-hour backstop
     (a separate migration that ships before this PR's begin grant), not by this sweep.
+- **Stamp ownership (GOO-1050).** A stamp belongs to the begin that set it, until another begin
+  takes it over. Each attempt makes a stamp token (`entryDeleteStamp.ts`, a v4 uuid) before begin,
+  and the runtime binds it into begin, cancel and the owed cancel; the flow itself does not see it.
+  `begin_entry_delete(id, stamp)` records it as the latest begin's (backend
+  `private.entry_delete_begins.stamp`); `cancel_entry_delete(id, stamp)` clears the stamp only
+  while that token is still the latest, and otherwise answers `cancelled` with `superseded` and
+  changes nothing. So when two phones delete one entry, the later begin owns the stamp, and the
+  earlier phone's failure can no longer clear it under the later phone's delete.
+  - `delete_entry` takes no token. The flow removes the recording before it calls it, so a phone
+    whose begin was taken over still finishes its delete: refusing it would leave a live entry
+    without its recording once the phone that took over cancelled or failed (PR #978 review).
+    Whichever phone's delete arrives first finishes it; the other's re-scrubs and confirms.
+  - The token is made on the phone, not by the server, so a begin whose answer was lost is still
+    cancelled under it: the cancel then clears this attempt's stamp if begin committed, and
+    nothing if it did not or another begin has taken over since.
+  - `deleting_at` keeps the first begin's time, which the backend's 24-hour backstop and its 48-hour
+    cap count from. The backstop cancels with no token: a stamp that old has no live owner.
+  - An entry can be owed a cancel under several tokens: a retry whose begin never reached the
+    server owes its own, while only the earlier token still owns the stamp. Each is sent (a
+    superseded one changes nothing); only a begin that answers `begun` forgets them all.
+  - A stamp with no token (begun before GOO-1050, or by a build that fell back to the one-argument
+    begin) has no owner to protect, so a token cancel acts on it.
+  - Rollout: the migration merges before the OTA. A two-argument call the database does not have
+    yet answers `PGRST202`, and `journalEntryDelete.ts` sends it again without the token, so the
+    delete works on either side of the migration. Only `PGRST202`: a `42883` comes from inside a
+    body that ran, and a retry would drop the ownership check. Builds before GOO-1050 call the one-argument
+    forms, which ignore tokens (their begin still takes the stamp over), so such a build keeps the
+    v1 race and no more.
 - **Telemetry.** Sentry gets `flow: 'entryDelete'`, the entry id and a reason. It never gets
   content or the storage key, which carries the uid (GOO-1016). No PostHog event is added.
 - **Admission.** `entry_deleted` now proves that no entry row exists, so it is in
@@ -212,15 +247,23 @@ is backend decision 032 (`begin_entry_delete`, `cancel_entry_delete`, `delete_en
 
 ## Known gaps
 
-- **Two phones deleting one entry (accepted v1 risk).** A stamp does not record which call set it.
-  If another phone is mid-delete when this one reloads, this phone offers Delete for the stamped
-  entry too, including a take that reads as running (*Kept deletes are retried*); begin is
-  idempotent, so both deletes run. If either then ends without a delete it knows committed, its
-  `cancel_entry_delete` clears the stamp the other relies on. The same race already stood for a
-  stamped settled entry. Follow-up GOO-1050: stamp ownership, so cancel and delete act only on a
-  stamp that call set. The launch sweep can do the same once a stamp is past its grace: its cancel
-  can clear a stamp another phone's delete still relies on, but only after 10 minutes (sooner only
-  on a device clock more than 5 minutes fast).
+- **Two phones deleting one entry.** Accepted for v1; closed by GOO-1050 (*Stamp ownership*). If
+  another phone is mid-delete when this one reloads, this phone still offers Delete for the stamped
+  entry (*Kept deletes are retried*), and its begin takes the stamp over: the other phone's cancel
+  then changes nothing, and its delete still finishes. What remains:
+  - A build before GOO-1050 sends no token, so its cancel still clears any stamp.
+  - The launch sweep's cancel after a refused begin carries no token, since that phone owns nothing
+    it can prove. Begin refuses for a blocker (`entry_in_flight`) that `delete_entry` re-checks, so
+    a delete still under way on another phone would be refused by the same blocker, unless the
+    blocker cleared in between (that delete then fails as `delete_not_begun`).
+  - A re-run that threw before its begin reached the server leaves the stale stamp to the next
+    sweep, whose begin takes it over, or to the 24-hour backstop.
+  - Rolling back to a build before GOO-1050 drops the tokened owed cancels from the stored list (it
+    keeps bare ids only). Its launch sweep, which cancels without a token, still clears the stamps.
+  - The sweep's re-run takes over a stamp whose first begin is past the grace even when another
+    phone began again since (`deleting_at` keeps the first begin). Either delete then finishes it;
+    only if the re-run is `kept` and its cancel lands before the other phone's delete does that
+    delete fail as `delete_not_begun`, and that phone's retry begins again.
 - Reflections on other entries may paraphrase the deleted one, and nothing records which ones did
   (owner decision Q1). The web copy says so.
 - The flag that hides the action after a missing RPC lives in process memory, so a relaunch

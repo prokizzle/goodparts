@@ -286,13 +286,13 @@ describe('journalStore.loadAll and owed entry delete cancels', () => {
   });
 
   it('sends the cancels owed to this account when its journal loads', async () => {
-    oweEntryDeleteCancel('u1', 'entry-9');
+    oweEntryDeleteCancel('u1', 'entry-9', 's-9');
     oweEntryDeleteCancel('u2', 'entry-8');
     mockCancelEntryDelete.mockResolvedValue({ outcome: 'cancelled' });
     void store().loadAll();
     await new Promise(process.nextTick);
     expect(mockCancelEntryDelete).toHaveBeenCalledTimes(1);
-    expect(mockCancelEntryDelete).toHaveBeenCalledWith('entry-9', 'u1');
+    expect(mockCancelEntryDelete).toHaveBeenCalledWith('entry-9', 'u1', 's-9');  // the token it was owed under (GOO-1050)
     expect(owedEntryDeleteCancels('u1')).toEqual([]);
     expect(owedEntryDeleteCancels('u2')).toEqual(['entry-8']);
   });
