@@ -404,6 +404,7 @@ describe('deleteAccount', () => {
       audio: { kind: 'unconfirmed', reason: 'list-failed' },
       outstandingArtifacts: 0,
       residueKnown: true,
+      providerCopiesUnconfirmed: false,
     });
     expect(auth.deleteAccount).not.toHaveBeenCalled();
   });

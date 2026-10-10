@@ -51,14 +51,18 @@ it('never passes a nullable uid to the expected-caller wrapper', () => {
   // the fallback unnecessary, so its reappearance means the guard was removed or bypassed.
   const body = deleteAccountSource();
   expect(body).toContain("withExpectedCaller(supabase.rpc('delete_account'), uid)");
+  expect(body).toContain("withExpectedCaller(supabase.rpc('delete_account', { p_with_providers: true }), uid)");
   expect(body).not.toContain('uid ?? null');
 });
 
 it('sends delete_account only through the expected-caller wrapper', () => {
   // A bare supabase.rpc('delete_account') would carry no header at all.
   const body = deleteAccountSource();
-  const bare = body.match(/supabase\.rpc\('delete_account'\)/g) ?? [];
-  const wrapped = body.match(/withExpectedCaller\(supabase\.rpc\('delete_account'\), uid\)/g) ?? [];
+  // Both forms: the no-argument one and GOO-1046's, which answers the provider statuses.
+  const bare = body.match(/supabase\.rpc\('delete_account'(, \{ p_with_providers: true \})?\)/g) ?? [];
+  const wrapped =
+    body.match(/withExpectedCaller\(supabase\.rpc\('delete_account'(, \{ p_with_providers: true \})?\), uid\)/g) ?? [];
+  expect(bare).toHaveLength(2);
   expect(bare).toHaveLength(wrapped.length);
 });
 
@@ -68,6 +72,6 @@ it('reports its outcome through summarizeDeletion, not residue math of its own',
   // and is unit-tested there (audioPurgeOutcome.test.ts, GOO-550). Arithmetic creeping back in
   // here would be outside the coverage gate again.
   const body = deleteAccountSource();
-  expect(body).toContain('return summarizeDeletion({ audio: purge, residue, claimed });');
+  expect(body).toContain('return summarizeDeletion({ audio: purge, residue: answer, claimed });');
   expect(body).not.toMatch(/outstandingArtifacts/);
 });

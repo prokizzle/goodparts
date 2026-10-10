@@ -12,6 +12,8 @@ import { parsePendingClaims, serializePendingClaims, type PendingMergeClaim } fr
 import { EXPECTED_CALLER_HEADER } from '../expectedCaller';
 
 const UID = 'perm-b';
+/** GOO-1046: delete_account's form that also answers the provider statuses. */
+const WITH_PROVIDERS = { p_with_providers: true };
 const CLAIMS_KEY = 'goodparts.pendingMergeClaims.v1';
 
 const mockNative = new Map<string, string>();
@@ -23,12 +25,14 @@ const mockRemove = jest.fn();
 /** Every RPC sent: its name, arguments and the expected-caller header it carried. */
 const mockRpcCalls: { name: string; args: unknown; caller: string | null }[] = [];
 const mockRpcResults = new Map<string, { data: unknown; error: unknown }>();
+/** Answers taken one per call, ahead of mockRpcResults: a call that is retried answers differently. */
+const mockRpcQueue = new Map<string, { data: unknown; error: unknown }[]>();
 const mockSupabase = {
   auth: { getSession: jest.fn(), signOut: jest.fn() },
   storage: { from: () => ({ list: mockList, remove: mockRemove }) },
   rpc: (name: string, args?: unknown) => {
     let caller: string | null = null;
-    const result = () => mockRpcResults.get(name) ?? { data: null, error: null };
+    const result = () => mockRpcQueue.get(name)?.shift() ?? mockRpcResults.get(name) ?? { data: null, error: null };
     const builder = {
       setHeader: (header: string, value: string) => {
         if (header === EXPECTED_CALLER_HEADER) caller = value;
@@ -119,6 +123,7 @@ beforeEach(() => {
   mockNativeReadThrows.value = false;
   mockRpcCalls.length = 0;
   mockRpcResults.clear();
+  mockRpcQueue.clear();
   mockSupabase.auth.getSession.mockResolvedValue({ data: { session: { user: { id: UID } } }, error: null });
   mockSupabase.auth.signOut.mockResolvedValue({ error: null });
   mockList.mockResolvedValue({ data: [], error: null });
@@ -158,12 +163,12 @@ describe('deleteAccount', () => {
       error: null,
     });
     await loadAuth().deleteAccount({ uid: UID, anonymous: true });
-    expect(rpcCalls()).toEqual([{ name: 'delete_account', args: undefined, caller: UID }]);
+    expect(rpcCalls()).toEqual([{ name: 'delete_account', args: WITH_PROVIDERS, caller: UID }]);
   });
 
   it('goes ahead when the session still holds the confirmed account', async () => {
     const outcome = await loadAuth().deleteAccount({ uid: UID, anonymous: false });
-    expect(rpcCalls()).toEqual([{ name: 'delete_account', args: undefined, caller: UID }]);
+    expect(rpcCalls()).toEqual([{ name: 'delete_account', args: WITH_PROVIDERS, caller: UID }]);
     expect(outcome).toMatchObject({ audio: { kind: 'confirmed' } });
   });
 
@@ -173,10 +178,15 @@ describe('deleteAccount', () => {
     const outcome = await loadAuth().deleteAccount();
 
     expect(mockRemove).toHaveBeenCalledWith([`${UID}/take-0.wav`, `${UID}/take-1.wav`]);
-    expect(rpcCalls()).toEqual([{ name: 'delete_account', args: undefined, caller: UID }]);
+    expect(rpcCalls()).toEqual([{ name: 'delete_account', args: WITH_PROVIDERS, caller: UID }]);
     expect(mockGoogleSignOut).toHaveBeenCalled();
     expect(mockSupabase.auth.signOut).toHaveBeenCalled();
-    expect(outcome).toEqual({ audio: { kind: 'confirmed' }, outstandingArtifacts: 0, residueKnown: true });
+    expect(outcome).toEqual({
+      audio: { kind: 'confirmed' },
+      outstandingArtifacts: 0,
+      residueKnown: true,
+      providerCopiesUnconfirmed: false,
+    });
   });
 
   it('keeps listing from the first slot until a page comes back short', async () => {
@@ -250,6 +260,39 @@ describe('deleteAccount', () => {
   it('carries the server residue count through', async () => {
     mockRpcResults.set('delete_account', { data: 2, error: null });
     await expect(loadAuth().deleteAccount()).resolves.toMatchObject({ outstandingArtifacts: 2, residueKnown: true });
+  });
+
+  it('reads the residue and an unconfirmed provider copy from the new form (GOO-1046)', async () => {
+    mockRpcResults.set('delete_account', {
+      data: { residue: 1, providers: { provider_transcript: { status: 'requested_unconfirmed', count: 1 } } },
+      error: null,
+    });
+    await expect(loadAuth().deleteAccount()).resolves.toMatchObject({
+      outstandingArtifacts: 1,
+      residueKnown: true,
+      providerCopiesUnconfirmed: true,
+    });
+  });
+
+  it('falls back to the no-argument form, pinned, on a database without the new one', async () => {
+    mockRpcQueue.set('delete_account', [
+      { data: null, error: { message: 'Could not find the function', code: 'PGRST202' } },
+      { data: 3, error: null },
+    ]);
+    await expect(loadAuth().deleteAccount()).resolves.toMatchObject({
+      outstandingArtifacts: 3,
+      providerCopiesUnconfirmed: false,
+    });
+    expect(rpcCalls()).toEqual([
+      { name: 'delete_account', args: WITH_PROVIDERS, caller: UID },
+      { name: 'delete_account', args: undefined, caller: UID },
+    ]);
+  });
+
+  it('does not fall back on any other error', async () => {
+    mockRpcResults.set('delete_account', { data: null, error: { message: 'session_mismatch', code: 'P0001' } });
+    await expect(loadAuth().deleteAccount()).rejects.toMatchObject({ code: 'P0001' });
+    expect(rpcCalls().filter((c) => c.name === 'delete_account')).toHaveLength(1);
   });
 });
 

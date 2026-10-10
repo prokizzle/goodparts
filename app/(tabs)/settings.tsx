@@ -36,7 +36,7 @@ import {
   ACCOUNT_IDENTITY_UNKNOWN,
 } from '../../src/services/accountAuth';
 import { USE_SUPABASE } from '../../src/supabase/config';
-import { deleteAccountCopy } from '../../src/components/settings/deleteAccountCopy';
+import { deleteAccountCopy, partialDeletionMessage } from '../../src/components/settings/deleteAccountCopy';
 import { authRowState, deleteRowState } from '../../src/components/settings/accountRows';
 import {
   cloudTranscriptionEnabled,
@@ -294,7 +294,7 @@ export default function SettingsTab() {
                 // But if the audio purge could not confirm itself, say so rather than
                 // letting the silent success stand for both (GOO-670).
                 if (!deletionFullyConfirmed(deletion)) {
-                  Alert.alert(copy.partialTitle, copy.partialMessage);
+                  Alert.alert(copy.partialTitle, partialDeletionMessage(copy, deletion.providerCopiesUnconfirmed));
                 }
                 // Clear the deleted user's in-memory data immediately, THEN re-bootstrap
                 // as a fresh anon user — so even if initialize() fails (transient network)

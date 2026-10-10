@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-10-10 — Account deletion reports the provider's copies (GOO-1046)
+
+- `accountDeletion.ts` calls `delete_account(p_with_providers: true)` and, on `PGRST202` only,
+  the no-argument form. `summarizeDeletion` reads either answer; `DeletionOutcome` and
+  `AccountDeletion` gain `providerCopiesUnconfirmed`.
+- `partialDeletionMessage` appends the account-level provider sentence to the partial message
+  when a copy is unconfirmed. Hidden behind `DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED = false`
+  until App Compliance (GRK-19) and Nick approve it, so nothing the user sees changes. Decision
+  038, *Consequences*.
+
 ## 2026-10-10 — A delete stamp belongs to the begin that set it (GOO-1050)
 
 - Each delete attempt makes a stamp token (`entryDeleteStamp.ts`, a v4 uuid, made before begin so
@@ -153,6 +163,7 @@
 - The off marker is validated at millisecond precision (`ledgerMs`). Postgres sends microseconds,
   which Hermes' `Date.parse` refuses, so a valid marker would have read as unknown and the grant
   would have claimed nothing.
+
 ## 2026-10-09 — Deletion-scope contract regenerated: Shanks content reviewers (SAT-126)
 
 - `src/data/account-deletion-scope.json` is regenerated from the backend manifest, which now lists
@@ -182,6 +193,7 @@
   "It may still be loading, or it has been removed." beside Retry instead.
 - Letters lists every letter again. `openableLetterRows` (GOO-787), which left out letters whose
   entry the feed had not loaded, is removed with its tests.
+
 ## 2026-10-09 — Generated contract copies for single-entry delete (GOO-1040 PR 1)
 
 - `src/services/admit-rejection-codes.json` gains `entry_deleted` (a deleted take's replay,
@@ -227,6 +239,7 @@
   `entries.analysis_error`, which the worker now fills with that fixed copy instead of free text,
   so shipped bundles show plain sentences. Reading the code instead comes with decision 031's
   app step. JSON only, outside the Expo fingerprint inputs, so OTA-safe.
+
 ## 2026-10-08 — Sentry gets an app-scoped id, never the Supabase uid (GOO-1016)
 
 - `Sentry.setUser` no longer receives the uid. `bindAppSentryUser` (`services/sentryUserBinding.ts`,
@@ -396,6 +409,7 @@
   connection while backgrounded paged as GOODPARTS-IOS-1T. The next foreground retries, and
   analytics still fails closed. `isTransportError` moves from `securityNoticeRpc.ts` to
   `utils/errors.ts` and is shared (re-exported there). src only, OTA-safe.
+
 ## 2026-10-08 — Deleting an Apple-linked account revokes Sign in with Apple first (GOO-837)
 
 - New `src/supabase/appleRevoke.ts`: `appleAuthorizationCode()` opens Apple's sheet with no
@@ -419,6 +433,7 @@
   and shows a blocked revoke under "Cannot delete yet".
 - The goodparts-web help page (Account and devices › Deleting) says the same.
 - src/ only: no package, lockfile or app.json change, so this ships as an OTA update.
+
 ## 2026-10-08 — Privacy request: correction says what it can and can't fix (GOO-896)
 
 - `privacyRequestCopy.ts`: the **Correct something** detail names account details (name or
@@ -606,6 +621,7 @@
   with the visible text and a Voice Control user can say "Tap Open entry" (WCAG 2.5.3).
 - App-side only; the worker and prompt payload are unchanged. JS only, OTA-safe. No
   goodparts-web help article quotes these strings.
+
 ## 2026-10-07 — "Where it showed up" collapses again on Back (GOO-987 follow-up)
 
 - Review of #891 found the expanded state survived a round trip: the part route stays mounted
@@ -627,6 +643,7 @@
   both-sides sequence for a polarized pair (static prompts, then an optional note).
 - `SYSTEM_HANDOFF_COPY_REVIEWED` is false, so polarized rows and both handoffs stay hidden until
   the copy passes the GOO-711 owner review. No screen wiring yet; pure `src/` changes are OTA-safe.
+
 ## 2026-10-07 — Make Speak freely home's primary control (GOO-977)
 
 - TestFlight feedback found four equal-weight targets under the prompt cards, with free recording
@@ -689,6 +706,7 @@
 - Session reads now migrate legacy keys to a v2 namespace, verify the new copy, then delete the
   old keys. This applies `AFTER_FIRST_UNLOCK` to existing TestFlight sessions without signing out.
   Removal and unreadable-session checks cover both namespaces; see [Decision 035](../decisions/035-secure-session-accessibility-migration.md).
+
 ## 2026-10-07 — Separate account deletion flow
 
 - Audio purge, analytics reset, the pinned deletion RPC, and local outcome handling now live in
@@ -780,6 +798,7 @@
 - Part Visit and self-finding list readers now validate their shared Visit identity and timing
   fields in one covered parser before mapping stance or label metadata. Cross-kind and partial
   rows remain excluded, and the distinct part-id requirement stays with the part mapper.
+
 ## 2026-10-05 — Add the opt-in daily question widget (GOO-647)
 
 - GoodParts now offers an iOS Home Screen widget that opens the current daily prompt directly
@@ -804,6 +823,7 @@
   generator are recorded in [Decision 022](../decisions/022-generated-backend-contracts.md);
   GOO-952's backend design is in
   [Decision 027](../../../../backend/context/decisions/027-part-relationship-evidence.md).
+
 ## 2026-10-05 — Share idempotent Visit creation boundary
 
 - Part Visits and self-finding practices now share the session-pinned `create_visit` boundary.
@@ -843,6 +863,7 @@
   definitions retain their distinct template sets and `part`/`mention` vocabulary; prompt order
   and output remain unchanged.
   
+
 ## 2026-10-05 — Make deferred merge notice debt explicit
 
 - The anonymous-merge retry now stores deferred `claim_not_found` notices as one count per
@@ -876,6 +897,7 @@
   already used by the other detail reads. The rows retain their existing mapping and insight cache
   behavior; one helper now owns the stale-session drop, Sentry reporting, and real-error rethrow
   contract for every Supabase detail loader.
+
 ## 2026-10-03 — Sentry scrubber preserves untouched event arrays
 
 - `src/services/sentryScrub.ts` now has one internal mapper for its arrays instead of five copies
@@ -951,6 +973,7 @@
   It preserves each existing Sentry payload while ensuring a throwing reporter cannot interrupt a
   take, retry, background merge recovery, or native teardown. The lifecycle test covers the
   keep-awake rejection plus telemetry failure path.
+
 ## 2026-10-03 — Centralize library select columns
 
 - Parts and people now each have one select-column authority shared by their list and detail
@@ -1042,6 +1065,7 @@
   new copy, its "Account-wide controls" withdraw GoodParts only. Confirm with `eas workflow:runs`.
 - `journalWithdrawals.ts`: the fallback-bound comment names the `(user_id, app, scope)` index and
   the GoodParts-only read that keeps the answer at two active episodes. Comment only.
+
 ## 2026-10-01 — Separate Whisper download policy from recording utilities
 
 - `recordingUtils.ts` mixed PCM capture and transcript helpers with the Whisper model's
@@ -1049,6 +1073,7 @@
   now lives in `whisperDownloadPolicy.ts`; callers and tests import each concern from its
   owning module. Decision 002 now points to the relocated policy. Behavior is unchanged.
 - GoodParts coverage remains at 100%; all 410 suites and 7,010 tests pass, as does typecheck.
+
 ## 2026-10-02 — Android tab bar is a Material 3 NavigationBar (GOO-924)
 
 - `src/components/navigation/NativeTabBar.android.tsx` swaps the `SingleChoiceSegmentedButtonRow`
@@ -1579,6 +1604,7 @@
   existing Sentry tags, rethrows a current-session outage so each screen can offer Retry, and
   returns the established empty result after an account switch. The covered helper prevents those
   coupled rules from drifting across five store methods.
+
 ## 2026-09-30 — GoodParts RevenueCat 10.10.2 license notices
 
 - Updated `react-native-purchases` from 10.10.1 to 10.10.2 and its two RevenueCat JS packages
@@ -1710,6 +1736,7 @@
   the question field is multiline.
 - Both are behind `ASK_JOURNAL_ENABLED = false`: this OTA reaches installed builds at once and the
   function is deployed by hand. Flip it in a follow-up after the deploy, before build 100.
+
 ## 2026-09-30 — Write an unsent letter, and find it in the journal (GOO-787)
 
 Home has a new quiet row, "Write an unsent letter", under the self-finding practice. Part detail and person detail each gain a "Write a letter" pill beside Reflect and Visit. The pill opens the letter already addressed to that part or person. The flow (`app/letter.tsx`) has three steps. First the user picks who the letter is to: to one of their parts, from one of their parts, to someone in their life, to their past self or to their future self. Next they pick the part from their roster (a part named Self is never offered, per decision 017, and neither is an exile, since the picker reads no go-deeper consent: `roleOpenWithoutConsent`, now shared with the self-finding handoff, leaves it out as to and as from, and only the part detail's own link reaches a letter to or from one), or pick the person from their roster or type a name of up to 120 characters. A letter to oneself skips this step. Last, they type the letter or say it out loud. Every addressee goes through `validateUnsentLetterAddressee` (GOO-782) and must still be on the roster before Continue, Save or Record will act.
@@ -1821,6 +1848,7 @@ Review follow-up. A recorded letter whose addressee the server refuses is no lon
   gate and both notices checks all pass. Still pending: a device smoke on iOS and Android
   covering recording, transcription and save, notifications, a cold-start deep link, modals and
   bottom sheets, and background fetch.
+
 ## 2026-09-29 — Journal-refugee export parsers: Rosebud, Day One, Reflection (GOO-781)
 
 - `src/services/journalImport/` turns a picked export file (text or UTF-8 bytes, no I/O) into
@@ -1895,33 +1923,39 @@ Review follow-up. A recorded letter whose addressee the server refuses is no lon
 - Letters are never sent. The type has no delivery field, and at runtime any send, share,
   recipient, email, phone, SMS, notify or deliver-shaped key is rejected before anything else,
   as is every other unknown key. No UI or persistence yet; GOO-786 and GOO-787 consume it.
+
 ## 2026-09-29 — Recording starts share one dispatch boundary
 
 - `RecordingProvider` now sends both an ordinary mic tap and a cloud-consent-resumed take through
   one dispatch sequence. Prompt attribution, card-outcome reset, haptic mode, callback timing and
   native-start cleanup therefore cannot diverge between those two routes.
+
 ## 2026-09-29 — Share full journal-load success transition
 
 - `journalLoadUpdate.ts` now owns the ordered success-state transition shared by the Supabase and
   Firestore `loadAll` paths. Both backends continue to reset pagination, honor the load sequencer,
   and preserve their existing account-data behavior; the focused helper is 100%-covered.
+
 ## 2026-09-29 — Share insight schema fallback
 
 - The insights list and detail readers now use one compatibility path for independently deployed
   schema versions: omit `detail_body` first, then unresolved joins, while preserving every other
   PostgREST error. Their queries, response mapping, and existing 100%-covered fallback cases are unchanged.
+
 ## 2026-09-28 — Transcription startup/resume extracted from recording
 
 - Moved `ensureTranscriptionStartup`, the one-time launch sweep, and
   `resumeTranscriptionForSession` into `recordingTranscriptionStartup.ts`, matching the earlier
   split of merged take-owner persistence. `recording.ts` still re-exports the resume entry point
   for RecordingProvider; live capture lifecycle is unchanged.
+
 ## 2026-09-29 — Live-take lifecycle policy separated
 
 - Moved the pure duration, AppState interruption, deadline, and audio-focus rules out of
   `recordingUtils.ts` into `recordingTakeLifecycle.ts`. Native wiring continues to use the same
   exports, so the 30-minute cap, Android grace period, and interruption behavior are unchanged;
   the existing 100%-covered assertions now exercise the focused policy module directly.
+
 ## 2026-09-28 — Whisper model download stages separated
 
 - `whisperModel.ts` now names the completed-cache, destination preparation, disk-admission, and
@@ -1964,6 +1998,7 @@ Review follow-up. A recorded letter whose addressee the server refuses is no lon
 - A claim identifies the permanent PostHog id before aliasing the anonymous one, so the merge
   attaches the anonymous history to the permanent person. Initialize keeps its spinner up when
   it adopts a different account, instead of painting the cleared journal first.
+
 ## 2026-09-27 — Detail loaders share their session-return guard
 
 - `loadForCurrentSession` now owns the common result-or-empty branch used by entry parts,
@@ -2406,6 +2441,7 @@ Review follow-up. A recorded letter whose addressee the server refuses is no lon
   is no Self prompt (decision 017).
 - The exile prompt is marked `exileForward`, so the Visit flow (GOO-609) asks the protecting
   part's permission first, per the depth gate (GOO-694). No UI yet.
+
 ## 2026-09-25 — Separate transcription discard effects from queue state
 
 - Moved the retry/discard policy and its ordered destructive executor out of the pure
@@ -2695,7 +2731,6 @@ Review follow-up. A recorded letter whose addressee the server refuses is no lon
 - Covered the word-count boundary, drain rejection/cleanup, and dismiss-only controls;
   existing successful-transcription fixtures now contain admissible text.
 
-
 ## 2026-09-20 — Shared Supabase client version (GOO-568)
 
 - Worker and three edge functions now pin 2.116.0; the app already resolved 2.116.0
@@ -2706,7 +2741,6 @@ Review follow-up. A recorded letter whose addressee the server refuses is no lon
 - App, worker, edge and SQL integration suites pass. The real upgraded client's
   expected-caller header reaches the fetch boundary. Run the production header verifier
   after deployment; this change has not deployed the backend.
-
 
 How the GoodParts context mesh changes over time. The first entry is the baseline: it records
 the state of the project on the day the mesh was written, reconstructed from the code that
@@ -3132,7 +3166,6 @@ this build while no account is signed in is held unbound and assigned to the fir
 signed in; no pre-GOO-654 device-wide grant is migrated. Existing installs are re-prompted for
 the current disclosure. The transcription engine choice stays device-wide. Fingerprint unchanged.
 
-
 ## 2026-09-19 — Recording popup polish
 
 The global recording sheet now groups its live status with a larger, themed timer and
@@ -3173,7 +3206,6 @@ during opening stops without leaving a timer running. Native modules and configu
 unchanged. Tests drive delayed init, delayed/no audio, cancellation, failure/retry and the
 provider's opening controls.
 
-
 ## PR #456 — Cover the extracted transcription modules
 
 **Date**: 2026-09-19
@@ -3188,7 +3220,6 @@ Removed the unreachable inner download lock (all callers already share `contextI
 the unused worker-release initializer, and null fallbacks below the proven owner/storage
 guards. No coverage exclusions or threshold changes; the extracted modules meet 100% on
 statements, branches, functions and lines.
-
 
 ## PR #456 — Include recording lifecycle in the coverage gate
 
@@ -3215,7 +3246,6 @@ Sign-in refusal now names unfinished recordings and directs the user to the wait
 Regression checks cover queue parking/resume, card actions, account rotation and consent-write
 failure. No upload gates or native dependencies changed.
 
-
 ## 2026-09-20 — Live recording waveform
 
 The expanded recording popup shows a short history of actual microphone amplitude,
@@ -3224,7 +3254,6 @@ Only the waveform refreshes at 10 Hz; stale readings become quiet after 500 ms.
 Reduce Motion substitutes a text indicator refreshed once per second. Meter samples
 are transient, and the display timer is removed when the sheet collapses or closes.
 Added PCM, stale-signal, recording lifecycle, and waveform cleanup/motion checks.
-
 
 ## PR #458 — Sequence startup cancellation through microphone release
 
@@ -3238,7 +3267,6 @@ regression test fails when cancellation resolves early and verifies a fresh take
 Merged the recording extraction, full coverage gate, waveform and consent-waiting changes.
 The old empty-capture finalization branch is obsolete: only a capture with a retained non-empty
 PCM buffer can become live; silent startup follows the existing bounded startup failure path.
-
 
 ## GOO-538 — Recover on-device model preparation without redownloading
 

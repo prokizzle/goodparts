@@ -67,6 +67,32 @@ export interface DeleteAccountCopyOptions {
   appleConfirm?: boolean;
 }
 
+/**
+ * GOO-1046: App Compliance's wording (GRK-19) is not approved yet, so the sentence below is never
+ * shown. Set true only once Nick approves it.
+ */
+export const DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED = false;
+
+/**
+ * The account-level form of the single-entry delete's provider sentence (GRK-10). Draft for
+ * GRK-19, option A: appended to the partial message, unchanged, only while the server reports a
+ * transcription-provider copy whose erase is not confirmed.
+ */
+const PROVIDER_COPY_SENTENCE =
+  'Our transcription provider may still hold copies of some of your recordings or transcripts until its own retention period ends. We’ve asked it to delete them.';
+
+/**
+ * The partial-deletion alert's body: the partial message, and the provider sentence when a
+ * provider copy is unconfirmed and the sentence is approved.
+ */
+export function partialDeletionMessage(
+  copy: DeleteAccountCopy,
+  providerCopiesUnconfirmed: boolean,
+  reviewed: boolean = DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED,
+): string {
+  return reviewed && providerCopiesUnconfirmed ? `${copy.partialMessage} ${PROVIDER_COPY_SENTENCE}` : copy.partialMessage;
+}
+
 const APPLE_CONFIRM_SENTENCE =
   'Apple then asks you to confirm with your Apple ID, so GoodParts can stop using Sign in with Apple before anything is deleted.';
 const UNDONE_SENTENCE = 'It cannot be undone.';

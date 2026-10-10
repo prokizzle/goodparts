@@ -4,6 +4,9 @@ import { flushAndResetPostHog } from '../services/posthog';
 import { summarizeDeletion, type DeletionOutcome } from '../services/audioPurgeOutcome';
 import { purgeOwnAudio } from './accountAudioPurge';
 
+/** PostgREST's answer for a function signature the database does not have. */
+const NO_SUCH_SIGNATURE = 'PGRST202';
+
 /** Permanently delete the user's account and their data. Audio is purged first, from the
  *  client, because Storage cannot be reached from the RPC (see purgeOwnAudio). The
  *  delete_account RPC then removes the caller's auth.users row; every user-owned table is
@@ -78,10 +81,18 @@ export async function deleteAccount(
   // Pinned to the uid everything above was done under. The audio purge and the claim erasure
   // are both awaited first, and a session change during that window would otherwise have this
   // call delete the NEW session's account while leaving the captured one's data behind.
-  const { data: residue, error } = await withExpectedCaller(supabase.rpc('delete_account'), uid);
+  //
+  // GOO-1046: the form that also answers the transcription provider's copies. A database without
+  // it (the migration and the OTA ship apart) answers PGRST202, which nothing committed, so the
+  // no-argument form is sent instead, as builds before GOO-1046 did.
+  const withProviders = await withExpectedCaller(supabase.rpc('delete_account', { p_with_providers: true }), uid);
+  const { data: answer, error } =
+    withProviders.error?.code === NO_SUCH_SIGNATURE
+      ? await withExpectedCaller(supabase.rpc('delete_account'), uid)
+      : withProviders;
   if (error) throw error;
   // The RPC returns the count of artifacts it registered for the drain and could not erase
-  // itself. Deploys are independent (see the root CLAUDE.md), so this bundle can be talking
+  // itself (the new form: that count beside the provider statuses). Deploys are independent (see the root CLAUDE.md), so this bundle can be talking
   // to a server whose delete_account still returns void — that arrives as null.
   //
   // A null is UNKNOWN, not zero. That server has no deletion_register and no drain, so its
@@ -95,5 +106,5 @@ export async function deleteAccount(
   // fresh anonymous one on the next bootstrap regardless.
   await signOut().catch(() => {});
   // The residue math lives in summarizeDeletion, which is covered (GOO-550).
-  return summarizeDeletion({ audio: purge, residue, claimed });
+  return summarizeDeletion({ audio: purge, residue: answer, claimed });
 }

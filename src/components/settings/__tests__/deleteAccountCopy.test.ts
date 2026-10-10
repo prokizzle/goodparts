@@ -1,4 +1,4 @@
-import { deleteAccountCopy } from '../deleteAccountCopy';
+import { DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED, deleteAccountCopy, partialDeletionMessage } from '../deleteAccountCopy';
 import accountDeletionScope from '../../../data/account-deletion-scope.json';
 
 // GOO-376. Apple requires in-app deletion to remove the user's DATA, not just their login
@@ -209,5 +209,27 @@ describe('deleteAccountCopy — Sign in with Apple (GOO-837)', () => {
   it('never adds the Apple step to the signed-out dialog', () => {
     // An anonymous journal has no Apple identity to revoke.
     expect(deleteAccountCopy(false, { appleConfirm: true }).dialogMessage).toBe(deleteAccountCopy(false).dialogMessage);
+  });
+});
+
+// GOO-1046: the account-level provider sentence, gated until App Compliance (GRK-19) and Nick
+// approve it.
+describe('partialDeletionMessage', () => {
+  const PROVIDER_SENTENCE =
+    'Our transcription provider may still hold copies of some of your recordings or transcripts until its own retention period ends. We’ve asked it to delete them.';
+
+  it('is not approved yet', () => {
+    expect(DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED).toBe(false);
+  });
+
+  it.each([true, false])('shows the partial message alone while unapproved (signed in: %s)', (signedIn) => {
+    const copy = deleteAccountCopy(signedIn);
+    expect(partialDeletionMessage(copy, true)).toBe(copy.partialMessage);
+  });
+
+  it.each([true, false])('appends the provider sentence once approved, only when a copy is unconfirmed (signed in: %s)', (signedIn) => {
+    const copy = deleteAccountCopy(signedIn);
+    expect(partialDeletionMessage(copy, true, true)).toBe(`${copy.partialMessage} ${PROVIDER_SENTENCE}`);
+    expect(partialDeletionMessage(copy, false, true)).toBe(copy.partialMessage);
   });
 });

@@ -60,6 +60,23 @@ export interface DeletionOutcome {
    * why it cannot be folded into the number.
    */
   readonly residueKnown: boolean;
+  /**
+   * The server reported a transcription-provider copy whose erase is not confirmed yet
+   * (GOO-1046: delete_account(p_with_providers), status 'requested_unconfirmed'). False when it
+   * reported none, and when a server before GOO-1046 could not say: the partial copy's
+   * "recordings or transcripts" still covers that case.
+   */
+  readonly providerCopiesUnconfirmed: boolean;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** Whether delete_account(p_with_providers)'s answer names a provider copy not yet confirmed erased. */
+function providerCopiesUnconfirmed(answer: unknown): boolean {
+  if (!isRecord(answer) || !isRecord(answer.providers)) return false;
+  return Object.values(answer.providers).some((copy) => isRecord(copy) && copy.status === 'requested_unconfirmed');
 }
 
 /**
@@ -71,7 +88,9 @@ export interface DeletionOutcome {
  * the audio alone contradicted the copy the user had just been shown, and reporting it on an
  * artifact count nobody managed to fetch is the same mistake one layer down.
  */
-export function deletionFullyConfirmed(outcome: DeletionOutcome): boolean {
+export function deletionFullyConfirmed(
+  outcome: Pick<DeletionOutcome, 'audio' | 'outstandingArtifacts' | 'residueKnown'>,
+): boolean {
   return (
     outcome.audio.kind === 'confirmed' &&
     outcome.residueKnown &&
@@ -91,7 +110,8 @@ export interface ClaimedErasure {
  * nested ternary inside deleteAccount, in a file outside the coverage gate, and a defect in
  * exactly this math shipped there once (#481).
  *
- * `residue` is delete_account's return value. A server whose delete_account still returns void
+ * `residue` is delete_account's return value: a count, or GOO-1046's {residue, providers}, whose
+ * residue is that same count. A server whose delete_account still returns void
  * sends null, and null is UNKNOWN, not zero: that server has no deletion_register and nothing
  * sweeps its residue. When it does return a count, that count already includes every
  * outstanding register row under the uid, the anonymous-source ones included, so the claim
@@ -102,10 +122,16 @@ export function summarizeDeletion(parts: {
   residue: unknown;
   claimed: ClaimedErasure;
 }): DeletionOutcome {
-  const { audio, residue, claimed } = parts;
+  const { audio, claimed } = parts;
+  const residue = isRecord(parts.residue) ? parts.residue.residue : parts.residue;
   const residueCounted = typeof residue === 'number';
   let outstandingArtifacts = 0;
   if (residueCounted) outstandingArtifacts = residue;
   else if (claimed.known) outstandingArtifacts = claimed.artifacts;
-  return { audio, outstandingArtifacts, residueKnown: residueCounted && claimed.known };
+  return {
+    audio,
+    outstandingArtifacts,
+    residueKnown: residueCounted && claimed.known,
+    providerCopiesUnconfirmed: providerCopiesUnconfirmed(parts.residue),
+  };
 }

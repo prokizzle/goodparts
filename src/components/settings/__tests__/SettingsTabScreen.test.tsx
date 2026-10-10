@@ -14,6 +14,7 @@ import {
   signOut,
 } from '../../../services/accountAuth';
 import type { Account } from '../../../services/accountAuth';
+import { partialDeletionMessage } from '../deleteAccountCopy';
 
 const mockPush = jest.fn();
 let mockIsPro = false;
@@ -110,6 +111,12 @@ jest.mock('../../../services/accountAuth', () => ({
   AuthCancelledError: class AuthCancelledError extends Error {},
   AccountDeleteBlockedError: class AccountDeleteBlockedError extends Error {},
 }));
+// The real copy, with partialDeletionMessage spied on: the seam test below asks what the screen
+// passes it, which the alert text cannot show while the provider sentence is unapproved.
+jest.mock('../deleteAccountCopy', () => {
+  const actual = jest.requireActual('../deleteAccountCopy');
+  return { ...actual, partialDeletionMessage: jest.fn(actual.partialDeletionMessage) };
+});
 jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: true }));
 jest.mock('../../../services/transcription/registry', () => ({ cloudTranscriptionEnabled: () => false }));
 jest.mock('../../../services/transcriptionPreference', () => ({ cachedTranscriptionPreference: () => ({ choice: null }) }));
@@ -539,6 +546,45 @@ it('deletes only the account the user confirmed against, uid included', async ()
     expect(deleteAccount).toHaveBeenCalledWith({ signedIn: true, name: 'Nick', provider: 'apple', uid: 'u-confirmed' }),
   );
   alert.mockRestore();
+});
+
+describe('the partial-deletion alert (GOO-1046)', () => {
+  // A purge that could not confirm itself, so the partial alert shows.
+  async function deleteWithPartialOutcome(alert: jest.SpyInstance, providerCopiesUnconfirmed: boolean) {
+    (deleteAccount as jest.Mock).mockResolvedValue({
+      account: { signedIn: false },
+      audio: { kind: 'confirmed' },
+      outstandingArtifacts: 2,
+      residueKnown: true,
+      providerCopiesUnconfirmed,
+    });
+    await render(<SettingsTab />);
+    await waitFor(() => expect(screen.getByText('Sign out')).toBeTruthy());
+    await fireEvent.press(screen.getByText('Delete My Account and Data'));
+    const [, confirm] = alertButtons(alert);
+    await act(async () => {
+      confirm.onPress?.();
+    });
+    await waitFor(() => expect(partialDeletionMessage).toHaveBeenCalled());
+  }
+
+  it.each([true, false])(
+    'passes the deletion’s providerCopiesUnconfirmed (%s) into the message',
+    async (providerCopiesUnconfirmed) => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      await deleteWithPartialOutcome(alert, providerCopiesUnconfirmed);
+
+      expect(partialDeletionMessage).toHaveBeenCalledTimes(1);
+      expect(partialDeletionMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ partialTitle: 'Account deleted' }),
+        providerCopiesUnconfirmed,
+      );
+      // And the alert shows what it returned.
+      const shown = (partialDeletionMessage as jest.Mock).mock.results[0]?.value;
+      expect(alert).toHaveBeenCalledWith('Account deleted', shown);
+      alert.mockRestore();
+    },
+  );
 });
 
 it('does not offer sign-in when the identity could not be verified (GOO-525)', async () => {

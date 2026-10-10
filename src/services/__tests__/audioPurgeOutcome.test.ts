@@ -61,7 +61,7 @@ describe('summarizeDeletion', () => {
     expect(summarizeDeletion({ audio, residue: 2, claimed: { artifacts: 3, known: true } })).toEqual({
       audio,
       outstandingArtifacts: 2,
-      residueKnown: true,
+      residueKnown: true,      providerCopiesUnconfirmed: false,
     });
   });
 
@@ -69,7 +69,7 @@ describe('summarizeDeletion', () => {
     expect(summarizeDeletion({ audio, residue: null, claimed: { artifacts: 3, known: true } })).toEqual({
       audio,
       outstandingArtifacts: 3,
-      residueKnown: false,
+      residueKnown: false,      providerCopiesUnconfirmed: false,
     });
   });
 
@@ -77,7 +77,7 @@ describe('summarizeDeletion', () => {
     expect(summarizeDeletion({ audio, residue: undefined, claimed: { artifacts: 5, known: false } })).toEqual({
       audio,
       outstandingArtifacts: 0,
-      residueKnown: false,
+      residueKnown: false,      providerCopiesUnconfirmed: false,
     });
   });
 
@@ -85,6 +85,41 @@ describe('summarizeDeletion', () => {
     const outcome = summarizeDeletion({ audio, residue: 0, claimed: { artifacts: 0, known: false } });
     expect(outcome.residueKnown).toBe(false);
     expect(deletionFullyConfirmed(outcome)).toBe(false);
+  });
+
+  // GOO-1046: delete_account(p_with_providers) answers {residue, providers}.
+  it('reads the count from the new form and whether a provider copy is unconfirmed', () => {
+    const residue = {
+      residue: 2,
+      providers: {
+        provider_transcript: { status: 'requested_unconfirmed', count: 2 },
+        provider_upload: { status: 'removed', count: 1 },
+      },
+    };
+    expect(summarizeDeletion({ audio, residue, claimed: { artifacts: 0, known: true } })).toEqual({
+      audio,
+      outstandingArtifacts: 2,
+      residueKnown: true,
+      providerCopiesUnconfirmed: true,
+    });
+  });
+
+  it.each([
+    ['every provider copy removed', { residue: 0, providers: { provider_upload: { status: 'removed', count: 1 } } }],
+    ['no provider copies', { residue: 0, providers: {} }],
+    ['no providers field', { residue: 0 }],
+    ['a malformed status', { residue: 0, providers: { provider_upload: 'requested_unconfirmed' } }],
+    ['a count from the old form', 0],
+  ])('reports no unconfirmed provider copy for %s', (_label, residue) => {
+    const outcome = summarizeDeletion({ audio, residue, claimed: { artifacts: 0, known: true } });
+    expect(outcome.providerCopiesUnconfirmed).toBe(false);
+    expect(outcome.outstandingArtifacts).toBe(0);
+    expect(outcome.residueKnown).toBe(true);
+  });
+
+  it('treats a new-form answer without a numeric residue as unknown', () => {
+    const outcome = summarizeDeletion({ audio, residue: { providers: {} }, claimed: { artifacts: 4, known: true } });
+    expect(outcome).toMatchObject({ outstandingArtifacts: 4, residueKnown: false });
   });
 
   it('is fully confirmed only when both sides know and nothing is outstanding', () => {

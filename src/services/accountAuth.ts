@@ -161,6 +161,8 @@ export interface AccountDeletion {
   outstandingArtifacts: number;
   /** Whether that count was actually learned, rather than defaulted after a failed lookup. */
   residueKnown: boolean;
+  /** A transcription-provider copy is not yet confirmed erased (GOO-1046). */
+  providerCopiesUnconfirmed: boolean;
 }
 
 const ACCOUNT_CHANGED_REASON =
@@ -244,5 +246,6 @@ export async function deleteAccount(
     // Nothing was deleted server-side in this branch, so there is nothing registered either.
     // That is a real answer, not a failed lookup.
     residueKnown: true,
+    providerCopiesUnconfirmed: false,
   };
 }

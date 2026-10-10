@@ -271,13 +271,24 @@ is backend decision 032 (`begin_entry_delete`, `cancel_entry_delete`, `delete_en
 - Owed cancels persist across a relaunch (*Launch sweep*), except in a process whose read of the
   stored list failed, which keeps them in memory only. The next launch's sweep still finds the
   stamp itself and resolves it.
-- The account-deletion receipt (`deleteAccountCopy.ts`, `partialMessage`) does not carry the
-  provider sentence. It is out of scope here on purpose: `delete_account` reports only the count of
-  `deletion_register` rows outstanding before the delete, never a per-provider status, so it cannot
-  tell when a provider copy is `requested_unconfirmed`; the sentence names "this recording", one
-  entry's; and its "nothing you wrote remains" is reviewed copy outside GRK-10. The operator's
-  delete and access replies carry the sentence (GOO-654-LAUNCH.md). Bringing the account receipt
-  in line needs a provider status from `delete_account` first: a follow-up, not this change.
+- The account-deletion receipt (`deleteAccountCopy.ts`, `partialMessage`) did not carry the
+  provider sentence: `delete_account` reported only the count of `deletion_register` rows
+  outstanding, never a per-provider status; the sentence names "this recording", one entry's; and
+  its "nothing you wrote remains" is reviewed copy outside GRK-10. The operator's delete and access
+  replies carry the sentence (GOO-654-LAUNCH.md).
+  - GOO-1046 (2026-10-10) adds the status. `accountDeletion.ts` calls
+    `delete_account(p_with_providers: true)`, which answers `{residue, providers}` in
+    `entry_delete_provider_statuses`' shape (backend decision 032), and falls back to the
+    no-argument form on `PGRST202` only. `summarizeDeletion` reads both answers, and
+    `DeletionOutcome.providerCopiesUnconfirmed` is true only when the server reports a provider
+    copy as `requested_unconfirmed`; an older server's count leaves it false, which the partial
+    message's "recordings or transcripts" already covers.
+  - `partialDeletionMessage` appends an account-level form of the sentence to the unchanged partial
+    message only then (GRK-19 option A). It stays hidden behind
+    `DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED = false` until App Compliance and Nick approve the
+    wording. GRK-19 also asks whether "nothing you wrote remains" conflicts with it; option B
+    would replace the message instead. When the flag flips, the goodparts-web help page
+    (`help/account-and-devices`) quotes the partial alert and needs the same line.
 
 ## Related
 
