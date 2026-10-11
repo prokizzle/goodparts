@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-11 — Account-deletion manifest copy regenerated (GOO-1041 fence retention)
+
+- `src/data/account-deletion-scope.json` restates why `public.person_delete_fences` goes with the
+  account (fences per entry; linked kept with the entry, in-flight a day), regenerated from the
+  backend manifest. The delete dialog's text is unchanged.
+
 ## 2026-10-11 — Review parts and people after an entry delete, and Delete Person (GOO-1041, app half)
 
 - After a single-entry delete the flow confirmed (`kind: 'deleted'`: the "Entry deleted" and the
