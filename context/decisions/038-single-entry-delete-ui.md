@@ -296,6 +296,8 @@ is backend decision 032 (`begin_entry_delete`, `cancel_entry_delete`, `delete_en
     after the alert shows, and an orphaned upload has no delete call (it expires in 24–48 h). Its
     wording is approved, but the flag stays false until Nick has seen it on TestFlight. The help
     page quotes the new base message.
+  - Nick turned the provider sentence on on 2026-10-11 (`DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED =
+    true`), by OTA. The help page quotes it as what the alert adds when a provider copy may remain.
 
 ## Related
 

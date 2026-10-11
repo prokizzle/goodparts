@@ -247,20 +247,29 @@ describe('the partial-deletion alert (GRK-19)', () => {
   });
 });
 
-// GOO-1046: the account-level provider sentence. GRK-19 approved its wording on 2026-10-10; it stays
-// hidden until Nick has seen it on TestFlight. "We’ll ask": the drain sends the requests after the
-// alert shows, and an orphaned upload has no delete call at all.
+// GOO-1046: the account-level provider sentence. GRK-19 approved its wording on 2026-10-10, and Nick
+// turned it on on 2026-10-11. "We’ll ask": the drain sends the requests after the alert shows, and
+// an orphaned upload has no delete call at all.
 describe('partialDeletionMessage', () => {
   const PROVIDER_SENTENCE =
     'Our transcription provider may still hold copies of some of your recordings or transcripts until its own retention period ends. We’ll ask it to delete them where we can.';
 
-  it('is not shown yet', () => {
-    expect(DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED).toBe(false);
+  it('is on', () => {
+    expect(DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED).toBe(true);
   });
 
-  it.each([true, false])('shows the partial message alone while unapproved (signed in: %s)', (signedIn) => {
+  // The default is the flag: the live alert carries the sentence only while a provider copy is unconfirmed.
+  it.each([true, false])('by default appends it only when a provider copy is unconfirmed (signed in: %s)', (signedIn) => {
     const copy = deleteAccountCopy(signedIn);
-    expect(partialDeletionMessage(copy, { providerCopiesUnconfirmed: true, residueKnown: true })).toBe(copy.partialMessage);
+    expect(partialDeletionMessage(copy, { providerCopiesUnconfirmed: true, residueKnown: true })).toBe(
+      `${copy.partialMessage} ${PROVIDER_SENTENCE}`,
+    );
+    expect(partialDeletionMessage(copy, { providerCopiesUnconfirmed: false, residueKnown: true })).toBe(copy.partialMessage);
+  });
+
+  it.each([true, false])('shows the partial message alone with the flag off (signed in: %s)', (signedIn) => {
+    const copy = deleteAccountCopy(signedIn);
+    expect(partialDeletionMessage(copy, { providerCopiesUnconfirmed: true, residueKnown: true }, false)).toBe(copy.partialMessage);
   });
 
   it.each([true, false])('appends the provider sentence once approved, only when a copy is unconfirmed (signed in: %s)', (signedIn) => {

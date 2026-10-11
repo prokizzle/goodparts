@@ -75,10 +75,10 @@ export interface DeleteAccountCopyOptions {
 }
 
 /**
- * GOO-1046: Nick approved the sentence's wording on 2026-10-10 (GRK-19). It stays hidden until he has
- * seen it on TestFlight; he flips this.
+ * GOO-1046: Nick approved the sentence's wording on 2026-10-10 (GRK-19) and turned it on on
+ * 2026-10-11. Set false to hide it again; the partial message is unchanged either way.
  */
-export const DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED = false;
+export const DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED = true;
 
 /**
  * The account-level provider sentence, as approved in GRK-19 (option A): appended to the partial

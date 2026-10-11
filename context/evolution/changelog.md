@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-11 — The provider sentence is on (GOO-1046)
+
+- `DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED` is `true` (Nick, 2026-10-11). `partialDeletionMessage`
+  now appends the approved provider sentence by default, only when `providerCopiesUnconfirmed`.
+  User-visible, by OTA; no native change. Tests pin the default on and the flag-off path.
+
 ## 2026-10-10 — The single-entry provider sentence, corrected (GRK-19)
 
 - `deleteEntryCopy.ts` `providerDisclosure` now reads "Our transcription provider may still hold a
