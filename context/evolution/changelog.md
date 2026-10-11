@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-11 — GoodParts 1.0.1 (store build)
+
+- `expo.version` goes from `1.0.0` to `1.0.1`. 1.0 (build 100, runtime `697f86bb`) was approved and
+  released on 2026-10-11, but that build predates every OTA since 2026-10-05: single-entry delete,
+  kill switches, and the GRK-19 copy. 1.0.1 is built from main so App Store users get the current
+  app. The version feeds the fingerprint, so 1.0.1 starts a new runtime. From then on, OTAs target
+  1.0.1, and TestFlight build 102 (runtime `410079a8`) stops receiving them.
+
 ## 2026-10-11 — Account-deletion manifest copy regenerated (GOO-1041 PR A)
 
 - `src/data/account-deletion-scope.json` lists `public.person_delete_fences.user_id` under the
