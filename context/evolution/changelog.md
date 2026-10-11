@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-10-11 — Account-deletion manifest copy regenerated (GOO-1041 PR A)
+
+- `src/data/account-deletion-scope.json` lists `public.person_delete_fences.user_id` under the
+  account, regenerated from the backend manifest. The delete dialog's text is unchanged.
+
 ## 2026-10-11 — Account-deletion manifest copy regenerated (GOO-1048)
 
 - `src/data/account-deletion-scope.json` lists `public.resynthesis_owed.user_id` under the
