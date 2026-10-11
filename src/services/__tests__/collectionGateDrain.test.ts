@@ -66,7 +66,7 @@ beforeEach(() => {
     currentUid: jest.fn(() => 'u1'),
     onPending: jest.fn(),
     onFailed: jest.fn(),
-    onOffline: jest.fn(),
+    onOffline: jest.fn(), onPaused: jest.fn(),
     onTranscribed: jest.fn().mockResolvedValue(undefined),
     onAudioUploaded: jest.fn().mockResolvedValue(undefined),
     onAlreadySubmitted: jest.fn().mockResolvedValue(undefined),

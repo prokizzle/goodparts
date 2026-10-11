@@ -50,6 +50,7 @@ describe('buildActivityQueueItems', () => {
   it.each([
     ['transcribing', 'running'],
     ['offline', 'paused'],
+    ['paused', 'paused'],
     ['failed', 'failed'],
     ['stranded', 'failed'],
   ] as const)('maps a %s take into the %s queue state', (status, state) => {

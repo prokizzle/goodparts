@@ -19,6 +19,7 @@ Rollback is a production change. Nick decides, in his own session, before any of
 | The worker (AWS EC2) | `./worker/deploy.sh --image <previous ECR image>` (§3) | Fix forward with a normal `./worker/deploy.sh` |
 | A migration | No rollback: write a forward fix (§4) | Database restore only as a last resort |
 | The custom access token hook | Before GOO-857: turn the hook off (§5) | After GOO-857: fix forward with `create or replace` |
+| The paywall, recording or cloud voice, while a fix is in progress | Turn off its kill switch with one UPDATE (`backend/docs/kill-switches.md`) | Turn it back on once the fix has shipped |
 
 ## 1. GoodParts: a bad OTA update
 

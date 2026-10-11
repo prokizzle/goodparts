@@ -53,6 +53,12 @@ a retry rather than showing an empty screen or a dead button. If purchasing is
 unavailable entirely, it says purchases aren't available right now. A purchase the
 user cancels themselves is not reported as a failure.
 
+**Paywall kill switch (GOO-1019).** While the server's `paywall` switch is off, the trial gate
+is skipped: no account sees the upgrade screen at record, and the server admits entries past
+the trial too. It lets everyone keep journaling while the paywall or the store is broken. The
+daily cap still applies. The app uses the last switches it read; with none read yet, the
+paywall counts as on ([decision 034](../../../../backend/context/decisions/034-server-side-kill-switches.md)).
+
 ## Why
 
 Analysis of an entry costs money on every submission, so an unlimited free tier is not
@@ -75,6 +81,8 @@ credible if the paid tier works.
 - A user with five or more submitted entries and no subscription sees the upgrade
   screen when they tap record, and no recording starts.
 - A subscriber is never blocked by the entry count, whatever that count is.
+- While the `paywall` kill switch is off, no account is blocked by the entry count, and a
+  submission is not refused for having no trial left.
 - If the entry count check passes locally but the submission is refused for having no
   trial left, the upgrade screen is shown.
 - The upgrade screen offers monthly and annual purchase options with local prices.
@@ -101,6 +109,8 @@ credible if the paid tier works.
 - [Insights](feature-insights.md) — part of what the paid tier is sold on.
 - [IFS parts](feature-ifs-parts.md) — the parts map named in the offer.
 - [Onboarding](feature-onboarding.md) — where a new user's first free entries begin.
+- [Backend decision 034: Server-side kill switches](../../../../backend/context/decisions/034-server-side-kill-switches.md) — what turning
+  the paywall off means.
 
 ## Status
 

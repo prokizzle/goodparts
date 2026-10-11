@@ -28,7 +28,9 @@ export type NoteRecordTap = (outcome: RecordTapOutcome, said?: string | null) =>
  *
  * Scoped to taps made on this screen, not to every status change. Home stays mounted under the
  * prompt screen and reads the same status, so a change-driven announcement would speak twice,
- * and the voice model's "Preparing… 40%" hint would be spoken at every percent. A tap remembers
+ * and the voice model's "Preparing… 40%" hint would be spoken at every percent. A tap the
+ * recording kill switch refused ('paused', GOO-1019) is answered like the model's refusal: the
+ * provider's RECORDING_PAUSED_MESSAGE, in the render after the tap. A tap remembers
  * the words spoken for it and never speaks them again: a dispatched start listens until it settles,
  * and the status can hold still across renders, or come back (GOO-732). A new tap starts afresh,
  * so a second tap refused the same way is spoken again.

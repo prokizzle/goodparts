@@ -72,6 +72,10 @@ export function notifyOffline(jobId: string, ownerUid: TranscriptionJob['uid']):
   notifyActiveSession(ownerUid, 'onOffline', callbacks => callbacks.onOffline(jobId));
 }
 
+export function notifyPaused(jobId: string, ownerUid: TranscriptionJob['uid']): void {
+  notifyActiveSession(ownerUid, 'onPaused', callbacks => callbacks.onPaused(jobId));
+}
+
 export async function notifyTranscribed(
   text: string,
   durationSec: number,

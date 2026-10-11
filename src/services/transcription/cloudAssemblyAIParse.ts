@@ -1,6 +1,22 @@
-import { withTranscribeDiagnostics, type TranscribeHttpDiagnostics } from './transcribeDiagnostics';
+import {
+  isCloudVoicePausedResponse,
+  withTranscribeDiagnostics,
+  type TranscribeHttpDiagnostics,
+} from './transcribeDiagnostics';
 
 const UNAVAILABLE = 'The voice transcription service is unavailable. Please try again.';
+
+/**
+ * The server has cloud transcription switched off (the cloud_voice kill switch, GOO-1019), and
+ * nothing was uploaded. Not a failure: the drain records the switch as off and holds the take,
+ * audio kept, until it is back on. Never reported to Sentry.
+ */
+export class CloudVoicePausedError extends Error {
+  constructor() {
+    super('Cloud transcription is paused.');
+    this.name = 'CloudVoicePausedError';
+  }
+}
 
 /** Pure: turn the Edge Function's `{data,error}` into transcript text or throw a
  *  stable, user-facing message (recording flow feeds a thrown .message into card copy). */
@@ -15,6 +31,7 @@ export function parseTranscribeResponse(
   // non-2xx, the status / proxy headers / body snippet the caller read off the
   // Response, so the eventual capture says more than "non-2xx" (GOO-480).
   if (error) {
+    if (isCloudVoicePausedResponse(diagnostics)) throw new CloudVoicePausedError();
     const wrapped = new Error(UNAVAILABLE, { cause: error });
     throw diagnostics ? withTranscribeDiagnostics(wrapped, diagnostics) : wrapped;
   }

@@ -10,6 +10,19 @@ export interface RecordingFlowMessage {
  *  RecordModal show the grant row for it instead of its text. */
 export const MIC_DENIED_ERROR = 'Microphone permission denied';
 
+/* The kill-switch copy (GOO-1019), approved by Nick on 2026-10-10. Kept together in one place. */
+
+/** A record tap refused because the `recording` kill switch is off. */
+export const RECORDING_PAUSED_MESSAGE = 'Recording isn’t available right now. Please try again later.';
+
+/** The pending card for a cloud take held while the `cloud_voice` kill switch is off. */
+export const TRANSCRIPTION_PAUSED_LABEL = 'Transcription paused';
+export const TRANSCRIPTION_PAUSED_DETAIL = 'Saved. We’ll transcribe this as soon as transcription is back.';
+
+/** The pending card for a cloud take held while the device is offline. */
+export const TRANSCRIPTION_OFFLINE_LABEL = 'Waiting for a connection';
+export const TRANSCRIPTION_OFFLINE_DETAIL = "Saved. We'll transcribe this when you're back online.";
+
 
 /** A stopped take whose WAV write or queue persist failed. Nothing was transcribed yet, so the
  *  copy is about saving, whatever the exception said (GOO-754). */

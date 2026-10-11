@@ -3,6 +3,7 @@ import { AccessibilityInfo } from 'react-native';
 import { act, renderHook } from '@testing-library/react-native';
 import type { RecordTapOutcome } from '../../components/journal/recordStatusAnnouncement';
 import { useBlockedStartAnnouncement } from '../useBlockedStartAnnouncement';
+import { RECORDING_PAUSED_MESSAGE } from '../../services/recordingFlowMessages';
 
 type Flow = { error: string | null; hint: string | null; recording: boolean; takeInFlight: boolean };
 const IDLE: Flow = { error: null, hint: null, recording: false, takeInFlight: false };
@@ -80,6 +81,15 @@ describe('useBlockedStartAnnouncement', () => {
     await tap('model');
     expect(announce).toHaveBeenCalledTimes(2);
     expect(announce).toHaveBeenLastCalledWith('Voice model is preparing');
+  });
+
+  // GOO-1019: the recording kill switch's refusal, spoken on each refused tap.
+  it('speaks the paused message for each tap the recording kill switch refuses', async () => {
+    const { tap } = await mount();
+    await tap('paused', { hint: RECORDING_PAUSED_MESSAGE });
+    await tap('paused');
+    expect(announce).toHaveBeenCalledTimes(2);
+    expect(announce).toHaveBeenLastCalledWith(RECORDING_PAUSED_MESSAGE);
   });
 
   // PR #554 (Copilot): neither sheet raises a status, so the one showing is what an earlier take

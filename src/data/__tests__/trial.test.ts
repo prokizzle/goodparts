@@ -32,7 +32,7 @@ describe('isTrialBlocked', () => {
 });
 
 describe('shouldBlockRecordingForTrial (GOO-484)', () => {
-  const base = { rcReady: true, rcError: null, productsUnavailable: false, trialEntriesUsed: TRIAL_LIMIT, subscribed: false };
+  const base = { rcReady: true, rcError: null, productsUnavailable: false, trialEntriesUsed: TRIAL_LIMIT, subscribed: false, paywallOn: true };
 
   it('blocks a trial-exhausted free user when the store is healthy', () => {
     expect(shouldBlockRecordingForTrial(base)).toBe(true);
@@ -62,6 +62,12 @@ describe('shouldBlockRecordingForTrial (GOO-484)', () => {
   it('fails open on a count that has never been read', () => {
     expect(shouldBlockRecordingForTrial({ ...base, trialEntriesUsed: null })).toBe(false);
     expect(shouldBlockRecordingForTrial({ ...base, trialEntriesUsed: null, subscribed: true })).toBe(false);
+  });
+
+  // GOO-1019: the paywall kill switch off lets everyone through. The server skips its trial check
+  // too, so a take the client let past is admitted, not refused.
+  it('never blocks while the paywall kill switch is off, even for a trial-exhausted free user', () => {
+    expect(shouldBlockRecordingForTrial({ ...base, paywallOn: false })).toBe(false);
   });
 });
 

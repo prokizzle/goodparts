@@ -12,6 +12,7 @@ import {
   resolvePeekSurface,
   thinTakePurge,
 } from '../peekSurfaceState';
+import { TRANSCRIPTION_PAUSED_DETAIL, TRANSCRIPTION_PAUSED_LABEL } from '../../../services/recordingFlowMessages';
 import type { PendingTranscription } from '../../../store/pendingTranscriptions';
 import type { PipelineJob } from '../../../data/pipeline';
 
@@ -104,6 +105,22 @@ describe('pendingPeekContent', () => {
     expect(content.detail).toBe("Saved. We'll transcribe this when you're back online.");
     expect(content.indeterminate).toBe(false);
     expect(content.controls).toBe('none');
+  });
+
+  // GOO-1019: a take held while cloud transcription is switched off reads like an offline one,
+  // with its own words, the copy Nick approved on 2026-10-10.
+  it('describes a paused take as saved and held until transcription is back', () => {
+    const content = pendingPeekContent(take({ status: 'paused' }), 0);
+    expect(content.label).toBe('Transcription paused');
+    expect(content.detail).toBe('Saved. We’ll transcribe this as soon as transcription is back.');
+    expect(content.label).toBe(TRANSCRIPTION_PAUSED_LABEL);
+    expect(content.detail).toBe(TRANSCRIPTION_PAUSED_DETAIL);
+    expect(content.indeterminate).toBe(false);
+    expect(content.controls).toBe('none');
+  });
+
+  it('counts a paused take as work that resumes on its own, never as needing the user', () => {
+    expect(pendingCounts([take({ status: 'paused' })])).toEqual({ activeCount: 1, failedCount: 0, dismissibleCount: 0 });
   });
 
   it('shows a foreign take without account details and only offers discard', () => {

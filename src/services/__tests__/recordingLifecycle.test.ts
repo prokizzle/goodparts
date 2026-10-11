@@ -81,7 +81,7 @@ beforeEach(() => {
   mockInfo.mockResolvedValue({ exists: true, size: 100 }); mockList.mockResolvedValue([]); mockGetItem.mockResolvedValue(null);
   mockFocusRequest.mockReturnValue('unavailable'); mockConsentSubscribe.mockReturnValue(jest.fn());
   jest.isolateModules(() => { rec = require('../recording'); speech = require('../insightSpeech'); runtime = require('../transcriptionQueueRuntime').queueRuntime; });
-  cb = { currentUid: jest.fn(() => uid), onPending: jest.fn(), onFailed: jest.fn(), onOffline: jest.fn(), onAlreadySubmitted: jest.fn(), onTranscribed: jest.fn(), onAudioUploaded: jest.fn() };
+  cb = { currentUid: jest.fn(() => uid), onPending: jest.fn(), onFailed: jest.fn(), onOffline: jest.fn(), onPaused: jest.fn(), onAlreadySubmitted: jest.fn(), onTranscribed: jest.fn(), onAudioUploaded: jest.fn() };
   rec.configureTranscription(cb);
 });
 afterEach(() => { Object.defineProperty(global, '__DEV__', { value: dev, configurable: true }); jest.clearAllTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });

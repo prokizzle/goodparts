@@ -42,6 +42,9 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
     setItem: (key: string, value: string) => mockSetItem(key, value),
   },
 }));
+// GOO-1019: the cloud_voice kill switch holds cloud takes until the switches are read (its
+// fail-safe). These takes run with every switch on, as the server seeds them.
+jest.mock('../killSwitches', () => ({ ...jest.requireActual('../killSwitches'), isFeatureOn: () => true }));
 jest.mock('expo-file-system/legacy', () => ({
   documentDirectory: 'file:///docs/',
   FileSystemUploadType: { BINARY_CONTENT: 0 },
@@ -123,7 +126,7 @@ function callbacks(uid: string): jest.Mocked<TranscriptionCallbacks> {
     onPending: jest.fn(),
     onTranscribed: jest.fn<Promise<void>, Parameters<TranscriptionCallbacks['onTranscribed']>>(async () => {}),
     onFailed: jest.fn(),
-    onOffline: jest.fn(),
+    onOffline: jest.fn(), onPaused: jest.fn(),
     onAudioUploaded: jest.fn<Promise<void>, Parameters<TranscriptionCallbacks['onAudioUploaded']>>(async () => {}),
     onAlreadySubmitted: jest.fn<Promise<void>, [jobId: string]>(async () => {}),
     currentUid: jest.fn(() => uid),

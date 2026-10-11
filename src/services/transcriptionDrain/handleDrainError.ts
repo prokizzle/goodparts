@@ -25,6 +25,8 @@ import { transcriptionSentryContext } from '../transcription/transcribeDiagnosti
 import {
   TranscribeOwnershipMismatchError,
 } from '../transcription/cloudAssemblyAI';
+import { CloudVoicePausedError } from '../transcription/cloudAssemblyAIParse';
+import { holdForServerCloudVoicePause } from './cloudVoicePause';
 import { normalizeRecordingError } from '../recordingUtils';
 import { LETTER_COPY } from '../../components/letter/letterCopy';
 import { isCollectionGrantRequired } from '../collectionGrant';
@@ -52,6 +54,13 @@ export async function handleTranscriptionFailure(job: TranscriptionJob, e: unkno
     if (ownership !== 'proceed') return ownership;
     queueRuntime.queueState = parkJob(queueRuntime.queueState, job.jobId);
     return 'continue';
+  }
+  if (e instanceof CloudVoicePausedError) {
+    // The server switched cloud transcription off (GOO-1019) and uploaded nothing. Held, audio
+    // kept, until the switch is back on: never a failure, never a Sentry event.
+    const ownership = drainStepForOwnership(job);
+    if (ownership !== 'proceed') return ownership;
+    return holdForServerCloudVoicePause(job);
   }
   if (isCollectionGrantRequired(e)) {
     // The save's own grant check refused it (GOO-918): the grant was withdrawn, or could not be

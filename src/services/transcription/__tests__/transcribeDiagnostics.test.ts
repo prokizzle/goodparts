@@ -1,6 +1,7 @@
 import {
   TRANSCRIBE_BODY_SNIPPET_CHARS,
   isFunctionsHttpError,
+  isCloudVoicePausedResponse,
   isSessionMismatchResponse,
   transcribeHttpDiagnostics,
   transcriptionSentryContext,
@@ -178,5 +179,33 @@ describe('isSessionMismatchResponse', () => {
     ).toBe(false);
     expect(isSessionMismatchResponse(null)).toBe(false);
     expect(isSessionMismatchResponse(undefined)).toBe(false);
+  });
+});
+
+describe('isCloudVoicePausedResponse (GOO-1019)', () => {
+  const at503 = (bodySnippet: string | null): TranscribeHttpDiagnostics => ({
+    status: 503,
+    cfRay: null,
+    server: null,
+    contentType: 'application/json',
+    bodySnippet,
+  });
+
+  it('recognises the function refusing because cloud voice is switched off', () => {
+    expect(isCloudVoicePausedResponse(at503('{"error":"cloud_voice_paused"}'))).toBe(true);
+  });
+
+  it('leaves any other 503 an outage', () => {
+    // A proxy or a real outage answers 503 too, and must stay a failure the Retry can clear.
+    expect(isCloudVoicePausedResponse(at503('{"error":"transcription failed"}'))).toBe(false);
+    expect(isCloudVoicePausedResponse(at503('<html>Service Unavailable</html>'))).toBe(false);
+    expect(isCloudVoicePausedResponse(at503('null'))).toBe(false);
+    expect(isCloudVoicePausedResponse(at503(null))).toBe(false);
+  });
+
+  it('ignores the same body on another status, and a non-HTTP failure', () => {
+    expect(isCloudVoicePausedResponse({ ...at503('{"error":"cloud_voice_paused"}'), status: 500 })).toBe(false);
+    expect(isCloudVoicePausedResponse(null)).toBe(false);
+    expect(isCloudVoicePausedResponse(undefined)).toBe(false);
   });
 });

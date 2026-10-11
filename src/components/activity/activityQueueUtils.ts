@@ -48,6 +48,7 @@ const PENDING_STATE: Record<
 > = {
   transcribing: 'running',
   offline: 'paused',
+  paused: 'paused',
   consent: 'paused',
   stranded: 'failed',
   failed: 'failed',

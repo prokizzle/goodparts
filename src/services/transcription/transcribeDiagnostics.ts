@@ -117,6 +117,28 @@ export function isSessionMismatchResponse(
   }
 }
 
+/** The `transcribe` function's code while the `cloud_voice` kill switch is off (GOO-1019). */
+export const CLOUD_VOICE_PAUSED = 'cloud_voice_paused';
+
+/**
+ * Whether a non-2xx was the `transcribe` function refusing because cloud transcription is
+ * switched off on the server (GOO-1019): a 503 whose JSON body is `{"error":"cloud_voice_paused"}`,
+ * answered before any audio is uploaded. Read off the parsed body for the reason
+ * {@link isSessionMismatchResponse} gives: a proxy or an outage can answer 503 too, and must stay
+ * an outage.
+ */
+export function isCloudVoicePausedResponse(
+  diagnostics: TranscribeHttpDiagnostics | null | undefined,
+): boolean {
+  if (diagnostics?.status !== 503) return false;
+  try {
+    const body = JSON.parse(diagnostics.bodySnippet ?? '') as { error?: unknown } | null;
+    return body?.error === CLOUD_VOICE_PAUSED;
+  } catch {
+    return false;
+  }
+}
+
 /** Attach diagnostics to the error the recording flow will eventually capture. */
 export function withTranscribeDiagnostics<E extends Error>(
   error: E,

@@ -27,6 +27,7 @@ import {
   TranscribeOwnershipMismatchError,
 } from '../cloudAssemblyAI';
 import { transcriptionSentryContext } from '../transcribeDiagnostics';
+import { CloudVoicePausedError } from '../cloudAssemblyAIParse';
 
 // "RIFF" — the first four bytes of any WAV header, so a correctly-transmitted body
 // is recognizable byte-for-byte at the far end.
@@ -319,6 +320,29 @@ describe('cloudAssemblyAITranscriber.transcribe', () => {
         }),
       ).rejects.toThrow('The voice transcription service is unavailable. Please try again.');
       expect(mockBreadcrumb.mock.calls.some((c) => c[1] === 'transcribe non-2xx')).toBe(true);
+    });
+
+    // GOO-1019: the function answers 503 cloud_voice_paused, before any upload, while the
+    // cloud_voice kill switch is off. The drain holds the take on the error's class.
+    it('reports a 503 cloud_voice_paused as CloudVoicePausedError, with its own breadcrumb', async () => {
+      mockInvoke.mockResolvedValue({
+        data: null,
+        error: Object.assign(new Error('Edge Function returned a non-2xx status code'), {
+          name: 'FunctionsHttpError',
+          context: {
+            status: 503,
+            headers: { get: (name: string) => (name === 'content-type' ? 'application/json' : null) },
+            text: () => Promise.resolve('{"error":"cloud_voice_paused"}'),
+          },
+        }),
+      });
+
+      await expect(
+        cloudAssemblyAITranscriber.transcribe('file:///take.wav', { language: 'en', expectedUid: 'uid-1' }),
+      ).rejects.toThrow(CloudVoicePausedError);
+      expect(mockBreadcrumb.mock.calls.some((c) => c[1] === 'transcribe non-2xx')).toBe(false);
+      const crumb = mockBreadcrumb.mock.calls.find((c) => c[1] === 'transcribe cloud voice paused');
+      expect(crumb?.[2]).toMatchObject({ status: 503 });
     });
   });
 });

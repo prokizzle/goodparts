@@ -23,6 +23,11 @@ export interface TrialGateInputs {
   /** Null when the server count has not been read for this account (GOO-547). */
   trialEntriesUsed: number | null;
   subscribed: boolean;
+  /**
+   * The `paywall` kill switch (GOO-1019, services/killSwitches.ts). Off lets everyone through:
+   * the server skips its trial check too, so nothing here may block a take.
+   */
+  paywallOn: boolean;
 }
 
 /**
@@ -46,6 +51,7 @@ export interface TrialGateInputs {
  * retained on a failed card, retryable after the store recovers and the user subscribes.
  */
 export function shouldBlockRecordingForTrial(inputs: TrialGateInputs): boolean {
+  if (!inputs.paywallOn) return false;
   const rcSettled = inputs.rcReady && !inputs.rcError;
   if (!rcSettled || inputs.productsUnavailable) return false;
   // An unread count fails open, like a provider failure above (GOO-547). Null exists only before

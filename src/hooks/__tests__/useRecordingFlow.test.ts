@@ -29,6 +29,7 @@ const options = {
   addPendingTranscription: jest.fn(),
   failPendingTranscription: jest.fn(),
   markOfflineTranscription: jest.fn(),
+  markPausedTranscription: jest.fn(),
   resolvePendingTranscription: jest.fn(),
   reloadEntries: jest.fn(),
   currentUid: () => 'u1',

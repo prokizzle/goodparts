@@ -2,6 +2,7 @@ import {
   add,
   fail,
   markOffline,
+  markPaused,
   resolve,
   type PendingTranscription,
 } from '../pendingTranscriptions';
@@ -71,6 +72,21 @@ describe('markOffline', () => {
     const list = [card({ jobId: '1' })];
     const next = markOffline(list, 'missing');
     expect(next).toBe(list);
+  });
+});
+
+describe('markPaused (GOO-1019)', () => {
+  it('flips the matching card to paused, leaving others untouched', () => {
+    const list = [card({ jobId: '1' }), card({ jobId: '2' })];
+    const next = markPaused(list, '1');
+    expect(next[0]).toEqual({ ...list[0], status: 'paused' });
+    expect(next[1]).toBe(list[1]);
+    expect(list[0].status).toBe('transcribing'); // the input is not mutated
+  });
+
+  it('returns the SAME list reference when jobId is absent', () => {
+    const list = [card({ jobId: '1' })];
+    expect(markPaused(list, 'missing')).toBe(list);
   });
 });
 

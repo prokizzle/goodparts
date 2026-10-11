@@ -62,6 +62,14 @@ the disclosure; accepting resumes saved audio without starting the mic, and decl
 it saved. Sign-in refusal explains how to finish waiting recordings first. Nothing about this survives only in memory — a take interrupted by
 the app being killed is still there on relaunch.
 
+**Kill switches (GOO-1019).** Two server switches can pause parts of this without a release
+([decision 034](../../../../backend/context/decisions/034-server-side-kill-switches.md)). While `recording` is off, tapping record
+says recording isn't available right now and no take starts; takes already recorded still
+save. While `cloud_voice` is off, a cloud take is held, never failed: its card reads
+“Transcription paused”, its audio stays on the phone, and it is transcribed once the switch is
+back on. It never moves to the on-device engine. The app uses the last switches it read; with
+none read yet, cloud voice counts as off and recording as on.
+
 **Where the words are turned into text.** The user chooses this during onboarding and can
 change it later in settings. The choice is presented in plain language and is the user's,
 not a silent default (see [on-device transcription](../decisions/002-on-device-transcription.md)
@@ -142,6 +150,11 @@ discarded. A background stop produces an entry.
 - A failed transcription offers retry and discard; retry re-uses the same recording, and
   discard removes both the card and the audio.
 - A take captured offline is preserved and completes when connectivity returns.
+- While the `recording` kill switch is off, no new take starts and the user is told recording
+  isn't available right now; takes already recorded still save.
+- While the `cloud_voice` kill switch is off, a cloud take is held with its audio on the
+  phone, shown as “Transcription paused”, and completes once the switch is back on. It is
+  never failed and never sent to the on-device engine.
 - Killing the app mid-flight does not lose a take that has already been recorded.
 - Retrying a save never produces two journal entries for one recording.
 - The user chooses where transcription happens during onboarding and can change it in
@@ -172,6 +185,8 @@ consent provenance are retained. Unknown failures never trigger this fallback (G
 - [Subscription and Trial](feature-subscription-and-trial.md) — the free-entry gate
 - [Onboarding](feature-onboarding.md) — the transcription choice and mic permission
 - [Privacy Controls](feature-privacy-controls.md)
+- [Backend decision 034: Server-side kill switches](../../../../backend/context/decisions/034-server-side-kill-switches.md) — the
+  `recording` and `cloud_voice` switches
 
 ## Status
 

@@ -27,6 +27,9 @@ const mockCapture = jest.fn();
 let mockNetworkMissing = false;
 jest.mock('expo-file-system/legacy', () => ({ documentDirectory: 'file:///docs/', FileSystemUploadType: { BINARY_CONTENT: 0 }, getInfoAsync: (...a: unknown[]) => mockInfo(...a), uploadAsync: (...a: unknown[]) => mockUpload(...a), deleteAsync: (...a: unknown[]) => mockDeleteWav(...a) }));
 jest.mock('@react-native-async-storage/async-storage', () => ({ setItem: jest.fn().mockResolvedValue(undefined) }));
+// GOO-1019: the cloud_voice kill switch holds cloud takes until the switches are read (its
+// fail-safe). These takes run with every switch on, as the server seeds them.
+jest.mock('../killSwitches', () => ({ ...jest.requireActual('../killSwitches'), isFeatureOn: () => true }));
 jest.mock('@sentry/react-native', () => ({ captureException: (...a: unknown[]) => mockCapture(...a), addBreadcrumb: jest.fn() }));
 jest.mock('../../supabase/journal', () => ({ createEntryAudioUploadUrl: (...a: unknown[]) => mockTarget(...a), deleteEntryAudio: (...a: unknown[]) => mockDeleteAudio(...a) }));
 jest.mock('../transcriptionPreference', () => ({ hasCloudConsentForTake: (...a: unknown[]) => mockConsent(...a) }));
@@ -68,7 +71,7 @@ beforeEach(() => {
   drain = require('../transcriptionDrain');
   uid = 'u1';
   callbacks = {
-    currentUid: jest.fn(() => uid), onPending: jest.fn(), onFailed: jest.fn(), onOffline: jest.fn(),
+    currentUid: jest.fn(() => uid), onPending: jest.fn(), onFailed: jest.fn(), onOffline: jest.fn(), onPaused: jest.fn(),
     onTranscribed: jest.fn().mockResolvedValue(undefined), onAudioUploaded: jest.fn().mockResolvedValue(undefined),
     onAlreadySubmitted: jest.fn().mockResolvedValue(undefined),
   };

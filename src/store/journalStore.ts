@@ -21,6 +21,7 @@ import {
   add as addPending,
   fail as failPending,
   markOffline as markOfflinePending,
+  markPaused as markPausedPending,
   resolve as resolvePending,
 } from './pendingTranscriptions';
 import { pendingTranscriptionsAfterSessionChange } from './pendingTranscriptionSession';
@@ -648,6 +649,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     set((s) => ({ pendingTranscriptions: failPending(s.pendingTranscriptions, jobId, error) })),
   markOfflineTranscription: (jobId) =>
     set((s) => ({ pendingTranscriptions: markOfflinePending(s.pendingTranscriptions, jobId) })),
+  markPausedTranscription: (jobId) =>
+    set((s) => ({ pendingTranscriptions: markPausedPending(s.pendingTranscriptions, jobId) })),
   resolvePendingTranscription: (jobId) =>
     set((s) => ({ pendingTranscriptions: resolvePending(s.pendingTranscriptions, jobId) })),
 

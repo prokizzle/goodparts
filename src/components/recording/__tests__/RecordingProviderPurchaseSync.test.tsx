@@ -41,6 +41,7 @@ const mockStore = {
   addPendingTranscription: jest.fn(),
   failPendingTranscription: jest.fn(),
   markOfflineTranscription: jest.fn(),
+  markPausedTranscription: jest.fn(),
   resolvePendingTranscription: jest.fn(),
   loadAll: jest.fn(async () => {}),
   clearPendingTranscriptions: jest.fn(),
@@ -59,6 +60,9 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
     },
   },
 }));
+// GOO-1019: the cloud_voice kill switch holds cloud takes until the switches are read (its
+// fail-safe). These takes run with every switch on, as the server seeds them.
+jest.mock('../../../services/killSwitches', () => ({ ...jest.requireActual('../../../services/killSwitches'), isFeatureOn: () => true }));
 jest.mock('expo-file-system/legacy', () => ({
   documentDirectory: 'file:///docs/',
   FileSystemUploadType: { BINARY_CONTENT: 0 },
@@ -149,6 +153,7 @@ jest.mock('../../../hooks/useRecordingFlow', () => ({
         },
         onFailed: (jobId, error) => void opts().failPendingTranscription(jobId, error),
         onOffline: (jobId) => void opts().markOfflineTranscription(jobId),
+        onPaused: (jobId) => void opts().markPausedTranscription(jobId),
         onAudioUploaded: async (storagePath, durationSec, promptId, jobId, subject, ownerUid, addressee) => {
           await opts().submitAudioEntry(storagePath, durationSec, promptId, jobId, subject, ownerUid, addressee ?? null);
           opts().resolvePendingTranscription(jobId);

@@ -39,6 +39,7 @@ import {
 } from './notifications';
 import { discardUploadedAudio, uploadWavFile } from './audioUpload';
 import { collectionGate, cloudOfflineGate, prepareTranscriber, sessionGateForJob } from './gates';
+import { cloudVoicePausedGate, noteCloudVoiceAccepted } from './cloudVoicePause';
 import { handleTranscriptionFailure } from './handleDrainError';
 import type { DrainIteration } from './types';
 
@@ -174,6 +175,8 @@ async function runLocalTranscription(
     signal: discardSignal,
     expectedUid: uid,
   });
+  // A cloud transcript came back, so the transcribe function is answering: a pause episode is over.
+  if (transcriber.id === 'cloudAssemblyAI') noteCloudVoiceAccepted();
   if (queueRuntime.discardsInFlight.has(job.jobId)) {
     queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);
     return 'continue';
@@ -218,6 +221,11 @@ async function resolveTranscriberForJob(job: TranscriptionJob): Promise<{ transc
 
   const consent = await collectionGate(job, transcriber);
   if (consent !== 'proceed') return consent;
+
+  // The cloud_voice kill switch (GOO-1019) before connectivity: a paused take is held as
+  // 'paused' whether or not the device is online, since the network coming back does not unpause it.
+  const paused = await cloudVoicePausedGate(job, transcriber);
+  if (paused !== 'proceed') return paused;
 
   const offline = await cloudOfflineGate(job, transcriber);
   if (offline !== 'proceed') return offline;

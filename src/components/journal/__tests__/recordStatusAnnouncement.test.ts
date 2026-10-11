@@ -4,6 +4,7 @@ import {
   afterRecordTap,
   recordStatusAnnouncement,
 } from '../recordStatusAnnouncement';
+import { RECORDING_PAUSED_MESSAGE } from '../../../services/recordingFlowMessages';
 import { MIC_DENIED_ERROR } from '../../../services/recordingFlowMessages';
 
 describe('recordStatusAnnouncement', () => {
@@ -30,6 +31,15 @@ describe('afterRecordTap', () => {
   it('speaks the status the voice model raises in the render after its refusal, and stops listening', () => {
     expect(afterRecordTap('model', { ...IDLE, status: 'Voice model is preparing' })).toEqual({
       say: 'Voice model is preparing',
+      keepListening: false,
+    });
+  });
+
+  // GOO-1019: a tap the recording kill switch refuses is answered by the paused message the
+  // provider raises in the same render, like the voice model's refusal.
+  it('speaks the paused message raised for a tap the recording kill switch refuses, and stops listening', () => {
+    expect(afterRecordTap('paused', { ...IDLE, status: RECORDING_PAUSED_MESSAGE })).toEqual({
+      say: RECORDING_PAUSED_MESSAGE,
       keepListening: false,
     });
   });

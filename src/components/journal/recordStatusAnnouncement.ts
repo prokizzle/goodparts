@@ -52,9 +52,10 @@ const SAY_NOTHING: RecordTapAnnouncement = { say: null, keepListening: false };
  *   status in that render is one an earlier take left (an auto-stop's hint, a failed save's
  *   error). Spoken, it would talk over the paywall (PR #554).
  * - A status: speak it, unless those words were already spoken for this tap. For the voice
- *   model's refusal that is the render right after the tap, where the provider puts the model's
- *   status, so a second tap refused the same way is spoken again even though the status did not
- *   change. For a dispatched start it is the error a failed start reports, or, while the start is
+ *   model's refusal, and for the recording kill switch's (`paused`, GOO-1019), that is the render
+ *   right after the tap, where the provider puts the refusal's status (the model's, or
+ *   RECORDING_PAUSED_MESSAGE), so a second tap refused the same way is spoken again even though
+ *   the status did not change. For a dispatched start it is the error a failed start reports, or, while the start is
  *   still in flight, one an older take left as it ended (a failed save's error, an auto-stop's
  *   hint). That one is not the start's answer, so the start's own failure after it is still heard
  *   (GOO-732).
@@ -68,6 +69,8 @@ export function afterRecordTap(
   said: string | null = null,
 ): RecordTapAnnouncement {
   if (flow.recording || outcome === 'paywall') return SAY_NOTHING;
+  // 'model' and 'paused' raise a status in the same render and are answered there; only a
+  // dispatched start can be answered later.
   return {
     say: flow.status !== said ? flow.status : null,
     keepListening: outcome === 'dispatched' && flow.takeInFlight,

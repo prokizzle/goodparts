@@ -2,7 +2,11 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { supabase, requireSupabaseSession } from '../../supabase/config';
 import { EXPECTED_CALLER_HEADER } from '../../supabase/expectedCaller';
 import { parseTranscribeResponse } from './cloudAssemblyAIParse';
-import { transcribeHttpDiagnostics, isSessionMismatchResponse } from './transcribeDiagnostics';
+import {
+  isCloudVoicePausedResponse,
+  isSessionMismatchResponse,
+  transcribeHttpDiagnostics,
+} from './transcribeDiagnostics';
 import { addAppBreadcrumb } from '../sentry';
 import { base64ToBytes } from '../wav';
 import type { Transcriber, TranscribeOptions } from './types';
@@ -130,23 +134,30 @@ export const cloudAssemblyAITranscriber: Transcriber = {
           );
           throw new TranscribeOwnershipMismatchError();
         }
-        addAppBreadcrumb(
-          'transcribe',
-          // Two labels on purpose: "non-2xx" means a Response came back and its status is
-          // in the data; "no response" means the request never produced one (fetch/relay
-          // error), which is a different failure to investigate.
-          diagnostics ? 'transcribe non-2xx' : 'transcribe no response',
-          {
-            status: diagnostics?.status ?? 'none',
-            cfRay: diagnostics?.cfRay ?? 'none',
-            server: diagnostics?.server ?? 'none',
-            contentType: diagnostics?.contentType ?? 'none',
-            bodySnippet: diagnostics?.bodySnippet ?? 'none',
-            elapsedMs,
-            bytes: audio.byteLength,
-          },
-          'warning',
-        );
+        // The server's cloud_voice switch is off (GOO-1019): parseTranscribeResponse below throws
+        // CloudVoicePausedError for it, and the drain holds the take. Its own breadcrumb: not an
+        // outage.
+        if (isCloudVoicePausedResponse(diagnostics)) {
+          addAppBreadcrumb('transcribe', 'transcribe cloud voice paused', { status: 503, elapsedMs }, 'info');
+        } else {
+          addAppBreadcrumb(
+            'transcribe',
+            // Two labels on purpose: "non-2xx" means a Response came back and its status is
+            // in the data; "no response" means the request never produced one (fetch/relay
+            // error), which is a different failure to investigate.
+            diagnostics ? 'transcribe non-2xx' : 'transcribe no response',
+            {
+              status: diagnostics?.status ?? 'none',
+              cfRay: diagnostics?.cfRay ?? 'none',
+              server: diagnostics?.server ?? 'none',
+              contentType: diagnostics?.contentType ?? 'none',
+              bodySnippet: diagnostics?.bodySnippet ?? 'none',
+              elapsedMs,
+              bytes: audio.byteLength,
+            },
+            'warning',
+          );
+        }
         outcome = { data: null, error, diagnostics };
       }
     } catch (e) {

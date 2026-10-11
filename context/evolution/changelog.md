@@ -1,5 +1,49 @@
 # Changelog
 
+## 2026-10-10 — Kill switches in the app (GOO-1019, app half)
+
+- The app reads the server's kill switches (`current_kill_switches('goodparts')`) at launch once a
+  session exists, on every foreground and on reconnect: `supabase/killSwitchRpc.ts` (keys, parser),
+  `supabase/killSwitches.ts` (the call, never throws: read, unavailable or failed),
+  `services/killSwitches.ts` (the state, `isFeatureOn`, listeners, and an app-wide AsyncStorage copy
+  under `goodparts:kill-switches`) and `hooks/useKillSwitches.ts`, mounted in `app/_layout.tsx`. No
+  read on the Firebase fallback.
+- Fail-safe, as Nick set it on 2026-10-10: the app keeps the last switches it read, and a failed
+  read changes nothing. With nothing read, paywall and recording are on and cloud voice is off. A
+  key the answer leaves out is on, and a server without the RPC has no switches, so all are on.
+- `recording` off: `beginRecord` refuses a new start with the new `RecordRefusal` `'paused'`, after
+  the stop and duplicate-start guards and before the model gate, and shows
+  `RECORDING_PAUSED_MESSAGE` as its hint. VoiceOver and TalkBack speak it like the model's refusal.
+  Queued takes still upload, transcribe and save.
+- `paywall` off: `shouldBlockRecordingForTrial` takes `paywallOn` and never blocks without it.
+  Purchases, the Pro button and Settings are unchanged.
+- `cloud_voice` off: `transcriptionDrain/cloudVoicePause.ts` runs before `cloudOfflineGate` and
+  holds a cloud take the way that gate holds an offline one: deferred, WAV kept, never failed, never
+  sent to the on-device engine. Its card gets the new status `'paused'` (`markPaused`,
+  `markPausedTranscription`, the `onPaused` callback). The gate waits for the stored copy first, so
+  a cold launch does not hold takes on the default. A 503 `cloud_voice_paused` from `transcribe`
+  throws `CloudVoicePausedError` (`cloudAssemblyAIParse.ts`). The drain records cloud voice as off
+  and holds the take, with no Sentry event. When cloud voice goes from off to on, the drain runs
+  again.
+- The function gives the same 503 when its own read of the switch fails, so that answer may be a
+  database blip. The drain then reads the switch again after 30 s, 2 min and 10 min
+  (`SERVER_PAUSE_RECHECK_DELAYS_MS`), one timer however many takes wait. A read of on sends the
+  takes, a read of off ends the rechecks, and a failed read waits for the next delay. Without
+  this, a foregrounded, online app would hold its takes until the next launch. The budget belongs
+  to one pause episode: it starts again once the server confirms the pause, or once
+  `transcribe` accepts a cloud take (`noteCloudVoiceAccepted`), so a second glitch later in the
+  session gets all three rechecks. Within an episode it holds, so rechecks that read on while the
+  function keeps pausing cannot loop.
+- The device copy is written in the order the switches changed, one write after another, so a
+  slow write cannot leave an older copy for the next launch. Every server read, the hook's and
+  the recheck's, claims `beginKillSwitchRead()`, and an older answer that lands after a newer read
+  began is dropped.
+- Copy, all in `services/recordingFlowMessages.ts`, approved by Nick on 2026-10-10:
+  `RECORDING_PAUSED_MESSAGE` ("Recording isn’t available right now. Please try again later."; it
+  names no timescale), `TRANSCRIPTION_PAUSED_LABEL` and `TRANSCRIPTION_PAUSED_DETAIL`. The
+  offline card's two strings moved there too, unchanged.
+- OTA-safe: JS only, with no package.json, dependency or native change.
+
 ## 2026-10-10 — Account deletion reports the provider's copies (GOO-1046)
 
 - `accountDeletion.ts` calls `delete_account(p_with_providers: true)` and, on `PGRST202` only,

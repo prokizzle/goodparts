@@ -15,7 +15,8 @@ import { recordModelStatus } from './recordModelStatus';
 import { RecordModal } from './RecordModal';
 import { RecordingSheet } from './RecordingSheet';
 import { shouldShowRecordingSheet } from './recordingSheetState';
-import { formatRecordingDuration } from '../../services/recordingFlowMessages';
+import { formatRecordingDuration, RECORDING_PAUSED_MESSAGE } from '../../services/recordingFlowMessages';
+import { isFeatureOn, subscribeKillSwitches } from '../../services/killSwitches';
 import { isRecordingActive, markJobSubmitted, workerJobSignal } from '../../services/recording';
 import { activeTranscriberId } from '../../services/transcription/registry';
 import { bindUnboundCloudConsent } from '../../services/transcriptionPreference';
@@ -37,10 +38,13 @@ import { isEyesClosedRecordingEnabled } from '../../services/eyesClosedMode';
  *   or a failed download) in the same render, and that status is the tap's only feedback.
  * - `paywall`: the trial is used up, and the paywall opens. The paywall is its own feedback: it
  *   raises no status.
+ * - `paused`: the `recording` kill switch is off (GOO-1019). The provider raises
+ *   RECORDING_PAUSED_MESSAGE as its hint in the same render, and that is the tap's feedback.
+ *   Only new starts are refused: takes already queued still transcribe and save.
  * Consent never refuses a tap (GOO-918): a take with no collection grant records and is kept on
  * the device, and its pending card offers the collection switch inline.
  */
-export type RecordRefusal = 'model' | 'paywall';
+export type RecordRefusal = 'model' | 'paywall' | 'paused';
 
 interface BeginRecordOptions {
   /** Run when a fresh start is dispatched — gate + single-start guard passed — on the tap (home
@@ -171,6 +175,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const storeAddPendingTranscription = useJournalStore((s) => s.addPendingTranscription);
   const failPendingTranscription = useJournalStore((s) => s.failPendingTranscription);
   const markOfflineTranscription = useJournalStore((s) => s.markOfflineTranscription);
+  const markPausedTranscription = useJournalStore((s) => s.markPausedTranscription);
   const resolvePendingTranscription = useJournalStore((s) => s.resolvePendingTranscription);
   const reloadEntries = useJournalStore((s) => s.loadAll);
   const uid = useJournalStore((s) => s.uid);
@@ -381,6 +386,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       addPendingTranscription,
       failPendingTranscription,
       markOfflineTranscription,
+      markPausedTranscription,
       resolvePendingTranscription,
       reloadEntries,
       // getState(), not a subscribed selector: read when a job is stamped or drained,
@@ -412,6 +418,17 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (model.ready) setRecordBlockedByModel(false);
   }, [model.ready]);
+
+  // A tap the recording kill switch refused (GOO-1019) shows RECORDING_PAUSED_MESSAGE until the
+  // next tap, or until the switch is back on.
+  const [recordPaused, setRecordPaused] = useState(false);
+  useEffect(
+    () =>
+      subscribeKillSwitches((next) => {
+        if (next.recording) setRecordPaused(false);
+      }),
+    [],
+  );
 
   // Drop the echoed prompt when the take ends. Deliberately keyed on `recording` ALONE,
   // handleMic resets `error` as part of starting, so an effect
@@ -489,6 +506,17 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       // attempt's. Kept, it would be drawn under the control just tapped, and would hide the voice
       // model's status behind it. The paywall raises no status, so after it nothing shows (PR #554).
       clearStatus();
+      setRecordPaused(false);
+
+      // The recording kill switch (GOO-1019) refuses new starts only: a take already queued still
+      // transcribes and saves. Before the model gate, so a paused app never starts a model download
+      // for a take it will not record.
+      if (!isFeatureOn('recording')) {
+        setRecordBlockedByModel(false);
+        setRecordPaused(true);
+        opts?.onRefused?.('paused');
+        return false;
+      }
 
       // The cloud engine records without a local model; only the on-device engine
       // needs whisper ready before starting a take.
@@ -514,6 +542,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
           productsUnavailable,
           trialEntriesUsed,
           subscribed,
+          // Read at the tap: the paywall kill switch can flip while the app runs (GOO-1019).
+          paywallOn: isFeatureOn('paywall'),
         })
       ) {
         openPaywall('trial_gate');
@@ -551,7 +581,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // messages always take precedence.
   const showModelStatus = recordBlockedByModel && !model.ready;
   const mergedError = error ?? (showModelStatus ? model.error : null);
-  const mergedHint = hint ?? (showModelStatus ? model.hint : null);
+  // A paused tap (GOO-1019) clears the model status above, so the two never show together.
+  const mergedHint = hint ?? (recordPaused ? RECORDING_PAUSED_MESSAGE : showModelStatus ? model.hint : null);
 
   // The flow's own `error`, never mergedError: the model status is never a save's error. One provider speaks, so home and the prompt screen do not each say it.
   useFailedSaveAnnouncement(failedSaves, { error, takeInFlight, reflectModalOpen: reflectSubject !== null });

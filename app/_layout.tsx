@@ -27,6 +27,7 @@ import {
 import { ErrorBoundary } from "../src/components/ErrorBoundary";
 import { useFontGate } from "../src/hooks/useFontGate";
 import { useOTAUpdates } from "../src/hooks/useOTAUpdates";
+import { useKillSwitches } from "../src/hooks/useKillSwitches";
 import { AppLockGate } from "../src/components/AppLockGate";
 import { isRunningInExpoGo } from "expo";
 import { loadTranscriptionPreference } from "../src/services/transcriptionPreference";
@@ -123,6 +124,10 @@ function RootLayout() {
   const navigationRef = useNavigationContainerRef();
   const rootNavigationState = useRootNavigationState();
   useOTAUpdates();
+  // The server's kill switches (GOO-1019): the stored copy at launch, then a read once a session
+  // exists, on every foreground and on reconnect. The recording, paywall and cloud-voice gates
+  // read them synchronously (services/killSwitches.ts).
+  useKillSwitches();
   // The funnel's app_opened: a cold start once per process, then each resume (GOO-776). Sent
   // only with analytics consent; configurePostHog below builds no client without it.
   useAppOpenedMetric();

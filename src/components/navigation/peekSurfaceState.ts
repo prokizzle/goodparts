@@ -28,6 +28,12 @@ import {
   entryDeletingTakeMessage,
 } from '../journal/deleteEntryCopy';
 import { isEntryDeletingCard } from '../../services/entryDeletingRefusal';
+import {
+  TRANSCRIPTION_OFFLINE_DETAIL,
+  TRANSCRIPTION_OFFLINE_LABEL,
+  TRANSCRIPTION_PAUSED_DETAIL,
+  TRANSCRIPTION_PAUSED_LABEL,
+} from '../../services/recordingFlowMessages';
 import type { PendingTranscription } from '../../store/pendingTranscriptions';
 import type { PipelineJob } from '../../data/pipeline';
 import { peekSummary, type PeekSummary } from './activityDrawerState';
@@ -197,11 +203,14 @@ export function pendingPeekContent(
       controls: 'discard-only',
     };
   }
-  if (take.status === 'offline') {
+  if (take.status === 'offline' || take.status === 'paused') {
+    // Both hold a cloud take, audio kept, until something outside the app comes back: the network,
+    // or cloud transcription itself (the cloud_voice kill switch, GOO-1019). Neither is moving.
+    const paused = take.status === 'paused';
     return {
       ...base,
-      label: 'Waiting for a connection',
-      detail: "Saved. We'll transcribe this when you're back online.",
+      label: paused ? TRANSCRIPTION_PAUSED_LABEL : TRANSCRIPTION_OFFLINE_LABEL,
+      detail: paused ? TRANSCRIPTION_PAUSED_DETAIL : TRANSCRIPTION_OFFLINE_DETAIL,
       indeterminate: false,
       controls: 'none',
     };
@@ -247,7 +256,7 @@ export function peekActionSlots(controls: PendingPeekControls): PeekActionSlots 
 
 /** Pending takes split the way `partitionJobs` splits pipeline jobs. */
 export interface PendingCounts {
-  /** Takes still moving on their own — transcribing, or held offline. */
+  /** Takes still moving on their own — transcribing, or held offline or paused. */
   activeCount: number;
   /** Takes needing user action: retry, consent, or discard (the attention badge). */
   failedCount: number;

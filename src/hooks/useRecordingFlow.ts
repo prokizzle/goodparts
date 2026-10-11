@@ -77,6 +77,9 @@ interface UseRecordingFlowOptions {
   failPendingTranscription: (jobId: string, error: string) => void;
   /** Store action: flip a pending card to 'offline' — a cloud take waiting for network. */
   markOfflineTranscription: (jobId: string) => void;
+  /** Store action: flip a pending card to 'paused' — a cloud take held while cloud transcription
+   *  is switched off on the server (GOO-1019). */
+  markPausedTranscription: (jobId: string) => void;
   /** Store action: drop a pending card (successful save handoff, or Discard). */
   resolvePendingTranscription: (jobId: string) => void;
   /**
@@ -154,6 +157,7 @@ export function useRecordingFlow({
   addPendingTranscription,
   failPendingTranscription,
   markOfflineTranscription,
+  markPausedTranscription,
   resolvePendingTranscription,
   reloadEntries,
   currentUid,
@@ -206,6 +210,7 @@ export function useRecordingFlow({
     addPendingTranscription,
     failPendingTranscription,
     markOfflineTranscription,
+    markPausedTranscription,
     resolvePendingTranscription,
     reloadEntries,
     currentUid,
@@ -217,6 +222,7 @@ export function useRecordingFlow({
     addPendingTranscription,
     failPendingTranscription,
     markOfflineTranscription,
+    markPausedTranscription,
     resolvePendingTranscription,
     reloadEntries,
     currentUid,
@@ -248,6 +254,7 @@ export function useRecordingFlow({
       // session must never be drained by another; see transcriptionQueue.isDrainableBy.
       currentUid: () => wiring.current.currentUid(),
       onOffline: (jobId) => wiring.current.markOfflineTranscription(jobId),
+      onPaused: (jobId) => wiring.current.markPausedTranscription(jobId),
       // Same resolve-after-insert ordering as onTranscribed: the entry was already
       // committed on a previous run, so load it into `entries` FIRST and only then
       // drop the pending card. On the dominant path — relaunch after a kill — the

@@ -5,8 +5,8 @@
  * lives in the journal feed from the moment capture stops until the entry is
  * saved (resolve) or the user discards a failed take. Its status is only ever
  * 'transcribing', 'failed', 'consent' (awaiting the owner's OK), 'offline'
- * (awaiting reconnect), or 'stranded' (another account's take, discard only)
- * (a cloud take awaiting reconnect) — a successful transcription is REMOVED (the real
+ * (a cloud take awaiting reconnect), 'paused' (a cloud take held while cloud transcription is
+ * switched off, GOO-1019), or 'stranded' (another account's take, discard only) — a successful transcription is REMOVED (the real
  * entry replaces it), never marked "done".
  *
  * These functions are pure: no I/O, no `Date.now()`/`Math.random()`, and they
@@ -26,7 +26,7 @@ export interface PendingTranscription {
   promptId: string | null;
   /** == the job's `createdAt` (shared source of truth, drives feed order). */
   createdAt: number;
-  status: 'transcribing' | 'failed' | 'offline' | 'consent' | 'stranded';
+  status: 'transcribing' | 'failed' | 'offline' | 'paused' | 'consent' | 'stranded';
   /** Set only when `status === 'failed'`. */
   error?: string;
   /** The part, person, entry or insight the take is about, from its job; absent when it names
@@ -78,10 +78,28 @@ export function markOffline(
   list: PendingTranscription[],
   jobId: string,
 ): PendingTranscription[] {
+  return withHeldStatus(list, jobId, 'offline');
+}
+
+/**
+ * Flip the card matching `jobId` to `{ ...card, status: 'paused' }` — a cloud take held while
+ * cloud transcription is switched off on the server (the cloud_voice kill switch, GOO-1019). Like
+ * 'offline', it is neither running nor failed, and it resumes when the switch is back on.
+ */
+export function markPaused(
+  list: PendingTranscription[],
+  jobId: string,
+): PendingTranscription[] {
+  return withHeldStatus(list, jobId, 'paused');
+}
+
+function withHeldStatus(
+  list: PendingTranscription[],
+  jobId: string,
+  status: 'offline' | 'paused',
+): PendingTranscription[] {
   if (!list.some((card) => card.jobId === jobId)) return list;
-  return list.map((card) =>
-    card.jobId === jobId ? { ...card, status: 'offline' as const } : card,
-  );
+  return list.map((card) => (card.jobId === jobId ? { ...card, status } : card));
 }
 
 /**

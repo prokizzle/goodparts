@@ -159,6 +159,10 @@ export interface TranscriptionCallbacks {
   /** Fired when a cloud upload can't proceed because the device is offline — the
    *  take is queued (not failed) and auto-retries on reconnect. */
   onOffline: (jobId: string) => void;
+  /** Fired when a cloud take is held because cloud transcription is switched off on the server
+   *  (the cloud_voice kill switch, GOO-1019): queued with its audio, never failed, and drained
+   *  again when the switch is back on. */
+  onPaused: (jobId: string) => void;
   /**
    * Fired for a long cloud take INSTEAD OF {@link onTranscribed}: there is no
    * local transcript to hand over. `storagePath` is the just-uploaded WAV's
