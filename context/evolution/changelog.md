@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-10-10 — Account deletion's partial alert, corrected (GRK-19)
+
+- `deleteAccountCopy.ts`: both `partialMessage`s carry the wording Nick approved on 2026-10-10
+  (GRK-19), word for word. "They are recorded for erasure and nothing you wrote remains" is
+  withdrawn. The signed-out `partialTitle` is "Journal deleted"; the signed-in one stays
+  "Account deleted". User-visible, by OTA; no native change.
+- The hidden provider sentence ends "We’ll ask it to delete them where we can." instead of
+  "We’ve asked it to delete them.": the drain sends the requests after the alert, and an orphaned
+  upload has no delete call. `DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED` stays false until Nick has
+  seen it on TestFlight.
+- Tests pin both alerts word for word. Decision 038 records the decision.
+- #986 review: `partialDeletionMessage(copy, {providerCopiesUnconfirmed, residueKnown})`. With
+  `residueKnown` false it shows `partialUnrecordedMessage`, the partial message without "We’ve
+  recorded them and will remove the ones we can", which nothing proves then. The settings seam
+  test passes both facts. `context/intent/feature-privacy-controls.md` no longer says deletion
+  removes "everything in it": it names what goes, the unconfirmed residue, backups and the
+  provider's copies.
+
 ## 2026-10-10 — Kill switches in the app (GOO-1019, app half)
 
 - The app reads the server's kill switches (`current_kill_switches('goodparts')`) at launch once a

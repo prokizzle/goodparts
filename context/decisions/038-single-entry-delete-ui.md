@@ -289,6 +289,13 @@ is backend decision 032 (`begin_entry_delete`, `cancel_entry_delete`, `delete_en
     wording. GRK-19 also asks whether "nothing you wrote remains" conflicts with it; option B
     would replace the message instead. When the flag flips, the goodparts-web help page
     (`help/account-and-devices`) quotes the partial alert and needs the same line.
+  - GRK-19 decided (Nick, 2026-10-10). The partial message is replaced, live by OTA: "nothing you
+    wrote remains" is withdrawn, since backups still hold typed entries and a voice user's
+    transcripts are what they wrote. The signed-out title becomes "Journal deleted". The provider
+    sentence says "We’ll ask it to delete them where we can": the drain sends the provider requests
+    after the alert shows, and an orphaned upload has no delete call (it expires in 24–48 h). Its
+    wording is approved, but the flag stays false until Nick has seen it on TestFlight. The help
+    page quotes the new base message.
 
 ## Related
 

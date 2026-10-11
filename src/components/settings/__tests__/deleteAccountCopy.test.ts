@@ -212,24 +212,65 @@ describe('deleteAccountCopy — Sign in with Apple (GOO-837)', () => {
   });
 });
 
-// GOO-1046: the account-level provider sentence, gated until App Compliance (GRK-19) and Nick
-// approve it.
+// GRK-19 (Nick, 2026-10-10): the partial-deletion alert, word for word. "Nothing you wrote remains"
+// is withdrawn: backups still hold typed entries, and a voice user's transcripts are what they wrote.
+describe('the partial-deletion alert (GRK-19)', () => {
+  it('signed in: says the account and what was in it are deleted, and what could not be confirmed', () => {
+    const copy = deleteAccountCopy(true);
+    expect(copy.partialTitle).toBe('Account deleted');
+    expect(copy.partialMessage).toBe(
+      'Your account is deleted, along with your entries, parts, the people you’ve mentioned and your insights. Some recordings or transcripts couldn’t be confirmed as removed. We’ve recorded them and will remove the ones we can.',
+    );
+  });
+
+  it('signed out: names the journal, not an account', () => {
+    const copy = deleteAccountCopy(false);
+    expect(copy.partialTitle).toBe('Journal deleted');
+    expect(copy.partialMessage).toBe(
+      'Your entries, parts, the people you’ve mentioned and your insights are deleted. Some recordings or transcripts couldn’t be confirmed as removed. We’ve recorded them and will remove the ones we can.',
+    );
+  });
+
+  // #986 review: with the residue uncounted, nothing proves the artifacts were recorded.
+  it.each([
+    [true, 'Your account is deleted, along with your entries, parts, the people you’ve mentioned and your insights. Some recordings or transcripts couldn’t be confirmed as removed.'],
+    [false, 'Your entries, parts, the people you’ve mentioned and your insights are deleted. Some recordings or transcripts couldn’t be confirmed as removed.'],
+  ])('drops the "recorded" sentence when the residue is unknown (signed in: %s)', (signedIn, expected) => {
+    const copy = deleteAccountCopy(signedIn);
+    expect(copy.partialUnrecordedMessage).toBe(expected);
+    expect(partialDeletionMessage(copy, { providerCopiesUnconfirmed: false, residueKnown: false })).toBe(expected);
+    expect(partialDeletionMessage(copy, { providerCopiesUnconfirmed: false, residueKnown: true })).toBe(copy.partialMessage);
+  });
+
+  it.each([true, false])('never claims nothing written remains (signed in: %s)', (signedIn) => {
+    expect(deleteAccountCopy(signedIn).partialMessage).not.toMatch(/nothing you wrote/i);
+  });
+});
+
+// GOO-1046: the account-level provider sentence. GRK-19 approved its wording on 2026-10-10; it stays
+// hidden until Nick has seen it on TestFlight. "We’ll ask": the drain sends the requests after the
+// alert shows, and an orphaned upload has no delete call at all.
 describe('partialDeletionMessage', () => {
   const PROVIDER_SENTENCE =
-    'Our transcription provider may still hold copies of some of your recordings or transcripts until its own retention period ends. We’ve asked it to delete them.';
+    'Our transcription provider may still hold copies of some of your recordings or transcripts until its own retention period ends. We’ll ask it to delete them where we can.';
 
-  it('is not approved yet', () => {
+  it('is not shown yet', () => {
     expect(DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED).toBe(false);
   });
 
   it.each([true, false])('shows the partial message alone while unapproved (signed in: %s)', (signedIn) => {
     const copy = deleteAccountCopy(signedIn);
-    expect(partialDeletionMessage(copy, true)).toBe(copy.partialMessage);
+    expect(partialDeletionMessage(copy, { providerCopiesUnconfirmed: true, residueKnown: true })).toBe(copy.partialMessage);
   });
 
   it.each([true, false])('appends the provider sentence once approved, only when a copy is unconfirmed (signed in: %s)', (signedIn) => {
     const copy = deleteAccountCopy(signedIn);
-    expect(partialDeletionMessage(copy, true, true)).toBe(`${copy.partialMessage} ${PROVIDER_SENTENCE}`);
-    expect(partialDeletionMessage(copy, false, true)).toBe(copy.partialMessage);
+    expect(partialDeletionMessage(copy, { providerCopiesUnconfirmed: true, residueKnown: true }, true)).toBe(
+      `${copy.partialMessage} ${PROVIDER_SENTENCE}`,
+    );
+    expect(partialDeletionMessage(copy, { providerCopiesUnconfirmed: false, residueKnown: true }, true)).toBe(copy.partialMessage);
+    expect(partialDeletionMessage(copy, { providerCopiesUnconfirmed: true, residueKnown: false }, true)).toBe(
+      `${copy.partialUnrecordedMessage} ${PROVIDER_SENTENCE}`,
+    );
   });
 });

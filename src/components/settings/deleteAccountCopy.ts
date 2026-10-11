@@ -49,6 +49,13 @@ export interface DeleteAccountCopy {
    */
   partialMessage: string;
   /**
+   * The partial message without its last sentence, for a deletion whose residue the server could
+   * not count (`DeletionOutcome.residueKnown` false: the legacy fallback, or a count nobody
+   * fetched). Nothing then proves the artifacts were recorded, so the body does not say so
+   * (#986 review). A subset of the approved GRK-19 text, not new copy.
+   */
+  partialUnrecordedMessage: string;
+  /**
    * Body shown when the delete fails.
    *
    * Varies with the same flag as everything else, because telling someone who just confirmed
@@ -68,30 +75,46 @@ export interface DeleteAccountCopyOptions {
 }
 
 /**
- * GOO-1046: App Compliance's wording (GRK-19) is not approved yet, so the sentence below is never
- * shown. Set true only once Nick approves it.
+ * GOO-1046: Nick approved the sentence's wording on 2026-10-10 (GRK-19). It stays hidden until he has
+ * seen it on TestFlight; he flips this.
  */
 export const DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED = false;
 
 /**
- * The account-level form of the single-entry delete's provider sentence (GRK-10). Draft for
- * GRK-19, option A: appended to the partial message, unchanged, only while the server reports a
- * transcription-provider copy whose erase is not confirmed.
+ * The account-level provider sentence, as approved in GRK-19 (option A): appended to the partial
+ * message, unchanged, only while the server reports a transcription-provider copy whose erase is
+ * not confirmed. "We’ll ask", not "We’ve asked": the drain sends the provider requests after the
+ * alert shows, and an orphaned upload has no delete call (it expires on its own).
  */
 const PROVIDER_COPY_SENTENCE =
-  'Our transcription provider may still hold copies of some of your recordings or transcripts until its own retention period ends. We’ve asked it to delete them.';
+  'Our transcription provider may still hold copies of some of your recordings or transcripts until its own retention period ends. We’ll ask it to delete them where we can.';
+
+/** What the partial-deletion alert reads from the deletion (DeletionOutcome). */
+export interface PartialDeletionFacts {
+  readonly providerCopiesUnconfirmed: boolean;
+  readonly residueKnown: boolean;
+}
 
 /**
- * The partial-deletion alert's body: the partial message, and the provider sentence when a
- * provider copy is unconfirmed and the sentence is approved.
+ * The partial-deletion alert's body: the partial message (without its "recorded" sentence when the
+ * residue is unknown), and the provider sentence when a provider copy is unconfirmed and the
+ * sentence is approved.
  */
 export function partialDeletionMessage(
   copy: DeleteAccountCopy,
-  providerCopiesUnconfirmed: boolean,
+  deletion: PartialDeletionFacts,
   reviewed: boolean = DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED,
 ): string {
-  return reviewed && providerCopiesUnconfirmed ? `${copy.partialMessage} ${PROVIDER_COPY_SENTENCE}` : copy.partialMessage;
+  const base = deletion.residueKnown ? copy.partialMessage : copy.partialUnrecordedMessage;
+  return reviewed && deletion.providerCopiesUnconfirmed ? `${base} ${PROVIDER_COPY_SENTENCE}` : base;
 }
+
+/** The partial message's two shared sentences (GRK-19). */
+const UNCONFIRMED_SENTENCE = 'Some recordings or transcripts couldn’t be confirmed as removed.';
+const RECORDED_SENTENCE = 'We’ve recorded them and will remove the ones we can.';
+const SIGNED_IN_PARTIAL_LEAD =
+  'Your account is deleted, along with your entries, parts, the people you’ve mentioned and your insights.';
+const SIGNED_OUT_PARTIAL_LEAD = 'Your entries, parts, the people you’ve mentioned and your insights are deleted.';
 
 const APPLE_CONFIRM_SENTENCE =
   'Apple then asks you to confirm with your Apple ID, so GoodParts can stop using Sign in with Apple before anything is deleted.';
@@ -159,8 +182,8 @@ function signedInCopy(): DeleteAccountCopy {
       'This permanently deletes your Feeling Mindful account and everything saved to it: your GoodParts entries, parts, the people you have mentioned, and your insights; any reflections and meditation history saved to this account in Shanks Awareness Training or BecomingOne; and any rituals and completion history saved to this account in Simple Rituals. Data those apps keep in their own storage is not affected; delete it in that app. Backup copies are erased within six months. Your RevenueCat customer record is deleted soon after; payment and purchase records held by Stripe and the app stores are kept under their own terms, and error reports already sent to Sentry are kept until Sentry’s retention period ends. Deleting your account does not cancel an App Store or Google Play subscription; a web subscription is cancelled when the RevenueCat customer is deleted. Cancel a store subscription first in the App Store or Google Play. It cannot be undone.',
     confirmLabel: 'Delete Everything',
     partialTitle: 'Account deleted',
-    partialMessage:
-      'Your account and everything in it are deleted. Some recordings or transcripts could not be confirmed as removed yet. They are recorded for erasure and nothing you wrote remains.',
+    partialMessage: `${SIGNED_IN_PARTIAL_LEAD} ${UNCONFIRMED_SENTENCE} ${RECORDED_SENTENCE}`,
+    partialUnrecordedMessage: `${SIGNED_IN_PARTIAL_LEAD} ${UNCONFIRMED_SENTENCE}`,
     failureTitle: 'Delete failed',
     failureMessage: 'We could not delete your account. Please try again.',
   };
@@ -173,9 +196,9 @@ function signedOutCopy(): DeleteAccountCopy {
     dialogMessage:
       'You are not signed in, so there is no account to delete. This device still has a journal stored for it, and this permanently deletes those entries, parts, the people you have mentioned, and your insights. Your RevenueCat customer record is deleted soon after; payment and purchase records held by Stripe and the app stores are kept under their own terms, and error reports already sent to Sentry are kept until Sentry’s retention period ends. Deleting your data does not cancel an App Store or Google Play subscription; a web subscription is cancelled when the RevenueCat customer is deleted. Cancel a store subscription first in the App Store or Google Play. It cannot be undone.',
     confirmLabel: 'Delete Everything',
-    partialTitle: 'Data deleted',
-    partialMessage:
-      'Your journal is deleted. Some recordings or transcripts could not be confirmed as removed yet. They are recorded for erasure and nothing you wrote remains.',
+    partialTitle: 'Journal deleted',
+    partialMessage: `${SIGNED_OUT_PARTIAL_LEAD} ${UNCONFIRMED_SENTENCE} ${RECORDED_SENTENCE}`,
+    partialUnrecordedMessage: `${SIGNED_OUT_PARTIAL_LEAD} ${UNCONFIRMED_SENTENCE}`,
     failureTitle: 'Delete failed',
     failureMessage: 'We could not delete your data. Please try again.',
   };

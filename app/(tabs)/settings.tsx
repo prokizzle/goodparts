@@ -294,7 +294,7 @@ export default function SettingsTab() {
                 // But if the audio purge could not confirm itself, say so rather than
                 // letting the silent success stand for both (GOO-670).
                 if (!deletionFullyConfirmed(deletion)) {
-                  Alert.alert(copy.partialTitle, partialDeletionMessage(copy, deletion.providerCopiesUnconfirmed));
+                  Alert.alert(copy.partialTitle, partialDeletionMessage(copy, deletion));
                 }
                 // Clear the deleted user's in-memory data immediately, THEN re-bootstrap
                 // as a fresh anon user — so even if initialize() fails (transient network)

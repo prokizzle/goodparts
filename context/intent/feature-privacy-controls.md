@@ -46,9 +46,12 @@ complete account backup. The JSON identifies its loaded-data scope and account u
 files are not included. Export needs no account, no
 support request, and no waiting period.
 
-**Deletion.** A signed-in user can permanently delete their account and everything in
-it — entries, parts, insights. The action is confirmed first and described plainly as
-irreversible. After deletion the app returns to a clean, usable state rather than
+**Deletion.** A signed-in user can permanently delete their account, along with their
+entries, parts, the people they've mentioned and their insights. Recordings or transcripts
+that could not be confirmed as removed are recorded for removal, and the app says so rather
+than claiming they are gone. Backup copies are erased on the privacy policy's schedule, and
+the transcription provider may hold copies until its own retention period ends. The action
+is confirmed first and described plainly as irreversible. After deletion the app returns to a clean, usable state rather than
 showing the deleted user's data until the next launch.
 
 **The privacy explainer.** A dedicated screen states, in the user's own language,

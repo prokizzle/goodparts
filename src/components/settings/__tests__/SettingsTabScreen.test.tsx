@@ -550,13 +550,15 @@ it('deletes only the account the user confirmed against, uid included', async ()
 
 describe('the partial-deletion alert (GOO-1046)', () => {
   // A purge that could not confirm itself, so the partial alert shows.
-  async function deleteWithPartialOutcome(alert: jest.SpyInstance, providerCopiesUnconfirmed: boolean) {
+  async function deleteWithPartialOutcome(
+    alert: jest.SpyInstance,
+    facts: { providerCopiesUnconfirmed: boolean; residueKnown: boolean },
+  ) {
     (deleteAccount as jest.Mock).mockResolvedValue({
       account: { signedIn: false },
       audio: { kind: 'confirmed' },
-      outstandingArtifacts: 2,
-      residueKnown: true,
-      providerCopiesUnconfirmed,
+      outstandingArtifacts: facts.residueKnown ? 2 : 0,
+      ...facts,
     });
     await render(<SettingsTab />);
     await waitFor(() => expect(screen.getByText('Sign out')).toBeTruthy());
@@ -568,23 +570,26 @@ describe('the partial-deletion alert (GOO-1046)', () => {
     await waitFor(() => expect(partialDeletionMessage).toHaveBeenCalled());
   }
 
-  it.each([true, false])(
-    'passes the deletion’s providerCopiesUnconfirmed (%s) into the message',
-    async (providerCopiesUnconfirmed) => {
-      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-      await deleteWithPartialOutcome(alert, providerCopiesUnconfirmed);
+  // #986 review: residueKnown too, so an uncounted residue drops the "recorded" sentence.
+  it.each([
+    { providerCopiesUnconfirmed: true, residueKnown: true },
+    { providerCopiesUnconfirmed: false, residueKnown: true },
+    { providerCopiesUnconfirmed: false, residueKnown: false },
+  ])('passes the deletion’s facts (%o) into the message', async (facts) => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await deleteWithPartialOutcome(alert, facts);
 
-      expect(partialDeletionMessage).toHaveBeenCalledTimes(1);
-      expect(partialDeletionMessage).toHaveBeenCalledWith(
-        expect.objectContaining({ partialTitle: 'Account deleted' }),
-        providerCopiesUnconfirmed,
-      );
-      // And the alert shows what it returned.
-      const shown = (partialDeletionMessage as jest.Mock).mock.results[0]?.value;
-      expect(alert).toHaveBeenCalledWith('Account deleted', shown);
-      alert.mockRestore();
-    },
-  );
+    expect(partialDeletionMessage).toHaveBeenCalledTimes(1);
+    expect(partialDeletionMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ partialTitle: 'Account deleted' }),
+      expect.objectContaining(facts),
+    );
+    // And the alert shows what it returned.
+    const shown = (partialDeletionMessage as jest.Mock).mock.results[0]?.value;
+    expect(alert).toHaveBeenCalledWith('Account deleted', shown);
+    if (!facts.residueKnown) expect(shown).not.toMatch(/We’ve recorded them/);
+    alert.mockRestore();
+  });
 });
 
 it('does not offer sign-in when the identity could not be verified (GOO-525)', async () => {
