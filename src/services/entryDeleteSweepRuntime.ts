@@ -19,8 +19,11 @@ export interface EntryDeleteSweepHooks {
   /** Whether the session the load landed in is still current. */
   isCurrent: () => boolean;
   deleteEntry: JournalState['deleteEntry'];
-  /** Reloads the journal after a cancel changed it. */
-  reload: () => void;
+  /**
+   * Reloads the journal after a cancel changed it, given the entries whose cancel went through, so
+   * one held outside the feed is re-read as well (GOO-1053).
+   */
+  reload: (cancelledEntryIds: readonly string[]) => void;
 }
 
 function reportError(error: unknown): void {
@@ -30,12 +33,12 @@ function reportError(error: unknown): void {
 export function startEntryDeleteSweep(hooks: EntryDeleteSweepHooks): Promise<'ran' | 'skipped'> {
   const { uid } = hooks;
   const sendOwedCancels = async (): Promise<void> => {
-    const anySent = await flushOwedEntryDeleteCancels(
+    const cancelled = await flushOwedEntryDeleteCancels(
       uid,
       (entryId, stamp) => cancelEntryDelete(entryId, uid, stamp),
       reportError,
     );
-    if (anySent && hooks.isCurrent()) hooks.reload();
+    if (cancelled.length > 0 && hooks.isCurrent()) hooks.reload(cancelled);
   };
   return runEntryDeleteSweep(
     { uid, epoch: hooks.epoch },

@@ -232,19 +232,20 @@ async function sendOne(uid: string, entryId: string, stamp: string | null, cance
  * delete took over (no longer owed) or is running is skipped. One that fails is owed again (and is
  * reported, unless it was refused as session_mismatch after an account switch), even when
  * a new delete of it has started meanwhile (it takes the cancel over only once it has begun). Never
- * throws. Resolves true when any cancel went through, so the caller can reload what it changed.
+ * throws. Resolves the entries whose cancel went through, each once, so the caller can reload what
+ * it changed, an entry held outside the feed included (GOO-1053).
  * The first flush of a launch reads the stored cancels first.
  */
 export async function flushOwedEntryDeleteCancels(
   uid: string,
   cancel: OwedCancelSender,
   reportError: (error: unknown) => void,
-): Promise<boolean> {
+): Promise<readonly string[]> {
   // A launch reads what an earlier one owed first. Awaited only until it has run, so a flush in a
   // hydrated process starts its cancels at once (settleEntryDeleteCancel relies on that).
   if (storeState === 'unread') await hydrateOwedEntryDeleteCancels();
   const entryIds = owedEntryDeleteCancels(uid);
-  let anySent = false;
+  let sent: readonly string[] = [];
   for (const entryId of entryIds) {
     const stamps = owed.get(uid)?.get(entryId);
     if (!stamps || isEntryDeleteInFlight(uid, entryId)) continue;
@@ -252,7 +253,7 @@ export async function flushOwedEntryDeleteCancels(
     for (const stamp of stamps) {
       try {
         await sendOne(uid, entryId, stamp, cancel);
-        anySent = true;
+        if (!sent.includes(entryId)) sent = [...sent, entryId];
       } catch (e) {
         // A cancel naming its own account, sent after a switch, is refused as session_mismatch: the
         // expected answer, so it is owed again for that account and not reported.
@@ -261,5 +262,5 @@ export async function flushOwedEntryDeleteCancels(
       }
     }
   }
-  return anySent;
+  return sent;
 }

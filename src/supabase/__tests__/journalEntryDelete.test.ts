@@ -259,6 +259,46 @@ describe('loadStampedEntries', () => {
   it('reads nothing for another account than the session’s, without asking', async () => {
     await expect(loadStampedEntries('u2')).resolves.toEqual([]);
     expect(mockFake.calls.filter(table('entries'))).toEqual([]);
+    expect(mockFake.calls.filter(rpc('entry_delete_latest_begins'))).toEqual([]);
+  });
+
+  // GOO-1052: the sweep's grace counts from the latest begin; deleting_at keeps the first.
+  it('adds each stamp’s latest begin, read as the stated caller', async () => {
+    mockFake.on(table('entries'), {
+      data: [
+        { id: 'e1', status: 'failed', deleting_at: '2026-10-07T08:00:00Z' },
+        { id: 'e2', status: 'failed', deleting_at: '2026-10-09T07:00:00Z' },
+      ],
+      error: null,
+    });
+    mockFake.on(rpc('entry_delete_latest_begins'), {
+      data: [
+        { entry_id: 'e1', begun_at: '2026-10-09T11:58:00.654321+00:00' },
+        { entry_id: 'gone', begun_at: '2026-10-09T11:00:00Z' },
+        { entry_id: 'e2', begun_at: 'not a date' },
+      ],
+      error: null,
+    });
+    await expect(loadStampedEntries('u1')).resolves.toEqual([
+      {
+        id: 'e1',
+        status: 'failed',
+        deletingAt: new Date('2026-10-07T08:00:00Z'),
+        lastBegunAt: new Date('2026-10-09T11:58:00.654Z'),
+      },
+      { id: 'e2', status: 'failed', deletingAt: new Date('2026-10-09T07:00:00Z') },
+    ]);
+    expect(callerHeader(onlyCall('entry_delete_latest_begins'))).toBe('u1');
+  });
+
+  it('counts from the stamp alone on a database without the latest-begin read, and surfaces any other error', async () => {
+    mockFake.on(table('entries'), { data: [{ id: 'e1', status: 'failed', deleting_at: '2026-10-07T08:00:00Z' }], error: null });
+    mockFake.once(rpc('entry_delete_latest_begins'), { data: null, error: { message: 'no function', code: 'PGRST202' } });
+    await expect(loadStampedEntries('u1')).resolves.toEqual([
+      { id: 'e1', status: 'failed', deletingAt: new Date('2026-10-07T08:00:00Z') },
+    ]);
+    mockFake.on(rpc('entry_delete_latest_begins'), { data: null, error: { message: 'permission denied', code: '42501' } });
+    await expect(loadStampedEntries('u1')).rejects.toThrow('permission denied');
   });
 
   it('reads nothing from a database without the column, and surfaces any other error', async () => {

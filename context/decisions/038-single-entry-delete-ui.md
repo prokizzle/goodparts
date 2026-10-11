@@ -160,8 +160,9 @@ is backend decision 032 (`begin_entry_delete`, `cancel_entry_delete`, `delete_en
   `entryDeleteSweepRuntime.ts`, started from `loadAll`):
   1. sends the cancels owed to the account, including those a previous launch persisted;
   2. reads every stamped entry of the account from the server (`loadStampedEntries`, not only the
-     feed's pages), and takes those whose stamp is older than the grace, oldest first, one at a
-     time;
+     feed's pages), and takes those whose stamp and latest begin are both older than the grace
+     (*Grace from the latest begin*), oldest first, one at a time, each at most once, reading the
+     list again before each;
   3. honours the user's intent first: the full delete runs again once, through the store's
      `deleteEntry` as a retry of a stamped entry (storage removal, `delete_entry`, verify, and the
      held-take settle on a confirmed delete);
@@ -192,6 +193,27 @@ is backend decision 032 (`begin_entry_delete`, `cancel_entry_delete`, `delete_en
     than 10 minutes; this phone's own live deletes are skipped regardless, so that only matters for
     another phone's live delete, whose stamp the re-run's begin then takes over (*Stamp ownership*);
     whichever delete gets there first finishes it.
+  - **Grace from the latest begin (GOO-1052).** `deleting_at` keeps the first begin's time, so a
+    kept delete the user began again on an old stamp read as past the grace at once: the sweep
+    re-ran it and, on another `kept`, cancelled the stamp the user had just left to retry. The
+    grace now counts from the stamp's latest begin. The server already records it,
+    `private.entry_delete_begins.begun_at`, and the backstop's own one-hour grace counts from it;
+    `entry_delete_latest_begins()` (backend decision 032) lets `loadStampedEntries` read it as
+    `lastBegunAt`. A stamp is due once both it and its latest begin read as older than the grace
+    plus the skew allowance. Re-stamping `deleting_at` on every begin, the issue's first idea, was
+    rejected: it would move the backstop's clock, and an app that re-begins on every launch would
+    never reach the 48-hour cap (GOO-1050). A record on the phone of its own begins was rejected
+    too: it covers neither a relaunch within the grace nor another phone's begin, and the server
+    already holds the time. The list is read again before each entry, so a begin made while the
+    sweep worked through earlier entries, here or on another phone, is seen with its new time, and
+    an entry no longer stamped is passed over. A database without the read answers `PGRST202`,
+    and the grace counts from `deleting_at`, as before.
+  - **Entries opened outside the feed (GOO-1053).** `loadAll` never reaches an entry detail
+    holds by id (GOO-1047), so a cancel the sweep or a flush sent left that copy showing the stamp
+    until it was reopened. `flushOwedEntryDeleteCancels` now answers the entries whose cancel went
+    through, and the store's reload after a flush, from `loadAll` or the sweep, re-reads each of
+    those it holds outside the feed (`reloadAfterEntryDeleteCancels`). The sweep's re-run already
+    went through `deleteEntry`, which re-reads it.
   - **Owed cancels persist.** `entryDeleteOwedCancels.ts` writes every change to AsyncStorage
     (`goodparts.entryDeleteOwedCancels.v1`, a list per account: one `{entryId, stamp}` per token
     owed, or the bare entry id for a cancel owed with no token, the form builds before GOO-1050
@@ -260,10 +282,11 @@ is backend decision 032 (`begin_entry_delete`, `cancel_entry_delete`, `delete_en
     sweep, whose begin takes it over, or to the 24-hour backstop.
   - Rolling back to a build before GOO-1050 drops the tokened owed cancels from the stored list (it
     keeps bare ids only). Its launch sweep, which cancels without a token, still clears the stamps.
-  - The sweep's re-run takes over a stamp whose first begin is past the grace even when another
-    phone began again since (`deleting_at` keeps the first begin). Either delete then finishes it;
-    only if the re-run is `kept` and its cancel lands before the other phone's delete does that
-    delete fail as `delete_not_begun`, and that phone's retry begins again.
+  - The sweep's re-run took over a stamp whose first begin was past the grace even when another
+    phone had begun again since (`deleting_at` keeps the first begin). Closed by GOO-1052 (*Grace
+    from the latest begin*): the sweep waits out the grace from the latest begin. A begin landing
+    in the moment between the sweep's read and its re-run is still taken over, and either delete
+    then finishes it.
 - Reflections on other entries may paraphrase the deleted one, and nothing records which ones did
   (owner decision Q1). The web copy says so.
 - The flag that hides the action after a missing RPC lives in process memory, so a relaunch

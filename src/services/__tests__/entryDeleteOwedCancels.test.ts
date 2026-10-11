@@ -111,7 +111,7 @@ describe('owed cancels across a relaunch (GOO-1040)', () => {
     mockStored.set(KEY, JSON.stringify({ u1: ['entry-1'] }));
     freshModules();
     const cancel = jest.fn(async () => ({ outcome: 'cancelled' }));
-    await expect(api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn())).resolves.toBe(true);
+    await expect(api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn())).resolves.toEqual(['entry-1']);
     expect(cancel).toHaveBeenCalledWith('entry-1', null);
     await api.owedEntryDeleteCancelsWritten();
     expect(JSON.parse(mockStored.get(KEY) ?? '{}')).toEqual({});
@@ -323,7 +323,7 @@ describe('owed entry delete cancels (GOO-1040)', () => {
     const cancel = jest.fn(async (id: string) =>
       Promise.reject(id === 'entry-1' ? new Error('session_mismatch [code=28000]') : other),
     );
-    await expect(api.flushOwedEntryDeleteCancels('u1', cancel, reportError)).resolves.toBe(false);
+    await expect(api.flushOwedEntryDeleteCancels('u1', cancel, reportError)).resolves.toEqual([]);
     expect(api.owedEntryDeleteCancels('u1').sort()).toEqual(['entry-1', 'entry-2']);
     expect(reportError).toHaveBeenCalledTimes(1);
     expect(reportError).toHaveBeenCalledWith(other);
@@ -333,17 +333,26 @@ describe('owed entry delete cancels (GOO-1040)', () => {
 
   it('sends nothing when nothing is owed', async () => {
     const cancel = jest.fn();
-    await expect(api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn())).resolves.toBe(false);
+    await expect(api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn())).resolves.toEqual([]);
     expect(cancel).not.toHaveBeenCalled();
   });
 
-  it('says whether any cancel it sent went through', async () => {
+  // GOO-1053: the ids, so the store can re-read an entry it holds outside the feed.
+  it('answers the entries whose cancel went through', async () => {
     api.oweEntryDeleteCancel('u1', 'entry-1');
     const failing = jest.fn(async () => Promise.reject(new Error('offline')));
-    await expect(api.flushOwedEntryDeleteCancels('u1', failing, jest.fn())).resolves.toBe(false);
+    await expect(api.flushOwedEntryDeleteCancels('u1', failing, jest.fn())).resolves.toEqual([]);
     api.oweEntryDeleteCancel('u1', 'entry-2');
     const cancel = jest.fn(async (id: string) => (id === 'entry-1' ? Promise.reject(new Error('offline')) : {}));
-    await expect(api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn())).resolves.toBe(true);
+    await expect(api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn())).resolves.toEqual(['entry-2']);
+  });
+
+  it('answers an entry once, however many of its stamps were cancelled', async () => {
+    api.oweEntryDeleteCancel('u1', 'entry-1', 's-a');
+    api.oweEntryDeleteCancel('u1', 'entry-1', 's-b');
+    const cancel = jest.fn(async () => ({ outcome: 'cancelled' }));
+    await expect(api.flushOwedEntryDeleteCancels('u1', cancel, jest.fn())).resolves.toEqual(['entry-1']);
+    expect(cancel).toHaveBeenCalledTimes(2);
   });
 
   it('skips an entry a new delete took over after the flush started', async () => {

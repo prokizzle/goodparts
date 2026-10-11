@@ -318,6 +318,23 @@ describe('journalStore.loadAll and owed entry delete cancels', () => {
     expect(loadAll).toHaveBeenCalledTimes(1);
   });
 
+  // GOO-1053: loadAll never reaches an entry held outside the feed (GOO-1047), so a cleared stamp
+  // would keep showing on it until it was reopened.
+  it('re-reads each entry held outside the feed whose cancel went through, and only those', async () => {
+    oweEntryDeleteCancel('u1', 'entry-9');
+    oweEntryDeleteCancel('u1', 'entry-10');
+    mockCancelEntryDelete.mockResolvedValue({ outcome: 'cancelled' });
+    useJournalStore.setState({
+      loadAll,
+      // entry-9 is held outside the feed and cancelled; entry-12 is held but was owed nothing.
+      detachedEntries: { 'entry-9': { id: 'entry-9' } as FSEntry, 'entry-12': { id: 'entry-12' } as FSEntry },
+    });
+    void realLoadAll();
+    await new Promise(process.nextTick);
+    expect(loadAll).toHaveBeenCalledTimes(1);
+    expect(loadEntry.mock.calls).toEqual([['entry-9']]);
+  });
+
   it('does not load again when nothing was owed, every cancel failed, or the account changed', async () => {
     useJournalStore.setState({ loadAll });
     void realLoadAll();

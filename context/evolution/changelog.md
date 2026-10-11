@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-10-10 — The delete sweep counts from the latest begin; held entries re-read after cancels (GOO-1052, GOO-1053)
+
+- GOO-1052: `loadStampedEntries` also reads `entry_delete_latest_begins()` and sets
+  `StampedEntry.lastBegunAt`. `isSweepDue` takes the entry and counts the grace from the later of
+  `deletingAt` and `lastBegunAt`, so a kept delete the user began again on an old stamp is not
+  re-run and cancelled at once. A server without the RPC (`PGRST202`) counts from `deletingAt`, as
+  before. The sweep reads the list again before each entry and takes each at most once, so a begin
+  made while it worked through earlier entries is seen and an entry no longer stamped is skipped.
+- GOO-1053: `flushOwedEntryDeleteCancels` answers the entry ids whose cancel went through instead
+  of a boolean. The store's reload after a flush (`reloadAfterEntryDeleteCancels`, from `loadAll`
+  and the sweep) re-reads each of those held outside the feed (GOO-1047), so its cleared stamp
+  shows.
+- Decision 038 explains both. No copy, no native change; the fingerprint is unchanged.
+
 ## 2026-10-11 — The provider sentence is on (GOO-1046)
 
 - `DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED` is `true` (Nick, 2026-10-11). `partialDeletionMessage`

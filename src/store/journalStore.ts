@@ -141,6 +141,15 @@ async function refreshDetachedEntry(get: () => JournalState, entryId: string): P
   }
 }
 
+/**
+ * The reload after owed delete cancels went through (GOO-1040): the journal, and each cancelled
+ * entry held outside the feed, which loadAll never reaches, so its cleared stamp shows (GOO-1053).
+ */
+function reloadAfterEntryDeleteCancels(get: () => JournalState, cancelledEntryIds: readonly string[]): void {
+  void get().loadAll();
+  for (const entryId of cancelledEntryIds) void refreshDetachedEntry(get, entryId);
+}
+
 export const useJournalStore = create<JournalState>((set, get) => ({
   uid: null, isAuthenticated: false, isLoading: true, isAnonymous: false, posthogAliasPrevious: false,
   loadsApplied: 0,
@@ -671,8 +680,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         uid,
         (entryId, stamp) => sb.cancelEntryDelete(entryId, uid, stamp),
         (error) => Sentry.captureException(error, { tags: { flow: 'entryDelete' } }),
-      ).then((anySent) => {
-        if (anySent && session.isCurrent()) void get().loadAll();
+      ).then((cancelled) => {
+        if (cancelled.length > 0 && session.isCurrent()) reloadAfterEntryDeleteCancels(get, cancelled);
       });
     }
     // Taken before any await, so the order is the order the loads started in (GOO-523).
@@ -737,7 +746,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
             epoch: get().sessionEpoch,
             isCurrent: session.isCurrent,
             deleteEntry: (entryId, options) => get().deleteEntry(entryId, options),
-            reload: () => void get().loadAll(),
+            reload: (cancelled) => reloadAfterEntryDeleteCancels(get, cancelled),
           });
         }
         return;

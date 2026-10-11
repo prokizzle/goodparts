@@ -25,8 +25,17 @@
  * cancel owed with no token outlives the moment it was meant for, and a flush could send it after
  * another phone's begin had taken the stamp over.
  *
- * Entries run one at a time, oldest stamp first. One a delete on this phone is running is skipped,
- * and the sweep stops once the account is no longer current; a cancel it cannot send then is owed
+ * The grace counts from the stamp's latest begin (GOO-1052). deleting_at keeps the first begin's
+ * time, which the backend's 24 h backstop and its 48 h cap count from (GOO-1050), so a kept delete
+ * the user began again on an old stamp would already read as past the grace, and the sweep would
+ * cancel the stamp the user just left to retry. The server records each begin's time beside the
+ * stamp (entry_delete_latest_begins), and the backstop's own grace counts from it the same way; a
+ * database without that read counts from deleting_at, as before.
+ *
+ * Entries run one at a time, oldest stamp first, each at most once a sweep. The list is read again
+ * before each, so a delete begun while the sweep worked through earlier entries (here or on another
+ * phone) is seen with its fresh begin, and an entry no longer stamped is passed over. One a delete
+ * on this phone is running is skipped, and the sweep stops once the account is no longer current; a cancel it cannot send then is owed
  * to that account. Missing RPCs stop it at once. No prompt and no copy: results reach the user only
  * through the journal reloads the store already does. Breadcrumbs carry an outcome and an entry id.
  *
@@ -50,6 +59,8 @@ export interface StampedEntry {
   id: string;
   status: string;
   deletingAt: Date;
+  /** The stamp's latest begin, when the server answers it (GOO-1052). */
+  lastBegunAt?: Date;
   entryKeys?: EntryTakeKeys;
 }
 
@@ -63,7 +74,7 @@ export type EntryDeleteSweepBreadcrumb =
   | 'unavailable';
 
 export interface EntryDeleteSweepDeps {
-  /** The account's stamped entries, read from the server. */
+  /** The account's stamped entries, read from the server, again before each entry. */
   loadStamped: () => Promise<StampedEntry[]>;
   /** Whether the session the sweep started in is still current. */
   isCurrent: () => boolean;
@@ -80,8 +91,10 @@ export interface EntryDeleteSweepDeps {
   reportError: (error: unknown) => void;
 }
 
-export function isSweepDue(deletingAt: Date, nowMs: number): boolean {
-  return nowMs - deletingAt.getTime() >= ENTRY_DELETE_SWEEP_GRACE_MS + ENTRY_DELETE_SWEEP_SKEW_ALLOWANCE_MS;
+/** Due once the stamp and its latest begin are both older than the grace. */
+export function isSweepDue(entry: Pick<StampedEntry, 'deletingAt' | 'lastBegunAt'>, nowMs: number): boolean {
+  const since = Math.max(entry.deletingAt.getTime(), entry.lastBegunAt?.getTime() ?? Number.NEGATIVE_INFINITY);
+  return nowMs - since >= ENTRY_DELETE_SWEEP_GRACE_MS + ENTRY_DELETE_SWEEP_SKEW_ALLOWANCE_MS;
 }
 
 type AfterRedelete = 'done' | 'cancel' | 'defer' | 'stop';
@@ -138,22 +151,30 @@ async function sweepOne(entry: StampedEntry, deps: EntryDeleteSweepDeps): Promis
   return 'next';
 }
 
-/** 'deferred' when an entry was left for a later sweep of the session (a plan refusal). */
-export async function sweepStampedEntries(deps: EntryDeleteSweepDeps): Promise<'done' | 'deferred'> {
-  let stamped: StampedEntry[];
-  try {
-    stamped = await deps.loadStamped();
-  } catch (e) {
-    deps.reportError(e);
-    return 'done';
-  }
+/** The oldest due stamp not yet taken this sweep, from a fresh read; null when none is left. */
+async function nextDue(deps: EntryDeleteSweepDeps, taken: ReadonlySet<string>): Promise<StampedEntry | null> {
+  const stamped = await deps.loadStamped();
   const nowMs = deps.now();
   const due = stamped
-    .filter((entry) => isSweepDue(entry.deletingAt, nowMs))
+    .filter((entry) => !taken.has(entry.id) && isSweepDue(entry, nowMs))
     .sort((a, b) => a.deletingAt.getTime() - b.deletingAt.getTime());
+  return due[0] ?? null;
+}
+
+/** 'deferred' when an entry was left for a later sweep of the session (a plan refusal). */
+export async function sweepStampedEntries(deps: EntryDeleteSweepDeps): Promise<'done' | 'deferred'> {
+  let taken: ReadonlySet<string> = new Set();
   let deferred = false;
-  for (const entry of due) {
-    if (!deps.isCurrent()) break;
+  while (deps.isCurrent()) {
+    let entry: StampedEntry | null;
+    try {
+      entry = await nextDue(deps, taken);
+    } catch (e) {
+      deps.reportError(e);
+      break;
+    }
+    if (entry === null || !deps.isCurrent()) break;
+    taken = new Set([...taken, entry.id]);
     if (deps.isInFlight(entry.id)) {
       deps.breadcrumb('skipped_in_flight', entry.id);
       continue;

@@ -59,12 +59,25 @@ describe('isSweepDue', () => {
   it('waits out the grace and the clock-skew allowance, measured against the server stamp', () => {
     const grace = api.ENTRY_DELETE_SWEEP_GRACE_MS + api.ENTRY_DELETE_SWEEP_SKEW_ALLOWANCE_MS;
     expect(api.ENTRY_DELETE_SWEEP_GRACE_MS).toBe(10 * MIN);
-    expect(api.isSweepDue(new Date(NOW - grace), NOW)).toBe(true);
-    expect(api.isSweepDue(new Date(NOW - grace + 1), NOW)).toBe(false);
+    expect(api.isSweepDue({ deletingAt: new Date(NOW - grace) }, NOW)).toBe(true);
+    expect(api.isSweepDue({ deletingAt: new Date(NOW - grace + 1) }, NOW)).toBe(false);
   });
 
   it('never sweeps a stamp that reads as in the future (a slow device clock): it waits', () => {
-    expect(api.isSweepDue(new Date(NOW + 30 * MIN), NOW)).toBe(false);
+    expect(api.isSweepDue({ deletingAt: new Date(NOW + 30 * MIN) }, NOW)).toBe(false);
+  });
+
+  // GOO-1052: deleting_at keeps the first begin (the backstop counts from it), so a delete begun
+  // again on an old stamp would already read as past the grace.
+  it('counts the grace from the latest begin when the stamp was begun again since', () => {
+    const grace = api.ENTRY_DELETE_SWEEP_GRACE_MS + api.ENTRY_DELETE_SWEEP_SKEW_ALLOWANCE_MS;
+    const old = new Date(NOW - 2 * 24 * 60 * MIN);
+    expect(api.isSweepDue({ deletingAt: old, lastBegunAt: new Date(NOW - grace + 1) }, NOW)).toBe(false);
+    expect(api.isSweepDue({ deletingAt: old, lastBegunAt: new Date(NOW - grace) }, NOW)).toBe(true);
+  });
+
+  it('counts from the stamp when the latest begin reads as earlier (a stamp from before the record)', () => {
+    expect(api.isSweepDue({ deletingAt: new Date(NOW - 3 * MIN), lastBegunAt: new Date(NOW - 90 * MIN) }, NOW)).toBe(false);
   });
 });
 
@@ -204,6 +217,70 @@ describe('sweepStampedEntries', () => {
     await api.sweepStampedEntries(d);
     expect(d.oweCancel).toHaveBeenCalledWith('a', 's-kept');
     expect(d.sendOwedCancels).not.toHaveBeenCalled();
+  });
+
+  // GOO-1052: a kept delete the user began again keeps its old deleting_at; its latest begin is fresh.
+  it('leaves an old stamp the user began again within the grace alone', async () => {
+    const d = deps({ loadStamped: jest.fn(async () => [stamped('a', 2 * 24 * 60, { lastBegunAt: new Date(NOW - 3 * MIN) })]) });
+    await api.sweepStampedEntries(d);
+    expect(d.redelete).not.toHaveBeenCalled();
+    expect(d.oweCancel).not.toHaveBeenCalled();
+  });
+
+  // GOO-1052: the list is read again before each entry, so a delete begun (on this phone or another)
+  // while the sweep worked through earlier entries is seen, not its stale first read.
+  it('skips an entry begun again while the sweep worked on an earlier one', async () => {
+    let rebegun = false;
+    const d = deps({
+      loadStamped: jest.fn(async () => [
+        stamped('old', 90),
+        stamped('b', 60, rebegun ? { lastBegunAt: new Date(NOW) } : {}),
+      ]),
+      redelete: jest.fn(async (entry: StampedEntry) => {
+        if (entry.id === 'old') rebegun = true;
+        return KEPT;
+      }),
+    });
+    await api.sweepStampedEntries(d);
+    expect((d.redelete as jest.Mock).mock.calls.map(([entry]) => entry.id)).toEqual(['old']);
+    expect(d.oweCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips an entry whose stamp is gone by the time the sweep reaches it', async () => {
+    let first = true;
+    const d = deps({
+      loadStamped: jest.fn(async () => {
+        const list = first ? [stamped('old', 90), stamped('b', 60)] : [];
+        first = false;
+        return list;
+      }),
+    });
+    await api.sweepStampedEntries(d);
+    expect((d.redelete as jest.Mock).mock.calls.map(([entry]) => entry.id)).toEqual(['old']);
+  });
+
+  it('runs each entry at most once in a sweep, even when its stamp still stands after', async () => {
+    const d = deps({
+      loadStamped: jest.fn(async () => [stamped('a', 60), stamped('b', 30)]),
+      redelete: jest.fn(async () => Promise.reject(new Error('offline'))),
+    });
+    await api.sweepStampedEntries(d);
+    expect((d.redelete as jest.Mock).mock.calls.map(([entry]) => entry.id)).toEqual(['a', 'b']);
+  });
+
+  it('reports a list it could not read again mid-sweep, and stops', async () => {
+    const failure = new Error('offline');
+    let reads = 0;
+    const d = deps({
+      loadStamped: jest.fn(async () => {
+        reads += 1;
+        if (reads > 1) throw failure;
+        return [stamped('a', 90), stamped('b', 60)];
+      }),
+    });
+    await api.sweepStampedEntries(d);
+    expect(d.reportError).toHaveBeenCalledWith(failure);
+    expect((d.redelete as jest.Mock).mock.calls.map(([entry]) => entry.id)).toEqual(['a']);
   });
 
   it('reports a stamped list it could not read, and does nothing else', async () => {

@@ -119,16 +119,41 @@ interface StampedEntryRow {
   audio_object_key?: string | null;
 }
 
-function toStampedEntry(row: StampedEntryRow): StampedEntry | null {
+interface LatestBeginRow {
+  entry_id: string;
+  begun_at: string;
+}
+
+/**
+ * When each stamp was last begun, in ms by entry id (GOO-1052). Empty on a database without the
+ * read: the sweep then counts from deleting_at, as before.
+ */
+async function loadLatestBegins(expectedUid: string): Promise<ReadonlyMap<string, number>> {
+  const { data, error } = await withExpectedCaller(supabase.rpc('entry_delete_latest_begins'), expectedUid);
+  if (error) {
+    if (isMissingRpcError(error)) return new Map();
+    throw fromPostgrestError(error);
+  }
+  return new Map(
+    ((data ?? []) as LatestBeginRow[]).flatMap((row) => {
+      const ms = timestampMs(row.begun_at);
+      return ms === null ? [] : [[row.entry_id, ms] as const];
+    }),
+  );
+}
+
+function toStampedEntry(row: StampedEntryRow, latestBegins: ReadonlyMap<string, number>): StampedEntry | null {
   // Postgres sends microseconds, which Hermes' Date refuses; timestampMs cuts them to ms.
   const ms = timestampMs(row.deleting_at);
   if (ms === null) return null;
   const deletingAt = new Date(ms);
+  const latestBegin = latestBegins.get(row.id);
   const keyed = row.client_submit_key || row.audio_object_key;
   return {
     id: row.id,
     status: row.status,
     deletingAt,
+    ...(latestBegin === undefined ? {} : { lastBegunAt: new Date(latestBegin) }),
     ...(keyed
       ? { entryKeys: { clientSubmitKey: row.client_submit_key ?? null, audioObjectKey: row.audio_object_key ?? null } }
       : {}),
@@ -139,17 +164,20 @@ function toStampedEntry(row: StampedEntryRow): StampedEntry | null {
  * Every stamped entry of the account (GOO-1040 launch sweep, entryDeleteSweep), not only the feed's
  * loaded pages. RLS scopes the rows to the session's account, so it reads nothing unless that is
  * `expectedUid`. A database without the column has no stamps. The submit keys travel along, so a
- * re-run delete can settle the entry's held takes (entryDeleteTakeLink).
+ * re-run delete can settle the entry's held takes (entryDeleteTakeLink), and so do the stamps' latest
+ * begins, which the sweep's grace counts from.
  */
 export async function loadStampedEntries(expectedUid: string): Promise<StampedEntry[]> {
   if ((await requireSupabaseSession()) !== expectedUid) return [];
-  const { data, error } = await supabase
-    .from('entries')
-    .select('id,status,deleting_at,client_submit_key,audio_object_key')
-    .not('deleting_at', 'is', null);
+  const [{ data, error }, latestBegins] = await Promise.all([
+    supabase.from('entries').select('id,status,deleting_at,client_submit_key,audio_object_key').not('deleting_at', 'is', null),
+    loadLatestBegins(expectedUid),
+  ]);
   if (error) {
     if (isMissingDeleteStampColumnError(error)) return [];
     throw fromPostgrestError(error);
   }
-  return ((data ?? []) as StampedEntryRow[]).map(toStampedEntry).filter((e): e is StampedEntry => e !== null);
+  return ((data ?? []) as StampedEntryRow[])
+    .map((row) => toStampedEntry(row, latestBegins))
+    .filter((e): e is StampedEntry => e !== null);
 }

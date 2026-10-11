@@ -74,7 +74,8 @@ describe('startEntryDeleteSweep', () => {
     });
     // Under the re-run's own stamp token (GOO-1050).
     expect(mockCancel).toHaveBeenCalledWith('e1', 'u1', 's-kept');
-    expect(h.reload).toHaveBeenCalled();
+    // With the entry, so one held outside the feed is re-read too (GOO-1053).
+    expect(h.reload).toHaveBeenCalledWith(['e1']);
     expect(owed.owedEntryDeleteCancels('u1')).toEqual([]);
     expect(mockBreadcrumb).toHaveBeenCalledWith(
       expect.objectContaining({ category: 'entryDelete', data: { outcome: 'cancelled', entryId: 'e1' } }),
@@ -88,6 +89,7 @@ describe('startEntryDeleteSweep', () => {
     await runtime.startEntryDeleteSweep(h);
     expect(mockCancel).toHaveBeenCalledWith('e0', 'u1', null);
     expect(h.reload).toHaveBeenCalledTimes(1);
+    expect(h.reload).toHaveBeenCalledWith(['e0']);
   });
 
   it('reloads nothing when no cancel went through, and reports what failed', async () => {
