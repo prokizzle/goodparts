@@ -37,6 +37,19 @@ import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { accountDataKey, useResetOnAccountChange } from '../../src/hooks/useResetOnAccountChange';
 import { useKeyedLoad } from '../../src/hooks/useKeyedLoad';
 import { captureSession } from '../../src/store/sessionScope';
+import * as Sentry from '@sentry/react-native';
+import { USE_SUPABASE } from '../../src/supabase/config';
+import { readRemainingLibraryRows } from '../../src/supabase/entryDeleteReviewReads';
+import { confirmDestructive } from '../../src/components/primitives/confirmDestructive';
+import { addAppBreadcrumb } from '../../src/services/sentry';
+import { isPersonDeleteUnavailable } from '../../src/services/personDeleteAvailability';
+import { deleteLibraryItems, libraryDeleteDeps, reloadAfterLibraryDelete } from '../../src/services/libraryDelete';
+import {
+  DELETE_PERSON_COPY,
+  deletePersonConfirmBody,
+  deletePersonConfirmTitle,
+  deletePersonFailure,
+} from '../../src/components/journal/libraryDeleteCopy';
 
 type Appearance = { entryId: string; context: string | null; createdAt: string | null };
 
@@ -67,6 +80,9 @@ export default function MentionDetail() {
   const loadRelatedParts = useJournalStore((s) => s.loadRelatedParts);
   const renamePerson = useJournalStore((s) => s.renamePerson);
   const mergePersons = useJournalStore((s) => s.mergePersons);
+  const deletePerson = useJournalStore((s) => s.deletePerson);
+  const deletePart = useJournalStore((s) => s.deletePart);
+  const loadAll = useJournalStore((s) => s.loadAll);
   const mentions = useJournalStore((s) => s.mentions);
 
   // Direct-fetch result keyed by id, so a stale fetch can't show for another mention.
@@ -107,6 +123,8 @@ export default function MentionDetail() {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [pickingRelationship, setPickingRelationship] = useState(false);
+  // Set when a delete found the database without delete_person; the flag module holds it for the run.
+  const [deleteUnavailableSeen, setDeleteUnavailableSeen] = useState(false);
   // GOO-918: a name or a relationship is never sent without the collection grant.
   const collection = useCollectionGrant();
   // The rename RPC can still be in flight when the user swipes back, and setState on an
@@ -255,6 +273,63 @@ export default function MentionDetail() {
     } finally {
       if (mounted.current) setBusy(false);
     }
+  };
+
+  const personName = mention.name || mention.canonicalName;
+  // GOO-1041: people only (the words say "your people"), on Supabase, while delete_person exists.
+  const showDeletePerson =
+    USE_SUPABASE && mention.type === 'person' && !deleteUnavailableSeen && !isPersonDeleteUnavailable();
+
+  const onDeletePerson = () => {
+    if (busy) return;
+    const personId = mention.id;
+    const nameAtOffer = personName;
+    // Captured as the confirm opens, as the entry delete does: the Alert can be answered after an
+    // account switch, and this person id belongs to the account it was offered in.
+    const offeredIn = captureSession(() => useJournalStore.getState().sessionIdentity());
+    confirmDestructive({
+      title: deletePersonConfirmTitle(nameAtOffer),
+      message: deletePersonConfirmBody(nameAtOffer),
+      confirmLabel: DELETE_PERSON_COPY.confirmLabel,
+      onConfirm: () => {
+        if (!offeredIn.isCurrent()) return;
+        void (async () => {
+          setBusy(true);
+          // Deletes, then reads the server again: only a person the read no longer finds counts.
+          const deps = libraryDeleteDeps(
+            { deletePart, deletePerson, loadAll: () => loadAll() },
+            offeredIn.uid,
+            readRemainingLibraryRows,
+          );
+          const outcome = await deleteLibraryItems([{ kind: 'person', id: personId }], deps);
+          if (mounted.current) setBusy(false);
+          if (!offeredIn.isCurrent()) return;
+          // Counts only: never the name.
+          addAppBreadcrumb('library', 'person delete', {
+            deleted: outcome.deleted,
+            failed: outcome.failed,
+            unavailable: outcome.unavailable,
+          });
+          for (const e of outcome.errors) Sentry.captureException(e, { tags: { flow: 'personDelete' } });
+          if (outcome.unavailable > 0) {
+            // The database predates delete_person: hide the row and say nothing.
+            if (mounted.current) setDeleteUnavailableSeen(true);
+            return;
+          }
+          if (outcome.deleted > 0) {
+            // No alert: leaving is the receipt. Leave before the reload, which drops the person
+            // from the store and would show this screen's "not found" state first.
+            if (mounted.current) router.back();
+          } else if (mounted.current) {
+            // A back swipe while the delete ran: no failure over an unrelated screen.
+            Alert.alert(deletePersonFailure(nameAtOffer));
+          }
+          // One bounded reload, after: the delete itself did not reload.
+          const reloadError = await reloadAfterLibraryDelete(deps);
+          if (reloadError) Sentry.captureException(reloadError, { tags: { flow: 'personDelete' } });
+        })();
+      },
+    });
   };
 
   return (
@@ -517,6 +592,21 @@ export default function MentionDetail() {
             )}
           </View>
         )}
+
+        {/* Last on the screen, as part management's delete is (GOO-1041). */}
+        {showDeletePerson ? (
+          <TouchableOpacity
+            activeOpacity={ActiveOpacity}
+            onPress={onDeletePerson}
+            disabled={busy}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy, busy }}
+            style={[styles.deleteRow, { borderColor: colors.hairline }]}
+          >
+            <GoodPartsIcon name="alert" size={18} color={colors.error} />
+            <Text style={[styles.deleteRowText, { color: colors.errorText }]}>{DELETE_PERSON_COPY.actionLabel}</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
     </ScrollView>
   );
@@ -616,4 +706,16 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
       color: colors.textSecondary,
     },
     cap: { textAlign: 'center', paddingTop: Spacing.xs },
+    deleteRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.md,
+      marginTop: Spacing.xxl,
+      minHeight: HitTarget,
+      paddingVertical: Spacing.md,
+      paddingHorizontal: Spacing.md,
+      borderRadius: Radius.lg,
+      borderWidth: 1,
+    },
+    deleteRowText: { flex: 1, fontFamily: Typography.headline.fontFamily, fontSize: 15 },
   });

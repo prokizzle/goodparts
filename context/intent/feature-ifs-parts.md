@@ -38,7 +38,9 @@ fails. Empty and failed system loads both say “Not enough yet”; empty part s
 **Naming.** The user can rename a part. They can also ask the app to suggest names for it,
 grounded in that part's own entries rather than generic; suggestions need at least one entry
 to draw on, and a suggestion that collides with an existing part's name offers to merge
-instead. A part can be deleted.
+instead. A part can be deleted. After an entry is deleted, the app can offer to delete the parts
+that came only from that entry and that the user never shaped (see
+[Privacy Controls](feature-privacy-controls.md), GOO-1041).
 
 **Duplicates.** The app notices when two parts look like the same voice under different
 names and says so — on the journal, so it is actionable without going looking, and in parts
@@ -85,6 +87,9 @@ distinction the user may have wanted.
   and in parts management, with merge and dismiss.
 - A merge can be undone immediately after it happens.
 - A part can be deleted.
+- After a confirmed entry delete, only parts no other entry links and the user never shaped
+  (a description they wrote, or one not proven to be the model's, a verdict on a relationship,
+  a confirmed suggestion) are offered for review, and nothing is deleted unless the user chooses.
 - Opening an analyzed entry lists the parts found in it, each linking to the part.
 - A part opened from an entry displays correctly even when it is not among the parts already
   loaded for the catalog.

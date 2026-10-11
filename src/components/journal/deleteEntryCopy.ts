@@ -13,12 +13,13 @@
  * the web flag ENTRY_DELETE_COPY_REVIEWED (apps/goodparts-web/src/lib/entry-delete-copy.ts).
  *
  * What the words must and must not say (GRK-10 amendments):
- *   - never that parts or people get reviewed, and never "everything drawn from it";
+ *   - never that parts or people are deleted on their own, and never "everything drawn from it": a
+ *     part or person goes only when the user chooses, from the review a confirmed delete may offer
+ *     (GOO-1041) or from its own page;
  *   - the provider sentence only when a provider copy's erase is requested and unconfirmed;
  *   - a partial or kept result lists what was not confirmed, and never says "gone" for it;
  *   - a refusal names the action that clears it.
  */
-import { PRIVACY_EMAIL } from '../../services/privacyRequestCopy';
 import type { EntryDeleteAnswer, EntryDeleteArtifact } from '../../services/entryDeleteAnswer';
 import type { EntryDeleteResult } from '../../services/entryDeleteFlow';
 
@@ -32,8 +33,8 @@ export const DELETE_ENTRY_COPY = {
   confirmMessage:
     'This removes the entry, its recording and transcript, and the insights and prompts that cite or quote it, then checks each is gone. ' +
     'Part and person summaries will refresh. ' +
-    'Parts and people it mentioned stay until you change them. ' +
-    `To remove a person, use Make a privacy request in Settings or email ${PRIVACY_EMAIL}.` +
+    'Parts and people it mentioned stay. If some came only from this entry, you may be offered a review afterwards to keep or delete them. ' +
+    'To delete a person at any time, open them and choose Delete Person.' +
     '\n\nDatabase backups clear within 7 days.',
   providerDisclosure:
     'Our transcription provider may still hold a copy of this recording until its own retention period ends. We’ll ask it to delete it where we can.',

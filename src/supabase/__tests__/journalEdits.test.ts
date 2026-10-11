@@ -15,8 +15,10 @@ jest.mock('../config', () => ({
   requireSupabaseSession: () => mockFake.requireSession(),
 }));
 
+import { PersonDeleteUnavailableError } from '../../services/personDeleteAvailability';
 import {
   deletePart,
+  deletePerson,
   getPartDepthConsent,
   getUndoableMerge,
   mergeParts,
@@ -48,6 +50,7 @@ describe('every edit needs a session', () => {
     ['suggestPartNames', () => suggestPartNames('p1')],
     ['renamePart', () => renamePart('p1', 'Critic')],
     ['deletePart', () => deletePart('p1')],
+    ['deletePerson', () => deletePerson('m1', 'u1')],
     ['mergeParts', () => mergeParts('p1', 'p2')],
     ['renamePerson', () => renamePerson('m1', 'Sam')],
     ['updatePersonRelationship', () => updatePersonRelationship('m1', 'sister')],
@@ -69,6 +72,7 @@ describe('every edit surfaces the server error with its diagnostics', () => {
     ['suggestPartNames', fn('suggest-part-names'), () => suggestPartNames('p1')],
     ['renamePart', rpc('rename_part'), () => renamePart('p1', 'Critic')],
     ['deletePart', rpc('delete_part'), () => deletePart('p1')],
+    ['deletePerson', rpc('delete_person'), () => deletePerson('m1', 'u1')],
     ['mergeParts', rpc('merge_parts'), () => mergeParts('p1', 'p2')],
     ['renamePerson', rpc('rename_person'), () => renamePerson('m1', 'Sam')],
     ['updatePersonRelationship', rpc('update_person_relationship'), () => updatePersonRelationship('m1', null)],
@@ -230,6 +234,31 @@ describe('deletePart', () => {
   it('deletes the part', async () => {
     await expect(deletePart('p1')).resolves.toBeUndefined();
     expect(onlyCall(rpc('delete_part')).args).toEqual([{ p_part_id: 'p1' }]);
+  });
+});
+
+describe('deletePerson', () => {
+  it('deletes the person as the stated caller', async () => {
+    await expect(deletePerson('m1', 'u1')).resolves.toBeUndefined();
+    const call = onlyCall(rpc('delete_person'));
+    expect(call.args).toEqual([{ p_person_id: 'm1' }]);
+    expect(callerHeader(call)).toBe('u1');
+  });
+
+  it('states no caller when it has none', async () => {
+    await deletePerson('m1');
+    expect(onlyCall(rpc('delete_person')).ops).toEqual([]);
+  });
+
+  // The app can ship before the migration: a missing function hides the action, never an error.
+  it.each(['PGRST202', '42883'])('reports a database without delete_person (%s) as unavailable', async (code) => {
+    mockFake.on(rpc('delete_person'), { error: { message: 'Could not find the function', code } });
+    await expect(deletePerson('m1', 'u1')).rejects.toBeInstanceOf(PersonDeleteUnavailableError);
+  });
+
+  it('surfaces person_not_found as the failure it is', async () => {
+    mockFake.on(rpc('delete_person'), { error: { message: 'person_not_found', code: 'P0002' } });
+    await expect(deletePerson('m1', 'u1')).rejects.toThrow('person_not_found [code=P0002]');
   });
 });
 

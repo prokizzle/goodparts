@@ -1072,10 +1072,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // renders as the empty state the caller already handles rather than a new one.
     return session.isCurrent() ? suggestions : { suggestions: [], source: 'insufficient' };
   },
-  deletePart: async (partId) => {
+  // delete_part takes the account from auth.uid() and reads no expected-caller header, so the pin
+  // is this check before the send (GOO-1041), as the review's deletes run in turn across reloads.
+  deletePart: async (partId, expectedUid, options) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
+    const session = captureSession(() => get().sessionIdentity());
+    expectedUidForSession(session.uid, expectedUid);
     await sb.deletePart(partId);
-    await get().loadAll();
+    if (options?.reload !== false && session.isCurrent()) await get().loadAll();
   },
   mergeParts: async (primaryId, secondaryId, name, expectedUid) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');
@@ -1105,6 +1109,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     const session = captureSession(() => get().sessionIdentity());
     await sb.mergePersons(primaryId, secondaryId, expectedUidForSession(session.uid, expectedUid));
     if (session.isCurrent()) await get().loadAll();
+  },
+  // Same guards as mergePersons: the delete names the account it was offered to, and only that
+  // session reloads after it.
+  deletePerson: async (personId, expectedUid, options) => {
+    if (!USE_SUPABASE) throw new Error('Deleting a person requires the Supabase backend');
+    const session = captureSession(() => get().sessionIdentity());
+    await sb.deletePerson(personId, expectedUidForSession(session.uid, expectedUid));
+    if (options?.reload !== false && session.isCurrent()) await get().loadAll();
   },
   getUndoableMerge: async (primaryId) => {
     if (!USE_SUPABASE) throw new Error('Parts management requires the Supabase backend');

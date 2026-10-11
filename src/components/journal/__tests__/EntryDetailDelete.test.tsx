@@ -11,22 +11,37 @@ import EntryDetail from '../../../../app/entry/[id]';
 import { useJournalStore } from '../../../store/journalStore';
 import { DELETE_ENTRY_COPY, DELETE_ENTRY_STAMP_COPY, refusalMessage } from '../deleteEntryCopy';
 import type { EntryDeleteResult } from '../../../services/entryDeleteFlow';
+import { ENTRY_DELETE_REVIEW_COPY } from '../libraryDeleteCopy';
 
 const mockBack = jest.fn();
+const mockPush = jest.fn();
+const mockBreadcrumb = jest.fn();
+const mockReadFacts = jest.fn();
+const mockHandOff = jest.fn((_uid: string | null, _items: unknown[]) => '7');
+// GOO-1041: the review offer is the covered module's call; by default it offers nothing.
+const mockLoadReview = jest.fn(async (..._args: unknown[]) => ({ items: [] as unknown[], error: null as unknown }));
 let mockReviewed = true;
 let mockUseSupabase = true;
 let mockUnavailable = false;
 let mockFocused = true;
+let mockPersonDeleteUnavailable = false;
 const mockCollectionWithdrawnFor = jest.fn(async (_uid: string | null) => false);
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 'entry-1' }),
-  useRouter: () => ({ push: jest.fn(), back: mockBack, replace: jest.fn() }),
+  useRouter: () => ({ push: mockPush, back: mockBack, replace: jest.fn() }),
   useIsFocused: () => mockFocused,
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
-jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
+jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: (...args: unknown[]) => mockBreadcrumb(...args) }));
+jest.mock('../../../supabase/entryDeleteReviewReads', () => ({
+  readEntryDeleteReviewFacts: (...args: unknown[]) => mockReadFacts(...args),
+}));
+jest.mock('../../../services/entryDeleteReviewOffer', () => ({
+  loadEntryDeleteReview: (...args: unknown[]) => mockLoadReview(...args),
+  handOffReview: (uid: string | null, items: unknown[]) => mockHandOff(uid, items),
+}));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: Object.assign(jest.fn(), { getState: jest.fn() }) }));
 jest.mock('../../../theme/ThemeContext', () => {
   const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
@@ -47,6 +62,9 @@ jest.mock('../../../services/entryDeleteWithdrawal', () => ({
   collectionWithdrawnFor: (uid: string | null) => mockCollectionWithdrawnFor(uid),
 }));
 jest.mock('../../../services/entryDeleteAvailability', () => ({ isEntryDeleteUnavailable: () => mockUnavailable }));
+jest.mock('../../../services/personDeleteAvailability', () => ({
+  isPersonDeleteUnavailable: () => mockPersonDeleteUnavailable,
+}));
 // defineProperty, not a getter in a spread literal, which the spread helper reads once at mock time.
 jest.mock('../deleteEntryCopy', () => {
   const actual = { ...jest.requireActual('../deleteEntryCopy') };
@@ -137,7 +155,9 @@ beforeEach(() => {
   mockUseSupabase = true;
   mockUnavailable = false;
   mockFocused = true;
+  mockPersonDeleteUnavailable = false;
   mockCollectionWithdrawnFor.mockResolvedValue(false);
+  mockLoadReview.mockResolvedValue({ items: [], error: null });
   identity = { uid: 'u1', epoch: 1 };
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
@@ -521,5 +541,194 @@ describe('a session change', () => {
     await act(async () => fail(new Error('session_mismatch')));
     await waitFor(() => expect(lastMenu().disabled).toBe(false));
     expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+});
+
+describe('the review after a confirmed delete (GOO-1041)', () => {
+  const deleted: EntryDeleteResult = {
+    kind: 'deleted',
+    answer: { entryId: 'entry-1', outcome: 'deleted', refusal: null, artifacts: [] },
+    localKept: 0,
+  };
+  const ITEMS = [
+    { kind: 'part', id: 'p1', name: 'The Planner' },
+    { kind: 'person', id: 'm1', name: 'Rowan' },
+    { kind: 'person', id: 'm2', name: 'Sky' },
+  ];
+
+  function mountWithFindings(result: EntryDeleteResult) {
+    const state = mountStore(jest.fn().mockResolvedValue(result));
+    state.loadEntryParts = jest
+      .fn()
+      .mockResolvedValue([{ partId: 'p1', name: 'The Planner', roleCategory: 'manager', quote: null, sentiment: null }]);
+    state.loadEntryPersons = jest.fn().mockResolvedValue([
+      { personId: 'm1', name: 'Rowan', context: null },
+      { personId: null, name: 'Someone', context: null },
+    ]);
+    return state;
+  }
+
+  async function confirmOnceLoaded(): Promise<void> {
+    await render(<EntryDetail />);
+    // The parts and people load after the screen opens; the confirm reads them as it opens.
+    await screen.findByText('The Planner');
+    await confirmDelete();
+  }
+
+  it('hands the offer the result and the parts and people read when the confirm opened', async () => {
+    mountWithFindings(deleted);
+    await confirmOnceLoaded();
+    await waitFor(() => expect(mockLoadReview).toHaveBeenCalledTimes(1));
+    const [kind, candidates, read] = mockLoadReview.mock.calls[0] as [string, unknown, (c: unknown) => unknown];
+    expect(kind).toBe('deleted');
+    expect(candidates).toEqual({ partIds: ['p1'], personIds: ['m1'] });
+    // Its read is the server's, pinned to the account the delete was offered to.
+    read({ partIds: ['p1'], personIds: [] });
+    expect(mockReadFacts).toHaveBeenCalledWith({ partIds: ['p1'], personIds: [] }, 'u1');
+  });
+
+  it('adds Review parts and people beside the receipt’s own button, and opens the review with a token', async () => {
+    mockLoadReview.mockResolvedValue({ items: ITEMS, error: null });
+    mountWithFindings(deleted);
+    await confirmOnceLoaded();
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(2));
+    const [title, message, buttons] = alertSpy.mock.calls[1] as [string, string, AlertButton[]];
+    expect(title).toBe(DELETE_ENTRY_COPY.deletedTitle);
+    expect(message).toBe(DELETE_ENTRY_COPY.deletedMessage);
+    expect(buttons.map((b) => b.text)).toEqual(['OK', ENTRY_DELETE_REVIEW_COPY.offerLabel]);
+    expect(mockHandOff).toHaveBeenCalledWith('u1', ITEMS);
+    // Counts only: the rows carry names.
+    expect(mockBreadcrumb).toHaveBeenCalledWith('entryDelete', 'review offered', { parts: 1, people: 2 });
+    expect(mockBack).toHaveBeenCalledTimes(1);
+
+    buttons[1].onPress?.();
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/entry-delete-review', params: { token: '7' } });
+    expect(JSON.stringify(mockPush.mock.calls)).not.toContain('Rowan');
+  });
+
+  it('offers it after a delete with exceptions too, which is still a confirmed delete', async () => {
+    mockLoadReview.mockResolvedValue({ items: ITEMS, error: null });
+    mountWithFindings({ ...deleted, localKept: 1 });
+    await confirmOnceLoaded();
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(2));
+    const [title, , buttons] = alertSpy.mock.calls[1] as [string, string, AlertButton[]];
+    expect(title).toBe(DELETE_ENTRY_COPY.partialTitle);
+    expect(buttons.map((b) => b.text)).toEqual(['OK', ENTRY_DELETE_REVIEW_COPY.offerLabel]);
+  });
+
+  it('shows the plain receipt when there is nothing to review', async () => {
+    mountWithFindings(deleted);
+    await confirmOnceLoaded();
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(DELETE_ENTRY_COPY.deletedTitle, DELETE_ENTRY_COPY.deletedMessage),
+    );
+    expect(mockHandOff).not.toHaveBeenCalled();
+  });
+
+  it('shows the plain receipt and leaves a breadcrumb when the read failed', async () => {
+    mockLoadReview.mockResolvedValue({ items: [], error: new Error('offline') });
+    mountWithFindings(deleted);
+    await confirmOnceLoaded();
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(DELETE_ENTRY_COPY.deletedTitle, DELETE_ENTRY_COPY.deletedMessage),
+    );
+    expect(mockBreadcrumb).toHaveBeenCalledWith('entryDelete', 'review read failed', undefined, 'warning');
+  });
+
+  it('hands a kept result to the offer, which decides, and asks nothing for an inline one', async () => {
+    mountWithFindings({
+      kind: 'kept',
+      answer: { entryId: 'entry-1', outcome: 'kept', refusal: null, artifacts: [] },
+      recordingRemoved: false,
+    });
+    await confirmOnceLoaded();
+    await waitFor(() => expect(mockLoadReview).toHaveBeenCalledWith('kept', expect.anything(), expect.any(Function)));
+
+    jest.clearAllMocks();
+    alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mountWithFindings({ kind: 'refused', refusal: 'entry_in_flight', recordingRemoved: false } as EntryDeleteResult);
+    await confirmOnceLoaded();
+    expect(await screen.findByText(refusalMessage('entry_in_flight'))).toBeTruthy();
+    expect(mockLoadReview).not.toHaveBeenCalled();
+  });
+
+  // Review: the review read used to run with the deleted entry's screen still up, which showed
+  // its loading and "not found" states until the read answered.
+  it('leaves the screen before the review read answers', async () => {
+    let answer: (offer: { items: unknown[]; error: unknown }) => void = () => {};
+    mockLoadReview.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    mountWithFindings(deleted);
+    await confirmOnceLoaded();
+    await waitFor(() => expect(mockLoadReview).toHaveBeenCalledTimes(1));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    await act(async () => answer({ items: ITEMS, error: null }));
+    expect(alertSpy).toHaveBeenCalledTimes(2);
+    expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
+  // Review: a person-only review opened blank once delete_person was known missing.
+  it('offers no review when delete_person is missing and only people qualify', async () => {
+    mockPersonDeleteUnavailable = true;
+    mockLoadReview.mockResolvedValue({ items: ITEMS.filter((i) => i.kind === 'person'), error: null });
+    mountWithFindings(deleted);
+    await confirmOnceLoaded();
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(DELETE_ENTRY_COPY.deletedTitle, DELETE_ENTRY_COPY.deletedMessage),
+    );
+    expect(mockHandOff).not.toHaveBeenCalled();
+  });
+
+  it('offers only the parts when delete_person is missing', async () => {
+    mockPersonDeleteUnavailable = true;
+    mockLoadReview.mockResolvedValue({ items: ITEMS, error: null });
+    mountWithFindings(deleted);
+    await confirmOnceLoaded();
+    await waitFor(() => expect(mockHandOff).toHaveBeenCalledWith('u1', [ITEMS[0]]));
+    expect(mockBreadcrumb).toHaveBeenCalledWith('entryDelete', 'review offered', { parts: 1, people: 0 });
+  });
+
+  // Review: a delete confirmed before the parts and people loaded captured none, so no review.
+  it('reads the parts and people itself when the delete comes before they load, and waits for them', async () => {
+    const state = mountWithFindings(deleted);
+    const parts = state.loadEntryParts as jest.Mock;
+    let answerParts: (rows: unknown[]) => void = () => {};
+    // The screen's own read never answers; the delete's read answers when the test says.
+    parts
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockImplementationOnce(() => new Promise((resolve) => (answerParts = resolve)));
+    await render(<EntryDetail />);
+    await confirmDelete();
+    expect(state.deleteEntry).not.toHaveBeenCalled();
+    await act(async () =>
+      answerParts([{ partId: 'p1', name: 'The Planner', roleCategory: 'manager', quote: null, sentiment: null }]),
+    );
+    await waitFor(() => expect(mockLoadReview).toHaveBeenCalledTimes(1));
+    expect(state.deleteEntry).toHaveBeenCalledTimes(1);
+    expect(mockLoadReview.mock.calls[0][1]).toEqual({ partIds: ['p1'], personIds: ['m1'] });
+  });
+
+  it('still deletes, offering nothing, when that read fails', async () => {
+    const state = mountWithFindings(deleted);
+    (state.loadEntryParts as jest.Mock)
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockRejectedValueOnce(new Error('offline'));
+    await render(<EntryDetail />);
+    await confirmDelete();
+    await waitFor(() => expect(mockLoadReview).toHaveBeenCalledTimes(1));
+    expect(state.deleteEntry).toHaveBeenCalledTimes(1);
+    expect(mockLoadReview.mock.calls[0][1]).toEqual({ partIds: [], personIds: [] });
+  });
+
+  it('offers nothing when the account changed while the review was read', async () => {
+    mockLoadReview.mockImplementation(async () => {
+      identity = { uid: 'u2', epoch: 2 };
+      return { items: ITEMS, error: null };
+    });
+    mountWithFindings(deleted);
+    await confirmOnceLoaded();
+    await waitFor(() => expect(mockLoadReview).toHaveBeenCalled());
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(mockHandOff).not.toHaveBeenCalled();
   });
 });

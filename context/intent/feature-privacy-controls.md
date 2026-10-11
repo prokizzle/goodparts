@@ -190,6 +190,27 @@ JS engine.
 A person can delete one entry from its menu. The app checks that the entry, its recording and
 transcript, and the insights and prompts that cite or quote it are gone, and lists anything it
 couldn't confirm instead of calling it gone. Part and person summaries refresh. Parts and people
-stay until the person changes them. The action shows only while its copy is marked reviewed
+stay until the person changes them, deletes them, or deletes them from the review below. The action shows only while its copy is marked reviewed
 (`DELETE_ENTRY_COPY_REVIEWED`, true since Nick's approval of 2026-10-09 with App Compliance's
 GRK-13 edits), and decision 038 has the rules.
+
+### October 2026 review parts and people, and Delete Person (GOO-1041)
+
+After a confirmed entry delete (the "Entry deleted" receipt, with or without exceptions), the
+receipt can offer **Review parts and people**. It lists the parts and people that came only from
+the deleted entry: no other entry links them, and the user never shaped them by hand. A part is
+shaped by a description the user wrote, or one not proven to be the model's (an older part's
+`description_set_by` reads `model` by default, so `description_model_written_at` decides), a
+verdict on one of its relationships, or confirmation from a suggestion. A person is shaped by a
+relationship the user set, or a rename or merge. Only people are offered among mentions. What
+qualifies is read fresh from the server after the delete, never from the app's cached lists, and
+a failed read offers nothing.
+
+Nothing is chosen by default and nothing changes unless the user deletes. Each row can be kept,
+marked for delete, or opened to rename or merge it. Deleting asks first ("Delete {name}?" for one
+row, a count for several), deletes each row in turn under the account the review belongs to, and
+then checks with the server which are gone; anything still there is reported as not deleted.
+A person's own screen has **Delete Person**, with the same check. On a database without the person
+delete, people are left out, and no review is offered when only people would be in it. The words
+were approved by Nick on 2026-10-11; decision 038 has the rules.
+

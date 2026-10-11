@@ -312,6 +312,13 @@ function RootLayout() {
                       name="entry"
                       options={{ animation: "slide_from_right" }}
                     />
+                    {/* The review after a single-entry delete (GOO-1041), from the "Entry deleted"
+                    receipt. Rises like a sheet but is a pushed card, not a modal: its rows open
+                    part management and person detail, which must land above it. */}
+                    <Stack.Screen
+                      name="entry-delete-review"
+                      options={{ animation: "slide_from_bottom" }}
+                    />
                     <Stack.Screen
                       name="part"
                       options={{ animation: "slide_from_right" }}

@@ -29,6 +29,15 @@ entry, newest first and capped at the hundred most recent with a note when the c
 **Duplicates.** When two records look like the same person, the app says so at the top of the
 Mentions tab and offers to merge them into one.
 
+**Deleting a person (GOO-1041).** A person's screen ends with **Delete Person**. It asks first,
+naming them, and says what stays: what the user wrote, and insights, reflections and past prompts
+that may still mention them. It removes the person and their links to entries, then checks with
+the server that they are gone; only then does the screen close. If the check still finds them, the
+app says it couldn't delete them. Only people are offered, not pets, places or situations, which
+keep the privacy request. On a database without the delete, the row is hidden and nothing is said.
+After an entry is deleted, the app can also offer the people that came only from it (see
+[Privacy Controls](feature-privacy-controls.md)).
+
 **Elsewhere in the app.** An analyzed entry lists the people and places it mentioned, each
 with the context they came up in.
 
@@ -65,6 +74,9 @@ assumed.
   the part, and shows nothing there when there are none.
 - When two records look like the same person, the app surfaces the suggestion on the
   Mentions tab and can merge them into one.
+- A person can be deleted from their screen after a confirm that names them; the screen closes
+  only once the server no longer finds them, and a failure says so. Pets, places and situations
+  have no delete action.
 - Opening an analyzed entry lists the people and places found in it with their context.
 - A mention opened from an entry displays correctly even when it is not among the mentions
   already loaded for the collection.

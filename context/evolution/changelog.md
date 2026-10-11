@@ -1,5 +1,53 @@
 # Changelog
 
+## 2026-10-11 — Review parts and people after an entry delete, and Delete Person (GOO-1041, app half)
+
+- After a single-entry delete the flow confirmed (`kind: 'deleted'`: the "Entry deleted" and the
+  "with exceptions" receipts, never kept, refused, unknown, not started or unavailable), the receipt
+  gains a second button, "Review parts and people", beside its OK. It shows only when a fresh server
+  read (`supabase/entryDeleteReviewReads.ts`, plain selects under RLS, pinned to the account the
+  delete was offered to) finds a part or person that came only from that entry and was never shaped
+  by hand. The candidates are the entry's parts and people, read when the confirm opens. Any failed
+  read offers nothing. The pure rule is `services/entryDeleteReview.ts`; the offer and the in-memory
+  handoff to the screen are `services/entryDeleteReviewOffer.ts`.
+- New screen `app/entry-delete-review.tsx` (pushed card, `slide_from_bottom`): rows of name and kind
+  with Keep / Delete, nothing chosen by default; a row's name opens part management or person
+  detail, and the rows are read again on return. "Delete selected (N)" confirms, deletes each in
+  turn (parts through the store's `deletePart`, people through the new `deletePerson`), then one
+  read checks which are gone (`services/libraryDelete.ts`); any left shows the partial-failure
+  alert. "Keep all" closes. Sentry breadcrumbs carry counts only; no PostHog event.
+- Person detail gains a destructive "Delete Person" row at the bottom, for kind `person` on
+  Supabase. Confirm, `delete_person` with the expected-caller header, then a read that the person is
+  gone; on success the screen leaves with no alert, otherwise "We couldn't delete {name}. Please try
+  again." A database without `delete_person` (PGRST202 / 42883) hides the row and the review's people
+  for the run (`services/personDeleteAvailability.ts`), with no error shown.
+- Every string is the copy Nick approved on 2026-10-11, in `components/journal/libraryDeleteCopy.ts`,
+  pinned word for word by its test; "Part" and "Person" as row kinds are the only words outside that
+  set. No native change; OTA.
+- Copy (reviewed by the coordinator, 2026-10-11; Nick approves before merge): the entry-delete
+  confirm replaces "Parts and people it mentioned stay until you change them. To remove a person,
+  use Make a privacy request…" with "Parts and people it mentioned stay. If some came only from this
+  entry, you may be offered a review afterwards to keep or delete them. To delete a person at any
+  time, open them and choose Delete Person." The Delete Person confirm says "insights, reflections
+  and past prompts may still mention them".
+- PR #997 review: a part counts as shaped by hand when its description is the user's or is not
+  proven model-written (`description_model_written_at` null; the migration that added
+  `description_set_by` defaulted older parts to `model`), so the read selects both columns and
+  `description`. The store's `deletePart` takes `expectedUid` and checks the session before each
+  send, as `deletePerson` does. A delete confirmed before the entry's parts and people loaded reads
+  them itself, and the delete waits for that read; a failed read offers no review. The entry screen
+  leaves before the review read instead of after it, so it no longer flashes its loading and "not
+  found" states. People are dropped before deciding to offer when `delete_person` is known missing,
+  so a people-only review is not offered blank (`offerableItems`). One selected row is confirmed as
+  "Delete {name}?", never "Delete 1 parts and people?". The review's and person detail's failure
+  alerts no longer show after their screen closed. The privacy-controls, people and parts intents
+  describe Delete Person and the review.
+- PR #997 Sentry review: the deletes no longer reload the store each (`deletePart` and
+  `deletePerson` take `{ reload: false }`); the review and person detail run one reload after the
+  batch, bounded by `RELOAD_TIMEOUT_MS` (`reloadAfterLibraryDelete`), once busy has cleared and
+  after navigating, so a stalled reload cannot hold the screen busy and Delete Person no longer
+  flashes "Mention not found" before leaving. A reload that fails or times out is reported.
+
 ## 2026-10-11 — GoodParts 1.0.1 (store build)
 
 - `expo.version` goes from `1.0.0` to `1.0.1`. 1.0 (build 100, runtime `697f86bb`) was approved and
@@ -7,6 +55,42 @@
   kill switches, and the GRK-19 copy. 1.0.1 is built from main so App Store users get the current
   app. The version feeds the fingerprint, so 1.0.1 starts a new runtime. From then on, OTAs target
   1.0.1, and TestFlight build 102 (runtime `410079a8`) stops receiving them.
+
+## 2026-10-11 — Account-deletion manifest copy regenerated (GOO-1041 PR A)
+
+- `src/data/account-deletion-scope.json` lists `public.person_delete_fences.user_id` under the
+  account, regenerated from the backend manifest. The delete dialog's text is unchanged.
+
+## 2026-10-11 — Account-deletion manifest copy regenerated (GOO-1048)
+
+- `src/data/account-deletion-scope.json` lists `public.resynthesis_owed.user_id` under the
+  account, regenerated from the backend manifest. The delete dialog's text is unchanged.
+
+## 2026-10-10 — The delete sweep counts from the latest begin; held entries re-read after cancels (GOO-1052, GOO-1053)
+
+- GOO-1052: `loadStampedEntries` also reads `entry_delete_latest_begins()` and sets
+  `StampedEntry.lastBegunAt`. `isSweepDue` takes the entry and counts the grace from the later of
+  `deletingAt` and `lastBegunAt`, so a kept delete the user began again on an old stamp is not
+  re-run and cancelled at once. A server without the RPC (`PGRST202`) counts from `deletingAt`, as
+  before. The sweep reads the list again before each entry and takes each at most once, so a begin
+  made while it worked through earlier entries is seen and an entry no longer stamped is skipped.
+- GOO-1053: `flushOwedEntryDeleteCancels` answers the entry ids whose cancel went through instead
+  of a boolean. The store's reload after a flush (`reloadAfterEntryDeleteCancels`, from `loadAll`
+  and the sweep) re-reads each of those held outside the feed (GOO-1047), so its cleared stamp
+  shows.
+- Decision 038 explains both. No copy, no native change; the fingerprint is unchanged.
+
+## 2026-10-11 — The provider sentence is on (GOO-1046)
+
+- `DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED` is `true` (Nick, 2026-10-11). `partialDeletionMessage`
+  now appends the approved provider sentence by default, only when `providerCopiesUnconfirmed`.
+  User-visible, by OTA; no native change. Tests pin the default on and the flag-off path.
+
+## 2026-10-11 — The provider sentence is on (GOO-1046)
+
+- `DELETE_ACCOUNT_PROVIDER_COPY_REVIEWED` is `true` (Nick, 2026-10-11). `partialDeletionMessage`
+  now appends the approved provider sentence by default, only when `providerCopiesUnconfirmed`.
+  User-visible, by OTA; no native change. Tests pin the default on and the flag-off path.
 
 ## 2026-10-11 — Account-deletion manifest copy regenerated (GOO-1041 PR A)
 

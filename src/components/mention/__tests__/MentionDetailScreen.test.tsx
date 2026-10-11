@@ -43,6 +43,9 @@ const mockGate: {
 };
 jest.mock('../../../hooks/useCollectionGrant', () => ({ useCollectionGrant: () => mockGate }));
 jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
+// Off Supabase, so the person delete (GOO-1041) stays out of these tests: MentionDetailDelete has it.
+jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: false }));
+jest.mock('../../../supabase/entryDeleteReviewReads', () => ({ readRemainingLibraryRows: jest.fn() }));
 // Stubs that record the props they render with (GOO-787).
 const mockLetterButton = jest.fn((_props: unknown) => null);
 const mockRecentLetters = jest.fn((_props: unknown) => null);

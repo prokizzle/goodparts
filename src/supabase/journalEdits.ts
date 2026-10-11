@@ -1,7 +1,9 @@
 /** Editing the library: renaming, deleting and merging parts and people, and undoing a merge. Split out of journal.ts (GOO-743); import from './journal'. */
 import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
+import { isMissingRpcError } from './schemaErrors';
 import { fromPostgrestError } from '../utils/errors';
+import { PersonDeleteUnavailableError } from '../services/personDeleteAvailability';
 import { parseDepthConsentStatus, type DepthConsentStatus } from '../data/depthConsent';
 import { notifyDepthConsentChanged } from '../data/depthConsentChanged';
 
@@ -102,6 +104,21 @@ export async function deletePart(partId: string): Promise<void> {
   await requireSupabaseSession();
   const { error } = await supabase.rpc('delete_part', { p_part_id: partId });
   if (error) throw fromPostgrestError(error);
+}
+
+/** Delete a person (GOO-1041): the row and its links to entries; what was written stays. Pinned to
+ *  `expectedUid` like the other destructive library RPCs. A missing or another account's person
+ *  raises `person_not_found` (P0002). A database without the function throws
+ *  PersonDeleteUnavailableError, so the caller can hide the action instead of showing an error. */
+export async function deletePerson(personId: string, expectedUid?: string | null): Promise<void> {
+  await requireSupabaseSession();
+  const { error } = await withExpectedCaller(
+    supabase.rpc('delete_person', { p_person_id: personId }),
+    expectedUid,
+  );
+  if (!error) return;
+  if (isMissingRpcError(error)) throw new PersonDeleteUnavailableError();
+  throw fromPostgrestError(error);
 }
 
 /** Fold `secondaryId` into `primaryId` (the survivor). Optional merged name/desc.

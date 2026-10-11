@@ -265,6 +265,50 @@ is backend decision 032 (`begin_entry_delete`, `cancel_entry_delete`, `delete_en
   content or the storage key, which carries the uid (GOO-1016). No PostHog event is added.
 - **Admission.** `entry_deleted` now proves that no entry row exists, so it is in
   `PRE_INSERT_SERVER_REJECTIONS`. A take refused with it discards its upload.
+- **Review parts and people, and Delete Person (GOO-1041).** Decided by Nick, 2026-10-11.
+  - *When.* Only after a result of kind `deleted` (both receipts that say the entry is gone). The
+    entry screen takes the entry's part and person ids as the delete confirm opens: its own rows
+    once loaded, or otherwise a read it starts then, which the delete waits for, so a quick delete
+    still has them (a failed read offers no review). On a receipt that leaves, the screen leaves
+    first, so it never shows its loading and "not found" states while the review read runs. After
+    the delete it reads fresh facts for them from the server (`entryDeleteReviewReads.ts`): each
+    part row with `description`, `description_set_by` and `description_model_written_at`, how many
+    `entry_parts` still link it, any `part_relationships`
+    with a non-null `user_verdict`, any `part_suggestions` resolved to it; each person row with
+    `kind`, `relationship_set_by` and `name_aliases`, and how many `entry_persons` still name it.
+    Every read is pinned to the account the delete was offered to, and any failure offers nothing:
+    the store's lists are the top N and stale, so they are never consulted.
+  - *What qualifies* (`entryDeleteReview.ts`, pure): it still exists, nothing links it, and it was
+    not shaped by hand. A part is shaped by a user description, a user verdict on a relationship,
+    or confirmation from a suggestion. A description counts as the user's unless
+    `description_model_written_at` proves the model wrote it: the migration that added
+    `description_set_by` defaulted every existing part to `model`, the user's descriptions too, so
+    that column alone is not proof; a person by a user relationship or a rename (a non-empty
+    `name_aliases`, which a merge also writes). Only kind `person` is offered: the approved words
+    say "people". Parts first, then people, each by name.
+  - *The screen.* `app/entry-delete-review.tsx`, a pushed card so part management and person detail
+    open above it. Its rows arrive through process memory under a route token, never as params,
+    since they carry names. Nothing is chosen by default; Delete selected confirms (one row by its
+    name, "Delete {name}?", the approved person title; several by count), deletes each in turn, and
+    one read decides what went (`libraryDelete.ts`). Each delete names the account the review was
+    offered to: `delete_person` by its header, `delete_part` (which reads no header) by the store's
+    session check before the send, so an account switch between deletes stops the rest. No delete
+    reloads the store: once the check has decided, the screen closes (person detail leaves on a
+    success) and then reloads once for the batch, bounded by the store's reload deadline
+    (`reloadAfterLibraryDelete`), so a stalled reload never leaves the screen busy and a reload
+    never shows person detail's "not found" state before it leaves. A failure
+    alert is not shown once its screen has closed. A row the read still finds is a
+    failure even if its delete answered, and one it no longer finds counts as deleted even if its
+    delete threw. A failed check counts all as failures.
+  - *Delete Person.* Person detail's last row, people only, on Supabase. `delete_person` carries the
+    expected-caller header; the same delete-and-check runs, and success leaves the screen with no
+    alert. The backend PR adds the RPC (`person_not_found`, P0002, for a missing or another
+    account's person). A database without it hides the row and the review's people for the run,
+    silently, as `entryDeleteAvailability` does for the entry delete. The entry screen drops people
+    (`offerableItems`) before deciding to offer, so a review that would hold only people is not
+    offered.
+  - *Telemetry.* Breadcrumbs with counts only (`entryDelete` / `library`), errors to Sentry tagged
+    `personDelete` or `entryDeleteReview`. No names, no PostHog event.
 - **No native change.** Only `src/` and `app/` change, and the fingerprint is unchanged.
 
 ## Known gaps
@@ -289,6 +333,11 @@ is backend decision 032 (`begin_entry_delete`, `cancel_entry_delete`, `delete_en
     then finishes it.
 - Reflections on other entries may paraphrase the deleted one, and nothing records which ones did
   (owner decision Q1). The web copy says so.
+- A privacy request is no longer the only way to remove a person (GOO-1041): person detail has
+  Delete Person, and the review after an entry delete offers the people that came only from it.
+  Pets and places still have only the privacy request (Nick, 2026-10-11: people only for now). The
+  delete-entry confirm now names the review and Delete Person; the web copy follows in PR C, after
+  this OTA is verified, keeping the privacy request as the fallback for older installs.
 - The flag that hides the action after a missing RPC lives in process memory, so a relaunch
   tries again. The copy says so: close and reopen the app later.
 - Owed cancels persist across a relaunch (*Launch sweep*), except in a process whose read of the

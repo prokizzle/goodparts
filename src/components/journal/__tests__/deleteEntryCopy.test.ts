@@ -63,14 +63,19 @@ describe('the words themselves (GRK-10)', () => {
     expect(DELETE_ENTRY_COPY.confirmTitle).toBe('Delete this entry?');
     expect(DELETE_ENTRY_COPY.confirmMessage).toContain('insights and prompts that cite or quote it');
     expect(DELETE_ENTRY_COPY.confirmMessage).toContain('Part and person summaries will refresh.');
-    expect(DELETE_ENTRY_COPY.confirmMessage).toContain('Parts and people it mentioned stay until you change them.');
-    expect(DELETE_ENTRY_COPY.confirmMessage).toContain('Make a privacy request in Settings or email privacy@feelingmindful.com');
+    // GOO-1041: the review a confirmed delete may offer, and Delete Person.
+    expect(DELETE_ENTRY_COPY.confirmMessage).toContain(
+      'Parts and people it mentioned stay. If some came only from this entry, you may be offered a review afterwards to keep or delete them. ' +
+        'To delete a person at any time, open them and choose Delete Person.',
+    );
+    expect(DELETE_ENTRY_COPY.confirmMessage).not.toMatch(/until you change them/);
     expect(DELETE_ENTRY_COPY.confirmMessage).toMatch(/Database backups clear within 7 days\.$/);
   });
 
-  it('never says parts or people get reviewed, and never promises everything drawn from it', () => {
+  // GOO-1041: a review may be offered after a confirmed delete, but nothing goes on its own.
+  it('never says parts or people go on their own, and never promises everything drawn from it', () => {
     for (const text of EVERY_STRING()) {
-      expect(text).not.toMatch(/review/i);
+      expect(text).not.toMatch(/automatic/i);
       expect(text).not.toMatch(/everything/i);
     }
   });

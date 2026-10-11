@@ -44,6 +44,12 @@ import {
   summarizeEntryDeletion,
 } from '../../src/components/journal/deleteEntryCopy';
 import { useAnnounceOnEnter } from '../../src/hooks/useAnnounceOnEnter';
+import { addAppBreadcrumb } from '../../src/services/sentry';
+import { offerableItems, reviewCandidates, type ReviewCandidates } from '../../src/services/entryDeleteReview';
+import { isPersonDeleteUnavailable } from '../../src/services/personDeleteAvailability';
+import { handOffReview, loadEntryDeleteReview } from '../../src/services/entryDeleteReviewOffer';
+import { readEntryDeleteReviewFacts } from '../../src/supabase/entryDeleteReviewReads';
+import { ENTRY_DELETE_REVIEW_COPY } from '../../src/components/journal/libraryDeleteCopy';
 
 /** Shown when a retry failed for any reason other than the daily allowance. */
 const RETRY_GENERIC_MESSAGE = 'Couldn\u2019t restart the analysis. Check your connection and try again.';
@@ -57,6 +63,8 @@ type EntryPart = {
 };
 type EntryPerson = { personId: string | null; name: string; context: string | null };
 type EntryAnalysisRows = { parts: EntryPart[]; persons: EntryPerson[] };
+
+const NO_REVIEW_CANDIDATES: ReviewCandidates = { partIds: [], personIds: [] };
 
 export default function EntryDetail() {
   const { colors, type } = useTheme();
@@ -294,6 +302,16 @@ export default function EntryDetail() {
       entry.clientSubmitKey || entry.audioObjectKey
         ? { clientSubmitKey: entry.clientSubmitKey ?? null, audioObjectKey: entry.audioObjectKey ?? null }
         : undefined;
+    // The parts and people this entry named, read before the delete takes its links (GOO-1041). Only
+    // these are asked about afterwards, and only through a fresh server read. The screen's rows when
+    // they have loaded; otherwise read now, while the confirm is open, and awaited before the delete
+    // starts, so a quick delete still finds them. A failed read offers no review.
+    const candidatesAtOffer: Promise<ReviewCandidates> = rows
+      ? Promise.resolve(reviewCandidates(rows.parts, rows.persons))
+      : loadAnalysisRows(entryId).then(
+          (read) => reviewCandidates(read.parts, read.persons),
+          () => NO_REVIEW_CANDIDATES,
+        );
     // Captured as the confirm opens, as the part delete does: the Alert can be answered after an
     // account switch, and the delete must never run under the account that is current then.
     const offeredIn = captureSession(() => useJournalStore.getState().sessionIdentity());
@@ -307,14 +325,17 @@ export default function EntryDetail() {
         setDeleteError(null);
         // An earlier Retry line no longer holds once a delete starts: its result says what is true.
         setRetryFailedFor((current) => (current === entryId ? null : current));
-        void deleteEntry(entryId, {
-          liveStatus: statusAtOffer,
-          expectedUid: offeredIn.uid,
-          collectionWithdrawn: withdrawnAtOffer,
-          deleteStamped: stampedAtOffer,
-          entryKeys: keysAtOffer,
-        })
-          .then((result) => {
+        void (async () => {
+          const candidates = await candidatesAtOffer;
+          return deleteEntry(entryId, {
+            liveStatus: statusAtOffer,
+            expectedUid: offeredIn.uid,
+            collectionWithdrawn: withdrawnAtOffer,
+            deleteStamped: stampedAtOffer,
+            entryKeys: keysAtOffer,
+          }).then((result) => ({ result, candidates }));
+        })()
+          .then(async ({ result, candidates }) => {
             if (!offeredIn.isCurrent()) return;
             const summary = summarizeEntryDeletion(result);
             if (summary.presentation === 'inline') {
@@ -323,8 +344,37 @@ export default function EntryDetail() {
               setDeleteError({ entryId, message: summary.message });
               return;
             }
-            Alert.alert(summary.title, summary.message);
+            // Leave before the review read: the store has dropped the entry, and this screen would
+            // show its loading and "not found" states while the read runs.
             if (summary.leave && showingRef.current) router.back();
+            // GOO-1041: after a confirmed delete only, the parts and people that came from this
+            // entry alone and were never shaped by hand. Any failed read offers nothing.
+            const review = await loadEntryDeleteReview(result.kind, candidates, (c) =>
+              readEntryDeleteReviewFacts(c, offeredIn.uid),
+            );
+            if (!offeredIn.isCurrent()) return;
+            if (review.error) addAppBreadcrumb('entryDelete', 'review read failed', undefined, 'warning');
+            // People are not offered once delete_person is known missing, before deciding to offer:
+            // a people-only review would otherwise open blank.
+            const offered = offerableItems(review.items, isPersonDeleteUnavailable());
+            if (offered.length > 0) {
+              // Counts only: the rows carry names.
+              addAppBreadcrumb('entryDelete', 'review offered', {
+                parts: offered.filter((i) => i.kind === 'part').length,
+                people: offered.filter((i) => i.kind === 'person').length,
+              });
+              const token = handOffReview(offeredIn.uid, offered);
+              Alert.alert(summary.title, summary.message, [
+                // The receipt's own dismiss button, as before; the review is the second.
+                { text: 'OK' },
+                {
+                  text: ENTRY_DELETE_REVIEW_COPY.offerLabel,
+                  onPress: () => router.push({ pathname: '/entry-delete-review', params: { token } }),
+                },
+              ]);
+            } else {
+              Alert.alert(summary.title, summary.message);
+            }
           })
           .catch((e: unknown) => {
             if (!offeredIn.isCurrent()) return;

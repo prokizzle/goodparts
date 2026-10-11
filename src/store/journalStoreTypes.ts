@@ -253,11 +253,21 @@ export interface JournalState {
   ) => Promise<import('../services/entryDeleteFlow').EntryDeleteResult>;
   renamePart: (partId: string, name: string) => Promise<sb.RenamePartResult>;
   suggestPartNames: (partId: string, limit?: number) => Promise<sb.PartNameSuggestions>;
-  deletePart: (partId: string) => Promise<void>;
+  /**
+   * `expectedUid`: the account the delete was offered to; another session refuses before sending.
+   * `reload: false` skips the reload after it, for a batch that reloads once (libraryDelete).
+   */
+  deletePart: (partId: string, expectedUid?: string | null, options?: { reload?: boolean }) => Promise<void>;
   mergeParts: (primaryId: string, secondaryId: string, name?: string | null, expectedUid?: string | null) => Promise<void>;
   renamePerson: (personId: string, name: string) => Promise<sb.RenamePersonResult>;
   updatePersonRelationship: (personId: string, relationship: string | null) => Promise<void>;
   mergePersons: (primaryId: string, secondaryId: string, expectedUid?: string | null) => Promise<void>;
+  /**
+   * Deletes a person and their links to entries (GOO-1041), as the account `expectedUid` names.
+   * Rejects with PersonDeleteUnavailableError while the database has no delete_person. Supabase only.
+   * `reload: false` skips the reload after it, as for deletePart.
+   */
+  deletePerson: (personId: string, expectedUid?: string | null, options?: { reload?: boolean }) => Promise<void>;
   getUndoableMerge: (primaryId: string) => Promise<sb.UndoableMerge | null>;
   undoMerge: (mergeId: string) => Promise<void>;
   resolvePrompt: (promptId: string, status: 'answered' | 'dismissed', expectedUid?: string | null) => Promise<void>;
