@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-10 — The single-entry provider sentence, corrected (GRK-19)
+
+- `deleteEntryCopy.ts` `providerDisclosure` now reads "Our transcription provider may still hold a
+  copy of this recording until its own retention period ends. We’ll ask it to delete it where we
+  can." (Nick, 2026-10-10, GRK-19). "We’ve asked" was false when the receipt shows: the worker's
+  drain sends the AssemblyAI transcript DELETE afterwards, and an `assemblyai_upload` has no
+  delete call. User-visible, by OTA; the test pins it word for word.
+
 ## 2026-10-10 — Account deletion's partial alert, corrected (GRK-19)
 
 - `deleteAccountCopy.ts`: both `partialMessage`s carry the wording Nick approved on 2026-10-10

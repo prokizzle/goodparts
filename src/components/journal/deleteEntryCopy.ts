@@ -36,7 +36,7 @@ export const DELETE_ENTRY_COPY = {
     `To remove a person, use Make a privacy request in Settings or email ${PRIVACY_EMAIL}.` +
     '\n\nDatabase backups clear within 7 days.',
   providerDisclosure:
-    'Our transcription provider may still hold a copy of this recording until its own retention period ends. We’ve asked it to delete it.',
+    'Our transcription provider may still hold a copy of this recording until its own retention period ends. We’ll ask it to delete it where we can.',
   deletedTitle: 'Entry deleted',
   deletedMessage:
     'The entry, its recording and transcript, and the insights and prompts that cite or quote it were removed, and each was checked. Part and person summaries will refresh.',

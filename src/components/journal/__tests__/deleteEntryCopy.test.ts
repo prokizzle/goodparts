@@ -77,7 +77,7 @@ describe('the words themselves (GRK-10)', () => {
 
   it('carries the provider sentence word for word', () => {
     expect(DELETE_ENTRY_COPY.providerDisclosure).toBe(
-      'Our transcription provider may still hold a copy of this recording until its own retention period ends. We’ve asked it to delete it.',
+      'Our transcription provider may still hold a copy of this recording until its own retention period ends. We’ll ask it to delete it where we can.',
     );
   });
 });
