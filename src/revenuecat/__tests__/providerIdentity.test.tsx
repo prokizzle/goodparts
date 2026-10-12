@@ -580,6 +580,60 @@ describe('RevenueCatProvider identity sync', () => {
     expect(context?.isPro).toBe(false);
   });
 
+  // GOO-1061: the native SDK rejects logOut for an anonymous customer (code 22). There is no
+  // customer to log out, so the logout is complete; identify must still run, unreported.
+  const anonymousLogoutError = () => Object.assign(
+    new Error('LogOut was called but the current user is anonymous.'),
+    { code: '22' },
+  );
+
+  it('treats an anonymous-customer logout refusal as a completed logout before identifying', async () => {
+    mockPurchases.isAnonymous.mockResolvedValue(true);
+    mockPurchases.logOut.mockRejectedValue(anonymousLogoutError());
+    mockUid = 'user-1';
+    mockIsAnonymous = false;
+    mockAliasPrevious = false;
+    await mountProvider();
+
+    await waitFor(() => expect(mockIdentifyRevenueCatUser).toHaveBeenCalledWith('user-1'));
+    expect(mockPurchases.logOut).toHaveBeenCalledTimes(1);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1100)); });
+    expect(mockPurchases.logOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a purchase proceed after an anonymous-customer logout refusal', async () => {
+    mockPurchases.isAnonymous.mockResolvedValue(true);
+    mockPurchases.logOut.mockRejectedValue(anonymousLogoutError());
+    const proInfo = { entitlements: { active: { 'GoodParts Pro': { isActive: true } } } };
+    (Purchases as unknown as { purchasePackage: jest.Mock }).purchasePackage.mockResolvedValue({ customerInfo: proInfo });
+    mockUid = 'user-1';
+    await mountProvider();
+    await waitFor(() => expect(mockIdentifyRevenueCatUser).toHaveBeenCalledWith('user-1'));
+
+    await act(async () => { await context!.purchasePackage({ identifier: '$rc_annual' } as never); });
+
+    expect(context?.isPro).toBe(true);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('completes sign-out with fresh customer info when RevenueCat already holds an anonymous customer', async () => {
+    mockUid = 'user-1';
+    const view = await mountProvider();
+    await waitFor(() => expect(mockIdentifyRevenueCatUser).toHaveBeenCalledWith('user-1'));
+    mockPurchases.logOut.mockClear();
+    mockPurchases.logOut.mockRejectedValue(anonymousLogoutError());
+    const anonymousInfo = { entitlements: { active: {} }, originalAppUserId: '$RCAnonymousID:fresh' };
+    mockPurchases.getCustomerInfo.mockResolvedValue(anonymousInfo);
+
+    mockUid = null;
+    await act(async () => view.rerender(<RevenueCatProvider><Probe /></RevenueCatProvider>));
+
+    await waitFor(() => expect(context?.customerInfo).toBe(anonymousInfo));
+    expect(mockPurchases.logOut).toHaveBeenCalledTimes(1);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
   it('logs out an anonymous RevenueCat customer before identifying a permanent session that is not a claim', async () => {
     mockPurchases.isAnonymous.mockResolvedValue(true);
     mockUid = 'user-1';

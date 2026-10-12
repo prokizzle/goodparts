@@ -147,3 +147,16 @@ export function isRevenueCatConfigurationError(error: unknown): boolean {
     message.toLowerCase().includes('there is an issue with your configuration')
   );
 }
+
+/** PURCHASES_ERROR_CODE.LOG_OUT_ANONYMOUS_USER_ERROR. */
+const LOG_OUT_ANONYMOUS_USER_ERROR_CODE = '22';
+
+/**
+ * Returns true when `Purchases.logOut()` refused because the SDK customer is already anonymous
+ * ("LogOut was called but the current user is anonymous."). There is no identified customer to
+ * clear, so the logout's goal already holds: callers treat it as a completed logout and do not
+ * report it (GOO-1061, GOODPARTS-IOS-1Y).
+ */
+export function isLogOutAnonymousUserError(error: unknown): boolean {
+  return describeRevenueCatError(error).code === LOG_OUT_ANONYMOUS_USER_ERROR_CODE;
+}

@@ -3,6 +3,7 @@ import {
   isPurchaseUserCancelled,
   isBillingNotAllowedError,
   isRevenueCatConfigurationError,
+  isLogOutAnonymousUserError,
 } from '../errors';
 
 describe('describeRevenueCatError', () => {
@@ -266,5 +267,20 @@ describe('isRevenueCatConfigurationError', () => {
     expect(isRevenueCatConfigurationError({ code: 'X' })).toBe(false);
     expect(isRevenueCatConfigurationError(null)).toBe(false);
     expect(isRevenueCatConfigurationError(42)).toBe(false);
+  });
+});
+
+describe('isLogOutAnonymousUserError', () => {
+  const MESSAGE = 'LogOut was called but the current user is anonymous.';
+
+  it('recognises the SDK refusing to log out an anonymous customer', () => {
+    expect(isLogOutAnonymousUserError(Object.assign(new Error(MESSAGE), { code: '22' }))).toBe(true);
+    expect(isLogOutAnonymousUserError({ code: 22, message: MESSAGE })).toBe(true);
+  });
+
+  it('rejects every other failure', () => {
+    expect(isLogOutAnonymousUserError(Object.assign(new Error('Error performing request.'), { code: '10' }))).toBe(false);
+    expect(isLogOutAnonymousUserError(new Error(MESSAGE))).toBe(false);
+    expect(isLogOutAnonymousUserError(null)).toBe(false);
   });
 });

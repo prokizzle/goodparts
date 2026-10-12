@@ -62,7 +62,7 @@ buys before the identify effect settles still gets the purchase attributed to th
 
 **Thrown values are classified, not blanket-reported.** RevenueCat rejects with plain
 objects, not `Error` instances, so `errors.ts` reads a message off any shape and exposes
-three predicates:
+four predicates:
 
 - `isPurchaseUserCancelled` — user backed out; not a failure, not reported.
 - `isBillingNotAllowedError` — Play Billing unavailable (non-GMS Android device); a
@@ -70,6 +70,14 @@ three predicates:
 - `isRevenueCatConfigurationError` — the SDK's ConfigurationError, which is the *expected*
   state of a `__DEV__` build on the test key with no test-store products. Suppressed only
   when `__DEV__`; the same error in production still reaches Sentry.
+- `isLogOutAnonymousUserError` — `Purchases.logOut()` refused because the SDK customer is
+  already anonymous (PURCHASES_ERROR_CODE 22, "LogOut was called but the current user is
+  anonymous."). There is no identified customer to clear, so the logout's goal holds:
+  `runLogout` finishes it with `Purchases.getCustomerInfo()` and moves the identity refs
+  as for any completed logout (`identifiedUidRef` null, `needsLogoutRef` false,
+  `logoutCompleteRef` true). It is not reported and not retried, and the identify and
+  purchase readiness that wait on the logout proceed (GOO-1061, GOODPARTS-IOS-1Y). Any
+  other logout failure is still reported and retried.
 
 **Catalog loading cannot fail the bootstrap.** `loadPaywallProducts()` fetches offerings
 and direct products in separate `try` blocks and never throws — the paywall can render

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-10-12 — RevenueCat logout of an anonymous customer counts as done (GOO-1061)
+
+- `revenueCatNeedsLogout` asks for a logout when the SDK holds an anonymous customer and the
+  session is permanent and not a claim. The native SDK refuses `logOut()` for an anonymous customer
+  (code 22, "LogOut was called but the current user is anonymous."), while the test mocks always
+  resolved. In the app the refusal skipped the identify that should follow, reached Sentry
+  (GOODPARTS-IOS-1Y) and was retried three times, and `ensureIdentityReady` failed the purchase.
+  `runLogout` now treats that refusal (`isLogOutAnonymousUserError`) as a completed logout,
+  finished with the anonymous customer's info. Its refs move as for any other logout, and nothing
+  is reported. Any other logout failure is still reported and retried. Pure JS, OTA.
+- Decision 007 now lists `isLogOutAnonymousUserError` as the fourth `errors.ts` predicate, with the
+  completed-logout outcome. The subscription intent states the logout-while-anonymous behaviour
+  and the purchase readiness that follows it, as a new acceptance criterion.
+
 ## 2026-10-11 — Parts and Mentions rows say "1 entry" (GOO-1070)
 
 - The Parts and Mentions tab rows rendered `${frequency} entries`, so a part or person met once

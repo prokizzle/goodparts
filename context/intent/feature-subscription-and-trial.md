@@ -53,6 +53,15 @@ a retry rather than showing an empty screen or a dead button. If purchasing is
 unavailable entirely, it says purchases aren't available right now. A purchase the
 user cancels themselves is not reported as a failure.
 
+**Account changes and purchase readiness (GOO-1061).** Before a purchase, the store customer must
+be the signed-in account: logged in as that account, or logged out for a session with no account.
+When the store's SDK already holds an anonymous customer, it refuses to log that customer out.
+Nothing is identified, so the logout's goal already holds, and the app treats the refusal as a
+completed logout. Sign-in then attaches the account as usual and a purchase can go ahead. The
+refusal is not reported as an error and is not retried. Any other logout failure is still
+reported and retried, and purchases stay unavailable until the store customer matches the
+account.
+
 **Paywall kill switch (GOO-1019).** While the server's `paywall` switch is off, the trial gate
 is skipped: no account sees the upgrade screen at record, and the server admits entries past
 the trial too. It lets everyone keep journaling while the paywall or the store is broken. The
@@ -99,6 +108,8 @@ credible if the paid tier works.
   present on the upgrade screen.
 - When plans fail to load, the user gets an explanation and a retry control.
 - Cancelling a purchase mid-flow produces no error message.
+- When the store SDK refuses to log out an already-anonymous customer, the logout counts as
+  done: sign-in and a following purchase both proceed, and nothing is reported or retried.
 
 ## Related
 

@@ -28,7 +28,12 @@ export function isIntentionalIdentityGuard(error: unknown): boolean {
     || error.message === 'RevenueCat identity is not ready.'
     || error.message.startsWith('Auth session changed');
 }
-import { isPurchaseUserCancelled, isBillingNotAllowedError, isRevenueCatConfigurationError } from './errors';
+import {
+  isPurchaseUserCancelled,
+  isBillingNotAllowedError,
+  isLogOutAnonymousUserError,
+  isRevenueCatConfigurationError,
+} from './errors';
 import type { ProductsUnavailableReason } from './productLoadReport';
 import { buildPurchaseFailureContext } from './purchaseFailureReport';
 import { syncGoodPartsPostHogUser } from '../services/posthog';
@@ -312,7 +317,12 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     setCustomerInfo(null);
     const operation = identityQueueRef.current.then(async () => {
       if (resetPostHog) posthogResetSucceededRef.current = syncGoodPartsPostHogUser(null);
-      return Purchases.logOut();
+      // An already-anonymous SDK customer has nothing to log out, and the SDK refuses the call.
+      // The logout's goal holds, so finish it with that customer's info (GOO-1061).
+      return Purchases.logOut().catch((e: unknown) => {
+        if (!isLogOutAnonymousUserError(e)) throw e;
+        return Purchases.getCustomerInfo();
+      });
     });
     identityQueueRef.current = operation.then(() => undefined, () => undefined);
     const promise = operation
