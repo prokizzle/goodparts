@@ -9,6 +9,7 @@ import { roleCategoryToColor } from '../../src/design-tokens/colors';
 import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { useTheme } from '../../src/theme/ThemeContext';
+import { entryCountLabel } from '../../src/utils/entryCount';
 
 // Scroll clearance under the floating tab bar, shared by the tab screens' lists.
 const TAB_BAR_CLEARANCE = 120;
@@ -71,7 +72,7 @@ export default function PartsTab() {
               <View style={styles.rowText}>
                 <Text numberOfLines={1} style={[type.title2, { fontSize: 20 }]}>{p.name}</Text>
                 <Text numberOfLines={1} style={[type.caption, styles.meta, { color: colors.textMuted }]}>
-                  {p.roleCategory}{p.frequency != null ? ` · ${p.frequency} entries` : ''}
+                  {p.roleCategory}{p.frequency != null ? ` · ${entryCountLabel(p.frequency)}` : ''}
                 </Text>
               </View>
             </View>

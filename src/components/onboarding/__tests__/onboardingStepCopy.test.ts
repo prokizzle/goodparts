@@ -1,4 +1,5 @@
-import { PERMISSION_ITEMS } from '../onboardingStepCopy';
+import { PERMISSION_ITEMS, STEP_COPY } from '../onboardingStepCopy';
+import { ON_DEVICE_TRANSCRIPTION_SELECTABLE } from '../../../services/transcription/transcriberConfig';
 import { describeDefaultReminderSchedule } from '../../../services/reminderPreferences';
 
 // reminderPreferences reads AsyncStorage at module scope. onboardingStepCopy
@@ -25,5 +26,20 @@ describe('Notifications permission copy', () => {
 
   it('tells the user where to change it, so the time is not a surprise they cannot undo', () => {
     expect(notifications?.desc).toMatch(/Settings/);
+  });
+});
+
+// GOO-1069: the welcome told every new user about a 148 MB on-device download that v1 never
+// offers (cloud only, GOO-574). While the engine cannot be chosen, the first screen names none.
+describe('Welcome copy', () => {
+  const welcome = STEP_COPY[0];
+
+  it('reads as approved', () => {
+    expect(welcome.subCopy).toBe('A quiet place to listen to them. Speak freely, on your terms.');
+  });
+
+  it('names no download while on-device transcription is not selectable', () => {
+    expect(ON_DEVICE_TRANSCRIPTION_SELECTABLE).toBe(false);
+    expect(welcome.subCopy).not.toMatch(/download|on-device|\bMB\b|Wi-Fi/i);
   });
 });

@@ -13,6 +13,7 @@ import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { Radius, Spacing } from '../../src/design-tokens/spacing';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
+import { entryCountLabel } from '../../src/utils/entryCount';
 
 // Scroll clearance under the floating tab bar, shared by the tab screens' lists.
 const TAB_BAR_CLEARANCE = 120;
@@ -93,7 +94,7 @@ export default function MentionsTab() {
               </View>
               <View style={styles.rowText}>
                 <Text numberOfLines={1} style={type.title3}>{m.name || m.canonicalName}</Text>
-                <Text numberOfLines={1} style={[type.caption, styles.meta, { color: colors.textMuted }]}>{mentionSubtypeLabel(m)}{m.frequency != null ? ` · ${m.frequency} entries` : ''}</Text>
+                <Text numberOfLines={1} style={[type.caption, styles.meta, { color: colors.textMuted }]}>{mentionSubtypeLabel(m)}{m.frequency != null ? ` · ${entryCountLabel(m.frequency)}` : ''}</Text>
               </View>
             </View>
           </TouchableOpacity>

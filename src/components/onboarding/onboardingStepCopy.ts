@@ -37,7 +37,7 @@ export interface FirstPartOption {
  *  the label of its secondary answer, Continue ("Allow both" is the card's primary button). It
  *  replaced the transcription step and the analytics step (GOO-969). */
 export const STEP_COPY: readonly OnboardingStepCopy[] = [
-  { eyebrow: 'GOODPARTS', headline: 'You are many parts.', subCopy: 'A quiet place to listen to them. Speak freely, on your terms. On-device transcription needs a one-time 148 MB download, started on Wi-Fi.', ctaLabel: 'Begin' },
+  { eyebrow: 'GOODPARTS', headline: 'You are many parts.', subCopy: 'A quiet place to listen to them. Speak freely, on your terms.', ctaLabel: 'Begin' },
   { eyebrow: 'WHAT IS IFS?', headline: 'There are no bad parts.', subCopy: 'Internal Family Systems sees every voice inside you as having a purpose. Managers keep you organized. Exiles hold old pain. Firefighters react fast to protect you. And Self can lead them all.', ctaLabel: 'Continue' },
   { eyebrow: 'HOW IT WORKS', headline: 'Speak, then listen.', subCopy: '', ctaLabel: 'Continue' },
   { eyebrow: 'YOUR CHOICE', headline: 'Your journal, your call.', subCopy: 'GoodParts needs cloud storage and analysis to transcribe, store and reflect on your entries. Both start off. You can change either any time in Settings \u203a Privacy & data.', ctaLabel: 'Continue' },

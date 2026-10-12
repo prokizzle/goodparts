@@ -110,6 +110,20 @@ describe('populated rows', () => {
     expect(flat(screen.getByText(/2 entries/).props.style).fontVariant).toEqual(['tabular-nums']);
   });
 
+  // GOO-1070: a part or person met once read "1 entries".
+  it('says "1 entry" for a part or a person seen once', async () => {
+    setStore({
+      parts: [{ id: 'p1', name: 'The Critic', roleCategory: 'manager', color: '#445566', frequency: 1 }],
+      mentions: [{ id: 'm1', name: 'Sam', type: 'person', frequency: 1 }],
+    });
+    await render(<PartsTab />);
+    expect(screen.getByText('manager · 1 entry')).toBeTruthy();
+    expect(screen.queryByText(/1 entries/)).toBeNull();
+    await render(<MentionsTab />);
+    expect(screen.getByText(/ · 1 entry$/)).toBeTruthy();
+    expect(screen.queryByText(/1 entries/)).toBeNull();
+  });
+
   it('insight cards use the theme accent, not the server-supplied colour', async () => {
     setStore({
       insights: [{ id: 'i1', type: 'pattern', title: 'Rest follows honesty', body: 'Body', evidence: [], accentColor: '#ff00ff' }],

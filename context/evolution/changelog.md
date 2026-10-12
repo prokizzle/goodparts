@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-10-11 — Parts and Mentions rows say "1 entry" (GOO-1070)
+
+- The Parts and Mentions tab rows rendered `${frequency} entries`, so a part or person met once
+  read "· 1 entries". Both now use `entryCountLabel` (`src/utils/entryCount.ts`): "1 entry", "N
+  entries". Tested for 0, 1 and 2, and on both tabs. Pure JS, OTA.
+
+## 2026-10-11 — The welcome no longer promises an on-device download (GOO-1069)
+
+- The first onboarding screen's line ended "On-device transcription needs a one-time 148 MB
+  download, started on Wi-Fi." v1 is cloud-only (`ON_DEVICE_TRANSCRIPTION_SELECTABLE = false`,
+  GOO-574), so every new user read about a download they would never get. The sentence is gone; the
+  line reads "A quiet place to listen to them. Speak freely, on your terms.", as the web's download
+  page already shows. A test holds the welcome to naming no download while on-device transcription
+  cannot be selected. If it ships later, the sentence comes back behind the same flag. Pure JS, OTA.
+
 ## 2026-10-11 — Account-deletion manifest copy regenerated (GOO-1041 fence retention)
 
 - `src/data/account-deletion-scope.json` restates why `public.person_delete_fences` goes with the
