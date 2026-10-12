@@ -7,7 +7,7 @@ import { useJournalStore } from '../../../store/journalStore';
 import { CollectionGrantRequiredError } from '../../../services/collectionGrant';
 
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
-jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: true }));
+jest.mock('../../../supabase/config', () => ({}));
 const mockBack = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: mockBack }) }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));

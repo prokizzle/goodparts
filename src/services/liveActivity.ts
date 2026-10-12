@@ -3,7 +3,6 @@ import { after, type LiveActivityDismissalPolicy } from 'expo-widgets';
 import EntryProgressActivity from '../widgets/EntryProgressActivity';
 import type { LiveActivityContent } from './liveActivityState';
 import { registerLiveActivityToken } from '../supabase/journal';
-import { USE_SUPABASE } from '../supabase/config';
 import { toError } from '../utils/errors';
 import { addAppBreadcrumb } from './sentry';
 
@@ -86,12 +85,6 @@ export function currentPushToken(): string | null {
  * once the token has landed, and a fresh attempt while it has not.
  */
 function publishToken(token: string | null): void {
-  // The RPC only exists on the Supabase backend. On the Firebase path every call would
-  // throw out of requireSupabaseSession, clear the memo, and be retried by the next tick —
-  // a breadcrumb every few seconds for the life of the pipeline, about a feature that
-  // cannot work on that backend anyway. Same guard, same reason, as
-  // `syncPushTokenToServer`.
-  if (!USE_SUPABASE) return;
   // Null before an activity has one, and empty if the native side ever hands back a
   // blank. The RPC rejects an empty token anyway; not sending it keeps that from
   // arriving as a breadcrumb about a failure nothing can act on.

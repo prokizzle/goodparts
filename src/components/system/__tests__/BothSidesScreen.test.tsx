@@ -29,7 +29,7 @@ jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../../store/journalStore', () => ({
   useJournalStore: (selector: (s: unknown) => unknown) => selector({ uid: 'u1', accountDataGeneration: 0 }),
 }));
-jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: true }));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../../supabase/systemEdges', () => ({ getSystemEdges: jest.fn() }));
 jest.mock('../../../data/systemHandoffCopy', () => {
   const actual = jest.requireActual('../../../data/systemHandoffCopy');

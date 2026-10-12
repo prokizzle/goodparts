@@ -1,21 +1,6 @@
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn(), addBreadcrumb: jest.fn() }));
 jest.mock('../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
-jest.mock('firebase/firestore', () => ({
-  collection: jest.fn(),
-  query: jest.fn(),
-  orderBy: jest.fn(),
-  limit: jest.fn(),
-  getDocs: jest.fn(),
-  getDoc: jest.fn(),
-  addDoc: jest.fn(),
-  Timestamp: { fromDate: jest.fn() },
-  doc: jest.fn(),
-  onSnapshot: jest.fn(),
-  updateDoc: jest.fn(),
-}));
-jest.mock('../../firebase/config', () => ({ db: {}, ensureAuthenticated: jest.fn(), abandonFirebaseAuth: jest.fn() }));
 jest.mock('../../supabase/config', () => ({
-  USE_SUPABASE: true,
   ensureSupabaseAuth: jest.fn(),
   abandonSupabaseBootstrap: jest.fn(),
   startFreshSession: jest.fn(),
@@ -148,7 +133,7 @@ it('restarts against the live account instead of painting its predecessor’s ti
   expect(state().isLoading).toBe(false);
 });
 
-it('preserves initialize loading while adopting a different Firebase account', () => {
+it('preserves initialize loading while adopting a different account', () => {
   useJournalStore.setState({ uid: 'previous', isLoading: true });
   state().syncAuthSession('next', 'SIGNED_IN', false, true);
   expect(state().uid).toBe('next');
@@ -160,28 +145,6 @@ it('clears prior PostHog alias intent when an anonymous account is linked in pla
   state().syncAuthSession('anon-user', 'USER_UPDATED', false);
   expect(state().isAnonymous).toBe(false);
   expect(state().posthogAliasPrevious).toBe(false);
-});
-
-it('also bounds legacy Firebase startup and ignores its late journal result', async () => {
-  const firebase = jest.requireMock('../../firebase/config');
-  const firestore = jest.requireMock('firebase/firestore');
-  config.USE_SUPABASE = false;
-  let resolve!: (value: { docs: unknown[] }) => void;
-  firebase.ensureAuthenticated.mockResolvedValue('firebase-user');
-  firestore.getDocs.mockResolvedValue({ docs: [] });
-  firestore.getDocs.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
-  try {
-    void state().initialize();
-    await jest.advanceTimersByTimeAsync(15_000);
-    expect(state().error).toContain('timed out');
-    const applied = state().loadsApplied;
-    resolve({ docs: [] });
-    await jest.advanceTimersByTimeAsync(0);
-    expect(state().loadsApplied).toBe(applied);
-    expect(state().isLoading).toBe(false);
-  } finally {
-    config.USE_SUPABASE = true;
-  }
 });
 
 // GOO-529: the deadline fires while `redeemPendingMergeClaim` is still awaiting its RPC. The
@@ -223,22 +186,8 @@ it('releases the auth attempt on timeout so Retry starts a fresh one', async () 
   expect(state().error).toBeNull();
 });
 
-it('releases the legacy Firebase auth attempt on the same path', async () => {
-  const fb = jest.requireMock('../../firebase/config');
-  const sbConfig = jest.requireMock('../../supabase/config');
-  Object.defineProperty(sbConfig, 'USE_SUPABASE', { value: false, configurable: true });
-  try {
-    fb.ensureAuthenticated.mockImplementationOnce(never);
-    void state().initialize();
-    await jest.advanceTimersByTimeAsync(15_000);
-    expect(fb.abandonFirebaseAuth).toHaveBeenCalled();
-  } finally {
-    Object.defineProperty(sbConfig, 'USE_SUPABASE', { value: true, configurable: true });
-  }
-});
-
 // GOO-855: the launch bind's only production wiring. journalStore.ts is excluded from coverage,
-// so these assertions are what keep the call in place, after the uid is adopted, and Supabase-only.
+// so these assertions are what keep the call in place, after the uid is adopted.
 describe('launch bind (ensureBoundOnLaunch)', () => {
   const launch = jest.requireMock('../../supabase/ensureBoundOnLaunch');
 
@@ -273,19 +222,4 @@ describe('launch bind (ensureBoundOnLaunch)', () => {
     expect(seen).toEqual(['other']);
   });
 
-  it('is not run on the legacy Firebase path', async () => {
-    const fb = jest.requireMock('../../firebase/config');
-    const firestore = jest.requireMock('firebase/firestore');
-    config.USE_SUPABASE = false;
-    fb.ensureAuthenticated.mockResolvedValue('firebase-user');
-    firestore.getDocs.mockResolvedValue({ docs: [] });
-    try {
-      await state().initialize();
-      await jest.advanceTimersByTimeAsync(0);
-      expect(state().uid).toBe('firebase-user');
-      expect(launch.ensureBoundOnLaunch).not.toHaveBeenCalled();
-    } finally {
-      config.USE_SUPABASE = true;
-    }
-  });
 });

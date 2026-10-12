@@ -14,11 +14,10 @@
  * - A hung attempt holds the module-level in-flight promise forever, so a retry that joins it
  *   simply re-arms the deadline over dead work. Superseding has to release that slot too.
  *
- * Kept as a pure counter, separate from the two `config.ts` modules, because those are the
- * supabase-js and firebase boundaries and are excluded from the coverage gate — the same split
- * as `sessionRead.ts`, `authSessionSync.ts` and `bootstrapSessionCheck.ts`, which hold the
- * decisions so they can be tested without those SDKs in the test environment. Shared by both
- * auth paths rather than living under either.
+ * Kept as a pure counter, separate from `supabase/config.ts`, because that is the supabase-js
+ * boundary and is excluded from the coverage gate — the same split as `sessionRead.ts`,
+ * `authSessionSync.ts` and `bootstrapSessionCheck.ts`, which hold the decisions so they can be
+ * tested without the SDK in the test environment.
  */
 export class SupersededAttemptError extends Error {
   constructor(what: string) {

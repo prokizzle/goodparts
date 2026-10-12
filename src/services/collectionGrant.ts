@@ -10,7 +10,6 @@ import { takeHasCloudConsent } from './transcriptionPreferenceState';
  * - `missing`: no such grant, or a withdrawal is in force. Only the person can change that;
  * - `unknown`: the withdrawal authority could not be read. Fails closed: nothing is sent, and the
  *   caller asks again later rather than asking the person.
- * In Firebase mode there is no withdrawal authority, so the device grant alone decides.
  */
 export type CollectionGrantStatus = 'granted' | 'missing' | 'unknown';
 
@@ -37,7 +36,6 @@ export async function collectionGrantStatus(
     mergedFrom: options.mergedFrom ?? undefined,
   });
   if (!consented) return 'missing';
-  if (process.env.EXPO_PUBLIC_USE_SUPABASE !== 'true') return 'granted';
   try {
     const { activeProcessingWithdrawals } = require('../supabase/journal') as typeof import('../supabase/journal');
     const withdrawals = await activeProcessingWithdrawals(uid);

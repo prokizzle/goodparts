@@ -2,7 +2,6 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { accountDataKey } from '../../hooks/useResetOnAccountChange';
 import { useJournalStore } from '../../store/journalStore';
-import { USE_SUPABASE } from '../../supabase/config';
 import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget, Spacing } from '../../design-tokens/spacing';
 import { ActiveOpacity } from '../../design-tokens/interaction';
@@ -13,7 +12,7 @@ import { useSystemEdges } from './useSystemEdges';
 /** A key change synchronously drops previous-account rows and pending rollback callbacks. */
 export function SystemRelationships({ partId }: { partId?: string }) {
   const accountKey = useJournalStore(s => accountDataKey(s.uid, s.accountDataGeneration));
-  const key = systemScopeKey(USE_SUPABASE, accountKey, partId);
+  const key = systemScopeKey(accountKey, partId);
   if (!key) return <SystemPlaceholder partId={partId} />;
   return <RelationshipList key={key} partId={partId} />;
 }

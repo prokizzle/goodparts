@@ -4,7 +4,7 @@
  *
  * Exists because the unit suite deliberately cannot check this. Tests isolate themselves
  * from ambient config on purpose — src/services/transcription/__tests__/registry.test.ts
- * deletes EXPO_PUBLIC_CLOUD_TRANSCRIBE and EXPO_PUBLIC_USE_SUPABASE in beforeEach, with a
+ * deletes EXPO_PUBLIC_CLOUD_TRANSCRIBE in beforeEach, with a
  * comment noting that inheriting the real values would flip its expectations. So running
  * the suite with `environment: production` would not test "what ships"; it would make unit
  * tests depend on EAS environment state, which is strictly worse.
@@ -25,13 +25,6 @@ const REQUIRED = [
   // place; the reported line is the shared one.
   { name: 'EXPO_PUBLIC_SENTRY_DSN', readBy: 'app/_layout.tsx:53' },
   { name: 'EXPO_PUBLIC_SUPABASE_URL', readBy: 'src/supabase/config.ts:5' },
-  // Presence is not the contract here — see EXACT below.
-  {
-    name: 'EXPO_PUBLIC_USE_SUPABASE',
-    readBy: 'src/supabase/config.ts:11',
-    expected: 'true',
-    why: 'compared with === "true"; any other value silently selects the legacy Firebase path',
-  },
   // Both platform keys, because this workflow publishes to `android, ios` — an iOS-only
   // check would pass while shipping Android a build whose paywall cannot configure.
   // resolveRevenueCatApiKey throws when the key for the running platform is absent;
@@ -79,20 +72,12 @@ const present = (name) => {
   return typeof value === 'string' && value.trim() !== '';
 };
 
-// Some variables are compared by value, not merely read. For those, "set" is the wrong
-// question: EXPO_PUBLIC_USE_SUPABASE='True' is present, non-empty, and routes production
-// to the legacy Firebase backend.
-const wrongValue = (v) =>
-  v.expected !== undefined && present(v.name) && process.env[v.name] !== v.expected;
-
 const missing = REQUIRED.filter((v) => !present(v.name));
-const misvalued = REQUIRED.filter(wrongValue);
 const haveSupabaseKey = SUPABASE_KEY_ALTERNATIVES.some(present);
 
 for (const v of REQUIRED) {
-  const status = !present(v.name) ? 'MISSING' : wrongValue(v) ? 'WRONG  ' : 'ok     ';
-  const expectation = v.expected === undefined ? '' : ` [expects "${v.expected}"]`;
-  console.log(`${status} ${v.name}${expectation}  (${v.readBy})`);
+  const status = !present(v.name) ? 'MISSING' : 'ok     ';
+  console.log(`${status} ${v.name}  (${v.readBy})`);
 }
 
 // Read by the app, but not REQUIRED: absence is a valid configuration and must not fail a
@@ -153,16 +138,7 @@ if (present('EXPO_PUBLIC_SENTRY_DSN') && !present('EXPO_PUBLIC_SENTRY_DSN_ANDROI
   );
 }
 
-for (const v of misvalued) {
-  // Never interpolates the actual value, even though the only variable with an `expected`
-  // today is a non-secret flag. An earlier draft printed it, which contradicted this
-  // script's own stated principle and — worse — set a pattern that would silently leak a
-  // RevenueCat key the first time someone added an `expected` to one. The expected value
-  // is a literal in this file, so echoing that discloses nothing.
-  console.error(`\n${v.name} has an incorrect value (expected "${v.expected}") — ${v.why}.`);
-}
-
-if (missing.length > 0 || misvalued.length > 0 || whitespaced.length > 0 || !haveSupabaseKey) {
+if (missing.length > 0 || whitespaced.length > 0 || !haveSupabaseKey) {
   const names = missing.map((v) => v.name);
   if (!haveSupabaseKey) names.push(SUPABASE_KEY_ALTERNATIVES.join(' or '));
   if (names.length > 0) {

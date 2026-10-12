@@ -20,16 +20,11 @@ import { FontFamilies, makeTypography } from '../../../design-tokens/typography'
 // go-deeper consent is settled and 'granted' (the owner's call).
 
 const mockPush = jest.fn();
-let mockUseSupabase = true;
 let mockAccount = { uid: 'u1' as string | null, accountDataGeneration: 0 };
 let mockTextScale = 1;
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
-jest.mock('../../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockUseSupabase;
-  },
-}));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../../supabase/journal', () => ({ getPartDepthConsent: jest.fn(), setPartDepthConsent: jest.fn() }));
 jest.mock('../../../store/journalStore', () => ({
   useJournalStore: (selector: (s: unknown) => unknown) => selector(mockAccount),
@@ -62,7 +57,6 @@ const button = (roleCategory: string | null) => (
 beforeEach(() => {
   jest.clearAllMocks();
   mockSheetReviewed = SHIPPED_SHEET_REVIEWED;
-  mockUseSupabase = true;
   mockAccount = { uid: 'u1', accountDataGeneration: 0 };
   mockTextScale = 1;
   getConsent.mockResolvedValue('not_yet');
@@ -148,15 +142,6 @@ it('reads the consent again when the account data changes', async () => {
 
   expect(await screen.findByRole('button', { name: ENTRY })).toBeTruthy();
   expect(getConsent).toHaveBeenCalledTimes(2);
-});
-
-// The Firebase fallback has no Visit RPCs.
-it.each(['exile', 'manager'])('renders nothing and reads nothing without Supabase, for a %s part', async (role) => {
-  mockUseSupabase = false;
-  await render(button(role));
-
-  expect(screen.queryByRole('button', { name: ENTRY })).toBeNull();
-  expect(getConsent).not.toHaveBeenCalled();
 });
 
 // The go-deeper row sits on the same screen and writes after both read the consent (GOO-745).
@@ -316,14 +301,8 @@ describe('the go-deeper hint', () => {
     expect(screen.getByRole('button', { name: ENTRY })).toBeTruthy();
   });
 
-  it('is never shown for a part that has a Visit without consent, or without Supabase', async () => {
-    const view = await render(<VisitButton partId="part-1" partName="The Planner" roleCategory="manager" hintReviewed />);
-    expect(hint()).toBeNull();
-    await view.unmount();
-
-    mockUseSupabase = false;
-    await render(exile(true));
-    await act(async () => {});
+  it('is never shown for a part that has a Visit without consent', async () => {
+    await render(<VisitButton partId="part-1" partName="The Planner" roleCategory="manager" hintReviewed />);
     expect(hint()).toBeNull();
   });
 });

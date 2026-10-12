@@ -312,13 +312,12 @@ export function entryDeletedTakePurge(take: { status: string; error?: string | n
 
 export interface DeleteEntryVisibility {
   reviewed: boolean;
-  useSupabase: boolean;
   /** The database predates the delete RPCs (detected on a first attempt this run). */
   rpcMissing: boolean;
   isProcessing: boolean;
 }
 
-/** The action shows only with reviewed copy, on Supabase, with the RPCs deployed, for a settled entry. */
+/** The action shows only with reviewed copy, with the RPCs deployed, for a settled entry. */
 export function deleteEntryActionVisible(v: DeleteEntryVisibility): boolean {
-  return v.reviewed && v.useSupabase && !v.rpcMissing && !v.isProcessing;
+  return v.reviewed && !v.rpcMissing && !v.isProcessing;
 }

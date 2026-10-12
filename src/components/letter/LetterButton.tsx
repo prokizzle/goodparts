@@ -4,7 +4,6 @@ import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
 import { ActiveOpacity } from '../../design-tokens/interaction';
-import { USE_SUPABASE } from '../../supabase/config';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { LETTER_COPY, LETTER_LABELS } from './letterCopy';
 
@@ -16,13 +15,12 @@ type LetterButtonProps =
  * "Write a letter" on part and person detail (GOO-787): opens the letter already addressed to this
  * part or person. VisitButton's neutral pill, so Reflect keeps the view's one accent. The name
  * travels with the link, because the store holds only the top parts and a detail screen can show
- * any. Hidden on the Firebase fallback, which has no letter door.
+ * any.
  */
 export function LetterButton(props: LetterButtonProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const router = useRouter();
-  if (!USE_SUPABASE) return null;
   const params =
     props.kind === 'part'
       ? { kind: 'to_part', partId: props.partId, partName: props.name }

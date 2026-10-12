@@ -2,7 +2,7 @@ import { JobState } from './pipeline';
 import { ENTRY_STAGES, KNOWN_ENTRY_STATUSES, entryStatusCopy, entryStatusStageIndex } from './pipeline';
 
 /**
- * Maps backend entry statuses (Supabase or Firestore) to pipeline job states.
+ * Maps backend entry statuses to pipeline job states.
  *
  * Keyed on KNOWN_ENTRY_STATUSES rather than on the drawn journey: a status this build no
  * longer draws is still running, not failed. See KNOWN_ENTRY_STATUSES for why the two lists
@@ -29,7 +29,7 @@ export const STATUS_BASELINE_FRACTION: Record<string, number> = {
   enriched: 1,
 };
 
-/** Statuses that warrant an active Firestore listener (running pipeline). */
+/** Statuses that warrant an active status watcher (running pipeline). */
 export function isRunningStatus(status: string): boolean {
   return STATUS_TO_STATE[status] === 'running';
 }

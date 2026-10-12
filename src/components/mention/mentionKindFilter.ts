@@ -26,8 +26,7 @@ const KIND_LABELS: Record<string, string> = {
 
 const KIND_ORDER = ['person', 'pet', 'place', 'situation'] as const;
 
-/** The Firestore fallback path tolerates casing/whitespace variance in stored
- *  types (mentionTypeGlyph trims + lowercases for the same reason) — counting
+/** Stored mention types can vary in casing/whitespace (mentionTypeGlyph trims + lowercases for the same reason) — counting
  *  and filtering must see the same normalization or 'PLACE' rows silently
  *  vanish from the rail. */
 function normalizeType(type: string): string {

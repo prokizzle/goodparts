@@ -8,7 +8,6 @@ import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { useJournalStore } from '../../src/store/journalStore';
 import { accountDataKey } from '../../src/hooks/useResetOnAccountChange';
 import { useKeyedLoad } from '../../src/hooks/useKeyedLoad';
-import { USE_SUPABASE } from '../../src/supabase/config';
 import { getSystemEdges } from '../../src/supabase/systemEdges';
 import { SYSTEM_BOTH_SIDES_COPY } from '../../src/data/systemBothSidesCopy';
 import type { BothSidesStep } from '../../src/components/system/systemHandoffs';
@@ -36,7 +35,7 @@ function BothSidesScreen({ edgeId }: { edgeId: string }) {
   const { colors, type } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const needed = USE_SUPABASE && bothSidesNeeded();
+  const needed = bothSidesNeeded();
   const edges = useKeyedLoad(needed ? edgeId : undefined, getSystemEdges, needed);
   // The first steps seen are held, so a later read cannot take the pair away mid-way.
   const live = bothSidesFrom(edges.view, edgeId);

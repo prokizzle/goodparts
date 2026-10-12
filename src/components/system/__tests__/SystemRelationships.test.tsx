@@ -18,7 +18,7 @@ jest.mock('../../../data/systemBothSidesCopy', () => {
   const actual = jest.requireActual('../../../data/systemBothSidesCopy');
   return Object.defineProperty(actual, 'SYSTEM_BOTH_SIDES_COPY_REVIEWED', { get: () => mockBothSidesReviewed });
 });
-jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: true }));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../../store/journalStore', () => ({
   useJournalStore: (selector: (s: unknown) => unknown) => selector({ uid: 'u1', accountDataGeneration: 0 }),
 }));

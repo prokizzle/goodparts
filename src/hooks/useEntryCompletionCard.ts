@@ -18,8 +18,6 @@ import { useEntryFindingsRefetch } from './useEntryFindingsRefetch';
 import { isSameAccount } from './useResetOnAccountChange';
 
 export interface EntryCompletionInput {
-  /** Supabase only: off, the hook watches nothing and shows nothing. */
-  enabled: boolean;
   entries: readonly CompletionEntry[];
   pipelineStatuses: Readonly<Record<string, { status: string; finishedAt?: number } | undefined>>;
   serverPrompts: readonly NoveltyPrompt[];
@@ -52,7 +50,7 @@ export interface EntryCompletion {
  * made while a take is in flight, and none for an import. Session-scoped, never persisted.
  */
 export function useEntryCompletionCard(input: EntryCompletionInput): EntryCompletion {
-  const { enabled, entries, pipelineStatuses, serverPrompts, parts, mentions, isFocused, takeInFlight, accountKey } = input;
+  const { entries, pipelineStatuses, serverPrompts, parts, mentions, isFocused, takeInFlight, accountKey } = input;
   const [state, dispatch] = useReducer(entryCompletionReducer, INITIAL_ENTRY_COMPLETION_STATE);
   const appActive = useAppActive();
   const homeActive = isFocused && appActive;
@@ -65,7 +63,6 @@ export function useEntryCompletionCard(input: EntryCompletionInput): EntryComple
   const latestStatuses = useRef(statuses);
   latestStatuses.current = statuses;
   useEffect(() => {
-    if (!enabled) return;
     const now = latest.current;
     dispatch({
       type: 'statuses',
@@ -76,7 +73,7 @@ export function useEntryCompletionCard(input: EntryCompletionInput): EntryComple
       homeActive: now.homeActive,
       takeInFlight: now.takeInFlight,
     });
-  }, [enabled, statuses]);
+  }, [statuses]);
 
   const dismiss = useCallback(() => dispatch({ type: 'dismiss' }), []);
   const dismissEntry = useCallback((entryId: string) => dispatch({ type: 'dismissEntry', entryId }), []);
@@ -89,8 +86,8 @@ export function useEntryCompletionCard(input: EntryCompletionInput): EntryComple
     if (seenKey.current === accountKey) return;
     const sameAccount = isSameAccount(seenKey.current, accountKey);
     seenKey.current = accountKey;
-    dispatch({ type: 'reset', baseline: sameAccount && enabled ? latestStatuses.current : null });
-  }, [accountKey, enabled]);
+    dispatch({ type: 'reset', baseline: sameAccount ? latestStatuses.current : null });
+  }, [accountKey]);
 
   // The next take replaces the card: it goes when one starts, and the take's own finish brings the next.
   const hadTake = useRef(takeInFlight);

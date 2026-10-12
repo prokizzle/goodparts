@@ -85,9 +85,6 @@ export const LETTER_COPY = {
   leaveConfirm: 'Leave',
   leaveCancel: 'Keep writing',
 
-  // Nothing to offer: the Firebase fallback has no letter door.
-  unavailable: 'Letters aren’t available yet.',
-
   // The journal: a letter's tag and the rows on part and person detail.
   tag: 'Unsent letter',
   recentTitle: 'Letters',

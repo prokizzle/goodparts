@@ -4,8 +4,8 @@
  * `entries.source` is `take` for anything the person wrote or spoke in the app and `import` for a
  * row `import_entries` admitted from a journal export. Wherever the app asks "is this account new?"
  * or "how is the person journaling?", only lived entries count: an import is history brought in,
- * not a session. An absent source is a take: the Firebase fallback and older reads never select the
- * column, and neither ever held an import.
+ * not a session. An absent source is a take: older reads never select the column, and never held
+ * an import.
  *
  * Pure, so every surface that counts entries can share one definition.
  */
@@ -46,7 +46,7 @@ interface DatedEntry {
 /**
  * Every lived take the app knows of: the page's own and the server's list, once each by id. The
  * page adds takes recorded since the list was read; the list adds takes an import pushed off the
- * page. `serverTakes` null (the Firebase path, or a failed read) means the page is all there is.
+ * page. `serverTakes` null (a failed read) means the page is all there is.
  */
 export function knownLivedTakes<T extends DatedEntry>(entries: readonly T[], serverTakes: readonly LivedTake[] | null | undefined): DatedEntry[] {
   const byId = new Map<string, DatedEntry>();

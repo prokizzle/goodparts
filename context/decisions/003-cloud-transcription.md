@@ -1,5 +1,9 @@
 # 003 — Cloud Transcription via AssemblyAI
 
+> **Superseded in part by GOO-1082 (2026-10-12).** The Gating paragraph's second condition is
+> gone. With the Firebase fallback removed, `cloudTranscriptionEnabled()` checks only
+> `EXPO_PUBLIC_CLOUD_TRANSCRIBE === 'true'`. The rest of this decision stands.
+
 ## Context
 
 [On-device whisper](002-on-device-transcription.md) is the production default, and it
@@ -143,7 +147,7 @@ separate `feeling-mindful-supabase` repo; this repo holds only the client half.
 ## Status
 
 - **Created**: 2026-07-29 (Phase: Intent)
-- **Status**: Accepted
+- **Status**: Accepted; gating amended 2026-10-12 (GOO-1082)
 - **Note**: Documented from existing implementation
 
 ### GOO-654 disclosure amendment, 2026-09-19

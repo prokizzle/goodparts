@@ -7,7 +7,6 @@ import { FontFamilies } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { useJournalStore } from '../../store/journalStore';
 import { captureSession } from '../../store/sessionScope';
-import { USE_SUPABASE } from '../../supabase/config';
 import type { PartNameSuggestion } from '../../supabase/journal';
 import { canSuggestNames, dedupeSuggestions } from './suggestNames';
 import { ActiveOpacity } from '../../design-tokens/interaction';
@@ -198,10 +197,6 @@ export function SuggestNameCard({ partId, partName, entryCount }: SuggestNameCar
     }
     release();
   };
-
-  // Suggestions are a Supabase-only feature (the edge function). In the legacy
-  // Firebase mode the store action always throws, so hide the affordance entirely.
-  if (!USE_SUPABASE) return null;
 
   // A part with no entries has nothing to ground a suggestion on. Its one action is
   // the part screen's own Reflect button, rendered just below this card — a second

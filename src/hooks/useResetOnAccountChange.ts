@@ -31,8 +31,8 @@ export function isSameAccount(a: string | null, b: string | null): boolean {
  * screen behind the sheet that switched it (GOO-556).
  *
  * Takes the key rather than reading the store, so this stays testable: importing journalStore
- * here would pull supabase-js and the Firebase SDK into the hook's test environment, which is
- * the same reason the store itself has no test file.
+ * here would pull supabase-js into the hook's test environment, which is the same reason the
+ * store itself has no test file.
  */
 export function useResetOnAccountChange(accountKey: string | null, reset: () => void): void {
   // Seeded with the CURRENT key, not null: a screen mounted after sign-in would otherwise see

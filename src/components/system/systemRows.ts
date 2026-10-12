@@ -84,8 +84,8 @@ export function systemRows(
 }
 
 /** Synchronously remount account-local loads and corrections when either scope changes. */
-export function systemScopeKey(enabled: boolean, accountKey: string | null, partId?: string): string | null {
-  return enabled && accountKey ? `${accountKey}:${partId ?? 'system'}` : null;
+export function systemScopeKey(accountKey: string | null, partId?: string): string | null {
+  return accountKey ? `${accountKey}:${partId ?? 'system'}` : null;
 }
 
 /**

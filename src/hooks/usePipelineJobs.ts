@@ -92,7 +92,7 @@ export function usePipelineJobs(): PipelineJob[] {
     const next = new Set(activeEntryIds);
     const prev = acquiredIds.current;
     // Acquire only newly-added ids and release only removed ids so persistent
-    // entries keep their existing Firestore listener across renders.
+    // entries keep their existing status watcher across renders.
     for (const id of next) {
       if (!prev.has(id)) acquireSubscription(id, () => watchPipeline(id));
     }
@@ -114,7 +114,7 @@ export function usePipelineJobs(): PipelineJob[] {
       const status = ps?.status ?? entry.status ?? 'unknown';
       const knownState = STATUS_TO_STATE[status];
       // 'unknown' is the benign fallback for legacy entries that pre-date the
-      // pipeline-status tracking. They will never receive a Firestore status
+      // pipeline-status tracking. They will never receive a status
       // update, so treat them as terminal/done rather than parking them in
       // 'queued' (which would imply still-pending work). Any OTHER unrecognized
       // value indicates real drift and is surfaced as failed.
@@ -182,7 +182,7 @@ export function usePipelineJobs(): PipelineJob[] {
 
       const updatedAtMs = entry.updatedAt?.getTime();
       // For terminal entries, prefer the live snapshot's finishedAt, then the
-      // Firestore updatedAt, and as a last resort fall back to createdAt so
+      // entry's updatedAt, and as a last resort fall back to createdAt so
       // 'Done today' grouping still has a timestamp to bucket by after a
       // relaunch (better an approximation than missing entirely).
       const finishedAtMs = state === 'done' || state === 'failed'

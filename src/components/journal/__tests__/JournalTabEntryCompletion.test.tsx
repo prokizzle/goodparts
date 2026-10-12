@@ -57,7 +57,6 @@ let reduceMotion: boolean;
 
 beforeEach(() => {
   beforeEachJournalTab();
-  mockHome.useSupabase = true;
   setState({
     entries: [{ id: 'e1', status: 'analyzing' }],
     accountDataGeneration: 0,
@@ -101,12 +100,6 @@ describe('JournalTab, the entry completion card (GOO-911)', () => {
     await act(async () => {});
     expect(screen.queryByText(TITLE)).toBeNull();
     expect(loadEntryFindings).not.toHaveBeenCalled();
-  });
-
-  it('does not appear on the Firebase fallback', async () => {
-    mockHome.useSupabase = false;
-    await finish();
-    expect(screen.queryByText(TITLE)).toBeNull();
   });
 
   it('buzzes and speaks counts once, with no names, on a focused Home', async () => {

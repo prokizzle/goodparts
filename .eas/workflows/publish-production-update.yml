@@ -65,15 +65,19 @@ jobs:
       # test:ci enforces the 100% coverage threshold, so a drop blocks the publish too.
       # EAS injects the project's EXPO_PUBLIC_* variables into this job although it names no
       # `environment` (the run log lists them under "Project environment variables"). The unit
-      # suite must not see them (see verify_config below): EXPO_PUBLIC_USE_SUPABASE=true sent
-      # hasCloudConsentForTake's tests down the withdrawal lookup, and every publish from #523
-      # (2026-09-22) through #613 failed here while GitHub CI passed. They are unset for the run.
+      # suite must not see them (see verify_config below): a test that reads a flag would pass
+      # in GitHub CI and fail here, or the reverse. That happened from #523 (2026-09-22) through
+      # #613, when EXPO_PUBLIC_USE_SUPABASE=true (removed in GOO-1082) sent
+      # hasCloudConsentForTake's tests down the withdrawal lookup. The cloud flag left,
+      # EXPO_PUBLIC_CLOUD_TRANSCRIBE=true, breaks no test today (registry.test.ts clears it in
+      # beforeEach; the suite passes with it set, 2026-10-12), so the unset is a guard against
+      # the next test that reads one. They are unset for the run.
       - name: Test
         run: env $(env | sed -n 's/^\(EXPO_PUBLIC_[A-Za-z0-9_]*\)=.*/-u \1/p') npm run test:ci
 
   # Separate from `verify` because it needs the opposite environment. The unit suite must
   # NOT run with production values — src/services/transcription/__tests__/registry.test.ts
-  # deletes EXPO_PUBLIC_CLOUD_TRANSCRIBE and EXPO_PUBLIC_USE_SUPABASE in beforeEach, noting
+  # deletes EXPO_PUBLIC_CLOUD_TRANSCRIBE in beforeEach, noting
   # that inheriting the real ones would flip its expectations. Running the suite under
   # `environment: production` would not test what ships; it would make unit tests depend on
   # EAS environment state. So the config gets its own job that checks the contract itself.

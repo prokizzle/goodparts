@@ -23,6 +23,8 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   setItem: jest.fn(),
 }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
+// The collection grant also asks the withdrawal authority (GOO-918); none is in force here.
+jest.mock('../../supabase/journal', () => ({ activeProcessingWithdrawals: jest.fn().mockResolvedValue([]) }));
 
 const getItem = AsyncStorage.getItem as jest.Mock;
 const setItem = AsyncStorage.setItem as jest.Mock;

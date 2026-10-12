@@ -4,7 +4,7 @@
  * once: the reflection may have landed between the journal reload and the subscription, and
  * Realtime does not replay it. A channel that errors, times out or closes falls back to polling
  * the row, as the pipeline watcher does. Everything stops at `untilMs`, so a screen left open
- * does not hold a channel or a poll past the window. Supabase only; Firestore has no reflection.
+ * does not hold a channel or a poll past the window.
  */
 import * as Sentry from '@sentry/react-native';
 import * as sb from '../supabase/journal';

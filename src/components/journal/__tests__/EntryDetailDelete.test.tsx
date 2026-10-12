@@ -21,7 +21,6 @@ const mockHandOff = jest.fn((_uid: string | null, _items: unknown[]) => '7');
 // GOO-1041: the review offer is the covered module's call; by default it offers nothing.
 const mockLoadReview = jest.fn(async (..._args: unknown[]) => ({ items: [] as unknown[], error: null as unknown }));
 let mockReviewed = true;
-let mockUseSupabase = true;
 let mockUnavailable = false;
 let mockFocused = true;
 let mockPersonDeleteUnavailable = false;
@@ -53,11 +52,6 @@ jest.mock('../../ContentMenu', () => ({ ContentMenu: (props: unknown) => mockCon
 jest.mock('../../ReflectButton', () => ({ ReflectButton: () => null }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../../services/firstCompletionSeen', () => ({ markFirstCompletionSeen: jest.fn(async () => undefined) }));
-jest.mock('../../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockUseSupabase;
-  },
-}));
 jest.mock('../../../services/entryDeleteWithdrawal', () => ({
   collectionWithdrawnFor: (uid: string | null) => mockCollectionWithdrawnFor(uid),
 }));
@@ -152,7 +146,6 @@ async function confirmDelete(): Promise<void> {
 beforeEach(() => {
   jest.clearAllMocks();
   mockReviewed = true;
-  mockUseSupabase = true;
   mockUnavailable = false;
   mockFocused = true;
   mockPersonDeleteUnavailable = false;
@@ -175,7 +168,6 @@ describe('when the action is offered', () => {
 
   it.each([
     ['the copy is unreviewed', () => (mockReviewed = false)],
-    ['the backend is not Supabase', () => (mockUseSupabase = false)],
     ['the RPCs are missing', () => (mockUnavailable = true)],
   ])('hides it when %s', async (_label, arrange) => {
     arrange();

@@ -59,8 +59,8 @@ says so.
   ~148 MB model download. The engine itself is untouched and is still the fallback whenever
   cloud is disabled.
 - Analysis runs server-side and its progress is visible to the user while it happens.
-- Two backends exist behind one interface: the current one and a legacy fallback. See
-  [backend choice](../decisions/004-backend-supabase-over-firebase.md).
+- Supabase is the only backend. The legacy Firebase fallback was removed in GOO-1082
+  (2026-10-12). See [backend choice](../decisions/004-backend-supabase-over-firebase.md).
 - Paid access is implemented with two purchase options, monthly and annual. It is not live:
   both subscriptions are in review alongside the binary, and there is no lifetime purchase —
   the store catalog has never had one. See [in-app purchase](../decisions/007-iap-revenuecat.md).

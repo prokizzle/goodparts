@@ -1,5 +1,10 @@
 # 005 — State Management: a single Zustand store
 
+> **Superseded in part by GOO-1082 (2026-10-12).** The store has one backend now. Force 1 ("Two
+> backends behind one surface") and the outcome "The backend branch is an implementation detail of
+> the store" describe the removed Firebase fallback and are historical. Screens still import no
+> backend client; the store calls `src/supabase/` directly. The rest of this decision stands.
+
 ## Context
 
 Nearly everything the app displays is derived from one server-owned dataset: entries,
@@ -129,7 +134,7 @@ hidden invariant.
 - [feature-insights](../intent/feature-insights.md)
 - [001-tech-stack](001-tech-stack.md)
 - [004-backend-supabase-over-firebase](004-backend-supabase-over-firebase.md) — the branch
-  every store method carries
+  every store method carried until GOO-1082
 - [011-testing-strategy](011-testing-strategy.md) — why the store is coverage-excluded
 - [covered-pure-helper](../knowledge/patterns/covered-pure-helper.md)
 - [durable-transcription-queue](../knowledge/patterns/durable-transcription-queue.md) —
@@ -140,5 +145,5 @@ hidden invariant.
 ## Status
 
 - **Created**: 2026-07-29 (Phase: Intent)
-- **Status**: Accepted
+- **Status**: Accepted; backend branching superseded 2026-10-12 (GOO-1082)
 - **Note**: Documented from existing implementation

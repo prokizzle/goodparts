@@ -9,7 +9,7 @@ import {
   isTransientPushTokenServiceError,
 } from '../utils/errors';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { requireSupabaseSession, USE_SUPABASE } from '../supabase/config';
+import { requireSupabaseSession } from '../supabase/config';
 import { isNoSupabaseSession } from '../supabase/sessionRead';
 import { registerPushToken } from '../supabase/journal';
 import {
@@ -229,7 +229,6 @@ export async function restoreScheduledReminders(): Promise<void> {
  * nothing in this path may propagate into app startup.
  */
 export async function syncPushTokenToServer(): Promise<void> {
-  if (!USE_SUPABASE) return;
   const platform = pushPlatform(Platform.OS);
   // Web and anything else cannot receive these. Not an error, and not worth a round trip.
   if (!platform) return;

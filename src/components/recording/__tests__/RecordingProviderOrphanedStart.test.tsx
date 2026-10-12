@@ -61,6 +61,10 @@ jest.mock('../../../services/recording', () => ({
   resumeTranscriptionForSession: jest.fn(), isRecordingActive: () => false, markJobSubmitted: jest.fn(),
 }));
 jest.mock('../../../services/eyesClosedMode', () => ({ isEyesClosedRecordingEnabled: () => false }));
+jest.mock('../../../services/consentLedger', () => ({
+  syncConsentLedger: jest.fn(() => Promise.resolve()),
+  flushConsentOutbox: jest.fn(() => Promise.resolve()),
+}));
 jest.mock('../../../revenuecat/provider', () => ({ useRevenueCat: () => ({ isPro: true }) }));
 jest.mock('../../../services/transcription/registry', () => ({
   activeTranscriberId: () => 'whisperOnDevice', ON_DEVICE_TRANSCRIPTION_SELECTABLE: false,

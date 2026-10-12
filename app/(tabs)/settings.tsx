@@ -35,7 +35,6 @@ import {
   SIGNED_OUT,
   ACCOUNT_IDENTITY_UNKNOWN,
 } from '../../src/services/accountAuth';
-import { USE_SUPABASE } from '../../src/supabase/config';
 import { deleteAccountCopy, partialDeletionMessage } from '../../src/components/settings/deleteAccountCopy';
 import { authRowState, deleteRowState } from '../../src/components/settings/accountRows';
 import {
@@ -470,9 +469,6 @@ export default function SettingsTab() {
             ) : null}
             <View style={[styles.sectionCard, { backgroundColor: colors.surfaceCard, borderColor: colors.hairline }]}>
               {section.rows
-                // Account deletion only works on the Supabase backend; hide the row
-                // in Firebase mode where accountAuth.deleteAccount() is a no-op.
-                .filter((row) => row.key !== 'delete-account' || USE_SUPABASE)
                 .filter((row) => row.key !== 'curiosity-widget' || Platform.OS === 'ios')
                 // The transcription engine choice only matters when cloud is enabled AND
                 // on-device is selectable. Off in either direction there is nothing to

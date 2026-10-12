@@ -188,7 +188,6 @@ beforeEach(() => {
   mockSignInAnonymously.mockReset().mockImplementation(() => `anon-${++n}`);
   process.env = {
     ...ORIGINAL_ENV,
-    EXPO_PUBLIC_USE_SUPABASE: 'true',
     EXPO_PUBLIC_SUPABASE_URL: `https://${URL_REF}.supabase.co`,
     EXPO_PUBLIC_SUPABASE_ANON_KEY: 'anon-key',
   };

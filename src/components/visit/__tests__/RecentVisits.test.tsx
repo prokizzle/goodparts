@@ -14,15 +14,10 @@ import { listPartVisits, type PartVisitRow } from '../../../supabase/journal';
 // GOO-609: the recent Visits on part detail. Rows only, newest first: no count, no summary, and
 // nothing at all until there is a Visit to show (the Visit button is the empty state).
 
-let mockUseSupabase = true;
 let mockAccount = { uid: 'u1' as string | null, accountDataGeneration: 0 };
 let mockTextScale = 1;
 
-jest.mock('../../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockUseSupabase;
-  },
-}));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../../supabase/journal', () => ({ listPartVisits: jest.fn() }));
 jest.mock('../../../store/journalStore', () => ({
   useJournalStore: (selector: (s: unknown) => unknown) => selector(mockAccount),
@@ -54,7 +49,6 @@ const dateOf = (row: PartVisitRow) => formatEntryDate(new Date(row.completedAt))
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockUseSupabase = true;
   mockAccount = { uid: 'u1', accountDataGeneration: 0 };
   mockTextScale = 1;
   listVisits.mockResolvedValue([NEWER, OLDER]);
@@ -230,14 +224,4 @@ it('shows and says nothing that counts, ranks or summarises the Visits', async (
   for (const text of [...shown, ...spoken]) {
     expect(text).not.toMatch(/average|score|streak|most|\d+\s+visits?/i);
   }
-});
-
-// The Firebase fallback has no Visit RPCs.
-it('renders nothing and loads nothing without Supabase', async () => {
-  mockUseSupabase = false;
-  await render(<RecentVisits partId="part-1" />);
-  await act(async () => {});
-
-  expect(screen.toJSON()).toBeNull();
-  expect(listVisits).not.toHaveBeenCalled();
 });

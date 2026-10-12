@@ -29,7 +29,6 @@ const mockReplace = jest.fn();
 const mockOpenReflect = jest.fn();
 const mockBeginRecord = jest.fn();
 let mockCanGoBack = true;
-let mockUseSupabase = true;
 let mockTextScale = 1;
 
 jest.mock('expo-router', () => ({
@@ -51,11 +50,7 @@ jest.mock('../../../store/journalStore', () => {
   const { create } = jest.requireActual('zustand');
   return { useJournalStore: create(() => ({})) };
 });
-jest.mock('../../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockUseSupabase;
-  },
-}));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../../supabase/journal', () => ({ createPartVisit: jest.fn(), getPartDepthConsent: jest.fn() }));
 // beginRecord is here only so a test can prove nothing calls it.
 jest.mock('../../recording/RecordingProvider', () => ({
@@ -140,7 +135,6 @@ const sentInputs = () => createVisit.mock.calls.map(([input]) => input);
 beforeEach(() => {
   jest.clearAllMocks();
   mockCanGoBack = true;
-  mockUseSupabase = true;
   mockTextScale = 1;
   mockGate.status = 'granted';
   now = Date.parse('2026-09-25T10:00:00.000Z');
@@ -747,18 +741,4 @@ describe('the part', () => {
     await fireEvent.press(saveButton());
     expect(await screen.findByText(VISIT_COPY.failedPartGone)).toBeTruthy();
   });
-});
-
-// The Firebase fallback has no Visit RPCs.
-it('says Visits are not available yet without Supabase, and calls nothing', async () => {
-  mockUseSupabase = false;
-  const loadPart = jest.fn();
-  mountStore({ parts: [], loadPart });
-  await render(<VisitRoute />);
-
-  expect(screen.getByText(VISIT_COPY.unavailable)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: VISIT_COPY.save })).toBeNull();
-  expect(loadPart).not.toHaveBeenCalled();
-  expect(getConsent).not.toHaveBeenCalled();
-  expect(createVisit).not.toHaveBeenCalled();
 });

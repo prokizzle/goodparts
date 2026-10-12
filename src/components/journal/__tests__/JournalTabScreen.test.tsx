@@ -631,7 +631,6 @@ describe('more ways to begin', () => {
   const LETTER = 'Write an unsent letter';
 
   it('sits under Speak freely and keeps the other entries off home', async () => {
-    mockHome.useSupabase = true;
     mockHome.askJournal = true;
     await render(<JournalTab />);
 
@@ -643,7 +642,6 @@ describe('more ways to begin', () => {
   });
 
   it('opens the sheet and each entry reaches its screen without the microphone', async () => {
-    mockHome.useSupabase = true;
     mockHome.askJournal = true;
     await render(<JournalTab />);
 
@@ -658,18 +656,10 @@ describe('more ways to begin', () => {
 
   // None of the entries touches the microphone, so a take or a missing grant does not hold it back.
   it('stays available during a take and without mic access', async () => {
-    mockHome.useSupabase = true;
     mockHome.micGranted = false;
     mockHome.recording = { ...IDLE_RECORDING, recording: true, takeInFlight: true };
     await render(<JournalTab />);
 
     expect(screen.getByRole('button', { name: MORE })).not.toBeDisabled();
-  });
-
-  it('is hidden on the Firebase fallback, which has none of the entries', async () => {
-    mockHome.askJournal = true;
-    await render(<JournalTab />);
-
-    expect(screen.queryByText(MORE)).toBeNull();
   });
 });

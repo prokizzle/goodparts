@@ -41,7 +41,7 @@ jest.mock('../entryDetailCopy', () => {
   const actual = jest.requireActual('../entryDetailCopy');
   return Object.defineProperty({ ...actual }, 'ENTRY_LOAD_ERROR_REVIEWED', { get: () => mockLoadErrorReviewed });
 });
-jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: true }));
+jest.mock('../../../supabase/config', () => ({}));
 
 const mockStore = useJournalStore as unknown as jest.Mock;
 

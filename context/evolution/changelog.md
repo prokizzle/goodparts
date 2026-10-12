@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026-10-12 — Supabase is the only backend: Firestore fallback removed (GOO-1082)
+
+- The `EXPO_PUBLIC_USE_SUPABASE !== 'true'` path is gone. Its Firebase backend was retired: the
+  GoodParts functions were deleted on 2026-09-23 and GOO-860 deleted the Firestore data.
+  - `src/firebase/` is deleted. The stores, the pipeline watcher, the detail loaders and the auth,
+    consent, notification and Live Activity services no longer branch.
+  - The `USE_SUPABASE` export and every UI guard on it are gone. Letters, Visits, the
+    self-finding practice, import, Ask and account deletion now always render.
+  - `supabase/config.ts` throws at load when the URL or key is missing.
+  - `assert-production-env.mjs` no longer checks the flag. Its expected-value mechanism had no
+    other user and went with it.
+- The gate before deleting: `eas env:list` showed `EXPO_PUBLIC_USE_SUPABASE=true` in production,
+  preview and development. Since 2026-09-11 `assert-production-env.mjs` refused any production
+  OTA without it, and every store build since 2026-09-16 used the production environment.
+- Removed with the code:
+  - the Firestore mappers and `dateFromTimestamp`
+  - the forecast/synthesis stages from the drawn journey (`KNOWN_ENTRY_STATUSES` still
+    recognizes them for old rows)
+  - the `enabled` inputs of `usePromptNewChips` and `useEntryCompletionCard`
+  - three never-shipped "unavailable" copy strings
+- `firebase` stays in `package.json` for now, so the code removal alone leaves the fingerprint
+  unchanged (iOS `238052ea…`, Android `8ffa7e28…`): OTA-safe. Uninstalling it is a separate
+  change, because it moves the fingerprint.
+- The context mesh follows. Decision 004 is marked superseded in part, with a GOO-1082 amendment
+  recording the gate; Decisions 003, 005, 008 and 011 carry status lines and banners pointing to
+  it, and their reasoning stays as history. The project intent says Supabase is the only backend.
+  Decision 022 and the bounded-post-commit-await pattern drop their Firebase-branch mentions.
+- The OTA publish workflow's test-job comment no longer says `EXPO_PUBLIC_USE_SUPABASE` drives the
+  withdrawal lookup. It keeps that failure as history and says the remaining cloud flag,
+  `EXPO_PUBLIC_CLOUD_TRANSCRIBE`, breaks no test today: the suite passes with it set. Unsetting
+  `EXPO_PUBLIC_*` for the run is a guard against the next test that reads one.
+
 ## 2026-10-12 — RevenueCat logout of an anonymous customer counts as done (GOO-1061)
 
 - `revenueCatNeedsLogout` asks for a logout when the SDK holds an anonymous customer and the

@@ -5,8 +5,6 @@ import { livedEntries } from '../data/entryProvenance';
  * Decide whether to fire the backend `seed_prompts` RPC for this session.
  *
  * Fire-and-forget, exactly once, and only for a brand-new user:
- * - Supabase path only (the RPC + worker seed stage live there; the Firebase
- *   fallback relies on client templating);
  * - never re-fire once seeded (`seededAt` stamped after a successful call);
  * - skip returning users who already have lived entries (entry-derived prompts will
  *   personalize the app, and the backend RPC no-ops for them anyway). Imported past writing
@@ -23,15 +21,13 @@ import { livedEntries } from '../data/entryProvenance';
  * and the RPC (supabase/journal) are not.
  */
 export function shouldSeedPrompts(opts: {
-  useSupabase: boolean;
   /** The loaded entries. Only lived takes count; imports are ignored (see entryProvenance). */
   entries: readonly object[];
   profile: OnboardingProfile;
   /** The account about to be seeded. */
   uid: string | null;
 }): boolean {
-  const { useSupabase, entries, profile, uid } = opts;
-  if (!useSupabase) return false;
+  const { entries, profile, uid } = opts;
   if (profile.seededAt !== null) return false;
   if (livedEntries(entries).length > 0) return false;
   if (profile.capturedForUid !== null && profile.capturedForUid !== uid) return false;

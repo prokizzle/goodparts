@@ -10,7 +10,7 @@ jest.mock('../../../supabase/journal', () => ({
   getPartDepthConsent: jest.fn(),
   setPartDepthConsent: jest.fn(),
 }));
-jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: true }));
+jest.mock('../../../supabase/config', () => ({}));
 let mockUid: string | null = 'u1';
 jest.mock('../../../store/journalStore', () => ({
   useJournalStore: (selector: (s: { uid: string | null }) => unknown) => selector({ uid: mockUid }),

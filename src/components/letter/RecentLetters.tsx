@@ -6,7 +6,6 @@ import { Radius, Spacing } from '../../design-tokens/spacing';
 import { InlineError, PressableSurface, SectionHead } from '../primitives';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { useJournalStore } from '../../store/journalStore';
-import { USE_SUPABASE } from '../../supabase/config';
 import { listLettersForPart, listLettersForPerson, type LetterRow } from '../../supabase/journal';
 import { useKeyedLoad } from '../../hooks/useKeyedLoad';
 import { accountDataKey, useResetOnAccountChange } from '../../hooks/useResetOnAccountChange';
@@ -36,14 +35,14 @@ export function RecentLetters(props: RecentLettersProps) {
   const router = useRouter();
   const id = props.partId ?? props.personId;
   const load = props.partId !== undefined ? loadPartLetters : loadPersonLetters;
-  const { view, retry } = useKeyedLoad(USE_SUPABASE ? id : undefined, load);
+  const { view, retry } = useKeyedLoad(id, load);
   const parts = useJournalStore((s) => s.parts);
   const mentions = useJournalStore((s) => s.mentions);
   const rows = view.status === 'ready' ? view.value : [];
   const accountKey = useJournalStore((s) => accountDataKey(s.uid, s.accountDataGeneration));
   useResetOnAccountChange(accountKey, useCallback(() => retry(), [retry]));
 
-  if (!USE_SUPABASE || view.status === 'loading') return null;
+  if (view.status === 'loading') return null;
   if (view.status === 'error') {
     return (
       <View>

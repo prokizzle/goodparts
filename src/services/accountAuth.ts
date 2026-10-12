@@ -2,12 +2,8 @@ import type { User } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 
-import { USE_SUPABASE } from '../supabase/config';
 import { AppleRevokeError, revokeAppleSignIn } from '../supabase/appleRevoke';
-import {
-  audioPurgeUnconfirmed,
-  type AudioPurgeOutcome,
-} from './audioPurgeOutcome';
+import type { AudioPurgeOutcome } from './audioPurgeOutcome';
 import {
   AuthCancelledError,
   currentUser,
@@ -102,7 +98,6 @@ async function readAccount(): Promise<{ account: Account; liveUser: User | null 
 }
 
 export async function getAccount(): Promise<Account> {
-  if (!USE_SUPABASE) return { ...SIGNED_OUT };
   return (await readAccount()).account;
 }
 
@@ -123,9 +118,6 @@ export async function signIn(
   provider: AuthProvider,
   callbacks: { onAnonymousClaimed?: (uid: string) => void | Promise<void> } = {},
 ): Promise<Account> {
-  if (!USE_SUPABASE) {
-    throw new Error('Sign-in requires the Supabase backend');
-  }
   let anonymousDataClaimed = false;
   const account = deriveAccount(await nativeSignIn(provider, {
     onAnonymousClaimed: async (uid) => {
@@ -137,7 +129,7 @@ export async function signIn(
 }
 
 export async function signOut(): Promise<Account> {
-  if (USE_SUPABASE) await nativeSignOut();
+  await nativeSignOut();
   return { ...SIGNED_OUT };
 }
 
@@ -203,8 +195,7 @@ async function revokeAppleBeforeDelete(liveUser: User | null): Promise<void> {
 }
 
 /** Permanently delete the account + all its data (server-side cascade), then
- * drop to the signed-out (fresh anonymous) state. No-op backend call when
- * Supabase is disabled.
+ * drop to the signed-out (fresh anonymous) state.
  *
  * `confirmed` is the account the user confirmed against. A re-read that disagrees on the signed-in
  * state (the dialog's wording differs between the two) or on the uid (the session moved to another
@@ -214,38 +205,24 @@ async function revokeAppleBeforeDelete(liveUser: User | null): Promise<void> {
 export async function deleteAccount(
   confirmed: Pick<Account, 'signedIn' | 'uid' | 'anonymous'>,
 ): Promise<AccountDeletion> {
-  if (USE_SUPABASE) {
-    const { account: current, liveUser } = await readAccount();
-    const blocked = accountDeleteBlockedReason(current);
-    if (blocked) throw new AccountDeleteBlockedError(blocked);
-    const anonymous = confirmed.anonymous === true;
-    if (
-      !confirmed.uid ||
-      current.uid !== confirmed.uid ||
-      current.signedIn !== confirmed.signedIn ||
-      (current.anonymous === true) !== anonymous
-    ) {
-      throw new AccountDeleteBlockedError(ACCOUNT_CHANGED_REASON);
-    }
-    await revokeAppleBeforeDelete(liveUser);
-    try {
-      // Pinned again at the deletion's own session read, which is what the purge and the RPC act on.
-      return { account: { ...SIGNED_OUT }, ...(await authDeleteAccount({ uid: confirmed.uid, anonymous })) };
-    } catch (e) {
-      if (e instanceof AccountSessionChangedError) throw new AccountDeleteBlockedError(ACCOUNT_CHANGED_REASON);
-      throw e;
-    }
+  const { account: current, liveUser } = await readAccount();
+  const blocked = accountDeleteBlockedReason(current);
+  if (blocked) throw new AccountDeleteBlockedError(blocked);
+  const anonymous = confirmed.anonymous === true;
+  if (
+    !confirmed.uid ||
+    current.uid !== confirmed.uid ||
+    current.signedIn !== confirmed.signedIn ||
+    (current.anonymous === true) !== anonymous
+  ) {
+    throw new AccountDeleteBlockedError(ACCOUNT_CHANGED_REASON);
   }
-  // Firebase mode deletes nothing at all — the Settings row is hidden there — so there is
-  // certainly nothing confirmed. Saying 'confirmed' here would be the same lie in a branch
-  // no one looks at.
-  return {
-    account: { ...SIGNED_OUT },
-    audio: audioPurgeUnconfirmed('list-failed'),
-    outstandingArtifacts: 0,
-    // Nothing was deleted server-side in this branch, so there is nothing registered either.
-    // That is a real answer, not a failed lookup.
-    residueKnown: true,
-    providerCopiesUnconfirmed: false,
-  };
+  await revokeAppleBeforeDelete(liveUser);
+  try {
+    // Pinned again at the deletion's own session read, which is what the purge and the RPC act on.
+    return { account: { ...SIGNED_OUT }, ...(await authDeleteAccount({ uid: confirmed.uid, anonymous })) };
+  } catch (e) {
+    if (e instanceof AccountSessionChangedError) throw new AccountDeleteBlockedError(ACCOUNT_CHANGED_REASON);
+    throw e;
+  }
 }

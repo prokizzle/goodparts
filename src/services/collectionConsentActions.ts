@@ -6,7 +6,7 @@ import type { ConsentChannel } from './transcriptionPreferenceState';
 export interface GrantCollectionOptions {
   /**
    * Whether a 'collection' withdrawal is in force, when the caller has just read it (Privacy & data
-   * has). Left out, it is read here. Ignored in Firebase mode, which has no withdrawal authority.
+   * has). Left out, it is read here.
    */
   readonly withdrawn?: boolean;
 }
@@ -28,7 +28,7 @@ export async function grantCollectionConsent(
   channel: ConsentChannel,
   options: GrantCollectionOptions = {},
 ): Promise<boolean> {
-  if (uid && process.env.EXPO_PUBLIC_USE_SUPABASE === 'true') {
+  if (uid) {
     try {
       const journal = require('../supabase/journal') as typeof import('../supabase/journal');
       const withdrawn =

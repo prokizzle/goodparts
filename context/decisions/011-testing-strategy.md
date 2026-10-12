@@ -39,9 +39,9 @@ Specific `.ts` modules are excluded by path, in four groups:
 | Group | Files | Why |
 |---|---|---|
 | Native / SDK-touching services | `services/notifications.ts`, `services/transcription/cloudAssemblyAI.ts` | Drive `whisper.rn`, the PCM stream, `expo-notifications`, and network upload; behaviour is the native module's, not ours |
-| Backend clients and config | `supabase/journal.ts`, `supabase/config.ts`, `supabase/auth.ts`, `firebase/config.ts`, `revenuecat/config.ts` | Thin wrappers over an SDK client; a test would assert the mock, not the contract |
+| Backend clients and config | `supabase/journal.ts`, `supabase/config.ts`, `supabase/auth.ts`, `revenuecat/config.ts` | Thin wrappers over an SDK client; a test would assert the mock, not the contract |
 | Effectful hooks | `useRecordingFlow`, `usePipelineJobs`, `useOnboardingFlow`, `useWhisperModelPreparation`, `usePermissions`, `useNetworkStatus`, `usePromptSync`, `useOTAUpdates` | React effects + subscriptions; testable only by rendering, which this strategy does not do |
-| Store and glue | `store/journalStore.ts`, `components/journal/journalSelectors.ts`, `components/journal/selectors/index.ts`, `components/journal/index.ts`, `components/journal/types.ts`, `components/primitives/index.ts`, `components/onboarding/onboardingCopy.ts` | Barrels, type-only modules, copy constants, and the store's effectful branch-per-backend body |
+| Store and glue | `store/journalStore.ts`, `components/journal/journalSelectors.ts`, `components/journal/selectors/index.ts`, `components/journal/index.ts`, `components/journal/types.ts`, `components/primitives/index.ts`, `components/onboarding/onboardingCopy.ts` | Barrels, type-only modules, copy constants, and the store's effectful body |
 
 Everything else under `src/**/*.ts` is at 100%.
 
@@ -260,6 +260,9 @@ remain resolved only under `jest-expo`.
 - **Created**: 2026-07-29 (Phase: Intent)
 - **Status**: Accepted; amended 2026-08-08 (GOO-384) and 2026-08-17 (GOO-472) — RTL
   adopted for seam tests, redundant top-level test-tool declarations removed, coverage
-  scope unchanged at that point; amended 2026-09-20 to include `recording.ts`
-- **Ticket**: GOO-384, GOO-393, GOO-472
+  scope unchanged at that point; amended 2026-09-20 to include `recording.ts`; amended
+  2026-10-12 (GOO-1082): `firebase/config.ts` is deleted with the Firebase fallback, and the
+  store no longer branches per backend. Its `!src/firebase/config.ts` coverage exclusion stays
+  in `package.json` until the `firebase` uninstall, because `package.json` is a fingerprint input
+- **Ticket**: GOO-384, GOO-393, GOO-472, GOO-1082
 - **Note**: Documented from existing implementation

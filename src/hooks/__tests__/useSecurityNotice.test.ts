@@ -10,18 +10,13 @@ import {
 } from '../../services/securityNoticeCache';
 import { useSecurityNotice } from '../useSecurityNotice';
 
-const mockEnv = { supabase: true, online: true };
+const mockEnv = { online: true };
 
 jest.mock('../../store/journalStore', () => {
   const { create } = jest.requireActual('zustand');
   return { useJournalStore: create(() => ({ uid: 'u1' as string | null })) };
 });
 jest.mock('../useNetworkStatus', () => ({ useNetworkStatus: () => mockEnv.online }));
-jest.mock('../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockEnv.supabase;
-  },
-}));
 jest.mock('../../supabase/securityNotices', () => ({
   fetchCurrentSecurityNotice: jest.fn(),
   acknowledgeSecurityNotice: jest.fn(),
@@ -66,7 +61,6 @@ async function mount() {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockEnv.supabase = true;
   mockEnv.online = true;
   useJournalStore.setState({ uid: 'u1' });
   fetchNotice.mockResolvedValue({ ok: true, value: NOTICE });
@@ -205,14 +199,8 @@ it('does nothing to acknowledge when there is no notice or no account', async ()
   expect(ack).not.toHaveBeenCalled();
 });
 
-it('never calls the server on the Firebase fallback', async () => {
-  mockEnv.supabase = false;
-  const { result, unmount } = await mount();
-  await act(async () => result.current.acknowledge());
-  await act(async () => appStateListener?.('active'));
-  expect(fetchNotice).not.toHaveBeenCalled();
-  expect(ack).not.toHaveBeenCalled();
-  expect(result.current.notice).toBeNull();
+it('stops listening for the foreground when unmounted', async () => {
+  const { unmount } = await mount();
   await unmount();
   expect(removeAppState).toHaveBeenCalled();
 });

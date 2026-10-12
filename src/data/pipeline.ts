@@ -88,29 +88,12 @@ const ENTRY_STAGE_COPY = {
 } satisfies Record<(typeof ENTRY_STAGE_KEYS)[number] | 'transcribing' | 'received' | 'forecasting' | 'synthesizing', Omit<PipelineStage, 'key'>>;
 
 /**
- * The drawn journey for a backend shape.
- *
- * A parameter rather than a read of process.env inside the expression: an env-dependent
- * branch at module scope is dead code in whichever build is running, so one side of it can
- * never be covered and the 100% branch threshold fails under one of the two shapes. Same
- * lesson as entryStatusStageIndex below — take the input, do not close over it.
- *
- * The Firebase fallback still runs forecast and synthesis before completion; the Supabase
- * journey ends at mapping, with post-enrichment running after the entry is already
- * complete.
+ * The drawn journey. It ends at mapping; post-enrichment runs after the entry is already
+ * complete. Forecast and synthesis are not drawn: only the retired Firebase pipeline ran them
+ * (GOO-1082), and KNOWN_ENTRY_STATUSES below still recognizes them.
  */
-export function entryStagesFor(useSupabase: boolean): readonly PipelineStage[] {
-  const keys = [
-    'transcribing',
-    'received',
-    ...ENTRY_STAGE_KEYS,
-    ...(useSupabase ? [] : (['forecasting', 'synthesizing'] as const)),
-  ] as const;
-  return keys.map((key) => ({ key, ...ENTRY_STAGE_COPY[key] }));
-}
-
-export const ENTRY_STAGES: readonly PipelineStage[] =
-  entryStagesFor(process.env.EXPO_PUBLIC_USE_SUPABASE === 'true');
+export const ENTRY_STAGES: readonly PipelineStage[] = (['transcribing', 'received', ...ENTRY_STAGE_KEYS] as const)
+  .map((key) => ({ key, ...ENTRY_STAGE_COPY[key] }));
 
 /**
  * Every status this build knows a name for, whether or not it is on the journey above.
@@ -234,10 +217,8 @@ export function pipelineStatusToStageIndex(stages: readonly PipelineStage[], sta
  * the last thing this build knows the entry to have passed. A status that is not known at
  * all still returns -1 — that one is genuinely unrecognized and must not be drawn.
  *
- * `stages` is a parameter rather than a closed-over ENTRY_STAGES so the undrawn case is
- * reachable in a test whatever EXPO_PUBLIC_USE_SUPABASE happens to be. With ENTRY_STAGES
- * baked in, the Firebase shape draws forecasting/synthesizing and that branch is dead code
- * — which is how it passed locally and failed CI's 100% branch threshold at 99.96%.
+ * `stages` is a parameter rather than a closed-over ENTRY_STAGES so a test can pass any
+ * journey shape.
  */
 export function entryStatusStageIndex(
   status: string,

@@ -36,13 +36,8 @@ const current = { at: 1, version: CLOUD_CONSENT_VERSION };
 
 beforeEach(() => {
   jest.clearAllMocks();
-  process.env.EXPO_PUBLIC_USE_SUPABASE = 'true';
   withdrawalRows.mockResolvedValue([]);
   storeGrants({ u1: current });
-});
-
-afterAll(() => {
-  delete process.env.EXPO_PUBLIC_USE_SUPABASE;
 });
 
 describe('collectionGrantStatus', () => {
@@ -85,11 +80,6 @@ describe('collectionGrantStatus', () => {
     expect(captureException).toHaveBeenCalledWith(error, { tags: { flow: 'cloudConsentWithdrawalCheck' } });
   });
 
-  it('uses the device grant alone in Firebase mode', async () => {
-    delete process.env.EXPO_PUBLIC_USE_SUPABASE;
-    await expect(collectionGrantStatus('u1')).resolves.toBe('granted');
-    expect(withdrawalRows).not.toHaveBeenCalled();
-  });
 });
 
 describe('requireCollectionGrant', () => {

@@ -5,22 +5,7 @@
  */
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn(), addBreadcrumb: jest.fn() }));
 jest.mock('../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
-jest.mock('firebase/firestore', () => ({
-  collection: jest.fn(() => 'col'),
-  query: jest.fn(() => 'query'),
-  orderBy: jest.fn(() => 'orderBy'),
-  limit: jest.fn(() => 'limit'),
-  getDocs: jest.fn(),
-  getDoc: jest.fn(),
-  addDoc: jest.fn(),
-  Timestamp: { fromDate: jest.fn() },
-  doc: jest.fn(() => 'doc'),
-  onSnapshot: jest.fn(),
-  updateDoc: jest.fn(),
-}));
-jest.mock('../../firebase/config', () => ({ db: {}, ensureAuthenticated: jest.fn(), abandonFirebaseAuth: jest.fn() }));
 jest.mock('../../supabase/config', () => ({
-  USE_SUPABASE: true,
   ensureSupabaseAuth: jest.fn(),
   abandonSupabaseBootstrap: jest.fn(),
   supabase: { auth: { onAuthStateChange: jest.fn(() => ({ data: { subscription: { unsubscribe: jest.fn() } } })) } },

@@ -89,8 +89,7 @@ against an existing entry — see
 
 ## Files Using This Pattern
 
-- `src/store/journalStore.ts` — `addEntry` (text path, both Supabase and
-  Firebase branches) and `submitAudioEntry` (audio path) share the same shape:
+- `src/store/journalStore.ts` — `addEntry` (text path) and `submitAudioEntry` (audio path) share the same shape:
   bounded submit that throws, then bounded-and-swallowed hook, reload, and
   placeholder insert.
 - `src/services/recording.ts` — `discardUploadedAudio` applies the same rule to a

@@ -44,11 +44,10 @@ test('dismissals stay hidden and part detail selects either endpoint, capped at 
   expect(systemRows(ready(edges), [])).toHaveLength(5);
 });
 
-test('account scopes remount synchronously and unavailable scopes fail closed', () => {
-  expect(systemScopeKey(false, 'uid#0')).toBeNull();
-  expect(systemScopeKey(true, null)).toBeNull();
-  expect(systemScopeKey(true, 'uid#0')).toBe('uid#0:system');
-  expect(systemScopeKey(true, 'uid#1', 'part')).toBe('uid#1:part');
+test('account scopes remount synchronously and a missing account fails closed', () => {
+  expect(systemScopeKey(null)).toBeNull();
+  expect(systemScopeKey('uid#0')).toBe('uid#0:system');
+  expect(systemScopeKey('uid#1', 'part')).toBe('uid#1:part');
 });
 
 test('section presentation hides empty part detail and exposes failed corrections', () => {

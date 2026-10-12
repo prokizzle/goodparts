@@ -1,6 +1,4 @@
 import * as Sentry from '@sentry/react-native';
-import { addDoc, collection, Timestamp } from 'firebase/firestore';
-import { db } from '../firebase/config';
 import { isExpectedGateRejection } from '../data/trial';
 import { isSessionMismatch } from '../supabase/expectedCaller';
 import type { SubmitEntryOptions } from '../supabase/journalEntries';
@@ -104,15 +102,14 @@ export async function finalizeSubmittedEntry(
 
 /**
  * The letter a submitted entry was stored as, for its placeholder (GOO-787): the kind, the roster id
- * it named, or the typed name as the server's name snapshot. Undefined for a plain take, and when
- * letters are not stored at all (the Firebase fallback saves a plain take). Without it, a letter
- * whose reload timed out would lose its tag in the feed and offer the share sheet on entry detail.
+ * it named, or the typed name as the server's name snapshot. Undefined for a plain take. Without
+ * it, a letter whose reload timed out would lose its tag in the feed and offer the share sheet on
+ * entry detail.
  */
 export function placeholderLetter(
   addressee: UnsentLetterAddressee | null | undefined,
-  lettersStored: boolean,
 ): EntryLetter | undefined {
-  if (!addressee || !lettersStored) return undefined;
+  if (!addressee) return undefined;
   const { partId, pendingPartName, personId, personName } = addressee as {
     partId?: string;
     pendingPartName?: string;
@@ -136,28 +133,4 @@ export function supabaseSubmitOptions(
   hooks?: Pick<EntrySubmitOptions, 'addressee'>,
 ): SubmitEntryOptions | undefined {
   return hooks?.addressee ? { addressee: hooks.addressee } : undefined;
-}
-
-/**
- * Firebase fallback path for text entry submission. Carries neither a reflection subject nor a
- * letter addressee: on this retiring path a letter is saved as a plain take.
- */
-export async function submitFirebaseTextEntry(
-  uid: string,
-  trimmed: string,
-  audioDuration: number | undefined,
-  promptId: string | null | undefined,
-): Promise<string> {
-  const ref = await withStoreTimeout(
-    addDoc(collection(db, 'users', uid, 'entries'), {
-      transcript: trimmed,
-      status: 'received',
-      audioDuration: audioDuration ?? null,
-      promptId: promptId ?? null,
-      createdAt: Timestamp.now(),
-    }),
-    SUBMIT_TIMEOUT_MS,
-    SUBMIT_TIMEOUT_MESSAGE,
-  );
-  return ref.id;
 }

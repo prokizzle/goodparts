@@ -82,7 +82,6 @@ const grantOf = (uid: string) => cachedTranscriptionPreference().cloudConsents[u
 beforeEach(async () => {
   jest.clearAllMocks();
   resetConsentLedgerForTests();
-  process.env.EXPO_PUBLIC_USE_SUPABASE = 'true';
   disk = null;
   getItem.mockImplementation(async () => disk);
   setItem.mockImplementation(async (_key: string, value: string) => { disk = value; });
@@ -93,16 +92,10 @@ beforeEach(async () => {
   await store({});
 });
 
-afterAll(() => {
-  delete process.env.EXPO_PUBLIC_USE_SUPABASE;
-});
-
 describe('flushConsentOutbox', () => {
-  it('does nothing without an account or without the Supabase backend', async () => {
+  it('does nothing without an account', async () => {
     await store({ u1: { at: 5, version: V } });
     await flushConsentOutbox(null);
-    process.env.EXPO_PUBLIC_USE_SUPABASE = 'false';
-    await flushConsentOutbox('u1');
     expect(mockGrant).not.toHaveBeenCalled();
   });
 
@@ -221,10 +214,8 @@ describe('flushConsentOutbox', () => {
 });
 
 describe('syncConsentLedger', () => {
-  it('does nothing without an account or without the Supabase backend', async () => {
+  it('does nothing without an account', async () => {
     await syncConsentLedger(undefined);
-    process.env.EXPO_PUBLIC_USE_SUPABASE = 'false';
-    await syncConsentLedger('u1');
     expect(mockMine).not.toHaveBeenCalled();
   });
 
@@ -339,11 +330,8 @@ describe('syncConsentLedger', () => {
 describe('analytics consent (GOO-776)', () => {
   const analyticsRow = { ...receipt(), id: 9, kind: 'analytics', version: 'v1' };
 
-  it('has no account to grant for without a uid or without the Supabase backend', async () => {
+  it('has no account to grant for without a uid', async () => {
     await syncConsentLedger(null);
-    expect(mockSetAnalyticsAccount).toHaveBeenLastCalledWith(null);
-    process.env.EXPO_PUBLIC_USE_SUPABASE = 'false';
-    await syncConsentLedger('u1');
     expect(mockSetAnalyticsAccount).toHaveBeenLastCalledWith(null);
     expect(mockApplyAnalyticsLedger).not.toHaveBeenCalled();
   });

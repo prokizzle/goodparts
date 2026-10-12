@@ -84,7 +84,7 @@ export interface FirstSessionPromptInput {
   prompts: readonly PromptOptionSource[];
   /**
    * The newest lived takes as the server lists them, apart from the feed. Null or absent when they
-   * could not be read (or on the Firebase path): then the page is all there is.
+   * could not be read: then the page is all there is.
    */
   livedTakes?: readonly LivedTake[] | null;
   /** Whether the feed has older entries than the page holds. */

@@ -26,16 +26,11 @@ export interface EntrySubmitOptions {
    * What this entry was a reflection on — stored as entries.subject_kind/subject_id
    * (GOO-375). Captured at record START and carried on the transcription job, so it
    * arrives here from the job rather than from a live read at save time.
-   *
-   * Supabase only. The Firebase fallback has no equivalent field and deliberately
-   * drops it rather than inventing a shadow schema on a path being retired — a
-   * reflection saved there records the entry, just not what prompted it.
    */
   subject?: ReflectSubjectRef | null;
   /**
    * Who the take is addressed to when it is an unsent letter (GOO-786), from the transcription
-   * job. Supabase only, like {@link subject}: the Firebase fallback drops it, and the entry is
-   * saved as a plain take.
+   * job.
    */
   addressee?: UnsentLetterAddressee | null;
   /**
@@ -72,7 +67,7 @@ export interface FSInsight {
    *  "let the theme decide". */
   icon: string; accentColor?: string; priority: number;
   isRead: boolean; createdAt?: Date;
-  /** Entries the model cited for this insight. Always [] on the Firestore path. */
+  /** Entries the model cited for this insight. */
   evidence: import('../data/model').InsightEvidenceEntry[];
   parts: import('../data/model').InsightPartReference[];
 }
@@ -156,7 +151,7 @@ export interface JournalState {
   /**
    * The newest lived takes as the server lists them, apart from the feed (GOO-784, GOO-621): an
    * import can fill the feed page, so the streak and the first-session hook read takes from here
-   * too. Null on the Firebase path, before a load, or when the read failed: the page is all there is.
+   * too. Null before a load, or when the read failed: the page is all there is.
    */
   livedTakes: LivedTake[] | null;
   isLoadingMore: boolean;

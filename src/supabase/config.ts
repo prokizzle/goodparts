@@ -28,16 +28,14 @@ const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const SUPABASE_ANON_KEY =
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || process.env.EXPO_PUBLIC_SUPABASE_KEY;
 
-/** Flag-gated cutover: the app stays on Firebase until this is "true". */
-export const USE_SUPABASE = process.env.EXPO_PUBLIC_USE_SUPABASE === 'true';
-
-if (USE_SUPABASE && (!SUPABASE_URL || !SUPABASE_ANON_KEY)) {
+// Supabase is the only backend: the Firebase fallback is gone (GOO-1082).
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
   throw new Error(
-    'EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY (or EXPO_PUBLIC_SUPABASE_KEY) are required when EXPO_PUBLIC_USE_SUPABASE=true',
+    'EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY (or EXPO_PUBLIC_SUPABASE_KEY) are required',
   );
 }
 
-export const supabase = createClient(SUPABASE_URL ?? '', SUPABASE_ANON_KEY ?? '', {
+export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
     // Keychain/Keystore, not AsyncStorage. This value carries the refresh token —
     // ongoing access to the account — and AsyncStorage is unencrypted app-container
@@ -90,9 +88,6 @@ let freshStartInFlight: Promise<string> | null = null;
  * `ensureSupabaseAuth()` below; see `./sessionRead` for why (GOO-559).
  */
 export async function requireSupabaseSession(): Promise<string> {
-  if (!USE_SUPABASE) {
-    throw new Error('requireSupabaseSession called while EXPO_PUBLIC_USE_SUPABASE is not enabled');
-  }
   const {
     data: { session },
     error: sessionError,
@@ -147,9 +142,6 @@ export function abandonSupabaseBootstrap(): void {
 }
 
 async function runSupabaseBootstrap(attempt: number): Promise<string> {
-  if (!USE_SUPABASE) {
-    throw new Error('ensureSupabaseAuth called while EXPO_PUBLIC_USE_SUPABASE is not enabled');
-  }
   const {
     data: { session },
     error: sessionError,
@@ -242,9 +234,6 @@ async function publishFreshStart(): Promise<string> {
 }
 
 async function runFreshStart(attempt: number): Promise<string> {
-  if (!USE_SUPABASE) {
-    throw new Error('startFreshSession called while EXPO_PUBLIC_USE_SUPABASE is not enabled');
-  }
   // The ordinary read first, and a session that reads now is never deleted. The offer can be
   // on screen for a process whose session is readable — the launches that raised the count may
   // have failed for a reason that has since passed — and discarding a readable anonymous

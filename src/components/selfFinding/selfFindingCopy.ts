@@ -57,8 +57,6 @@ export const SELF_FINDING_COPY = {
     'Processing is turned off for this account, so new practices can’t be saved. Your existing entries are unaffected.',
   failedAccount: 'Your account changed, so this practice wasn’t saved.',
 
-  // Nothing to offer: the Firebase fallback has no Visit RPCs.
-  unavailable: 'This practice isn’t available yet.',
 } as const;
 
 /** The words a practice may close with, stored exactly as written here (create_visit's p_label). */

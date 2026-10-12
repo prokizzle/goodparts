@@ -79,10 +79,16 @@ jest.mock('../audioFocus', () => ({
   requestRecordingFocus: () => {},
   subscribeAudioFocusChange: () => () => {},
 }));
+// The collection grant always reads the withdrawal authority now (GOO-1082). Without an answer here
+// the grant reads as unknown, the drain defers on a retry timer, and that timer fires after this file
+// is torn down, in whichever suite the worker runs next.
 jest.mock('../../supabase/journal', () => ({
   createEntryAudioUploadUrl: (...args: unknown[]) => mockCreateUploadUrl(...args),
   deleteEntryAudio: () => Promise.resolve(),
+  activeProcessingWithdrawals: () => Promise.resolve([]),
 }));
+// The ledger flush the gate starts is not awaited and is covered by consentLedger.test.ts.
+jest.mock('../consentLedger', () => ({ flushConsentOutbox: () => Promise.resolve() }));
 jest.mock('../transcription/registry', () => ({ activeTranscriberId: () => mockActiveTranscriberId() }));
 jest.mock('../transcription/cloudAssemblyAI', () => {
   class TranscribeCancelledError extends Error {}

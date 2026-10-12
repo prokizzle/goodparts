@@ -10,8 +10,7 @@
  * Visit is `unavailable`: the part detail shows no Visit for it (the owner's call, GOO-609). It is
  * not given another role's prompt, since each is written for its own role.
  *
- * Pure. USE_SUPABASE is not read here, because importing the config builds the client; the
- * screen passes it into the consent load's `enabled`.
+ * Pure.
  */
 
 import {

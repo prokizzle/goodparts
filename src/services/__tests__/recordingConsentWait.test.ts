@@ -23,6 +23,7 @@ const current = (at: number) => ({ at, version: CLOUD_CONSENT_VERSION });
 
 const mockStore = new Map<string, string>();
 const mockGetItem = jest.fn();
+const mockFlushConsentOutbox = jest.fn();
 const mockSetItem = jest.fn();
 const mockDeleteAsync = jest.fn();
 const mockGetInfoAsync = jest.fn();
@@ -68,6 +69,9 @@ jest.mock('@sentry/react-native', () => ({
   addBreadcrumb: (...args: unknown[]) => mockBreadcrumb(...args),
 }));
 jest.mock('../sentry', () => ({ addAppBreadcrumb: () => {} }));
+// Each take also sends its owner's unacknowledged grant to the consent ledger (GOO-893). That
+// read is the ledger's, covered in consentLedger.test.ts; this suite counts the drain's own.
+jest.mock('../consentLedger', () => ({ flushConsentOutbox: (uid: string) => mockFlushConsentOutbox(uid) }));
 jest.mock('../audioFocus', () => ({
   abandonRecordingFocus: () => {},
   requestRecordingFocus: () => {},
@@ -76,6 +80,8 @@ jest.mock('../audioFocus', () => ({
 jest.mock('../../supabase/journal', () => ({
   createEntryAudioUploadUrl: (...args: unknown[]) => mockCreateUploadUrl(...args),
   deleteEntryAudio: () => Promise.resolve(),
+  // The collection grant also asks the withdrawal authority (GOO-918); none is in force here.
+  activeProcessingWithdrawals: () => Promise.resolve([]),
 }));
 // The cloud engine, so the drain never touches whisper's model download. Routed through a mock
 // function (default: always cloud) rather than a hardcoded return so one test can make the first
@@ -213,6 +219,7 @@ describe('a queued cloud take with no current consent (finding 1: park until re-
     await launch([take('1')]);
     await settleAll();
     expect(preferenceReads()).toBe(1);
+    expect(mockFlushConsentOutbox).toHaveBeenCalledTimes(1);
     expect(mockAddNetworkStateListener).not.toHaveBeenCalled();
   });
 

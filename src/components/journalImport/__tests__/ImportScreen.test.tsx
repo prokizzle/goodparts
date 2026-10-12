@@ -20,7 +20,6 @@ import { IMPORT_COPY, suggestionActionLabel } from '../journalImportCopy';
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
-let mockUseSupabase = true;
 
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
@@ -40,11 +39,7 @@ jest.mock('../../../store/journalStore', () => {
   const { create } = jest.requireActual('zustand');
   return { useJournalStore: create(() => ({})) };
 });
-jest.mock('../../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockUseSupabase;
-  },
-}));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../../supabase/journalImports', () => ({ importJournalEntries: jest.fn(), loadJournalImportState: jest.fn() }));
 jest.mock('../../../supabase/partSuggestions', () => ({
   confirmPartSuggestion: jest.fn(),
@@ -117,10 +112,8 @@ async function pasteAndPreview(text = PASTED) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockUseSupabase = true;
   mountStore();
   loadState.mockResolvedValue(EMPTY);
-  process.env.EXPO_PUBLIC_USE_SUPABASE = 'true';
   deviceGrant = true;
   loadPref.mockImplementation(async () => preference());
   saveConsent.mockImplementation(async () => {
@@ -138,10 +131,6 @@ beforeEach(() => {
     };
   });
   importEntries.mockResolvedValue('batch-1');
-});
-
-afterAll(() => {
-  delete process.env.EXPO_PUBLIC_USE_SUPABASE;
 });
 
 describe('the import screen before anything is sent', () => {
@@ -576,12 +565,6 @@ describe('after the suggestions are handled', () => {
 });
 
 describe('the import screen around the edges', () => {
-  it('is unavailable on the Firebase fallback', async () => {
-    mockUseSupabase = false;
-    await render(<ImportRoute />);
-    expect(screen.getByText(IMPORT_COPY.unavailable)).toBeTruthy();
-    expect(loadState).not.toHaveBeenCalled();
-  });
 
   it('offers a retry when the import state cannot be read', async () => {
     loadState.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(EMPTY);

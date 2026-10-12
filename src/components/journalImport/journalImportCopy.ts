@@ -26,7 +26,6 @@ export const IMPORT_COPY = {
   reading: 'Reading…',
   startOver: 'Choose something else',
   back: 'Back',
-  unavailable: 'Bringing in past writing isn’t available in this version.',
   loadFailed: 'Couldn’t check for past writing you’ve brought in. Check your connection.',
 
   reviewEyebrow: 'Before anything is sent',

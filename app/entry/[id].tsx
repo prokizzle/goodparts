@@ -30,7 +30,6 @@ import { ENTRY_DETAIL_COPY, ENTRY_LOAD_ERROR_REVIEWED, entryLoadErrorMessage } f
 import { retryOutcome } from '../../src/services/reanalyzeGate';
 import { markFirstCompletionSeen } from '../../src/services/firstCompletionSeen';
 import { reflectionWatchDeadline } from '../../src/store/entryReflection';
-import { USE_SUPABASE } from '../../src/supabase/config';
 import { captureSession } from '../../src/store/sessionScope';
 import { confirmDestructive } from '../../src/components/primitives/confirmDestructive';
 import { isEntryDeleteUnavailable } from '../../src/services/entryDeleteAvailability';
@@ -145,7 +144,7 @@ export default function EntryDetail() {
   const withdrawal = useKeyedLoad(
     id,
     loadWithdrawn,
-    !!entry && needsWithdrawalAnswer(liveStatus, deleteStamped) && USE_SUPABASE && DELETE_ENTRY_COPY_REVIEWED,
+    !!entry && needsWithdrawalAnswer(liveStatus, deleteStamped) && DELETE_ENTRY_COPY_REVIEWED,
   );
   const withdrawn = withdrawal.view.status === 'ready' && withdrawal.view.value;
   const deletableAnyway =
@@ -389,7 +388,6 @@ export default function EntryDetail() {
   // entry is still being processed, unless a withdrawal parked it or a kept delete stamped it.
   const showDelete = deleteEntryActionVisible({
     reviewed: DELETE_ENTRY_COPY_REVIEWED,
-    useSupabase: USE_SUPABASE,
     rpcMissing: deleteUnavailableSeen || isEntryDeleteUnavailable(),
     isProcessing: isProcessing && !deletableAnyway,
   });

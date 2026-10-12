@@ -14,46 +14,42 @@ const IMPORTED = { source: 'import' };
 
 describe('shouldSeedPrompts', () => {
   it('seeds an account whose only entries are imported past writing (decision 017)', () => {
-    expect(shouldSeedPrompts({ useSupabase: true, entries: [IMPORTED, IMPORTED], profile: profile(), uid: 'user-a' })).toBe(true);
+    expect(shouldSeedPrompts({ entries: [IMPORTED, IMPORTED], profile: profile(), uid: 'user-a' })).toBe(true);
   });
 
   it('counts a take with no source read as lived', () => {
-    expect(shouldSeedPrompts({ useSupabase: true, entries: [IMPORTED, {}], profile: profile(), uid: 'user-a' })).toBe(false);
+    expect(shouldSeedPrompts({ entries: [IMPORTED, {}], profile: profile(), uid: 'user-a' })).toBe(false);
   });
 
-  it('fires for a brand-new Supabase user with a hint and no entries', () => {
-    expect(shouldSeedPrompts({ useSupabase: true, entries: [], profile: profile(), uid: 'user-a' })).toBe(true);
+  it('fires for a brand-new user with a hint and no entries', () => {
+    expect(shouldSeedPrompts({ entries: [], profile: profile(), uid: 'user-a' })).toBe(true);
   });
 
   it('fires when only a focus hint is present', () => {
     expect(
-      shouldSeedPrompts({ useSupabase: true, entries: [], profile: profile({ firstPart: null }), uid: 'user-a' }),
+      shouldSeedPrompts({ entries: [], profile: profile({ firstPart: null }), uid: 'user-a' }),
     ).toBe(true);
   });
 
   it('fires when only a firstPart hint is present', () => {
     expect(
-      shouldSeedPrompts({ useSupabase: true, entries: [], profile: profile({ focus: null }), uid: 'user-a' }),
+      shouldSeedPrompts({ entries: [], profile: profile({ focus: null }), uid: 'user-a' }),
     ).toBe(true);
-  });
-
-  it('does not fire off the Supabase path', () => {
-    expect(shouldSeedPrompts({ useSupabase: false, entries: [], profile: profile(), uid: 'user-a' })).toBe(false);
   });
 
   it('does not fire once already seeded', () => {
     expect(
-      shouldSeedPrompts({ useSupabase: true, entries: [], profile: profile({ seededAt: 1720000000000 }), uid: 'user-a' }),
+      shouldSeedPrompts({ entries: [], profile: profile({ seededAt: 1720000000000 }), uid: 'user-a' }),
     ).toBe(false);
   });
 
   it('does not fire for a returning user with entries', () => {
-    expect(shouldSeedPrompts({ useSupabase: true, entries: [TAKE, TAKE, TAKE], profile: profile(), uid: 'user-a' })).toBe(false);
+    expect(shouldSeedPrompts({ entries: [TAKE, TAKE, TAKE], profile: profile(), uid: 'user-a' })).toBe(false);
   });
 
   it('does not fire when onboarding captured no hint', () => {
     expect(
-      shouldSeedPrompts({ useSupabase: true, entries: [], profile: profile({ firstPart: null, focus: null }), uid: 'user-a' }),
+      shouldSeedPrompts({ entries: [], profile: profile({ firstPart: null, focus: null }), uid: 'user-a' }),
     ).toBe(false);
   });
 });
@@ -65,7 +61,6 @@ describe('shouldSeedPrompts across accounts', () => {
     // stamps the shared seededAt, leaving the account that needed it unseeded (GOO-556).
     expect(
       shouldSeedPrompts({
-        useSupabase: true,
         entries: [],
         profile: profile({ capturedForUid: 'user-a' }),
         uid: 'user-b',
@@ -76,7 +71,6 @@ describe('shouldSeedPrompts across accounts', () => {
   it('seeds when the answers belong to the account being seeded', () => {
     expect(
       shouldSeedPrompts({
-        useSupabase: true,
         entries: [],
         profile: profile({ capturedForUid: 'user-a' }),
         uid: 'user-a',
@@ -89,7 +83,6 @@ describe('shouldSeedPrompts across accounts', () => {
     // would strand users who upgrade mid-onboarding.
     expect(
       shouldSeedPrompts({
-        useSupabase: true,
         entries: [],
         profile: profile({ capturedForUid: null }),
         uid: 'user-a',

@@ -214,9 +214,8 @@ function RootLayout() {
       // Same listener rather than its own: all three are "re-check what a cold start checked".
       // Independent calls, not chained: a slow claim redeem must not hold up the load retry, and
       // the store's load sequencer settles any overlap between the two. The healthy case is a gate
-      // check plus one SecureStore read for the claim (nothing at all on the Firebase fallback,
-      // which mints no claims) and one synchronous store read for the load, which is what makes it
-      // cheap enough to run on every resume.
+      // check plus one SecureStore read for the claim and one synchronous store read for the load,
+      // which is what makes it cheap enough to run on every resume.
       void retryPendingMerge();
       void retryFailedLoad();
     });

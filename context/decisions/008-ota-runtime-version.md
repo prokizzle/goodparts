@@ -157,12 +157,13 @@ belonged in the version policy, not in removing the capability.
 - [013-recording-surface](013-recording-surface.md) — the feature whose native
   dependencies triggered the incident
 - [004-backend-supabase-over-firebase](004-backend-supabase-over-firebase.md) —
-  `EXPO_PUBLIC_USE_SUPABASE` is inlined at build time, so OTA cannot switch backends
+  `EXPO_PUBLIC_USE_SUPABASE` was inlined at build time, so OTA could not switch backends. The
+  flag and the fallback were removed in GOO-1082 (2026-10-12).
 - [constant-with-two-meanings](../knowledge/anti-patterns/constant-with-two-meanings.md)
 - [config-contract-test](../knowledge/patterns/config-contract-test.md)
 
 ## Status
 
 - **Created**: 2026-07-29 (Phase: Intent)
-- **Status**: Accepted
+- **Status**: Accepted; the backend-flag link amended 2026-10-12 (GOO-1082)
 - **Note**: Documented from existing implementation

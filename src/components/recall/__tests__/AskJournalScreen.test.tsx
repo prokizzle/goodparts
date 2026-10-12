@@ -30,7 +30,7 @@ jest.mock('../../../theme/ThemeContext', () => {
 });
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../../services/crisisResourceLink', () => ({ openCrisisResource: jest.fn() }));
-jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: true }));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../askJournalFlag', () => ({
   get ASK_JOURNAL_ENABLED() {
     return mockFlag.on;

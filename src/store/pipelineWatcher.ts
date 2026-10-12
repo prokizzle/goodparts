@@ -1,12 +1,8 @@
 import * as Sentry from '@sentry/react-native';
-import { doc, onSnapshot } from 'firebase/firestore';
 import { AppState } from 'react-native';
 import type { AppStateStatus } from 'react-native';
-import { db } from '../firebase/config';
-import { USE_SUPABASE } from '../supabase/config';
 import * as sb from '../supabase/journal';
 import { toError } from '../utils/errors';
-import { dateFromTimestamp } from './dateHelpers';
 import type { PipelineStatusRecord } from './journalStoreTypes';
 import {
   computePipelineSnapshotUpdate,
@@ -19,7 +15,6 @@ const POLL_INTERVAL_MS = 4_000;
 const POLL_MAX = 150;
 
 export interface PipelineWatcherDeps {
-  uid: string;
   entryId: string;
   session: SessionScope;
   getSnapshotState: () => {
@@ -37,7 +32,7 @@ export interface PipelineWatcherDeps {
 }
 
 export function createPipelineWatcher(deps: PipelineWatcherDeps): () => void {
-  const { uid, entryId, session } = deps;
+  const { entryId, session } = deps;
 
   const apply = (status: string, updatedAtMs: number | undefined, rawError: unknown) => {
     if (!session.isCurrent()) return;
@@ -58,28 +53,7 @@ export function createPipelineWatcher(deps: PipelineWatcherDeps): () => void {
     }
   };
 
-  if (USE_SUPABASE) {
-    return createSupabasePipelineWatcher(deps, apply);
-  }
-
-  const ref = doc(db, 'users', uid, 'entries', entryId);
-  return onSnapshot(
-    ref,
-    (snap) => {
-      try {
-        if (!snap.exists()) return;
-        const data = snap.data();
-        apply(data.status || 'unknown', dateFromTimestamp(data.updatedAt)?.getTime(), data.analysisError);
-      } catch (e) {
-        Sentry.captureException(toError(e), { tags: { flow: 'pipelineSnapshot', entryId } });
-      }
-    },
-    (err) => {
-      Sentry.captureException(toError(err), { tags: { flow: 'pipelineListener', entryId } });
-      if (!session.isCurrent()) return;
-      deps.setPipelineError(entryId, err.message || String(err));
-    },
-  );
+  return createSupabasePipelineWatcher(deps, apply);
 }
 
 function createSupabasePipelineWatcher(

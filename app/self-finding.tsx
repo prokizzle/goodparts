@@ -7,7 +7,6 @@ import { useTheme } from '../src/theme/ThemeContext';
 import { Spacing } from '../src/design-tokens/spacing';
 import { useJournalStore } from '../src/store/journalStore';
 import { captureSession } from '../src/store/sessionScope';
-import { USE_SUPABASE } from '../src/supabase/config';
 import { createSelfFindingVisit, type CreateSelfFindingVisitInput } from '../src/supabase/journal';
 import { useCollectionGrant } from '../src/hooks/useCollectionGrant';
 import { CollectionConsentNote } from '../src/components/consent/CollectionConsentNote';
@@ -16,7 +15,7 @@ import { useAnnounceOnEnter } from '../src/hooks/useAnnounceOnEnter';
 import { visitSaveRefusal, visitSaveShouldReport } from '../src/components/visit/visitErrors';
 import type { VisitPhase } from '../src/components/visit/visitPhase';
 import { initialVisitAccountEpoch, nextVisitAccountEpoch } from '../src/components/visit/visitAccountEpoch';
-import { VisitBack, VisitNotice } from '../src/components/visit/VisitNotice';
+import { VisitBack } from '../src/components/visit/VisitNotice';
 import { VisitSaveBar } from '../src/components/visit/VisitSaveBar';
 import { CrisisResourcesCard } from '../src/components/journal/CrisisResourcesCard';
 import {
@@ -66,8 +65,6 @@ function SelfFindingScreen() {
     if (router.canGoBack()) router.back();
     else router.replace('/journal');
   };
-  // The Firebase fallback has no Visit RPCs.
-  if (!USE_SUPABASE) return <VisitNotice body={{ kind: 'message', message: SELF_FINDING_COPY.unavailable }} onBack={leave} />;
   return <SelfFindingSession onLeave={leave} />;
 }
 

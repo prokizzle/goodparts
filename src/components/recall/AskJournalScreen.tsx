@@ -26,7 +26,6 @@ import { type RecallCitation, type RecallView, recallView, viewAfterPreflight } 
 import { useJournalStore } from '../../store/journalStore';
 import type { JournalState } from '../../store/journalStoreTypes';
 import { captureSession } from '../../store/sessionScope';
-import { USE_SUPABASE } from '../../supabase/config';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { CollectionConsentNote } from '../consent/CollectionConsentNote';
@@ -63,7 +62,7 @@ export function AskJournalScreen() {
     if (router.canGoBack()) router.back();
     else router.replace('/journal');
   };
-  if (!USE_SUPABASE || !ASK_JOURNAL_ENABLED) return <AskUnavailable onBack={leave} />;
+  if (!ASK_JOURNAL_ENABLED) return <AskUnavailable onBack={leave} />;
   return <AskSession key={`ask#${epoch}`} onLeave={leave} />;
 }
 

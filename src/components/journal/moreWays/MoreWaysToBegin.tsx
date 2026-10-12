@@ -4,7 +4,6 @@ import { useRouter } from 'expo-router';
 import { HitTarget, Radius, Spacing } from '../../../design-tokens/spacing';
 import { FontFamilies } from '../../../design-tokens/typography';
 import { useTheme } from '../../../theme/ThemeContext';
-import { USE_SUPABASE } from '../../../supabase/config';
 import { focusAccessibilityLater } from '../../../utils/accessibilityFocus';
 import { GoodPartsIcon } from '../../GoodPartsIcon';
 import { ASK_JOURNAL_ENABLED } from '../../recall/askJournalFlag';
@@ -15,7 +14,6 @@ import { MORE_WAYS_COPY, moreWaysEntries, type MoreWaysEntry } from './moreWaysE
  * One quiet row under Speak freely (GOO-977) that opens the ways to begin that are not a
  * recording: the self-finding practice (GOO-706), Ask your journal (GOO-788) and the unsent
  * letter (GOO-787). Never disabled during a take or without mic access: none of them records.
- * Hidden when none is offered (the Firebase fallback).
  */
 export function MoreWaysToBegin() {
   const { colors } = useTheme();
@@ -34,8 +32,7 @@ export function MoreWaysToBegin() {
     return focusAccessibilityLater(triggerRef);
   }, [open]);
 
-  const entries = moreWaysEntries({ useSupabase: USE_SUPABASE, askJournalEnabled: ASK_JOURNAL_ENABLED });
-  if (entries.length === 0) return null;
+  const entries = moreWaysEntries({ askJournalEnabled: ASK_JOURNAL_ENABLED });
   const styles = makeStyles(colors);
 
   const dismiss = () => {

@@ -9,8 +9,6 @@ import { useAppActive } from './useAppActive';
 import { useResetOnAccountChange } from './useResetOnAccountChange';
 
 export interface PromptNewChipsInput {
-  /** Supabase only: off, nothing is marked. */
-  enabled: boolean;
   isFocused: boolean;
   /** The store has applied a load (`loadsApplied > 0`), so the prompts on screen are real ones. */
   loaded: boolean;
@@ -26,7 +24,6 @@ export interface PromptNewChipsInput {
  * starts over.
  */
 export function usePromptNewChips({
-  enabled,
   isFocused,
   loaded,
   serverPrompts,
@@ -37,8 +34,8 @@ export function usePromptNewChips({
   useResetOnAccountChange(accountKey, reset);
 
   useEffect(() => {
-    if (enabled && loaded && isFocused && seen === null) setSeen(initialSeenKeys(serverPrompts));
-  }, [enabled, loaded, isFocused, seen, serverPrompts]);
+    if (loaded && isFocused && seen === null) setSeen(initialSeenKeys(serverPrompts));
+  }, [loaded, isFocused, seen, serverPrompts]);
 
   const prompts = useRef(serverPrompts);
   prompts.current = serverPrompts;
@@ -51,5 +48,5 @@ export function usePromptNewChips({
     if (left) setSeen((current) => (current === null ? null : markSeen(current, prompts.current)));
   }, [present]);
 
-  return useMemo(() => newChipIds(enabled ? seen : null, serverPrompts), [enabled, seen, serverPrompts]);
+  return useMemo(() => newChipIds(seen, serverPrompts), [seen, serverPrompts]);
 }

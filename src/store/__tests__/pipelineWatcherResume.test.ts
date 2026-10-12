@@ -27,9 +27,6 @@ jest.mock('react-native', () => {
   });
 });
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
-jest.mock('firebase/firestore', () => ({ doc: jest.fn(), onSnapshot: jest.fn() }));
-jest.mock('../../firebase/config', () => ({ db: {} }));
-jest.mock('../../supabase/config', () => ({ USE_SUPABASE: true }));
 
 type Row = { status: string; updated_at: string | null; analysis_error: string | null };
 const mockGetEntryStatus = jest.fn<Promise<Row | null>, [string]>();
@@ -60,7 +57,6 @@ const reloadAll = jest.fn(async () => {});
 
 function deps(): PipelineWatcherDeps {
   return {
-    uid: 'user-1',
     entryId: ENTRY,
     session: { uid: 'user-1', isCurrent: () => sessionCurrent, write: (apply) => (apply(), true) },
     getSnapshotState: () => state,

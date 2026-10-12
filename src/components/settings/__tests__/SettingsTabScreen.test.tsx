@@ -117,7 +117,7 @@ jest.mock('../deleteAccountCopy', () => {
   const actual = jest.requireActual('../deleteAccountCopy');
   return { ...actual, partialDeletionMessage: jest.fn(actual.partialDeletionMessage) };
 });
-jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: true }));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../../services/transcription/registry', () => ({ cloudTranscriptionEnabled: () => false }));
 jest.mock('../../../services/transcriptionPreference', () => ({ cachedTranscriptionPreference: () => ({ choice: null }) }));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));

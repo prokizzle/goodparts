@@ -1,8 +1,8 @@
 import type { User } from '@supabase/supabase-js';
 
 // accountAuth is a pure mapping over the Supabase session; the native/Supabase
-// side effects live behind ../../supabase/auth, mocked here. USE_SUPABASE is a
-// module-load constant, so each case re-imports with the flag it needs.
+// side effects live behind ../../supabase/auth, mocked here. Each case re-imports with the
+// platform it needs.
 
 interface AuthMocks {
   currentUser: jest.Mock;
@@ -18,7 +18,6 @@ interface AuthMocks {
 }
 
 function load(
-  useSupabase: boolean,
   platform: string = 'ios',
 ): { mod: typeof import('../accountAuth'); auth: AuthMocks } {
   let mod!: typeof import('../accountAuth');
@@ -41,7 +40,6 @@ function load(
   jest.isolateModules(() => {
     jest.doMock('react-native', () => ({ Platform: { OS: platform } }));
     jest.doMock('@sentry/react-native', () => ({ captureMessage: auth.captureMessage }));
-    jest.doMock('../../supabase/config', () => ({ USE_SUPABASE: useSupabase }));
     jest.doMock('../../supabase/auth', () => ({
       ...auth,
       AuthCancelledError: auth.AuthCancelledError,
@@ -61,7 +59,7 @@ function mkUser(partial: Partial<User>): User {
 }
 
 describe('deriveAccount', () => {
-  const { mod } = load(true);
+  const { mod } = load();
 
   it('is signed out for a null user', () => {
     expect(mod.deriveAccount(null)).toEqual(mod.SIGNED_OUT);
@@ -125,14 +123,9 @@ describe('deriveAccount', () => {
 });
 
 describe('getAccount', () => {
-  it('is signed out (and reads nothing) when Supabase is disabled', async () => {
-    const { mod, auth } = load(false);
-    expect(await mod.getAccount()).toEqual(mod.SIGNED_OUT);
-    expect(auth.currentUser).not.toHaveBeenCalled();
-  });
 
   it('derives the account from the live user', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(
       mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
     );
@@ -140,7 +133,7 @@ describe('getAccount', () => {
   });
 
   it('marks identity unknown and falls back to the local session when getUser fails', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockRejectedValue(new Error('network'));
     auth.sessionUser.mockResolvedValue(
       mkUser({ identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
@@ -155,7 +148,7 @@ describe('getAccount', () => {
   });
 
   it('marks identity unknown with signed-out display when both reads fail', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockRejectedValue(new Error('network'));
     auth.sessionUser.mockRejectedValue(new Error('storage'));
     expect(await mod.getAccount()).toEqual(mod.ACCOUNT_IDENTITY_UNKNOWN);
@@ -163,7 +156,7 @@ describe('getAccount', () => {
 });
 
 describe('accountDeleteBlockedReason', () => {
-  const { mod } = load(true);
+  const { mod } = load();
 
   it('blocks delete when identity is unknown', () => {
     expect(mod.accountDeleteBlockedReason({ ...mod.SIGNED_OUT, identityUnknown: true })).toMatch(
@@ -176,27 +169,22 @@ describe('accountDeleteBlockedReason', () => {
   });
 
   it('blocks when there is no session, so the row never offers a dialog that can only refuse', () => {
-    const { mod } = load(true);
+    const { mod } = load();
     expect(mod.accountDeleteBlockedReason({ ...mod.SIGNED_OUT })).toMatch(/no journal on this device/i);
   });
 });
 
 describe('signIn', () => {
-  it('rejects when Supabase is disabled', async () => {
-    const { mod, auth } = load(false);
-    await expect(mod.signIn('apple')).rejects.toThrow('Sign-in requires the Supabase backend');
-    expect(auth.nativeSignIn).not.toHaveBeenCalled();
-  });
 
   it('runs the native flow and maps the returned user', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.nativeSignIn.mockResolvedValue(mkUser({ identities: [{ provider: 'google' }] as never, user_metadata: {} }));
     expect(await mod.signIn('google')).toEqual({ signedIn: true, provider: 'google', name: null });
     expect(auth.nativeSignIn).toHaveBeenCalledWith('google', expect.any(Object));
   });
 
   it('marks the account when the native flow claims anonymous data', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.nativeSignIn.mockImplementation(async (_provider, { onAnonymousClaimed }) => {
       await onAnonymousClaimed('permanent-user');
       return mkUser({ id: 'permanent-user', identities: [{ provider: 'google' }] as never, user_metadata: {} });
@@ -207,7 +195,7 @@ describe('signIn', () => {
   });
 
   it('awaits the post-claim callback before returning the account', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     const onAnonymousClaimed = jest.fn().mockResolvedValue(undefined);
     auth.nativeSignIn.mockImplementation(async (_provider, callbacks) => {
       await callbacks.onAnonymousClaimed('permanent-user');
@@ -220,7 +208,7 @@ describe('signIn', () => {
   });
 
   it('is signed out when the native flow returns no user', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.nativeSignIn.mockResolvedValue(null);
     expect(await mod.signIn('apple')).toEqual(mod.SIGNED_OUT);
   });
@@ -228,22 +216,17 @@ describe('signIn', () => {
 
 describe('signOut', () => {
   it('signs out of Supabase and returns signed-out', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.nativeSignOut.mockResolvedValue(undefined);
     expect(await mod.signOut()).toEqual(mod.SIGNED_OUT);
     expect(auth.nativeSignOut).toHaveBeenCalled();
   });
 
-  it('returns signed-out without a Supabase call when disabled', async () => {
-    const { mod, auth } = load(false);
-    expect(await mod.signOut()).toEqual(mod.SIGNED_OUT);
-    expect(auth.nativeSignOut).not.toHaveBeenCalled();
-  });
 });
 
 describe('deleteAccount', () => {
   it('deletes the account via Supabase and returns signed-out', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(
       mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
     );
@@ -264,7 +247,7 @@ describe('deleteAccount', () => {
   it('carries an unconfirmed purge outcome back to the caller', async () => {
     // The deletion still succeeded; what must not be lost is that the audio removal could
     // not confirm itself, so the screen can say that instead of a flat success (GOO-670).
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(
       mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
     );
@@ -284,7 +267,7 @@ describe('deleteAccount', () => {
   it('carries the server-side residue count back to the caller', async () => {
     // A spotless audio purge does not mean the deletion is complete: delete_account also
     // registers AssemblyAI transcripts, and the screen has to be able to say so (GOO-670).
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(
       mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
     );
@@ -302,7 +285,7 @@ describe('deleteAccount', () => {
   });
 
   it('refuses delete when identity could not be verified', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockRejectedValue(new Error('network'));
     auth.sessionUser.mockResolvedValue(
       mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
@@ -312,7 +295,7 @@ describe('deleteAccount', () => {
   });
 
   it('refuses delete with an AccountDeleteBlockedError so callers can surface the reason', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockRejectedValue(new Error('network'));
     auth.sessionUser.mockResolvedValue(
       mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
@@ -326,7 +309,7 @@ describe('deleteAccount', () => {
   it('refuses delete when the re-read account is not the one the user confirmed', async () => {
     // The dialog was worded for a signed-out journal, and the re-read found a permanent
     // account. Deleting now would erase it under "there is no account to delete" (GOO-525).
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(
       mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never, user_metadata: { full_name: 'Nick' } }),
     );
@@ -337,14 +320,14 @@ describe('deleteAccount', () => {
   });
 
   it('refuses delete when a confirmed account turns out to be signed out', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', is_anonymous: true }));
     await expect(mod.deleteAccount({ signedIn: true, uid: 'u1' })).rejects.toBeInstanceOf(mod.AccountDeleteBlockedError);
     expect(auth.deleteAccount).not.toHaveBeenCalled();
   });
 
   it('deletes an anonymous journal the user confirmed as one', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', is_anonymous: true }));
     auth.deleteAccount.mockResolvedValue({ audio: { kind: 'confirmed' }, outstandingArtifacts: 0, residueKnown: true });
     await expect(mod.deleteAccount({ signedIn: false, uid: 'u1', anonymous: true })).resolves.toMatchObject({
@@ -356,14 +339,14 @@ describe('deleteAccount', () => {
 
   it('refuses when the session moved to another account while the dialog was open', async () => {
     // Account A was confirmed; the session now holds account B, signed in just the same.
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u2', identities: [{ provider: 'apple' }] as never }));
     await expect(mod.deleteAccount({ signedIn: true, uid: 'u1' })).rejects.toBeInstanceOf(mod.AccountDeleteBlockedError);
     expect(auth.deleteAccount).not.toHaveBeenCalled();
   });
 
   it('refuses when an anonymous journal was confirmed but the session is now a linked account', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', app_metadata: {} }));
     await expect(mod.deleteAccount({ signedIn: false, uid: 'u1', anonymous: true })).rejects.toBeInstanceOf(
       mod.AccountDeleteBlockedError,
@@ -372,14 +355,14 @@ describe('deleteAccount', () => {
   });
 
   it('refuses when no account was confirmed at all', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
     await expect(mod.deleteAccount({ signedIn: true })).rejects.toBeInstanceOf(mod.AccountDeleteBlockedError);
     expect(auth.deleteAccount).not.toHaveBeenCalled();
   });
 
   it('reports a session that switched after the re-check as a blocked delete', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
     auth.deleteAccount.mockRejectedValue(new auth.AccountSessionChangedError());
     const rejection = mod.deleteAccount({ signedIn: true, uid: 'u1' }).catch((e: unknown) => e);
@@ -388,26 +371,13 @@ describe('deleteAccount', () => {
   });
 
   it('passes any other deletion failure through unchanged', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
     const failure = new Error('rpc failed');
     auth.deleteAccount.mockRejectedValue(failure);
     await expect(mod.deleteAccount({ signedIn: true, uid: 'u1' })).rejects.toBe(failure);
   });
 
-  it('returns signed-out without a Supabase call when disabled, and claims nothing confirmed', async () => {
-    // Firebase mode deletes nothing at all, so reporting a confirmed purge there would be
-    // the same false success in a branch nobody looks at.
-    const { mod, auth } = load(false);
-    expect(await mod.deleteAccount({ signedIn: true, uid: 'u1' })).toEqual({
-      account: mod.SIGNED_OUT,
-      audio: { kind: 'unconfirmed', reason: 'list-failed' },
-      outstandingArtifacts: 0,
-      residueKnown: true,
-      providerCopiesUnconfirmed: false,
-    });
-    expect(auth.deleteAccount).not.toHaveBeenCalled();
-  });
 });
 
 describe('deleteAccount and Sign in with Apple (GOO-837)', () => {
@@ -415,7 +385,7 @@ describe('deleteAccount and Sign in with Apple (GOO-837)', () => {
   const deleted = { audio: { kind: 'confirmed' }, outstandingArtifacts: 0, residueKnown: true };
 
   it('revokes Apple before anything is deleted', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     const order: string[] = [];
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
     auth.revokeAppleSignIn.mockImplementation(async () => {
@@ -430,7 +400,7 @@ describe('deleteAccount and Sign in with Apple (GOO-837)', () => {
   });
 
   it('revokes when Apple sits behind a Google identity on the live user', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(
       mkUser({ id: 'u1', identities: [{ provider: 'google' }, { provider: 'apple' }] as never }),
     );
@@ -440,7 +410,7 @@ describe('deleteAccount and Sign in with Apple (GOO-837)', () => {
   });
 
   it('does not ask Apple anything for a Google-only account', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'google' }] as never }));
     auth.deleteAccount.mockResolvedValue(deleted);
     await mod.deleteAccount(confirmed);
@@ -448,7 +418,7 @@ describe('deleteAccount and Sign in with Apple (GOO-837)', () => {
   });
 
   it('does not ask Apple anything for an anonymous journal', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', is_anonymous: true }));
     auth.deleteAccount.mockResolvedValue(deleted);
     await mod.deleteAccount({ signedIn: false, uid: 'u1', anonymous: true });
@@ -456,7 +426,7 @@ describe('deleteAccount and Sign in with Apple (GOO-837)', () => {
   });
 
   it('does not revoke before the re-check passes', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u2', identities: [{ provider: 'apple' }] as never }));
     await expect(mod.deleteAccount(confirmed)).rejects.toBeInstanceOf(mod.AccountDeleteBlockedError);
     expect(auth.revokeAppleSignIn).not.toHaveBeenCalled();
@@ -464,7 +434,7 @@ describe('deleteAccount and Sign in with Apple (GOO-837)', () => {
 
   it('skips the revoke on Android, records it without PII, and still deletes', async () => {
     // Android cannot present the native Apple sheet, so the code the revoke needs cannot be had.
-    const { mod, auth } = load(true, 'android');
+    const { mod, auth } = load('android');
     auth.currentUser.mockResolvedValue(
       mkUser({ id: 'u1', email: 'someone@example.com', identities: [{ provider: 'apple' }] as never }),
     );
@@ -480,7 +450,7 @@ describe('deleteAccount and Sign in with Apple (GOO-837)', () => {
   });
 
   it('aborts with nothing deleted when the Apple sheet is cancelled', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
     const cancel = new auth.AuthCancelledError();
     auth.revokeAppleSignIn.mockRejectedValue(cancel);
@@ -489,7 +459,7 @@ describe('deleteAccount and Sign in with Apple (GOO-837)', () => {
   });
 
   it('blocks with same-Apple-ID copy when the code came from another Apple ID', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
     auth.revokeAppleSignIn.mockRejectedValue(new auth.AppleRevokeError('mismatch'));
     const rejection = mod.deleteAccount(confirmed).catch((e: unknown) => e);
@@ -501,7 +471,7 @@ describe('deleteAccount and Sign in with Apple (GOO-837)', () => {
   });
 
   it('blocks with try-again copy when Apple could not be reached', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
     auth.revokeAppleSignIn.mockRejectedValue(new auth.AppleRevokeError('unavailable'));
     const rejection = mod.deleteAccount(confirmed).catch((e: unknown) => e);
@@ -514,7 +484,7 @@ describe('deleteAccount and Sign in with Apple (GOO-837)', () => {
   });
 
   it('passes any other revoke failure through with nothing deleted', async () => {
-    const { mod, auth } = load(true);
+    const { mod, auth } = load();
     auth.currentUser.mockResolvedValue(mkUser({ id: 'u1', identities: [{ provider: 'apple' }] as never }));
     const failure = new Error('unexpected');
     auth.revokeAppleSignIn.mockRejectedValue(failure);
@@ -525,7 +495,7 @@ describe('deleteAccount and Sign in with Apple (GOO-837)', () => {
 
 describe('AuthCancelledError re-export', () => {
   it('is exposed for callers to branch on', () => {
-    const { mod } = load(true);
+    const { mod } = load();
     expect(typeof mod.AuthCancelledError).toBe('function');
   });
 });

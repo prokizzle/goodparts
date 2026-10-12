@@ -36,7 +36,7 @@ jest.mock('../../../store/journalStore', () => {
   const { create } = jest.requireActual('zustand');
   return { useJournalStore: create(() => ({})) };
 });
-jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: true }));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../../supabase/journal', () => ({ createPartVisit: jest.fn(), getPartDepthConsent: jest.fn() }));
 jest.mock('../../../supabase/systemEdges', () => ({ getSystemEdgesForPart: jest.fn() }));
 jest.mock('../../../data/systemHandoffCopy', () => {

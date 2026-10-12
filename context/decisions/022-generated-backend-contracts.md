@@ -11,7 +11,7 @@ shared lockfile, native dependency, or package script is needed. Direct imports 
 surfaces would widen their build contexts for two small data contracts.
 
 The Supabase journey ends at mapping, before non-fatal post-enrichment. The Firebase
-fallback retains its two extra stages. Baseline progress follows the selected stage
+fallback, which kept two extra stages, was removed in GOO-1082 (2026-10-12). Baseline progress follows the selected stage
 order instead of maintaining another list of fractions.
 
 Related: [Pipeline visibility](../intent/feature-pipeline-visibility.md).

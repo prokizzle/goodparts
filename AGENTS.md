@@ -94,7 +94,7 @@ eas submit --profile production  # Submit to App Store (ASC ID: 6757692886); And
 ```
 
 Production builds require these EAS environment variables:
-`EXPO_PUBLIC_SENTRY_DSN`, `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY`, `EXPO_PUBLIC_USE_SUPABASE`, `EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY`, `EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`.
+`EXPO_PUBLIC_SENTRY_DSN`, `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY`, `EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY`, `EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`.
 
 `scripts/assert-production-env.mjs` asserts this contract before an OTA publishes.
 
@@ -109,7 +109,7 @@ Production builds require these EAS environment variables:
 - RevenueCat keys are platform-specific env vars. Dev falls back to a test key — production builds degrade to purchases-unavailable without real keys.
 - Sentry sanitizes sensitive query params (token, api_key, password) from breadcrumb URLs.
 - Never store secrets in AsyncStorage. Use it only for preferences, onboarding state, the durable transcription queue, and auth persistence.
-- Supabase RLS scopes every row to `auth.uid()`. Firestore rules do the same for the legacy path.
+- Supabase RLS scopes every row to `auth.uid()`.
 
 ## AI Agent Rules
 
@@ -151,7 +151,6 @@ See `CLAUDE.md` for the full architecture reference (routing tree, data flow, pi
 | Zustand store | `src/store/journalStore.ts` |
 | Supabase client + flag | `src/supabase/config.ts` |
 | Supabase RPCs | `src/supabase/journal.ts` |
-| Firebase config (legacy) | `src/firebase/config.ts` |
 | Pipeline stages | `src/data/pipeline.ts` |
 | Recording + transcription | `src/services/recording.ts` |
 | Transcription engine choice | `src/services/transcription/registry.ts` |
@@ -164,7 +163,7 @@ See `CLAUDE.md` for the full architecture reference (routing tree, data flow, pi
 ## Gotchas
 
 - **Whisper model is `ggml-base.en.bin`, ~148MB** (`WHISPER_MODEL_BYTES = 147964211`), pinned to an immutable whisper.cpp revision SHA rather than `main` — `main` moving would silently invalidate every cached copy. Downloaded once into `${documentDirectory}whisper/`, cache validated by exact byte count; onboarding and `RecordingProvider` pre-warm it. Do not bundle. The earlier ~488MB `ggml-small.en.bin` is reclaimed by `purgeStaleModels`.
-- **Backend flag** — `EXPO_PUBLIC_USE_SUPABASE=true` routes to Supabase; otherwise Firebase/Firestore. Both branches live in `journalStore.ts`.
+- **Backend** — Supabase is the only backend. The Firebase/Firestore fallback and the `EXPO_PUBLIC_USE_SUPABASE` flag were removed in GOO-1082.
 - **iOS deployment target 18.0**, `useFrameworks: static`, new architecture enabled — set in `app.json` via `expo-build-properties`.
 - **No audio foreground service** — recording is foreground-only. `enableBackgroundPlayback: false` + `enableBackgroundRecording: false` in `app.json` exist specifically to stop `expo-audio` emitting `FOREGROUND_SERVICE*` permissions that trip Google Play's undeclared-foreground-service warning. If you ever add lock-screen or background audio, flip these back and re-declare the FGS use in Play Console.
 - **`runtimeVersion` policy is `fingerprint`** — the fingerprint hashes native-relevant inputs: the Expo config, native directories, the set of autolinked native modules, and — of `package.json` — only the `scripts` field (measured; see the header of `scripts/check-dependency-bump.mjs`). So adding an npm script moves the runtime version and orphans existing builds from OTA updates, while a JS-only dependency bump does not; a dependency that changes which native modules are autolinked does. Add CI helper scripts as `node scripts/x.mjs`, not as npm script entries. See `@context/decisions/008-ota-runtime-version.md`.

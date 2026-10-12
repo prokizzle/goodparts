@@ -3,7 +3,6 @@ import { Alert, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'reac
 import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { ActiveOpacity } from '../../design-tokens/interaction';
-import { USE_SUPABASE } from '../../supabase/config';
 import { useJournalStore } from '../../store/journalStore';
 import { getPartDepthConsent, setPartDepthConsent } from '../../supabase/journal';
 import { GoodPartsIcon } from '../GoodPartsIcon';
@@ -48,7 +47,7 @@ export function DepthConsentRow({
   const { colors, type } = useTheme();
   const uid = useJournalStore((s) => s.uid);
   const [state, setState] = useState<DepthConsentState>({ kind: 'loading' });
-  const enabled = reviewed && USE_SUPABASE;
+  const enabled = reviewed;
   // Which part, for which account, this row is showing. A read or a save that finishes after the
   // row moved on (another part, or an account change) must not write its answer into the new one.
   const scope = `${uid ?? ''}:${partId}`;

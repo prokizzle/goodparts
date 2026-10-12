@@ -21,14 +21,12 @@ const COLLECTION_WITHDRAWAL = { scope: 'collection', requestedAt: 'x', requested
 beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
-  process.env.EXPO_PUBLIC_USE_SUPABASE = 'true';
   mockSave.mockResolvedValue(true);
   mockActive.mockResolvedValue([]);
   mockReinstate.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_USE_SUPABASE;
   jest.restoreAllMocks();
 });
 
@@ -88,11 +86,4 @@ describe('grantCollectionConsent', () => {
     expect(mockSave).toHaveBeenCalledWith(null, NOW, 'app_settings');
   });
 
-  it('in Firebase mode, the device grant alone: no withdrawal authority to read or reinstate', async () => {
-    delete process.env.EXPO_PUBLIC_USE_SUPABASE;
-    await expect(grantCollectionConsent(UID, 'app_settings', { withdrawn: true })).resolves.toBe(true);
-    expect(mockActive).not.toHaveBeenCalled();
-    expect(mockReinstate).not.toHaveBeenCalled();
-    expect(mockSave).toHaveBeenCalledWith(UID, NOW, 'app_settings');
-  });
 });

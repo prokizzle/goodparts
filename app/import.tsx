@@ -6,7 +6,6 @@ import * as Sentry from '@sentry/react-native';
 import { useTheme } from '../src/theme/ThemeContext';
 import { Spacing } from '../src/design-tokens/spacing';
 import { useJournalStore } from '../src/store/journalStore';
-import { USE_SUPABASE } from '../src/supabase/config';
 import { importJournalEntries, loadJournalImportState, type JournalImportState } from '../src/supabase/journalImports';
 import { confirmPartSuggestion, dismissPartSuggestion, dismissPartSuggestionRun } from '../src/supabase/partSuggestions';
 import type { PartSuggestion } from '../src/supabase/journalImportMapper';
@@ -79,8 +78,6 @@ function ImportScreen() {
     if (router.canGoBack()) router.back();
     else router.replace('/journal');
   };
-  // The Firebase fallback has no import RPC.
-  if (!USE_SUPABASE) return <VisitNotice body={{ kind: 'message', message: IMPORT_COPY.unavailable }} onBack={leave} />;
   return <ImportSession onLeave={leave} />;
 }
 

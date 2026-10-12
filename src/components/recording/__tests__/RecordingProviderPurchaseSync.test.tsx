@@ -126,6 +126,10 @@ jest.mock('../../../store/journalStore', () => ({
     getState: () => mockStore,
   }),
 }));
+jest.mock('../../../services/consentLedger', () => ({
+  syncConsentLedger: jest.fn(() => Promise.resolve()),
+  flushConsentOutbox: jest.fn(() => Promise.resolve()),
+}));
 jest.mock('../../../revenuecat/provider', () => ({
   useRevenueCat: () => ({
     isPro: mockIsPro,

@@ -9,15 +9,10 @@ import { listLettersForPart, listLettersForPerson, type LetterRow } from '../../
 // all until there is a letter to show ("Write a letter" is the empty state).
 
 const mockPush = jest.fn();
-let mockUseSupabase = true;
 let mockStore: Record<string, unknown> = {};
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
-jest.mock('../../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockUseSupabase;
-  },
-}));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../../supabase/journal', () => ({ listLettersForPart: jest.fn(), listLettersForPerson: jest.fn() }));
 jest.mock('../../../store/journalStore', () => ({
   useJournalStore: (selector: (s: unknown) => unknown) => selector(mockStore),
@@ -47,7 +42,6 @@ const FROM_PART: LetterRow = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockUseSupabase = true;
   mockStore = {
     uid: 'u1',
     accountDataGeneration: 0,
@@ -107,13 +101,6 @@ it('shows a failed load under its heading, with Retry', async () => {
   expect(await screen.findByText(LETTER_COPY.recentLoadError)).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Easing off')).toBeTruthy();
-});
-
-it('reads nothing on the Firebase fallback', async () => {
-  mockUseSupabase = false;
-  await render(<RecentLetters partId="p1" />);
-  expect(forPart).not.toHaveBeenCalled();
-  expect(screen.queryByText(LETTER_COPY.recentTitle)).toBeNull();
 });
 
 // GOO-1047: entry detail reads an entry by id, so a letter the feed has not paged in is listed and

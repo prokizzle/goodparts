@@ -20,7 +20,7 @@ export async function subscribeEntryStatus(
   onChange: (entry: EntryRow) => void,
   onError?: (reason: string) => void,
 ): Promise<() => void> {
-  // Ensure a session (and respect the USE_SUPABASE flag-gate) before the
+  // Ensure a session before the
   // realtime channel subscribes, so RLS doesn't silently drop updates.
   await requireSupabaseSession();
   const channel = supabase

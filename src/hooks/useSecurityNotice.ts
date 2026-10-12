@@ -2,7 +2,6 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { AppState } from 'react-native';
 import { useJournalStore } from '../store/journalStore';
 import { useNetworkStatus } from './useNetworkStatus';
-import { USE_SUPABASE } from '../supabase/config';
 import { acknowledgeSecurityNotice, fetchCurrentSecurityNotice } from '../supabase/securityNotices';
 import { createAttemptFence } from '../services/attemptFence';
 import {
@@ -32,9 +31,6 @@ export interface SecurityNoticeView {
  * Nothing is read while the device is offline: the reconnect reads instead. The notice on screen,
  * and an acknowledgement still owed, are kept on the device (securityNoticeCache), so a launch
  * with no network still shows the banner and an ack tapped offline is still sent after a restart.
- *
- * On the Firebase fallback (USE_SUPABASE false) there is no server notice, and this never calls
- * one.
  */
 export function useSecurityNotice(): SecurityNoticeView {
   const uid = useJournalStore((state) => state.uid);
@@ -48,7 +44,7 @@ export function useSecurityNotice(): SecurityNoticeView {
 
   const load = useCallback(() => {
     const { uid: current, online: isOnline } = latest.current;
-    if (!USE_SUPABASE || !current || !isOnline) return;
+    if (!current || !isOnline) return;
     const attempt = fence.begin();
     void fetchCurrentSecurityNotice(current).then((result) => {
       // A newer read, or an account change, supersedes this one.
@@ -59,7 +55,7 @@ export function useSecurityNotice(): SecurityNoticeView {
   const acknowledge = useCallback(() => {
     const { uid: current, online: isOnline, state: now } = latest.current;
     const notice = now.notice;
-    if (!USE_SUPABASE || !current || !notice || now.ack === 'sending') return;
+    if (!current || !notice || now.ack === 'sending') return;
     dispatch({ type: 'ackStarted', id: notice.id });
     if (!isOnline) {
       // Nothing to send it over; kept, and retried when the network comes back.
@@ -82,7 +78,7 @@ export function useSecurityNotice(): SecurityNoticeView {
     dispatch({ type: 'uidChanged' });
     fence.abandon();
     load();
-    if (!USE_SUPABASE || !uid) return;
+    if (!uid) return;
     void readStoredSecurityNotice(uid).then((stored) => {
       if (stored && latest.current.uid === uid) dispatch({ type: 'restored', stored });
     });
@@ -92,7 +88,7 @@ export function useSecurityNotice(): SecurityNoticeView {
   // the render that sees a new uid still holds the old account's state, until uidChanged resets it.
   useEffect(() => {
     const current = latest.current.uid;
-    if (!USE_SUPABASE || !current) return;
+    if (!current) return;
     const plan = securityNoticeCachePlan(latest.current.state);
     if (plan.kind === 'save') void saveStoredSecurityNotice(current, plan.stored);
     if (plan.kind === 'clear') void clearStoredSecurityNotice();

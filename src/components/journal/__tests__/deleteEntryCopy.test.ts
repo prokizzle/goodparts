@@ -48,11 +48,10 @@ describe('the copy gate', () => {
     expect(DELETE_ENTRY_COPY_REVIEWED).toBe(true);
   });
 
-  it('shows the action only with reviewed copy, on Supabase, with the RPCs, for a settled entry', () => {
-    const shown = { reviewed: true, useSupabase: true, rpcMissing: false, isProcessing: false };
+  it('shows the action only with reviewed copy, with the RPCs, for a settled entry', () => {
+    const shown = { reviewed: true, rpcMissing: false, isProcessing: false };
     expect(deleteEntryActionVisible(shown)).toBe(true);
     expect(deleteEntryActionVisible({ ...shown, reviewed: false })).toBe(false);
-    expect(deleteEntryActionVisible({ ...shown, useSupabase: false })).toBe(false);
     expect(deleteEntryActionVisible({ ...shown, rpcMissing: true })).toBe(false);
     expect(deleteEntryActionVisible({ ...shown, isProcessing: true })).toBe(false);
   });

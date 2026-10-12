@@ -1,29 +1,10 @@
 /**
- * The store's deleteEntry action (GOO-1040) against the real store: the Supabase guard, the session
- * guards, the confirmed-only removal, which results reload, and an account switch mid-delete.
+ * The store's deleteEntry action (GOO-1040) against the real store: the session guards, the
+ * confirmed-only removal, which results reload, and an account switch mid-delete.
  */
-let mockUseSupabase = true;
-
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn(), addBreadcrumb: jest.fn() }));
 jest.mock('../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
-jest.mock('firebase/firestore', () => ({
-  collection: jest.fn(),
-  doc: jest.fn(),
-  getDocs: jest.fn(),
-  getDoc: jest.fn(),
-  query: jest.fn(),
-  orderBy: jest.fn(),
-  limit: jest.fn(),
-  addDoc: jest.fn(),
-  onSnapshot: jest.fn(),
-  updateDoc: jest.fn(),
-  Timestamp: { fromDate: jest.fn() },
-}));
-jest.mock('../../firebase/config', () => ({ db: {}, ensureAuthenticated: jest.fn(), abandonFirebaseAuth: jest.fn() }));
 jest.mock('../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockUseSupabase;
-  },
   ensureSupabaseAuth: jest.fn(),
   abandonSupabaseBootstrap: jest.fn(),
   supabase: { auth: { onAuthStateChange: jest.fn(() => ({ data: { subscription: { unsubscribe: jest.fn() } } })) } },
@@ -64,7 +45,6 @@ const citing = { id: 'i1', title: 't', body: 'As you said [entry:entry-1].', evi
 const other = { id: 'i2', title: 't', body: 'b', evidence: [] } as unknown as FSInsight;
 
 beforeEach(() => {
-  mockUseSupabase = true;
   mockDeleteEntryEverywhere.mockReset();
   loadAll.mockClear();
   loadEntry.mockClear();
@@ -82,12 +62,6 @@ beforeEach(() => {
 const options = { liveStatus: 'enriched' };
 
 describe('journalStore.deleteEntry', () => {
-  it('refuses off Supabase without sending anything', async () => {
-    mockUseSupabase = false;
-    await expect(store().deleteEntry('entry-1', options)).rejects.toThrow('requires the Supabase backend');
-    expect(mockDeleteEntryEverywhere).not.toHaveBeenCalled();
-  });
-
   it('refuses with no account, or for another account than the one pinned', async () => {
     useJournalStore.setState({ uid: null });
     await expect(store().deleteEntry('entry-1', options)).rejects.toThrow('Not authenticated');
@@ -352,13 +326,5 @@ describe('journalStore.loadAll and owed entry delete cancels', () => {
     await new Promise(process.nextTick);
     expect(mockCancelEntryDelete).toHaveBeenCalledTimes(2);
     expect(loadAll).not.toHaveBeenCalled();
-  });
-
-  it('sends nothing off Supabase', async () => {
-    mockUseSupabase = false;
-    oweEntryDeleteCancel('u1', 'entry-6');
-    void store().loadAll().catch(() => undefined);
-    await new Promise(process.nextTick);
-    expect(mockCancelEntryDelete).not.toHaveBeenCalled();
   });
 });

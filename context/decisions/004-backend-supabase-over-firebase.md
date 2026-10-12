@@ -1,5 +1,9 @@
 # 004 — Supabase as the primary backend, Firebase as a flag-gated fallback
 
+> **Superseded in part by GOO-1082 (2026-10-12).** Supabase is still the backend. The Firebase
+> fallback and the `USE_SUPABASE` flag described below are removed, and `src/firebase/` no longer
+> exists. The fallback reasoning stays as history; see the GOO-1082 amendment at the end.
+
 ## Context
 
 The app began on Firebase: anonymous auth, a Firestore collection at
@@ -132,7 +136,7 @@ instead of hiding it behind a symmetric interface.
 ## Status
 
 - **Created**: 2026-07-29 (Phase: Intent)
-- **Status**: Accepted
+- **Status**: Accepted; the Firebase fallback superseded 2026-10-12 (GOO-1082)
 - **Note**: Documented from existing implementation
 
 ### Worker hosting amendment (GOO-999), 2026-10-07
@@ -142,3 +146,20 @@ on AWS EC2 in account `063331380238` (us-east-1), and its code lives in this mon
 `backend/worker/`. The Cloud Run service is now a temporary request-only webhook relay with no
 worker code, database access or credentials. Supabase is still the primary backend; the switch
 and the Firebase fallback above are unchanged.
+
+### Fallback removal (GOO-1082), 2026-10-12
+
+The rejected alternative "Delete the Firebase path at cutover" was carried out once a gate held:
+`eas env:list` showed `EXPO_PUBLIC_USE_SUPABASE=true` in production, preview and development,
+`assert-production-env.mjs` had refused any production OTA without it since 2026-09-11, and every
+store build since 2026-09-16 used the production environment. The Firebase backend behind the
+fallback was already retired: the GoodParts functions were deleted on 2026-09-23 and GOO-860
+deleted the Firestore data.
+
+GOO-1082 deleted `src/firebase/`, the `USE_SUPABASE` export, and every Firestore branch in the
+stores, the pipeline watcher, the detail loaders and the auth, consent and notification services.
+So these parts of this record are historical: the flag, the `if (USE_SUPABASE)` branches, the
+partial-parity guards, and the Outcomes bullets on the Firebase path and on flipping the flag. The
+worker hosting amendment's "the Firebase fallback above is unchanged" is historical too. The
+`firebase` package stays in `package.json` until the next GoodParts store build, because removing
+it changes the lockfile and so the fingerprint ([008](008-ota-runtime-version.md)).

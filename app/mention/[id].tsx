@@ -38,7 +38,6 @@ import { accountDataKey, useResetOnAccountChange } from '../../src/hooks/useRese
 import { useKeyedLoad } from '../../src/hooks/useKeyedLoad';
 import { captureSession } from '../../src/store/sessionScope';
 import * as Sentry from '@sentry/react-native';
-import { USE_SUPABASE } from '../../src/supabase/config';
 import { readRemainingLibraryRows } from '../../src/supabase/entryDeleteReviewReads';
 import { confirmDestructive } from '../../src/components/primitives/confirmDestructive';
 import { addAppBreadcrumb } from '../../src/services/sentry';
@@ -278,7 +277,7 @@ export default function MentionDetail() {
   const personName = mention.name || mention.canonicalName;
   // GOO-1041: people only (the words say "your people"), on Supabase, while delete_person exists.
   const showDeletePerson =
-    USE_SUPABASE && mention.type === 'person' && !deleteUnavailableSeen && !isPersonDeleteUnavailable();
+    mention.type === 'person' && !deleteUnavailableSeen && !isPersonDeleteUnavailable();
 
   const onDeletePerson = () => {
     if (busy) return;

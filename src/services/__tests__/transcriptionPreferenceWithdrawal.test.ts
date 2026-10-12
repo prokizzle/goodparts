@@ -20,8 +20,7 @@ const captureException = Sentry.captureException as jest.Mock;
 describe('hasCloudConsentForTake with server withdrawal authority', () => {
   let hasCloudConsentForTake: typeof import('../transcriptionPreference').hasCloudConsentForTake;
 
-  beforeAll(async () => {
-    process.env.EXPO_PUBLIC_USE_SUPABASE = 'true';
+  beforeAll(() => {
     ({ hasCloudConsentForTake } = require('../transcriptionPreference'));
   });
 
@@ -33,10 +32,6 @@ describe('hasCloudConsentForTake with server withdrawal authority', () => {
       unboundCloudConsent: null,
     }));
     withdrawalRows.mockResolvedValue([]);
-  });
-
-  afterAll(() => {
-    delete process.env.EXPO_PUBLIC_USE_SUPABASE;
   });
 
   it('refuses cloud processing when collection withdrawal is active', async () => {

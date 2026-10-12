@@ -2,7 +2,6 @@ import {
   ENTRY_STAGES,
   KNOWN_ENTRY_STATUSES,
   PipelineJob,
-  entryStagesFor,
   entryStatusStageIndex,
   agoText,
   bannerCopy,
@@ -52,9 +51,7 @@ describe('pipelineStatusToStageIndex', () => {
     expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'transcribing')).toBe(0);
     expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'received')).toBe(1);
     expect(pipelineStatusToStageIndex(ENTRY_STAGES, 'cleaning')).toBe(2);
-    // The LAST drawn stage, whichever shape this build has: the Supabase journey ends at
-    // mapping, the Firebase fallback still draws forecast and synthesis (GOO-553). Naming
-    // 'synthesizing' here asserted the Firebase shape and failed under the other one.
+    // The LAST drawn stage: the journey ends at mapping (GOO-553).
     const last = ENTRY_STAGES[ENTRY_STAGES.length - 1]!.key;
     expect(pipelineStatusToStageIndex(ENTRY_STAGES, last)).toBe(ENTRY_STAGES.length - 1);
   });
@@ -260,29 +257,22 @@ describe('elapsedText', () => {
 
 describe('Supabase entry contract', () => {
   it('ends at mapping and reserves completion for the enriched entry', () => {
-    const previous = process.env.EXPO_PUBLIC_USE_SUPABASE;
-    process.env.EXPO_PUBLIC_USE_SUPABASE = 'true';
-    try {
-      jest.isolateModules(() => {
-        const pipeline = require('../pipeline') as typeof import('../pipeline');
-        expect(pipeline.ENTRY_STAGES.map((stage) => stage.key)).toEqual([
-          'transcribing', 'received', 'cleaning', 'analyzing', 'detecting_persons', 'mapping',
-        ]);
-        const utils = require('../pipelineUtils') as typeof import('../pipelineUtils');
-        const snapshot = require('../../store/pipelineStatusUpdate') as typeof import('../../store/pipelineStatusUpdate');
-        for (const [index, stage] of pipeline.ENTRY_STAGES.entries()) {
-          const fraction = utils.STATUS_BASELINE_FRACTION[stage.key];
-          expect(fraction).toBeGreaterThan(index / pipeline.ENTRY_STAGES.length);
-          expect(fraction).toBeLessThan((index + 1) / pipeline.ENTRY_STAGES.length);
-          expect(snapshot.PIPELINE_STAGE_FRACTIONS[stage.key].fraction).toBe(fraction);
-        }
-        expect(utils.STATUS_BASELINE_FRACTION.mapping).toBeGreaterThan(0.8);
-        expect(pipeline.jobProgress(makeJob({ state: 'done' }))).toBe(1);
-      });
-    } finally {
-      if (previous === undefined) delete process.env.EXPO_PUBLIC_USE_SUPABASE;
-      else process.env.EXPO_PUBLIC_USE_SUPABASE = previous;
-    }
+    jest.isolateModules(() => {
+      const pipeline = require('../pipeline') as typeof import('../pipeline');
+      expect(pipeline.ENTRY_STAGES.map((stage) => stage.key)).toEqual([
+        'transcribing', 'received', 'cleaning', 'analyzing', 'detecting_persons', 'mapping',
+      ]);
+      const utils = require('../pipelineUtils') as typeof import('../pipelineUtils');
+      const snapshot = require('../../store/pipelineStatusUpdate') as typeof import('../../store/pipelineStatusUpdate');
+      for (const [index, stage] of pipeline.ENTRY_STAGES.entries()) {
+        const fraction = utils.STATUS_BASELINE_FRACTION[stage.key];
+        expect(fraction).toBeGreaterThan(index / pipeline.ENTRY_STAGES.length);
+        expect(fraction).toBeLessThan((index + 1) / pipeline.ENTRY_STAGES.length);
+        expect(snapshot.PIPELINE_STAGE_FRACTIONS[stage.key].fraction).toBe(fraction);
+      }
+      expect(utils.STATUS_BASELINE_FRACTION.mapping).toBeGreaterThan(0.8);
+      expect(pipeline.jobProgress(makeJob({ state: 'done' }))).toBe(1);
+    });
   });
 });
 
@@ -294,9 +284,7 @@ describe('entryStatusStageIndex (GOO-553 review)', () => {
   });
 
   it('places a known-but-undrawn status at the last drawn stage, not at the first', () => {
-    // An explicit stage list, not ENTRY_STAGES: under the Firebase shape every known
-    // status IS drawn, so the undrawn branch would be unreachable and the assertion
-    // vacuous — which is exactly what CI's branch threshold caught.
+    // An explicit stage list, so the undrawn case does not depend on ENTRY_STAGES' shape.
     const drawn = ENTRY_STAGES.filter((s) => s.key !== 'forecasting' && s.key !== 'synthesizing');
     expect(entryStatusStageIndex('forecasting', drawn)).toBe(drawn.length - 1);
     expect(entryStatusStageIndex('synthesizing', drawn)).toBe(drawn.length - 1);
@@ -320,25 +308,19 @@ describe('entryStatusStageIndex (GOO-553 review)', () => {
   });
 });
 
-describe('entryStagesFor (GOO-553)', () => {
-  // Both shapes asserted from one run. Reading process.env inside the expression made one
-  // side dead code in whichever build was running, which is how a branch-coverage failure
-  // reached CI while the suite passed locally.
-  it('ends the Supabase journey at mapping', () => {
-    const keys = entryStagesFor(true).map((stage) => stage.key);
+describe('ENTRY_STAGES (GOO-553, GOO-1082)', () => {
+  it('ends the journey at mapping, without forecast or synthesis', () => {
+    const keys = ENTRY_STAGES.map((stage) => stage.key);
     expect(keys[keys.length - 1]).toBe('mapping');
     expect(keys).not.toContain('forecasting');
     expect(keys).not.toContain('synthesizing');
   });
 
-  it('keeps forecast and synthesis on the Firebase fallback', () => {
-    const keys = entryStagesFor(false).map((stage) => stage.key);
-    expect(keys.slice(-2)).toEqual(['forecasting', 'synthesizing']);
+  it('starts with the client-side legs', () => {
+    expect(ENTRY_STAGES.slice(0, 2).map((s) => s.key)).toEqual(['transcribing', 'received']);
   });
 
-  it('starts both shapes with the client-side legs', () => {
-    for (const useSupabase of [true, false]) {
-      expect(entryStagesFor(useSupabase).slice(0, 2).map((s) => s.key)).toEqual(['transcribing', 'received']);
-    }
+  it('still recognizes forecast and synthesis an older worker may have parked an entry in', () => {
+    expect(KNOWN_ENTRY_STATUSES).toEqual(expect.arrayContaining(['forecasting', 'synthesizing']));
   });
 });

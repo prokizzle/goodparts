@@ -1,9 +1,7 @@
 import { useJournalStore } from '../journalStore';
 import { loadMoreEntries } from '../../supabase/journal';
 
-jest.mock('../../firebase/config', () => ({}));
-jest.mock('firebase/firestore', () => ({}));
-jest.mock('../../supabase/config', () => ({ USE_SUPABASE: true }));
+jest.mock('../../supabase/config', () => ({}));
 jest.mock('../../supabase/auth', () => ({}));
 jest.mock('../../supabase/ensureBoundOnLaunch', () => ({ ensureBoundOnLaunch: jest.fn(async () => 'no-session') }));
 jest.mock('../../supabase/journal', () => ({ loadMoreEntries: jest.fn() }));

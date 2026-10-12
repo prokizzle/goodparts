@@ -21,7 +21,6 @@ import { CollectionGrantRequiredError } from '../../../services/collectionGrant'
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
 let mockCanGoBack = true;
-let mockUseSupabase = true;
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ back: mockBack, replace: mockReplace, push: jest.fn(), canGoBack: () => mockCanGoBack }),
@@ -39,11 +38,7 @@ jest.mock('../../../store/journalStore', () => {
   const { create } = jest.requireActual('zustand');
   return { useJournalStore: create(() => ({})) };
 });
-jest.mock('../../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockUseSupabase;
-  },
-}));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../../supabase/journal', () => ({ createSelfFindingVisit: jest.fn(), listSelfFindingVisits: jest.fn() }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 // GOO-918: the collection gate, as the screen sees it. Granted unless a test says otherwise.
@@ -116,7 +111,6 @@ async function openAndClose() {
 beforeEach(() => {
   jest.clearAllMocks();
   mockCanGoBack = true;
-  mockUseSupabase = true;
   mockGate.status = 'granted';
   now = OPENED;
   jest.spyOn(Date, 'now').mockImplementation(() => now);
@@ -610,17 +604,4 @@ describe('the account', () => {
 
     expect(noteField().props.value).toBe('Before the account loaded.');
   });
-});
-
-// The Firebase fallback has no Visit RPCs.
-it('says the practice is not available yet without Supabase, and calls nothing', async () => {
-  mockUseSupabase = false;
-  await render(<SelfFindingRoute />);
-
-  expect(screen.getByText(SELF_FINDING_COPY.unavailable)).toBeTruthy();
-  expect(screen.queryByText(firstPrompt().text)).toBeNull();
-  expect(listVisits).not.toHaveBeenCalled();
-  await fireEvent.press(button('Back'));
-  expect(mockBack).toHaveBeenCalledTimes(1);
-  expect(createVisit).not.toHaveBeenCalled();
 });

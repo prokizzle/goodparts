@@ -27,7 +27,7 @@ jest.mock('../../../store/journalStore', () => {
   return { useJournalStore: create(() => ({ uid: 'u1' })) };
 });
 jest.mock('../../../hooks/useNetworkStatus', () => ({ useNetworkStatus: () => mockEnv.online }));
-jest.mock('../../../supabase/config', () => ({ USE_SUPABASE: true }));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../recording/RecordingProvider', () => ({ useRecording: () => ({ handoffBlocked: mockEnv.blocked }) }));
 jest.mock('../../../services/securityNoticeCache', () => ({
   readStoredSecurityNotice: jest.fn(() => Promise.resolve(null)),

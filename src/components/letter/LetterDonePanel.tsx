@@ -32,9 +32,9 @@ export function LetterDonePanel({ recorded, text, visitPart, onBackHome }: Lette
       </Text>
       <Text style={[type.body, styles.body]}>{recorded ? LETTER_COPY.savedRecordedBody : LETTER_COPY.savedBody}</Text>
       <CrisisResourcesCard texts={[text]} />
-      {/* VisitButton names its part and hides itself on the Firebase fallback and for an exile
-          without go-deeper consent, so the depth gate stays where it lives (visitPrompt.ts), and no
-          heading is left standing over nothing. */}
+      {/* VisitButton names its part and hides itself for an exile without go-deeper consent, so
+          the depth gate stays where it lives (visitPrompt.ts), and no heading is left standing
+          over nothing. */}
       {visitPart ? (
         <View style={styles.visit}>
           <VisitButton partId={visitPart.id} partName={visitPart.name} roleCategory={visitPart.roleCategory} />

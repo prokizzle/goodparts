@@ -1,6 +1,5 @@
 import { useCallback, useState } from 'react';
 import { useKeyedLoad } from '../../hooks/useKeyedLoad';
-import { USE_SUPABASE } from '../../supabase/config';
 import { getPartDepthConsent } from '../../supabase/journal';
 import { getSystemEdgesForPart } from '../../supabase/systemEdges';
 import { protectedPartOffer, type VisitRoute } from '../system/systemHandoffs';
@@ -19,7 +18,7 @@ export function useVisitHandoff(partId: string, edgeId: string | undefined, save
   opener: string | null;
   offer: { label: string; route: VisitRoute } | null;
 } {
-  const needed = USE_SUPABASE && visitHandoffNeeded(edgeId);
+  const needed = visitHandoffNeeded(edgeId);
   const loadEdges = useCallback(() => getSystemEdgesForPart(partId), [partId]);
   const edges = useKeyedLoad(needed ? `${partId}#${edgeId}` : undefined, loadEdges, needed);
   const live = visitHandoffFrom(edges.view, partId, edgeId);
@@ -28,7 +27,7 @@ export function useVisitHandoff(partId: string, edgeId: string | undefined, save
   const handoff = held ?? live;
 
   const reading = saved && handoff !== null;
-  const consent = useKeyedLoad(handoff?.guarded.id, getPartDepthConsent, USE_SUPABASE && reading);
+  const consent = useKeyedLoad(handoff?.guarded.id, getPartDepthConsent, reading);
   return {
     opener: handoff?.opener ?? null,
     offer: protectedPartOffer(handoff, consentReadFrom(reading, consent.view)),

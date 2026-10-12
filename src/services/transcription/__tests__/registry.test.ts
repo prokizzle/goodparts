@@ -29,21 +29,18 @@ function restoreEnv(key: string, orig: string | undefined): void {
 }
 
 // Snapshot the developer's ambient values ONCE, then start every test from a clean
-// slate (both flags unset) regardless of what the shell exported — otherwise a dev
+// slate (the flag unset) regardless of what the shell exported — otherwise a dev
 // running Jest with EXPO_PUBLIC_CLOUD_TRANSCRIBE=true would flip the "no stored choice
 // → whisper" expectations. Restore the real values after each test.
 const origCloud = process.env.EXPO_PUBLIC_CLOUD_TRANSCRIBE;
-const origSupabase = process.env.EXPO_PUBLIC_USE_SUPABASE;
 
 beforeEach(() => {
   delete process.env.EXPO_PUBLIC_CLOUD_TRANSCRIBE;
-  delete process.env.EXPO_PUBLIC_USE_SUPABASE;
   seedChoice(null); // unchosen by default
 });
 
 afterEach(() => {
   restoreEnv('EXPO_PUBLIC_CLOUD_TRANSCRIBE', origCloud);
-  restoreEnv('EXPO_PUBLIC_USE_SUPABASE', origSupabase);
 });
 
 describe('activeTranscriberId with cloud disabled (default) — zero behavior change', () => {
@@ -63,8 +60,7 @@ describe('activeTranscriberId with cloud disabled (default) — zero behavior ch
 });
 
 describe('cloud flag gating', () => {
-  it('cloudTranscriptionEnabled reflects the env flags', () => {
-    process.env.EXPO_PUBLIC_USE_SUPABASE = 'true';
+  it('cloudTranscriptionEnabled reflects the cloud flag', () => {
     process.env.EXPO_PUBLIC_CLOUD_TRANSCRIBE = 'true';
     expect(cloudTranscriptionEnabled()).toBe(true);
     process.env.EXPO_PUBLIC_CLOUD_TRANSCRIBE = 'false';
@@ -73,14 +69,12 @@ describe('cloud flag gating', () => {
     expect(cloudTranscriptionEnabled()).toBe(false);
   });
 
-  it('activates cloudAssemblyAI as the default engine when the flags are on with no stored choice', () => {
-    process.env.EXPO_PUBLIC_USE_SUPABASE = 'true';
+  it('activates cloudAssemblyAI as the default engine when the cloud flag is on with no stored choice', () => {
     process.env.EXPO_PUBLIC_CLOUD_TRANSCRIBE = 'true';
     expect(activeTranscriberId()).toBe('cloudAssemblyAI');
   });
 
-  it('keeps a stored cloud choice on cloud when both flags are on', () => {
-    process.env.EXPO_PUBLIC_USE_SUPABASE = 'true';
+  it('keeps a stored cloud choice on cloud when the cloud flag is on', () => {
     process.env.EXPO_PUBLIC_CLOUD_TRANSCRIBE = 'true';
     seedChoice('cloud');
     expect(activeTranscriberId()).toBe('cloudAssemblyAI');
@@ -91,7 +85,6 @@ describe('cloud flag gating', () => {
   // on-device is selectable (see transcriptionPreferenceState.test.ts), so flipping the
   // constant back restores whatever the user had picked. This test pins the v1 routing.
   it('ignores a stored on-device choice while on-device is not selectable', () => {
-    process.env.EXPO_PUBLIC_USE_SUPABASE = 'true';
     process.env.EXPO_PUBLIC_CLOUD_TRANSCRIBE = 'true';
     seedChoice('onDevice');
     expect(ON_DEVICE_TRANSCRIPTION_SELECTABLE).toBe(false);
@@ -106,23 +99,9 @@ describe('cloud flag gating', () => {
   });
 
   it('ignores a stored cloud choice when the cloud flag is off (default whisper)', () => {
-    process.env.EXPO_PUBLIC_USE_SUPABASE = 'true';
     process.env.EXPO_PUBLIC_CLOUD_TRANSCRIBE = 'false';
     seedChoice('cloud');
     expect(activeTranscriberId()).toBe('whisperOnDevice');
   });
 
-  it('treats cloud-on-but-Supabase-off as disabled (cloud needs the Supabase backend)', () => {
-    process.env.EXPO_PUBLIC_CLOUD_TRANSCRIBE = 'true';
-    process.env.EXPO_PUBLIC_USE_SUPABASE = 'false';
-    seedChoice('cloud');
-    expect(cloudTranscriptionEnabled()).toBe(false);
-    expect(activeTranscriberId()).toBe('whisperOnDevice');
-  });
-
-  it('defaults to whisper when the cloud flag is on but Supabase is off and there is no stored choice', () => {
-    process.env.EXPO_PUBLIC_CLOUD_TRANSCRIBE = 'true';
-    process.env.EXPO_PUBLIC_USE_SUPABASE = 'false';
-    expect(activeTranscriberId()).toBe('whisperOnDevice');
-  });
 });

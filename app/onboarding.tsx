@@ -12,7 +12,6 @@ import { OnboardingPermissions } from '../src/components/onboarding/OnboardingPe
 import { OnboardingFirstPart } from '../src/components/onboarding/OnboardingFirstPart';
 import { OnboardingFocus } from '../src/components/onboarding/OnboardingFocus';
 import { OnboardingFirstRecording } from '../src/components/onboarding/OnboardingFirstRecording';
-import { USE_SUPABASE } from '../src/supabase/config';
 
 interface OnboardingProps { onComplete?: () => void }
 
@@ -22,9 +21,8 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
   const { state, actions } = useOnboardingFlow(onComplete);
   const { step } = state;
   const { advance, selectFirstPart, selectFocus, skip, goBack } = actions;
-  // Bring in past writing is the Day-Zero seed without a microphone (GOO-621); the Firebase
-  // fallback has no import RPC, so it is offered only on Supabase.
-  const importPast = USE_SUPABASE ? actions.importPastWriting : undefined;
+  // Bring in past writing is the Day-Zero seed without a microphone (GOO-621).
+  const importPast = actions.importPastWriting;
 
   // No model-download wall here anymore: onboarding completes immediately and the
   // voice model warms in the background (see useOnboardingFlow). A prep failure is

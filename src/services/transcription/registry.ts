@@ -3,15 +3,9 @@ import { ON_DEVICE_TRANSCRIPTION_SELECTABLE } from './transcriberConfig';
 import { resolveEffectiveEngine } from '../transcriptionPreferenceState';
 import { cachedTranscriptionPreference } from '../transcriptionPreference';
 
-/** Cloud transcription ships dark: selectable only when the build flag is on
- *  AND the Supabase backend it depends on (submit_entry RPC, Realtime, the
- *  `transcribe` Edge Function) is actually active — the Firebase fallback path
- *  has no cloud transcription backend to call. */
+/** Cloud transcription ships dark: selectable only when the build flag is on. */
 export function cloudTranscriptionEnabled(): boolean {
-  return (
-    process.env.EXPO_PUBLIC_CLOUD_TRANSCRIBE === 'true' &&
-    process.env.EXPO_PUBLIC_USE_SUPABASE === 'true'
-  );
+  return process.env.EXPO_PUBLIC_CLOUD_TRANSCRIBE === 'true';
 }
 
 

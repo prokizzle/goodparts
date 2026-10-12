@@ -7,7 +7,6 @@ import { useTheme } from '../../src/theme/ThemeContext';
 import { Spacing } from '../../src/design-tokens/spacing';
 import { useJournalStore, type FSPart } from '../../src/store/journalStore';
 import { captureSession } from '../../src/store/sessionScope';
-import { USE_SUPABASE } from '../../src/supabase/config';
 import { createPartVisit, getPartDepthConsent, type CreatePartVisitInput } from '../../src/supabase/journal';
 import { useCollectionGrant } from '../../src/hooks/useCollectionGrant';
 import { CollectionConsentNote } from '../../src/components/consent/CollectionConsentNote';
@@ -84,8 +83,6 @@ function VisitScreen({ partId, edgeId }: { partId: string; edgeId?: string }) {
     else router.replace({ pathname: '/part/[id]', params: { id: partId } });
   };
 
-  // The Firebase fallback has no Visit RPCs, and every load above stays off.
-  if (!USE_SUPABASE) return <VisitNotice body={{ kind: 'message', message: VISIT_COPY.unavailable }} onBack={leave} />;
   if (part !== null) return <VisitSession part={part} edgeId={edgeId} onLeave={leave} />;
   if (view.status === 'loading') return <VisitNotice body={PART_LOADING} onBack={leave} />;
   if (view.status === 'error') {
@@ -103,7 +100,7 @@ function VisitScreen({ partId, edgeId }: { partId: string; edgeId?: string }) {
 function useVisitPart(partId: string) {
   const storePart = useJournalStore((s) => s.parts.find((p) => p.id === partId));
   const loadPart = useJournalStore((s) => s.loadPart);
-  const load = useKeyedLoad(partId, loadPart, USE_SUPABASE && !storePart);
+  const load = useKeyedLoad(partId, loadPart, !storePart);
   // Rows can move into the account under the same uid (GOO-523). This reloads; it never clears.
   const accountKey = useJournalStore((s) => accountDataKey(s.uid, s.accountDataGeneration));
   useResetOnAccountChange(accountKey, load.retry);
@@ -125,7 +122,7 @@ function useVisitPart(partId: string) {
  */
 function useVisitPrompt(part: FSPart, sent: boolean): VisitPromptChoice {
   const needed = visitConsentNeeded(part.roleCategory);
-  const { view, retry } = useKeyedLoad(part.id, getPartDepthConsent, USE_SUPABASE && needed);
+  const { view, retry } = useKeyedLoad(part.id, getPartDepthConsent, needed);
   const { status: changed, clear: clearChange } = useDepthConsentChange(part.id);
   // The read after an account change is newer than any change heard before it.
   const accountKey = useJournalStore((s) => accountDataKey(s.uid, s.accountDataGeneration));

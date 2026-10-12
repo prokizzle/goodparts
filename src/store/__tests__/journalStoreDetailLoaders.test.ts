@@ -3,28 +3,9 @@
  * can show "couldn't load" instead of "not found"; a session that moved mid-flight resolves
  * empty even when the request failed (GOO-556); no uid resolves empty.
  */
-let mockUseSupabase = true;
-
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn(), addBreadcrumb: jest.fn() }));
 jest.mock('../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
-jest.mock('firebase/firestore', () => ({
-  collection: jest.fn(() => 'col'),
-  doc: jest.fn(() => 'doc'),
-  getDocs: jest.fn(),
-  getDoc: jest.fn(),
-  query: jest.fn(),
-  orderBy: jest.fn(),
-  limit: jest.fn(),
-  addDoc: jest.fn(),
-  onSnapshot: jest.fn(),
-  updateDoc: jest.fn(),
-  Timestamp: { fromDate: jest.fn() },
-}));
-jest.mock('../../firebase/config', () => ({ db: {}, ensureAuthenticated: jest.fn(), abandonFirebaseAuth: jest.fn() }));
 jest.mock('../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockUseSupabase;
-  },
   ensureSupabaseAuth: jest.fn(),
   abandonSupabaseBootstrap: jest.fn(),
   supabase: { auth: { onAuthStateChange: jest.fn(() => ({ data: { subscription: { unsubscribe: jest.fn() } } })) } },
@@ -49,7 +30,6 @@ jest.mock('../../services/onboardingProfile', () => ({
 }));
 
 import * as Sentry from '@sentry/react-native';
-import { getDoc, getDocs } from 'firebase/firestore';
 import * as sb from '../../supabase/journal';
 import { useJournalStore } from '../journalStore';
 
@@ -73,46 +53,10 @@ const loaders: Loader[] = [
   { name: 'loadPart', call: () => store().loadPart('p1'), empty: null },
   { name: 'loadMention', call: () => store().loadMention('m1'), empty: null },
 ];
-const firestoreLoaders = loaders.filter((l) =>
-  ['loadInsight', 'loadEntry', 'loadEntryParts', 'loadEntryPersons', 'loadPart', 'loadMention'].includes(l.name),
-);
-/** The single-document reads; the rest read a subcollection. */
-const docReads = ['loadInsight', 'loadEntry', 'loadPart', 'loadMention'];
-const supabaseOnly = loaders.filter((l) => !firestoreLoaders.includes(l));
-
-/** A real Firestore answer for each loader, used to prove stale successful reads are still dropped. */
-function firestoreSuccess(name: string): unknown {
-  if (name === 'loadInsight') {
-    return {
-      exists: () => true,
-      id: 'i1',
-      data: () => ({ type: 'pattern', title: 'Rest', body: 'A quiet observation.', icon: '', priority: 1, isRead: false }),
-    };
-  }
-  if (name === 'loadEntry') {
-    return { exists: () => true, id: 'e1', data: () => ({ transcript: 'An older take.', status: 'enriched' }) };
-  }
-  if (name === 'loadPart') {
-    return { exists: () => true, id: 'p1', data: () => ({ name: 'Protector', roleCategory: 'manager' }) };
-  }
-  if (name === 'loadMention') {
-    return { exists: () => true, id: 'm1', data: () => ({ name: 'Mina', type: 'person' }) };
-  }
-  return {
-    forEach: (apply: (row: { id: string; data: () => Record<string, unknown> }) => void) => apply({
-      id: 'detail-1',
-      data: () => name === 'loadEntryParts'
-        ? { partId: 'p1', name: 'Protector', roleCategory: 'manager' }
-        : { personId: 'm1', name: 'Mina' },
-    }),
-  };
-}
-
 const sbMock = (name: string) => (sb as unknown as Record<string, jest.Mock>)[name];
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockUseSupabase = true;
   useJournalStore.setState({ uid: 'u1', sessionEpoch: 0 });
 });
 
@@ -149,44 +93,6 @@ describe.each([
     });
 
     await expect(call()).resolves.toBeNull();
-  });
-});
-
-describe.each(firestoreLoaders)('$name (Firestore)', ({ name, call, empty }) => {
-  const read = () => (docReads.includes(name) ? (getDoc as jest.Mock) : (getDocs as jest.Mock));
-
-  beforeEach(() => {
-    mockUseSupabase = false;
-  });
-
-  it('rejects on a real failure, after reporting it', async () => {
-    read().mockRejectedValueOnce(offline);
-    await expect(call()).rejects.toBe(offline);
-    expect(Sentry.captureException).toHaveBeenCalledWith(offline, { tags: expect.objectContaining({ flow: name }) });
-  });
-
-  it('resolves empty when the session moved before the request failed', async () => {
-    read().mockImplementationOnce(async () => {
-      moveSession();
-      throw offline;
-    });
-    await expect(call()).resolves.toEqual(empty);
-  });
-
-  it('drops a successful result when the session moved before it arrived', async () => {
-    read().mockImplementationOnce(async () => {
-      moveSession();
-      return firestoreSuccess(name);
-    });
-
-    await expect(call()).resolves.toEqual(empty);
-  });
-});
-
-describe.each(supabaseOnly)('$name (Firestore, unsupported)', ({ call }) => {
-  it('still resolves empty', async () => {
-    mockUseSupabase = false;
-    await expect(call()).resolves.toEqual([]);
   });
 });
 
@@ -272,13 +178,6 @@ describe('loadInsight', () => {
 
   it('resolves null, without reporting, for an insight the server does not have', async () => {
     sbMock('loadInsight').mockResolvedValueOnce(null);
-    await expect(store().loadInsight('i1')).resolves.toBeNull();
-    expect(Sentry.captureException).not.toHaveBeenCalled();
-  });
-
-  it('resolves null for a Firestore insight document that does not exist', async () => {
-    mockUseSupabase = false;
-    (getDoc as jest.Mock).mockResolvedValueOnce({ exists: () => false });
     await expect(store().loadInsight('i1')).resolves.toBeNull();
     expect(Sentry.captureException).not.toHaveBeenCalled();
   });

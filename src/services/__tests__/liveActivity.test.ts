@@ -40,8 +40,6 @@ interface LoadOptions {
   getInstances?: jest.Mock;
   /** Stands in for the `register_live_activity_token` RPC. */
   register?: jest.Mock;
-  /** The backend flag. The RPC only exists on the Supabase path. */
-  useSupabase?: boolean;
 }
 
 /**
@@ -56,13 +54,11 @@ function loadModule(options: LoadOptions = {}): typeof import('../liveActivity')
     start = jest.fn(),
     getInstances = jest.fn().mockReturnValue([]),
     register = jest.fn().mockResolvedValue(undefined),
-    useSupabase = true,
   } = options;
   jest.resetModules();
   jest.doMock('react-native', () => ({ Platform: { OS: platform } }));
   // The RPC module reaches the Supabase client at import time; only this one call is used.
   jest.doMock('../../supabase/journal', () => ({ registerLiveActivityToken: register }));
-  jest.doMock('../../supabase/config', () => ({ USE_SUPABASE: useSupabase }));
   jest.doMock('../../widgets/EntryProgressActivity', () => ({
     __esModule: true,
     default: { start, getInstances },
@@ -455,20 +451,6 @@ describe('publishing the token to the server', () => {
     await Promise.resolve();
 
     expect(register).toHaveBeenCalledTimes(1);
-  });
-
-  it('sends nothing on the Firebase backend, where the RPC does not exist', async () => {
-    // Every call would throw out of requireSupabaseSession, clear the memo, and be retried
-    // by the next tick — a breadcrumb every few seconds about a feature that cannot work
-    // on that backend at all.
-    const register = jest.fn();
-    const start = jest.fn().mockReturnValue(makeActivity());
-    const { startOrUpdate } = loadModule({ start, register, useSupabase: false });
-
-    await startOrUpdate(content());
-    await startOrUpdate(content({ progress: 0.6 }));
-
-    expect(register).not.toHaveBeenCalled();
   });
 
   it('keeps a newer token memoised when an older request fails after it', async () => {

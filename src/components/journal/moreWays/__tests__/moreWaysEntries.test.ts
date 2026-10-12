@@ -9,7 +9,7 @@ import { IMPORT_COPY } from '../../../journalImport/journalImportCopy';
 
 describe('moreWaysEntries', () => {
   it('lists find calm, ask your journal, the unsent letter and bringing in past writing, in that order, with their existing copy', () => {
-    expect(moreWaysEntries({ useSupabase: true, askJournalEnabled: true })).toEqual([
+    expect(moreWaysEntries({ askJournalEnabled: true })).toEqual([
       { key: 'selfFinding', icon: 'feather', title: SELF_FINDING_COPY.entryAction, hint: SELF_FINDING_COPY.entryHint, route: '/self-finding' },
       { key: 'askJournal', icon: 'search', title: RECALL_COPY.askRowLabel, hint: RECALL_COPY.askRowHint, route: '/ask' },
       { key: 'letter', icon: 'pencil', title: LETTER_COPY.entryAction, hint: LETTER_COPY.entryHint, route: '/letter' },
@@ -19,16 +19,11 @@ describe('moreWaysEntries', () => {
   });
 
   it('leaves out ask your journal while its release flag is off', () => {
-    expect(moreWaysEntries({ useSupabase: true, askJournalEnabled: false }).map((e) => e.key)).toEqual([
+    expect(moreWaysEntries({ askJournalEnabled: false }).map((e) => e.key)).toEqual([
       'selfFinding',
       'letter',
       'importPast',
     ]);
-  });
-
-  // The Firebase fallback has no Visit RPCs, no letter door and no recall function.
-  it.each([true, false])('offers nothing on the Firebase fallback (ask flag %s)', (askJournalEnabled) => {
-    expect(moreWaysEntries({ useSupabase: false, askJournalEnabled })).toEqual([]);
   });
 
   it('names the trigger as the issue does', () => {

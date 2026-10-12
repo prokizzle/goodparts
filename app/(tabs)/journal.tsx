@@ -47,7 +47,6 @@ import { useEntryCompletionCard } from '../../src/hooks/useEntryCompletionCard';
 import { usePromptNewChips } from '../../src/hooks/usePromptNewChips';
 import { useReduceMotionLive } from '../../src/hooks/useReduceMotionLive';
 import { accountDataKey } from '../../src/hooks/useResetOnAccountChange';
-import { USE_SUPABASE } from '../../src/supabase/config';
 import { loadEntryFindings } from '../../src/supabase/journal';
 
 // Scroll clearance under the floating tab bar, shared by the tab screens' lists.
@@ -122,7 +121,6 @@ export default function JournalTab() {
   // "What this entry found" (GOO-911, decision 033): an entry finishing in this session, at the
   // top of Home. Supabase only, like the letter and self-finding rows.
   const completion = useEntryCompletionCard({
-    enabled: USE_SUPABASE,
     entries: storeEntries,
     pipelineStatuses,
     serverPrompts,
@@ -141,7 +139,6 @@ export default function JournalTab() {
   };
   // Server prompts that arrived since Home was last seen wear a "New" chip.
   const newPromptIds = usePromptNewChips({
-    enabled: USE_SUPABASE,
     isFocused,
     loaded: loadsApplied > 0,
     serverPrompts,
@@ -374,7 +371,7 @@ export default function JournalTab() {
         <SpeakFreelyButton onRecord={onRecordOption} disabled={!allGranted || takeInFlight} />
         {statusAt.at === 'speakFreely' && <View style={styles.recordStatus}>{recordStatus}</View>}
         {/* The self-finding practice, Ask your journal and the unsent letter, behind one row
-            (GOO-977). Hidden when none is offered, as on the Firebase fallback. */}
+            (GOO-977). */}
         <MoreWaysToBegin />
         {!online && <OfflineBanner message={HOME_OFFLINE_MESSAGE} />}
         {/* "See all" only once there is an entry. With none, History would show the same empty

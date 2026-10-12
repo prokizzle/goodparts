@@ -59,11 +59,9 @@ const IMPORT_PAST: MoreWaysEntry = {
 
 /**
  * Which ways to begin home offers behind "More ways to begin", in the order the rows used to sit
- * under Speak freely. The Firebase fallback has none of them: no Visit RPCs for the self-finding
- * practice (GOO-706), no letter door (GOO-787), no recall function (GOO-788) and no import RPC
- * (GOO-784). Ask your journal also waits on its release flag. An empty list hides the row.
+ * under Speak freely: the self-finding practice (GOO-706), the letter door (GOO-787) and the import
+ * (GOO-784). Ask your journal (GOO-788) also waits on its release flag.
  */
-export function moreWaysEntries(flags: { useSupabase: boolean; askJournalEnabled: boolean }): readonly MoreWaysEntry[] {
-  if (!flags.useSupabase) return [];
+export function moreWaysEntries(flags: { askJournalEnabled: boolean }): readonly MoreWaysEntry[] {
   return flags.askJournalEnabled ? [SELF_FINDING, ASK_JOURNAL, LETTER, IMPORT_PAST] : [SELF_FINDING, LETTER, IMPORT_PAST];
 }

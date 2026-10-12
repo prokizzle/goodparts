@@ -7,7 +7,6 @@ import { FontFamilies } from '../../design-tokens/typography';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { useJournalStore } from '../../store/journalStore';
-import { USE_SUPABASE } from '../../supabase/config';
 import { getPartDepthConsent } from '../../supabase/journal';
 import { useKeyedLoad } from '../../hooks/useKeyedLoad';
 import { accountDataKey, useResetOnAccountChange } from '../../hooks/useResetOnAccountChange';
@@ -65,7 +64,7 @@ export function VisitButton({
   const styles = makeStyles(colors);
   const router = useRouter();
   const needed = visitConsentNeeded(roleCategory);
-  const { view, retry } = useKeyedLoad(partId, getPartDepthConsent, USE_SUPABASE && needed);
+  const { view, retry } = useKeyedLoad(partId, getPartDepthConsent, needed);
   const { status: changed, clear: clearChange } = useDepthConsentChange(partId);
   // Consent moves with the part when rows land in this account under the same uid (GOO-523). The
   // read that follows is newer than any change heard before it.
@@ -80,8 +79,6 @@ export function VisitButton({
   const read = consentReadWithChange(consentReadFrom(needed, view), changed);
   const choice = visitPromptChoice(roleCategory, read);
 
-  // The Firebase fallback has no Visit RPCs, so the entry hides, as SuggestNameCard does.
-  if (!USE_SUPABASE) return null;
   if (choice.kind !== 'ready') {
     return visitDepthHintShown(roleCategory, read, hintReviewed, DEPTH_CONSENT_COPY_REVIEWED, sheetReviewed) ? (
       <Text style={[type.footnote, styles.hint]}>{DEPTH_CONSENT_HINT_COPY.visitHint}</Text>

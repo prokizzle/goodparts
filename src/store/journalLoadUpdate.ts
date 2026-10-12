@@ -9,9 +9,9 @@ export interface JournalLoadData {
   mentions: FSMention[];
   insights: FSInsight[];
   hasMoreEntries: boolean;
-  /** The newest lived takes apart from the feed (Supabase); null when the page is the whole account. */
+  /** The newest lived takes apart from the feed; null when the page is the whole account. */
   livedTakes: LivedTake[] | null;
-  /** Supabase-only account data; Firestore must retain its existing values. */
+  /** Account data from the load; absent, the existing values are kept. */
   account?: Pick<JournalState, 'trialEntriesUsed' | 'subscriptionStatus' | 'serverPrompts'>;
 }
 

@@ -31,9 +31,6 @@ const homeDefaults = () => ({
   online: true,
   // The entry the one-time handoff would open, or null for none (its rules have their own tests).
   handoffTarget: null as string | null,
-  // The Supabase flag, read by the "More ways to begin" row under Speak freely (GOO-977). Off by
-  // default, so the suites that list home's texts in order are unchanged by the row.
-  useSupabase: false,
   // The ask-your-journal release flag (GOO-788), off like the shipped constant.
   askJournal: false,
 });
@@ -191,9 +188,6 @@ export const journalTabModuleMocks = {
   }),
   // The More ways sheet pads its last row clear of the home indicator.
   safeArea: () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }),
-  supabaseConfig: () => ({
-    get USE_SUPABASE() {
-      return mockHome.useSupabase;
-    },
-  }),
+  // Nothing on home reads the Supabase config any more; mocked empty so importing it builds no client.
+  supabaseConfig: () => ({}),
 };

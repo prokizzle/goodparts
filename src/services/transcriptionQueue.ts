@@ -106,7 +106,7 @@ export interface TranscriptionJob {
    */
   networkAttempts?: number;
   /**
-   * The Supabase/Firebase uid of the session that recorded this take.
+   * The uid of the session that recorded this take.
    *
    * The queue is a single AsyncStorage record shared by every session on the device, so
    * without an owner a take recorded before a sign-out would be drained and admitted

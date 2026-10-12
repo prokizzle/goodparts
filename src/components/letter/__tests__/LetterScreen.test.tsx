@@ -17,7 +17,6 @@ import { CollectionGrantRequiredError } from '../../../services/collectionGrant'
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
 let mockCanGoBack = true;
-let mockUseSupabase = true;
 let mockParams: Record<string, string> = {};
 let mockGranted = true;
 const mockVisitButton = jest.fn((_props: unknown) => null);
@@ -61,11 +60,7 @@ jest.mock('../../permissions/MicrophoneAccess', () => {
   return { MicrophoneAccess: () => <Text>Microphone access</Text> };
 });
 jest.mock('../../../hooks/useBlockedStartAnnouncement', () => ({ useBlockedStartAnnouncement: () => jest.fn() }));
-jest.mock('../../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockUseSupabase;
-  },
-}));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../visit/VisitButton', () => ({ VisitButton: (props: unknown) => mockVisitButton(props) }));
 jest.mock('../../primitives/confirmDestructive', () => ({ confirmDestructive: jest.fn() }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
@@ -160,7 +155,6 @@ async function toCritic() {
 beforeEach(() => {
   jest.clearAllMocks();
   mockCanGoBack = true;
-  mockUseSupabase = true;
   mockParams = {};
   mockGranted = true;
   mockGate.status = 'granted';
@@ -538,14 +532,5 @@ describe('the account', () => {
     await act(async () => store.setState({ uid: 'u2' }));
     expect(screen.getByRole('header', { name: LETTER_COPY.kindHeading })).toBeTruthy();
     expect(screen.queryByLabelText(LETTER_COPY.letterLabel)).toBeNull();
-  });
-});
-
-describe('the Firebase fallback', () => {
-  it('says letters are not available, with only the way back', async () => {
-    mockUseSupabase = false;
-    await render(<LetterRoute />);
-    expect(screen.getByText(LETTER_COPY.unavailable)).toBeTruthy();
-    expect(screen.queryAllByRole('radio')).toHaveLength(0);
   });
 });

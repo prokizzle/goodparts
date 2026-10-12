@@ -4,7 +4,6 @@ import { useTheme } from '../../theme/ThemeContext';
 import { Radius, Spacing, HitTarget } from '../../design-tokens/spacing';
 import { InlineError, SectionHead } from '../primitives';
 import { useJournalStore } from '../../store/journalStore';
-import { USE_SUPABASE } from '../../supabase/config';
 import { listPartVisits, type PartVisitRow } from '../../supabase/journal';
 import { useKeyedLoad } from '../../hooks/useKeyedLoad';
 import { accountDataKey, useResetOnAccountChange } from '../../hooks/useResetOnAccountChange';
@@ -31,7 +30,7 @@ const loadRecentVisits = (partId: string): Promise<PartVisitRow[]> => listPartVi
 export function RecentVisits({ partId }: { partId: string }) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
-  const { view, retry } = useKeyedLoad(USE_SUPABASE ? partId : undefined, loadRecentVisits);
+  const { view, retry } = useKeyedLoad(partId, loadRecentVisits);
   const [saved, setSaved] = useState<readonly PartVisitRow[]>([]);
 
   // Every saved Visit is kept, and only this part's are shown, so a part id that changes under the
@@ -49,7 +48,7 @@ export function RecentVisits({ partId }: { partId: string }) {
     }, [retry]),
   );
 
-  if (!USE_SUPABASE || view.status === 'loading') return null;
+  if (view.status === 'loading') return null;
   if (view.status === 'error') {
     return (
       <View>

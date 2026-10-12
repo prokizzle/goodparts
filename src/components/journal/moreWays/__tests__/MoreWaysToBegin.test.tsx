@@ -12,15 +12,10 @@ import { LETTER_COPY } from '../../../letter/letterCopy';
 
 const mockPush = jest.fn();
 const mockFocusLater = jest.fn((_ref: { current: unknown }) => () => {});
-const mockFlags = { useSupabase: true, askJournal: true };
+const mockFlags = { askJournal: true };
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }) }));
-jest.mock('../../../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockFlags.useSupabase;
-  },
-}));
 jest.mock('../../../recall/askJournalFlag', () => ({
   get ASK_JOURNAL_ENABLED() {
     return mockFlags.askJournal;
@@ -44,7 +39,6 @@ const lastFocusTarget = () => mockFocusLater.mock.calls.at(-1)?.[0].current;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockFlags.useSupabase = true;
   mockFlags.askJournal = true;
 });
 
@@ -161,12 +155,5 @@ describe('MoreWaysToBegin', () => {
 
     expect(screen.queryByText(RECALL_COPY.askRowLabel)).toBeNull();
     expect(screen.getByText(SELF_FINDING_COPY.entryAction)).toBeTruthy();
-  });
-
-  it('hides the row when there is nothing behind it (the Firebase fallback)', async () => {
-    mockFlags.useSupabase = false;
-    await render(<MoreWaysToBegin />);
-
-    expect(screen.queryByText(MORE_WAYS_COPY.trigger)).toBeNull();
   });
 });

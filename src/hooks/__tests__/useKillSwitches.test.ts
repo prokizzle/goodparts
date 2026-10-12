@@ -6,7 +6,7 @@ import type { KillSwitchRead } from '../../supabase/killSwitchRpc';
 import { hydrateKillSwitches } from '../../services/killSwitches';
 import { useKillSwitches } from '../useKillSwitches';
 
-const mockEnv = { supabase: true, online: true };
+const mockEnv = { online: true };
 const mockApply = jest.fn();
 // The service's shared fence, in miniature (its own suite tests the real one): each read claims
 // the newest attempt when it starts, and its answer applies only while still the newest.
@@ -17,11 +17,6 @@ jest.mock('../../store/journalStore', () => {
   return { useJournalStore: create(() => ({ uid: 'u1' as string | null })) };
 });
 jest.mock('../useNetworkStatus', () => ({ useNetworkStatus: () => mockEnv.online }));
-jest.mock('../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockEnv.supabase;
-  },
-}));
 jest.mock('../../supabase/killSwitches', () => ({ fetchKillSwitches: jest.fn() }));
 jest.mock('../../services/killSwitches', () => ({
   beginKillSwitchRead: jest.fn(() => {
@@ -64,7 +59,6 @@ async function mount() {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockEnv.supabase = true;
   mockEnv.online = true;
   useJournalStore.setState({ uid: 'u1' });
   fetchSwitches.mockResolvedValue(READ);
@@ -119,15 +113,6 @@ it('reads nothing while offline, and reads when the network comes back', async (
   await flush();
 
   expect(fetchSwitches).toHaveBeenCalledTimes(1);
-});
-
-it('never reads on the Firebase fallback, though it still loads the stored copy', async () => {
-  mockEnv.supabase = false;
-  await mount();
-  await act(async () => appStateListener?.('active'));
-
-  expect(hydrate).toHaveBeenCalledTimes(1);
-  expect(fetchSwitches).not.toHaveBeenCalled();
 });
 
 it('drops an older read that answers after a newer one', async () => {

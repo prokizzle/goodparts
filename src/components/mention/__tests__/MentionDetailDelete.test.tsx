@@ -17,7 +17,6 @@ import {
 import type { LibraryDeleteDeps, LibraryDeleteOutcome } from '../../../services/libraryDelete';
 
 const mockBack = jest.fn();
-let mockUseSupabase = true;
 let mockUnavailable = false;
 const mockDeleteLibraryItems = jest.fn();
 const mockReadRemaining = jest.fn();
@@ -47,11 +46,7 @@ jest.mock('../../../hooks/useCollectionGrant', () => ({
 jest.mock('../../../services/sentry', () => ({
   addAppBreadcrumb: (...args: unknown[]) => mockBreadcrumb(...args),
 }));
-jest.mock('../../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockUseSupabase;
-  },
-}));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../../supabase/entryDeleteReviewReads', () => ({
   readRemainingLibraryRows: (...args: unknown[]) => mockReadRemaining(...args),
 }));
@@ -112,7 +107,6 @@ async function answer(buttons: AlertButton[]): Promise<void> {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockUseSupabase = true;
   mockUnavailable = false;
   identity = { uid: 'u1', epoch: 1 };
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -128,7 +122,6 @@ describe('when Delete Person is offered', () => {
   });
 
   it.each([
-    ['off Supabase', () => (mockUseSupabase = false), {}],
     ['while delete_person is missing', () => (mockUnavailable = true), {}],
     ['for a pet', () => {}, { mentions: [{ ...person, type: 'pet' }] }],
   ])('hides it %s', async (_label, arrange, overrides) => {

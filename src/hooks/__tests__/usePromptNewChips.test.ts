@@ -8,7 +8,6 @@ const prompt = (id: string, text = `Question ${id}`): NoveltyPrompt => ({
 });
 
 const BASE: PromptNewChipsInput = {
-  enabled: true,
   isFocused: true,
   loaded: true,
   serverPrompts: [prompt('a'), prompt('b')],
@@ -104,9 +103,4 @@ describe('usePromptNewChips', () => {
     expect(hook.ids()).toEqual(['y']);
   });
 
-  it('marks nothing on the Firebase fallback', async () => {
-    const hook = await mount({ enabled: false });
-    await hook.update({ serverPrompts: [prompt('z')] });
-    expect(hook.ids()).toEqual([]);
-  });
 });

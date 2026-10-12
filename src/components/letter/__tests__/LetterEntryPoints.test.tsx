@@ -9,20 +9,14 @@ import { formatEntryDate } from '../../journal/journalEntrySelectors';
 import { LETTER_COPY } from '../letterCopy';
 
 // GOO-787: the ways into an unsent letter (home's More ways sheet since GOO-977, part and person
-// detail) and the line that marks a
-// saved one. None of them is ever shown on the Firebase fallback, which has no letter door.
+// detail) and the line that marks a saved one.
 
 const mockPush = jest.fn();
-let mockUseSupabase = true;
 let mockStore: Record<string, unknown> = { parts: [], mentions: [] };
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-jest.mock('../../../supabase/config', () => ({
-  get USE_SUPABASE() {
-    return mockUseSupabase;
-  },
-}));
+jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../../store/journalStore', () => ({
   useJournalStore: (selector: (s: unknown) => unknown) => selector(mockStore),
 }));
@@ -35,7 +29,6 @@ jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockUseSupabase = true;
   mockStore = { parts: [], mentions: [] };
 });
 
@@ -48,13 +41,6 @@ describe('the letter entry on home', () => {
     expect(screen.getByText(LETTER_COPY.entryHint)).toBeTruthy();
     await fireEvent.press(row);
     expect(mockPush).toHaveBeenCalledWith('/letter');
-  });
-
-  it('is hidden on the Firebase fallback', async () => {
-    mockUseSupabase = false;
-    await render(<MoreWaysToBegin />);
-    expect(screen.queryByText(MORE_WAYS_COPY.trigger)).toBeNull();
-    expect(screen.queryByText(LETTER_COPY.entryAction)).toBeNull();
   });
 });
 
@@ -79,12 +65,6 @@ describe('LetterButton', () => {
       pathname: '/letter',
       params: { kind: 'to_person', personId: 'm1', personName: 'Maya' },
     });
-  });
-
-  it('is hidden on the Firebase fallback', async () => {
-    mockUseSupabase = false;
-    await render(<LetterButton kind="part" partId="p1" name="The Critic" />);
-    expect(screen.queryByText(LETTER_COPY.writeAction)).toBeNull();
   });
 });
 

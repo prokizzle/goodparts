@@ -1,11 +1,9 @@
 import * as Sentry from '@sentry/react-native';
-import { addDoc, collection, Timestamp } from 'firebase/firestore';
 import {
   captureSubmitFailure,
   finalizeSubmittedEntry,
   placeholderLetter,
   submitEntryWithTimeout,
-  submitFirebaseTextEntry,
   supabaseSubmitOptions,
   type SubmitEntryDeps,
 } from '../entrySubmitFlow';
@@ -13,12 +11,6 @@ import type { FSEntry } from '../journalStoreTypes';
 import type { SessionScope } from '../sessionScope';
 
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
-jest.mock('firebase/firestore', () => ({
-  addDoc: jest.fn(),
-  collection: jest.fn(),
-  Timestamp: { now: jest.fn() },
-}));
-jest.mock('../../firebase/config', () => ({ db: {} }));
 
 const session: SessionScope = {
   uid: 'u1',
@@ -225,40 +217,6 @@ describe('entrySubmitFlow', () => {
 
     expect(entries.map((e) => e.id)).toEqual(['e1', 'old']);
   });
-
-  it('writes a text entry to Firestore and returns its document id', async () => {
-    (collection as jest.Mock).mockReturnValue('entries-collection');
-    (Timestamp.now as jest.Mock).mockReturnValue('ts');
-    (addDoc as jest.Mock).mockResolvedValue({ id: 'fb-1' });
-
-    await expect(submitFirebaseTextEntry('u1', 'hello there', 12, 'prompt-7')).resolves.toBe('fb-1');
-
-    expect(collection).toHaveBeenCalledWith({}, 'users', 'u1', 'entries');
-    expect(addDoc).toHaveBeenCalledWith('entries-collection', {
-      transcript: 'hello there',
-      status: 'received',
-      audioDuration: 12,
-      promptId: 'prompt-7',
-      createdAt: 'ts',
-    });
-  });
-
-  it('stores nulls for a text entry with no duration and no prompt', async () => {
-    (addDoc as jest.Mock).mockResolvedValue({ id: 'fb-2' });
-
-    await expect(submitFirebaseTextEntry('u1', 'typed', undefined, null)).resolves.toBe('fb-2');
-
-    expect((addDoc as jest.Mock).mock.calls[0][1]).toMatchObject({
-      audioDuration: null,
-      promptId: null,
-    });
-  });
-
-  it('rejects when the Firestore write fails', async () => {
-    (addDoc as jest.Mock).mockRejectedValue(new Error('firestore down'));
-
-    await expect(submitFirebaseTextEntry('u1', 'typed', undefined, undefined)).rejects.toThrow('firestore down');
-  });
 });
 
 // GOO-786: only a letter take carries submit options; everything else calls the RPC as before.
@@ -321,14 +279,13 @@ describe('a letter\'s placeholder', () => {
     ['a person by name', { kind: 'to_person', personName: 'Sam' }, { kind: 'to_person', name: 'Sam' }],
     ['a past self', { kind: 'to_self_past' }, { kind: 'to_self_past' }],
   ] as const)('reads %s as the letter the server stores', (_label, addressee, letter) => {
-    expect(placeholderLetter(addressee, true)).toEqual(letter);
+    expect(placeholderLetter(addressee)).toEqual(letter);
   });
 
   it.each([
-    ['no addressee', undefined, true],
-    ['a null addressee', null, true],
-    ['the Firebase fallback, which stores a plain take', { kind: 'to_self_future' } as const, false],
-  ])('is no letter for %s', (_label, addressee, lettersStored) => {
-    expect(placeholderLetter(addressee, lettersStored)).toBeUndefined();
+    ['no addressee', undefined],
+    ['a null addressee', null],
+  ])('is no letter for %s', (_label, addressee) => {
+    expect(placeholderLetter(addressee)).toBeUndefined();
   });
 });

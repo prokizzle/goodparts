@@ -20,6 +20,10 @@ jest.mock('../../../hooks/useWhisperModelPreparation', () => ({
 jest.mock('../../../services/recording', () => ({
   resumeTranscriptionForSession: jest.fn(), markJobSubmitted: jest.fn(), isRecordingActive: () => false,
 }));
+jest.mock('../../../services/consentLedger', () => ({
+  syncConsentLedger: jest.fn(() => Promise.resolve()),
+  flushConsentOutbox: jest.fn(() => Promise.resolve()),
+}));
 jest.mock('../../../revenuecat/provider', () => ({ useRevenueCat: () => ({ isPro: true }) }));
 jest.mock('../../../services/transcription/registry', () => ({
   activeTranscriberId: () => 'cloudAssemblyAI', ON_DEVICE_TRANSCRIPTION_SELECTABLE: false,

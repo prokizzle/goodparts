@@ -31,10 +31,6 @@ import {
 import { activeProcessingWithdrawal } from './processingWithdrawalState';
 import { applyLedgerAnalyticsConsent, setAnalyticsConsentAccount } from './analyticsConsent';
 
-function supabaseEnabled(): boolean {
-  return process.env.EXPO_PUBLIC_USE_SUPABASE === 'true';
-}
-
 function journal(): typeof import('../supabase/journal') {
   return require('../supabase/journal') as typeof import('../supabase/journal');
 }
@@ -122,7 +118,7 @@ async function sendAnalytics(uid: string): Promise<void> {
  * account's grant waits until it signs in again. Never rejects. A no-op without the Supabase backend.
  */
 export function flushConsentOutbox(uid: string | null | undefined): Promise<void> {
-  if (!uid || !supabaseEnabled()) return Promise.resolve();
+  if (!uid) return Promise.resolve();
   if (queuedFlush?.uid === uid) return queuedFlush.promise;
   const promise: Promise<void> = serially(async () => {
     if (queuedFlush?.promise === promise) queuedFlush = null;
@@ -178,9 +174,9 @@ async function restore(uid: string): Promise<void> {
  */
 export function syncConsentLedger(uid: string | null | undefined): Promise<void> {
   // Before anything is read: a different account, or none, has no analytics consent until its
-  // own ledger says so. Without the Supabase backend there is no ledger, so it never does.
-  setAnalyticsConsentAccount(uid && supabaseEnabled() ? uid : null);
-  if (!uid || !supabaseEnabled()) {
+  // own ledger says so.
+  setAnalyticsConsentAccount(uid || null);
+  if (!uid) {
     // Signed out: the foreground watch must not pick the departed account back up.
     watchedUid = null;
     return Promise.resolve();

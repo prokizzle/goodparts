@@ -6,7 +6,6 @@ import { useTheme } from '../src/theme/ThemeContext';
 import { Spacing } from '../src/design-tokens/spacing';
 import { useJournalStore } from '../src/store/journalStore';
 import { captureSession } from '../src/store/sessionScope';
-import { USE_SUPABASE } from '../src/supabase/config';
 import { isTrialExhaustedError } from '../src/data/trial';
 import { useAnnounceOnEnter } from '../src/hooks/useAnnounceOnEnter';
 import { useBlockedStartAnnouncement } from '../src/hooks/useBlockedStartAnnouncement';
@@ -14,7 +13,7 @@ import { usePermissions } from '../src/hooks/usePermissions';
 import { useRecording } from '../src/components/recording/RecordingProvider';
 import { CrisisResourcesCard } from '../src/components/journal/CrisisResourcesCard';
 import { initialVisitAccountEpoch, nextVisitAccountEpoch } from '../src/components/visit/visitAccountEpoch';
-import { VisitBack, VisitNotice } from '../src/components/visit/VisitNotice';
+import { VisitBack } from '../src/components/visit/VisitNotice';
 import { VisitSaveBar } from '../src/components/visit/VisitSaveBar';
 import { LETTER_COPY } from '../src/components/letter/letterCopy';
 import {
@@ -90,8 +89,6 @@ function LetterScreen() {
     if (router.canGoBack()) router.back();
     else router.replace('/journal');
   };
-  // The Firebase fallback has no letter door: a letter would be saved as a plain take.
-  if (!USE_SUPABASE) return <VisitNotice body={{ kind: 'message', message: LETTER_COPY.unavailable }} onBack={leave} />;
   return <LetterSession onLeave={leave} />;
 }
 

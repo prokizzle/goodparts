@@ -47,7 +47,6 @@ function deferred<T>() {
 let loadFindings: jest.Mock<Promise<EntryFindings | null>, [string]>;
 
 const running: EntryCompletionInput = {
-  enabled: true,
   entries: [{ id: 'e1', status: 'analyzing' }],
   pipelineStatuses: {},
   serverPrompts: [prompt('old')],
@@ -134,12 +133,6 @@ describe('when the card appears', () => {
     await hook.update({ pipelineStatuses: { e1: { status: 'enriched', finishedAt: T0 - 1000 } } });
     await flush();
     expect(hook.result.current.card?.entryId).toBe('e1');
-  });
-
-  it('does nothing on the Firebase fallback', async () => {
-    const hook = await mount({ enabled: false });
-    await hook.update(enriched());
-    expect(hook.result.current.card).toBeNull();
   });
 
   it('shows the title alone and reports a failed first read, with no entry id', async () => {
