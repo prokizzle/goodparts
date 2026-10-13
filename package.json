@@ -47,7 +47,6 @@
     "expo-updates": "~57.0.26",
     "expo-web-browser": "~57.0.3",
     "expo-widgets": "~57.0.24",
-    "firebase": "^12.19.0",
     "posthog-react-native": "^4.78.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
@@ -90,7 +89,7 @@
     "testTimeout": 30000,
     "resolver": "react-native-worklets/jest/resolver.js",
     "transformIgnorePatterns": [
-      "node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@unimodules/.*|unimodules|sentry-expo|@sentry/.*|native-base|react-native-svg|firebase|@firebase/.*))"
+      "node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@unimodules/.*|unimodules|sentry-expo|@sentry/.*|native-base|react-native-svg))"
     ],
     "testMatch": [
       "**/__tests__/**/*.test.ts",
@@ -101,7 +100,6 @@
       "!src/components/journal/index.ts",
       "!src/components/journal/types.ts",
       "!src/components/primitives/index.ts",
-      "!src/firebase/config.ts",
       "!src/supabase/config.ts",
       "!src/supabase/secureStorage.ts",
       "!src/hooks/usePipelineJobs.ts",

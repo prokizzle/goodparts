@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-10-12 — firebase uninstalled from GoodParts, store build (GOO-1082)
+
+- Nothing imports the firebase SDK since the Firestore fallback went (entry below), so
+  `npm uninstall firebase` removes it and the 65 packages under it. The lockfile change is
+  deletions only. The Jest config no longer transforms `firebase` or `@firebase/*` and no longer
+  excludes the deleted `src/firebase/config.ts` from coverage.
+- `scripts/licence-text-sweep.json` drops the 45 firebase package texts and the firebase-js-sdk
+  known-gap note. `src/data/third-party-notices.json` is regenerated: 854 packages, 847 with text.
+- **Store build, not OTA:** `fingerprint.config.cjs` hashes the bundled licence notices, so
+  dropping the package moves the fingerprint. The only input that moved is
+  `bundled-license-notices`.
+  - iOS `aafe6727bf63064ef0343fa607c1e99afbc01122` → `cbff982077f12cd695c440ec2826bd641ac0c072`
+  - Android `5934d19e97cc7443cf22020e3794527da061cd0d` → `8b379f7c250ac3e3a1f105e79cd2a6cba68aa001`
+  - The "before" values are GOO-1077's, which lands first in the same store build.
+- `npm audit --package-lock-only` goes from 0 critical / 62 high / 8 moderate to 0 / 58 / 8. The
+  four highs were @grpc/grpc-js (GHSA-m9gg-hp2v-232j, GHSA-f596-whhp-79r4) and the three firebase
+  packages that pulled it in.
+- Decision 004's GOO-1082 amendment and Decision 011's status line now record the final state:
+  the package is uninstalled and the Jest coverage exclusion and transform entries are gone.
+
 ## 2026-10-12 — Expo 57 patch refresh and react-native-purchases 10.12.2, store build (GOO-1077, GOO-1076)
 
 - `npx expo install expo@~57.0.28 --fix`, then `expo install --check` is clean. Every package stays

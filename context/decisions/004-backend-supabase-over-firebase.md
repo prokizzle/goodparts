@@ -161,5 +161,7 @@ stores, the pipeline watcher, the detail loaders and the auth, consent and notif
 So these parts of this record are historical: the flag, the `if (USE_SUPABASE)` branches, the
 partial-parity guards, and the Outcomes bullets on the Firebase path and on flipping the flag. The
 worker hosting amendment's "the Firebase fallback above is unchanged" is historical too. The
-`firebase` package stays in `package.json` until the next GoodParts store build, because removing
-it changes the lockfile and so the fingerprint ([008](008-ota-runtime-version.md)).
+`firebase` package was then uninstalled in a separate change that ships with the GOO-1077 store
+build, because removing it changes the lockfile and so the fingerprint
+([008](008-ota-runtime-version.md)). GoodParts no longer depends on the firebase SDK, and its
+licence texts are gone from the sweep and the bundled notices.

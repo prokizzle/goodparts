@@ -262,7 +262,9 @@ remain resolved only under `jest-expo`.
   adopted for seam tests, redundant top-level test-tool declarations removed, coverage
   scope unchanged at that point; amended 2026-09-20 to include `recording.ts`; amended
   2026-10-12 (GOO-1082): `firebase/config.ts` is deleted with the Firebase fallback, and the
-  store no longer branches per backend. Its `!src/firebase/config.ts` coverage exclusion stays
-  in `package.json` until the `firebase` uninstall, because `package.json` is a fingerprint input
+  store no longer branches per backend. The `firebase` uninstall (GOO-1082, same store build as
+  GOO-1077) removed the `!src/firebase/config.ts` coverage exclusion and the `firebase` /
+  `@firebase/*` entries in `transformIgnorePatterns` from `package.json`; it waited for that
+  build because `package.json` is a fingerprint input
 - **Ticket**: GOO-384, GOO-393, GOO-472, GOO-1082
 - **Note**: Documented from existing implementation
