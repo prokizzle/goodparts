@@ -2,10 +2,10 @@
   "lockfile": "apps/goodparts/package-lock.json",
   "coverage": {
     "packages": 920,
-    "withText": 910,
-    "withoutText": 10,
-    "uniqueTexts": 321,
-    "platformSpecific": 20,
+    "withText": 913,
+    "withoutText": 7,
+    "uniqueTexts": 323,
+    "platformSpecific": 19,
     "notices": 1,
     "vendored": 8
   },
@@ -105,15 +105,6 @@
       "cpu": [
         "x64"
       ]
-    },
-    {
-      "name": "fsevents",
-      "version": "2.3.3",
-      "license": "MIT",
-      "os": [
-        "darwin"
-      ],
-      "cpu": null
     },
     {
       "name": "lightningcss-android-arm64",
@@ -1041,7 +1032,7 @@
     },
     {
       "name": "@expo/cli",
-      "version": "57.0.27",
+      "version": "57.0.29",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -1059,7 +1050,7 @@
     },
     {
       "name": "@expo/config",
-      "version": "57.0.9",
+      "version": "57.0.10",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -1068,7 +1059,7 @@
     },
     {
       "name": "@expo/config-plugins",
-      "version": "57.0.9",
+      "version": "57.0.10",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -1086,10 +1077,10 @@
     },
     {
       "name": "@expo/devcert",
-      "version": "1.2.1",
+      "version": "1.2.2",
       "license": "MIT",
       "notice": null,
-      "text": null,
+      "text": "61ecba86545d06a2",
       "textFrom": null,
       "vendored": []
     },
@@ -1131,7 +1122,7 @@
     },
     {
       "name": "@expo/fingerprint",
-      "version": "0.20.13",
+      "version": "0.20.14",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -1140,7 +1131,7 @@
     },
     {
       "name": "@expo/image-utils",
-      "version": "0.11.5",
+      "version": "0.11.6",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -1149,7 +1140,7 @@
     },
     {
       "name": "@expo/inline-modules",
-      "version": "0.1.7",
+      "version": "0.1.8",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -1167,7 +1158,7 @@
     },
     {
       "name": "@expo/local-build-cache-provider",
-      "version": "57.0.8",
+      "version": "57.0.9",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -1194,7 +1185,7 @@
     },
     {
       "name": "@expo/metro-config",
-      "version": "57.0.12",
+      "version": "57.0.13",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -1203,7 +1194,7 @@
     },
     {
       "name": "@expo/metro-file-map",
-      "version": "57.0.3",
+      "version": "57.0.4",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -1248,7 +1239,7 @@
     },
     {
       "name": "@expo/prebuild-config",
-      "version": "57.0.16",
+      "version": "57.0.18",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -1257,7 +1248,7 @@
     },
     {
       "name": "@expo/require-utils",
-      "version": "57.0.5",
+      "version": "57.0.6",
       "license": "MIT",
       "notice": null,
       "text": "27b393e63ff14790",
@@ -1266,7 +1257,7 @@
     },
     {
       "name": "@expo/router-server",
-      "version": "57.0.11",
+      "version": "57.0.12",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -1311,7 +1302,7 @@
     },
     {
       "name": "@expo/ui",
-      "version": "57.0.21",
+      "version": "57.0.23",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -1339,19 +1330,19 @@
     },
     {
       "name": "@expo/ws-tunnel",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "license": "MIT",
       "notice": null,
-      "text": null,
+      "text": "27b393e63ff14790",
       "textFrom": null,
       "vendored": []
     },
     {
       "name": "@expo/xcpretty",
-      "version": "4.4.5",
-      "license": "BSD-3-Clause",
+      "version": "4.4.6",
+      "license": "MIT",
       "notice": null,
-      "text": null,
+      "text": "248a2941a50f3015",
       "textFrom": null,
       "vendored": []
     },
@@ -2721,7 +2712,7 @@
     },
     {
       "name": "@revenuecat/purchases-js",
-      "version": "1.63.1",
+      "version": "1.70.0",
       "license": "MIT",
       "notice": null,
       "text": "875b11256a7673aa",
@@ -2730,7 +2721,7 @@
     },
     {
       "name": "@revenuecat/purchases-js-hybrid-mappings",
-      "version": "19.3.1",
+      "version": "19.10.0",
       "license": "MIT",
       "notice": null,
       "text": "70991dd0f2f075f2",
@@ -2739,7 +2730,7 @@
     },
     {
       "name": "@revenuecat/purchases-typescript-internal",
-      "version": "19.3.1",
+      "version": "19.10.0",
       "license": "MIT",
       "notice": null,
       "text": "70991dd0f2f075f2",
@@ -3405,7 +3396,7 @@
     },
     {
       "name": "babel-plugin-react-native-web",
-      "version": "0.21.3",
+      "version": "0.21.4",
       "license": "MIT",
       "notice": null,
       "text": "35bd0a505440bc77",
@@ -3459,7 +3450,7 @@
     },
     {
       "name": "babel-preset-expo",
-      "version": "57.0.13",
+      "version": "57.0.15",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4395,7 +4386,7 @@
     },
     {
       "name": "expo",
-      "version": "57.0.26",
+      "version": "57.0.28",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4422,7 +4413,7 @@
     },
     {
       "name": "expo-asset",
-      "version": "57.0.18",
+      "version": "57.0.19",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4467,7 +4458,7 @@
     },
     {
       "name": "expo-constants",
-      "version": "57.0.20",
+      "version": "57.0.21",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4476,15 +4467,6 @@
     },
     {
       "name": "expo-dev-client",
-      "version": "57.0.19",
-      "license": "MIT",
-      "notice": null,
-      "text": "371567d5d8999eef",
-      "textFrom": null,
-      "vendored": []
-    },
-    {
-      "name": "expo-dev-launcher",
       "version": "57.0.20",
       "license": "MIT",
       "notice": null,
@@ -4493,8 +4475,17 @@
       "vendored": []
     },
     {
+      "name": "expo-dev-launcher",
+      "version": "57.0.21",
+      "license": "MIT",
+      "notice": null,
+      "text": "371567d5d8999eef",
+      "textFrom": null,
+      "vendored": []
+    },
+    {
       "name": "expo-dev-menu",
-      "version": "57.0.18",
+      "version": "57.0.20",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4521,7 +4512,7 @@
     },
     {
       "name": "expo-eas-client",
-      "version": "57.0.4",
+      "version": "57.0.5",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4584,7 +4575,7 @@
     },
     {
       "name": "expo-linking",
-      "version": "57.0.11",
+      "version": "57.0.12",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4611,7 +4602,7 @@
     },
     {
       "name": "expo-modules-autolinking",
-      "version": "57.0.13",
+      "version": "57.0.15",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4620,7 +4611,7 @@
     },
     {
       "name": "expo-modules-core",
-      "version": "57.0.20",
+      "version": "57.0.22",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4629,7 +4620,7 @@
     },
     {
       "name": "expo-modules-jsi",
-      "version": "57.1.1",
+      "version": "57.1.2",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4647,7 +4638,7 @@
     },
     {
       "name": "expo-notifications",
-      "version": "57.0.21",
+      "version": "57.0.22",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4656,7 +4647,7 @@
     },
     {
       "name": "expo-router",
-      "version": "57.0.24",
+      "version": "57.0.26",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4688,7 +4679,7 @@
     },
     {
       "name": "expo-sharing",
-      "version": "57.0.22",
+      "version": "57.0.23",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4706,7 +4697,7 @@
     },
     {
       "name": "expo-splash-screen",
-      "version": "57.0.9",
+      "version": "57.0.10",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4765,7 +4756,7 @@
     },
     {
       "name": "expo-updates",
-      "version": "57.0.24",
+      "version": "57.0.26",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -4801,7 +4792,7 @@
     },
     {
       "name": "expo-widgets",
-      "version": "57.0.22",
+      "version": "57.0.24",
       "license": "MIT",
       "notice": null,
       "text": "371567d5d8999eef",
@@ -6538,7 +6529,7 @@
     },
     {
       "name": "nanoid",
-      "version": "3.3.18",
+      "version": "3.3.20",
       "license": "MIT",
       "notice": null,
       "text": "33dc6a453e22e1f8",
@@ -6934,7 +6925,7 @@
     },
     {
       "name": "postcss",
-      "version": "8.5.28",
+      "version": "8.5.29",
       "license": "MIT",
       "notice": null,
       "text": "a2764f26c5041bac",
@@ -7209,7 +7200,7 @@
     },
     {
       "name": "react-native-purchases",
-      "version": "10.10.2",
+      "version": "10.12.2",
       "license": "MIT",
       "notice": null,
       "text": "875b11256a7673aa",
@@ -7578,7 +7569,7 @@
     },
     {
       "name": "shell-quote",
-      "version": "1.9.0",
+      "version": "1.12.0",
       "license": "MIT",
       "notice": null,
       "text": "8bb16db1b047019e",
@@ -7686,7 +7677,7 @@
     },
     {
       "name": "source-map-js",
-      "version": "1.2.1",
+      "version": "1.2.2",
       "license": "BSD-3-Clause",
       "notice": null,
       "text": "6ead954f96723337",
@@ -8604,6 +8595,7 @@
     "2365c64296118dea": "The MIT License (MIT)\n\nCopyright (c) Michael Mayer <michael@schnittstabil.de>\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
     "23b57495a1f9bfc3": "(MIT)\n\nOriginal code Copyright Julian Gruber <julian@juliangruber.com>\n\nPort to TypeScript Copyright Isaac Z. Schlueter <i@izs.me>\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of\nthis software and associated documentation files (the \"Software\"), to deal in\nthe Software without restriction, including without limitation the rights to\nuse, copy, modify, merge, publish, distribute, sublicense, and/or sell copies\nof the Software, and to permit persons to whom the Software is furnished to do\nso, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
     "24052e630f1d85e6": "The MIT License (MIT)\n\nCopyright (c) 2016 David Frank\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+    "248a2941a50f3015": "The MIT License (MIT)\n\nCopyright (c) 2013-2016 Marin Usalj\nCopyright (c) 2021-present 650 Industries, Inc. (aka Expo)\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
     "24a659166f833754": "Copyright (c) 2015 Tim Caswell (https://github.com/creationix) and other\ncontributors. All rights reserved.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE.\n\n\nSome files from the tests folder are from joyent/node and mscedex/io.js, a fork\nof nodejs/io.js:\n\n- tests/iojs/test-http-parser-durability.js\n\n  This file is from https://github.com/mscdex/io.js/blob/js-http-parser/test/pummel/test-http-parser-durability.js\n  with modifications by Jan Schär (jscissr).\n\n  \"\"\"\n  Copyright io.js contributors. All rights reserved.\n\n  Permission is hereby granted, free of charge, to any person obtaining a copy\n  of this software and associated documentation files (the \"Software\"), to\n  deal in the Software without restriction, including without limitation the\n  rights to use, copy, modify, merge, publish, distribute, sublicense, and/or\n  sell copies of the Software, and to permit persons to whom the Software is\n  furnished to do so, subject to the following conditions:\n\n  The above copyright notice and this permission notice shall be included in\n  all copies or substantial portions of the Software.\n\n  THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING\n  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS\n  IN THE SOFTWARE.\n  \"\"\"\n\n- tests/fixtures/*\n  tests/parallel/*\n  tests/testpy/*\n  tests/common.js\n  tests/test.py\n  tests/utils.py\n\n  These files are from https://github.com/nodejs/node with changes by\n  Jan Schär (jscissr).\n\n  Node.js is licensed for use as follows:\n  \n  \"\"\"\n  Copyright Node.js contributors. All rights reserved.\n\n  Permission is hereby granted, free of charge, to any person obtaining a copy\n  of this software and associated documentation files (the \"Software\"), to\n  deal in the Software without restriction, including without limitation the\n  rights to use, copy, modify, merge, publish, distribute, sublicense, and/or\n  sell copies of the Software, and to permit persons to whom the Software is\n  furnished to do so, subject to the following conditions:\n\n  The above copyright notice and this permission notice shall be included in\n  all copies or substantial portions of the Software.\n\n  THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING\n  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS\n  IN THE SOFTWARE.\n  \"\"\"\n\n  This license applies to parts of Node.js originating from the\n  https://github.com/joyent/node repository:\n\n  \"\"\"\n  Copyright Joyent, Inc. and other Node contributors. All rights reserved.\n  Permission is hereby granted, free of charge, to any person obtaining a copy\n  of this software and associated documentation files (the \"Software\"), to\n  deal in the Software without restriction, including without limitation the\n  rights to use, copy, modify, merge, publish, distribute, sublicense, and/or\n  sell copies of the Software, and to permit persons to whom the Software is\n  furnished to do so, subject to the following conditions:\n\n  The above copyright notice and this permission notice shall be included in\n  all copies or substantial portions of the Software.\n\n  THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING\n  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS\n  IN THE SOFTWARE.\n  \"\"\"",
     "260eba93cd83d838": "Copyright (c) 2014 - Bram Stein\r\n\r\nRedistribution and use in source and binary forms, with or without\r\nmodification, are permitted provided that the following conditions are met:\r\n\r\n1. Redistributions of source code must retain the above copyright notice, this\r\n   list of conditions and the following disclaimer.\r\n2. Redistributions in binary form must reproduce the above copyright notice,\r\n   this list of conditions and the following disclaimer in the documentation\r\n   and/or other materials provided with the distribution.\r\n\r\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\r\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\r\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\r\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR\r\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\r\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\r\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND\r\nON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\r\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\r\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
     "271acff9d8ba2405": "MIT License\n\nCopyright (c) 2025 Supabase\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
@@ -8661,6 +8653,7 @@
     "5e7b89989b946961": "The MIT License (MIT)\n\nCopyright (c) 2018 Made With MOXY Lda <hello@moxy.studio>\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE.",
     "5fe5599c080ef8e9": "BSD 3-Clause License\n\nCopyright (c) 2018, Sinon.JS\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n* Redistributions of source code must retain the above copyright notice, this\n  list of conditions and the following disclaimer.\n\n* Redistributions in binary form must reproduce the above copyright notice,\n  this list of conditions and the following disclaimer in the documentation\n  and/or other materials provided with the distribution.\n\n* Neither the name of the copyright holder nor the names of its\n  contributors may be used to endorse or promote products derived from\n  this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE\nFOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER\nCAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,\nOR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
     "61057b4f2bed7f24": "Copyright 2019 - present Christopher J. Brody and other contributors, as listed in: https://github.com/xmldom/xmldom/graphs/contributors\nCopyright 2012 - 2017 @jindw <jindw@xidea.org> and other contributors, as listed in: https://github.com/jindw/xmldom/graphs/contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+    "61ecba86545d06a2": "The MIT License (MIT)\n\nCopyright (c) 2017 Dave Wasmer\nCopyright (c) 2021-present 650 Industries, Inc. (aka Expo)\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
     "633e14a004996857": "The MIT License (MIT)\n\nCopyright (c) 2015 Toru Nagashima\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
     "634682a6747978eb": "MIT License\n\nCopyright (c) James Talmage <james@talmage.io> (github.com/jamestalmage)\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
     "63adefb9cd1cc754": "The MIT License (MIT)\nCopyright (c) 2016 Andres Suarez\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
@@ -8883,24 +8876,9 @@
   },
   "withoutText": [
     {
-      "name": "@expo/devcert",
-      "version": "1.2.1",
-      "license": "MIT"
-    },
-    {
       "name": "@expo/sdk-runtime-versions",
       "version": "1.0.0",
       "license": "MIT"
-    },
-    {
-      "name": "@expo/ws-tunnel",
-      "version": "2.0.0",
-      "license": "MIT"
-    },
-    {
-      "name": "@expo/xcpretty",
-      "version": "4.4.5",
-      "license": "BSD-3-Clause"
     },
     {
       "name": "badgin",

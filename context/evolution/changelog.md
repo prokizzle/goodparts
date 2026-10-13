@@ -1,5 +1,48 @@
 # Changelog
 
+## 2026-10-12 — Expo 57 patch refresh and react-native-purchases 10.12.2, store build (GOO-1077, GOO-1076)
+
+- `npx expo install expo@~57.0.28 --fix`, then `expo install --check` is clean. Every package stays
+  on Expo 57's pins:
+  - expo 57.0.28, expo-router 57.0.26 and expo-updates 57.0.26;
+  - expo-notifications 57.0.22, which retries push-token requests after a transient failure (the
+    GOO-965 family);
+  - expo-modules-core 57.0.22, which fixes the iOS "app context has been lost" crash;
+  - @expo/ui 57.0.23, plus patch bumps of expo-asset, expo-constants, expo-dev-client,
+    expo-linking, expo-sharing, expo-splash-screen and expo-widgets;
+  - jest-expo 57.0.6, kept as an exact pin (`--fix` wrote `~`).
+- react-native-purchases ^10.10.2 → ^10.12.2. PurchasesHybridCommon moves 19.3.1 → 19.10.0, and
+  with it purchases-ios 5.94 and purchases-android 10.26. That is native code. 10.12.2 keeps
+  `LOG_OUT_ANONYMOUS_USER_ERROR = "22"`, the code GOO-1061 matches, and the RevenueCat suites pass
+  (9 suites, 202 tests).
+- What the RevenueCat bump does and does not bring, checked against the podspecs and the upstream
+  changelogs. RNPurchases 10.12.2 depends only on `PurchasesHybridCommon` 19.10.0, which pins the
+  core `RevenueCat` pod 5.94.0 (was 5.90.2) and Android `purchases` 10.26.0 (was 10.22.1).
+  - Neither app installs `react-native-purchases-ui`, so RevenueCatUI fixes in that range do not
+    ship. That includes purchases-ios #7836, the paywall crash on logout (RevenueCatUI 5.92.0).
+  - PurchasesHybridCommon 19.8.0's fix for iOS ignoring `automaticDeviceIdentifierCollectionEnabled`
+    in `configure` (#1956) is in the hybrid layer and does ship. Neither app sets that option, so it
+    changes nothing today.
+- It carries GOO-1076's lockfile-only advisory fixes, held for this build because any lockfile
+  version change moves the fingerprint (below). They are proxy-addr 2.0.8, shell-quote 1.12.0,
+  @modelcontextprotocol/sdk 1.32.1 and source-map-js 1.2.2, and they survive `expo install`.
+  `npm audit --package-lock-only` goes from 2 critical / 63 high / 8 moderate to 0 / 62 / 8.
+- The licence sweep is re-keyed to the installed versions. @expo/ui 57.0.23, expo-router 57.0.26 and
+  expo-updates 57.0.26 point at npm gitHead `58da4eda`. The two @revenuecat/purchases-* 19.10.0
+  packages point at tag 19.10.0. Each ref was fetched with a package.json version check; the texts
+  and holders are byte-identical to the previous refs. `third-party-notices.json` is regenerated:
+  920 packages, 913 with text.
+- iOS fingerprint `238052eabeb9a5915dd63d678dd7ce04b52c39c4` (242 sources) →
+  `aafe6727bf63064ef0343fa607c1e99afbc01122` (242). Android
+  `8ffa7e28c497dff29187f1322d67fc8f338c0253` (243) → `5934d19e97cc7443cf22020e3794527da061cd0d`
+  (243). Both were measured per platform with the installed `@expo/fingerprint`, on main and on
+  this branch. **New store builds are required on both platforms.** Native packages move, and every
+  lockfile version feeds the `bundled-license-notices` extraSource. Submit both store builds before
+  any OTA targets the new runtime.
+- Typecheck and test:ci pass (583 suites, 9,619 tests, 100% coverage), as do the licence gate and
+  the notices checks. Still pending on the next TestFlight build: sign out and sign in again, and a
+  purchase, with no `flow: revenuecat.logOut` errors in Sentry.
+
 ## 2026-10-12 — Supabase is the only backend: Firestore fallback removed (GOO-1082)
 
 - The `EXPO_PUBLIC_USE_SUPABASE !== 'true'` path is gone. Its Firebase backend was retired: the
