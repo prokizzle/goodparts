@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-13 — Delete and export copy: Shanks keeps practice data on the phone (SAT-135)
+
+- The signed-in delete dialog no longer claims Shanks Awareness Training reflections and
+  meditation history go with the account; it says Shanks keeps them only on the phone. The export
+  list item is now "BecomingOne and Simple Rituals history". `src/` only, so OTA-safe.
+
 ## 2026-10-13 — GoodParts 1.0.2: store build carrying GOO-1077, GOO-1082 and GOO-1080
 
 - `expo.version` 1.0.2 for the store build that ships the Expo 57 patch refresh and react-native-purchases 10.12.2 (GOO-1077), the lockfile security fixes (GOO-1076), the firebase uninstall (GOO-1082) and supabase-js 2.117.3 (GOO-1080). Build numbers come from EAS (`appVersionSource: remote`, `autoIncrement`).

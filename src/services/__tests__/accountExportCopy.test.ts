@@ -6,8 +6,12 @@ describe('accountExportCopy', () => {
       'Entries and transcripts',
       'Privacy requests, consent choices and security notices',
       'Account and subscription status',
-      'BecomingOne, Shanks Awareness and Simple Rituals history',
+      'BecomingOne and Simple Rituals history',
     ]));
+  });
+
+  it('does not list Shanks Awareness, whose practice data never reaches the server (SAT-135)', () => {
+    expect(ACCOUNT_EXPORT_INCLUDES.join(' ')).not.toMatch(/Shanks/);
   });
 
   it.each([

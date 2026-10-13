@@ -54,6 +54,17 @@ the transcription provider may hold copies until its own retention period ends. 
 is confirmed first and described plainly as irreversible. After deletion the app returns to a clean, usable state rather than
 showing the deleted user's data until the next launch.
 
+**What the account covers across apps (GOO-849, GOO-892, SAT-137).** Export (Settings › Privacy
+& data › Export your data) reads the whole account from the server, not only what the device has
+loaded, and the signed-in delete removes the whole Feeling Mindful account. Both cover anything
+saved to the account in BecomingOne or Simple Rituals; data those apps keep in their own storage
+is not reached, and the dialog says so. Shanks Awareness Training keeps reflections and
+meditation history only on the phone and never writes them to the account (SAT-135,
+apps/shanks-awareness decision 023). So the export list does not name Shanks, and the delete
+dialog says Shanks keeps that data only on the phone rather than claiming the delete takes it.
+The dialog's apps and nouns come from `account-deletion-scope.json`, where Shanks is marked
+`keepsDataOnDeviceOnly`, and its tests fail when the copy and the manifest disagree.
+
 **The privacy explainer.** A dedicated screen states, in the user's own language,
 what happens to their words: voice is transcribed to text, our transcription provider account is opted out of model training and we never use journal content to train AI;
 on-device transcription keeps audio on the phone and works offline; entries sync over

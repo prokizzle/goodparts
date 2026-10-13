@@ -138,8 +138,10 @@ function withAppleStep(message: string): string {
  *
  * The signed-in message names every app, not only GoodParts (GOO-849), and claims each other
  * app only for what was saved to this account. delete_account deletes the Supabase auth user
- * and every row under it cascades, so Shanks Awareness Training's, BecomingOne's and Simple
- * Rituals' data goes when it was saved to this account. The shipped BecomingOne and Simple
+ * and every row under it cascades, so BecomingOne's and Simple Rituals' data goes when it was
+ * saved to this account. Shanks Awareness Training keeps its reflections and meditation history
+ * only on the phone and never writes them to the account (SAT-135), so the message says where
+ * they are instead of claiming the delete takes them. The shipped BecomingOne and Simple
  * Rituals builds keep their data in Firebase, which the delete never reaches, so the message
  * says data those apps keep in their own storage is not affected: promising more than the
  * button does is as misleading as promising less. The apps, their nouns and that qualifier
@@ -179,7 +181,7 @@ function signedInCopy(): DeleteAccountCopy {
     rowTitle: 'Delete My Account and Data',
     dialogTitle: 'Delete your account and data?',
     dialogMessage:
-      'This permanently deletes your Feeling Mindful account and everything saved to it: your GoodParts entries, parts, the people you have mentioned, and your insights; any reflections and meditation history saved to this account in Shanks Awareness Training or BecomingOne; and any rituals and completion history saved to this account in Simple Rituals. Data those apps keep in their own storage is not affected; delete it in that app. Backup copies are erased within six months. Your RevenueCat customer record is deleted soon after; payment and purchase records held by Stripe and the app stores are kept under their own terms, and error reports already sent to Sentry are kept until Sentry’s retention period ends. Deleting your account does not cancel an App Store or Google Play subscription; a web subscription is cancelled when the RevenueCat customer is deleted. Cancel a store subscription first in the App Store or Google Play. It cannot be undone.',
+      'This permanently deletes your Feeling Mindful account and everything saved to it: your GoodParts entries, parts, the people you have mentioned, and your insights; any reflections and meditation history saved to this account in BecomingOne; and any rituals and completion history saved to this account in Simple Rituals. Shanks Awareness Training keeps your reflections and meditation history only on your phone, so they are not part of your account. Data those apps keep in their own storage is not affected; delete it in that app. Backup copies are erased within six months. Your RevenueCat customer record is deleted soon after; payment and purchase records held by Stripe and the app stores are kept under their own terms, and error reports already sent to Sentry are kept until Sentry’s retention period ends. Deleting your account does not cancel an App Store or Google Play subscription; a web subscription is cancelled when the RevenueCat customer is deleted. Cancel a store subscription first in the App Store or Google Play. It cannot be undone.',
     confirmLabel: 'Delete Everything',
     partialTitle: 'Account deleted',
     partialMessage: `${SIGNED_IN_PARTIAL_LEAD} ${UNCONFIRMED_SENTENCE} ${RECORDED_SENTENCE}`,

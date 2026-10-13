@@ -56,7 +56,7 @@ describe('ExportScreen', () => {
     await render(<ExportScreen />);
     expect(screen.getByText('Your account from our servers, as JSON')).toBeTruthy();
     expect(screen.getByText('Entries and transcripts')).toBeTruthy();
-    expect(screen.getByText('BecomingOne, Shanks Awareness and Simple Rituals history')).toBeTruthy();
+    expect(screen.getByText('BecomingOne and Simple Rituals history')).toBeTruthy();
     expect(screen.queryByText(/Older or unloaded records may be missing/)).toBeNull();
     expect(screen.getByText(/Left out: processing logs, pipeline jobs, rate limits, RevenueCat event and claim records, search indexes, device tokens, audio files, and fields only our operators see\./)).toBeTruthy();
   });

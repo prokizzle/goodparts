@@ -126,8 +126,20 @@ describe('deleteAccountCopy — whole-account scope (GOO-849)', () => {
     expect(qualified.map((a) => a.app).sort()).toEqual(
       accountDeletionScope.apps.filter((a) => a.app !== 'GoodParts').map((a) => a.app).sort(),
     );
-    for (const app of qualified) {
+    for (const app of qualified.filter((a) => !a.keepsDataOnDeviceOnly)) {
       expect(clauseNaming(app.app)).toContain('saved to this account');
+    }
+  });
+
+  // SAT-135. Shanks keeps reflections and meditation history on the phone and never writes them
+  // to the account, so the delete has none of them to take: the dialog says where they are.
+  it('says an app that keeps its data on the phone has none of it in the account', () => {
+    const onDevice = accountDeletionScope.apps.filter((a) => a.keepsDataOnDeviceOnly);
+    expect(onDevice.map((a) => a.app)).toEqual(['Shanks Awareness Training']);
+    for (const app of onDevice) {
+      const clause = clauseNaming(app.app);
+      expect(clause).toContain('only on your phone');
+      expect(clause).not.toContain('saved to this account');
     }
   });
 
