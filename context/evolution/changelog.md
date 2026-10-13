@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-10-13 — GoodParts 1.0.2: store build carrying GOO-1077, GOO-1082 and GOO-1080
+
+- `expo.version` 1.0.2 for the store build that ships the Expo 57 patch refresh and react-native-purchases 10.12.2 (GOO-1077), the lockfile security fixes (GOO-1076), the firebase uninstall (GOO-1082) and supabase-js 2.117.3 (GOO-1080). Build numbers come from EAS (`appVersionSource: remote`, `autoIncrement`).
+- Store build, not OTA: the version and those dependency changes all move the runtime fingerprint.
+
 ## 2026-10-12 — @supabase/supabase-js 2.116.0 → 2.117.3 (GOO-1080)
 
 - Exact pin and lockfile move to 2.117.3 with the other 23 homes; `third-party-notices.json` is
