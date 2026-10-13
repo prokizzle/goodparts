@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-10-12 — @supabase/supabase-js 2.116.0 → 2.117.3 (GOO-1080)
+
+- Exact pin and lockfile move to 2.117.3 with the other 23 homes; `third-party-notices.json` is
+  regenerated. **Store build, not OTA:** the bundled licence notices hash every lockfile record.
+  iOS `cbff982077f12cd695c440ec2826bd641ac0c072` → `f56b2bcd1d174944e64a635775f576c000f7fce2`,
+  Android `8b379f7c250ac3e3a1f105e79cd2a6cba68aa001` → `18119adda9e23c12dac67e4cd9f69b1d58b98a9c`.
+  The "before" values are the firebase uninstall's (entry below); all three ship in one store
+  build. The only input that moved is `bundled-license-notices`.
+- `transcribe` still uploads the WAV unchanged: an `ArrayBuffer` body with an explicit
+  `content-type` takes 2.117.3's caller-header branch. Details in the root changelog.
+
 ## 2026-10-12 — firebase uninstalled from GoodParts, store build (GOO-1082)
 
 - Nothing imports the firebase SDK since the Firestore fallback went (entry below), so

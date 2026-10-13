@@ -2379,7 +2379,7 @@
     },
     {
       "name": "@supabase/auth-js",
-      "version": "2.116.0",
+      "version": "2.117.3",
       "license": "MIT",
       "notice": null,
       "text": "4fab5fb12a3fd1bc",
@@ -2388,7 +2388,7 @@
     },
     {
       "name": "@supabase/functions-js",
-      "version": "2.116.0",
+      "version": "2.117.3",
       "license": "MIT",
       "notice": null,
       "text": "4fab5fb12a3fd1bc",
@@ -2406,7 +2406,7 @@
     },
     {
       "name": "@supabase/postgrest-js",
-      "version": "2.116.0",
+      "version": "2.117.3",
       "license": "MIT",
       "notice": null,
       "text": "4fab5fb12a3fd1bc",
@@ -2415,7 +2415,7 @@
     },
     {
       "name": "@supabase/realtime-js",
-      "version": "2.116.0",
+      "version": "2.117.3",
       "license": "MIT",
       "notice": null,
       "text": "4fab5fb12a3fd1bc",
@@ -2424,7 +2424,7 @@
     },
     {
       "name": "@supabase/storage-js",
-      "version": "2.116.0",
+      "version": "2.117.3",
       "license": "MIT",
       "notice": null,
       "text": "4fab5fb12a3fd1bc",
@@ -2433,7 +2433,7 @@
     },
     {
       "name": "@supabase/supabase-js",
-      "version": "2.116.0",
+      "version": "2.117.3",
       "license": "MIT",
       "notice": null,
       "text": "4fab5fb12a3fd1bc",
