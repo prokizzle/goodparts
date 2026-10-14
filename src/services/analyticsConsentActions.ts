@@ -8,28 +8,39 @@
  * or failed send stays queued and goes on the next sync, and nothing the person does is blocked.
  *
  * A revoke stops capture at once (setAnalyticsRevokePending), before anything is stored or sent.
+ *
+ * An unsent grant of an earlier analytics text is no answer here (analyticsIntentOfText): the
+ * outbox never sends it (GOO-1102).
  */
 import * as Sentry from '@sentry/react-native';
 import { ANALYTICS_CONSENT_VERSION } from './analyticsDisclosure';
-import { analyticsClaimAskDue, analyticsRevokeSeenAt, analyticsRevokesSeen, setAnalyticsRevokePending } from './analyticsConsent';
+import {
+  analyticsClaimAskDue,
+  analyticsGrantMayExist,
+  analyticsRegrantAskDue,
+  analyticsRevokeSeenAt,
+  analyticsRevokesSeen,
+  setAnalyticsRevokePending,
+} from './analyticsConsent';
 import {
   UNBOUND,
-  analyticsIntentFor,
+  analyticsIntentOfText,
   claimAskedFor,
   newAnalyticsGrant,
   newAnalyticsRevoke,
   withAnalyticsIntent,
   withClaimAsked,
+  withoutAnalyticsIntent,
   type AnalyticsConsentChannel,
   type AnalyticsIntent,
 } from './analyticsIntentState';
-import { loadAnalyticsIntents, updateAnalyticsIntents } from './analyticsIntentStore';
+import { loadAnalyticsIntents, readAnalyticsIntents, updateAnalyticsIntents } from './analyticsIntentStore';
 import { syncConsentLedger } from './consentLedger';
 
 /** The longest a consent screen waits on the ledger before moving on; the send carries on. */
 export const ANALYTICS_LEDGER_WAIT_MS = 8000;
 
-function report(step: 'grant' | 'revoke' | 'claimAsked', error: unknown): void {
+function report(step: 'grant' | 'revoke' | 'decline' | 'claimAsked', error: unknown): void {
   Sentry.captureException(error, { tags: { flow: 'analyticsConsent', step } });
 }
 
@@ -83,6 +94,13 @@ export async function grantAnalyticsConsent(
  * happens next. Resolves whether the answer was stored for the ledger; never rejects.
  */
 export async function revokeAnalyticsConsent(uid: string, now: number = Date.now()): Promise<boolean> {
+  if (!(await storeAnalyticsRevoke(uid, now))) return false;
+  await withinDeadline(syncConsentLedger(uid), ANALYTICS_LEDGER_WAIT_MS);
+  return true;
+}
+
+/** Stops capture for `uid`, then stores its revoke. Resolves whether it was stored; never rejects. */
+async function storeAnalyticsRevoke(uid: string, now: number): Promise<boolean> {
   setAnalyticsRevokePending(uid, true);
   try {
     await updateAnalyticsIntents((state) => withAnalyticsIntent(state, uid, newAnalyticsRevoke(state, uid, now)));
@@ -90,13 +108,49 @@ export async function revokeAnalyticsConsent(uid: string, now: number = Date.now
     report('revoke', error);
     return false;
   }
-  await withinDeadline(syncConsentLedger(uid), ANALYTICS_LEDGER_WAIT_MS);
+  return true;
+}
+
+/**
+ * Not now on the onboarding analytics card (GOO-1102). Nothing is recorded when nothing can be in
+ * force. Otherwise the answer is made explicit: a grant in force, of an earlier text, carried in by
+ * a claim, still on its way, or one the ledger has not yet said is absent, is revoked, as Not now on
+ * the ask after a new text does. So an answer the card could not see yet never outlives Not now,
+ * and no ask follows onboarding to put the question again.
+ *
+ * Resolves once the decline is stored (capture stops before that) or nothing needed it, with true;
+ * the revoke itself goes on through the outbox, unwaited. Resolves false when storage could not
+ * keep it: a grant still stored could later be bound or sent, turning analytics on after a
+ * refusal, so the card stays to be answered again. Never rejects.
+ */
+export async function declineAnalyticsConsent(uid: string | null): Promise<boolean> {
+  if (uid === null) {
+    // No account yet: the only grant there can be is this device's unbound one, never sent.
+    try {
+      await updateAnalyticsIntents((state) => {
+        const unbound = analyticsIntentOfText(state, UNBOUND, ANALYTICS_CONSENT_VERSION);
+        return unbound ? withoutAnalyticsIntent(state, UNBOUND, unbound.at) : state;
+      });
+      return true;
+    } catch (error) {
+      report('decline', error);
+      return false;
+    }
+  }
+  // undefined: storage could not be read, and may hold a grant on its way. Revoke it to be sure.
+  const pending = await readAnalyticsIntents().then(
+    (state) => analyticsIntentOfText(state, uid, ANALYTICS_CONSENT_VERSION),
+    () => undefined,
+  );
+  if (pending !== undefined && pending?.kind !== 'grant' && !analyticsGrantMayExist(uid)) return true;
+  if (!(await storeAnalyticsRevoke(uid, Date.now()))) return false;
+  void syncConsentLedger(uid);
   return true;
 }
 
 /** `uid`'s answer not yet in the ledger, if any. */
 export async function pendingAnalyticsIntent(uid: string): Promise<AnalyticsIntent | null> {
-  return analyticsIntentFor(await loadAnalyticsIntents(), uid);
+  return analyticsIntentOfText(await loadAnalyticsIntents(), uid, ANALYTICS_CONSENT_VERSION);
 }
 
 /**
@@ -107,7 +161,18 @@ export async function analyticsClaimAskFor(): Promise<string | null> {
   const uid = analyticsClaimAskDue();
   if (!uid) return null;
   const state = await loadAnalyticsIntents();
-  return claimAskedFor(state, uid) || analyticsIntentFor(state, uid) ? null : uid;
+  return claimAskedFor(state, uid) || analyticsIntentOfText(state, uid, ANALYTICS_CONSENT_VERSION) ? null : uid;
+}
+
+/**
+ * The account to ask again for a new analytics text (GOO-1102), unless it has an answer of its own
+ * on the way to the ledger. Either answer settles it everywhere: Allow records a grant of the new
+ * text, and Not now revokes the earlier grant, so no other device or reinstall asks again.
+ */
+export async function analyticsRegrantAskFor(): Promise<string | null> {
+  const uid = analyticsRegrantAskDue();
+  if (!uid) return null;
+  return (await pendingAnalyticsIntent(uid)) ? null : uid;
 }
 
 /** The ask after a claim was shown to `uid`, whatever the answer: it is not shown again. */

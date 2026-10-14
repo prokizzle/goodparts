@@ -4,6 +4,7 @@ import { AnalyticsClaimPrompt } from '../AnalyticsClaimPrompt';
 import { ANALYTICS_DISCLOSURE_TEXT } from '../../../services/analyticsDisclosure';
 import {
   analyticsClaimAskFor,
+  analyticsRegrantAskFor,
   grantAnalyticsConsent,
   markAnalyticsClaimAsked,
   revokeAnalyticsConsent,
@@ -21,6 +22,7 @@ jest.mock('../../../services/analyticsConsent', () => ({
 }));
 jest.mock('../../../services/analyticsConsentActions', () => ({
   analyticsClaimAskFor: jest.fn(),
+  analyticsRegrantAskFor: jest.fn(),
   grantAnalyticsConsent: jest.fn(),
   markAnalyticsClaimAsked: jest.fn(),
   revokeAnalyticsConsent: jest.fn(),
@@ -39,6 +41,7 @@ jest.mock('../../../theme/ThemeContext', () => {
 
 const UID = '44444444-4444-4444-8444-444444444444';
 const mockAskFor = analyticsClaimAskFor as jest.Mock;
+const mockRegrantFor = analyticsRegrantAskFor as jest.Mock;
 const mockGrant = grantAnalyticsConsent as jest.Mock;
 const mockMark = markAnalyticsClaimAsked as jest.Mock;
 const mockRevoke = revokeAnalyticsConsent as jest.Mock;
@@ -53,6 +56,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockLedgerListeners = [];
   mockAskFor.mockResolvedValue(null);
+  mockRegrantFor.mockResolvedValue(null);
   mockOnboarded.mockResolvedValue(true);
   mockGrant.mockResolvedValue(true);
   mockMark.mockResolvedValue(undefined);
@@ -117,5 +121,40 @@ describe('AnalyticsClaimPrompt', () => {
     const view = await render(<AnalyticsClaimPrompt />);
     await view.unmount();
     expect(mockLedgerListeners).toHaveLength(0);
+  });
+
+  // GOO-1102: a grant of an earlier analytics text no longer opens the gate, so it is asked again.
+  describe('after a new analytics text', () => {
+    it('asks for the new text, and Allow records it without marking a claim ask', async () => {
+      await render(<AnalyticsClaimPrompt />);
+      mockRegrantFor.mockResolvedValue(UID);
+      await ledgerAnswered();
+      await waitFor(() => expect(disclosure()).toBeTruthy());
+      await fireEvent.press(screen.getByRole('button', { name: 'Allow' }));
+      await waitFor(() => expect(disclosure()).toBeNull());
+      expect(mockGrant).toHaveBeenCalledWith(UID, 'app_settings');
+      expect(mockMark).not.toHaveBeenCalled();
+    });
+
+    it('Not now revokes the earlier grant, so the ask is settled for the account', async () => {
+      await render(<AnalyticsClaimPrompt />);
+      mockRegrantFor.mockResolvedValue(UID);
+      await ledgerAnswered();
+      await waitFor(() => expect(disclosure()).toBeTruthy());
+      await fireEvent.press(screen.getByRole('button', { name: 'Not now' }));
+      await waitFor(() => expect(disclosure()).toBeNull());
+      expect(mockRevoke).toHaveBeenCalledWith(UID);
+      expect(mockMark).not.toHaveBeenCalled();
+    });
+
+    it('asks the claim question first when both are due', async () => {
+      mockAskFor.mockResolvedValue(UID);
+      mockRegrantFor.mockResolvedValue(UID);
+      await render(<AnalyticsClaimPrompt />);
+      await waitFor(() => expect(disclosure()).toBeTruthy());
+      await fireEvent.press(screen.getByRole('button', { name: 'Not now' }));
+      await waitFor(() => expect(mockMark).toHaveBeenCalledWith(UID));
+      expect(mockRegrantFor).not.toHaveBeenCalled();
+    });
   });
 });

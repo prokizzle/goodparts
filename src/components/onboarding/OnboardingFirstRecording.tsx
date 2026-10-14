@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-nati
 import { Radius, Spacing } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { makeOnboardingStyles } from './onboardingStyles';
-import { STEP_COPY, type FocusKey } from './onboardingCopy';
+import { stepCopyFor, type FocusKey } from './onboardingCopy';
 import { onboardingPreviewPrompts } from './onboardingPreviewPrompts';
 import { IMPORT_COPY } from '../journalImport/journalImportCopy';
 
@@ -16,7 +16,7 @@ interface OnboardingFirstRecordingProps {
   onImportPast?: () => void;
 }
 
-const copy = STEP_COPY[7];
+const copy = stepCopyFor('first_recording');
 
 export function OnboardingFirstRecording({
   firstPart,

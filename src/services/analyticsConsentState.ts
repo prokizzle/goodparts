@@ -2,13 +2,14 @@
  * Whether this account has consented to product analytics, worked out from the consent ledger
  * (GOO-776, decision 034). Pure.
  *
- * - `granted`: the account's own live `analytics` row for GoodParts, for a disclosure version
- *   this build registers, with no processing withdrawal in force.
- * - `withdrawn`: any active processing withdrawal, or a revoked analytics row and no live one.
- *   Deliberately broad: a withdrawal of anything stops analytics too.
+ * - `granted`: the account's own live `analytics` row for GoodParts, for the disclosure version
+ *   this build shows (strict re-consent, decision 039), with no processing withdrawal in force.
+ * - `withdrawn`: any active processing withdrawal, or a revoked analytics row and no live one of
+ *   any version. Deliberately broad: a withdrawal of anything stops analytics too.
  * - `declined`: the person said no on this device (a setter future consent UI will call).
- * - `none`: nothing recorded, or nothing for a version this build registers. The state before
- *   the ledger answers.
+ * - `none`: nothing recorded, or nothing for the version this build shows: a live grant of an
+ *   earlier text is `none` even beside an older revoked row, so it is asked again
+ *   (analyticsRegrantAskDue). The state before the ledger answers.
  *
  * Only `granted` lets anything reach PostHog.
  */
@@ -19,7 +20,10 @@ export type AnalyticsConsentState = 'none' | 'granted' | 'declined' | 'withdrawn
 export interface AnalyticsConsentInputs {
   /** The account's `my_consents()` rows, every kind. */
   readonly rows: readonly LedgerConsent[];
-  /** Analytics disclosure versions this build registers (consent-disclosures.json). */
+  /**
+   * The analytics disclosure versions a grant may be for: the one this build shows, if the
+   * registry (consent-disclosures.json) lists it (gatedAnalyticsVersions).
+   */
   readonly registeredVersions: readonly string[];
   /** Any processing withdrawal in force for the account. */
   readonly processingWithdrawn: boolean;
@@ -32,8 +36,10 @@ export function deriveAnalyticsConsent(inputs: AnalyticsConsentInputs): Analytic
   if (inputs.locallyDeclined) return 'declined';
   // A row carried in from a claimed anonymous journal is that journal's answer, not this account's.
   const own = inputs.rows.filter((row) => row.kind === 'analytics' && row.app === CONSENT_APP && !row.carried);
-  const live = own.some((row) => row.revokedAt === null && inputs.registeredVersions.includes(row.version));
-  if (live) return 'granted';
+  const live = own.filter((row) => row.revokedAt === null);
+  if (live.some((row) => inputs.registeredVersions.includes(row.version))) return 'granted';
+  // A live grant of an earlier text was never taken back: the person is asked again, not withdrawn.
+  if (live.length > 0) return 'none';
   return own.some((row) => row.revokedAt !== null) ? 'withdrawn' : 'none';
 }
 
@@ -46,9 +52,35 @@ export function registeredAnalyticsVersions(
     .map((disclosure) => disclosure.version);
 }
 
+/**
+ * The versions the gate counts (decision 039): only `current`, the text this build shows, and only
+ * if the registry lists it. A grant of an earlier text attested words that did not name what this
+ * build sends, so it is asked again rather than counted.
+ */
+export function gatedAnalyticsVersions(registered: readonly string[], current: string): string[] {
+  return registered.filter((version) => version === current);
+}
+
+/**
+ * The account gave a grant of an earlier analytics text that is still live, and none of `current`
+ * (GOO-1102): it is asked again, once, for the new text.
+ */
+export function hasOutdatedAnalyticsGrant(rows: readonly LedgerConsent[], current: string): boolean {
+  const own = rows.filter((row) => row.kind === 'analytics' && row.app === CONSENT_APP && !row.carried && row.revokedAt === null);
+  return own.some((row) => row.version !== current) && !own.some((row) => row.version === current);
+}
+
 /** A live analytics row for GoodParts, the account's own or one a claim carried in. */
 function isLiveAnalytics(row: LedgerConsent): boolean {
   return row.kind === 'analytics' && row.app === CONSENT_APP && row.revokedAt === null;
+}
+
+/**
+ * Any live analytics grant for GoodParts, of any text, the account's own or carried in (GOO-1102):
+ * one a decline has to revoke, though the gate may not count it.
+ */
+export function hasLiveAnalyticsGrant(rows: readonly LedgerConsent[]): boolean {
+  return rows.some(isLiveAnalytics);
 }
 
 /**

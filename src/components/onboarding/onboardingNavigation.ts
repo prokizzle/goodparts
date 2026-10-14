@@ -1,6 +1,6 @@
 /** Pure step-navigation helpers for the onboarding flow. No React dependency. */
 
-import { TOTAL_ONBOARDING_STEPS } from './onboardingCopy';
+import { ONBOARDING_STEP_KEYS, TOTAL_ONBOARDING_STEPS, stepIndexOf, type OnboardingStepKey } from './onboardingStepCopy';
 
 /** Returns the next step index, clamped to the last valid step. */
 export function nextStep(current: number, total: number = TOTAL_ONBOARDING_STEPS): number {
@@ -35,4 +35,18 @@ export function dotCount(total: number = TOTAL_ONBOARDING_STEPS): number {
 /** Returns the active dot index relative to the dot row (step - 1). */
 export function activeDotIndex(current: number): number {
   return current - 1;
+}
+
+/**
+ * Whether the top bar offers Skip (GOO-1102): only after both consent cards are answered. Welcome
+ * and the cards have no Skip, so no route ends onboarding without passing them.
+ */
+export function canSkip(current: number): boolean {
+  return current > stepIndexOf('analytics_consent');
+}
+
+/** The step key at an index, clamped into the flow. */
+export function stepKeyAt(current: number): OnboardingStepKey {
+  const last = ONBOARDING_STEP_KEYS.length - 1;
+  return ONBOARDING_STEP_KEYS[Math.min(Math.max(current, 0), last)];
 }

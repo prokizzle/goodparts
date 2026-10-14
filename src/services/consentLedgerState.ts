@@ -33,7 +33,7 @@ export const CLOUD_DISCLOSURE_SHA256 = 'eab0d5c5760bdd1ea879061b3f516b0d694f3e6a
  * registry copy, and pins that file's whole source to ANALYTICS_CONSENT_VERSION, which is why the
  * hash lives here rather than beside the text.
  */
-export const ANALYTICS_DISCLOSURE_SHA256 = 'a81beed8193a5daf3469c465d887f7f53bb2b993e9a5761d69731977cfb2da39';
+export const ANALYTICS_DISCLOSURE_SHA256 = '220f343cb71883297be7bcc8ff6c5213808a5ed1e7090e4e820a08bb5250a473';
 
 /** The app column every GoodParts grant carries until the JWT has an app claim (GOO-857). */
 export const CONSENT_APP = 'goodparts';

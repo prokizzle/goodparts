@@ -2,6 +2,8 @@ import {
   analyticsRevokesIn,
   deriveAnalyticsConsent,
   hasCarriedAnalyticsGrant,
+  gatedAnalyticsVersions,
+  hasOutdatedAnalyticsGrant,
   hasUnseenAnalyticsRevoke,
   registeredAnalyticsVersions,
   withAnalyticsReceipt,
@@ -60,6 +62,14 @@ describe('deriveAnalyticsConsent', () => {
     expect(deriveAnalyticsConsent({ ...base, rows: [row()], registeredVersions: [] })).toBe('none');
   });
 
+  // GOO-1102: someone who opted in, out, then in again under an earlier text is asked again.
+  it('is none, not withdrawn, for a live grant of an earlier text beside an older revoked row', () => {
+    const revoked = row({ id: 1, version: '2026-10-01', revokedAt: '2026-10-02T00:00:00Z' });
+    const outdated = row({ id: 2, version: '2026-10-08', grantedAt: '2026-10-09T00:00:00Z' });
+    expect(deriveAnalyticsConsent({ ...base, rows: [revoked, outdated] })).toBe('none');
+    expect(deriveAnalyticsConsent({ ...base, rows: [revoked, outdated], processingWithdrawn: true })).toBe('withdrawn');
+  });
+
   it('never grants on a row carried in from a claimed anonymous journal, another app, or another kind', () => {
     expect(deriveAnalyticsConsent({ ...base, rows: [row({ carried: true })] })).toBe('none');
     expect(deriveAnalyticsConsent({ ...base, rows: [row({ app: 'becomingone' })] })).toBe('none');
@@ -79,9 +89,35 @@ describe('registeredAnalyticsVersions', () => {
     ).toEqual(['a']);
   });
 
-  // GOO-969: the build registers the disclosure Nick signed, so a ledger grant of it opens the gate.
-  it('finds the signed analytics disclosure in the registry this build ships', () => {
-    expect(registeredAnalyticsVersions(registry.disclosures)).toEqual([ANALYTICS_CONSENT_VERSION]);
+  // GOO-969: the build registers the disclosure it shows, so a ledger grant of it opens the gate.
+  // The earlier text stays registered, for the grants made under it (GOO-1102).
+  it('finds the analytics disclosure this build shows in the registry it ships, and only it is gated', () => {
+    expect(registeredAnalyticsVersions(registry.disclosures)).toEqual(['2026-10-08', ANALYTICS_CONSENT_VERSION]);
+    expect(gatedAnalyticsVersions(registeredAnalyticsVersions(registry.disclosures), ANALYTICS_CONSENT_VERSION)).toEqual([
+      ANALYTICS_CONSENT_VERSION,
+    ]);
+  });
+});
+
+describe('gatedAnalyticsVersions (decision 039)', () => {
+  it('keeps only the current version, and only if it is registered', () => {
+    expect(gatedAnalyticsVersions(['old', 'new'], 'new')).toEqual(['new']);
+    expect(gatedAnalyticsVersions(['old'], 'new')).toEqual([]);
+  });
+});
+
+describe('hasOutdatedAnalyticsGrant (GOO-1102)', () => {
+  it('is true for a live own grant of an earlier text and none of the current one', () => {
+    expect(hasOutdatedAnalyticsGrant([row({ version: 'old' })], 'new')).toBe(true);
+  });
+
+  it('is false once the current text is granted, or with nothing live of the account’s own', () => {
+    expect(hasOutdatedAnalyticsGrant([row({ version: 'old' }), row({ id: 2, version: 'new' })], 'new')).toBe(false);
+    expect(hasOutdatedAnalyticsGrant([row({ version: 'old', revokedAt: '2026-11-03T00:00:00Z' })], 'new')).toBe(false);
+    expect(hasOutdatedAnalyticsGrant([row({ version: 'old', carried: true })], 'new')).toBe(false);
+    expect(hasOutdatedAnalyticsGrant([row({ version: 'old', app: 'becomingone' })], 'new')).toBe(false);
+    expect(hasOutdatedAnalyticsGrant([row({ version: 'old', kind: 'collection' })], 'new')).toBe(false);
+    expect(hasOutdatedAnalyticsGrant([], 'new')).toBe(false);
   });
 });
 

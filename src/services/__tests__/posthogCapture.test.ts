@@ -7,9 +7,14 @@ import {
 } from '../posthogCapture';
 
 describe('SAFE_POSTHOG_EVENT_NAMES', () => {
-  it('pins the locked GoodParts v1 funnel instead of growing an ad-hoc event list', () => {
+  it('pins the locked GoodParts funnel (decisions 030, 039) instead of growing an ad-hoc event list', () => {
     expect(SAFE_POSTHOG_EVENT_NAMES).toEqual([
       'app_opened',
+      'onboarding_step_viewed',
+      'onboarding_step_completed',
+      'onboarding_skipped',
+      'onboarding_permission_result',
+      'onboarding_exited',
       'onboarding_completed',
       'first_session_started',
       'first_session_completed',

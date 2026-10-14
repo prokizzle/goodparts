@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAnalyticsLedgerApplied } from '../../services/analyticsConsent';
 import {
   analyticsClaimAskFor,
+  analyticsRegrantAskFor,
   grantAnalyticsConsent,
   markAnalyticsClaimAsked,
   revokeAnalyticsConsent,
@@ -18,20 +19,34 @@ import { AnalyticsConsentSheet } from './AnalyticsConsentSheet';
  * carried grant, so no other device, and no reinstall, asks the account again. The sheet closes at
  * once; the revoke goes through the ledger outbox like any other.
  *
+ * It also asks once after a new analytics text (GOO-1102, decision 039): the gate counts only a
+ * grant of the text this build shows, so an account whose live grant is of an earlier text is asked
+ * for the new one. Allow records it; Not now (or a dismissal) revokes the earlier grant, which no
+ * longer counts anyway, so the ask is settled for the account everywhere.
+ *
  * Mounted once, above every screen; it never asks while onboarding is still running, which asks
  * on its own step.
  */
+type Ask = { readonly uid: string; readonly reason: 'claim' | 'regrant' };
+
+async function askDue(): Promise<Ask | null> {
+  const claim = await analyticsClaimAskFor();
+  if (claim) return { uid: claim, reason: 'claim' };
+  const regrant = await analyticsRegrantAskFor();
+  return regrant ? { uid: regrant, reason: 'regrant' } : null;
+}
+
 export function AnalyticsClaimPrompt() {
-  const [uid, setUid] = useState<string | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
   const [busy, setBusy] = useState(false);
   const asking = useRef(false);
 
   const check = useCallback(async () => {
     if (asking.current) return;
-    const due = await analyticsClaimAskFor();
+    const due = await askDue();
     if (!due || asking.current || !(await hasCompletedOnboarding().catch(() => false))) return;
     asking.current = true;
-    setUid(due);
+    setAsk(due);
   }, []);
 
   useEffect(() => {
@@ -41,12 +56,13 @@ export function AnalyticsClaimPrompt() {
 
   const close = () => {
     asking.current = false;
-    setUid(null);
+    setAsk(null);
   };
 
   const answer = async (allow: boolean) => {
-    if (!uid) return;
-    await markAnalyticsClaimAsked(uid);
+    if (!ask) return;
+    const { uid } = ask;
+    if (ask.reason === 'claim') await markAnalyticsClaimAsked(uid);
     if (!allow) {
       close();
       await revokeAnalyticsConsent(uid);
@@ -60,7 +76,7 @@ export function AnalyticsClaimPrompt() {
 
   return (
     <AnalyticsConsentSheet
-      visible={uid !== null}
+      visible={ask !== null}
       busy={busy}
       onAllow={() => void answer(true)}
       onNotNow={() => void answer(false)}

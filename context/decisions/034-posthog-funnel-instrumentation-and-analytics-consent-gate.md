@@ -1,6 +1,7 @@
 # 034 — The funnel is instrumented behind an analytics consent gate, with product-only properties
 
-**Status:** accepted (GOO-776), 2026-10-02. Amends 030 §1 and §2 (the properties).
+**Status:** accepted (GOO-776), 2026-10-02. Amends 030 §1 and §2 (the properties). Amended by 039
+(GOO-1102): five onboarding step events, and the gate counts only a grant of the text this build shows.
 **Related:** 003 (consent ledger, GOO-893), 029 (PostHog privacy guardrails), 030 (taxonomy),
 032 (pseudonymous identity), GOO-772, GOO-774, GOO-775
 

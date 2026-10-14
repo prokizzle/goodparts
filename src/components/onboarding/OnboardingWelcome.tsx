@@ -2,14 +2,14 @@ import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { Radius, Spacing } from '../../design-tokens/spacing';
-import { STEP_COPY } from './onboardingCopy';
+import { stepCopyFor } from './onboardingCopy';
 import { makeOnboardingStyles } from './onboardingStyles';
 
 interface OnboardingWelcomeProps {
   onNext: () => void;
 }
 
-const copy = STEP_COPY[0];
+const copy = stepCopyFor('welcome');
 
 const CONSTELLATION_HEIGHT = 220;
 const CORE_SIZE = 48;

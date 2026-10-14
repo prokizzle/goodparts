@@ -1,7 +1,10 @@
 import { Platform } from 'react-native';
 import {
+  ONBOARDING_STEP_KEYS,
   TOTAL_ONBOARDING_STEPS,
   STEP_COPY,
+  stepCopyFor,
+  stepIndexOf,
   copyForStep,
   skipOrDoneLabel,
   HOW_IT_WORKS_STEPS,
@@ -12,9 +15,13 @@ import {
   FOCUS_OPTIONS,
 } from '../onboardingCopy';
 
-describe('TOTAL_ONBOARDING_STEPS', () => {
-  it('is 8', () => {
-    expect(TOTAL_ONBOARDING_STEPS).toBe(8);
+describe('ONBOARDING_STEP_KEYS', () => {
+  it('has nine steps, with both consent cards right after Welcome (GOO-1102)', () => {
+    expect(TOTAL_ONBOARDING_STEPS).toBe(9);
+    expect(ONBOARDING_STEP_KEYS.slice(0, 3)).toEqual(['welcome', 'collection_consent', 'analytics_consent']);
+    expect(stepIndexOf('collection_consent')).toBe(1);
+    expect(stepIndexOf('analytics_consent')).toBe(2);
+    expect(stepIndexOf('first_recording')).toBe(TOTAL_ONBOARDING_STEPS - 1);
   });
 });
 
@@ -23,43 +30,49 @@ describe('STEP_COPY', () => {
     expect(STEP_COPY).toHaveLength(TOTAL_ONBOARDING_STEPS);
   });
 
-  it('step 0 is the welcome step with Begin CTA', () => {
-    expect(STEP_COPY[0].ctaLabel).toBe('Begin');
-    expect(STEP_COPY[0].eyebrow).toBe('GOODPARTS');
+  it('welcome is first, with Begin CTA', () => {
+    expect(stepCopyFor('welcome').ctaLabel).toBe('Begin');
+    expect(stepCopyFor('welcome').eyebrow).toBe('GOODPARTS');
   });
 
-  // GOO-918: one consent card replaces the transcription step and the analytics step (GOO-969).
-  // Its secondary answer is Continue; "Allow both" is the card's own primary button.
-  it('step 3 is the consent card, before permissions', () => {
-    expect(STEP_COPY[3].eyebrow).toBe('YOUR CHOICE');
-    expect(STEP_COPY[3].ctaLabel).toBe('Continue');
-    expect(STEP_COPY[4].eyebrow).toBe('A FEW YESES');
+  // GOO-1102: two cards, each asking one consent; their headline is the disclosure's own title.
+  it('numbers the two consent cards, and gives them no headline of their own', () => {
+    expect(stepCopyFor('collection_consent').eyebrow).toBe('YOUR CHOICE \u00b7 1 OF 2');
+    expect(stepCopyFor('analytics_consent').eyebrow).toBe('YOUR CHOICE \u00b7 2 OF 2');
+    expect(stepCopyFor('collection_consent').headline).toBe('');
+    expect(stepCopyFor('analytics_consent').headline).toBe('');
     expect(STEP_COPY.map((c) => c.eyebrow)).not.toContain('USAGE ANALYTICS');
     expect(STEP_COPY.map((c) => c.eyebrow)).not.toContain('YOUR WORDS');
   });
 
-  it('says both answers start off and where to change them', () => {
-    expect(STEP_COPY[3].subCopy).toMatch(/Both start off/);
-    expect(STEP_COPY[3].subCopy).toMatch(/Settings \u203a Privacy & data/);
+  it('says what the cloud card is for and where to change it, without leaning on an answer', () => {
+    const line = stepCopyFor('collection_consent').subCopy;
+    expect(line).toMatch(/Settings \u203a Privacy & data/);
+    expect(line).not.toMatch(/recommend|best|most people|Allow/i);
   });
 
-  it('step 5 is the first-part step with Meet them CTA', () => {
-    expect(STEP_COPY[5].ctaLabel).toBe('Meet them');
-    expect(STEP_COPY[5].eyebrow).toBe('FIRST PART');
+  it('the permissions step follows How it works', () => {
+    expect(stepIndexOf('permissions')).toBe(stepIndexOf('how_it_works') + 1);
+    expect(stepCopyFor('permissions').eyebrow).toBe('A FEW YESES');
   });
 
-  it('step 6 is the focus step', () => {
-    expect(STEP_COPY[6].headline).toBe('What brought you here?');
-    expect(STEP_COPY[6].eyebrow).toBe('YOUR FOCUS');
+  it('the first-part step has Meet them CTA', () => {
+    expect(stepCopyFor('first_part').ctaLabel).toBe('Meet them');
+    expect(stepCopyFor('first_part').eyebrow).toBe('FIRST PART');
   });
 
-  it('step 7 introduces the first recording', () => {
-    expect(STEP_COPY[7].eyebrow).toBe('YOUR FIRST REFLECTION');
-    expect(STEP_COPY[7].ctaLabel).toBe('Start with this question');
+  it('the focus step', () => {
+    expect(stepCopyFor('focus').headline).toBe('What brought you here?');
+    expect(stepCopyFor('focus').eyebrow).toBe('YOUR FOCUS');
   });
 
-  it('intermediate steps have Continue CTA', () => {
-    for (let i = 1; i <= 4; i++) {
+  it('the last step introduces the first recording', () => {
+    expect(stepCopyFor('first_recording').eyebrow).toBe('YOUR FIRST REFLECTION');
+    expect(stepCopyFor('first_recording').ctaLabel).toBe('Start with this question');
+  });
+
+  it('steps between Welcome and the first part have Continue CTA', () => {
+    for (let i = 1; i < stepIndexOf('first_part'); i++) {
       expect(STEP_COPY[i].ctaLabel).toBe('Continue');
     }
   });
@@ -73,13 +86,13 @@ describe('copyForStep', () => {
   });
 
   it('returns copy for last step', () => {
-    const copy = copyForStep(7);
+    const copy = copyForStep(TOTAL_ONBOARDING_STEPS - 1);
     expect(copy?.ctaLabel).toBe('Start with this question');
   });
 
   it('returns undefined for an out-of-range index', () => {
     expect(copyForStep(-1)).toBeUndefined();
-    expect(copyForStep(8)).toBeUndefined();
+    expect(copyForStep(TOTAL_ONBOARDING_STEPS)).toBeUndefined();
   });
 });
 

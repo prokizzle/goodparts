@@ -431,3 +431,72 @@ describe('restoreAnalyticsIntent', () => {
     expect(setItem).not.toHaveBeenCalled();
   });
 });
+
+// GOO-1102: a grant of a retired text is refused for good; kept, it would be resent forever and read
+// as On. It is dropped, and an own revoke it waited behind becomes the answer.
+describe('a grant of an earlier analytics text', () => {
+  const OLD: AnalyticsIntent = { ...GRANT, version: '2026-10-08' };
+
+  it('is dropped on restore, bound or not, and stops nothing', async () => {
+    await store('u1', OLD);
+    await store(UNBOUND, OLD);
+    await restoreAnalyticsIntent('u1');
+    await expect(intentOf('u1')).resolves.toBeNull();
+    await expect(intentOf(UNBOUND)).resolves.toBeNull();
+    expect(setAnalyticsRevokePending).toHaveBeenCalledWith('u1', false, 0);
+  });
+
+  it('leaves its own unrecorded revokes as the answer, still stopping capture', async () => {
+    await store('u1', { ...OLD, afterRevokes: [10, 20] });
+    await restoreAnalyticsIntent('u1');
+    await expect(intentOf('u1')).resolves.toEqual({ kind: 'revoke', at: 20, afterRevokes: [10] });
+    expect(setAnalyticsRevokePending).toHaveBeenCalledWith('u1', true, 0);
+  });
+
+  // GOO-1102 review: binding first lost the new Allow, dropped as the account's "newer answer".
+  it('binds an unbound grant of this text over the account\'s outdated one', async () => {
+    await store('u1', OLD);
+    await store(UNBOUND, GRANT);
+    await restoreAnalyticsIntent('u1');
+    await expect(intentOf('u1')).resolves.toEqual(GRANT);
+    await expect(intentOf(UNBOUND)).resolves.toBeNull();
+    expect(setAnalyticsRevokePending).toHaveBeenCalledWith('u1', false, 0);
+  });
+
+  it('keeps the own revokes an outdated grant waited behind, over an unbound grant', async () => {
+    await store('u1', { ...OLD, afterRevokes: [10, 20] });
+    await store(UNBOUND, GRANT);
+    await restoreAnalyticsIntent('u1');
+    await expect(intentOf('u1')).resolves.toEqual({ kind: 'revoke', at: 20, afterRevokes: [10] });
+    expect(setAnalyticsRevokePending).toHaveBeenCalledWith('u1', true, 0);
+  });
+
+  it('counts as dropped when the restore cannot write it', async () => {
+    await store('u1', { ...OLD, afterRevokes: [10] });
+    setItem.mockRejectedValueOnce(new Error('full'));
+    await restoreAnalyticsIntent('u1');
+    expect(setAnalyticsRevokePending).toHaveBeenCalledWith('u1', true, 0);
+  });
+
+  it('is never sent: the send drops it and sends what it waited behind', async () => {
+    await store('u1', OLD);
+    await sendAnalyticsIntent('u1', hooks);
+    expect(mockGrant).not.toHaveBeenCalled();
+    await expect(intentOf('u1')).resolves.toBeNull();
+
+    await store('u1', { ...OLD, afterRevokes: [10] });
+    mockRevoke.mockResolvedValue(answer());
+    await sendAnalyticsIntent('u1', hooks);
+    expect(mockGrant).not.toHaveBeenCalled();
+    expect(mockRevoke).toHaveBeenCalledWith('u1', 'analytics-revoke:10');
+    await expect(intentOf('u1')).resolves.toBeNull();
+  });
+
+  it('is kept unsent, and reported, when the drop cannot be stored', async () => {
+    await store('u1', OLD);
+    setItem.mockRejectedValueOnce(new Error('full'));
+    await sendAnalyticsIntent('u1', hooks);
+    expect(mockGrant).not.toHaveBeenCalled();
+    expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), { tags: { flow: 'analyticsConsent', step: 'clear' } });
+  });
+});

@@ -2,14 +2,14 @@ import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { Spacing } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
-import { STEP_COPY } from './onboardingCopy';
+import { stepCopyFor } from './onboardingCopy';
 import { makeOnboardingStyles } from './onboardingStyles';
 
 interface OnboardingIFSIntroProps {
   onNext: () => void;
 }
 
-const copy = STEP_COPY[1];
+const copy = stepCopyFor('ifs_intro');
 
 const ORBIT_HEIGHT = 260;
 const INNER_RING = 180;

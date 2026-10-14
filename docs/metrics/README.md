@@ -18,21 +18,38 @@ If the API key or host is absent, GoodParts leaves PostHog disabled and startup 
 
 Only low-sensitivity operational metadata through `src/services/posthogCapture.ts`. Event names
 must come from its fixed allowlist; runtime-provided names are rejected. The detailed v1 funnel,
-its exact eight event names, and the allowed finite enum values live in
-`context/decisions/030-posthog-v1-taxonomy-and-identity-alignment.md`.
+its eight original event names, and the allowed finite enum values live in
+`context/decisions/030-posthog-v1-taxonomy-and-identity-alignment.md`; `src/services/posthogEvents.ts`
+is the authority for the current thirteen.
 
 GOO-776 cut the properties to product metadata (decision 034): `source` enums, and on purchase
 events `product_id` and `period` only. Every value is a string from a closed enum; no booleans,
 numbers, account state or durations.
 
-The allowlist is deliberate. Adding a new property key is a code change, not a dashboard edit.
+GOO-1102 added five onboarding events (decision 039), to see where people stop:
+
+| Event | Fires | Properties |
+|---|---|---|
+| `onboarding_step_viewed` | each showing of a step, Back included | `step` |
+| `onboarding_step_completed` | each step answered and moved on from | `step` |
+| `onboarding_skipped` | Skip ends onboarding (offered only after both consent cards) | `at_step` |
+| `onboarding_permission_result` | each answer on the permissions step | `permission`: `microphone` \| `notifications` \| `app_lock`; `result`: `granted` \| `denied` \| `unavailable` \| `failed` \| `dismissed` |
+| `onboarding_exited` | the app goes to the background on a step, except while onboarding's own permission prompt is open (Android reports that dialog as a background) | `at_step` |
+
+`step` and `at_step` name the step's place in the flow (`welcome`, `collection_consent`,
+`analytics_consent`, `ifs_intro`, `how_it_works`, `permissions`, `first_part`, `focus`,
+`first_recording`), never what was picked on it. The analytics card is the third step, so nothing
+about Welcome or the cloud card is sent the first time through: the gate drops it.
+
+The allowlist is deliberate. Adding a new property key is a code change, not a dashboard edit, and
+adding an event is a new analytics disclosure version (decision 039).
 
 ## Analytics consent (GOO-776)
 
 Nothing reaches PostHog without analytics consent. With none recorded, no client is built and
-nothing is queued. Consent is an `analytics` row in the consent ledger for a disclosure version
-this build registers, and none is registered yet, so production captures nothing until Nick adds
-the disclosure text and UI. A withdrawal or decline opts out, resets and empties the SDK's queues,
+nothing is queued. Consent is the account's own live `analytics` row in the consent ledger for the
+disclosure version this build shows (`ANALYTICS_CONSENT_VERSION`, 2026-10-14 since GOO-1102). A
+grant of an earlier text does not count: the app asks once more (strict re-consent, decision 039). A withdrawal or decline opts out, resets and empties the SDK's queues,
 building the client opted out for that alone if this process had none. An unreadable ledger only
 pauses capture. `before_send` drops everything but the funnel and identity events, strips person
 properties, `$ip` and device fields. `context/decisions/034-posthog-funnel-instrumentation-and-analytics-consent-gate.md`

@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react-native';
+import { AppState } from 'react-native';
 import { useOnboardingFlow } from '../useOnboardingFlow';
 import { saveOnboardingProfile } from '../../services/onboardingProfile';
 import { markOnboardingComplete } from '../../services/onboardingState';
@@ -15,10 +16,13 @@ jest.mock('../../services/onboardingState', () => ({ markOnboardingComplete: jes
 jest.mock('../../services/recording', () => ({ prefetchWhisperModel: jest.fn() }));
 jest.mock('../../services/transcription/registry', () => ({ activeTranscriberId: () => 'cloudAssemblyAI', cloudTranscriptionEnabled: () => true }));
 jest.mock('../../store/journalStore', () => ({ useJournalStore: { getState: () => ({ uid: 'first-user', ...mockStoreLoad, maybeSeedOnboardingPrompts: mockSeed }), subscribe: (listener: (state: unknown) => void) => mockSubscribe(listener) } }));
+// resetAllMocks clears the preset's AppState mock; the hook listens for the background (GOO-1102).
+const mockAppStateListener = () =>
+  jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() } as unknown as ReturnType<typeof AppState.addEventListener>);
 const save = saveOnboardingProfile as jest.Mock;
 const complete = markOnboardingComplete as jest.Mock;
 const flush = async () => { await act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); }); };
-beforeEach(() => { jest.resetAllMocks(); mockStoreLoad = { loadsApplied: 1, error: null }; mockSubscribe.mockReturnValue(jest.fn()); save.mockResolvedValue(undefined); complete.mockResolvedValue(undefined); mockSeed.mockResolvedValue(undefined); });
+beforeEach(() => { jest.resetAllMocks(); mockAppStateListener(); mockStoreLoad = { loadsApplied: 1, error: null }; mockSubscribe.mockReturnValue(jest.fn()); save.mockResolvedValue(undefined); complete.mockResolvedValue(undefined); mockSeed.mockResolvedValue(undefined); });
 
 it('seeds after the answers are persisted, without waiting for the network to finish onboarding', async () => {
   let saved!: () => void;
@@ -94,4 +98,25 @@ it('can finish into Bring in past writing, the no-microphone seed (GOO-621)', as
   const { result } = await renderHook(() => useOnboardingFlow());
   await act(async () => result.current.actions.importPastWriting()); await flush();
   expect(complete).toHaveBeenCalledTimes(1); expect(mockReplace).toHaveBeenCalledWith('/import');
+});
+
+// GOO-1102 review: two taps before the re-render (Begin, or a card's Continue) must not skip a
+// step, which from Welcome would pass the cloud card by.
+it('moves one step for two advances in one batch, and one step back for two Backs', async () => {
+  const { result } = await renderHook(() => useOnboardingFlow());
+  await act(async () => {
+    result.current.actions.advance();
+    result.current.actions.advance();
+  });
+  expect(result.current.state.step).toBe(1);
+  await act(async () => result.current.actions.advance());
+  expect(result.current.state.step).toBe(2);
+  await act(async () => {
+    result.current.actions.goBack();
+    result.current.actions.goBack();
+  });
+  expect(result.current.state.step).toBe(1);
+  await act(async () => result.current.actions.goBack());
+  await act(async () => result.current.actions.goBack());
+  expect(result.current.state.step).toBe(0);
 });

@@ -188,6 +188,41 @@ export function bindUnboundAnalyticsGrant(state: AnalyticsIntents, uid: string):
 type AnalyticsGrant = Extract<AnalyticsIntent, { kind: 'grant' }>;
 export type AnalyticsRevoke = Extract<AnalyticsIntent, { kind: 'revoke' }>;
 
+/** A grant of an analytics text other than `current`: the server refuses it once that text retires. */
+function isOutdatedGrant(intent: AnalyticsIntent | undefined, current: string): intent is AnalyticsGrant {
+  return intent?.kind === 'grant' && intent.version !== current;
+}
+
+/**
+ * `key`'s unsent answer, unless it is a grant of a text other than `current` (GOO-1102): that one
+ * is never sent (withoutOutdatedAnalyticsGrants), so it is no answer.
+ */
+export function analyticsIntentOfText(state: AnalyticsIntents, key: string, current: string): AnalyticsIntent | null {
+  const intent = analyticsIntentFor(state, key);
+  return isOutdatedGrant(intent ?? undefined, current) ? null : intent;
+}
+
+/**
+ * Every unsent grant of a text other than `current` dropped (GOO-1102, decision 039). It attested
+ * words that do not name what this build sends, and grant_consent refuses it once that text
+ * retires, so kept it would be resent forever and read as On while nothing was sent. The person
+ * is asked again instead. Own revokes it waited behind are kept: the latest becomes the answer,
+ * resent under its own client key, with the earlier ones still before it.
+ */
+export function withoutOutdatedAnalyticsGrants(state: AnalyticsIntents, current: string): AnalyticsIntents {
+  const outdated = Object.keys(state.intents).filter((key) => isOutdatedGrant(state.intents[key], current));
+  if (outdated.length === 0) return state;
+  const intents = Object.fromEntries(
+    Object.entries(state.intents).flatMap(([key, intent]): [string, AnalyticsIntent][] => {
+      if (!isOutdatedGrant(intent, current)) return [[key, intent]];
+      const revokes = ownRevokesBefore(intent);
+      const last = revokes[revokes.length - 1];
+      return last === undefined ? [] : [[key, { kind: 'revoke', at: last, ...withAfterRevokes(revokes.slice(0, -1)) }]];
+    }),
+  );
+  return { ...state, intents };
+}
+
 /** What a grant made now is ordered against. */
 export interface AnalyticsGrantInput {
   readonly now: number;

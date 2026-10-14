@@ -3,20 +3,32 @@ import * as Sentry from '@sentry/react-native';
 import {
   ANALYTICS_LEDGER_WAIT_MS,
   analyticsClaimAskFor,
+  analyticsRegrantAskFor,
+  declineAnalyticsConsent,
   grantAnalyticsConsent,
   markAnalyticsClaimAsked,
   pendingAnalyticsIntent,
   revokeAnalyticsConsent,
 } from '../analyticsConsentActions';
-import { loadAnalyticsIntents, resetAnalyticsIntentStoreForTests } from '../analyticsIntentStore';
+import { loadAnalyticsIntents, resetAnalyticsIntentStoreForTests, updateAnalyticsIntents } from '../analyticsIntentStore';
+import { UNBOUND, withAnalyticsIntent } from '../analyticsIntentState';
 import { ANALYTICS_CONSENT_VERSION } from '../analyticsDisclosure';
-import { analyticsClaimAskDue, analyticsRevokeSeenAt, analyticsRevokesSeen, setAnalyticsRevokePending } from '../analyticsConsent';
+import {
+  analyticsClaimAskDue,
+  analyticsGrantMayExist,
+  analyticsRegrantAskDue,
+  analyticsRevokeSeenAt,
+  analyticsRevokesSeen,
+  setAnalyticsRevokePending,
+} from '../analyticsConsent';
 import { syncConsentLedger } from '../consentLedger';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn(), setItem: jest.fn() }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 jest.mock('../analyticsConsent', () => ({
   analyticsClaimAskDue: jest.fn(() => null),
+  analyticsGrantMayExist: jest.fn(() => false),
+  analyticsRegrantAskDue: jest.fn(() => null),
   analyticsRevokesSeen: jest.fn(() => ({ ids: [], latestAt: null })),
   analyticsRevokeSeenAt: jest.fn(() => undefined),
   setAnalyticsRevokePending: jest.fn(),
@@ -27,7 +39,9 @@ const getItem = AsyncStorage.getItem as jest.Mock;
 const setItem = AsyncStorage.setItem as jest.Mock;
 const mockSync = syncConsentLedger as jest.Mock;
 const mockAskDue = analyticsClaimAskDue as jest.Mock;
+const mockRegrantDue = analyticsRegrantAskDue as jest.Mock;
 const mockSeen = analyticsRevokesSeen as jest.Mock;
+const mockMayExist = analyticsGrantMayExist as jest.Mock;
 let disk: string | null = null;
 
 beforeEach(() => {
@@ -41,7 +55,9 @@ beforeEach(() => {
   });
   mockSync.mockImplementation(async () => {});
   mockAskDue.mockReturnValue(null);
+  mockRegrantDue.mockReturnValue(null);
   mockSeen.mockReturnValue({ ids: [], latestAt: null });
+  mockMayExist.mockReturnValue(false);
 });
 
 describe('grantAnalyticsConsent', () => {
@@ -180,5 +196,94 @@ describe('the ask after a claim', () => {
     expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
       tags: { flow: 'analyticsConsent', step: 'claimAsked' },
     });
+  });
+});
+
+describe('the ask after a new analytics text (GOO-1102)', () => {
+  it('is for the account the gate names', async () => {
+    await expect(analyticsRegrantAskFor()).resolves.toBeNull();
+    mockRegrantDue.mockReturnValue('u1');
+    await expect(analyticsRegrantAskFor()).resolves.toBe('u1');
+  });
+
+  it('is not asked of an account whose own answer is still on its way to the ledger', async () => {
+    mockRegrantDue.mockReturnValue('u1');
+    mockSync.mockImplementation(async () => {});
+    await grantAnalyticsConsent('u1', 'app_settings', 3);
+    await expect(analyticsRegrantAskFor()).resolves.toBeNull();
+  });
+});
+
+describe('pending answers of an earlier analytics text (GOO-1102)', () => {
+  const old = { kind: 'grant', at: 3, version: '2026-10-08', channel: 'app_settings' } as const;
+
+  it('are no answer: not pending, and hiding neither ask', async () => {
+    await updateAnalyticsIntents((state) => withAnalyticsIntent(state, 'u1', old));
+    await expect(pendingAnalyticsIntent('u1')).resolves.toBeNull();
+    mockAskDue.mockReturnValue('u1');
+    mockRegrantDue.mockReturnValue('u1');
+    await expect(analyticsClaimAskFor()).resolves.toBe('u1');
+    await expect(analyticsRegrantAskFor()).resolves.toBe('u1');
+  });
+});
+
+describe('declineAnalyticsConsent (onboarding Not now, GOO-1102)', () => {
+  const revoked = () => (setAnalyticsRevokePending as jest.Mock).mock.calls.filter(([, pending]) => pending);
+
+  it('records nothing when nothing can be in force', async () => {
+    await expect(declineAnalyticsConsent('u1')).resolves.toBe(true);
+    expect(mockMayExist).toHaveBeenCalledWith('u1');
+    expect(revoked()).toEqual([]);
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it('revokes, stopping capture before it resolves, when a grant may be in force', async () => {
+    mockMayExist.mockReturnValue(true);
+    await expect(declineAnalyticsConsent('u1')).resolves.toBe(true);
+    expect(revoked()).toEqual([['u1', true]]);
+    // Stored before it resolves; the ledger sync goes on unwaited.
+    await expect(pendingAnalyticsIntent('u1')).resolves.toMatchObject({ kind: 'revoke' });
+    expect(mockSync).toHaveBeenCalledWith('u1');
+  });
+
+  it('revokes a grant of this text still on its way, though the ledger shows none', async () => {
+    await grantAnalyticsConsent('u1', 'app_onboarding', 3);
+    await declineAnalyticsConsent('u1');
+    expect(revoked()).toEqual([['u1', true]]);
+  });
+
+  it('revokes when storage cannot say whether a grant is on its way', async () => {
+    getItem.mockRejectedValue(new Error('disk'));
+    await declineAnalyticsConsent('u1');
+    expect(revoked()).toEqual([['u1', true]]);
+  });
+
+  it('with no account yet, drops only the unbound grant of this text', async () => {
+    await grantAnalyticsConsent(null, 'app_onboarding', 3);
+    await updateAnalyticsIntents((state) => withAnalyticsIntent(state, 'u2', { kind: 'revoke', at: 4 }));
+    await expect(declineAnalyticsConsent(null)).resolves.toBe(true);
+    const state = await loadAnalyticsIntents();
+    expect(state.intents[UNBOUND]).toBeUndefined();
+    expect(state.intents.u2).toEqual({ kind: 'revoke', at: 4 });
+    expect(revoked()).toEqual([]);
+    await declineAnalyticsConsent(null);
+    expect((await loadAnalyticsIntents()).intents.u2).toEqual({ kind: 'revoke', at: 4 });
+  });
+
+  // GOO-1102 review: a grant left stored could be bound and sent later, after the refusal.
+  it('resolves false when the revoke cannot be stored, capture still stopped', async () => {
+    await grantAnalyticsConsent('u1', 'app_onboarding', 3);
+    setItem.mockRejectedValueOnce(new Error('full'));
+    await expect(declineAnalyticsConsent('u1')).resolves.toBe(false);
+    expect(revoked()).toEqual([['u1', true]]);
+    await expect(pendingAnalyticsIntent('u1')).resolves.toMatchObject({ kind: 'grant' });
+  });
+
+  it('with no account yet, resolves false and reports storage it could not update', async () => {
+    await grantAnalyticsConsent(null, 'app_onboarding', 3);
+    setItem.mockRejectedValueOnce(new Error('full'));
+    await expect(declineAnalyticsConsent(null)).resolves.toBe(false);
+    await expect(pendingAnalyticsIntent(UNBOUND)).resolves.toMatchObject({ kind: 'grant' });
+    expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), { tags: { flow: 'analyticsConsent', step: 'decline' } });
   });
 });

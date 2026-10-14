@@ -10,6 +10,8 @@ import {
   RETRY_LABEL,
 } from '../permissionOutcome';
 import { PERMISSION_ITEMS } from '../onboardingStepCopy';
+import { trackOnboardingExited } from '../../../services/onboardingMetrics';
+import { trackFunnel } from '../../../services/funnelMetrics';
 
 jest.mock('../../../theme/ThemeContext', () => {
   const { Colors } = jest.requireActual('../../../design-tokens/colors');
@@ -43,6 +45,8 @@ const mockSyncToken = jest.fn();
 jest.mock('../../../services/notifications', () => ({
   syncPushTokenToServer: () => mockSyncToken(),
 }));
+
+jest.mock('../../../services/funnelMetrics', () => ({ trackFunnel: jest.fn(async () => true) }));
 
 const enable = (i: number) => screen.getByLabelText(`Continue to ${PERMISSION_ITEMS[i].title}`);
 
@@ -137,5 +141,30 @@ describe('OnboardingPermissions feedback', () => {
     const buttons = screen.getAllByRole('button');
     await fireEvent.press(buttons[buttons.length - 1]);
     expect(onNext).toHaveBeenCalledTimes(1);
+  });
+});
+
+// GOO-1102 (Sentry review): on Android each system prompt pauses the activity, which arrives as an
+// AppState background. While the step's own request is open, that is not counted as leaving.
+describe('OnboardingPermissions and onboarding_exited', () => {
+  const exited = () => (trackFunnel as jest.Mock).mock.calls.filter(([event]) => event === 'onboarding_exited');
+
+  it.each([
+    ['microphone', 0, mockRequestMic, { granted: true }],
+    ['notifications', 1, mockRequestNotif, { granted: true, status: 'granted' }],
+    ['app lock', 2, mockEnableAppLock, { status: 'enabled' }],
+  ] as const)('counts no exit while the %s prompt is open, and counts one after', async (_name, row, request, answer) => {
+    // The dialog is up while the request runs: Android sends the app to the background then.
+    request.mockImplementationOnce(async () => {
+      trackOnboardingExited('permissions');
+      return answer;
+    });
+    mockEnableReminders.mockResolvedValue(true);
+    await render(<OnboardingPermissions onNext={jest.fn()} />);
+    await fireEvent.press(enable(row));
+    expect(exited()).toEqual([]);
+    expect((trackFunnel as jest.Mock).mock.calls.some(([event]) => event === 'onboarding_permission_result')).toBe(true);
+    trackOnboardingExited('permissions');
+    expect(exited()).toEqual([['onboarding_exited', { at_step: 'permissions' }]]);
   });
 });

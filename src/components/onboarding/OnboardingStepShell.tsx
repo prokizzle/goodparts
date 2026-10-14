@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { hitSlopToReach, Spacing } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
-import { canGoBack, dotCount, activeDotIndex } from './onboardingNavigation';
+import { canGoBack, canSkip, dotCount, activeDotIndex } from './onboardingNavigation';
 import { skipOrDoneLabel, TOTAL_ONBOARDING_STEPS } from './onboardingCopy';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 
@@ -26,6 +26,8 @@ export function OnboardingStepShell({
   const total = TOTAL_ONBOARDING_STEPS;
   const skipLabel = skipOrDoneLabel(step, total);
   const showBack = canGoBack(step);
+  // No Skip on Welcome or the consent cards (GOO-1102): skipping must never pass them by.
+  const showSkip = canSkip(step);
   const numDots = dotCount(total);
   const activeIndex = activeDotIndex(step);
 
@@ -70,16 +72,20 @@ export function OnboardingStepShell({
         ) : (
           <View />
         )}
-        <TouchableOpacity
-          activeOpacity={ActiveOpacity}
-          onPress={onSkip}
-          hitSlop={SKIP_SLOP}
-          accessibilityRole="button"
-        >
-          <Text style={[styles.skipText, { color: colors.textSecondary }]}>
-            {skipLabel}
-          </Text>
-        </TouchableOpacity>
+        {showSkip ? (
+          <TouchableOpacity
+            activeOpacity={ActiveOpacity}
+            onPress={onSkip}
+            hitSlop={SKIP_SLOP}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.skipText, { color: colors.textSecondary }]}>
+              {skipLabel}
+            </Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.skipPlaceholder} />
+        )}
       </View>
       {children}
     </>
@@ -111,6 +117,7 @@ const makeStyles = (
     paddingVertical: Spacing.md,
   },
   backPlaceholder: { width: Spacing.xxxl },
+  skipPlaceholder: { width: Spacing.xxxl },
   skipText: {
     fontFamily: type.captionBold.fontFamily,
     fontSize: 13,

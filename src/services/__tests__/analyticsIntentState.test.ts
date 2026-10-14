@@ -3,6 +3,7 @@ import {
   MAX_OWN_REVOKES,
   UNBOUND,
   analyticsClientKey,
+  analyticsIntentOfText,
   analyticsIntentFor,
   analyticsRevokeClientKey,
   bindUnboundAnalyticsGrant,
@@ -15,6 +16,7 @@ import {
   withClaimAsked,
   withOwnRevokeRecorded,
   withoutAnalyticsIntent,
+  withoutOutdatedAnalyticsGrants,
   type AnalyticsIntent,
   type AnalyticsIntents,
 } from '../analyticsIntentState';
@@ -320,5 +322,38 @@ describe('the ask after a claim', () => {
     expect(claimAskedFor(asked, 'u1')).toBe(true);
     expect(claimAskedFor(asked, 'u2')).toBe(false);
     expect(withClaimAsked(asked, 'u1')).toBe(asked);
+  });
+});
+
+describe('grants of an earlier analytics text (GOO-1102)', () => {
+  const old: AnalyticsIntent = { kind: 'grant', at: 5, version: 'v0', channel: 'app_settings' };
+  const current: AnalyticsIntent = { ...old, version: 'v1' };
+  const revoke: AnalyticsIntent = { kind: 'revoke', at: 7 };
+  const state = (intents: Record<string, AnalyticsIntent>) => ({ ...EMPTY_ANALYTICS_INTENTS, intents });
+
+  it('drops them for every key, keeping current grants and revokes, never mutating', () => {
+    const before = state({ a: old, [UNBOUND]: old, b: current, c: revoke });
+    const after = withoutOutdatedAnalyticsGrants(before, 'v1');
+    expect(after.intents).toEqual({ b: current, c: revoke });
+    expect(before.intents.a).toBe(old);
+  });
+
+  it('turns one waiting behind own revokes into the latest of them, the rest still first', () => {
+    expect(withoutOutdatedAnalyticsGrants(state({ a: { ...old, afterRevokes: [1] } }), 'v1').intents.a).toEqual({ kind: 'revoke', at: 1 });
+    expect(withoutOutdatedAnalyticsGrants(state({ a: { ...old, afterRevokes: [1, 2, 3] } }), 'v1').intents.a)
+      .toEqual({ kind: 'revoke', at: 3, afterRevokes: [1, 2] });
+  });
+
+  it('returns the same state when there is nothing to drop', () => {
+    const before = state({ b: current });
+    expect(withoutOutdatedAnalyticsGrants(before, 'v1')).toBe(before);
+  });
+
+  it('reads one as no answer', () => {
+    const s = state({ a: old, b: current, c: revoke });
+    expect(analyticsIntentOfText(s, 'a', 'v1')).toBeNull();
+    expect(analyticsIntentOfText(s, 'b', 'v1')).toBe(current);
+    expect(analyticsIntentOfText(s, 'c', 'v1')).toBe(revoke);
+    expect(analyticsIntentOfText(s, 'd', 'v1')).toBeNull();
   });
 });

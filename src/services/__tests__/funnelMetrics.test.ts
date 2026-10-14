@@ -34,6 +34,11 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 jest.mock('../consent-disclosures.json', () => ({
   disclosures: [{ kind: 'analytics', app: 'goodparts', version: 'v1' }],
 }));
+// The text this build shows is the registered one: the gate counts only its grants (decision 039).
+jest.mock('../analyticsDisclosure', () => ({
+  ...jest.requireActual('../analyticsDisclosure'),
+  ANALYTICS_CONSENT_VERSION: 'v1',
+}));
 
 type Modules = {
   metrics: typeof import('../funnelMetrics');

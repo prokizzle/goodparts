@@ -1,14 +1,18 @@
 // Pure re-export barrel — excluded from coverage (no executable statements).
 // Logic lives in onboardingStepCopy.ts and onboardingCopySelectors.ts, both covered at 100%.
 export {
+  ONBOARDING_STEP_KEYS,
   TOTAL_ONBOARDING_STEPS,
   STEP_COPY,
+  stepCopyFor,
+  stepIndexOf,
   HOW_IT_WORKS_STEPS,
   PERMISSION_ITEMS,
   permissionItems,
   FIRST_PART_FALLBACK_DOT,
   FIRST_PART_OPTIONS,
   type OnboardingStepCopy,
+  type OnboardingStepKey,
   type HowItWorksStep,
   type PermissionItem,
   type FirstPartOption,

@@ -27,6 +27,11 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 jest.mock('../../../services/consent-disclosures.json', () => ({
   disclosures: [{ kind: 'analytics', app: 'goodparts', version: 'v1' }],
 }));
+// The text this build shows is the registered one: the gate counts only its grants (decision 039).
+jest.mock('../../../services/analyticsDisclosure', () => ({
+  ...jest.requireActual('../../../services/analyticsDisclosure'),
+  ANALYTICS_CONSENT_VERSION: 'v1',
+}));
 
 type SaveOptions = { onEntrySubmitted?: (entryId: string) => void };
 const mockAddEntry = jest.fn(async (_t: string, _d: number, _p: string | null, opts: SaveOptions) => {

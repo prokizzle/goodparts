@@ -2,14 +2,21 @@
 // Pure logic (step navigation, copy) is tested in onboardingCopy.test.ts and
 // onboardingNavigation.test.ts.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { useRouter } from 'expo-router';
 import { markOnboardingComplete } from '../services/onboardingState';
 import { trackOnboardingCompleted } from '../services/funnelMetrics';
+import {
+  trackOnboardingExited,
+  trackOnboardingSkipped,
+  trackOnboardingStepCompleted,
+  trackOnboardingStepViewed,
+} from '../services/onboardingMetrics';
 import { saveOnboardingProfile } from '../services/onboardingProfile';
 import { prefetchWhisperModel } from '../services/recording';
 import { activeTranscriberId } from '../services/transcription/registry';
 import type { FocusKey } from '../components/journal/promptGenerator';
-import { shouldComplete, nextStep, prevStep } from '../components/onboarding/onboardingNavigation';
+import { shouldComplete, nextStep, prevStep, stepKeyAt, isLastStep } from '../components/onboarding/onboardingNavigation';
 import { TOTAL_ONBOARDING_STEPS } from '../components/onboarding/onboardingCopy';
 import { useJournalStore } from '../store/journalStore';
 import { seedWhenLoaded } from '../store/onboardingSeedTrigger';
@@ -22,7 +29,7 @@ export interface OnboardingFlowState {
 
 export interface OnboardingFlowActions {
   advance: () => void;
-  /** Capture the step-4 archetype seed (null = "someone else") and advance. */
+  /** Capture the first-part archetype seed (null = "someone else") and advance. */
   selectFirstPart: (firstPart: string | null) => void;
   /** Capture the focus seed and advance to the first-recording bridge. */
   selectFocus: (focus: FocusKey) => void;
@@ -32,6 +39,10 @@ export interface OnboardingFlowActions {
   exploreJournal: () => void;
   /** Finish onboarding and open Bring in past writing: a no-microphone seed (GOO-621, GOO-784). */
   importPastWriting: () => void;
+  /**
+   * The top bar's Skip, or Done on the last step. Shown only after both consent cards
+   * (canSkip, GOO-1102), so it never ends onboarding before they are answered.
+   */
   skip: () => void;
   goBack: () => void;
 }
@@ -46,6 +57,24 @@ export function useOnboardingFlow(onComplete?: () => void): {
     focus: null,
   });
   const router = useRouter();
+  // The step on screen, or the one a move already asked for: read by the background listener, and
+  // by advance and goBack, so a second tap before the re-render moves nothing (GOO-1102).
+  const stepRef = useRef(step);
+
+  // GOO-1102: where onboarding stops. Each event is sent only with analytics consent (trackFunnel),
+  // so it is dropped until the analytics card is answered Allow. Viewed on every showing of a step,
+  // Back included; exited each time the app goes to the background on a step.
+  useEffect(() => {
+    stepRef.current = step;
+    trackOnboardingStepViewed(stepKeyAt(step));
+  }, [step]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'background') trackOnboardingExited(stepKeyAt(stepRef.current));
+    });
+    return () => subscription.remove();
+  }, []);
 
   // Warm the on-device voice model in the background the moment onboarding starts, so
   // it's usually ready by the time the user reaches the journal. NON-BLOCKING and
@@ -111,9 +140,18 @@ export function useOnboardingFlow(onComplete?: () => void): {
   }, [onComplete, router]);
 
   const advance = useCallback(() => {
+    // A second call from the same step before the re-render (a double tap on Begin or Continue)
+    // would skip a step, such as the cloud card: only the step on screen moves on.
+    if (stepRef.current !== step) return;
+    trackOnboardingStepCompleted(stepKeyAt(step));
     // The same steps in every build (GOO-918; see app/onboarding.tsx).
-    if (shouldComplete(step, TOTAL_ONBOARDING_STEPS)) finishOnboarding();
-    else setStep((s) => nextStep(s, TOTAL_ONBOARDING_STEPS));
+    if (shouldComplete(step, TOTAL_ONBOARDING_STEPS)) {
+      finishOnboarding();
+      return;
+    }
+    const next = nextStep(step, TOTAL_ONBOARDING_STEPS);
+    stepRef.current = next;
+    setStep(next);
   }, [step, finishOnboarding]);
 
   const selectFirstPart = useCallback((firstPart: string | null) => {
@@ -129,12 +167,30 @@ export function useOnboardingFlow(onComplete?: () => void): {
   }, [advance]);
 
   const goBack = useCallback(() => {
-    setStep((s) => prevStep(s));
-  }, []);
+    if (stepRef.current !== step) return;
+    const previous = prevStep(step);
+    stepRef.current = previous;
+    setStep(previous);
+  }, [step]);
 
-  const startFirstPrompt = useCallback(() => finishOnboarding('/prompt/daily'), [finishOnboarding]);
-  const exploreJournal = useCallback(() => finishOnboarding('/journal'), [finishOnboarding]);
-  const importPastWriting = useCallback(() => finishOnboarding('/import'), [finishOnboarding]);
+  // The last step's three ways out each complete it.
+  const finishFromLastStep = useCallback((destination: '/journal' | '/prompt/daily' | '/import') => {
+    trackOnboardingStepCompleted(stepKeyAt(step));
+    finishOnboarding(destination);
+  }, [step, finishOnboarding]);
+  const startFirstPrompt = useCallback(() => finishFromLastStep('/prompt/daily'), [finishFromLastStep]);
+  const exploreJournal = useCallback(() => finishFromLastStep('/journal'), [finishFromLastStep]);
+  const importPastWriting = useCallback(() => finishFromLastStep('/import'), [finishFromLastStep]);
+
+  // Done on the last step completes it; Skip anywhere earlier ends onboarding there.
+  const skip = useCallback(() => {
+    if (isLastStep(step)) {
+      exploreJournal();
+      return;
+    }
+    trackOnboardingSkipped(stepKeyAt(step));
+    finishOnboarding('/journal');
+  }, [step, exploreJournal, finishOnboarding]);
 
   return {
     state: { step, ...answers },
@@ -145,7 +201,7 @@ export function useOnboardingFlow(onComplete?: () => void): {
       startFirstPrompt,
       exploreJournal,
       importPastWriting,
-      skip: exploreJournal,
+      skip,
       goBack,
     },
   };

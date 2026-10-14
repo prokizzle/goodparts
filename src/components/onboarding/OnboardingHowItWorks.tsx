@@ -3,14 +3,14 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-nati
 import { useTheme } from '../../theme/ThemeContext';
 import { Radius, Spacing } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
-import { STEP_COPY, HOW_IT_WORKS_STEPS } from './onboardingCopy';
+import { stepCopyFor, HOW_IT_WORKS_STEPS } from './onboardingCopy';
 import { makeOnboardingStyles } from './onboardingStyles';
 
 interface OnboardingHowItWorksProps {
   onNext: () => void;
 }
 
-const copy = STEP_COPY[2];
+const copy = stepCopyFor('how_it_works');
 
 export function OnboardingHowItWorks({ onNext }: OnboardingHowItWorksProps) {
   const { colors, type } = useTheme();

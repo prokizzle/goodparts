@@ -1,13 +1,13 @@
 import React from 'react';
 import { OnboardingChoice, type OnboardingChoiceOption } from './OnboardingChoice';
-import { STEP_COPY, FOCUS_OPTIONS, type FocusKey } from './onboardingCopy';
+import { stepCopyFor, FOCUS_OPTIONS, type FocusKey } from './onboardingCopy';
 
 interface OnboardingFocusProps {
   /** The chosen focus key, used to seed the very first journaling prompts. */
   onSelect: (focus: FocusKey) => void;
 }
 
-const copy = STEP_COPY[6];
+const copy = stepCopyFor('focus');
 
 const options: readonly OnboardingChoiceOption[] = FOCUS_OPTIONS.map((o) => ({ label: o.label }));
 

@@ -1,5 +1,7 @@
 import {
   FUNNEL_PRODUCT_IDS,
+  ONBOARDING_PERMISSIONS,
+  ONBOARDING_STEPS,
   GOODPARTS_POSTHOG_EVENT_DEFINITIONS,
   SAFE_POSTHOG_EVENT_NAMES,
   SAFE_POSTHOG_PROPERTY_KEYS,
@@ -9,9 +11,23 @@ import { isContentKey } from '../sentryScrub';
 
 jest.mock('react-native-purchases', () => ({ __esModule: true, default: {}, LOG_LEVEL: {} }));
 
-/** The exact data GoodParts may send PostHog (decision 034). A change here is a decision change. */
+/** The onboarding steps, by place in the flow (decision 039). */
+const STEPS = ['welcome', 'collection_consent', 'analytics_consent', 'ifs_intro', 'how_it_works', 'permissions', 'first_part', 'focus', 'first_recording'];
+
+/**
+ * The exact data GoodParts may send PostHog (decisions 034 and 039). A change here is a decision
+ * change, and a new analytics disclosure version.
+ */
 const DATA_SENT_TO_POSTHOG = {
   app_opened: { source: ['cold_start', 'resume'] },
+  onboarding_step_viewed: { step: STEPS },
+  onboarding_step_completed: { step: STEPS },
+  onboarding_skipped: { at_step: STEPS },
+  onboarding_permission_result: {
+    permission: ['microphone', 'notifications', 'app_lock'],
+    result: ['granted', 'denied', 'unavailable', 'failed', 'dismissed'],
+  },
+  onboarding_exited: { at_step: STEPS },
   onboarding_completed: {},
   first_session_started: { source: ['journal', 'prompt', 'insight'] },
   first_session_completed: { source: ['journal', 'prompt', 'insight'] },
@@ -31,7 +47,7 @@ const DATA_SENT_TO_POSTHOG = {
 };
 
 describe('the PostHog taxonomy', () => {
-  it('is exactly the eight events, each with exactly its keys and their value domains', () => {
+  it('is exactly the thirteen events, each with exactly its keys and their value domains', () => {
     const actual = Object.fromEntries(
       SAFE_POSTHOG_EVENT_NAMES.map((event) => [
         event,
@@ -51,7 +67,7 @@ describe('the PostHog taxonomy', () => {
   });
 
   it('names no key, anywhere, that the Sentry content denylist calls content', () => {
-    expect(SAFE_POSTHOG_PROPERTY_KEYS).toEqual(['period', 'product_id', 'source']);
+    expect(SAFE_POSTHOG_PROPERTY_KEYS).toEqual(['at_step', 'period', 'permission', 'product_id', 'result', 'source', 'step']);
     expect(SAFE_POSTHOG_PROPERTY_KEYS.filter(isContentKey)).toEqual([]);
   });
 
@@ -62,6 +78,21 @@ describe('the PostHog taxonomy', () => {
         for (const value of schema.values) expect(value).toMatch(/^[a-z_.]{1,48}$/);
       }
     }
+  });
+
+  it('names the onboarding steps the flow has, in its order', () => {
+    const { ONBOARDING_STEP_KEYS } = jest.requireActual(
+      '../../components/onboarding/onboardingStepCopy',
+    ) as typeof import('../../components/onboarding/onboardingStepCopy');
+    expect(ONBOARDING_STEPS).toEqual(ONBOARDING_STEP_KEYS);
+  });
+
+  it('names the onboarding permission rows in the order the permissions step lists them', () => {
+    const { permissionItems } = jest.requireActual(
+      '../../components/onboarding/onboardingStepCopy',
+    ) as typeof import('../../components/onboarding/onboardingStepCopy');
+    expect(permissionItems('ios').map((item) => item.icon)).toEqual(['mic', 'bell', 'lock']);
+    expect(ONBOARDING_PERMISSIONS).toEqual(['microphone', 'notifications', 'app_lock']);
   });
 
   it('names the products RevenueCat sells', () => {

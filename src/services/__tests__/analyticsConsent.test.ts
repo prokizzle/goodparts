@@ -2,6 +2,8 @@ import type { LedgerConsent } from '../consentLedgerState';
 
 const mockRegistry = { disclosures: [] as { kind: string; app: string; version: string }[] };
 jest.mock('../consent-disclosures.json', () => mockRegistry);
+// The text this build shows: the gate counts only a grant of it (decision 039).
+jest.mock('../analyticsDisclosure', () => ({ ANALYTICS_CONSENT_VERSION: 'v1' }));
 
 function load(): typeof import('../analyticsConsent') {
   return require('../analyticsConsent');
@@ -347,6 +349,92 @@ describe('analyticsConsent', () => {
       consent.applyLedgerAnalyticsConsent('user-1', { rows: [], processingWithdrawn: false, revokeMarker: 'not a time' });
       consent.noteAnalyticsRevoked('user-1', '2026-11-07T00:00:00Z');
       expect(consent.analyticsRevokeSeenAt('user-1')).toBe(Date.parse('2026-11-07T00:00:00Z'));
+    });
+  });
+
+  describe('strict re-consent to a new text (GOO-1102)', () => {
+    beforeEach(() => {
+      mockRegistry.disclosures = [
+        { kind: 'analytics', app: 'goodparts', version: 'v0' },
+        { kind: 'analytics', app: 'goodparts', version: 'v1' },
+      ];
+    });
+
+    it('never counts a live grant of an earlier text, though the registry still lists it', () => {
+      const consent = load();
+      consent.setAnalyticsConsentAccount('user-1');
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [grant({ version: 'v0' })], processingWithdrawn: false });
+      expect(consent.analyticsConsentState()).toBe('none');
+      expect(consent.analyticsRegrantAskDue()).toBe('user-1');
+    });
+
+    it('asks again when the live earlier grant follows an older revoked one', () => {
+      const consent = load();
+      consent.setAnalyticsConsentAccount('user-1');
+      consent.applyLedgerAnalyticsConsent('user-1', {
+        rows: [grant({ id: 1, version: 'v0', revokedAt: '2026-11-01T00:00:00Z' }), grant({ id: 2, version: 'v0' })],
+        processingWithdrawn: false,
+      });
+      expect(consent.analyticsConsentState()).toBe('none');
+      expect(consent.analyticsRegrantAskDue()).toBe('user-1');
+    });
+
+    it('is settled by a grant of the current text, a revoke, a withdrawal or an unread ledger', () => {
+      const consent = load();
+      expect(consent.analyticsRegrantAskDue()).toBeNull();
+      consent.setAnalyticsConsentAccount('user-1');
+      consent.applyLedgerAnalyticsConsent('user-1', {
+        rows: [grant({ version: 'v0' }), grant({ id: 2 })],
+        processingWithdrawn: false,
+      });
+      expect(consent.analyticsConsentState()).toBe('granted');
+      expect(consent.analyticsRegrantAskDue()).toBeNull();
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [grant({ version: 'v0' })], processingWithdrawn: true });
+      expect(consent.analyticsRegrantAskDue()).toBeNull();
+      consent.applyLedgerAnalyticsConsent('user-1', null);
+      expect(consent.analyticsRegrantAskDue()).toBeNull();
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [grant({ version: 'v0' })], processingWithdrawn: false });
+      consent.noteAnalyticsRevoked('user-1', '2026-11-04T00:00:00Z');
+      expect(consent.analyticsRegrantAskDue()).toBeNull();
+    });
+
+    it('is not due for a grant a claim carried in: that is the ask after a claim', () => {
+      const consent = load();
+      consent.setAnalyticsConsentAccount('user-1');
+      consent.applyLedgerAnalyticsConsent('user-1', {
+        rows: [grant({ version: 'v0', carried: true })],
+        processingWithdrawn: false,
+      });
+      expect(consent.analyticsRegrantAskDue()).toBeNull();
+      expect(consent.analyticsClaimAskDue()).toBe('user-1');
+    });
+
+    it('says a decline must revoke whenever a grant may be in force', () => {
+      const consent = load();
+      // Before any ledger answer for the account, nothing says there is none.
+      expect(consent.analyticsGrantMayExist('user-1')).toBe(true);
+      consent.setAnalyticsConsentAccount('user-1');
+      expect(consent.analyticsGrantMayExist('user-1')).toBe(true);
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [], processingWithdrawn: false });
+      expect(consent.analyticsGrantMayExist('user-1')).toBe(false);
+      expect(consent.analyticsGrantMayExist('user-2')).toBe(true);
+      for (const rows of [[grant()], [grant({ version: 'v0' })], [grant({ carried: true })]]) {
+        consent.applyLedgerAnalyticsConsent('user-1', { rows, processingWithdrawn: false });
+        expect(consent.analyticsGrantMayExist('user-1')).toBe(true);
+      }
+      consent.applyLedgerAnalyticsConsent('user-1', {
+        rows: [grant({ revokedAt: '2026-11-03T00:00:00Z' }), grant({ app: 'becomingone' })],
+        processingWithdrawn: false,
+      });
+      expect(consent.analyticsGrantMayExist('user-1')).toBe(false);
+    });
+
+    it('counts nothing when this build’s text is missing from the registry', () => {
+      mockRegistry.disclosures = [{ kind: 'analytics', app: 'goodparts', version: 'v0' }];
+      const consent = load();
+      consent.setAnalyticsConsentAccount('user-1');
+      consent.applyLedgerAnalyticsConsent('user-1', { rows: [grant()], processingWithdrawn: false });
+      expect(consent.analyticsConsentState()).toBe('none');
     });
   });
 

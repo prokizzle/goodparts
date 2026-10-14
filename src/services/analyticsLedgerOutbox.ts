@@ -8,9 +8,14 @@
  * after any unrecorded own revoke it replaced (sendOwnRevokesFirst); capture stopped the
  * moment it was made (setAnalyticsRevokePending) and stays stopped until the ledger records it,
  * across relaunches. Failures follow the cloud grant's rules (consentLedgerState.LedgerFailure).
+ *
+ * A grant of an analytics text other than the one this build shows is never sent (GOO-1102): the
+ * restore drops it and the send skips it (withoutOutdatedAnalyticsGrants), so a grant made under a
+ * retired text is not resent forever while the toggle reads On.
  */
 import * as Sentry from '@sentry/react-native';
 import { ANALYTICS_DISCLOSURE_SHA256, type LedgerFailure } from './consentLedgerState';
+import { ANALYTICS_CONSENT_VERSION } from './analyticsDisclosure';
 import { ledgerMs } from './analyticsConsentState';
 import {
   analyticsClientKey,
@@ -18,6 +23,7 @@ import {
   analyticsRevokeClientKey,
   bindUnboundAnalyticsGrant,
   ownRevokesBefore,
+  withoutOutdatedAnalyticsGrants,
   withOwnRevokeRecorded,
   withoutAnalyticsIntent,
   type AnalyticsIntent,
@@ -141,9 +147,27 @@ async function settleSuperseded(uid: string, grant: AnalyticsIntent): Promise<vo
   noteAnalyticsRevoked(uid, new Date().toISOString(), { serverInstant: false });
 }
 
+/**
+ * Drops grants of an earlier text (withoutOutdatedAnalyticsGrants). Resolves whether that could be
+ * stored; never rejects.
+ */
+async function dropOutdatedGrants(): Promise<boolean> {
+  try {
+    await updateAnalyticsIntents((state) => withoutOutdatedAnalyticsGrants(state, ANALYTICS_CONSENT_VERSION));
+    return true;
+  } catch (error) {
+    Sentry.captureException(error, { tags: { flow: 'analyticsConsent', step: 'clear' } });
+    return false;
+  }
+}
+
 /** Sends `uid`'s unsent analytics answer, if it has one. Never rejects. */
 export async function sendAnalyticsIntent(uid: string, hooks: AnalyticsOutboxHooks): Promise<void> {
-  const stored = analyticsIntentFor(await loadAnalyticsIntents(), uid);
+  const loaded = analyticsIntentFor(await loadAnalyticsIntents(), uid);
+  // Never sent under this build's hash: it is dropped, and whatever it waited behind goes instead.
+  const outdated = loaded?.kind === 'grant' && loaded.version !== ANALYTICS_CONSENT_VERSION;
+  if (outdated && !(await dropOutdatedGrants())) return;
+  const stored = outdated ? analyticsIntentFor(await loadAnalyticsIntents(), uid) : loaded;
   const intent = ownRevokesBefore(stored).length > 0 ? await sendOwnRevokesFirst(uid, hooks) : stored;
   if (!intent) return;
   // A revoke made where this grant's maker had not seen it came after the grant: the revoke wins,
@@ -177,7 +201,11 @@ export async function restoreAnalyticsIntent(uid: string): Promise<void> {
   const since = analyticsRevokePendingGeneration(uid);
   let state: AnalyticsIntents;
   try {
-    state = await updateAnalyticsIntents((current) => bindUnboundAnalyticsGrant(current, uid));
+    // Outdated grants go first: bound first, the account's old grant would count as its answer and
+    // drop a newer unbound grant of this text, and then be dropped itself, losing the Allow.
+    state = await updateAnalyticsIntents((current) =>
+      bindUnboundAnalyticsGrant(withoutOutdatedAnalyticsGrants(current, ANALYTICS_CONSENT_VERSION), uid),
+    );
   } catch {
     // The bind waits for the next sync; what is stored still decides the gate. A store that
     // cannot be read may hold a revoke: capture stays stopped until a sync can read it.
@@ -188,5 +216,7 @@ export async function restoreAnalyticsIntent(uid: string): Promise<void> {
       return;
     }
   }
-  setAnalyticsRevokePending(uid, analyticsIntentFor(state, uid)?.kind === 'revoke', since);
+  // What a store that could not be written still holds counts as the drop would leave it.
+  const settled = withoutOutdatedAnalyticsGrants(state, ANALYTICS_CONSENT_VERSION);
+  setAnalyticsRevokePending(uid, analyticsIntentFor(settled, uid)?.kind === 'revoke', since);
 }

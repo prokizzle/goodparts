@@ -1,6 +1,6 @@
 import React from 'react';
 import { OnboardingChoice, type OnboardingChoiceOption } from './OnboardingChoice';
-import { STEP_COPY, FIRST_PART_OPTIONS } from './onboardingCopy';
+import { stepCopyFor, FIRST_PART_OPTIONS } from './onboardingCopy';
 import { firstPartDotColor } from './onboardingCopySelectors';
 import { useTheme } from '../../theme/ThemeContext';
 
@@ -13,7 +13,7 @@ interface OnboardingFirstPartProps {
   onComplete: (firstPart: string | null) => void;
 }
 
-const copy = STEP_COPY[5];
+const copy = stepCopyFor('first_part');
 
 export function OnboardingFirstPart({ onComplete }: OnboardingFirstPartProps) {
   const { colors } = useTheme();

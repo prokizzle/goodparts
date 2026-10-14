@@ -6,7 +6,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { InlineError } from '../primitives/InlineError';
-import { STEP_COPY, PERMISSION_ITEMS } from './onboardingCopy';
+import { stepCopyFor, PERMISSION_ITEMS } from './onboardingCopy';
 import { makeOnboardingStyles } from './onboardingStyles';
 import {
   appLockState,
@@ -22,12 +22,13 @@ import {
 import { enableRemindersFromPermissionGrant } from '../../services/reminderActivation';
 import { syncPushTokenToServer } from '../../services/notifications';
 import { ActiveOpacity } from '../../design-tokens/interaction';
+import { duringPermissionPrompt, trackOnboardingPermissionResult } from '../../services/onboardingMetrics';
 
 interface OnboardingPermissionsProps {
   onNext: () => void;
 }
 
-const copy = STEP_COPY[4];
+const copy = stepCopyFor('permissions');
 
 /** Asks for one permission and reports the row's resulting state. May throw. */
 async function requestPermission(index: number): Promise<PermissionState> {
@@ -62,12 +63,18 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
 
   // A denial or a thrown request used to leave the row silently unchanged (and the
   // throw unhandled). Every outcome now lands on the row.
+  // Each answer is also an onboarding_permission_result event (GOO-1102), sent only with analytics
+  // consent: which permission, and the row's outcome.
   const handleAllow = async (i: number) => {
+    let outcome: PermissionState;
     try {
-      mark(i, await requestPermission(i));
+      // The system dialog it opens is not the person leaving onboarding (onboarding_exited).
+      outcome = await duringPermissionPrompt(() => requestPermission(i));
     } catch {
-      mark(i, 'failed');
+      outcome = 'failed';
     }
+    mark(i, outcome);
+    trackOnboardingPermissionResult(i, outcome);
   };
 
   const openSettings = async (i: number) => {

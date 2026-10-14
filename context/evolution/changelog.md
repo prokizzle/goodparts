@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-10-14 — Consent cards after Welcome, equal answers, onboarding step events (GOO-1102)
+
+- Onboarding is nine steps (`ONBOARDING_STEP_KEYS`): Welcome, then two consent cards
+  (`OnboardingCollectionConsent`, `OnboardingAnalyticsConsent`) in place of the one card of two
+  toggles that came fourth (`OnboardingConsent`, removed). Each card has Allow and Not now in one
+  style (`ConsentChoiceButtons`, shared with `AnalyticsConsentChoice`), with nothing preselected.
+  Skip shows only after the cards (`canSkip`).
+- Five PostHog events: `onboarding_step_viewed`, `onboarding_step_completed`, `onboarding_skipped`,
+  `onboarding_permission_result`, `onboarding_exited` (`onboardingMetrics.ts`), each through the
+  consent gate, with step keys and permission enums only.
+- Analytics disclosure 2026-10-14 names them. The gate counts only a grant of it
+  (`gatedAnalyticsVersions`), and `AnalyticsClaimPrompt` asks an account with an earlier grant once
+  more (`analyticsRegrantAskDue`).
+- Review fixes: Not now on the analytics card revokes any grant that may be in force
+  (`declineAnalyticsConsent`), so a grant the card read late, an earlier text's or a claim's never
+  outlives it and no ask follows onboarding. Both cards offer no answer until their read resolves,
+  and follow later answers (`onAnalyticsConsentChange`, `onAnalyticsLedgerApplied`,
+  `onTranscriptionPreferenceLanded`); the cloud card's Not now holds a grant it finds on a fresh
+  read. An unsent grant of an earlier text is dropped, never resent (`withoutOutdatedAnalyticsGrants`).
+  A live earlier grant beside an older revoked row reads `none`, so it is asked again.
+  A grant or a decline that cannot be stored keeps the analytics card with a Retry. Outdated grants are
+  dropped before an unbound grant is bound, so a new Allow is not lost to an old grant. Two taps
+  before a re-render move one step (`advance`, `goBack`), so Begin cannot skip the cloud card.
+  `onboarding_exited` is not sent while the permissions step's own prompt is open
+  (`duringPermissionPrompt`): Android pauses the activity for the system dialog, which AppState
+  reports as `background`.
+- Decision 039 amends 034. `docs/metrics/README.md` and the onboarding intent follow. OTA-safe:
+  fingerprint unchanged.
+
 ## 2026-10-13 — Delete and export copy: Shanks keeps practice data on the phone (SAT-135)
 
 - The signed-in delete dialog no longer claims Shanks Awareness Training reflections and

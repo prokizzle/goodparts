@@ -7,7 +7,8 @@ import { OnboardingStepShell } from '../src/components/onboarding/OnboardingStep
 import { OnboardingWelcome } from '../src/components/onboarding/OnboardingWelcome';
 import { OnboardingIFSIntro } from '../src/components/onboarding/OnboardingIFSIntro';
 import { OnboardingHowItWorks } from '../src/components/onboarding/OnboardingHowItWorks';
-import { OnboardingConsent } from '../src/components/onboarding/OnboardingConsent';
+import { OnboardingCollectionConsent } from '../src/components/onboarding/OnboardingCollectionConsent';
+import { OnboardingAnalyticsConsent } from '../src/components/onboarding/OnboardingAnalyticsConsent';
 import { OnboardingPermissions } from '../src/components/onboarding/OnboardingPermissions';
 import { OnboardingFirstPart } from '../src/components/onboarding/OnboardingFirstPart';
 import { OnboardingFocus } from '../src/components/onboarding/OnboardingFocus';
@@ -27,14 +28,17 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
   // No model-download wall here anymore: onboarding completes immediately and the
   // voice model warms in the background (see useOnboardingFlow). A prep failure is
   // handled at the retry-able record affordance, never as an onboarding dead end.
-  // One consent card (GOO-918) before permissions, in every build: collection consent covers
-  // storing and analysing the journal, not only cloud transcription, so it is asked whether or not
-  // the cloud engine is on. It replaced the transcription step and the analytics step (GOO-969).
+  // Consent comes right after Welcome (GOO-1102), as two cards with equal Allow / Not now answers:
+  // storing and analysing the journal in the cloud, then usage analytics. Skip appears only after
+  // them, so no route through onboarding passes them by. Collection consent covers storing and
+  // analysing the journal, not only cloud transcription, so it is asked in every build (GOO-918).
+  // The order is ONBOARDING_STEP_KEYS (onboardingStepCopy.ts).
   const steps = [
     <OnboardingWelcome onNext={advance} />,
+    <OnboardingCollectionConsent onNext={advance} />,
+    <OnboardingAnalyticsConsent onNext={advance} />,
     <OnboardingIFSIntro onNext={advance} />,
     <OnboardingHowItWorks onNext={advance} />,
-    <OnboardingConsent onNext={advance} />,
     <OnboardingPermissions onNext={advance} />,
     <OnboardingFirstPart onComplete={selectFirstPart} />,
     <OnboardingFocus onSelect={selectFocus} />,

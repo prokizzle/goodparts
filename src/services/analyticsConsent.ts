@@ -8,10 +8,14 @@
  * the point: nothing reaches PostHog on the strength of an answer the server has not just given.
  */
 import disclosureRegistry from './consent-disclosures.json';
+import { ANALYTICS_CONSENT_VERSION } from './analyticsDisclosure';
 import {
   analyticsRevokesIn,
   deriveAnalyticsConsent,
+  gatedAnalyticsVersions,
   hasCarriedAnalyticsGrant,
+  hasLiveAnalyticsGrant,
+  hasOutdatedAnalyticsGrant,
   hasUnseenAnalyticsRevoke,
   ledgerMs,
   registeredAnalyticsVersions,
@@ -36,7 +40,11 @@ export interface AnalyticsConsentScope {
 
 export type AnalyticsConsentSink = (next: AnalyticsConsentState, scope: AnalyticsConsentScope) => void;
 
-const REGISTERED_VERSIONS = registeredAnalyticsVersions(disclosureRegistry.disclosures);
+// Strict re-consent (decision 039): only a grant of the text this build shows opens the gate.
+const REGISTERED_VERSIONS = gatedAnalyticsVersions(
+  registeredAnalyticsVersions(disclosureRegistry.disclosures),
+  ANALYTICS_CONSENT_VERSION,
+);
 
 let state: AnalyticsConsentState = 'none';
 /** The state came from an unreadable ledger, not from an answer. */
@@ -250,6 +258,25 @@ export function analyticsClaimAskDue(): string | null {
   // A ledger answer is only ever held for the current account, so lastLedger implies one.
   if (!lastLedger || state !== 'none') return null;
   return hasCarriedAnalyticsGrant(lastLedger.rows) ? account : null;
+}
+
+/**
+ * The account to ask again for the current analytics text (GOO-1102): its ledger, just read, holds
+ * a live grant of an earlier text and none of this one, so the gate is closed. Null otherwise.
+ */
+export function analyticsRegrantAskDue(): string | null {
+  if (!lastLedger || state !== 'none') return null;
+  return hasOutdatedAnalyticsGrant(lastLedger.rows, ANALYTICS_CONSENT_VERSION) ? account : null;
+}
+
+/**
+ * GOO-1102: `uid` may hold an analytics grant a decline has to take back: the gate counts one, the
+ * last ledger answer shows a live one of any text (an earlier one, or one a claim carried in), or
+ * the ledger has not answered for `uid` yet, so nothing says there is none.
+ */
+export function analyticsGrantMayExist(uid: string): boolean {
+  if (uid !== account || !lastLedger) return true;
+  return state === 'granted' || hasLiveAnalyticsGrant(lastLedger.rows);
 }
 
 /** Called after each ledger answer for the current account. Returns the unsubscribe. */

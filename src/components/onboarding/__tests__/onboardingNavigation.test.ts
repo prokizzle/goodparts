@@ -6,6 +6,8 @@ import {
   canGoBack,
   dotCount,
   activeDotIndex,
+  canSkip,
+  stepKeyAt,
 } from '../onboardingNavigation';
 
 describe('nextStep', () => {
@@ -16,7 +18,7 @@ describe('nextStep', () => {
 
   it('clamps to the last step', () => {
     expect(nextStep(4, 5)).toBe(4);
-    expect(nextStep(7)).toBe(7);
+    expect(nextStep(8)).toBe(8);
   });
 
   it('accepts a custom total', () => {
@@ -39,7 +41,7 @@ describe('prevStep', () => {
 describe('isLastStep', () => {
   it('returns true on the last step', () => {
     expect(isLastStep(4, 5)).toBe(true);
-    expect(isLastStep(7)).toBe(true);
+    expect(isLastStep(8)).toBe(true);
   });
 
   it('returns false on earlier steps', () => {
@@ -60,10 +62,10 @@ describe('shouldComplete', () => {
   });
 
   it('uses TOTAL_ONBOARDING_STEPS as default total', () => {
-    // step 7 of 8 — last step, should complete
-    expect(shouldComplete(7)).toBe(true);
-    // step 6 of 8 — not last
-    expect(shouldComplete(6)).toBe(false);
+    // step 8 of 9 — last step, should complete
+    expect(shouldComplete(8)).toBe(true);
+    // step 7 of 9 — not last
+    expect(shouldComplete(7)).toBe(false);
   });
 });
 
@@ -85,7 +87,7 @@ describe('dotCount', () => {
   });
 
   it('uses TOTAL_ONBOARDING_STEPS as default', () => {
-    expect(dotCount()).toBe(7);
+    expect(dotCount()).toBe(8);
   });
 });
 
@@ -97,5 +99,32 @@ describe('activeDotIndex', () => {
 
   it('returns -1 for step 0 (no dot active on welcome)', () => {
     expect(activeDotIndex(0)).toBe(-1);
+  });
+});
+
+// GOO-1102: Skip must never route around the consent cards.
+describe('canSkip', () => {
+  it('offers no Skip on Welcome or either consent card', () => {
+    expect(canSkip(0)).toBe(false);
+    expect(canSkip(1)).toBe(false);
+    expect(canSkip(2)).toBe(false);
+  });
+
+  it('offers Skip on every step after them', () => {
+    for (let step = 3; step <= 8; step += 1) expect(canSkip(step)).toBe(true);
+  });
+});
+
+describe('stepKeyAt', () => {
+  it('names each step by its place in the flow', () => {
+    expect(stepKeyAt(0)).toBe('welcome');
+    expect(stepKeyAt(1)).toBe('collection_consent');
+    expect(stepKeyAt(2)).toBe('analytics_consent');
+    expect(stepKeyAt(8)).toBe('first_recording');
+  });
+
+  it('clamps an index outside the flow', () => {
+    expect(stepKeyAt(-1)).toBe('welcome');
+    expect(stepKeyAt(99)).toBe('first_recording');
   });
 });

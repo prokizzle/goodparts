@@ -19,8 +19,8 @@ interface AnalyticsConsentSheetProps {
 
 /**
  * The analytics consent as a page sheet (GOO-969): the Privacy & data toggle's way to turn
- * analytics on, and the one ask after a claim. Onboarding asks with a toggle on its consent card
- * instead (OnboardingConsent, GOO-918).
+ * analytics on, and the one ask after a claim or a new disclosure version (GOO-1102). Onboarding
+ * asks on its own card instead (OnboardingAnalyticsConsent).
  */
 export function AnalyticsConsentSheet({ visible, busy = false, onAllow, onNotNow }: AnalyticsConsentSheetProps) {
   return (

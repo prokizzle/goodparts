@@ -5,9 +5,10 @@ import { HEALTH_PRIVACY_URL } from '../../services/cloudDisclosure';
 import { addAppBreadcrumb } from '../../services/sentry';
 import { displayUrl } from './cloudDisclosureStyles';
 import { makeAnalyticsConsentStyles } from './analyticsConsentStyles';
+import { CONSENT_ALLOW_LABEL, CONSENT_NOT_NOW_LABEL, ConsentChoiceButtons } from './ConsentChoiceButtons';
 
-export const ANALYTICS_ALLOW_LABEL = 'Allow';
-export const ANALYTICS_NOT_NOW_LABEL = 'Not now';
+export const ANALYTICS_ALLOW_LABEL = CONSENT_ALLOW_LABEL;
+export const ANALYTICS_NOT_NOW_LABEL = CONSENT_NOT_NOW_LABEL;
 
 interface AnalyticsConsentChoiceProps {
   onAllow: () => void;
@@ -29,17 +30,13 @@ function openHealthPrivacy() {
 
 /**
  * The analytics disclosure Nick signed (GOO-969), word for word, and its two answers. Allow and
- * Not now share one style, so neither is the more prominent (analyticsConsentStyles.ts), and they
- * stack so each keeps its full width at any text size. Used by the Privacy & data toggle and the
- * ask after a claim (onboarding uses a toggle row, GOO-918); the caller decides what each answer does.
+ * Not now share one style, so neither is the more prominent (ConsentChoiceButtons). Used by the
+ * onboarding analytics card (GOO-1102), the Privacy & data toggle and the ask after a claim or a new
+ * disclosure version; the caller decides what each answer does.
  */
 export function AnalyticsConsentChoice({ onAllow, onNotNow, busy = false }: AnalyticsConsentChoiceProps) {
   const { colors, type } = useTheme();
   const styles = makeAnalyticsConsentStyles(colors);
-  const choices = [
-    { label: ANALYTICS_ALLOW_LABEL, onPress: onAllow, hint: 'Sends the usage events listed above to PostHog.' },
-    { label: ANALYTICS_NOT_NOW_LABEL, onPress: onNotNow, hint: 'Sends nothing. You can turn analytics on later in Settings.' },
-  ];
   return (
     <View>
       <Text selectable style={[type.body, styles.body]}>
@@ -53,21 +50,13 @@ export function AnalyticsConsentChoice({ onAllow, onNotNow, busy = false }: Anal
       >
         <Text style={[type.body, styles.linkText]}>{displayUrl(HEALTH_PRIVACY_URL)}</Text>
       </Pressable>
-      <View style={styles.choices}>
-        {choices.map((choice) => (
-          <Pressable
-            key={choice.label}
-            accessibilityRole="button"
-            accessibilityHint={choice.hint}
-            accessibilityState={{ disabled: busy, busy: busy && choice.label === ANALYTICS_ALLOW_LABEL }}
-            disabled={busy}
-            onPress={choice.onPress}
-            style={({ pressed }) => [styles.choice, pressed && styles.pressed, busy && styles.disabled]}
-          >
-            <Text style={[type.headline, styles.choiceText]}>{choice.label}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <ConsentChoiceButtons
+        busy={busy}
+        onAllow={onAllow}
+        onNotNow={onNotNow}
+        allowHint="Sends the usage events listed above to PostHog."
+        notNowHint="Sends nothing. You can turn analytics on later in Settings."
+      />
     </View>
   );
 }
