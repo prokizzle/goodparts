@@ -1,9 +1,9 @@
 import { Text, VStack } from '@expo/ui/swift-ui';
 import { widgetURL } from '@expo/ui/swift-ui/modifiers';
 import { createWidget } from 'expo-widgets';
-import { curiosityWidgetTimeline, type CuriosityWidgetSnapshot } from './curiosityWidgetPolicy';
+import { curiosityWidgetTimeline, type CuriosityWidgetProps, type CuriosityWidgetSnapshot } from './curiosityWidgetPolicy';
 
-const CuriosityQuestionWidget = (props: CuriosityWidgetSnapshot) => {
+const CuriosityQuestionWidget = (props: CuriosityWidgetProps) => {
   'widget';
   if (props.kind === 'prompt' && props.targetUrl) {
     return <VStack modifiers={[widgetURL(props.targetUrl)]}>
@@ -19,7 +19,7 @@ const CuriosityQuestionWidget = (props: CuriosityWidgetSnapshot) => {
   );
 };
 
-export const curiosityQuestionWidget = createWidget<CuriosityWidgetSnapshot>(
+export const curiosityQuestionWidget = createWidget<CuriosityWidgetProps>(
   'CuriosityQuestionWidget',
   CuriosityQuestionWidget,
 );

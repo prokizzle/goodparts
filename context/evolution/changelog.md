@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-10-14 — The curiosity widget publishes again (GOO-1110)
+
+- Every widget publish failed (GOODPARTS-IOS-1Z, `Exception in HostFunction: <unknown>`):
+  `curiosityWidgetTimeline` sent `targetUrl: null`, which reaches expo-widgets as `NSNull`. The
+  timeline is stored in the app group's UserDefaults, which takes property-list values only, so
+  the write raised an Objective-C exception. The widget never got a timeline, so it never showed a
+  question, nor the locked placeholder.
+- The timeline now carries `CuriosityWidgetProps`, with `targetUrl` left out instead of null
+  (`curiosityWidgetProps`). Tests pin that no entry holds a null or undefined. OTA-safe:
+  fingerprint unchanged.
+
 ## 2026-10-14 — App lock reports what it did, and never ejects anyone from onboarding (GOO-1108)
 
 - `setAppLockEnabled` resolves once `goodparts:applock` is written. A curiosity widget republish

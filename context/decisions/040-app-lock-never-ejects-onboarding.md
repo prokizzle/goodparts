@@ -17,12 +17,12 @@ Three causes, traced in code. The simulator repro was cut short by memory pressu
    `goodparts:applock` and then republishes the curiosity widget
    (`updateCuriosityWidgetAppLock` → `publishSnapshot(privacyCritical = true)`), which rethrows.
    The lock screen appearing later shows the write had landed, so the throw came from the widget.
-   Every path swallowed the error, so Sentry has nothing. Why the widget publish throws is
-   **unverified**. Build 105 carries the app group on the app and the widget extension, so the
-   entitlement is not the cause. The leading guess is the snapshot's `targetUrl: null`:
-   expo-widgets types timeline props as `[String: Any]`, and ExpoModulesCore's `DynamicRawType`
-   throws `NullCastException` for a null. If so, every publish fails, and only the privacy-critical
-   ones surface.
+   Every path swallowed the error, so Sentry has nothing. Why the widget publish throws was
+   unverified here. GOO-1110 settled it once Sentry caught it (GOODPARTS-IOS-1Z): the snapshot's
+   `targetUrl: null` arrives in native code as `NSNull`, and `NSNull` is not a property-list value,
+   so expo-widgets' UserDefaults write of the timeline raises. Every publish failed, not only the
+   privacy-critical ones. The guess first written here, a `NullCastException`, was wrong:
+   `getAny()` turns null into `NSNull` without throwing.
 2. **The lock locked behind its own prompt.** AppLockGate locks on any state but `active` once the
    preference is on. On iOS the Face ID prompt reports `inactive`, so the second tap's prompt
    locked the app.
@@ -83,4 +83,4 @@ Three causes, traced in code. The simulator repro was cut short by memory pressu
 - **Overlay the lock instead of unmounting.** Rejected: GOO-738's take adoption depends on
   RecordingProvider being unmounted for the whole lock.
 - **Don't lock during onboarding.** Rejected: a lock that is on stays on.
-- **Drop the snapshot's nulls now.** Deferred: unverified, and the Sentry report will settle it.
+- **Drop the snapshot's nulls now.** Deferred until the Sentry report; GOO-1110 did it.
