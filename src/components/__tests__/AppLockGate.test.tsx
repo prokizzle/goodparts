@@ -4,6 +4,8 @@ import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-
 import * as LocalAuthentication from 'expo-local-authentication';
 
 import { AppLockGate } from '../AppLockGate';
+import { duringPermissionPrompt } from '../../services/permissionPromptState';
+import { getAppLock } from '../../services/appLockPreferences';
 import {
   adoptLiveRecording,
   stopRecording,
@@ -26,6 +28,7 @@ jest.mock('expo-local-authentication', () => ({
 
 jest.mock('../../services/appLockPreferences', () => ({
   getAppLock: jest.fn(() => Promise.resolve({ enabled: true })),
+  onAppLockChange: jest.fn(() => () => {}),
 }));
 
 jest.mock('../../theme/ThemeContext', () => {
@@ -42,6 +45,7 @@ jest.mock('../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 const adopt = adoptLiveRecording as jest.Mock;
+const getAppLockMock = getAppLock as jest.Mock;
 const stop = stopRecording as jest.Mock;
 const FAILED = "Couldn't unlock. Try again.";
 const SAVED = 'Recording saved. It will appear in your journal after you unlock.';
@@ -324,5 +328,144 @@ describe('AppLockGate with a take still running behind the lock (GOO-738)', () =
 
     expect(adopt).toHaveBeenCalledTimes(1);
     expect(adopt).toHaveBeenLastCalledWith(providerEmit, providerCallbacks);
+  });
+});
+
+// GOO-1108: the Face ID prompt that turns App lock on reports `inactive`. Asked again once the lock
+// was already on, it locked the app behind its own dialog and unmounted onboarding. The skip must not
+// fail open: a real leave during the dialog still locks, and a dialog that never settles expires.
+describe('AppLockGate while one of the app\'s own permission prompts is open', () => {
+  let listeners: ((state: AppStateStatus) => void)[] = [];
+  let now = 1_000_000;
+
+  beforeEach(() => {
+    listeners = [];
+    // Forward between tests: the stuck dialog below stays open in the module for good.
+    now += 10_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+      listeners.push(listener);
+      return { remove: jest.fn() } as never;
+    });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const emit = (state: AppStateStatus) => act(async () => {
+    for (const listener of listeners) listener(state);
+  });
+
+  async function renderUnlocked() {
+    auth.authenticateAsync.mockResolvedValueOnce({ success: true });
+    await render(<AppLockGate><Text>onboarding</Text></AppLockGate>);
+    await waitFor(() => expect(screen.getByText('onboarding')).toBeTruthy());
+  }
+
+  /** A dialog held open until the returned settle is called. */
+  function openPrompt(): () => Promise<void> {
+    let settle: () => void = () => {};
+    const prompt = duringPermissionPrompt(() => new Promise<void>((resolve) => { settle = resolve; }));
+    return () => act(async () => {
+      settle();
+      await prompt;
+    });
+  }
+
+  it('does not lock behind the dialog, which iOS reports as `inactive`', async () => {
+    await renderUnlocked();
+    const settle = openPrompt();
+    await emit('inactive');
+    now += 5_000;
+    await emit('active');
+    await settle();
+    expect(screen.getByText('onboarding')).toBeTruthy();
+    expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('locks on return when the person left the app during the dialog (Home during an alert)', async () => {
+    await renderUnlocked();
+    const settle = openPrompt();
+    await emit('inactive');
+    await emit('background');
+    expect(screen.getByText('onboarding')).toBeTruthy();
+    auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'user_cancel' } as never);
+    await emit('active');
+    await waitFor(() => expect(screen.getByText('GoodParts is locked')).toBeTruthy());
+    expect(auth.authenticateAsync).toHaveBeenCalledTimes(2);
+    await settle();
+  });
+
+  // Android reports its own permission dialog as `background`: locking on it would unmount the
+  // screen that asked, the GOO-1108 bug again. There only time away counts.
+  it('on Android, does not lock for the dialog\'s own `background`', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await renderUnlocked();
+    const settle = openPrompt();
+    await emit('background');
+    now += 5_000;
+    await emit('active');
+    await settle();
+    expect(screen.getByText('onboarding')).toBeTruthy();
+    expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('on Android, locks on return after a long absence during the dialog', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await renderUnlocked();
+    const settle = openPrompt();
+    await emit('background');
+    now += 31_000;
+    auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'user_cancel' } as never);
+    await emit('active');
+    await waitFor(() => expect(screen.getByText('GoodParts is locked')).toBeTruthy());
+    await settle();
+  });
+
+  it('locks on return when the app was away too long, even with no `background`', async () => {
+    await renderUnlocked();
+    const settle = openPrompt();
+    await emit('inactive');
+    now += 31_000;
+    auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'user_cancel' } as never);
+    await emit('active');
+    await waitFor(() => expect(screen.getByText('GoodParts is locked')).toBeTruthy());
+    await settle();
+  });
+
+  it('stops skipping once a dialog has been open past its deadline, so a stuck request cannot hold the lock off', async () => {
+    await renderUnlocked();
+    openPrompt(); // never settles
+    now += 61_000;
+    await emit('inactive');
+    expect(screen.getByText('GoodParts is locked')).toBeTruthy();
+  });
+
+  it('locks again on leaving the app once the dialog has settled', async () => {
+    await renderUnlocked();
+    await openPrompt()();
+    await emit('background');
+    expect(screen.getByText('GoodParts is locked')).toBeTruthy();
+  });
+
+  it('keeps a pending lock when the preference cannot be read on return', async () => {
+    await renderUnlocked();
+    const settle = openPrompt();
+    await emit('background');
+    getAppLockMock.mockRejectedValueOnce(new Error('read failed'));
+    auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'user_cancel' } as never);
+    await emit('active');
+    await waitFor(() => expect(screen.getByText('GoodParts is locked')).toBeTruthy());
+    expect(auth.authenticateAsync).toHaveBeenCalledTimes(2);
+    await settle();
+  });
+
+  it('drops a pending lock when App lock was turned off while away', async () => {
+    await renderUnlocked();
+    const settle = openPrompt();
+    await emit('background');
+    getAppLockMock.mockResolvedValueOnce({ enabled: false });
+    await emit('active');
+    await settle();
+    expect(screen.getByText('onboarding')).toBeTruthy();
+    expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
   });
 });

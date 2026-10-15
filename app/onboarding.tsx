@@ -51,6 +51,9 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
     />,
   ];
 
+  // Nothing until the saved progress is read, so a resumed onboarding never flashes Welcome (GOO-1108).
+  if (!state.ready) return <View style={[styles.root, { backgroundColor: colors.background }]} />;
+
   return (
     // Bottom inset as well as top: the steps fill this view to its bottom edge, and
     // nothing below it keeps their content clear of the home indicator.

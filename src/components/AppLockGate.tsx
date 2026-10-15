@@ -1,12 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, AppState, StyleSheet, type AppStateStatus } from 'react-native';
+import { View, Text, TouchableOpacity, AppState, Platform, StyleSheet, type AppStateStatus } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
-import { getAppLock } from '../services/appLockPreferences';
+import { getAppLock, onAppLockChange } from '../services/appLockPreferences';
+import { isPermissionPromptOpen } from '../services/permissionPromptState';
 import { HitTarget, Radius, Spacing } from '../design-tokens/spacing';
 import { useTheme } from '../theme/ThemeContext';
 import { GoodPartsIcon } from './GoodPartsIcon';
 import { InlineError } from './primitives/InlineError';
 import { LockScreenRecording } from './recording/LockScreenRecording';
+
+// Away this long behind one of the app's own dialogs counts as leaving, even with no `background`.
+const PROMPT_AWAY_LOCK_MS = 30_000;
 
 const CANCELLED_MESSAGE = 'Unlock was cancelled. Tap Unlock when you are ready.';
 const FAILED_MESSAGE = "Couldn't unlock. Try again.";
@@ -29,6 +33,12 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
   const lockedRef = useRef(false); // mirrors `locked` for use inside stable listeners
   const authingRef = useRef(false); // guards against overlapping prompts (race)
   const recordingSavingRef = useRef(false); // mirrors `recordingSaving` for the stable prompt
+  // A leave seen while one of the app's own dialogs was open (GOO-1108): when it started, and
+  // whether a real `background` came. Settled on the next `active`.
+  const pendingLockRef = useRef<{ since: number; background: boolean } | null>(null);
+  // Bumped on every preference write, so a read that started before one does not put back the
+  // value it read (GOO-1108).
+  const prefVersionRef = useRef(0);
 
   const setLocked = useCallback((v: boolean) => {
     lockedRef.current = v;
@@ -89,24 +99,61 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
     };
   }, [authenticate, setLocked]);
 
+  // Follow the preference as it is written (GOO-1108): the first Home after turning the lock on
+  // must lock, and Android's biometric prompt need not send an `active` to re-read it.
+  useEffect(
+    () =>
+      onAppLockChange((enabled) => {
+        prefVersionRef.current += 1;
+        enabledRef.current = enabled;
+        if (!enabled) setLocked(false);
+      }),
+    [setLocked],
+  );
+
   // Re-lock on backgrounding; re-check the pref on return to foreground. Reading
   // the pref on every foreground means a disable from Settings un-traps the user
   // even though the background handler may have optimistically locked.
   useEffect(() => {
     const onChange = (state: AppStateStatus) => {
       if (state === 'active') {
+        const pending = pendingLockRef.current;
+        pendingLockRef.current = null;
+        const leftDuringPrompt =
+          pending !== null && (pending.background || Date.now() - pending.since > PROMPT_AWAY_LOCK_MS);
+        const version = prefVersionRef.current;
         getAppLock()
-          .then(({ enabled }) => {
+          .then((read) => {
+            // A write landed while this read was on its way: it already set enabledRef.
+            const enabled = version === prefVersionRef.current ? read.enabled : enabledRef.current;
             enabledRef.current = enabled;
             if (!enabled) {
               setLocked(false); // app lock turned off while away — never strand the user
               return;
             }
+            if (leftDuringPrompt) setLocked(true);
             if (lockedRef.current) authenticate();
           })
-          .catch(() => {});
+          .catch(() => {
+            // The lock was on when they left; an unreadable preference must not open it.
+            if (!leftDuringPrompt) return;
+            setLocked(true);
+            authenticate();
+          });
       } else if (enabledRef.current) {
-        setLocked(true);
+        if (isPermissionPromptOpen()) {
+          // The app's own dialog takes it out of `active` too, and locking would unmount the screen
+          // that asked (GOO-1108). Remember it instead: a real `background` (Home during the
+          // dialog) or a long absence still locks on return. Only iOS's `background` is a real
+          // leave: Android reports its own dialog as `background`, so there only time away counts.
+          const pending = pendingLockRef.current;
+          pendingLockRef.current = {
+            since: pending?.since ?? Date.now(),
+            background: (pending?.background ?? false) || (state === 'background' && Platform.OS === 'ios'),
+          };
+        } else {
+          setLocked(true);
+        }
       }
     };
     const sub = AppState.addEventListener('change', onChange);

@@ -77,6 +77,8 @@ jest.mock('../../services/posthog', () => ({
   flushAndResetPostHog: () => mockFlushAndResetPostHog(),
 }));
 jest.mock('../journal', () => ({ claimAnonymousData: jest.fn(), createMergeClaim: jest.fn() }));
+const mockClearOnboardingProgress = jest.fn(async () => {});
+jest.mock('../../services/onboardingProgress', () => ({ clearOnboardingProgress: () => mockClearOnboardingProgress() }));
 jest.mock('../../services/recording', () => ({
   holdRecordingForSignIn: jest.fn(),
   pendingTakeCount: jest.fn(),
@@ -132,6 +134,25 @@ beforeEach(() => {
 });
 
 describe('deleteAccount', () => {
+  // GOO-1108: onboarding's saved step and answers (the first-part answer among them) go with the
+  // account, and only once it is gone.
+  it('clears the saved onboarding progress once the account is deleted, and never before', async () => {
+    const auth = loadAuth();
+    await expect(auth.deleteAccount({ uid: 'someone-else', anonymous: false })).rejects.toBeInstanceOf(auth.AccountSessionChangedError);
+    mockRpcResults.set('delete_account', { data: null, error: new Error('server down') });
+    await expect(loadAuth().deleteAccount()).rejects.toThrow('server down');
+    expect(mockClearOnboardingProgress).not.toHaveBeenCalled();
+
+    mockRpcResults.set('delete_account', { data: 0, error: null });
+    await loadAuth().deleteAccount();
+    expect(mockClearOnboardingProgress).toHaveBeenCalledTimes(1);
+  });
+
+  it('still reports the deletion when clearing the progress fails', async () => {
+    mockClearOnboardingProgress.mockRejectedValueOnce(new Error('disk full'));
+    await expect(loadAuth().deleteAccount()).resolves.toMatchObject({ audio: { kind: 'confirmed' } });
+  });
+
   it('refuses to run without a session, and sends nothing', async () => {
     mockSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
     await expect(loadAuth().deleteAccount()).rejects.toThrow('No account session to delete');

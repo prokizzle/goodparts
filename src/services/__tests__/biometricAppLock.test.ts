@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
+import * as Sentry from '@sentry/react-native';
 import {
   enableAppLockWithBiometrics,
   APP_LOCK_UNAVAILABLE_MESSAGE,
@@ -9,6 +10,7 @@ import {
   appLockUnavailableMessage,
 } from '../biometricAppLock';
 import { setAppLockEnabled } from '../appLockPreferences';
+import { isPermissionPromptOpen } from '../permissionPromptState';
 
 jest.mock('expo-local-authentication', () => ({
   hasHardwareAsync: jest.fn(),
@@ -19,6 +21,7 @@ jest.mock('expo-local-authentication', () => ({
 jest.mock('../appLockPreferences', () => ({
   setAppLockEnabled: jest.fn(),
 }));
+jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 
 const hasHardware = LocalAuthentication.hasHardwareAsync as jest.Mock;
 const isEnrolled = LocalAuthentication.isEnrolledAsync as jest.Mock;
@@ -162,6 +165,39 @@ describe('enableAppLockWithBiometrics', () => {
     const result = await enableAppLockWithBiometrics();
 
     expect(result).toEqual({ ok: false, reason: 'error', error: cause });
+  });
+
+  // GOO-1108: onboarding maps `error` to a Retry row and keeps the error to itself, so the enable
+  // reports it here, once, for every caller.
+  it('reports the error to Sentry, and nothing for an answer the person gave', async () => {
+    const cause = new Error('prompt failed');
+    hasHardware.mockResolvedValue(true);
+    isEnrolled.mockResolvedValue(true);
+    authenticate.mockRejectedValue(cause);
+
+    await enableAppLockWithBiometrics();
+    expect(Sentry.captureException).toHaveBeenCalledWith(cause, { tags: { flow: 'appLock', step: 'enable' } });
+
+    (Sentry.captureException as jest.Mock).mockClear();
+    authenticate.mockResolvedValue({ success: false, error: 'user_cancel' });
+    await enableAppLockWithBiometrics();
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  // GOO-1108: AppLockGate holds its relock only for the dialog, never for the write after it.
+  it('counts the biometric prompt as the app\'s own dialog, and the preference write as not', async () => {
+    hasHardware.mockResolvedValue(true);
+    isEnrolled.mockResolvedValue(true);
+    const openDuring: boolean[] = [];
+    authenticate.mockImplementation(async () => {
+      openDuring.push(isPermissionPromptOpen());
+      return { success: true };
+    });
+    setEnabled.mockImplementation(async () => {
+      openDuring.push(isPermissionPromptOpen());
+    });
+    await enableAppLockWithBiometrics();
+    expect(openDuring).toEqual([true, false]);
   });
 
   it('passes a caller-supplied prompt message through to the system prompt', async () => {

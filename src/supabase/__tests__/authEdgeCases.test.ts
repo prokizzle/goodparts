@@ -89,6 +89,8 @@ jest.mock('../sessionBind', () => ({
   bindMintedSession: (...a: unknown[]) => mockBindMintedSession(...a),
   oweBoundSessionRefresh: () => undefined,
 }));
+// accountDeletion clears onboarding progress (GOO-1108), which reads AsyncStorage.
+jest.mock('../../services/onboardingProgress', () => ({ clearOnboardingProgress: jest.fn(async () => {}) }));
 jest.mock('../journal', () => ({
   claimAnonymousData: (...a: unknown[]) => mockClaimAnonymousData(...a),
   createMergeClaim: (...a: unknown[]) => mockCreateMergeClaim(...a),

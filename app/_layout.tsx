@@ -301,6 +301,9 @@ function RootLayout() {
                     other than the one it showed. */}
                     <HomePromptOptionsProvider>
                     <Stack screenOptions={{ headerShown: false }}>
+                    {/* First, so the remount after an App lock unlock starts here and checks onboarding,
+                    not on the journal (GOO-1108; rootStackInitialRouteContract.test.ts). */}
+                    <Stack.Screen name="index" />
                     <Stack.Screen name="(tabs)" />
                     <Stack.Screen name="onboarding" />
                     <Stack.Screen

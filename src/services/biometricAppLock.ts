@@ -1,6 +1,8 @@
 import { Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
+import * as Sentry from '@sentry/react-native';
 import { setAppLockEnabled } from './appLockPreferences';
+import { duringPermissionPrompt } from './permissionPromptState';
 
 /**
  * Why this is a service and not a handler inside a screen:
@@ -83,12 +85,15 @@ export async function enableAppLockWithBiometrics(
       (await LocalAuthentication.isEnrolledAsync());
     if (!available) return { ok: false, reason: 'unavailable' };
 
-    const result = await LocalAuthentication.authenticateAsync({ promptMessage });
+    // The prompt alone, not the write after it: AppLockGate holds its relock only for the dialog.
+    const result = await duringPermissionPrompt(() => LocalAuthentication.authenticateAsync({ promptMessage }));
     if (!result.success) return { ok: false, reason: 'declined' };
 
     await setAppLockEnabled(true);
     return { ok: true };
   } catch (error: unknown) {
+    // Reported here once for both callers: onboarding shows a Retry row and keeps the error (GOO-1108).
+    Sentry.captureException(error, { tags: { flow: 'appLock', step: 'enable' } });
     return { ok: false, reason: 'error', error };
   }
 }

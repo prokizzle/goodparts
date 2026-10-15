@@ -8,7 +8,14 @@
  * the person picked on a step (a part, a focus) never leaves.
  */
 import { trackFunnel } from './funnelMetrics';
+import { isPermissionPromptOpen } from './permissionPromptState';
 import type { OnboardingPermission, OnboardingPermissionResult, OnboardingStep } from './posthogEvents';
+
+/**
+ * Runs one of onboarding's own permission prompts. While it runs, the app leaving `active` is the
+ * system dialog, so no onboarding_exited is sent and App lock does not lock (permissionPromptState).
+ */
+export { duringPermissionPrompt } from './permissionPromptState';
 
 /** What an onboarding permission row knows after an ask (permissionOutcome.ts's PermissionState). */
 export type OnboardingPermissionOutcome = 'idle' | 'granted' | 'unavailable' | 'denied' | 'failed';
@@ -27,28 +34,9 @@ export function trackOnboardingSkipped(atStep: OnboardingStep): void {
   void trackFunnel('onboarding_skipped', { at_step: atStep });
 }
 
-/** How many of our own permission prompts are open (duringPermissionPrompt). */
-let promptsOpen = 0;
-
-/**
- * Runs `request`, one of onboarding's own permission prompts, and resolves or rejects as it does.
- * While it runs, the app going to the background is the system dialog, not the person leaving:
- * Android pauses the activity for a permission or biometric dialog, and React Native reports that
- * as AppState `background` (iOS reports `inactive`, which is never counted). So no
- * onboarding_exited is sent until it settles.
- */
-export async function duringPermissionPrompt<T>(request: () => Promise<T>): Promise<T> {
-  promptsOpen += 1;
-  try {
-    return await request();
-  } finally {
-    promptsOpen -= 1;
-  }
-}
-
 /** The app went to the background on `atStep`. Not counted while our own prompt is open. */
 export function trackOnboardingExited(atStep: OnboardingStep): void {
-  if (promptsOpen > 0) return;
+  if (isPermissionPromptOpen()) return;
   void trackFunnel('onboarding_exited', { at_step: atStep });
 }
 

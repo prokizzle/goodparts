@@ -152,7 +152,7 @@ describe('OnboardingPermissions and onboarding_exited', () => {
   it.each([
     ['microphone', 0, mockRequestMic, { granted: true }],
     ['notifications', 1, mockRequestNotif, { granted: true, status: 'granted' }],
-    ['app lock', 2, mockEnableAppLock, { status: 'enabled' }],
+    // The biometric prompt is wrapped inside enableAppLockWithBiometrics (biometricAppLock.test.ts).
   ] as const)('counts no exit while the %s prompt is open, and counts one after', async (_name, row, request, answer) => {
     // The dialog is up while the request runs: Android sends the app to the background then.
     request.mockImplementationOnce(async () => {
@@ -165,6 +165,19 @@ describe('OnboardingPermissions and onboarding_exited', () => {
     expect(exited()).toEqual([]);
     expect((trackFunnel as jest.Mock).mock.calls.some(([event]) => event === 'onboarding_permission_result')).toBe(true);
     trackOnboardingExited('permissions');
+    expect(exited()).toEqual([['onboarding_exited', { at_step: 'permissions' }]]);
+  });
+
+  // GOO-1108: only the dialog counts. Arming reminders after the grant is ordinary work, so a stuck
+  // schedule cannot hold App lock's relock off.
+  it('counts the notification dialog as a prompt, and the reminder scheduling after it as not', async () => {
+    mockRequestNotif.mockResolvedValueOnce({ granted: true, status: 'granted' });
+    mockEnableReminders.mockImplementationOnce(async () => {
+      trackOnboardingExited('permissions');
+      return true;
+    });
+    await render(<OnboardingPermissions onNext={jest.fn()} />);
+    await fireEvent.press(enable(1));
     expect(exited()).toEqual([['onboarding_exited', { at_step: 'permissions' }]]);
   });
 });

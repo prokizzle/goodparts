@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-10-14 — App lock reports what it did, and never ejects anyone from onboarding (GOO-1108)
+
+- `setAppLockEnabled` resolves once `goodparts:applock` is written. A curiosity widget republish
+  that fails goes to Sentry (`flow: appLock`, `step: widget`) instead of failing the enable, which
+  had left onboarding saying "Couldn't turn this on" with the lock on. `enableAppLockWithBiometrics`
+  reports its own errors (`step: enable`). Why the widget publish throws is unverified (decision 040).
+- AppLockGate does not lock behind the app's own permission dialog (`permissionPromptState`, moved
+  out of onboardingMetrics, wrapping only the dialog call, open for 60 seconds at most). The Face ID
+  prompt reports `inactive` and used to lock the app. An absence over 30 seconds, an unreadable
+  preference, or on iOS a real `background` during the dialog still locks on return.
+- AppLockGate follows each preference write (`onAppLockChange`), so the first Home after turning the
+  lock on locks.
+- Onboarding keeps its step (by key) and answers on the device (`onboardingProgress`) and resumes
+  there on a remount. Cleared on completion and on account deletion.
+- The root Stack lists `index` first, so the remount after an unlock checks onboarding instead of
+  opening the journal. The launch splash is held once per process (`takeLaunchSplashMs`).
+- Decision 040. OTA-safe: fingerprint unchanged.
+
 ## 2026-10-14 — Consent cards after Welcome, equal answers, onboarding step events (GOO-1102)
 
 - Onboarding is nine steps (`ONBOARDING_STEP_KEYS`): Welcome, then two consent cards

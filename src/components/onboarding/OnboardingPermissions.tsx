@@ -33,11 +33,12 @@ const copy = stepCopyFor('permissions');
 /** Asks for one permission and reports the row's resulting state. May throw. */
 async function requestPermission(index: number): Promise<PermissionState> {
   if (index === 0) {
-    const mic = await AudioModule.requestRecordingPermissionsAsync();
+    // Only the system dialog counts as a prompt: the gate holds its relock just for it (GOO-1108).
+    const mic = await duringPermissionPrompt(() => AudioModule.requestRecordingPermissionsAsync());
     return grantState(mic.granted);
   }
   if (index === 1) {
-    const notif = await Notifications.requestPermissionsAsync();
+    const notif = await duringPermissionPrompt(() => Notifications.requestPermissionsAsync());
     // Only a real grant arms the schedule — never a denial, never an undetermined result.
     if (!isNotificationGranted(notif)) return 'denied';
     // The permission being granted is not the same as the schedule being armed. If
@@ -68,8 +69,7 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
   const handleAllow = async (i: number) => {
     let outcome: PermissionState;
     try {
-      // The system dialog it opens is not the person leaving onboarding (onboarding_exited).
-      outcome = await duringPermissionPrompt(() => requestPermission(i));
+      outcome = await requestPermission(i);
     } catch {
       outcome = 'failed';
     }

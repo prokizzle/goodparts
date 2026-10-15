@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import { useOnboardingFlow } from '../useOnboardingFlow';
 import { saveOnboardingProfile } from '../../services/onboardingProfile';
 import { markOnboardingComplete } from '../../services/onboardingState';
+import { clearOnboardingProgress, loadOnboardingProgress, saveOnboardingProgress } from '../../services/onboardingProgress';
 import { TOTAL_ONBOARDING_STEPS } from '../../components/onboarding/onboardingCopy';
 
 const mockSeed = jest.fn(), mockReplace = jest.fn();
@@ -13,6 +14,7 @@ const mockSubscribe = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ replace: mockReplace }) }));
 jest.mock('../../services/onboardingProfile', () => ({ saveOnboardingProfile: jest.fn() }));
 jest.mock('../../services/onboardingState', () => ({ markOnboardingComplete: jest.fn() }));
+jest.mock('../../services/onboardingProgress', () => ({ loadOnboardingProgress: jest.fn(), saveOnboardingProgress: jest.fn(), clearOnboardingProgress: jest.fn() }));
 jest.mock('../../services/recording', () => ({ prefetchWhisperModel: jest.fn() }));
 jest.mock('../../services/transcription/registry', () => ({ activeTranscriberId: () => 'cloudAssemblyAI', cloudTranscriptionEnabled: () => true }));
 jest.mock('../../store/journalStore', () => ({ useJournalStore: { getState: () => ({ uid: 'first-user', ...mockStoreLoad, maybeSeedOnboardingPrompts: mockSeed }), subscribe: (listener: (state: unknown) => void) => mockSubscribe(listener) } }));
@@ -22,7 +24,8 @@ const mockAppStateListener = () =>
 const save = saveOnboardingProfile as jest.Mock;
 const complete = markOnboardingComplete as jest.Mock;
 const flush = async () => { await act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); }); };
-beforeEach(() => { jest.resetAllMocks(); mockAppStateListener(); mockStoreLoad = { loadsApplied: 1, error: null }; mockSubscribe.mockReturnValue(jest.fn()); save.mockResolvedValue(undefined); complete.mockResolvedValue(undefined); mockSeed.mockResolvedValue(undefined); });
+const loadProgress = loadOnboardingProgress as jest.Mock, saveProgress = saveOnboardingProgress as jest.Mock, clearProgress = clearOnboardingProgress as jest.Mock;
+beforeEach(() => { jest.resetAllMocks(); loadProgress.mockResolvedValue(null); saveProgress.mockResolvedValue(undefined); clearProgress.mockResolvedValue(undefined); mockAppStateListener(); mockStoreLoad = { loadsApplied: 1, error: null }; mockSubscribe.mockReturnValue(jest.fn()); save.mockResolvedValue(undefined); complete.mockResolvedValue(undefined); mockSeed.mockResolvedValue(undefined); });
 
 it('seeds after the answers are persisted, without waiting for the network to finish onboarding', async () => {
   let saved!: () => void;
@@ -119,4 +122,72 @@ it('moves one step for two advances in one batch, and one step back for two Back
   await act(async () => result.current.actions.goBack());
   await act(async () => result.current.actions.goBack());
   expect(result.current.state.step).toBe(0);
+});
+
+// GOO-1108: App lock unmounts the screens while locked; unlocking used to start onboarding over.
+describe('resuming onboarding after a remount', () => {
+  it('shows no step until the saved progress is read, then resumes there with its answers', async () => {
+    let read!: (value: unknown) => void;
+    loadProgress.mockReturnValue(new Promise((resolve) => { read = resolve; }));
+    const onComplete = jest.fn();
+    const { result } = await renderHook(() => useOnboardingFlow(onComplete));
+    expect(loadProgress).toHaveBeenCalledTimes(1);
+    expect(result.current.state.ready).toBe(false);
+    await act(async () => read({ step: 7, firstPart: 'The Planner', focus: null }));
+    expect(result.current.state).toEqual({ ready: true, step: 7, firstPart: 'The Planner', focus: null });
+
+    await act(async () => result.current.actions.selectFocus('habits'));
+    await act(async () => result.current.actions.exploreJournal()); await flush();
+    // The answers given before the remount still reach the profile.
+    expect(save).toHaveBeenCalledWith({ firstPart: 'The Planner', focus: 'habits', seededAt: null, capturedForUid: 'first-user' });
+  });
+
+  it('starts at Welcome when nothing is saved, and saves each move once it has read', async () => {
+    const { result } = await renderHook(() => useOnboardingFlow());
+    await flush();
+    expect(result.current.state).toEqual({ ready: true, step: 0, firstPart: null, focus: null });
+    expect(saveProgress).toHaveBeenLastCalledWith({ step: 0, firstPart: null, focus: null });
+    await act(async () => result.current.actions.advance());
+    expect(saveProgress).toHaveBeenLastCalledWith({ step: 1, firstPart: null, focus: null });
+  });
+
+  it('keeps a save failure to itself', async () => {
+    saveProgress.mockRejectedValue(new Error('disk full'));
+    const { result } = await renderHook(() => useOnboardingFlow());
+    await flush();
+    await act(async () => result.current.actions.advance());
+    await flush();
+    expect(result.current.state.step).toBe(1);
+  });
+
+  it('ignores a read that lands after the screen is gone', async () => {
+    let read!: (value: unknown) => void;
+    loadProgress.mockReturnValue(new Promise((resolve) => { read = resolve; }));
+    const { unmount } = await renderHook(() => useOnboardingFlow());
+    await unmount();
+    await act(async () => read({ step: 4, firstPart: null, focus: null }));
+    expect(saveProgress).not.toHaveBeenCalled();
+  });
+
+  it('clears the progress once completion is recorded, and keeps it when it is not', async () => {
+    const { result } = await renderHook(() => useOnboardingFlow());
+    await flush();
+    await act(async () => result.current.actions.skip()); await flush();
+    expect(clearProgress).toHaveBeenCalledTimes(1);
+
+    clearProgress.mockClear();
+    complete.mockRejectedValue(new Error('disk full'));
+    const second = await renderHook(() => useOnboardingFlow());
+    await flush();
+    await act(async () => second.result.current.actions.skip()); await flush();
+    expect(clearProgress).not.toHaveBeenCalled();
+  });
+
+  it('keeps a clear failure to itself', async () => {
+    clearProgress.mockRejectedValue(new Error('disk full'));
+    const { result } = await renderHook(() => useOnboardingFlow());
+    await flush();
+    await act(async () => result.current.actions.skip()); await flush();
+    expect(mockReplace).toHaveBeenCalledWith('/journal');
+  });
 });

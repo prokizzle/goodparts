@@ -74,6 +74,7 @@ jest.mock('expo-local-authentication', () => ({
 }));
 jest.mock('../../../services/appLockPreferences', () => ({
   getAppLock: jest.fn(async () => ({ enabled: true })),
+  onAppLockChange: jest.fn(() => () => {}),
 }));
 jest.mock('../../../theme/ThemeContext', () => {
   const { Colors } = jest.requireActual<typeof import('../../../design-tokens/colors')>(

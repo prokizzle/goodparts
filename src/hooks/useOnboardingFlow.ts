@@ -13,6 +13,7 @@ import {
   trackOnboardingStepViewed,
 } from '../services/onboardingMetrics';
 import { saveOnboardingProfile } from '../services/onboardingProfile';
+import { clearOnboardingProgress, loadOnboardingProgress, saveOnboardingProgress } from '../services/onboardingProgress';
 import { prefetchWhisperModel } from '../services/recording';
 import { activeTranscriberId } from '../services/transcription/registry';
 import type { FocusKey } from '../components/journal/promptGenerator';
@@ -22,6 +23,8 @@ import { useJournalStore } from '../store/journalStore';
 import { seedWhenLoaded } from '../store/onboardingSeedTrigger';
 
 export interface OnboardingFlowState {
+  /** False until the saved progress is read; the screen shows no step before then (GOO-1108). */
+  ready: boolean;
   step: number;
   firstPart: string | null;
   focus: FocusKey | null;
@@ -60,14 +63,15 @@ export function useOnboardingFlow(onComplete?: () => void): {
   // The step on screen, or the one a move already asked for: read by the background listener, and
   // by advance and goBack, so a second tap before the re-render moves nothing (GOO-1102).
   const stepRef = useRef(step);
+  const [ready, setReady] = useState(false);
 
   // GOO-1102: where onboarding stops. Each event is sent only with analytics consent (trackFunnel),
   // so it is dropped until the analytics card is answered Allow. Viewed on every showing of a step,
   // Back included; exited each time the app goes to the background on a step.
   useEffect(() => {
     stepRef.current = step;
-    trackOnboardingStepViewed(stepKeyAt(step));
-  }, [step]);
+    if (ready) trackOnboardingStepViewed(stepKeyAt(step));
+  }, [step, ready]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (next) => {
@@ -98,6 +102,30 @@ export function useOnboardingFlow(onComplete?: () => void): {
     firstPart: null,
     focus: null,
   });
+
+  // GOO-1108: resume where this onboarding was. App lock unmounts every screen while locked, so
+  // unlocking mounted onboarding afresh at Welcome. Kept on the device only (onboardingProgress).
+  useEffect(() => {
+    let active = true;
+    void loadOnboardingProgress().then((saved) => {
+      if (!active) return;
+      if (saved) {
+        answersRef.current = { firstPart: saved.firstPart, focus: saved.focus };
+        setAnswers({ firstPart: saved.firstPart, focus: saved.focus });
+        stepRef.current = saved.step;
+        setStep(saved.step);
+      }
+      setReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    saveOnboardingProgress({ step, ...answers }).catch(() => {});
+  }, [ready, step, answers]);
 
   const finishOnboarding = useCallback((destination: '/journal' | '/prompt/daily' | '/import' = '/journal') => {
     // Single write of both answers before marking onboarding complete. Best-effort:
@@ -130,6 +158,8 @@ export function useOnboardingFlow(onComplete?: () => void): {
           // onboarding never waits on analytics.
           .then(() => {
             void trackOnboardingCompleted();
+            // Finished: the next onboarding, after a deletion, starts at Welcome.
+            clearOnboardingProgress().catch(() => {});
           })
           .catch(() => {})
           .finally(() => {
@@ -193,7 +223,7 @@ export function useOnboardingFlow(onComplete?: () => void): {
   }, [step, exploreJournal, finishOnboarding]);
 
   return {
-    state: { step, ...answers },
+    state: { ready, step, ...answers },
     actions: {
       advance,
       selectFirstPart,
