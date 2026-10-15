@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-15 — Sentry tags Google Play pre-launch devices (GOO-1112)
+
+- `testLabDevice.ts` reads Build.FINGERPRINT, MODEL and BRAND from `Platform.constants`, and
+  `Sentry.setTags` after init adds `test_lab` and `test_lab_signal` for the pre-launch robot's
+  emulated OnePlus 8 Pro or a generic `sdk_gphone` emulator. Set after init, because the privacy
+  contract keeps the initial scope empty (GOO-1016). That contract now allows this one tag call,
+  with its argument pinned to the device-only expression. OTA-safe: fingerprint unchanged.
+
 ## 2026-10-14 — The curiosity widget publishes again (GOO-1110)
 
 - Every widget publish failed (GOODPARTS-IOS-1Z, `Exception in HostFunction: <unknown>`):

@@ -178,6 +178,12 @@ describe('beforeBreadcrumb', () => {
 });
 
 describe('beforeSendEvent (GOO-865)', () => {
+  // GOO-1112: alert rules match the Test Lab tags, so the content scrub must keep them.
+  it('keeps the Test Lab tags', () => {
+    const tags = { test_lab: 'true', test_lab_signal: 'prelaunch_build' };
+    expect(beforeSendEvent({ tags }, false)?.tags).toEqual(tags);
+  });
+
   const event: Event = {
     exception: { values: [{ type: 'Error', value: 'save failed [code=23514 details=my private words]' }] },
     extra: { details: 'my private words', hint: 'a hint', code: '23514' },

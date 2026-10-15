@@ -46,6 +46,7 @@ import {
   SENTRY_SAMPLE_RATES,
   shouldReportToSentry,
 } from "../src/services/sentry";
+import { testLabTags, type AndroidBuildConstants } from "../src/services/testLabDevice";
 import { bindAppSentryUser } from "../src/services/sentryUserBinding";
 import { configurePostHog } from "../src/services/posthog";
 import { useAppOpenedMetric } from "../src/hooks/useAppOpenedMetric";
@@ -116,6 +117,10 @@ Sentry.init({
     return beforeSendTransactionEvent(event);
   },
 });
+// Google Play's pre-launch devices are tagged, not dropped (GOO-1112): alert rules leave out
+// `test_lab:true`. Scope tags are synced to the native SDK, so native crash reports carry them too.
+// Set after init, not on the init options' scope, which the privacy contract keeps empty (GOO-1016).
+Sentry.setTags(testLabTags(Platform.OS, Platform.constants as AndroidBuildConstants));
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 

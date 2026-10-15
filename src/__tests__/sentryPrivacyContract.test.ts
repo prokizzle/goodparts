@@ -135,7 +135,15 @@ describe('no Supabase uid in any Sentry scope (GOO-1016)', () => {
     const found = SOURCES.flatMap((file) =>
       [...code(file).matchAll(scopeSetters)].map((m) => `${relative(ROOT, file)}: ${m[0]}`),
     );
-    expect(found).toEqual(['app/_layout.tsx: Sentry.setUser']);
+    expect(found).toEqual(['app/_layout.tsx: Sentry.setTags', 'app/_layout.tsx: Sentry.setUser']);
+  });
+
+  // GOO-1112: the one tag call is the Test Lab device tag, built from Platform.constants only.
+  it('sets tags only from the device, never from the account', () => {
+    const layout = SOURCES.find((file) => relative(ROOT, file) === 'app/_layout.tsx')!;
+    expect(callArguments(code(layout), /Sentry\.setTags\(/g)).toEqual([
+      'testLabTags(Platform.OS, Platform.constants as AndroidBuildConstants)',
+    ]);
   });
 
   // Calls whose arguments reach an event, a breadcrumb, a span or feedback.
