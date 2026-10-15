@@ -246,10 +246,16 @@ export default function PromptDetail() {
     });
   }, [allGranted, beginRecord, key, noteRecordTap, promptDataReady, record, recording, retake, router, takeInFlight, view]);
 
+  // Opened by onboarding's replace, or by a widget or link on a cold start, the screen has
+  // nothing under it, and router.back() would do nothing (GOO-1113).
+  const leave = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/journal');
+  };
   const back = (
     <TouchableOpacity
       activeOpacity={ActiveOpacity}
-      onPress={() => router.back()}
+      onPress={leave}
       style={styles.backButton}
       accessibilityRole="button"
       accessibilityLabel="Back"

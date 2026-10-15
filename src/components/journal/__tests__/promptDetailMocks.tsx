@@ -38,6 +38,9 @@ export const mockRoute = {
   record: undefined as string | undefined,
   push: jest.fn(),
   back: jest.fn(),
+  replace: jest.fn(),
+  // False when the screen is the only one in the stack, as after onboarding's replace (GOO-1113).
+  canGoBack: true,
   setParams: jest.fn(),
 };
 export const mockMic = {
@@ -62,7 +65,13 @@ export const mockRecordingStore = create(() => ({ ...IDLE_RECORDING }));
 export const promptDetailModuleMocks = {
   expoRouter: () => ({
     useLocalSearchParams: () => ({ key: mockRoute.key, record: mockRoute.record }),
-    useRouter: () => ({ push: mockRoute.push, back: mockRoute.back, replace: jest.fn(), setParams: mockRoute.setParams }),
+    useRouter: () => ({
+      push: mockRoute.push,
+      back: mockRoute.back,
+      replace: mockRoute.replace,
+      canGoBack: () => mockRoute.canGoBack,
+      setParams: mockRoute.setParams,
+    }),
   }),
   safeAreaContext: () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }),
   themeContext: () => {
@@ -102,6 +111,7 @@ export function resetPromptDetailMocks() {
   jest.restoreAllMocks();
   mockRoute.key = 'daily';
   mockRoute.record = undefined;
+  mockRoute.canGoBack = true;
   mockMic.granted = true;
   mockMic.accessProps = null;
   mockRecordingStore.setState({ ...IDLE_RECORDING }, true);

@@ -267,6 +267,18 @@ describe('PromptDetail, context matched to the prompt', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
     expect(mockRoute.back).toHaveBeenCalledTimes(1);
   });
+
+  // GOO-1113: onboarding's "Start with this question" replaces onboarding with this screen, so
+  // nothing sits under it, and router.back() did nothing.
+  it('goes to the journal on Back when nothing is under the screen', async () => {
+    mockRoute.canGoBack = false;
+
+    await renderScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+
+    expect(mockRoute.back).not.toHaveBeenCalled();
+    expect(mockRoute.replace).toHaveBeenCalledWith('/journal');
+  });
 });
 
 describe('PromptDetail, recording', () => {

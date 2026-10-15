@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-15 — Back works on a question screen with nothing under it (GOO-1113)
+
+- Onboarding's **Start with this question** finishes with `router.replace('/prompt/daily')`, so the
+  question screen was alone in the stack and its Back called `router.back()`, which did nothing. A
+  widget or link opening a prompt on a cold start had the same dead Back. Back now goes back when
+  there is a screen to go back to and otherwise opens the journal, as import, self-finding and
+  letter already do. src-only: fingerprint unchanged.
+
 ## 2026-10-15 — Onboarding's three first questions are selectable (GOO-1109)
 
 - `OnboardingFirstRecording`'s question cards were plain views, and **Start with this question**
