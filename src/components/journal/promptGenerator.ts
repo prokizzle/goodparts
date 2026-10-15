@@ -4,13 +4,14 @@
 
 import { promptTargetSubject } from '../../data/reflectSubject';
 import type { ReflectSubjectRef } from '../../data/reflectSubject';
+import { ARCHETYPE_QUESTIONS, FOCUS_QUESTIONS, GENERAL_QUESTIONS, archetypeSlug } from './seedQuestionPool';
 
 export interface GeneratedPrompt {
   id: string;
   text: string;
   source: 'part' | 'person' | 'general';
   /** The part or person this prompt names, so a take answering it is stored against that
-   *  record. Null for seed and general prompts: the seed names an onboarding archetype,
+   *  record. Null for seed and general prompts: the seed comes from an onboarding archetype,
    *  which is never a real part. */
   subject: ReflectSubjectRef | null;
 }
@@ -31,9 +32,9 @@ export interface PromptPerson {
 // FOCUS_TEMPLATES) so the focus keys, labels, and templates stay cohesive in one
 // fully-covered module. Downstream: onboardingProfile imports
 // `type FocusKey` only; onboardingCopy re-exports FOCUS_OPTIONS for the UI — so
-// nothing here may import either of those back. (`data/reflectSubject`, the one
-// import above, is a runtime leaf: its only import is a type, so it cannot close a
-// cycle through this module.)
+// nothing here may import either of those back. (`data/reflectSubject` is a runtime
+// leaf: its only import is a type, so it cannot close a cycle through this module.
+// `seedQuestionPool` imports only `type FocusKey` back, which is erased at runtime.)
 export type FocusKey = 'stress' | 'relationships' | 'self' | 'habits';
 
 export interface FocusOption {
@@ -57,27 +58,10 @@ export function isFocusKey(value: unknown): value is FocusKey {
   return typeof value === 'string' && FOCUS_KEYS.has(value);
 }
 
-// Standalone, ready-to-use prompt strings per focus (NO name interpolation,
-// unlike PART_TEMPLATES / PERSON_TEMPLATES). Record enforces exhaustiveness over
-// FocusKey at compile time; each value is a non-empty readonly array.
-export const FOCUS_TEMPLATES: Record<FocusKey, readonly string[]> = {
-  stress: [
-    'What is weighing on you most heavily right now?',
-    'When did you last feel overwhelmed, and what tipped the balance?',
-  ],
-  relationships: [
-    "Which relationship is asking for your attention right now?",
-    'Who did you think about most today, and why?',
-  ],
-  self: [
-    'What did you notice about yourself today?',
-    'Where do you feel most like yourself lately?',
-  ],
-  habits: [
-    'What pattern in your days do you keep bumping into?',
-    'What is one small thing you keep meaning to change?',
-  ],
-};
+// The focus sets of the approved seed pool (GOO-1115, seedQuestionPool). Standalone questions,
+// with no name interpolation unlike PART_TEMPLATES / PERSON_TEMPLATES. Record enforces
+// exhaustiveness over FocusKey at compile time.
+export const FOCUS_TEMPLATES: Record<FocusKey, readonly string[]> = FOCUS_QUESTIONS;
 
 /**
  * A transient onboarding seed for the first prompts, before any entry exists.
@@ -90,14 +74,15 @@ export interface PromptSeed {
   focus: FocusKey | null;
 }
 
-// Fallback / seed prompts so a brand-new user (no parts or mentions yet) still
-// gets a meaningful nudge.
-export const GENERAL_PROMPTS: readonly string[] = [
-  "What's asking for your attention right now?",
-  'What part of you wants to be heard today?',
-  'Where did you feel most like yourself today?',
-  'What felt unfinished when the day wound down?',
-];
+// The general pool, for every user (GOO-1115): the tail of every prompt list, and a brand-new
+// user's nudge before any part or person is named.
+export const GENERAL_PROMPTS: readonly string[] = GENERAL_QUESTIONS;
+
+/**
+ * How much of the general pool the tail holds once a part or person is named: the four the pool
+ * had before GOO-1115. All ten would halve how often the daily pick names one of the user's own.
+ */
+const GENERAL_TAIL_WITH_SUBJECTS = 4;
 
 const PART_TEMPLATES: ReadonlyArray<(name: string) => string> = [
   (n) => `What is ${n} trying to protect you from?`,
@@ -184,11 +169,12 @@ function templateFor<T>(templates: readonly T[], id: string): T {
  *
  * `seed` is an OPTIONAL, NULLABLE onboarding fallback (both `undefined` and
  * `null` mean "no seed"). Real parts/people always win: seed prompts are emitted
- * ONLY when no named part and no named person yielded a prompt AND a seed with a
- * populated firstPart / focus is supplied. In that branch the order is firstPart
- * prompt, then focus prompts, then the general tail. GENERAL_PROMPTS is always
- * appended as the tail in every branch. The seed self-retires the moment real
- * parts (or serverPrompts, which win in pickCardPrompt) exist.
+ * ONLY when no named part and no named person yielded a prompt AND a seed is
+ * supplied that holds at least one answer. In that branch the order is the
+ * archetype set (Someone else's for a null or unknown first part), then the focus
+ * set when there is a focus, then the general tail. The general tail is always
+ * appended: all of GENERAL_PROMPTS with no part or person, its first four otherwise. The seed self-retires the moment real
+ * parts (or serverPrompts) exist.
  */
 export function generatePrompts(
   parts: readonly PromptPart[],
@@ -208,35 +194,55 @@ export function generatePrompts(
     templates: PERSON_TEMPLATES,
   });
 
-  // Onboarding seed fallback — only when the real parts→people templating above
-  // produced nothing. firstPart reuses PART_TEMPLATES with name = the archetype
-  // label; it is a prompt seed ONLY and never becomes a real IFS part. Seed ids
-  // are distinct (`seed:part`, `seed:focus:<i>`) so they never clash with real
+  const hasSubjects = out.length > 0;
+
+  // Onboarding seed fallback — only when the real parts→people templating above produced nothing.
+  // The approved pool (GOO-1115): no question names the archetype, so it never reads as a part the
+  // app has found. Ids are the set and the index, append-only, and never clash with real
   // `part:<id>` / `person:<id>` / `general:<i>` ids.
-  if (out.length === 0 && seed) {
-    const firstPart = (seed.firstPart ?? '').trim();
-    if (firstPart) {
-      out.push({ id: 'seed:part', text: PART_TEMPLATES[0](firstPart), source: 'part', subject: null });
-    }
-    // Look the templates up defensively rather than indexing inline: a persisted
-    // focus value that isn't a known key (external AsyncStorage corruption, or a
-    // future rename leaving a stale value) would otherwise make the lookup
-    // `undefined` and throw on `.forEach` during the journal render. Keeping
-    // generatePrompts total (never throws on any input) matches pickPrompt's
-    // tolerance and preserves onboardingProfile's "never throws" read contract.
-    const focusTemplates = seed.focus ? FOCUS_TEMPLATES[seed.focus] : undefined;
-    if (focusTemplates) {
-      focusTemplates.forEach((text, i) => {
-        out.push({ id: `seed:focus:${i}`, text, source: 'general', subject: null });
+  // A profile with neither answer is what the device reads before onboarding saves one (or after a
+  // skip on the first question): no seed, or every new device would get Someone else's set.
+  const focus = seed && isFocusKey(seed.focus) ? seed.focus : null;
+  if (!hasSubjects && seed && ((seed.firstPart ?? '').trim() || focus)) {
+    const slug = archetypeSlug(seed.firstPart);
+    ARCHETYPE_QUESTIONS[slug].forEach((text, i) => {
+      out.push({ id: `seed:arch:${slug}:${i}`, text, source: 'general', subject: null });
+    });
+    // `focus` was checked above rather than indexed inline: a persisted value that isn't a known
+    // key (external AsyncStorage corruption, or a future rename leaving a stale value) would make
+    // the lookup `undefined` and throw during the journal render. Keeping generatePrompts total
+    // (never throws on any input) preserves onboardingProfile's "never throws" read contract.
+    if (focus) {
+      FOCUS_QUESTIONS[focus].forEach((text, i) => {
+        out.push({ id: `seed:focus:${focus}:${i}`, text, source: 'general', subject: null });
       });
     }
   }
 
-  GENERAL_PROMPTS.forEach((text, i) => {
+  const generalTail = hasSubjects ? GENERAL_PROMPTS.slice(0, GENERAL_TAIL_WITH_SUBJECTS) : GENERAL_PROMPTS;
+  generalTail.forEach((text, i) => {
     out.push({ id: `general:${i}`, text, source: 'general', subject: null });
   });
 
   return out;
+}
+
+/** An id saved before GOO-1115: `seed:focus:<i>`, from the two-question focus sets. */
+const LEGACY_FOCUS_ID = /^seed:focus:(\d+)$/;
+
+/**
+ * The prompt an id names in `pool`, including the ids 1.0.2 and 1.0.3 saved for the chosen first
+ * question (GOO-1115): `seed:part`, the old first-part question, opens the archetype set's first
+ * question, and `seed:focus:<i>` opens the same place in the focus set. `general:<i>` ids are still
+ * general ids. Undefined when the pool holds no such prompt (real parts have replaced the seed).
+ */
+export function findPromptById(pool: readonly GeneratedPrompt[], id: string): GeneratedPrompt | undefined {
+  const exact = pool.find((p) => p.id === id);
+  if (exact) return exact;
+  if (id === 'seed:part') return pool.find((p) => /^seed:arch:[a-z-]+:0$/.test(p.id));
+  const legacyFocus = LEGACY_FOCUS_ID.exec(id);
+  if (legacyFocus) return pool.find((p) => new RegExp(`^seed:focus:[a-z]+:${legacyFocus[1]}$`).test(p.id));
+  return undefined;
 }
 
 /** What the daily pick ranks a prompt by: the part or person it names, else its own id. */

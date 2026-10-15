@@ -36,9 +36,10 @@ control. A skip control appears once both consent cards are answered (GOO-1102).
 8. **What brought you here.** Stress and overwhelm, relationships, understanding
    myself, or habits and patterns. The screen states plainly that this tunes the
    very first prompts and that anything can be explored later.
-9. **Your first reflection.** A short list of starter prompt cards. The first is
-   today's exact daily question, selected with the same local-day picker as Home;
-   the others are examples from the same seeded pool. A short explanation says to
+9. **Your first reflection.** Three starter question cards: one from the set for
+   the archetype picked in step 7, one from the set for the focus picked in step 8
+   and one general question, each among the gentlest four of its set (GOO-1115). The
+   first is today's question, the one Home shows that day. A short explanation says to
    answer in their own words and what happens after they stop. The primary action
    opens today's prompt screen, where Record starts the take; “Explore the journal
    first” opens Home without recording.
@@ -52,8 +53,9 @@ on that launch. This network work never delays completion; the existing seed gat
 account ownership, returning users and already-seeded answers.
 
 **The first recording is invited, not required.** The last screen shows today's
-locally generated daily question first, followed by two more from the same
-starter pool. The three cards are a radio group (GOO-1109): today's question is
+question first, followed by a focus question and a general one, from the approved
+seed pool (see [Guided prompts](./feature-guided-prompts.md)). Different answers give
+different cards on every day. The three cards are a radio group (GOO-1109): today's question is
 selected by default, a tap selects another, and the selected card shows a check
 mark and an accent border. **Start with this question** completes onboarding,
 persists the answers with the chosen question's generated-prompt id (never its
@@ -123,8 +125,8 @@ retried at the point of use.
   rather than left on the splash.
 - Every step after Welcome shows progress; back is reachable from every step after
   Welcome, and skip from every step after the two consent cards.
-- The final step lists three starter questions, with the exact daily question Home
-  will use for that local day first.
+- The final step lists three starter questions, archetype, focus and general, with
+  the daily question Home shows that local day first. None names the archetype.
 - Its primary action completes onboarding and opens the prompt screen; its secondary
   action completes onboarding to Home without starting a take.
 - Onboarding completion and app access do not depend on starting, transcribing or

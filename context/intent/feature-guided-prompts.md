@@ -81,10 +81,30 @@ first question already sounds like it is about you. The seed retires by itself t
 moment real parts, real mentions, or real generated prompts exist. The onboarding
 answer never becomes a real part in your catalogue.
 
-The last onboarding screen lists three starter questions from that same seed for the
-current local day. The first is the exact daily question Home will show; the other
-two are examples from the pool. Its primary action opens the actual screen for the
-daily question, while exploring first lands on Home and leaves prompts available.
+The seed questions come from a fixed pool Nick approved word for word (GOO-1115): eight
+for each archetype (Someone else included), eight for each focus, and ten general ones. Once a part or person is named, the
+daily pick draws from them and the first four general questions only, so a user's own
+parts and people keep their share of the days.
+They ask what a pattern does in the user's day, in the present tense. None names the
+archetype, because that would name a part the app has not found; none asks what a
+pattern fears or where it came from. Each question keeps an id made of its set and its
+place in the set, and new questions are only ever appended, so an id saved on the
+device always names the same question. The ids saved before this pool (`seed:part`,
+`seed:focus:<i>`) still open a question from the new sets.
+
+The last onboarding screen lists three starter questions for the current local day:
+one from the archetype set, one from the focus set (a general one when there is no
+focus) and one general one, each from the first four of its set, the gentlest. They
+are the same all day and change by day. The first is the daily question Home shows
+that day. The general question "Which of your reactions this week felt bigger than
+the moment?" is never on that screen. Its primary action opens the actual screen for
+the chosen question, while exploring first lands on Home and leaves prompts available.
+
+After the first day, until a part or person is named, the daily question takes the
+sets in turn by day (archetype, focus, general) and shows a question from that set
+not shown before. The questions shown are remembered on the device, by id only, and a
+set starts over once all of it has been shown. A starter question chosen in
+onboarding still holds the daily slot until the first take.
 
 **Freshness.** Generated prompts arrive after processing finishes rather than with
 it, so the list updates on its own while the app is open — a new prompt appears
@@ -171,6 +191,12 @@ homework.
   the onboarding seed.
 - A user with no parts and no mentions still sees a prompt shaped by their
   onboarding answers; that seeded prompt disappears once real material exists.
+- No seed question names the onboarding archetype.
+- Onboarding's three starter questions differ for different answers on every day,
+  and the first is Home's daily question on the first day unless another was chosen.
+- Before a part or person is named, the daily question does not repeat a question
+  from its set until the whole set has been shown.
+- A first question saved by an earlier version still opens a question.
 - The onboarding answer used to seed prompts never appears in the parts catalogue.
 - Newly generated prompts become available while the app is open, without a
   relaunch.

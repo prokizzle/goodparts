@@ -9,6 +9,7 @@ import {
   FOCUS_OPTIONS,
   FOCUS_TEMPLATES,
   isFocusKey,
+  findPromptById,
   type GeneratedPrompt,
   type FocusKey,
   type PromptSeed,
@@ -193,8 +194,8 @@ describe('generatePrompts', () => {
     expect(person?.source).toBe('person');
     expect(person?.text).toContain('Danielle');
     expect(out.find((p) => p.id === 'person:m2')?.text).toContain('Sam');
-    // general fallbacks are always appended
-    expect(out.filter((p) => p.source === 'general')).toHaveLength(GENERAL_PROMPTS.length);
+    // general fallbacks are always appended: the first 4 once a part or person exists
+    expect(out.filter((p) => p.source === 'general')).toHaveLength(4);
   });
 
   // GOO-910: the template used to be `TEMPLATES[i % n]`, so the same person's question changed
@@ -227,6 +228,22 @@ describe('generatePrompts', () => {
     const out = generatePrompts(parts, people);
     expect(new Set(out.filter((p) => p.source === 'person').map((p) => p.text)).size).toBe(2);
     expect(new Set(out.filter((p) => p.source === 'part').map((p) => p.text)).size).toBe(3);
+  });
+
+  // GOO-1115 kept the general tail at its old four once a part or person exists, so the ten new
+  // general questions do not halve how often the daily pick names one.
+  it('keeps the general tail to general:0..3 when the user has parts or people', () => {
+    const parts = [{ id: 'p1', name: 'the Manager' }, { id: 'p2', name: 'the Planner' }];
+    expect(generatePrompts(parts, []).map((p) => p.id)).toEqual(['part:p1', 'part:p2', 'general:0', 'general:1', 'general:2', 'general:3']);
+    expect(generatePrompts([], [{ id: 'm1', name: 'Sam' }]).filter((p) => p.source === 'general').map((p) => p.text)).toEqual(
+      GENERAL_PROMPTS.slice(0, 4),
+    );
+  });
+
+  it('offers the whole general pool while no part or person is named', () => {
+    expect(generatePrompts([{ id: 'p1', name: '  ' }], []).map((p) => p.id)).toEqual(
+      GENERAL_PROMPTS.map((_, i) => `general:${i}`),
+    );
   });
 
   it('skips blank and missing names', () => {
@@ -285,7 +302,7 @@ describe('pickPrompt', () => {
   const cora = person('b1c2d3e4', 'Cora');
   const parts = Array.from({ length: 15 }, (_, i) => part(`p${i}`));
   const others = Array.from({ length: 16 }, (_, i) => person(`m${i}`, `M${i}`));
-  /** The pool of the GOO-910 report: 15 parts, 19 mentions, 4 general prompts. */
+  /** The pool of the GOO-910 report: 15 parts, 19 mentions, and the general prompts. */
   const pool = (mentionOrder: GeneratedPrompt[]) => [...parts, ...mentionOrder, ...others, ...general];
 
   it('returns undefined for an empty list', () => {
@@ -350,13 +367,14 @@ describe('pickPrompt', () => {
       const id = pickPrompt(small, day)!.id;
       wins.set(id, (wins.get(id) ?? 0) + 1);
     }
+    const fair = 1 / small.length;
     const generalShare = general.reduce((sum, g) => sum + (wins.get(g.id) ?? 0), 0) / DAYS;
-    expect(generalShare).toBeGreaterThan(4 / 6 - 0.05);
-    expect(generalShare).toBeLessThan(4 / 6 + 0.05);
+    expect(generalShare).toBeGreaterThan(general.length * fair - 0.05);
+    expect(generalShare).toBeLessThan(general.length * fair + 0.05);
     for (const prompt of small) {
       const share = (wins.get(prompt.id) ?? 0) / DAYS;
-      expect(share).toBeGreaterThan(1 / 6 - 0.04);
-      expect(share).toBeLessThan(1 / 6 + 0.04);
+      expect(share).toBeGreaterThan(fair - 0.03);
+      expect(share).toBeLessThan(fair + 0.03);
     }
   });
 
@@ -383,34 +401,37 @@ describe('focus taxonomy', () => {
   });
 });
 
-describe('generatePrompts — onboarding seed fallback', () => {
+describe('generatePrompts — onboarding seed fallback (GOO-1115)', () => {
   const seed: PromptSeed = { firstPart: 'Inner Critic', focus: 'stress' };
+  const range = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i}`);
 
-  it('emits firstPart, then focus, then the general tail when parts/people are empty', () => {
+  it('emits the archetype set, then the focus set, then the general tail, with append-only ids', () => {
+    const ids = generatePrompts([], [], seed).map((p) => p.id);
+    expect(ids).toEqual([
+      ...range('seed:arch:inner-critic:', 8),
+      ...range('seed:focus:stress:', 8),
+      ...range('general:', GENERAL_PROMPTS.length),
+    ]);
+  });
+
+  it('uses the approved questions verbatim, the archetype never named', () => {
     const out = generatePrompts([], [], seed);
-    const ids = out.map((p) => p.id);
-
-    // Order: seed:part → seed:focus:* → general:*
-    expect(ids[0]).toBe('seed:part');
-    expect(ids.slice(1, 1 + FOCUS_TEMPLATES.stress.length)).toEqual(
-      FOCUS_TEMPLATES.stress.map((_, i) => `seed:focus:${i}`),
+    expect(out.find((p) => p.id === 'seed:arch:inner-critic:0')?.text).toBe(
+      'After your last small mistake, what were the first words in your head?',
     );
-    expect(ids.slice(-GENERAL_PROMPTS.length)).toEqual(
-      GENERAL_PROMPTS.map((_, i) => `general:${i}`),
-    );
+    expect(out.find((p) => p.id === 'seed:focus:stress:0')?.text).toBe(FOCUS_TEMPLATES.stress[0]);
+    expect(out.some((p) => /critic/i.test(p.text))).toBe(false);
+  });
 
-    // firstPart reuses PART_TEMPLATES[0] with the archetype label as the name.
-    expect(out.find((p) => p.id === 'seed:part')?.text).toContain('Inner Critic');
-    // focus prompts are the standalone FOCUS_TEMPLATES strings verbatim.
-    expect(out.find((p) => p.id === 'seed:focus:0')?.text).toBe(FOCUS_TEMPLATES.stress[0]);
+  it('keeps every seed subjectless, so the archetype never becomes a part', () => {
+    expect(generatePrompts([], [], seed).every((p) => p.subject === null && p.source === 'general')).toBe(true);
   });
 
   it('ignores the seed entirely when a real named part exists', () => {
     const out = generatePrompts([{ id: 'p1', name: 'the Manager' }], [], seed);
     expect(out.some((p) => p.id.startsWith('seed:'))).toBe(false);
     expect(out.find((p) => p.id === 'part:p1')?.text).toContain('the Manager');
-    // Exactly today's behavior: part prompt + general tail, no seed.
-    expect(out).toHaveLength(1 + GENERAL_PROMPTS.length);
+    expect(out).toHaveLength(1 + 4);
   });
 
   it('ignores the seed entirely when a real named person exists', () => {
@@ -419,47 +440,80 @@ describe('generatePrompts — onboarding seed fallback', () => {
     expect(out.find((p) => p.id === 'person:m1')?.text).toContain('Sam');
   });
 
-  it('emits only focus prompts when firstPart is null', () => {
+  it('gives Someone else (no first part) its own set', () => {
     const out = generatePrompts([], [], { firstPart: null, focus: 'relationships' });
-    expect(out.some((p) => p.id === 'seed:part')).toBe(false);
-    expect(out.filter((p) => p.id.startsWith('seed:focus:'))).toHaveLength(
-      FOCUS_TEMPLATES.relationships.length,
-    );
+    expect(out.filter((p) => p.id.startsWith('seed:arch:')).map((p) => p.id)).toEqual(range('seed:arch:someone-else:', 8));
+    expect(out.filter((p) => p.id.startsWith('seed:focus:')).map((p) => p.id)).toEqual(range('seed:focus:relationships:', 8));
   });
 
-  it('emits only the firstPart prompt when focus is null', () => {
+  it('emits no focus set when focus is null', () => {
     const out = generatePrompts([], [], { firstPart: 'The Withdrawer', focus: null });
-    expect(out.find((p) => p.id === 'seed:part')?.text).toContain('The Withdrawer');
+    expect(out.filter((p) => p.id.startsWith('seed:arch:withdrawer:'))).toHaveLength(8);
     expect(out.some((p) => p.id.startsWith('seed:focus:'))).toBe(false);
   });
 
-  it('emits no seed prompts when firstPart is blank and focus is null', () => {
-    const out = generatePrompts([], [], { firstPart: '   ', focus: null });
-    expect(out.every((p) => p.source === 'general' && p.id.startsWith('general:'))).toBe(true);
-    expect(out).toHaveLength(GENERAL_PROMPTS.length);
+  it('gives a blank or unknown first part the Someone else set', () => {
+    for (const answers of [{ firstPart: '   ', focus: 'self' as const }, { firstPart: 'The Planner', focus: null }]) {
+      const out = generatePrompts([], [], answers);
+      expect(out.filter((p) => p.id.startsWith('seed:arch:')).map((p) => p.id)).toEqual(range('seed:arch:someone-else:', 8));
+    }
+  });
+
+  // What the device reads before onboarding saves anything: not a Someone else answer.
+  it('emits no seed when neither answer was given', () => {
+    for (const firstPart of [null, '  ']) {
+      expect(generatePrompts([], [], { firstPart, focus: null }).map((p) => p.id)).toEqual(range('general:', GENERAL_PROMPTS.length));
+    }
   });
 
   it('ignores an explicit null seed (general prompts only)', () => {
     const out = generatePrompts([], [], null);
     expect(out).toHaveLength(GENERAL_PROMPTS.length);
-    expect(out.every((p) => p.source === 'general')).toBe(true);
+    expect(out.every((p) => p.source === 'general' && p.id.startsWith('general:'))).toBe(true);
   });
 
-  it('templates every focus key from FOCUS_TEMPLATES', () => {
+  it('takes every focus set from FOCUS_TEMPLATES', () => {
     (FOCUS_OPTIONS.map((o) => o.key) as FocusKey[]).forEach((focus) => {
       const out = generatePrompts([], [], { firstPart: null, focus });
-      expect(out.filter((p) => p.id.startsWith('seed:focus:')).map((p) => p.text)).toEqual([
-        ...FOCUS_TEMPLATES[focus],
-      ]);
+      expect(out.filter((p) => p.id.startsWith('seed:focus:')).map((p) => p.text)).toEqual([...FOCUS_TEMPLATES[focus]]);
     });
   });
 
   it('does not throw on an unknown focus key (corrupt/stale persisted value)', () => {
-    // A persisted focus that is not a known key must not crash the render — the
-    // defensive lookup drops focus prompts and still yields the general tail.
-    const out = generatePrompts([], [], { firstPart: null, focus: 'bogus' as FocusKey });
+    const out = generatePrompts([], [], { firstPart: 'Inner Critic', focus: 'bogus' as FocusKey });
     expect(out.some((p) => p.id.startsWith('seed:focus:'))).toBe(false);
-    expect(out).toHaveLength(GENERAL_PROMPTS.length);
+    expect(out).toHaveLength(8 + GENERAL_PROMPTS.length);
+    expect(generatePrompts([], [], { firstPart: null, focus: 'bogus' as FocusKey })).toHaveLength(GENERAL_PROMPTS.length);
+  });
+});
+
+// GOO-1115: 1.0.2 and 1.0.3 saved the chosen first question by its old id. It still has to open a
+// question rather than fall back to the day's pick.
+describe('findPromptById', () => {
+  const pool = generatePrompts([], [], { firstPart: 'The Perfectionist', focus: 'habits' });
+
+  it('finds a current id as it is', () => {
+    expect(findPromptById(pool, 'seed:focus:habits:5')?.id).toBe('seed:focus:habits:5');
+    expect(findPromptById(pool, 'general:9')?.id).toBe('general:9');
+  });
+
+  it("maps the old first-part id to the archetype set's first question", () => {
+    expect(findPromptById(pool, 'seed:part')?.id).toBe('seed:arch:perfectionist:0');
+  });
+
+  it('maps an old focus id to the same place in the focus set', () => {
+    expect(findPromptById(pool, 'seed:focus:0')?.id).toBe('seed:focus:habits:0');
+    expect(findPromptById(pool, 'seed:focus:1')?.id).toBe('seed:focus:habits:1');
+  });
+
+  it('keeps the old general ids, which are still general ids', () => {
+    for (let i = 0; i < 4; i += 1) expect(findPromptById(pool, `general:${i}`)?.text).toBe(GENERAL_PROMPTS[i]);
+  });
+
+  it('finds nothing for an id the pool cannot hold', () => {
+    expect(findPromptById(pool, 'general:99')).toBeUndefined();
+    expect(findPromptById(generatePrompts([], [], null), 'seed:part')).toBeUndefined();
+    expect(findPromptById(generatePrompts([], [], { firstPart: 'The Withdrawer', focus: null }), 'seed:focus:0')).toBeUndefined();
   });
 });
 

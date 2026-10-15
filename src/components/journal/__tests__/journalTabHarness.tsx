@@ -18,7 +18,7 @@ export function setState(patch: Record<string, unknown>) {
 }
 
 export const prompt = (id: string) => ({ id, text: `Prompt ${id}` });
-export const DEFAULT_DAILY = "What's asking for your attention right now?";
+export const DEFAULT_DAILY = "What's been taking up the most room in your head lately?";
 export const SPEAK_FREELY = 'Speak freely';
 
 /** Every prompt card's Record button, in list order. */

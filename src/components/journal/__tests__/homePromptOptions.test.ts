@@ -5,8 +5,10 @@ import {
   findPromptOption,
   answersOnce,
   firstQuestionChoice,
+  selectHomePrompts,
   DEFAULT_DAILY_PROMPT,
 } from '../homePromptOptions';
+import { EMPTY_SEED_HISTORY, starterQuestions } from '../seedRotation';
 import { generatePrompts, GENERAL_PROMPTS, type GeneratedPrompt, type PromptOption } from '../promptGenerator';
 import type { ReflectSubjectRef } from '../../../data/reflectSubject';
 import { localDayNumber } from '../../../utils/localDay';
@@ -29,7 +31,8 @@ describe('selectHomePromptOptions', () => {
     expect(out[1].subject).toEqual({ kind: 'part', id: 'p9' });
   });
 
-  it('falls back to the default text when nothing was generated', () => {
+  it("falls back to the general pool's first question when nothing was generated", () => {
+    expect(DEFAULT_DAILY_PROMPT).toBe(GENERAL_PROMPTS[0]);
     const out = selectHomePromptOptions({ serverPrompts: [], generated: [], localDay: 3, firstSession: null, answeredToday: [] });
     expect(out).toEqual([{ id: null, text: DEFAULT_DAILY_PROMPT, subject: null }]);
   });
@@ -80,7 +83,14 @@ describe('the first question chosen in onboarding', () => {
   });
 
   it('leaves the day\'s pick when the chosen question is no longer in the pool', () => {
-    expect(select('seed:part')).toEqual(select(undefined));
+    expect(select('general:99')).toEqual(select(undefined));
+    expect(select('seed:arch:withdrawer:0')).toEqual(select(undefined));
+  });
+
+  // GOO-1115: 1.0.2 and 1.0.3 saved the old ids.
+  it('still opens a question chosen by its old id', () => {
+    expect(select('seed:part').at(-1)?.text).toBe(generated.find((p) => p.id === 'seed:arch:someone-else:0')?.text);
+    expect(select('seed:focus:1').at(-1)?.text).toBe(generated.find((p) => p.id === 'seed:focus:stress:1')?.text);
   });
 
   it('is offered only for a profile that chose one, and only until the first take', () => {
@@ -88,6 +98,90 @@ describe('the first question chosen in onboarding', () => {
     expect(firstQuestionChoice({ firstQuestionId: 'general:2' }, 1)).toBeNull();
     expect(firstQuestionChoice({}, 0)).toBeNull();
     expect(firstQuestionChoice(null, 0)).toBeNull();
+  });
+});
+
+// GOO-1115: before a part or person is named, the daily question opens on onboarding's first card
+// and then rotates through the seed sets without repeating, from a history kept on the device.
+describe('selectHomePrompts and the seed history', () => {
+  const generated = generatePrompts([], [], { firstPart: 'Inner Critic', focus: 'self' });
+  const input = (localDay: number) => ({ serverPrompts: [], generated, localDay, firstSession: null, answeredToday: [] });
+
+  it("shows onboarding's first card on the first day, and records it", () => {
+    const { options, seedHistory } = selectHomePrompts({ ...input(20700), seedHistory: EMPTY_SEED_HISTORY });
+    const card = starterQuestions(generated, 20700)[0];
+    expect(options.at(-1)?.text).toBe(card.text);
+    expect(seedHistory.today).toEqual({ day: 20700, id: card.id });
+  });
+
+  it('moves on to a question not yet shown the next day', () => {
+    const first = selectHomePrompts({ ...input(20700), seedHistory: EMPTY_SEED_HISTORY });
+    const next = selectHomePrompts({ ...input(20701), seedHistory: first.seedHistory });
+    expect(next.options.at(-1)?.text).not.toBe(first.options.at(-1)?.text);
+    expect(next.seedHistory.today?.day).toBe(20701);
+  });
+
+  // Review of #GOO-1115: a pin that was never recorded let the chosen question come back on a
+  // later day, and opened the day after the first take on a fresh starter card.
+  it('records a chosen first question as shown and as the day’s question', () => {
+    const { options, seedHistory } = selectHomePrompts({ ...input(20700), seedHistory: EMPTY_SEED_HISTORY, firstQuestionId: 'general:5' });
+    expect(options.at(-1)?.text).toBe(GENERAL_PROMPTS[5]);
+    expect(seedHistory).toEqual({ shown: { archetype: [], focus: [], general: ['general:5'] }, today: { day: 20700, id: 'general:5' } });
+  });
+
+  it('records a pin saved by an earlier version under its current id', () => {
+    const { seedHistory } = selectHomePrompts({ ...input(20700), seedHistory: EMPTY_SEED_HISTORY, firstQuestionId: 'seed:focus:1' });
+    expect(seedHistory.shown.focus).toEqual(['seed:focus:self:1']);
+    expect(seedHistory.today).toEqual({ day: 20700, id: 'seed:focus:self:1' });
+  });
+
+  /** The daily question and history for each day in turn; the pin holds while `pinnedUntil` lasts. */
+  const days = (from: number, count: number, pin: string, pinnedUntil: number) => {
+    let seedHistory = EMPTY_SEED_HISTORY;
+    return Array.from({ length: count }, (_, i) => {
+      const day = from + i;
+      // The first take spends the pin: on the day it lands, the slot is already that day's question.
+      const firstQuestionId = day <= pinnedUntil ? pin : null;
+      const out = selectHomePrompts({ ...input(day), seedHistory, firstQuestionId });
+      seedHistory = out.seedHistory;
+      return { day, text: out.options.at(-1)!.text, seedHistory };
+    });
+  };
+
+  it('keeps a card-2 pin for the rest of the day the first take spends it, and never shows it again before its set runs out', () => {
+    const [, card2] = starterQuestions(generated, 20700);
+    expect(card2.id).toMatch(/^seed:focus:self:/);
+    const run = days(20700, 40, card2.id, 20700);
+    // The take lands on day 20700: the slot stays on the chosen question until midnight.
+    expect(selectHomePrompts({ ...input(20700), seedHistory: run[0].seedHistory }).options.at(-1)?.text).toBe(card2.text);
+    const focusTexts = generated.filter((p) => p.id.startsWith('seed:focus:')).map((p) => p.text);
+    const laterFocus = run.slice(1).map((r) => r.text).filter((t) => focusTexts.includes(t));
+    // The other seven focus questions come first.
+    expect(laterFocus.length).toBeGreaterThanOrEqual(7);
+    expect(laterFocus.slice(0, 7)).not.toContain(card2.text);
+    expect(new Set(laterFocus.slice(0, 7)).size).toBe(7);
+  });
+
+  it('records a pin held several days once, and rotates after it rather than opening on a starter card', () => {
+    const pin = 'seed:arch:inner-critic:2';
+    const run = days(20700, 6, pin, 20703);
+    const held = run[3].seedHistory;
+    expect(held.shown.archetype).toEqual([pin]);
+    expect(held.today).toEqual({ day: 20703, id: pin });
+    const next = run[4];
+    expect(next.seedHistory.today?.day).toBe(20704);
+    // Day 20704 is a focus day in the rotation (20704 % 3 === 1), not the starter card.
+    expect(next.seedHistory.today?.id).toMatch(/^seed:focus:self:/);
+  });
+
+  it('leaves the history alone once real parts replace the seed', () => {
+    const withPart = generatePrompts([{ id: 'p1', name: 'the Planner' }], [], { firstPart: 'Inner Critic', focus: 'self' });
+    const { seedHistory } = selectHomePrompts({ ...input(20700), generated: withPart, seedHistory: EMPTY_SEED_HISTORY });
+    expect(seedHistory).toBe(EMPTY_SEED_HISTORY);
+  });
+
+  it('reads an absent history as empty', () => {
+    expect(selectHomePrompts(input(20700)).options).toEqual(selectHomePrompts({ ...input(20700), seedHistory: EMPTY_SEED_HISTORY }).options);
   });
 });
 

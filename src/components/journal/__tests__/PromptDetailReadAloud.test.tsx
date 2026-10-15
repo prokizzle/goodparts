@@ -44,6 +44,7 @@ jest.mock('../../../services/onboardingProfile', () => ({
   getOnboardingProfile: jest.fn(),
   subscribeOnboardingProfile: () => () => {},
 }));
+jest.mock('../../../services/seedQuestionHistory', () => require('./promptDetailMocks').promptDetailModuleMocks.seedQuestionHistory());
 jest.mock('../../recording/RecordingProvider', () => ({
   useRecording: () => ({ ...mockRecordingStore(), beginRecord: mockBeginRecord }),
 }));

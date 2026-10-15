@@ -26,8 +26,9 @@ export interface OnboardingProfile {
   capturedForUid: string | null;
   /**
    * The starter question chosen on the last onboarding step (GOO-1109): a generated-prompt id
-   * (`seed:part`, `seed:focus:<i>`, `general:<i>`), never its text. Home shows it as the daily
-   * prompt until the first take (firstQuestionChoice). Absent when none was chosen.
+   * (`seed:arch:<slug>:<i>`, `seed:focus:<key>:<i>`, `general:<i>`), never its text. Home shows it
+   * as the daily prompt until the first take (firstQuestionChoice). Absent when none was chosen.
+   * The ids 1.0.2 and 1.0.3 saved (`seed:part`, `seed:focus:<i>`) still resolve (findPromptById).
    */
   firstQuestionId?: string;
 }

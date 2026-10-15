@@ -83,6 +83,11 @@ export const promptDetailModuleMocks = {
   // A real zustand store in the journal store's place, so a state change inside act re-renders
   // the screen the way the app's store does. The real module pulls in supabase-js and Firebase.
   journalStore: () => ({ useJournalStore: create(() => ({})) }),
+  // The seed question history (GOO-1115) reads native storage: an empty one, saved nowhere.
+  seedQuestionHistory: () => ({
+    getSeedHistory: async () => ({ shown: { archetype: [], focus: [], general: [] }, today: null }),
+    saveSeedHistory: async () => {},
+  }),
   onboardingProfile: () => ({
     getOnboardingProfile: jest.fn(),
     subscribeOnboardingProfile: () => () => {},

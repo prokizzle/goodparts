@@ -5,6 +5,7 @@ import { BASE_MS, DAY_MS, findDay, pinDay } from '../localDayFixture';
 // that pulls in supabase-js and Firebase. Nothing here reads either.
 jest.mock('../../src/store/journalStore', () => ({ useJournalStore: jest.fn() }));
 jest.mock('../../src/services/onboardingProfile', () => ({}));
+jest.mock('../../src/services/seedQuestionHistory', () => ({}));
 
 afterEach(() => {
   jest.restoreAllMocks();

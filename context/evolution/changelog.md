@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-10-15 — Deeper onboarding seed questions (GOO-1115)
+
+- The seed questions are Nick's approved 82-question pool, word for word (`seedQuestionPool.ts`):
+  eight per archetype (Someone else included), eight per focus, ten general. The old first-part
+  seed put the archetype into "What is X trying to protect you from?", naming a part before
+  extraction. No new question names one; a test holds every question to that.
+- Ids are append-only: `seed:arch:<slug>:<i>`, `seed:focus:<key>:<i>`, `general:<i>`. A first
+  question saved by 1.0.2 or 1.0.3 still opens one (`findPromptById`): `seed:part` opens the
+  archetype set's first question, `seed:focus:<i>` the same place in the focus set, and
+  `general:0..3` are still general ids, now with the new wording. `DEFAULT_DAILY_PROMPT` is
+  general 0.
+- Onboarding's three cards come one per slot, archetype, focus (general without one) and general,
+  each from the first 4 of its set, by day. Before, about 56% of days showed the same generic
+  first card whatever the answers. "Felt bigger than the moment" is never on that screen.
+- Home's daily question, until a part or person is named: onboarding's first card on the first
+  day, unless another card was chosen (that pin still holds until the first take). After that the
+  set turns by day and the question is one not yet shown in it, from a history of ids kept on the
+  device (`goodparts:seed-question-history`). A set starts over once all of it has been shown.
+  Nothing is recorded until that history has been read, and Home's options are not ready before.
+  A history storage cannot read is never written over. A chosen first question is recorded like
+  any day's question, so it holds the rest of the day the first take spends it, does not come back
+  before its set runs out, and the next day rotates instead of opening on a starter card.
+- A profile with neither answer (what the device reads before onboarding saves one) is no seed,
+  as before, so it never gets the Someone else set. All ten general questions apply only before
+  a part or person is named; after that the tail stays at general:0..3, so the daily pick names
+  one of the user's own parts or people as often as it did with the old four.
+- The "today's question" sub-copy is unchanged. The server seed prompt is a separate PR.
+  src-only: fingerprint unchanged.
+
 ## 2026-10-15 — GoodParts 1.0.3: the reworked onboarding ships in the store binary (GOO-1114)
 
 - New installs run the onboarding embedded in the binary. An OTA downloads on first launch but

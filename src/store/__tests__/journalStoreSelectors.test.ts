@@ -155,13 +155,15 @@ it('selectGeneratedPrompts weaves parts + mentions into a prompt library', () =>
 it('selectGeneratedPrompts seeds from the onboarding profile when no parts/mentions exist', () => {
   const state = makeState([], [], [], []);
   const prompts = selectGeneratedPrompts(state, { firstPart: 'Inner Critic', focus: 'stress' });
-  expect(prompts.some((p) => p.text.includes('Inner Critic'))).toBe(true);
+  expect(prompts.some((p) => p.id.startsWith('seed:arch:inner-critic:'))).toBe(true);
+  // GOO-1115: the seed questions never name the archetype.
+  expect(prompts.some((p) => p.text.includes('Critic'))).toBe(false);
 });
 
 it('selectGeneratedPrompts ignores the seed once a real part exists', () => {
   const state = makeState([], [], [{ id: 'p1', name: 'the Critic', roleCategory: 'manager' }], []);
   const prompts = selectGeneratedPrompts(state, { firstPart: 'Inner Critic', focus: 'stress' });
-  expect(prompts.some((p) => p.text.includes('Inner Critic'))).toBe(false);
+  expect(prompts.some((p) => p.id.startsWith('seed:'))).toBe(false);
   expect(prompts.some((p) => p.text.includes('the Critic'))).toBe(true);
 });
 

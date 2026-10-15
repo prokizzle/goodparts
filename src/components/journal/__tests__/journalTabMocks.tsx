@@ -175,6 +175,11 @@ export const journalTabModuleMocks = {
     const actual = jest.requireActual('../../../hooks/useHomePromptOptions');
     return { ...actual, useHomePromptOptions: actual.useHomePromptOptionsSource };
   },
+  // The seed question history (GOO-1115) reads native storage: an empty one, saved nowhere.
+  seedQuestionHistory: () => ({
+    getSeedHistory: async () => ({ shown: { archetype: [], focus: [], general: [] }, today: null }),
+    saveSeedHistory: async () => {},
+  }),
   onboardingProfile: () => ({
     getOnboardingProfile: jest.fn().mockResolvedValue(null),
     subscribeOnboardingProfile: () => () => {},

@@ -5,7 +5,9 @@ import { selectDisplayEntries, selectGeneratedPrompts } from '../store/journalSt
 import { onboardingSeedFor } from '../store/onboardingSeedGate';
 import { clearFirstQuestionChoice, getOnboardingProfile, subscribeOnboardingProfile, type OnboardingProfile } from '../services/onboardingProfile';
 import { filterRecordAnswerablePrompts, withoutPendingTakePrompts, type PromptOption } from '../components/journal/promptGenerator';
-import { firstQuestionChoice, promptOptionKey, selectHomePromptOptions, subjectsAnsweredToday } from '../components/journal/homePromptOptions';
+import { firstQuestionChoice, promptOptionKey, selectHomePrompts, subjectsAnsweredToday } from '../components/journal/homePromptOptions';
+import { EMPTY_SEED_HISTORY, type SeedHistory } from '../components/journal/seedRotation';
+import { getSeedHistory, saveSeedHistory } from '../services/seedQuestionHistory';
 import { knownLivedTakes } from '../data/entryProvenance';
 import { firstSessionPrompt } from '../components/journal/firstSessionPrompt';
 import { localDayNumber, msUntilNextLocalDay } from '../utils/localDay';
@@ -17,7 +19,7 @@ export { localDayNumber, msUntilNextLocalDay };
 export interface HomePromptOptions {
   /** One per home card, in the card order (see useHomePromptOptionsSource). */
   options: PromptOption[];
-  /** True after the account's onboarding seed read has settled. */
+  /** True after the account's onboarding seed read and the seed history read have settled. */
   ready: boolean;
 }
 
@@ -115,6 +117,22 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
     void getOnboardingProfile().then(settle, () => settle(null));
   }, [seedUid]);
 
+  // The seed questions Home has shown on this device (GOO-1115), null until read. Nothing is
+  // recorded before the read lands, or a pick from an empty history would overwrite the real one;
+  // and nothing at all when the read failed, for the same reason (`saves` false). The day's pick is
+  // still held in memory then.
+  const [seedHistoryState, setSeedHistoryState] = useState<{ history: SeedHistory; saves: boolean } | null>(null);
+  useEffect(() => {
+    let active = true;
+    void getSeedHistory().then((history) => {
+      if (active) setSeedHistoryState(history ? { history, saves: true } : { history: EMPTY_SEED_HISTORY, saves: false });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const seedHistory = seedHistoryState?.history ?? null;
+
   // A prompt drawn from the user's own parts + people (or the onboarding seed when none
   // exist yet), rotating once per local day.
   const seedForUid = useJournalStore((s) => onboardingSeedFor(onboardingSeed, s.uid));
@@ -164,7 +182,23 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
   useEffect(() => {
     if (choiceSpent) void clearFirstQuestionChoice();
   }, [choiceSpent]);
-  const options = selectHomePromptOptions({ serverPrompts, generated, localDay, firstSession, answeredToday, firstQuestionId });
+  const { options, seedHistory: nextSeedHistory } = selectHomePrompts({
+    serverPrompts,
+    generated,
+    localDay,
+    firstSession,
+    answeredToday,
+    firstQuestionId,
+    seedHistory: seedHistory ?? EMPTY_SEED_HISTORY,
+  });
+  // A new day's seed question is kept on the device, so tomorrow's goes on to one not yet shown.
+  // The same object comes back when there is nothing new, so this settles after one write.
+  useEffect(() => {
+    if (seedHistoryState === null || nextSeedHistory === seedHistoryState.history) return;
+    setSeedHistoryState({ history: nextSeedHistory, saves: seedHistoryState.saves });
+    if (seedHistoryState.saves) void saveSeedHistory(nextSeedHistory);
+  }, [seedHistoryState, nextSeedHistory]);
+  const ready = onboardingSeedReady && seedHistory !== null;
   useEffect(() => {
     try {
       const { getAppLock } = require('../services/appLockPreferences') as typeof import('../services/appLockPreferences');
@@ -184,10 +218,10 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
     const daily = options[options.length - 1];
     try {
       const { updateCuriosityWidgetPrompt } = require('../services/curiosityWidget') as typeof import('../services/curiosityWidget');
-      updateCuriosityWidgetPrompt(onboardingSeedReady && daily ? { key: promptOptionKey(daily), text: daily.text } : null);
+      updateCuriosityWidgetPrompt(ready && daily ? { key: promptOptionKey(daily), text: daily.text } : null);
     } catch {
       // A build without the widget extension remains usable.
     }
-  }, [onboardingSeedReady, options]);
-  return { options, ready: onboardingSeedReady };
+  }, [ready, options]);
+  return { options, ready };
 }

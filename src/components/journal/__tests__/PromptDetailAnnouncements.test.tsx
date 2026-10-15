@@ -16,6 +16,7 @@ jest.mock('../../../theme/ThemeContext', () => require('./promptDetailMocks').pr
 jest.mock('../../GoodPartsIcon', () => require('./promptDetailMocks').promptDetailModuleMocks.goodPartsIcon());
 jest.mock('../../../store/journalStore', () => require('./promptDetailMocks').promptDetailModuleMocks.journalStore());
 jest.mock('../../../services/onboardingProfile', () => require('./promptDetailMocks').promptDetailModuleMocks.onboardingProfile());
+jest.mock('../../../services/seedQuestionHistory', () => require('./promptDetailMocks').promptDetailModuleMocks.seedQuestionHistory());
 jest.mock('../../recording/RecordingProvider', () => require('./promptDetailMocks').promptDetailModuleMocks.recordingProvider());
 jest.mock('../../../services/recording', () => require('./promptDetailMocks').promptDetailModuleMocks.recordingService());
 jest.mock('../../../hooks/usePermissions', () => require('./promptDetailMocks').promptDetailModuleMocks.permissions());

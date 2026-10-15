@@ -10,7 +10,10 @@ import { getOnboardingProfile, saveOnboardingProfile, type OnboardingProfile } f
 import { findPromptOption, selectHomePromptOptions } from '../../components/journal/homePromptOptions';
 import { firstSessionPrompt } from '../../components/journal/firstSessionPrompt';
 import * as appLockPreferences from '../../services/appLockPreferences';
-import { filterRecordAnswerablePrompts, generatePrompts, type PromptSeed } from '../../components/journal/promptGenerator';
+import { filterRecordAnswerablePrompts, generatePrompts, GENERAL_PROMPTS, type PromptSeed } from '../../components/journal/promptGenerator';
+import { onboardingPreviewPrompts } from '../../components/onboarding/onboardingPreviewPrompts';
+import { EMPTY_SEED_HISTORY } from '../../components/journal/seedRotation';
+import * as seedHistoryModule from '../../services/seedQuestionHistory';
 
 // A real zustand store in the journal store's place, so a state change re-renders the hook
 // the way the app's store does. The real module pulls in supabase-js and Firebase.
@@ -429,5 +432,80 @@ describe('useHomePromptOptions', () => {
 
     await unmount();
     expect(remove).toHaveBeenCalledTimes(1);
+  });
+});
+
+// GOO-1115: before a part or person is named, the daily question opens on onboarding's first card,
+// then goes through each seed set without repeating, from a history kept on the device.
+describe('the seed question history', () => {
+  const { getSeedHistory, saveSeedHistory } = seedHistoryModule;
+
+  it("opens on onboarding's first card, records it, and moves to a question not yet shown the next day", async () => {
+    const { now, day } = findDay(() => true);
+    jest.useFakeTimers({ now });
+    mockGetProfile.mockResolvedValue(seedFor('u1'));
+    const { result } = await renderOptions();
+    await act(async () => {});
+    const first = result.current.options.at(-1)!.text;
+    expect(first).toBe(onboardingPreviewPrompts(seedFor('u1'), now)[0].text);
+    expect((await getSeedHistory())?.today?.day).toBe(day);
+
+    await act(async () => {
+      jest.advanceTimersByTime(msUntilNextLocalDay(now));
+    });
+    const stored = await getSeedHistory();
+    expect(stored?.today?.day).toBe(day + 1);
+    expect(result.current.options.at(-1)!.text).toBe(
+      generatePrompts([], [], seedFor('u1')).find((p) => p.id === stored?.today?.id)?.text,
+    );
+    expect(result.current.options.at(-1)!.text).not.toBe(first);
+  });
+
+  it("keeps the day's question after a relaunch", async () => {
+    const day = pinDay(() => true);
+    await saveSeedHistory({ ...EMPTY_SEED_HISTORY, shown: { ...EMPTY_SEED_HISTORY.shown, general: ['general:8'] }, today: { day, id: 'general:8' } });
+    mockGetProfile.mockResolvedValue(seedFor('u1'));
+    const { result } = await renderOptions();
+    await act(async () => {});
+    expect(result.current.options.at(-1)!.text).toBe(GENERAL_PROMPTS[8]);
+  });
+
+  it('is not ready, and records nothing, until the history has been read', async () => {
+    pinDay(() => true);
+    mockGetProfile.mockResolvedValue(seedFor('u1'));
+    const read = deferred<Awaited<ReturnType<typeof getSeedHistory>>>();
+    jest.spyOn(seedHistoryModule, 'getSeedHistory').mockReturnValue(read.promise);
+    const save = jest.spyOn(seedHistoryModule, 'saveSeedHistory');
+    const { result } = await renderOptions();
+    await act(async () => {});
+    expect(result.current.ready).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+
+    await act(async () => read.resolve(EMPTY_SEED_HISTORY));
+    expect(result.current.ready).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a history read that lands after the provider unmounted', async () => {
+    pinDay(() => true);
+    const read = deferred<Awaited<ReturnType<typeof getSeedHistory>>>();
+    jest.spyOn(seedHistoryModule, 'getSeedHistory').mockReturnValue(read.promise);
+    const save = jest.spyOn(seedHistoryModule, 'saveSeedHistory');
+    const { unmount } = await renderOptions();
+    await unmount();
+    await act(async () => read.resolve(EMPTY_SEED_HISTORY));
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('shows a daily question but saves nothing over a history it could not read', async () => {
+    pinDay(() => true);
+    mockGetProfile.mockResolvedValue(seedFor('u1'));
+    jest.spyOn(seedHistoryModule, 'getSeedHistory').mockResolvedValue(null);
+    const save = jest.spyOn(seedHistoryModule, 'saveSeedHistory');
+    const { result } = await renderOptions();
+    await act(async () => {});
+    expect(result.current.ready).toBe(true);
+    expect(result.current.options.at(-1)?.text).toBeTruthy();
+    expect(save).not.toHaveBeenCalled();
   });
 });

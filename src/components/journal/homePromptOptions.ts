@@ -1,6 +1,7 @@
 import {
   buildPromptOptions,
   filterRecordAnswerablePrompts,
+  findPromptById,
   pickPrompt,
   type GeneratedPrompt,
   type PromptOption,
@@ -8,9 +9,11 @@ import {
 } from './promptGenerator';
 import type { ReflectSubjectRef } from '../../data/reflectSubject';
 import { localDayNumber } from '../../utils/localDay';
+import { GENERAL_QUESTIONS } from './seedQuestionPool';
+import { EMPTY_SEED_HISTORY, pickSeedDaily, type SeedHistory } from './seedRotation';
 
-/** The daily prompt when nothing could be generated, not even a general one. */
-export const DEFAULT_DAILY_PROMPT = "What's asking for your attention right now?";
+/** The daily prompt when nothing could be generated, not even a general one: general question 0. */
+export const DEFAULT_DAILY_PROMPT = GENERAL_QUESTIONS[0];
 
 type ServerPromptLike = PromptOptionSource & { type: string };
 
@@ -27,6 +30,8 @@ export interface HomePromptInput {
   answeredToday: readonly ReflectSubjectRef[];
   /** `firstQuestionChoice(...)`: the starter question picked in onboarding, pinned as the day's pick. */
   firstQuestionId?: string | null;
+  /** The seed questions already shown on this device (GOO-1115); absent reads as none. */
+  seedHistory?: SeedHistory;
 }
 
 /**
@@ -78,23 +83,41 @@ function withoutAnsweredSubjects(
 }
 
 /**
- * Builds the home tab's prompt options. It runs once for the whole app, in
- * HomePromptOptionsProvider (useHomePromptOptionsSource), and home and the prompt detail screen
- * both read that one result, so a key resolves to the same option on both. The daily prompt is
- * picked from `generated` by `localDay` (pickPrompt), which does not depend on the pool's order:
- * the pick changes at local midnight, when its subject is answered (`answeredToday`), when it
- * leaves the pool, or when a prompt that outranks it joins (the onboarding seed arriving, a new
- * part or mention). A frequency change or a tie returned the other way round moves nothing.
+ * Builds the home tab's prompt options, with the seed history after the day's pick. It runs once
+ * for the whole app, in HomePromptOptionsProvider (useHomePromptOptionsSource), and home and the
+ * prompt detail screen both read that one result, so a key resolves to the same option on both.
+ *
+ * The daily prompt, in order of precedence:
+ * - the starter question chosen in onboarding, until the first take (an id saved by 1.0.2 or 1.0.3
+ *   still resolves, findPromptById);
+ * - while the pool holds the onboarding seed, the seed rotation (pickSeedDaily, GOO-1115):
+ *   onboarding's first card on the first day, then a question not yet shown, from a set that turns
+ *   by day;
+ * - otherwise the pick from `generated` by `localDay` (pickPrompt), which does not depend on the
+ *   pool's order: it changes at local midnight, when its subject is answered (`answeredToday`), when
+ *   it leaves the pool, or when a prompt that outranks it joins (a new part or mention). A
+ *   frequency change or a tie returned the other way round moves nothing.
+ *
+ * `seedHistory` comes back as the same object when the pick recorded nothing new.
  */
-export function selectHomePromptOptions(input: HomePromptInput): PromptOption[] {
+export function selectHomePrompts(input: HomePromptInput): { options: PromptOption[]; seedHistory: SeedHistory } {
+  const history = input.seedHistory ?? EMPTY_SEED_HISTORY;
   const pool = withoutAnsweredSubjects(input.generated, input.answeredToday);
-  // A chosen question no longer in the pool (real parts have replaced the seed) leaves the day's pick.
-  const day = pool.find((p) => p.id === input.firstQuestionId) ?? pickPrompt(pool, input.localDay);
-  return buildPromptOptions(
+  const chosen = input.firstQuestionId ? findPromptById(pool, input.firstQuestionId) : undefined;
+  // A chosen question is recorded in the seed history too, so it is not offered again too soon.
+  const rotated = pickSeedDaily(pool, input.localDay, history, chosen);
+  const day = rotated?.prompt ?? chosen ?? pickPrompt(pool, input.localDay);
+  const options = buildPromptOptions(
     filterRecordAnswerablePrompts(input.serverPrompts),
     day ? { text: day.text, subject: day.subject } : { text: DEFAULT_DAILY_PROMPT, subject: null },
     input.firstSession,
   );
+  return { options, seedHistory: rotated?.history ?? history };
+}
+
+/** selectHomePrompts' options alone, for a caller that keeps no seed history. */
+export function selectHomePromptOptions(input: HomePromptInput): PromptOption[] {
+  return selectHomePrompts(input).options;
 }
 
 /**

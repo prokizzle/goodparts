@@ -1,43 +1,47 @@
 import { localDayNumber } from '../../../utils/localDay';
-import { pickPrompt, generatePrompts, type PromptSeed } from '../../journal/promptGenerator';
+import { generatePrompts, type PromptSeed } from '../../journal/promptGenerator';
+import { selectHomePromptOptions, findPromptOption } from '../../journal/homePromptOptions';
+import { starterQuestions } from '../../journal/seedRotation';
 import { onboardingPreviewPrompts } from '../onboardingPreviewPrompts';
 
 describe('onboardingPreviewPrompts', () => {
   const now = new Date(2026, 9, 4, 12).getTime();
 
-  it("puts the same seeded daily question Home will choose for the local day first", () => {
+  it('shows the three starter questions for the answers and the local day, by id and text', () => {
     const seed: PromptSeed = { firstPart: 'The Perfectionist', focus: 'stress' };
-    const expected = pickPrompt(generatePrompts([], [], seed), localDayNumber(now));
-    const previews = onboardingPreviewPrompts(seed, now);
+    const expected = starterQuestions(generatePrompts([], [], seed), localDayNumber(now)).map(({ id, text }) => ({ id, text }));
 
-    expect(previews).toHaveLength(3);
-    expect(previews[0]).toEqual({ id: expected?.id, text: expected?.text });
-    expect(new Set(previews.map((q) => q.id)).size).toBe(previews.length);
+    expect(onboardingPreviewPrompts(seed, now)).toEqual(expected);
+    expect(expected.map((q) => q.id)).toEqual([
+      expect.stringMatching(/^seed:arch:perfectionist:/),
+      expect.stringMatching(/^seed:focus:stress:/),
+      expect.stringMatching(/^general:/),
+    ]);
   });
 
-  it('shows starter prompts based on the onboarding answers', () => {
-    const previews = onboardingPreviewPrompts({ firstPart: 'The Perfectionist', focus: 'stress' }, now);
-
-    expect(previews.map((q) => q.text)).toEqual(expect.arrayContaining([
-      'What is The Perfectionist trying to protect you from?',
-      'What is weighing on you most heavily right now?',
-    ]));
+  // Card 1 is labelled TODAY'S QUESTION, so it has to be what Home shows that day.
+  it("puts the question Home shows on the first day first", () => {
+    for (const seed of [
+      { firstPart: 'Inner Critic', focus: 'habits' as const },
+      { firstPart: null, focus: 'stress' as const },
+    ]) {
+      const homeDaily = findPromptOption(
+        selectHomePromptOptions({
+          serverPrompts: [],
+          generated: generatePrompts([], [], seed),
+          localDay: localDayNumber(now),
+          firstSession: null,
+          answeredToday: [],
+        }),
+        'daily',
+      );
+      expect(onboardingPreviewPrompts(seed, now)[0].text).toBe(homeDaily?.text);
+    }
   });
 
-  it('uses general daily questions when onboarding has no saved answer yet', () => {
-    const seed: PromptSeed = { firstPart: null, focus: null };
-    const expected = pickPrompt(generatePrompts([], [], seed), localDayNumber(now));
-
-    expect(onboardingPreviewPrompts(seed, now)).toEqual(
-      [expected, ...generatePrompts([], [], seed).filter((prompt) => prompt.id !== expected?.id).slice(0, 2)]
-        .map((prompt) => ({ id: prompt?.id, text: prompt?.text })),
-    );
-  });
-
-  it('keeps the first question stable during a local day', () => {
+  it('keeps the cards stable during a local day', () => {
     const seed: PromptSeed = { firstPart: null, focus: 'relationships' };
-
-    expect(onboardingPreviewPrompts(seed, now + 60_000)[0]).toEqual(onboardingPreviewPrompts(seed, now)[0]);
+    expect(onboardingPreviewPrompts(seed, now + 60_000)).toEqual(onboardingPreviewPrompts(seed, now));
   });
 
   it('uses the current local day when no timestamp is supplied', () => {
