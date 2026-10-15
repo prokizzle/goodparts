@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-10-15 — The delete dialog names only GoodParts and Simple Rituals (GOO-1100)
+
+- The signed-in dialog's opening is now Nick's approved wording (2026-10-15): it names GoodParts and
+  Simple Rituals, and says data Simple Rituals keeps in its own storage is not affected. It no longer
+  names BecomingOne or Shanks Awareness Training, which are anonymous-only (BOI-42, SAT-139) and so
+  never share a GoodParts account. Everything from "Backup copies are erased within six months." on
+  is unchanged, and so is the signed-out dialog.
+- `src/data/account-deletion-scope.json` is regenerated: both apps are marked `inGoodPartsDialog:
+  false`, and BecomingOne `keepsDataOnDeviceOnly`. The copy test names only the apps the dialog
+  should name and fails if it names one marked false. src-only: fingerprint unchanged.
+
 ## 2026-10-15 — Back works on a question screen with nothing under it (GOO-1113)
 
 - Onboarding's **Start with this question** finishes with `router.replace('/prompt/daily')`, so the

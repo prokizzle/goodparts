@@ -100,15 +100,26 @@ describe('both variants', () => {
 describe('deleteAccountCopy — whole-account scope (GOO-849)', () => {
   const { dialogMessage } = deleteAccountCopy(true);
   // A clause is the unit an app's nouns and qualifier have to share: a noun elsewhere in the
-  // message may belong to a different app (BecomingOne and Shanks both hold "reflections").
+  // message may belong to a different app.
   const clauses = dialogMessage.split(/;|\. /);
   const clauseNaming = (app: string) => clauses.find((clause) => clause.includes(app));
+  // GOO-1100: BecomingOne and Shanks are anonymous-only (BOI-42, SAT-139), so a GoodParts account
+  // can never be one of theirs. delete_account still clears their tables, but the dialog names
+  // only the apps that can share this account.
+  const named = accountDeletionScope.apps.filter((app) => app.inGoodPartsDialog !== false);
+  const unnamed = accountDeletionScope.apps.filter((app) => app.inGoodPartsDialog === false);
 
   it('says the whole Feeling Mindful account goes, not only GoodParts', () => {
     expect(dialogMessage).toMatch(/Feeling Mindful account/);
   });
 
-  it.each(accountDeletionScope.apps.map((app) => [app.app, app] as const))(
+  it('opens with the wording Nick approved on 2026-10-15 (GOO-1100)', () => {
+    expect(dialogMessage.startsWith(
+      'This permanently deletes your Feeling Mindful account and everything saved to it: your GoodParts entries, parts, the people you have mentioned, and your insights; and any rituals and completion history saved to this account in Simple Rituals. Data Simple Rituals keeps in its own storage is not affected; delete it in that app. Backup copies are erased within six months.',
+    )).toBe(true);
+  });
+
+  it.each(named.map((app) => [app.app, app] as const))(
     'names %s and everything it holds, in the same clause',
     (_name, app) => {
       const clause = clauseNaming(app.app);
@@ -119,33 +130,30 @@ describe('deleteAccountCopy — whole-account scope (GOO-849)', () => {
     },
   );
 
+  it('names only GoodParts and Simple Rituals', () => {
+    expect(named.map((app) => app.app)).toEqual(['GoodParts', 'Simple Rituals']);
+  });
+
+  it('leaves out the anonymous-only apps, which cannot share a GoodParts account', () => {
+    expect(unnamed.map((app) => app.app)).toEqual(['BecomingOne', 'Shanks Awareness Training']);
+    for (const app of unnamed) {
+      expect(dialogMessage).not.toContain(app.app);
+    }
+  });
+
   it('claims another app only for what was saved to this account', () => {
-    // The shipped BecomingOne and Simple Rituals builds keep their data in Firebase, which
-    // delete_account never reaches; only rows saved under this Supabase account cascade.
-    const qualified = accountDeletionScope.apps.filter((a) => a.onlyWhatWasSavedToThisAccount);
-    expect(qualified.map((a) => a.app).sort()).toEqual(
-      accountDeletionScope.apps.filter((a) => a.app !== 'GoodParts').map((a) => a.app).sort(),
-    );
-    for (const app of qualified.filter((a) => !a.keepsDataOnDeviceOnly)) {
+    // Simple Rituals' shipped build keeps its data in Firebase, which delete_account never
+    // reaches; only rows saved under this Supabase account cascade.
+    for (const app of named.filter((a) => a.app !== 'GoodParts')) {
+      expect(app.onlyWhatWasSavedToThisAccount).toBe(true);
       expect(clauseNaming(app.app)).toContain('saved to this account');
     }
   });
 
-  // SAT-135. Shanks keeps reflections and meditation history on the phone and never writes them
-  // to the account, so the delete has none of them to take: the dialog says where they are.
-  it('says an app that keeps its data on the phone has none of it in the account', () => {
-    const onDevice = accountDeletionScope.apps.filter((a) => a.keepsDataOnDeviceOnly);
-    expect(onDevice.map((a) => a.app)).toEqual(['Shanks Awareness Training']);
-    for (const app of onDevice) {
-      const clause = clauseNaming(app.app);
-      expect(clause).toContain('only on your phone');
-      expect(clause).not.toContain('saved to this account');
+  it('says data an app keeps in its own storage is not affected, naming the app', () => {
+    for (const app of named.filter((a) => a.keepsDataElsewhere)) {
+      expect(dialogMessage).toContain(`Data ${app.app} keeps in its own storage is not affected; delete it in that app.`);
     }
-  });
-
-  it('says data those apps keep in their own storage is not affected', () => {
-    expect(dialogMessage).toMatch(/data those apps keep in their own storage is not affected/i);
-    expect(dialogMessage).toMatch(/delete it in that app/i);
   });
 
   it('is honest that backups outlive the delete, for as long as the policy says', () => {
