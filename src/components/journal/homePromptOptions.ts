@@ -25,6 +25,18 @@ export interface HomePromptInput {
   firstSession: PromptOption | null;
   /** `subjectsAnsweredToday(...)`: the parts and people the day's pick must not name again. */
   answeredToday: readonly ReflectSubjectRef[];
+  /** `firstQuestionChoice(...)`: the starter question picked in onboarding, pinned as the day's pick. */
+  firstQuestionId?: string | null;
+}
+
+/**
+ * The starter question chosen on onboarding's last step (GOO-1109), or null. It stands in for the
+ * day's pick only until the first take: "Start with this question" opens `/prompt/daily`, so the
+ * daily slot has to hold the chosen question, and after that first answer the pick rotates as usual.
+ */
+export function firstQuestionChoice(profile: { firstQuestionId?: string } | null, livedTakeCount: number): string | null {
+  if (livedTakeCount > 0) return null;
+  return profile?.firstQuestionId ?? null;
 }
 
 const subjectKey = (subject: ReflectSubjectRef) => `${subject.kind}:${subject.id}`;
@@ -75,7 +87,9 @@ function withoutAnsweredSubjects(
  * part or mention). A frequency change or a tie returned the other way round moves nothing.
  */
 export function selectHomePromptOptions(input: HomePromptInput): PromptOption[] {
-  const day = pickPrompt(withoutAnsweredSubjects(input.generated, input.answeredToday), input.localDay);
+  const pool = withoutAnsweredSubjects(input.generated, input.answeredToday);
+  // A chosen question no longer in the pool (real parts have replaced the seed) leaves the day's pick.
+  const day = pool.find((p) => p.id === input.firstQuestionId) ?? pickPrompt(pool, input.localDay);
   return buildPromptOptions(
     filterRecordAnswerablePrompts(input.serverPrompts),
     day ? { text: day.text, subject: day.subject } : { text: DEFAULT_DAILY_PROMPT, subject: null },

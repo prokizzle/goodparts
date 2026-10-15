@@ -36,8 +36,8 @@ export interface OnboardingFlowActions {
   selectFirstPart: (firstPart: string | null) => void;
   /** Capture the focus seed and advance to the first-recording bridge. */
   selectFocus: (focus: FocusKey) => void;
-  /** Finish onboarding and open the first personalized prompt. */
-  startFirstPrompt: () => void;
+  /** Finish onboarding and open the chosen starter question, by its generated-prompt id (GOO-1109). */
+  startFirstPrompt: (questionId: string) => void;
   /** Finish onboarding and open Home without starting a recording. */
   exploreJournal: () => void;
   /** Finish onboarding and open Bring in past writing: a no-microphone seed (GOO-621, GOO-784). */
@@ -98,7 +98,7 @@ export function useOnboardingFlow(onComplete?: () => void): {
 
   // The two onboarding answers, held in a ref so finishOnboarding reads the latest
   // values. These seed the first prompts only — firstPart NEVER becomes a real IFS part.
-  const answersRef = useRef<{ firstPart: string | null; focus: FocusKey | null }>({
+  const answersRef = useRef<{ firstPart: string | null; focus: FocusKey | null; firstQuestionId?: string }>({
     firstPart: null,
     focus: null,
   });
@@ -208,7 +208,11 @@ export function useOnboardingFlow(onComplete?: () => void): {
     trackOnboardingStepCompleted(stepKeyAt(step));
     finishOnboarding(destination);
   }, [step, finishOnboarding]);
-  const startFirstPrompt = useCallback(() => finishFromLastStep('/prompt/daily'), [finishFromLastStep]);
+  // The chosen question is saved with the answers, and Home's daily slot holds it (GOO-1109).
+  const startFirstPrompt = useCallback((questionId: string) => {
+    answersRef.current = { ...answersRef.current, firstQuestionId: questionId };
+    finishFromLastStep('/prompt/daily');
+  }, [finishFromLastStep]);
   const exploreJournal = useCallback(() => finishFromLastStep('/journal'), [finishFromLastStep]);
   const importPastWriting = useCallback(() => finishFromLastStep('/import'), [finishFromLastStep]);
 

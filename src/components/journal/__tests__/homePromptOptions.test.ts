@@ -4,6 +4,7 @@ import {
   promptOptionKey,
   findPromptOption,
   answersOnce,
+  firstQuestionChoice,
   DEFAULT_DAILY_PROMPT,
 } from '../homePromptOptions';
 import { generatePrompts, GENERAL_PROMPTS, type GeneratedPrompt, type PromptOption } from '../promptGenerator';
@@ -62,6 +63,31 @@ describe('selectHomePromptOptions', () => {
 
       expect(select(lead).map((o) => o.id)).toEqual(['s4', 's1', 's3', null]);
     });
+  });
+});
+
+// GOO-1109: the starter question chosen in onboarding is the day's card until the first take.
+describe('the first question chosen in onboarding', () => {
+  const generated = generatePrompts([], [], { firstPart: null, focus: 'stress' });
+  const select = (firstQuestionId: string | null | undefined) =>
+    selectHomePromptOptions({ serverPrompts: [], generated, localDay: 5, firstSession: null, answeredToday: [], firstQuestionId });
+
+  it('is the daily prompt in place of the day\'s own pick', () => {
+    const dayPick = select(null).at(-1)!;
+    const chosen = generated.find((p) => p.text !== dayPick.text)!;
+    expect(select(chosen.id).at(-1)).toEqual({ id: null, text: chosen.text, subject: null });
+    expect(promptOptionKey(select(chosen.id).at(-1)!)).toBe('daily');
+  });
+
+  it('leaves the day\'s pick when the chosen question is no longer in the pool', () => {
+    expect(select('seed:part')).toEqual(select(undefined));
+  });
+
+  it('is offered only for a profile that chose one, and only until the first take', () => {
+    expect(firstQuestionChoice({ firstQuestionId: 'general:2' }, 0)).toBe('general:2');
+    expect(firstQuestionChoice({ firstQuestionId: 'general:2' }, 1)).toBeNull();
+    expect(firstQuestionChoice({}, 0)).toBeNull();
+    expect(firstQuestionChoice(null, 0)).toBeNull();
   });
 });
 

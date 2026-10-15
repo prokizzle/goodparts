@@ -52,10 +52,14 @@ on that launch. This network work never delays completion; the existing seed gat
 account ownership, returning users and already-seeded answers.
 
 **The first recording is invited, not required.** The last screen shows today's
-locally generated daily question first, followed by two examples from the same
-starter pool. Starting with today's question completes onboarding, persists the
-answers and opens the real prompt screen; the user still chooses when to tap
-Record. Exploring first also completes onboarding to Home. Recording,
+locally generated daily question first, followed by two more from the same
+starter pool. The three cards are a radio group (GOO-1109): today's question is
+selected by default, a tap selects another, and the selected card shows a check
+mark and an accent border. **Start with this question** completes onboarding,
+persists the answers with the chosen question's generated-prompt id (never its
+text) and opens the real prompt screen on that question; the user still chooses
+when to tap Record. Home keeps the chosen question as the daily prompt until the
+first take, then the daily pick rotates as before. Exploring first also completes onboarding to Home. Recording,
 transcription and analysis are never a condition for app access.
 
 **Past writing can be brought in from the last screen.** On the Supabase backend it also

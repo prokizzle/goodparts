@@ -7,7 +7,7 @@ import { isNativeSignInActive, redeemPendingMergeClaim } from '../supabase/auth'
 import { ensureBoundOnLaunch } from '../supabase/ensureBoundOnLaunch';
 import { startOwedBoundSessionRefresh } from '../supabase/sessionBind';
 import * as sb from '../supabase/journal';
-import { getOnboardingProfile, saveOnboardingProfile } from '../services/onboardingProfile';
+import { getOnboardingProfile, updateOnboardingProfile } from '../services/onboardingProfile';
 import { shouldSeedPrompts } from './onboardingSeedGate';
 import { deferSeedUntilGranted } from './seedGrantGate';
 import { collectionGrantStatus, requireCollectionGrant } from '../services/collectionGrant';
@@ -523,10 +523,17 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         return;
       }
       if (stored.capturedForUid === null) {
-        await saveOnboardingProfile(profile);
+        // Only the owner field, on the profile as it stands now: a snapshot from before the grant
+        // await would undo any write that landed meanwhile (Copilot on #1048).
+        let claimed = false;
+        await updateOnboardingProfile((latest) => {
+          claimed = latest.capturedForUid === null || latest.capturedForUid === session.uid;
+          return latest.capturedForUid === null ? { ...latest, capturedForUid: session.uid } : null;
+        });
         // That write is an await too. Without this check a switch landing inside it would
-        // carry the previous account's answers straight into the new account's RPC below.
-        if (!session.isCurrent()) return;
+        // carry the previous account's answers straight into the new account's RPC below. And a
+        // profile another account claimed meanwhile is not this account's to seed from.
+        if (!claimed || !session.isCurrent()) return;
       }
       await sb.seedPrompts(profile.firstPart, profile.focus, session.uid);
       // Re-checked AFTER the RPC: `sb.seedPrompts` awaits `requireSupabaseSession()` of its own, so
@@ -539,7 +546,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // switch inside that call seeds the new account from this profile's answers; closing that
       // needs the RPC to name the account it is seeding, which is a server contract change.
       if (!session.isCurrent()) return;
-      await saveOnboardingProfile({ ...profile, seededAt: Date.now() });
+      // Only the stamp, and only on the profile this account owns as it stands now.
+      await updateOnboardingProfile((latest) =>
+        latest.capturedForUid === session.uid ? { ...latest, seededAt: Date.now() } : null);
     } catch (e) {
       // Best-effort: client-templated prompts already cover the gap.
       Sentry.captureException(toError(e), { tags: { module: 'journal', flow: 'seedPrompts' } });

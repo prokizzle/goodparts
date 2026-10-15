@@ -11,14 +11,14 @@ describe('onboardingPreviewPrompts', () => {
     const previews = onboardingPreviewPrompts(seed, now);
 
     expect(previews).toHaveLength(3);
-    expect(previews[0]).toBe(expected?.text);
-    expect(new Set(previews).size).toBe(previews.length);
+    expect(previews[0]).toEqual({ id: expected?.id, text: expected?.text });
+    expect(new Set(previews.map((q) => q.id)).size).toBe(previews.length);
   });
 
   it('shows starter prompts based on the onboarding answers', () => {
     const previews = onboardingPreviewPrompts({ firstPart: 'The Perfectionist', focus: 'stress' }, now);
 
-    expect(previews).toEqual(expect.arrayContaining([
+    expect(previews.map((q) => q.text)).toEqual(expect.arrayContaining([
       'What is The Perfectionist trying to protect you from?',
       'What is weighing on you most heavily right now?',
     ]));
@@ -29,14 +29,15 @@ describe('onboardingPreviewPrompts', () => {
     const expected = pickPrompt(generatePrompts([], [], seed), localDayNumber(now));
 
     expect(onboardingPreviewPrompts(seed, now)).toEqual(
-      [expected?.text, ...generatePrompts([], [], seed).filter((prompt) => prompt.id !== expected?.id).slice(0, 2).map((prompt) => prompt.text)],
+      [expected, ...generatePrompts([], [], seed).filter((prompt) => prompt.id !== expected?.id).slice(0, 2)]
+        .map((prompt) => ({ id: prompt?.id, text: prompt?.text })),
     );
   });
 
   it('keeps the first question stable during a local day', () => {
     const seed: PromptSeed = { firstPart: null, focus: 'relationships' };
 
-    expect(onboardingPreviewPrompts(seed, now + 60_000)[0]).toBe(onboardingPreviewPrompts(seed, now)[0]);
+    expect(onboardingPreviewPrompts(seed, now + 60_000)[0]).toEqual(onboardingPreviewPrompts(seed, now)[0]);
   });
 
   it('uses the current local day when no timestamp is supplied', () => {

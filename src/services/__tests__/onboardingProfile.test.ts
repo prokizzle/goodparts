@@ -1,8 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  clearFirstQuestionChoice,
   getOnboardingProfile,
   saveOnboardingProfile,
   subscribeOnboardingProfile,
+  updateOnboardingProfile,
   EMPTY_ONBOARDING_PROFILE,
   type OnboardingProfile,
 } from '../onboardingProfile';
@@ -122,6 +124,85 @@ describe('capturedForUid', () => {
   });
 });
 
+// GOO-1109: the starter question picked on the last onboarding step.
+describe('firstQuestionId', () => {
+  it('reads the chosen question when one was saved', async () => {
+    getItem.mockResolvedValueOnce(JSON.stringify({ firstPart: null, focus: null, seededAt: null, firstQuestionId: 'general:3' }));
+    expect((await getOnboardingProfile()).firstQuestionId).toBe('general:3');
+  });
+
+  it('leaves it out when none was chosen or the value is not a usable id', async () => {
+    for (const firstQuestionId of [undefined, 7, '']) {
+      getItem.mockResolvedValueOnce(JSON.stringify({ firstPart: null, focus: null, seededAt: null, firstQuestionId }));
+      expect(await getOnboardingProfile()).not.toHaveProperty('firstQuestionId');
+    }
+  });
+});
+
+describe('clearFirstQuestionChoice', () => {
+  it('drops only the chosen question, keeping every other answer as stored now', async () => {
+    getItem.mockResolvedValueOnce(JSON.stringify({ firstPart: 'Inner Critic', focus: 'stress', seededAt: 9, capturedForUid: 'u1', firstQuestionId: 'general:3' }));
+    await clearFirstQuestionChoice();
+    expect(setItem).toHaveBeenCalledWith(
+      'goodparts:onboarding-profile',
+      JSON.stringify({ firstPart: 'Inner Critic', focus: 'stress', seededAt: 9, capturedForUid: 'u1' }),
+    );
+  });
+
+  it('writes nothing when no question is held', async () => {
+    getItem.mockResolvedValueOnce(JSON.stringify({ firstPart: null, focus: null, seededAt: null }));
+    await clearFirstQuestionChoice();
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it('never rejects: a failed write leaves the choice for the next try', async () => {
+    getItem.mockResolvedValueOnce(JSON.stringify({ firstPart: null, focus: null, seededAt: null, firstQuestionId: 'general:3' }));
+    setItem.mockRejectedValueOnce(new Error('quota exceeded'));
+    await expect(clearFirstQuestionChoice()).resolves.toBeUndefined();
+  });
+});
+
+// Copilot on #1048: the seed writer and the clear each read, await, then write. Run side by side,
+// the later write came from a snapshot taken before the earlier one landed.
+describe('updateOnboardingProfile', () => {
+  /** Device storage in memory, so a write is there for the read after it. */
+  const useMemoryStorage = (initial: Record<string, unknown>) => {
+    let stored: string | null = JSON.stringify(initial);
+    getItem.mockImplementation(async () => stored);
+    setItem.mockImplementation(async (_key: string, value: string) => {
+      stored = value;
+    });
+    return () => JSON.parse(stored as string) as Record<string, unknown>;
+  };
+
+  it('runs each update on the latest profile, so a seed stamp beside the clear keeps both', async () => {
+    const read = useMemoryStorage({ firstPart: 'Inner Critic', focus: 'stress', seededAt: null, capturedForUid: 'u1', firstQuestionId: 'general:3' });
+
+    await Promise.all([
+      clearFirstQuestionChoice(),
+      updateOnboardingProfile((latest) => ({ ...latest, seededAt: 77 })),
+    ]);
+
+    expect(read()).toEqual({ firstPart: 'Inner Critic', focus: 'stress', seededAt: 77, capturedForUid: 'u1' });
+  });
+
+  it('writes nothing when the update returns null', async () => {
+    useMemoryStorage({ firstPart: null, focus: null, seededAt: null, capturedForUid: null });
+    await updateOnboardingProfile(() => null);
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it('rejects with its own failure and still runs the next update', async () => {
+    const read = useMemoryStorage({ firstPart: null, focus: null, seededAt: null, capturedForUid: null });
+    setItem.mockRejectedValueOnce(new Error('quota exceeded'));
+
+    await expect(updateOnboardingProfile((latest) => ({ ...latest, seededAt: 1 }))).rejects.toThrow('quota exceeded');
+    await updateOnboardingProfile((latest) => ({ ...latest, seededAt: 2 }));
+
+    expect(read().seededAt).toBe(2);
+  });
+});
+
 describe('saveOnboardingProfile', () => {
   it('persists the profile as JSON under the sibling key', async () => {
     const profile: OnboardingProfile = {
@@ -156,6 +237,8 @@ describe('subscribeOnboardingProfile', () => {
     await saving;
     expect(first).toHaveBeenCalledTimes(1);
     expect(second).toHaveBeenCalledTimes(1);
+    // With what was saved, so a reader can apply it without reading again (GOO-1109).
+    expect(first).toHaveBeenCalledWith(EMPTY_ONBOARDING_PROFILE);
 
     stopFirst();
     await saveOnboardingProfile(EMPTY_ONBOARDING_PROFILE);

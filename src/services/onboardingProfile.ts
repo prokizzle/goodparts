@@ -24,6 +24,12 @@ export interface OnboardingProfile {
    * the shared `seededAt` so the account that actually needed it never got seeded (GOO-556).
    */
   capturedForUid: string | null;
+  /**
+   * The starter question chosen on the last onboarding step (GOO-1109): a generated-prompt id
+   * (`seed:part`, `seed:focus:<i>`, `general:<i>`), never its text. Home shows it as the daily
+   * prompt until the first take (firstQuestionChoice). Absent when none was chosen.
+   */
+  firstQuestionId?: string;
 }
 
 export const EMPTY_ONBOARDING_PROFILE: OnboardingProfile = {
@@ -55,23 +61,25 @@ export async function getOnboardingProfile(): Promise<OnboardingProfile> {
       focus: isFocusKey(obj.focus) ? obj.focus : null,
       seededAt: typeof obj.seededAt === 'number' ? obj.seededAt : null,
       capturedForUid: typeof obj.capturedForUid === 'string' ? obj.capturedForUid : null,
+      ...(typeof obj.firstQuestionId === 'string' && obj.firstQuestionId ? { firstQuestionId: obj.firstQuestionId } : {}),
     };
   } catch {
     return { ...EMPTY_ONBOARDING_PROFILE };
   }
 }
 
-type ProfileWriteListener = () => void;
+type ProfileWriteListener = (saved: OnboardingProfile) => void;
 // Replaced, never mutated, so a listener that unsubscribes while a write is being announced
 // cannot make the announcement skip the listener after it.
 let profileWriteListeners: readonly ProfileWriteListener[] = [];
 
 /**
- * Calls `listener` after every profile write lands, until the returned function is called. For
- * a reader that outlives the write: the app-wide prompt options read the profile when the app
- * launches, before onboarding saves the answers, and read it again on this. A listener must not
- * throw, because it runs inside saveOnboardingProfile and its callers take a rejection for a
- * failed write.
+ * Calls `listener` with the saved profile after every profile write lands, until the returned
+ * function is called. For a reader that outlives the write: the app-wide prompt options read the
+ * profile when the app launches, before onboarding saves the answers, and take each saved profile
+ * from this. It arrives before the write's caller resumes, so a screen that caller opens next sees
+ * it (GOO-1109). A listener must not throw, because it runs inside saveOnboardingProfile and its
+ * callers take a rejection for a failed write.
  */
 export function subscribeOnboardingProfile(listener: ProfileWriteListener): () => void {
   profileWriteListeners = [...profileWriteListeners, listener];
@@ -82,6 +90,35 @@ export function subscribeOnboardingProfile(listener: ProfileWriteListener): () =
 
 export async function saveOnboardingProfile(profile: OnboardingProfile): Promise<void> {
   await AsyncStorage.setItem(ONBOARDING_PROFILE_KEY, JSON.stringify(profile));
-  // Only once the write has landed, so a listener that reads again reads what was saved.
-  profileWriteListeners.forEach((listener) => listener());
+  // Only once the write has landed, so what a listener holds is what was saved.
+  profileWriteListeners.forEach((listener) => listener(profile));
+}
+
+// The tail of the update queue. Each update waits for the one before it, so none of them reads a
+// profile another is about to replace.
+let profileUpdates: Promise<void> = Promise.resolve();
+
+/**
+ * Changes the stored profile from its latest state: reads it inside the queue, applies `update`,
+ * and saves the result, or nothing when `update` returns null. Updates run one at a time, in call
+ * order, so a writer that holds a snapshot across other awaits (the seed's ownership claim and
+ * stamp) cannot overwrite a newer write with it. Rejects with its own failure; the next update
+ * still runs (Copilot on #1048).
+ */
+export function updateOnboardingProfile(update: (latest: OnboardingProfile) => OnboardingProfile | null): Promise<void> {
+  const run = profileUpdates.then(async () => {
+    const next = update(await getOnboardingProfile());
+    if (next !== null) await saveOnboardingProfile(next);
+  });
+  profileUpdates = run.catch(() => {});
+  return run;
+}
+
+/**
+ * Drops the starter question chosen in onboarding once a first take is known (GOO-1109), keeping
+ * every other answer as it stands when the update runs. Never rejects; a failed write leaves the
+ * choice for the next try, and firstQuestionChoice ignores it while takes are known anyway.
+ */
+export async function clearFirstQuestionChoice(): Promise<void> {
+  await updateOnboardingProfile(({ firstQuestionId, ...rest }) => (firstQuestionId === undefined ? null : rest)).catch(() => {});
 }

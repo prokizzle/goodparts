@@ -14,7 +14,7 @@ jest.mock('../../supabase/config', () => ({
 jest.mock('../../supabase/auth', () => ({ redeemPendingMergeClaim: jest.fn() }));
 jest.mock('../../supabase/ensureBoundOnLaunch', () => ({ ensureBoundOnLaunch: jest.fn(async () => 'no-session') }));
 jest.mock('../../supabase/journal', () => ({ loadEntry: jest.fn(), reanalyzeEntry: jest.fn() }));
-jest.mock('../../services/onboardingProfile', () => ({ getOnboardingProfile: jest.fn(), saveOnboardingProfile: jest.fn() }));
+jest.mock('../../services/onboardingProfile', () => ({ getOnboardingProfile: jest.fn(), saveOnboardingProfile: jest.fn(), updateOnboardingProfile: jest.fn() }));
 jest.mock('../pipelineWatcher', () => ({ createPipelineWatcher: jest.fn(() => () => {}) }));
 jest.mock('../reflectionWatcher', () => ({ createReflectionWatcher: jest.fn(() => () => {}) }));
 

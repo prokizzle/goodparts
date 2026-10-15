@@ -14,6 +14,7 @@ jest.mock('../../supabase/ensureBoundOnLaunch', () => ({ ensureBoundOnLaunch: je
 jest.mock('../../services/onboardingProfile', () => ({
   getOnboardingProfile: jest.fn(),
   saveOnboardingProfile: jest.fn(),
+  updateOnboardingProfile: jest.fn(),
 }));
 const mockCancelEntryDelete = jest.fn();
 jest.mock('../../supabase/journal', () => ({

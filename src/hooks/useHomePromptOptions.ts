@@ -1,11 +1,12 @@
-import { createContext, useContext, useEffect, useReducer, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useJournalStore } from '../store/journalStore';
 import { selectDisplayEntries, selectGeneratedPrompts } from '../store/journalStoreSelectors';
 import { onboardingSeedFor } from '../store/onboardingSeedGate';
-import { getOnboardingProfile, subscribeOnboardingProfile, type OnboardingProfile } from '../services/onboardingProfile';
+import { clearFirstQuestionChoice, getOnboardingProfile, subscribeOnboardingProfile, type OnboardingProfile } from '../services/onboardingProfile';
 import { filterRecordAnswerablePrompts, withoutPendingTakePrompts, type PromptOption } from '../components/journal/promptGenerator';
-import { promptOptionKey, selectHomePromptOptions, subjectsAnsweredToday } from '../components/journal/homePromptOptions';
+import { firstQuestionChoice, promptOptionKey, selectHomePromptOptions, subjectsAnsweredToday } from '../components/journal/homePromptOptions';
+import { knownLivedTakes } from '../data/entryProvenance';
 import { firstSessionPrompt } from '../components/journal/firstSessionPrompt';
 import { localDayNumber, msUntilNextLocalDay } from '../utils/localDay';
 
@@ -85,37 +86,39 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
   // and `onboardingSeedFor` below withholds it from any account other than the one that gave
   // the answers, so a stale read taken for the previous account must not linger (GOO-556).
   const seedUid = useJournalStore((s) => s.uid);
-  // And on every profile write. This instance mounts with the app, before onboarding saves the
-  // answers, so without it a brand-new user's whole first session would get the general pool.
-  const [profileWrites, countProfileWrite] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => subscribeOnboardingProfile(countProfileWrite), []);
-  // A newer read supersedes an older one, whatever started it: `active` drops the older result.
+  // A newer read or write supersedes an older read, whatever started it: a read applies its result
+  // only while its generation is still the latest.
+  const generation = useRef(0);
+  // And every profile write, applied from the write itself rather than a re-read. This instance
+  // mounts with the app, before onboarding saves the answers, so without it a brand-new user's
+  // whole first session would get the general pool. Not a re-read: "Start with this question"
+  // opens /prompt/daily as soon as completion is stored, a read queued behind that write would land
+  // after the screen froze its option, and the chosen question has to be there first (GOO-1109).
+  useEffect(
+    () =>
+      subscribeOnboardingProfile((saved) => {
+        generation.current += 1;
+        setOnboardingSeed(saved);
+        setOnboardingSeedReady(true);
+      }),
+    [],
+  );
   useEffect(() => {
-    let active = true;
+    const read = ++generation.current;
     setOnboardingSeedReady(false);
-    void getOnboardingProfile().then(
-      (profile) => {
-        if (active) {
-          setOnboardingSeed(profile);
-          setOnboardingSeedReady(true);
-        }
-      },
-      // A failed read carries no seed. The options are complete without one.
-      () => {
-        if (active) {
-          setOnboardingSeed(null);
-          setOnboardingSeedReady(true);
-        }
-      },
-    );
-    return () => {
-      active = false;
+    const settle = (profile: OnboardingProfile | null) => {
+      if (generation.current !== read) return;
+      setOnboardingSeed(profile);
+      setOnboardingSeedReady(true);
     };
-  }, [seedUid, profileWrites]);
+    // A failed read carries no seed. The options are complete without one.
+    void getOnboardingProfile().then(settle, () => settle(null));
+  }, [seedUid]);
 
   // A prompt drawn from the user's own parts + people (or the onboarding seed when none
   // exist yet), rotating once per local day.
-  const generated = useJournalStore((s) => selectGeneratedPrompts(s, onboardingSeedFor(onboardingSeed, s.uid)));
+  const seedForUid = useJournalStore((s) => onboardingSeedFor(onboardingSeed, s.uid));
+  const generated = useJournalStore((s) => selectGeneratedPrompts(s, seedForUid));
   const localDay = useLocalDay();
 
   const entries = useJournalStore(selectDisplayEntries);
@@ -152,7 +155,16 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
   // name again until tomorrow (GOO-910). Derived here for the same reason as serverPrompts: a take
   // that starts on the day's card retires it at once, and a discarded one brings it back.
   const answeredToday = subjectsAnsweredToday({ entries: storedEntries, pendingTakes, localDay });
-  const options = selectHomePromptOptions({ serverPrompts, generated, localDay, firstSession, answeredToday });
+  // GOO-1109: the starter question chosen in onboarding holds the daily slot until the first take.
+  const livedTakeCount = knownLivedTakes(storedEntries, livedTakes).length;
+  const firstQuestionId = firstQuestionChoice(seedForUid, livedTakeCount);
+  // Once a first take is known the choice is spent: dropped from the profile, so a later launch
+  // that has not loaded the takes yet (or an offline session) does not bring it back.
+  const choiceSpent = seedForUid?.firstQuestionId !== undefined && livedTakeCount > 0;
+  useEffect(() => {
+    if (choiceSpent) void clearFirstQuestionChoice();
+  }, [choiceSpent]);
+  const options = selectHomePromptOptions({ serverPrompts, generated, localDay, firstSession, answeredToday, firstQuestionId });
   useEffect(() => {
     try {
       const { getAppLock } = require('../services/appLockPreferences') as typeof import('../services/appLockPreferences');

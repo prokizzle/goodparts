@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Radius, Spacing } from '../../design-tokens/spacing';
+import { Spacing } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
+import { GoodPartsIcon } from '../GoodPartsIcon';
 import { makeOnboardingStyles } from './onboardingStyles';
 import { stepCopyFor, type FocusKey } from './onboardingCopy';
 import { onboardingPreviewPrompts } from './onboardingPreviewPrompts';
@@ -10,7 +11,8 @@ import { IMPORT_COPY } from '../journalImport/journalImportCopy';
 interface OnboardingFirstRecordingProps {
   firstPart: string | null;
   focus: FocusKey | null;
-  onStartFirstPrompt: () => void;
+  /** Finishes onboarding on the chosen starter question, by its generated-prompt id (GOO-1109). */
+  onStartFirstPrompt: (questionId: string) => void;
   onExploreFirst: () => void;
   /** Day-Zero seed without a microphone (GOO-621, GOO-784); absent where import is unavailable. */
   onImportPast?: () => void;
@@ -27,7 +29,11 @@ export function OnboardingFirstRecording({
 }: OnboardingFirstRecordingProps) {
   const { colors, type } = useTheme();
   const base = makeOnboardingStyles(colors, type);
-  const questions = onboardingPreviewPrompts({ firstPart, focus });
+  // Built once for the mounted step: rebuilt each render, a step left open across local midnight
+  // would reorder under the user. The answers are fixed by this step, so nothing is missed.
+  const [questions] = useState(() => onboardingPreviewPrompts({ firstPart, focus }));
+  // Today's question is chosen until another card is tapped (GOO-1109). Held by id, not position.
+  const [selectedId, setSelectedId] = useState(questions[0].id);
 
   return (
     <ScrollView contentContainerStyle={base.screen}>
@@ -37,20 +43,31 @@ export function OnboardingFirstRecording({
       </Text>
       <Text style={[type.subheadline, base.subCopy]}>{copy.subCopy}</Text>
 
-      <View style={styles.promptList}>
-        {questions.map((question, index) => (
-          <View
-            key={question}
-            style={[styles.promptCard, { backgroundColor: colors.surfaceCard, borderColor: colors.hairline }]}
-            accessible
-            accessibilityLabel={`${index === 0 ? "Today's question" : 'Another starter question'}: ${question}`}
-          >
-            <Text style={[type.microWide, { color: colors.textSecondary }]}>
-              {index === 0 ? "TODAY'S QUESTION" : 'ANOTHER STARTER QUESTION'}
-            </Text>
-            <Text style={[type.title2, styles.question, { color: colors.textPrimary }]}>{question}</Text>
-          </View>
-        ))}
+      <View style={styles.promptList} accessibilityRole="radiogroup">
+        {questions.map((question, index) => {
+          const isSelected = selectedId === question.id;
+          return (
+            <TouchableOpacity
+              key={question.id}
+              style={[base.card, styles.promptCard, isSelected && base.cardSelected]}
+              onPress={() => setSelectedId(question.id)}
+              activeOpacity={0.7}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: isSelected }}
+              accessibilityLabel={`${index === 0 ? "Today's question" : 'Another starter question'}: ${question.text}`}
+            >
+              <View style={[base.radio, isSelected && base.radioSelected]}>
+                {isSelected ? <GoodPartsIcon name="check" size={12} color={colors.textOnPrimary} /> : null}
+              </View>
+              <View style={styles.promptText}>
+                <Text style={[type.microWide, { color: colors.textSecondary }]}>
+                  {index === 0 ? "TODAY'S QUESTION" : 'ANOTHER STARTER QUESTION'}
+                </Text>
+                <Text style={[type.title2, styles.question, { color: colors.textPrimary }]}>{question.text}</Text>
+              </View>
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
       <Text style={[type.body, styles.explanation, { color: colors.textSecondary }]}>
@@ -61,7 +78,7 @@ export function OnboardingFirstRecording({
 
       <TouchableOpacity
         style={base.cta}
-        onPress={onStartFirstPrompt}
+        onPress={() => onStartFirstPrompt(selectedId)}
         activeOpacity={0.85}
         accessibilityRole="button"
         accessibilityLabel={copy.ctaLabel}
@@ -95,12 +112,9 @@ export function OnboardingFirstRecording({
 }
 
 const styles = StyleSheet.create({
-  promptCard: {
-    padding: Spacing.lg,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    gap: Spacing.sm,
-  },
+  // The shared choice card, top-aligned: a question can run to three lines beside the radio.
+  promptCard: { alignItems: 'flex-start' },
+  promptText: { flex: 1, gap: Spacing.sm },
   promptList: { marginTop: Spacing.xxl, gap: Spacing.md },
   question: { lineHeight: 27 },
   explanation: { marginTop: Spacing.lg },

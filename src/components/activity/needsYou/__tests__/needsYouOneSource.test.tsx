@@ -20,6 +20,7 @@ jest.mock('../../../../supabase/journal', () => ({ resolvePrompt: jest.fn().mock
 jest.mock('../../../../services/onboardingProfile', () => ({
   getOnboardingProfile: jest.fn(),
   saveOnboardingProfile: jest.fn(),
+  updateOnboardingProfile: jest.fn(),
 }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('../../../../hooks/useNetworkStatus', () => ({ useNetworkStatus: () => true }));

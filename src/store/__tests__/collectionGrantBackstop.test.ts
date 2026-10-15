@@ -25,7 +25,7 @@ jest.mock('../../supabase/journal', () => ({
   seedPrompts: jest.fn(),
   suggestPartNames: jest.fn(),
 }));
-jest.mock('../../services/onboardingProfile', () => ({ getOnboardingProfile: jest.fn(), saveOnboardingProfile: jest.fn() }));
+jest.mock('../../services/onboardingProfile', () => ({ getOnboardingProfile: jest.fn(), saveOnboardingProfile: jest.fn(), updateOnboardingProfile: jest.fn() }));
 const mockStatus = jest.fn();
 jest.mock('../../services/collectionGrant', () => {
   const actual = jest.requireActual('../../services/collectionGrant');
@@ -48,6 +48,8 @@ const journal = jest.requireMock('../../supabase/journal');
 const profile = jest.requireMock('../../services/onboardingProfile');
 const state = () => useJournalStore.getState();
 const loadAll = jest.fn().mockResolvedValue(undefined);
+/** The device's profile as updateOnboardingProfile sees it when its update runs. */
+let storedProfile: Record<string, unknown>;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -63,6 +65,10 @@ beforeEach(() => {
   journal.suggestPartNames.mockResolvedValue({ suggestions: [], source: 'llm' });
   profile.getOnboardingProfile.mockResolvedValue({ firstPart: 'Inner Critic', focus: 'stress', capturedForUid: 'u1', seededAt: null });
   profile.saveOnboardingProfile.mockResolvedValue(undefined);
+  storedProfile = { firstPart: 'Inner Critic', focus: 'stress', capturedForUid: 'u1', seededAt: null };
+  profile.updateOnboardingProfile.mockImplementation(async (update: (latest: unknown) => Record<string, unknown> | null) => {
+    storedProfile = update(storedProfile) ?? storedProfile;
+  });
 });
 
 describe('addEntry', () => {
@@ -129,7 +135,7 @@ describe('maybeSeedOnboardingPrompts', () => {
     mockStatus.mockResolvedValue('missing');
     await state().maybeSeedOnboardingPrompts();
     expect(journal.seedPrompts).not.toHaveBeenCalled();
-    expect(profile.saveOnboardingProfile).not.toHaveBeenCalled();
+    expect(profile.updateOnboardingProfile).not.toHaveBeenCalled();
     expect(mockDeferSeed).toHaveBeenCalledTimes(1);
   });
 
@@ -147,7 +153,35 @@ describe('maybeSeedOnboardingPrompts', () => {
     mockStatus.mockResolvedValue('granted');
     await retry();
     expect(journal.seedPrompts).toHaveBeenCalledWith('Inner Critic', 'stress', 'u1');
-    expect(profile.saveOnboardingProfile).toHaveBeenCalledWith(expect.objectContaining({ seededAt: expect.any(Number) }));
+    expect(storedProfile).toEqual(expect.objectContaining({ seededAt: expect.any(Number) }));
+  });
+
+  // Copilot on #1048: the stamp used to save the snapshot read before the grant and RPC awaits.
+  it('stamps only seededAt, on the profile as it stands after the RPC', async () => {
+    storedProfile = { ...storedProfile, firstQuestionId: 'general:3' };
+    journal.seedPrompts.mockImplementation(async () => {
+      // The first-question choice is cleared while the RPC is in flight.
+      const { firstQuestionId: _cleared, ...rest } = storedProfile;
+      storedProfile = rest;
+    });
+    await state().maybeSeedOnboardingPrompts();
+    expect(storedProfile).toEqual({ firstPart: 'Inner Critic', focus: 'stress', capturedForUid: 'u1', seededAt: expect.any(Number) });
+  });
+
+  it('claims an ownerless profile for the account, then seeds and stamps it', async () => {
+    profile.getOnboardingProfile.mockResolvedValue({ firstPart: 'Inner Critic', focus: 'stress', capturedForUid: null, seededAt: null });
+    storedProfile = { ...storedProfile, capturedForUid: null };
+    await state().maybeSeedOnboardingPrompts();
+    expect(journal.seedPrompts).toHaveBeenCalledWith('Inner Critic', 'stress', 'u1');
+    expect(storedProfile).toEqual(expect.objectContaining({ capturedForUid: 'u1', seededAt: expect.any(Number) }));
+  });
+
+  it('neither seeds nor stamps a profile another account claimed meanwhile', async () => {
+    profile.getOnboardingProfile.mockResolvedValue({ firstPart: 'Inner Critic', focus: 'stress', capturedForUid: null, seededAt: null });
+    storedProfile = { ...storedProfile, capturedForUid: 'u2' };
+    await state().maybeSeedOnboardingPrompts();
+    expect(journal.seedPrompts).not.toHaveBeenCalled();
+    expect(storedProfile).toEqual(expect.objectContaining({ capturedForUid: 'u2', seededAt: null }));
   });
 
   it('does not ask for the grant when there is nothing to seed', async () => {

@@ -37,8 +37,8 @@ it('seeds after the answers are persisted, without waiting for the network to fi
   await act(async () => result.current.actions.selectFocus('stress'));
   expect(result.current.state.step).toBe(2);
   expect(save).not.toHaveBeenCalled();
-  await act(async () => result.current.actions.startFirstPrompt());
-  expect(save).toHaveBeenCalledWith({ firstPart: 'inner critic', focus: 'stress', seededAt: null, capturedForUid: 'first-user' });
+  await act(async () => result.current.actions.startFirstPrompt('seed:focus:1'));
+  expect(save).toHaveBeenCalledWith({ firstPart: 'inner critic', focus: 'stress', seededAt: null, capturedForUid: 'first-user', firstQuestionId: 'seed:focus:1' });
   expect(mockSeed).not.toHaveBeenCalled(); expect(complete).not.toHaveBeenCalled();
   saved(); await flush();
   expect(mockSeed).toHaveBeenCalledTimes(1); expect(complete).toHaveBeenCalledTimes(1); expect(onComplete).toHaveBeenCalledTimes(1);
@@ -92,7 +92,7 @@ it('opens the daily prompt after persisting onboarding answers', async () => {
     result.current.actions.selectFirstPart('The Perfectionist');
     result.current.actions.selectFocus('stress');
   });
-  await act(async () => result.current.actions.startFirstPrompt());
+  await act(async () => result.current.actions.startFirstPrompt('general:0'));
   await flush();
 
   expect(mockReplace).toHaveBeenCalledWith('/prompt/daily');

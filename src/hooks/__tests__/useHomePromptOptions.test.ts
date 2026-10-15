@@ -326,6 +326,39 @@ describe('useHomePromptOptions', () => {
     expect(result.current.options).toEqual(emptyStoreOptions(day, seedFor('u1')));
   });
 
+  // GOO-1109: "Start with this question" navigates to /prompt/daily as soon as completion is
+  // stored, and that screen freezes the first daily option it sees. A re-read queued behind the
+  // completion write would land too late, so the write itself must carry the choice.
+  it('holds the chosen first question from the write itself, while any re-read is still open', async () => {
+    const day = pinDay(seedChangesPick('u1'));
+    const chosen = generatePrompts([], [], seedFor('u1')).find((p) => p.text !== dailyText(day, seedFor('u1')))!;
+    const reread = deferred<OnboardingProfile | null>();
+    mockGetProfile.mockResolvedValueOnce(null).mockReturnValue(reread.promise);
+    const { result } = await renderOptions();
+    await act(async () => {});
+
+    await act(async () => saveOnboardingProfile({ ...seedFor('u1'), firstQuestionId: chosen.id }));
+
+    expect(findPromptOption(result.current.options, 'daily')?.text).toBe(chosen.text);
+    expect(result.current.ready).toBe(true);
+  });
+
+  it('drops the first-question choice from the stored profile once a first take is known', async () => {
+    const day = pinDay(seedChangesPick('u1'));
+    const chosen = generatePrompts([], [], seedFor('u1')).find((p) => p.text !== dailyText(day, seedFor('u1')))!;
+    const stored = { ...seedFor('u1'), seededAt: 123, firstQuestionId: chosen.id };
+    mockGetProfile.mockImplementation(readStoredProfile);
+    await saveOnboardingProfile(stored);
+    const { result } = await renderOptions();
+    await act(async () => {});
+    expect(findPromptOption(result.current.options, 'daily')?.text).toBe(chosen.text);
+
+    await act(async () => store.setState({ livedTakes: [{ id: 't1', createdAt: new Date(BASE_MS) }] }));
+    await act(async () => {});
+
+    expect(await readStoredProfile()).toEqual({ ...seedFor('u1'), seededAt: 123 });
+  });
+
   it('stops listening for profile writes when the provider unmounts', async () => {
     const stopped = jest.fn();
     const subscribe = profileModule.subscribeOnboardingProfile;

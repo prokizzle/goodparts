@@ -19,6 +19,7 @@ jest.mock('../../supabase/journal', () => ({
 jest.mock('../../services/onboardingProfile', () => ({
   getOnboardingProfile: jest.fn(),
   saveOnboardingProfile: jest.fn(),
+  updateOnboardingProfile: jest.fn(),
 }));
 
 import { useJournalStore } from '../journalStore';

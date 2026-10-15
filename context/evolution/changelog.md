@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-10-15 — Onboarding's three first questions are selectable (GOO-1109)
+
+- `OnboardingFirstRecording`'s question cards were plain views, and **Start with this question**
+  always opened today's question. They are now a radio group (`accessibilityRole="radio"`,
+  `accessibilityState={{ checked }}`, as `OnboardingChoice`, the shared check and accent border), with
+  today's question selected by default.
+- `onboardingPreviewPrompts` returns each starter question's generated-prompt id with its text.
+  `startFirstPrompt(questionId)` saves the id in the onboarding profile (`firstQuestionId`), and
+  `firstQuestionChoice` pins it as Home's daily pick until the first take, so `/prompt/daily` opens
+  the chosen question. A chosen id no longer in the pool leaves the day's own pick. No analytics
+  added. src-only: fingerprint unchanged.
+- The app-wide prompt options take each saved profile from `subscribeOnboardingProfile`'s payload
+  instead of re-reading it. The re-read queued behind the completion write, so `/prompt/daily`
+  could freeze the pre-choice pick; the payload lands before navigation. Once a first take is
+  known, `clearFirstQuestionChoice` drops `firstQuestionId` from the stored profile, so a cold
+  launch before the takes load does not show the onboarding question again.
+- Profile writes that change one field go through `updateOnboardingProfile`, which runs one update
+  at a time on the latest stored profile. The clear and the seed's ownership claim and `seededAt`
+  stamp each change only their own field, so a seed stamp interleaved with the clear keeps both, and
+  a profile another account claimed meanwhile is neither seeded nor stamped. The step's three
+  questions are built once when it opens and the choice is held by id, so a step left open across
+  local midnight still starts the question that was tapped.
+
 ## 2026-10-15 — Sentry tags Google Play pre-launch devices (GOO-1112)
 
 - `testLabDevice.ts` reads Build.FINGERPRINT, MODEL and BRAND from `Platform.constants`, and
