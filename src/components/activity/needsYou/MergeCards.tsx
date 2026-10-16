@@ -10,14 +10,20 @@ import { DecisionCard } from './DecisionCard';
 import { CollectionConsentNoteAuto } from '../../consent/CollectionConsentNote';
 import { ProvenanceLine } from './ProvenanceLine';
 import {
+  DIFFERENT_PEOPLE,
+  differentPeopleLabel,
   KEEP_SEPARATE,
   keepSeparateLabel,
+  MERGE,
+  mergeLabel,
   pairLabel,
   PART_MERGE_FALLBACK,
   partMergeNote,
   PERSON_MERGE_FALLBACK,
   personMergeNote,
   promptReasonOr,
+  SAME_PERSON,
+  samePersonLabel,
 } from './needsYouCopy';
 import type { Provenance } from './provenance';
 
@@ -59,7 +65,7 @@ export function PartMergeCard({ candidate, provenance, online }: MergeCardProps<
       errorAside={grantRefused ? <CollectionConsentNoteAuto /> : null}
       online={online}
       busy={cardBusy(busy)}
-      primary={{ label: 'Merge', accessibilityLabel: `Merge ${primary.name} and ${secondary.name}`, onPress: onMerge }}
+      primary={{ label: MERGE, accessibilityLabel: mergeLabel(primary.name, secondary.name), onPress: onMerge }}
       dismiss={{
         label: KEEP_SEPARATE,
         accessibilityLabel: keepSeparateLabel(primary.name, secondary.name),
@@ -86,10 +92,10 @@ export function PersonMergeCard({ candidate, provenance, online }: MergeCardProp
       error={error}
       online={online}
       busy={cardBusy(busy)}
-      primary={{ label: 'Merge', accessibilityLabel: `Merge ${primary.name} and ${secondary.name}`, onPress: onMerge }}
+      primary={{ label: SAME_PERSON, accessibilityLabel: samePersonLabel(primary.name, secondary.name), onPress: onMerge }}
       dismiss={{
-        label: KEEP_SEPARATE,
-        accessibilityLabel: keepSeparateLabel(primary.name, secondary.name),
+        label: DIFFERENT_PEOPLE,
+        accessibilityLabel: differentPeopleLabel(primary.name, secondary.name),
         onPress: () => void onDismiss(),
       }}
     />

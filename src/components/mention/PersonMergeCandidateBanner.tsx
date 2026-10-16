@@ -13,10 +13,12 @@ import { selectMergeCandidates } from '../part/mergeCandidates';
 import { DISMISS_FAILED as SAVE_FAILED, PERSON_MERGE_FAILED, personMergeActionOptions } from '../part/mergeActionOptions';
 import { useMergeCandidateActions } from '../part/useMergeCandidateActions';
 import {
-  KEEP_SEPARATE,
+  DIFFERENT_PEOPLE,
   NEEDS_YOU_FOCUS,
-  keepSeparateLabel,
+  differentPeopleLabel,
   promptReason,
+  SAME_PERSON,
+  samePersonLabel,
   showViewAll,
   viewAllLabel,
   viewAllText,
@@ -28,9 +30,9 @@ export const MERGE_FAILED = PERSON_MERGE_FAILED;
 export const DISMISS_FAILED = SAVE_FAILED;
 
 /** Surfaces the top "these two might be the same person" disambiguation candidate on
- *  the Mentions tab (GOO-330), so it's actionable in context. Merge folds them
+ *  the Mentions tab (GOO-330), so it's actionable in context. Same person merges them
  *  (merge_persons keeps the primary's name) after a confirmation, because it cannot
- *  be undone; Keep separate retires the prompt for good (decision 024). Renders nothing when
+ *  be undone; Different people retires the prompt for good (decision 024). Renders nothing when
  *  there are no candidates. A shortcut to the same prompt row as the "Needs you" inbox, which
  *  "View all" opens (GOO-941).
  */
@@ -64,7 +66,7 @@ export function PersonMergeCandidateBanner() {
       <View style={styles.head}>
         <GoodPartsIcon name="sparkles" size={15} color={colors.accent} />
         <Text style={[type.captionLabel, styles.eyebrow]} numberOfLines={1}>THESE MIGHT BE THE SAME PERSON</Text>
-        {/* In the eyebrow row, away from the final Keep separate, and only when there is more
+        {/* In the eyebrow row, away from the final Different people, and only when there is more
             than this one decision to see (GOO-941). */}
         {showViewAll(needsYouCount) ? (
           <SectionLink
@@ -89,14 +91,14 @@ export function PersonMergeCandidateBanner() {
           disabled={busy !== null}
           style={[styles.mergeBtn, busy !== null && styles.disabled]}
           activeOpacity={0.8}
-          accessibilityLabel={`Merge ${primary.name} and ${secondary.name}`}
+          accessibilityLabel={samePersonLabel(primary.name, secondary.name)}
           accessibilityRole="button"
           accessibilityState={{ disabled: busy !== null, busy: busy === 'merge' }}
         >
           {busy === 'merge' ? (
             <ActivityIndicator size="small" color={colors.textOnPrimary} />
           ) : (
-            <Text style={styles.mergeText}>Merge</Text>
+            <Text style={styles.mergeText}>{SAME_PERSON}</Text>
           )}
         </TouchableOpacity>
         <TouchableOpacity
@@ -104,11 +106,11 @@ export function PersonMergeCandidateBanner() {
           disabled={busy !== null}
           style={styles.dismissBtn}
           activeOpacity={0.7}
-          accessibilityLabel={keepSeparateLabel(primary.name, secondary.name)}
+          accessibilityLabel={differentPeopleLabel(primary.name, secondary.name)}
           accessibilityRole="button"
           accessibilityState={{ disabled: busy !== null }}
         >
-          <Text style={[styles.dismissText, busy !== null && styles.disabled]}>{KEEP_SEPARATE}</Text>
+          <Text style={[styles.dismissText, busy !== null && styles.disabled]}>{DIFFERENT_PEOPLE}</Text>
         </TouchableOpacity>
       </View>
       {error ? <InlineError message={error} style={styles.error} /> : null}

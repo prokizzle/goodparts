@@ -8,6 +8,7 @@ import type { MergeCandidate } from './mergeCandidates';
 import { mergeCandidateName } from './mergeCandidates';
 import { offerMergeUndo, type MergeUndoDeps } from './mergeUndo';
 import { isCollectionGrantRequired } from '../../services/collectionGrant';
+import { actionDoneAnnouncement } from '../activity/needsYou/needsYouCopy';
 
 export interface MergeCandidateActionsOptions {
   promptId: string;
@@ -19,6 +20,8 @@ export interface MergeCandidateActionsOptions {
   /** A fixed message, or one chosen from the failure. */
   mergeFailedMessage: string | ((error: unknown) => string);
   dismissFailedMessage: string;
+  /** Read by a screen reader once the dismissal is saved: the card that acted unmounts. */
+  dismissedAnnouncement: string;
   reportMergeFailure: (error: unknown) => void;
   reportDismissFailure: (error: unknown) => void;
 }
@@ -62,6 +65,7 @@ export function partMergeActionOptions<P extends Named>(
         ? `Another part already uses “${name}”. Rename one of them in Settings, then merge.`
         : PART_MERGE_FAILED,
     dismissFailedMessage: DISMISS_FAILED,
+    dismissedAnnouncement: actionDoneAnnouncement('dismissSeparate'),
     reportMergeFailure: deps.report,
     reportDismissFailure: deps.report,
   };
@@ -84,6 +88,7 @@ export function personMergeActionOptions<M extends Named>(
     afterMerge: () => false,
     mergeFailedMessage: PERSON_MERGE_FAILED,
     dismissFailedMessage: DISMISS_FAILED,
+    dismissedAnnouncement: actionDoneAnnouncement('dismissDifferent'),
     reportMergeFailure: deps.report,
     reportDismissFailure: deps.report,
   };

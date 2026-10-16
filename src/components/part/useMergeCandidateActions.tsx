@@ -76,7 +76,7 @@ export function useMergeCandidateActions(options: MergeCandidateActionsOptions |
     setGrantRefused(false);
     try {
       await resolvePrompt(options.promptId, 'dismissed', offeredIn.uid);
-      AccessibilityInfo.announceForAccessibility(actionDoneAnnouncement('dismissSeparate'));
+      AccessibilityInfo.announceForAccessibility(options.dismissedAnnouncement);
     } catch (e) {
       if (isSessionMismatch(e)) return;
       options.reportDismissFailure(e);

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, type AlertButton } from 'react-native';
+import { AccessibilityInfo, Alert, type AlertButton } from 'react-native';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 
 import { DISMISS_FAILED, MERGE_FAILED, PersonMergeCandidateBanner } from '../PersonMergeCandidateBanner';
@@ -109,7 +109,7 @@ describe('PersonMergeCandidateBanner', () => {
 
   it('asks before merging, because a merge cannot be undone', async () => {
     await render(<PersonMergeCandidateBanner />);
-    await press('Merge Mom and my mother');
+    await press('Same person: Mom and my mother');
     expect(alertSpy).toHaveBeenCalledWith(
       'Merge these people?',
       expect.stringContaining('can’t be undone'),
@@ -121,7 +121,7 @@ describe('PersonMergeCandidateBanner', () => {
 
   it('merges the two people and retires the prompt once confirmed', async () => {
     await render(<PersonMergeCandidateBanner />);
-    await press('Merge Mom and my mother');
+    await press('Same person: Mom and my mother');
     await answerConfirm(1);
     expect(state.mergePersons).toHaveBeenCalledWith('a', 'b', 'u1');
     expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'answered', 'u1');
@@ -129,14 +129,14 @@ describe('PersonMergeCandidateBanner', () => {
 
   it('does not merge when the confirmation is cancelled', async () => {
     await render(<PersonMergeCandidateBanner />);
-    await press('Merge Mom and my mother');
+    await press('Same person: Mom and my mother');
     await answerConfirm(0);
     expect(state.mergePersons).not.toHaveBeenCalled();
   });
 
   it('does not merge when the account changed while the confirmation was open', async () => {
     await render(<PersonMergeCandidateBanner />);
-    await press('Merge Mom and my mother');
+    await press('Same person: Mom and my mother');
     identity = { uid: 'u2', epoch: 2 };
     await answerConfirm(1);
     expect(state.mergePersons).not.toHaveBeenCalled();
@@ -154,13 +154,13 @@ describe('PersonMergeCandidateBanner', () => {
       });
     setState({ mergePersons });
     await render(<PersonMergeCandidateBanner />);
-    await press('Merge Mom and my mother');
+    await press('Same person: Mom and my mother');
     await answerConfirm(1);
     expect(state.resolvePrompt).not.toHaveBeenCalled();
 
     identity = { uid: 'u1', epoch: 1 };
     alertSpy.mockClear();
-    await press('Merge Mom and my mother');
+    await press('Same person: Mom and my mother');
     await answerConfirm(1);
     expect(mergePersons).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(MERGE_FAILED)).toBeNull();
@@ -169,7 +169,7 @@ describe('PersonMergeCandidateBanner', () => {
   it('shows a failed merge inline, next to the buttons', async () => {
     setState({ mergePersons: jest.fn().mockRejectedValue(new Error('boom')) });
     await render(<PersonMergeCandidateBanner />);
-    await press('Merge Mom and my mother');
+    await press('Same person: Mom and my mother');
     await answerConfirm(1);
     expect(screen.getByText(MERGE_FAILED)).toBeTruthy();
     expect(alertSpy).toHaveBeenCalledTimes(1);
@@ -177,24 +177,43 @@ describe('PersonMergeCandidateBanner', () => {
 
   it('dismisses by retiring the prompt, without asking', async () => {
     await render(<PersonMergeCandidateBanner />);
-    await press('Keep separate: Mom and my mother. You won’t be asked again.');
+    await press('Different people: Mom and my mother. You won’t be asked again.');
     expect(state.resolvePrompt).toHaveBeenCalledWith('dp1', 'dismissed', 'u1');
     expect(state.mergePersons).not.toHaveBeenCalled();
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
+  it('announces the dismissal as "Marked as different people" (GOO-1063)', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    await render(<PersonMergeCandidateBanner />);
+    await press('Different people: Mom and my mother. You won’t be asked again.');
+    expect(announce).toHaveBeenCalledWith('Marked as different people');
+    expect(announce).not.toHaveBeenCalledWith('Kept separate');
+    announce.mockRestore();
+  });
+
   it('shows a failed dismiss inline', async () => {
     setState({ resolvePrompt: jest.fn().mockRejectedValue(new Error('boom')) });
     await render(<PersonMergeCandidateBanner />);
-    await press('Keep separate: Mom and my mother. You won’t be asked again.');
+    await press('Different people: Mom and my mother. You won’t be asked again.');
     expect(screen.getByText(DISMISS_FAILED)).toBeTruthy();
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
   it('labels the dismissal as final (decision 024)', async () => {
     await render(<PersonMergeCandidateBanner />);
-    expect(screen.getByText('Keep separate')).toBeTruthy();
+    expect(screen.getByText('Different people')).toBeTruthy();
     expect(screen.queryByText('Not now')).toBeNull();
+  });
+
+  it('asks whether they are the same person, not whether to merge (GOO-1063)', async () => {
+    await render(<PersonMergeCandidateBanner />);
+    expect(screen.getByRole('button', { name: 'Same person: Mom and my mother' })).toHaveTextContent('Same person');
+    expect(
+      screen.getByRole('button', { name: 'Different people: Mom and my mother. You won’t be asked again.' }),
+    ).toHaveTextContent('Different people');
+    expect(screen.queryByText('Merge')).toBeNull();
+    expect(screen.queryByText('Keep separate')).toBeNull();
   });
 
   it('shows the reason a relationship-guard prompt carries (GOO-941)', async () => {

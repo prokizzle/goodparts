@@ -2,8 +2,14 @@ import {
   GROUP_TITLES,
   OFFLINE_HINT,
   actionErrorText,
+  DIFFERENT_PEOPLE,
+  differentPeopleLabel,
   KEEP_SEPARATE,
   KEEP_THIS_NAME,
+  MERGE,
+  mergeLabel,
+  SAME_PERSON,
+  samePersonLabel,
   actionDoneAnnouncement,
   decisionsWaitingPhrase,
   keepNameLabel,
@@ -55,12 +61,27 @@ describe('needsYouCopy', () => {
       'Keep separate: Fixer and The Protector. You won’t be asked again.',
     );
     expect(keepNameLabel('The Hazy One')).toBe('Keep this name: The Hazy One. You won’t be asked again.');
-    expect(FINAL_DISMISS_NOTE).toBe('“Keep separate” and “Keep this name” are final. You won’t be asked again.');
+    expect(FINAL_DISMISS_NOTE).toBe('“Different people”, “Keep separate” and “Keep this name” are final. You won’t be asked again.');
   });
 
   it('starts every accessible name with its visible label (WCAG 2.5.3)', () => {
     expect(keepSeparateLabel('A', 'B').startsWith(KEEP_SEPARATE)).toBe(true);
     expect(keepNameLabel('A').startsWith(KEEP_THIS_NAME)).toBe(true);
+    expect(mergeLabel('A', 'B').startsWith(MERGE)).toBe(true);
+    expect(samePersonLabel('A', 'B').startsWith(SAME_PERSON)).toBe(true);
+    expect(differentPeopleLabel('A', 'B').startsWith(DIFFERENT_PEOPLE)).toBe(true);
+  });
+
+  it('asks a part pair to merge or keep separate (GOO-1063)', () => {
+    expect(MERGE).toBe('Merge');
+    expect(mergeLabel('Fixer', 'The Protector')).toBe('Merge Fixer and The Protector');
+  });
+
+  it('asks a person pair whether they are the same person (GOO-1063)', () => {
+    expect(SAME_PERSON).toBe('Same person');
+    expect(DIFFERENT_PEOPLE).toBe('Different people');
+    expect(samePersonLabel('Sam', 'Riley')).toBe('Same person: Sam and Riley');
+    expect(differentPeopleLabel('Sam', 'Riley')).toBe('Different people: Sam and Riley. You won’t be asked again.');
   });
 
   it('reads a pair as two related names', () => {
@@ -95,6 +116,8 @@ describe('needsYouCopy', () => {
 
   it('confirms each completed action for a screen reader', () => {
     expect(actionDoneAnnouncement('dismissSeparate')).toBe('Kept separate');
+    // GOO-1063: a person dismissal answers "Different people".
+    expect(actionDoneAnnouncement('dismissDifferent')).toBe('Marked as different people');
     expect(actionDoneAnnouncement('dismissName')).toBe('Kept this name');
     expect(actionDoneAnnouncement('merge')).toBe('Merged');
     expect(actionDoneAnnouncement('rename')).toBe('Renamed');

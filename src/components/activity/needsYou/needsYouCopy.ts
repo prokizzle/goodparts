@@ -23,7 +23,11 @@ export const GROUP_TITLES: Record<NeedsYouKind, string> = {
   rename: 'Rename',
 };
 
+export const MERGE = 'Merge';
 export const KEEP_SEPARATE = 'Keep separate';
+/** A person pair asks the question itself, not the operation (GOO-1063); the calls stay merge/dismiss. */
+export const SAME_PERSON = 'Same person';
+export const DIFFERENT_PEOPLE = 'Different people';
 export const KEEP_THIS_NAME = 'Keep this name';
 const NOT_ASKED_AGAIN = 'You won’t be asked again.';
 
@@ -42,11 +46,18 @@ export function newDecisionsAnnouncement(previous: number, next: number): string
 }
 
 /** Visible wherever the inbox shows the final dismissals, so sighted users learn it too. */
-export const FINAL_DISMISS_NOTE = `“${KEEP_SEPARATE}” and “${KEEP_THIS_NAME}” are final. ${NOT_ASKED_AGAIN}`;
+export const FINAL_DISMISS_NOTE = `“${DIFFERENT_PEOPLE}”, “${KEEP_SEPARATE}” and “${KEEP_THIS_NAME}” are final. ${NOT_ASKED_AGAIN}`;
 
 // Accessible names start with the visible label (WCAG 2.5.3), so "Tap Keep separate" works by voice.
 export const keepSeparateLabel = (a: string, b: string): string =>
   `${KEEP_SEPARATE}: ${a} and ${b}. ${NOT_ASKED_AGAIN}`;
+
+export const differentPeopleLabel = (a: string, b: string): string =>
+  `${DIFFERENT_PEOPLE}: ${a} and ${b}. ${NOT_ASKED_AGAIN}`;
+
+export const mergeLabel = (a: string, b: string): string => `${MERGE} ${a} and ${b}`;
+
+export const samePersonLabel = (a: string, b: string): string => `${SAME_PERSON}: ${a} and ${b}`;
 
 export const keepNameLabel = (name: string): string => `${KEEP_THIS_NAME}: ${name}. ${NOT_ASKED_AGAIN}`;
 
@@ -67,10 +78,12 @@ export const RENAME_NOTE = 'A name that might fit better.';
 export const PART_MERGE_FALLBACK = 'These look like the same part.';
 export const PERSON_MERGE_FALLBACK = 'These might be the same person.';
 
-export type NeedsYouAction = 'dismissSeparate' | 'dismissName' | 'merge' | 'rename';
+export type NeedsYouAction = 'dismissSeparate' | 'dismissDifferent' | 'dismissName' | 'merge' | 'rename';
 
 const DONE: Record<NeedsYouAction, string> = {
   dismissSeparate: 'Kept separate',
+  // GOO-1063: a person card's dismissal is "Different people".
+  dismissDifferent: 'Marked as different people',
   dismissName: 'Kept this name',
   merge: 'Merged',
   rename: 'Renamed',

@@ -64,6 +64,7 @@ describe('partMergeActionOptions', () => {
     expect(d.report).toHaveBeenCalledTimes(2);
     expect(mergeFailureText(o, e)).toBe(PART_MERGE_FAILED);
     expect(o.dismissFailedMessage).toBe(DISMISS_FAILED);
+    expect(o.dismissedAnnouncement).toBe('Kept separate');
   });
 
   it('explains a name collision instead of inviting a retry that cannot succeed', () => {
@@ -103,5 +104,7 @@ describe('personMergeActionOptions', () => {
     o.reportMergeFailure(1);
     o.reportDismissFailure(2);
     expect(report).toHaveBeenCalledTimes(2);
+    // GOO-1063: the person card's dismissal is "Different people", and is announced as such.
+    expect(o.dismissedAnnouncement).toBe('Marked as different people');
   });
 });

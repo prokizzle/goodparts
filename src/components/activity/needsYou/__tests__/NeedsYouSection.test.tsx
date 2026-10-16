@@ -152,7 +152,7 @@ describe('NeedsYouSection (GOO-941)', () => {
 
   it('shows that the dismissals are final', async () => {
     await render(<NeedsYouSection />);
-    expect(screen.getByText('“Keep separate” and “Keep this name” are final. You won’t be asked again.')).toBeTruthy();
+    expect(screen.getByText('“Different people”, “Keep separate” and “Keep this name” are final. You won’t be asked again.')).toBeTruthy();
   });
 
   it('is not a live region: per-action announcements and the top bar speak instead', async () => {
@@ -182,16 +182,29 @@ describe('NeedsYouSection (GOO-941)', () => {
   it('merges a person pair after confirming', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await render(<NeedsYouSection />);
-    await press('Merge Teddy and Theodore');
+    await press('Same person: Teddy and Theodore');
     await act(async () => (alert.mock.calls[0][2] as AlertButton[])[1].onPress?.());
     expect(state.mergePersons).toHaveBeenCalledWith('m1', 'm2', 'u1');
     alert.mockRestore();
   });
 
-  it('keeps a pair separate for good', async () => {
+  it('labels a part pair Merge / Keep separate and a person pair Same person / Different people (GOO-1063)', async () => {
     await render(<NeedsYouSection />);
-    expect(screen.getAllByText('Keep separate')).toHaveLength(2);
-    await press('Keep separate: Teddy and Theodore. You won’t be asked again.');
+    expect(screen.getByRole('button', { name: 'Merge Fixer and The Protector' })).toHaveTextContent('Merge');
+    expect(
+      screen.getByRole('button', { name: 'Keep separate: Fixer and The Protector. You won’t be asked again.' }),
+    ).toHaveTextContent('Keep separate');
+    expect(screen.getByRole('button', { name: 'Same person: Teddy and Theodore' })).toHaveTextContent('Same person');
+    expect(
+      screen.getByRole('button', { name: 'Different people: Teddy and Theodore. You won’t be asked again.' }),
+    ).toHaveTextContent('Different people');
+    expect(screen.getAllByText('Keep separate')).toHaveLength(1);
+    expect(screen.getAllByText('Merge')).toHaveLength(1);
+  });
+
+  it('keeps a person pair as different people for good', async () => {
+    await render(<NeedsYouSection />);
+    await press('Different people: Teddy and Theodore. You won’t be asked again.');
     expect(state.resolvePrompt).toHaveBeenCalledWith('pp', 'dismissed', 'u1');
   });
 
@@ -251,13 +264,13 @@ describe('NeedsYouSection (GOO-941)', () => {
     let finish: () => void = () => {};
     setState({ resolvePrompt: jest.fn(() => new Promise<void>((r) => (finish = r))) });
     await render(<NeedsYouSection />);
-    const keep = 'Keep separate: Teddy and Theodore. You won’t be asked again.';
+    const keep = 'Different people: Teddy and Theodore. You won’t be asked again.';
     await act(async () => {
       fireEvent.press(screen.getByLabelText(keep));
     });
     expect(screen.getByLabelText(keep)).toBeBusy();
     expect(screen.getByLabelText(keep)).toBeDisabled();
-    expect(screen.getByLabelText('Merge Teddy and Theodore')).toBeDisabled();
+    expect(screen.getByLabelText('Same person: Teddy and Theodore')).toBeDisabled();
     await act(async () => finish());
   });
   describe('after an action', () => {
@@ -276,7 +289,7 @@ describe('NeedsYouSection (GOO-941)', () => {
 
     it('moves focus to the heading when a card it acted on goes away', async () => {
       const view = await render(<NeedsYouSection />);
-      await press('Keep separate: Teddy and Theodore. You won’t be asked again.');
+      await press('Different people: Teddy and Theodore. You won’t be asked again.');
       setState({ serverPrompts: [rename, partMerge] });
       await view.rerender(<NeedsYouSection />);
       expect(mockFocusLater).toHaveBeenCalledTimes(1);
@@ -288,7 +301,7 @@ describe('NeedsYouSection (GOO-941)', () => {
       const onEmptied = jest.fn();
       setState({ serverPrompts: [personMerge] });
       const view = await render(<NeedsYouSection onEmptiedAfterAction={onEmptied} />);
-      await press('Keep separate: Teddy and Theodore. You won’t be asked again.');
+      await press('Different people: Teddy and Theodore. You won’t be asked again.');
       setState({ serverPrompts: [] });
       await view.rerender(<NeedsYouSection onEmptiedAfterAction={onEmptied} />);
       await act(() => jest.runAllTimers());
@@ -312,7 +325,7 @@ describe('NeedsYouSection (GOO-941)', () => {
       await press('Merge Fixer and The Protector');
       await act(async () => (alert.mock.calls[0][2] as AlertButton[])[1].onPress?.());
       expect(announce).not.toHaveBeenCalledWith('Merged');
-      await press('Merge Teddy and Theodore');
+      await press('Same person: Teddy and Theodore');
       await act(async () => (alert.mock.calls[1][2] as AlertButton[])[1].onPress?.());
       expect(announce).toHaveBeenCalledWith('Merged');
       alert.mockRestore();

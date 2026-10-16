@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-10-15 — Person merge prompts ask Same person / Different people (GOO-1063)
+
+- A person pair's buttons now ask the question instead of naming the operation: "Same person" and
+  "Different people" replace "Merge" and "Keep separate" on the Needs you "Same person?" card and
+  on the Mentions tab banner (Nick approved). Their accessible names follow and still start with
+  the visible label: "Same person: Sam and Riley", "Different people: Sam and Riley. You won't be
+  asked again."
+- The calls are unchanged: Same person still confirms, then runs merge_persons and answers the
+  prompt; Different people dismisses it for good. The confirm dialog's copy is unchanged.
+- The Needs you footnote now reads: "Different people", "Keep separate" and "Keep this name" are
+  final. You won't be asked again. After a person dismissal a screen reader hears "Marked as
+  different people"; a part dismissal still says "Kept separate". Each surface's merge options carry
+  their own dismissal announcement (`dismissedAnnouncement`).
+- Part pairs keep "Merge" and "Keep separate". No goodparts-web help article quotes the person
+  buttons. src-only: fingerprint unchanged.
+
 ## 2026-10-15 — The question widget gets a design, and is on by default (GOO-1118)
 
 - The widget was two lines of centred system text on white. Each state now has a designed layout
