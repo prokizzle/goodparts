@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-10-15 — Separate first-day and rotating seed picks
+
+Split seed rotation's first daily question and later set rotation into named helpers. The picked
+questions, ids, and persisted history are unchanged; existing seed-rotation tests cover both paths.
+
 ## 2026-10-15 — Deeper onboarding seed questions (GOO-1115)
 
 - The seed questions are Nick's approved 82-question pool, word for word (`seedQuestionPool.ts`):

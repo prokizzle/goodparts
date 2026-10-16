@@ -70,6 +70,23 @@ function record(history: SeedHistory, source: SeedSource, shown: readonly string
   };
 }
 
+/** The first daily pick is the same archetype question onboarding showed first. */
+function pickFirstDailySeed(pool: readonly GeneratedPrompt[], day: number, history: SeedHistory) {
+  const [prompt] = starterQuestions(pool, day);
+  return { prompt, history: record(history, 'archetype', history.shown.archetype, prompt, day) };
+}
+
+/** Pick from today's set, then restart its history only after every question was shown. */
+function pickNextDailySeed(pool: readonly GeneratedPrompt[], day: number, history: SeedHistory) {
+  const sources = SOURCE_ORDER.filter((source) => inSource(pool, source).length > 0);
+  const source = sources[((day % sources.length) + sources.length) % sources.length];
+  const set = inSource(pool, source);
+  const unseen = set.filter((p) => !history.shown[source].includes(p.id));
+  const startsOver = unseen.length === 0;
+  const prompt = pickPrompt(startsOver ? set : unseen, day)!;
+  return { prompt, history: record(history, source, startsOver ? [] : history.shown[source], prompt, day) };
+}
+
 /**
  * Home's daily question while the pool still holds the onboarding seed, with the history that
  * records it. Null otherwise (no seed, or real parts and people have replaced it), and the caller
@@ -105,15 +122,8 @@ export function pickSeedDaily(
   if (held) return { prompt: held, history };
 
   if (history.today === null) {
-    const [first] = starterQuestions(pool, day);
-    return { prompt: first, history: record(history, 'archetype', history.shown.archetype, first, day) };
+    return pickFirstDailySeed(pool, day, history);
   }
 
-  const sources = SOURCE_ORDER.filter((source) => inSource(pool, source).length > 0);
-  const source = sources[((day % sources.length) + sources.length) % sources.length];
-  const set = inSource(pool, source);
-  const unseen = set.filter((p) => !history.shown[source].includes(p.id));
-  const startsOver = unseen.length === 0;
-  const prompt = pickPrompt(startsOver ? set : unseen, day)!;
-  return { prompt, history: record(history, source, startsOver ? [] : history.shown[source], prompt, day) };
+  return pickNextDailySeed(pool, day, history);
 }
