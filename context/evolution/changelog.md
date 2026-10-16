@@ -1,5 +1,32 @@
 # Changelog
 
+## 2026-10-15 — The question widget gets a design, and is on by default (GOO-1118)
+
+- The widget was two lines of centred system text on white. Each state now has a designed layout
+  in the app's tokens: a "TODAY'S QUESTION" eyebrow in accentText, the question in the system
+  serif (New York; the DM faces load only inside the app), leading-aligned, on the app's canvas
+  in light and dark. Small fits the question in four lines with a mic glyph. Medium fits three at
+  a larger size, with a filled mic button. Tinted and clear Home Screens and StandBy get one
+  hierarchical tone and no filled shapes, and the mic glyph takes the accent.
+- Medium has two targets: the question opens its prompt to read; the mic opens it recording.
+  Small still records on tap.
+- The turned-off state says "A gentle question, ready when you are." and "Turn it on in
+  Settings", and opens the widget setting. Nick saw the old off line ("Open GoodParts to see your
+  question.") with no way to tell why. Waiting adds "Open GoodParts"; locked shows a lock and
+  "1 question waiting", with no target.
+- On by default (Nick, 2026-10-15): only a preference never set takes it, the default is never
+  stored, an explicit off stays off, and an unreadable preference stays off. App lock still shows
+  the locked placeholder. Decision 034 is amended.
+- The layout must not read anything outside its own function: the extension evaluates its source
+  alone. curiosityWidgetLayout.test.ts runs the compiled source against stand-ins for the
+  extension's globals, for each state and size, so an outside reference fails there.
+- Review on #1061: the service no longer publishes before the stored preference is read, except
+  app lock's clear, so a cold launch cannot flash the off state on a widget that is on. The read
+  link carries `?from=widget`, and the prompt screen waits for prompt data for it as it does for
+  `record=1`, so a cold tap shows the question the widget showed, without recording.
+- New props are optional and the old three keep their meaning, so the layout and timeline from
+  different bundles still draw. src-only: fingerprint 2f6132df unchanged.
+
 ## 2026-10-15 — Onboarding names the question you picked
 
 - The last onboarding step's line and the explanation under its cards said "today's question",

@@ -35,8 +35,8 @@ lock a journal they cannot themselves open. If the device has no biometrics or
 passcode set up, the app says so instead of enabling a lock that cannot be satisfied,
 and if the lock is somehow reached on a device with nothing enrolled, it opens rather
 than trapping the user out of their own journal. Turning the lock off while the app is
-in the background takes effect on return. The optional iOS question widget shows only a
-generic placeholder while app lock is enabled, never the journal prompt (decision 034).
+in the background takes effect on return. The iOS question widget, on unless turned off, shows
+only a generic placeholder while app lock is enabled, never the journal prompt (decision 034).
 
 **Export.** The user can export the journal data currently loaded in the app — transcripts,
 detected parts, people, and insights — as a single JSON file, shared through the

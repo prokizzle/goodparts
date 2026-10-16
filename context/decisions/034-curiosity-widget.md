@@ -19,6 +19,28 @@ notification, analytics, or journal excerpts are introduced.
 This adds a native extension target and therefore changes the Expo fingerprint. It requires a
 store build before users can receive the feature; it cannot ship to existing binaries as an OTA.
 
+## Amendment: on by default, and a designed widget (GOO-1118, 2026-10-15)
+
+Nick chose on 2026-10-15 to make the widget **on by default**. The decision was relayed by the
+coordinating session that took GOO-1118's options to him. Only a preference that was never set takes
+the default. The default is never written, so a stored value is always the user's own choice, and
+an explicit off stays off. A preference that cannot be read still fails closed. The rest of this
+decision stands: app lock replaces the question with the locked placeholder, and the snapshot holds
+no journal text.
+
+He also approved the turned-off state explaining itself. It reads "A gentle question, ready when you
+are." with "Turn it on in Settings", and it links to the widget setting
+(`goodparts:///settings/curiosity-widget`). That is the only target a placeholder carries; the
+locked and waiting placeholders still have none. The medium widget gained a second target: the
+question opens its prompt to read, and the mic opens it into recording, as the whole small widget
+does.
+
+The layout is OTA-safe. expo-widgets stores the 'widget' function's source in the app group when
+the app publishes, and the extension evaluates it there, so a new layout changes no native input
+(fingerprint 2f6132df before and after). New props are optional, and `kind`, `message` and
+`targetUrl` keep their meaning, so a layout and a timeline written by different bundles still agree.
+New families (Lock Screen, StandBy-only, Large) were not taken; they would move the fingerprint.
+
 ## Rationale
 
 GoodParts already computes a stable daily prompt, uses a shared prompt detail route, and has a

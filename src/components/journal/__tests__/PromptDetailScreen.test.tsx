@@ -447,6 +447,26 @@ describe('PromptDetail, resolving the key', () => {
     expect(mockRoute.setParams).toHaveBeenCalledWith({ record: undefined });
   });
 
+  // PR #1061 (Copilot): the medium widget's question opens the prompt without recording. Cold,
+  // it resolved before the onboarding read and pinned the general pick, not the widget's question.
+  it('waits for onboarding data before resolving a cold widget read, and never records', async () => {
+    const seed: OnboardingProfile = { firstPart: 'Inner Critic', focus: 'stress', seededAt: null, capturedForUid: 'u1' };
+    const day = pinDay((d) => homeOption(d, 'daily', { seed })?.text !== homeOption(d, 'daily')?.text);
+    const seedText = homeOption(day, 'daily', { seed })!.text;
+    const generalText = homeOption(day, 'daily')!.text;
+    let resolveSeed: (p: OnboardingProfile) => void = () => {};
+    mockGetProfile.mockReturnValue(new Promise<OnboardingProfile>((resolve) => { resolveSeed = resolve; }));
+    mockRoute.from = 'widget';
+
+    await renderUnsettled();
+    await act(async () => resolveSeed(seed));
+
+    expect(screen.getByRole('header').props.children).toBe(seedText);
+    expect(screen.queryByText(generalText)).toBeNull();
+    expect(mockBeginRecord).not.toHaveBeenCalled();
+    expect(mockRoute.setParams).not.toHaveBeenCalledWith({ record: undefined });
+  });
+
   it('(a) resolves a local key before the onboarding seed arrives, to the pick home shows, and keeps it', async () => {
     const seed: OnboardingProfile = { firstPart: 'Inner Critic', focus: 'stress', seededAt: null, capturedForUid: 'u1' };
     const day = pinDay((d) => homeOption(d, 'daily', { seed })?.text !== homeOption(d, 'daily')?.text);

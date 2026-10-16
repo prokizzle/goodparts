@@ -193,7 +193,7 @@ function usePromptView(key: string, take: TakeState, deferResolutionUntilReady =
  * much context as the question itself reveals, and a Record button.
  */
 export default function PromptDetail() {
-  const { key, record } = useLocalSearchParams<{ key: string; record?: string }>();
+  const { key, record, from } = useLocalSearchParams<{ key: string; record?: string; from?: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors, type } = useTheme();
@@ -205,7 +205,9 @@ export default function PromptDetail() {
   const { view, promptDataReady, retake, answerSaved } = usePromptView(
     key,
     { recording, takeInFlight, activePromptKey, takeOutcomes },
-    record === '1',
+    // A widget launch, recording or not (GOO-1118), names the question the widget showed, so the
+    // key resolves only once the prompt data the widget was published from has loaded.
+    record === '1' || from === 'widget',
   );
   // Speaks a blocked start's status, which is otherwise only drawn under Record (GOO-726). Back
   // while the start is still opening the mic hands its answer to the provider (GOO-732).

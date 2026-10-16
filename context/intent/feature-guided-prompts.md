@@ -120,11 +120,12 @@ On the card and the prompt screen, a quote-back names its source once: the line 
 quote says "From an earlier entry" (or "About <name>" when the prompt names its person), and
 the one action is **Open entry**, shown only when the source can be opened (GOO-988).
 
-**Home-screen question widget (iOS).** When the user opts in, the iPhone Home Screen can show the
-same stable daily question as Home and open its prompt screen directly into recording. The widget
-receives only that question and its opaque prompt key. App lock enabled, opt-out, or unavailable
-prompt data produces a generic placeholder with no launch target (decision 034). This native
-extension requires a store build.
+**Home-screen question widget (iOS).** On unless the user turned it off (GOO-1118), the iPhone
+Home Screen widget shows the same stable daily question as Home. Tapping the small widget, or the
+mic on the medium one, opens its prompt screen directly into recording; tapping the question on the
+medium widget opens it to read. The widget receives only that question and its opaque prompt key.
+App lock or unavailable prompt data produces a generic placeholder with no launch target; when the
+widget is turned off, it says so and links only to its setting (decision 034).
 
 ## Why
 

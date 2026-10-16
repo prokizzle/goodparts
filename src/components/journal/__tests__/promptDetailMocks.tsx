@@ -36,6 +36,7 @@ export const mockRoute = {
   // place does.
   key: 'daily',
   record: undefined as string | undefined,
+  from: undefined as string | undefined,
   push: jest.fn(),
   back: jest.fn(),
   replace: jest.fn(),
@@ -64,7 +65,7 @@ export const mockRecordingStore = create(() => ({ ...IDLE_RECORDING }));
 
 export const promptDetailModuleMocks = {
   expoRouter: () => ({
-    useLocalSearchParams: () => ({ key: mockRoute.key, record: mockRoute.record }),
+    useLocalSearchParams: () => ({ key: mockRoute.key, record: mockRoute.record, from: mockRoute.from }),
     useRouter: () => ({
       push: mockRoute.push,
       back: mockRoute.back,
@@ -116,6 +117,7 @@ export function resetPromptDetailMocks() {
   jest.restoreAllMocks();
   mockRoute.key = 'daily';
   mockRoute.record = undefined;
+  mockRoute.from = undefined;
   mockRoute.canGoBack = true;
   mockMic.granted = true;
   mockMic.accessProps = null;
