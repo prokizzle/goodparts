@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-15 — Onboarding names the question you picked
+
+- The last onboarding step's line and the explanation under its cards said "today's question",
+  but any of the three cards can be chosen (GOO-1109). Both now say "the question you picked"
+  (Nick approved 2026-10-15). The card labels ("Today's question", "Another starter question")
+  and the widget name are unchanged; they describe the card, not the choice.
+- No goodparts-web help article quotes either line. src-only: fingerprint unchanged.
+
 ## 2026-10-15 — Separate first-day and rotating seed picks
 
 Split seed rotation's first daily question and later set rotation into named helpers. The picked

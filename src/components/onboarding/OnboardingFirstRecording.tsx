@@ -71,7 +71,7 @@ export function OnboardingFirstRecording({
       </View>
 
       <Text style={[type.body, styles.explanation, { color: colors.textSecondary }]}>
-        Start with today's question and talk in your own words. When you stop, GoodParts
+        Start with the question you picked and talk in your own words. When you stop, GoodParts
         transcribes your entry and reflects on what it heard. You'll find the recording in your
         journal, and future questions can build on what you share.
       </Text>

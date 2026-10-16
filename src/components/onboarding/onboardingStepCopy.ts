@@ -70,7 +70,7 @@ export const STEP_COPY: readonly OnboardingStepCopy[] = [
   { eyebrow: 'A FEW YESES', headline: "We'll need your mic.", subCopy: 'Everything else is optional. You can change these any time in Settings.', ctaLabel: 'Continue' },
   { eyebrow: 'FIRST PART', headline: 'Who shows up for you most often?', subCopy: 'You can rename them later.', ctaLabel: 'Meet them' },
   { eyebrow: 'YOUR FOCUS', headline: 'What brought you here?', subCopy: 'This tunes your very first prompts. You can explore anything later.', ctaLabel: 'Continue' },
-  { eyebrow: 'YOUR FIRST REFLECTION', headline: 'Start with one question.', subCopy: "We'll start with today's question. Talk in your own words; there is no right length or answer.", ctaLabel: 'Start with this question' },
+  { eyebrow: 'YOUR FIRST REFLECTION', headline: 'Start with one question.', subCopy: "We'll start with the question you picked. Talk in your own words; there is no right length or answer.", ctaLabel: 'Start with this question' },
 ];
 
 /** The copy of a step, by key. */

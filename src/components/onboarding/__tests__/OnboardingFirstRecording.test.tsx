@@ -29,6 +29,15 @@ describe('OnboardingFirstRecording: a way in without a microphone (GOO-621, GOO-
   });
 });
 
+// Any of the three cards can be chosen, so the explanation names the picked one (2026-10-15).
+describe('OnboardingFirstRecording: explanation', () => {
+  it('starts from the question the user picked', async () => {
+    await render(<OnboardingFirstRecording {...props} />);
+    expect(screen.getByText(/^Start with the question you picked and talk in your own words\. When you stop, GoodParts transcribes/)).toBeTruthy();
+    expect(screen.queryByText(/Start with today's question/)).toBeNull();
+  });
+});
+
 // GOO-1109: the three questions are a choice, and the CTA starts the chosen one.
 describe('OnboardingFirstRecording: choosing the first question (GOO-1109)', () => {
   const seed = { firstPart: 'The Perfectionist', focus: 'stress' as const };

@@ -1,4 +1,4 @@
-import { PERMISSION_ITEMS, STEP_COPY } from '../onboardingStepCopy';
+import { PERMISSION_ITEMS, STEP_COPY, stepCopyFor } from '../onboardingStepCopy';
 import { ON_DEVICE_TRANSCRIPTION_SELECTABLE } from '../../../services/transcription/transcriberConfig';
 import { describeDefaultReminderSchedule } from '../../../services/reminderPreferences';
 
@@ -41,5 +41,15 @@ describe('Welcome copy', () => {
   it('names no download while on-device transcription is not selectable', () => {
     expect(ON_DEVICE_TRANSCRIPTION_SELECTABLE).toBe(false);
     expect(welcome.subCopy).not.toMatch(/download|on-device|\bMB\b|Wi-Fi/i);
+  });
+});
+
+// The first card is only selected until another is tapped (GOO-1109), so the line under the
+// questions names the one the user picked, not "today's" (Nick approved 2026-10-15).
+describe('First recording copy', () => {
+  it('reads as approved', () => {
+    expect(stepCopyFor('first_recording').subCopy).toBe(
+      "We'll start with the question you picked. Talk in your own words; there is no right length or answer.",
+    );
   });
 });
