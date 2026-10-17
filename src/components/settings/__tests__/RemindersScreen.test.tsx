@@ -312,3 +312,33 @@ describe('RemindersScreen notification permission (GOO-532)', () => {
     expect(reminderSwitch().props.accessibilityState).toEqual({ checked: false, disabled: false });
   });
 });
+
+describe('RemindersScreen, the question in reminders (GOO-585)', () => {
+  const questionSwitch = () => screen.getByRole('switch', { name: 'Show the question in reminders' });
+
+  it('offers it only while reminders are on, off until chosen', async () => {
+    await render(<RemindersScreen />);
+    await waitFor(() => expect(mockGet).toHaveBeenCalled());
+    expect(screen.queryByRole('switch', { name: 'Show the question in reminders' })).toBeNull();
+
+    mockGet.mockResolvedValue({ ...STORED });
+    await screen.rerender(<RemindersScreen key="on" />);
+    await waitFor(() => expect(questionSwitch()).toBeTruthy());
+    expect(questionSwitch().props.accessibilityState).toEqual({ checked: false, disabled: false });
+    expect(screen.getByText(/anyone who can see your phone’s screen can read it/i)).toBeTruthy();
+  });
+
+  it('turns it on and off through the same save as the rest of the schedule', async () => {
+    mockGet.mockResolvedValue({ ...STORED });
+    mockApply.mockResolvedValue(true);
+    await render(<RemindersScreen />);
+    await waitFor(() => expect(questionSwitch()).toBeTruthy());
+
+    await fireEvent.press(questionSwitch());
+    await waitFor(() => expect(mockApply).toHaveBeenCalledWith({ ...STORED, showQuestion: true }));
+    expect(questionSwitch().props.accessibilityState).toEqual({ checked: true, disabled: false });
+
+    await fireEvent.press(questionSwitch());
+    await waitFor(() => expect(mockApply).toHaveBeenLastCalledWith({ ...STORED, showQuestion: false }));
+  });
+});

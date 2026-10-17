@@ -57,7 +57,7 @@ describe('applyReminders', () => {
   });
 
   it('passes the same prefs object to both halves', async () => {
-    const prefs = { enabled: true, hour: 21, minute: 15, weekdays: EVERY_DAY_MASK };
+    const prefs = { enabled: true, hour: 21, minute: 15, weekdays: EVERY_DAY_MASK, showQuestion: false };
 
     await applyReminders(prefs);
 
@@ -96,11 +96,11 @@ describe('enableRemindersFromPermissionGrant', () => {
    * be its own small betrayal, so only `enabled` is forced.
    */
   it('preserves a time the user already chose rather than resetting to the default', async () => {
-    get.mockResolvedValue({ enabled: false, hour: 21, minute: 15, weekdays: EVERY_DAY_MASK });
+    get.mockResolvedValue({ enabled: false, hour: 21, minute: 15, weekdays: EVERY_DAY_MASK, showQuestion: false });
 
     const applied = await enableRemindersFromPermissionGrant();
 
-    expect(applied).toEqual({ enabled: true, hour: 21, minute: 15, weekdays: EVERY_DAY_MASK });
+    expect(applied).toEqual({ enabled: true, hour: 21, minute: 15, weekdays: EVERY_DAY_MASK, showQuestion: false });
   });
 
   /**
@@ -109,12 +109,12 @@ describe('enableRemindersFromPermissionGrant', () => {
    * permission row would again confirm something that does nothing.
    */
   it('falls back to weekdays when the stored mask selects no days at all', async () => {
-    get.mockResolvedValue({ enabled: false, hour: 8, minute: 0, weekdays: 0 });
+    get.mockResolvedValue({ enabled: false, hour: 8, minute: 0, weekdays: 0, showQuestion: false });
 
     const applied = await enableRemindersFromPermissionGrant();
 
     expect(applied?.weekdays).toBe(WEEKDAYS_MASK);
-    expect(schedule).toHaveBeenCalledWith({ enabled: true, hour: 8, minute: 0, weekdays: WEEKDAYS_MASK });
+    expect(schedule).toHaveBeenCalledWith({ enabled: true, hour: 8, minute: 0, weekdays: WEEKDAYS_MASK, showQuestion: false });
   });
 
   /**
@@ -155,11 +155,11 @@ describe('enableRemindersFromPermissionGrant', () => {
   });
 
   it('is a no-op-shaped re-apply when reminders are already on', async () => {
-    get.mockResolvedValue({ enabled: true, hour: 7, minute: 30, weekdays: WEEKDAYS_MASK });
+    get.mockResolvedValue({ enabled: true, hour: 7, minute: 30, weekdays: WEEKDAYS_MASK, showQuestion: false });
 
     const applied = await enableRemindersFromPermissionGrant();
 
-    expect(applied).toEqual({ enabled: true, hour: 7, minute: 30, weekdays: WEEKDAYS_MASK });
+    expect(applied).toEqual({ enabled: true, hour: 7, minute: 30, weekdays: WEEKDAYS_MASK, showQuestion: false });
     expect(schedule).toHaveBeenCalledTimes(1);
   });
 });

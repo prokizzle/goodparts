@@ -16,6 +16,7 @@ import { ThemeProvider } from "../src/theme/ThemeContext";
 import { ThemedStatusBar } from "../src/theme/ThemedStatusBar";
 import { RecordingProvider } from "../src/components/recording/RecordingProvider";
 import { HomePromptOptionsProvider } from "../src/components/journal/HomePromptOptionsProvider";
+import { ReminderQuestionSync } from "../src/components/notifications/ReminderQuestionSync";
 import { useJournalStore } from "../src/store/journalStore";
 import { createEntryPushTapRouter } from "../src/services/entryPushTapRouter";
 import {
@@ -305,6 +306,8 @@ function RootLayout() {
                     and the prompt screen must read one instance, or a card can open a question
                     other than the one it showed. */}
                     <HomePromptOptionsProvider>
+                    {/* The question reminder follows home's questions (GOO-585). */}
+                    <ReminderQuestionSync />
                     <Stack screenOptions={{ headerShown: false }}>
                     {/* First, so the remount after an App lock unlock starts here and checks onboarding,
                     not on the journal (GOO-1108; rootStackInitialRouteContract.test.ts). */}

@@ -193,6 +193,9 @@ export default function RemindersScreen() {
     void commit({ ...prefs, weekdays, enabled });
   };
 
+  // GOO-585: the next reminder shows home's question and takes a typed answer. Off by default.
+  const toggleQuestion = () => void commit({ ...prefs, showQuestion: !prefs.showQuestion });
+
   const selectedDays = weekdayList(prefs.weekdays);
   const isDaySelected = (i: number) => selectedDays.includes(i);
 
@@ -355,11 +358,47 @@ export default function RemindersScreen() {
               })}
             </View>
           </SettingsCard>
+
+          <SettingsGroupLabel>Question</SettingsGroupLabel>
+          <SettingsCard>
+            <View style={styles.row}>
+              <View style={styles.rowText}>
+                <Text style={[type.body, { color: colors.textPrimary }]}>Show the question in reminders</Text>
+                <Text style={[type.caption, styles.rowCaption, { color: colors.textSecondary }]}>
+                  {QUESTION_CAPTION}
+                </Text>
+              </View>
+              <Pressable
+                onPress={toggleQuestion}
+                disabled={!hydrated}
+                accessibilityRole="switch"
+                accessibilityLabel="Show the question in reminders"
+                accessibilityState={{ checked: prefs.showQuestion === true }}
+                hitSlop={TOGGLE_SLOP}
+                style={({ pressed }) => [
+                  styles.toggleTrack,
+                  { backgroundColor: prefs.showQuestion ? colors.primary : colors.switchTrackOff },
+                  pressed && { opacity: ActiveOpacity },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.toggleKnob,
+                    { backgroundColor: colors.switchThumb, alignSelf: prefs.showQuestion ? 'flex-end' : 'flex-start' },
+                  ]}
+                />
+              </Pressable>
+            </View>
+          </SettingsCard>
         </>
       ) : null}
     </SettingsScreen>
   );
 }
+
+/** GOO-585's opt-in, in words: what it shows, where, and who can read it. */
+const QUESTION_CAPTION =
+  'Your next reminder shows a question from your journal, and you can type your answer there. Anyone who can see your phone’s screen can read it. It stays hidden while App lock is on.';
 
 const styles = StyleSheet.create({
   row: {

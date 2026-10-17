@@ -1,5 +1,52 @@
 # Changelog
 
+## 2026-10-16 — Answer the app's question from the reminder (GOO-585)
+
+- Nick's option A (2026-10-16): on the device only. Reminders & rhythms gains a **Question** card
+  with **Show the question in reminders**, off by default. On, the next reminder shows home's lead
+  question and offers **Answer**, a typed reply saved as a text entry on that question without
+  opening the app; every later reminder is the plain one. With App lock on, no question shows and
+  no answer is offered (a failed lock read counts as on). Off, the reminders are the weekly ones
+  they were. Every new string waits on Nick's review.
+- The question never leaves the phone: it is a local notification. `questionReminder.ts` (pure)
+  keeps the weekly repeating reminders and dates only the next one, which carries the question;
+  that weekday's later reminders are dated for half a year, so reminders never stop when the app is
+  not opened. Rebuilt on every return to the foreground, a change of question, account or App lock
+  (`useReminderQuestions`, mounted under the home options provider). The question shown last is
+  never asked again on the next reminder.
+- The answer is journal content and passes the same gates as a take: the device's collection grant
+  (`requireCollectionGrant`) before anything is sent, then the server's (processing withdrawal,
+  trial and quota). It is sent under the account it was typed in, with the notification's id as
+  `p_client_key`, so a double submit, a relaunch or a retry makes exactly one entry, and the prompt
+  retires as it does in the app. The reminder carries the account its question was drawn for; an
+  answer is saved into that account or dropped, never into another. It is kept on the device before
+  it is sent, so a killed send loses nothing, and retried on launch and every return to the
+  foreground (`reminderAnswer.ts`); dropped once sent, after a week, or for another account.
+- An account change (sign out, deletion, another account) reschedules the question reminders as
+  plain ones, takes any question off the Lock Screen and clears the kept answers and question record
+  (`clearReminderAccountState`).
+- Android's not-running task reads the answer from the raw bundle, whose data is the JSON string
+  `dataString`.
+- Review fixes (#1085): a plan that only stands in (a cold launch before the account is read, the
+  app lock on) leaves the last-asked record alone; turning the app lock on also takes any delivered
+  question down (`reminderScheduler.ts`, testable apart from expo-notifications); an account change
+  missed while the hook was unmounted is found against the account noted on the device
+  (`reminderAccountWatch.ts`); every change to the kept answers runs one after another, a retry
+  never brings back an answer a sign-out cleared, and one that could be neither sent nor stored
+  keeps its notification response for the next launch; a retry that saves refreshes the journal.
+- On iOS the Answer action opens the app (`opensAppToForeground: true`); Android still saves in
+  place through its task. expo-notifications 57 documents that a non-foregrounding action does not
+  reach the JS listeners when the app is killed, and its iOS emitter completes the system handler
+  as soon as it emits, so a background launch may be suspended before the answer is read or sent.
+  The account help page says so (its date moves to 2026-10-17).
+- The next reminder is looked for over calendar days only: the week the clocks fall back is longer
+  than seven days of milliseconds, and a Sunday-only reminder rescheduled just after its time found
+  no slot and scheduled nothing. A plan with no slot now keeps the weekly reminders, so a
+  reschedule never leaves nothing scheduled.
+- The category registers at run time (`setNotificationCategoryAsync`), the iOS response listener
+  is at module scope, and Android's not-running case goes to a registered task (expo-task-manager,
+  already in the build). No app.json, native or package change: OTA-safe.
+
 ## 2026-10-16 — Ago: home echoes a past entry on its anniversary (GOO-766)
 
 - Home shows one "Ago" card when a finished entry was written a month, three months or a year ago,

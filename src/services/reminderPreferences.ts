@@ -7,6 +7,8 @@ export interface ReminderPrefs {
   hour: number; // 0-23
   minute: number; // 0-59
   weekdays: number; // bitmask, bit i set => day i scheduled (0=Sun .. 6=Sat)
+  /** Show home's question in the next reminder, with a typed answer (GOO-585). Off by default. */
+  showQuestion: boolean;
 }
 
 // Bit i corresponds to JS Date.getDay() (0=Sunday). Expo's weekly trigger wants
@@ -21,6 +23,7 @@ export const DEFAULT_REMINDERS: ReminderPrefs = {
   hour: 7,
   minute: 30,
   weekdays: WEEKDAYS_MASK,
+  showQuestion: false,
 };
 
 function clampInt(v: unknown, min: number, max: number, fallback: number): number {
@@ -41,6 +44,7 @@ export async function getReminders(): Promise<ReminderPrefs> {
       hour: clampInt(obj.hour, 0, 23, DEFAULT_REMINDERS.hour),
       minute: clampInt(obj.minute, 0, 59, DEFAULT_REMINDERS.minute),
       weekdays: clampInt(obj.weekdays, 0, EVERY_DAY_MASK, DEFAULT_REMINDERS.weekdays),
+      showQuestion: obj.showQuestion === true,
     };
   } catch {
     return { ...DEFAULT_REMINDERS };
