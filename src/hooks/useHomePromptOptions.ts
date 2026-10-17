@@ -21,6 +21,8 @@ export interface HomePromptOptions {
   options: PromptOption[];
   /** True after the account's onboarding seed read and the seed history read have settled. */
   ready: boolean;
+  /** The local day the options were picked for, so home's Ago card turns with them (GOO-766). */
+  localDay: number;
 }
 
 /** The one app-wide instance, provided by HomePromptOptionsProvider. */
@@ -223,5 +225,5 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
       // A build without the widget extension remains usable.
     }
   }, [ready, options]);
-  return { options, ready };
+  return { options, ready, localDay };
 }

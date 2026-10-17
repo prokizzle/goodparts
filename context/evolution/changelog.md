@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026-10-16 — Ago: home echoes a past entry on its anniversary (GOO-766)
+
+- Home shows one "Ago" card when a finished entry was written a month, three months or a year ago,
+  on the day or earlier the same week: "A year ago today" (or "this week"), the entry's title
+  (else its summary, else "Untitled entry") and, when a part was detected in it, "The driver was
+  part of it." A tap opens the entry itself; × dismisses it. Nothing shows when no entry has an
+  anniversary. Nick approved the copy as written (2026-10-16).
+- Decision 018: the card carries no count. The spec's "Since then: 14 takes with them" is a
+  count, so it is left out; the copy says only when the entry was written and who was in it.
+- `components/journal/ago/agoEcho.ts` (pure, 100% covered): the calendar matcher, in the device's
+  local calendar, with month-end clamping (Jan 31 + 1 month = Feb 28) and imports dated by when
+  they were written (GOO-620). It skips unfinished, failed and deleting entries, and picks today
+  over earlier this week, then the longer span, then the later entry. `agoCopy.ts` holds the words.
+- The feed pages newest-first, so an entry a month or a year old is rarely loaded.
+  `loadEntriesWrittenIn` (supabase/journalEntryFeed.ts) reads finished entries written inside each
+  span's range, one read per span (at most 20 rows each), with the feed's columns and fallbacks.
+  Each branch of its filter names its source: a take by `created_at`, an import by `occurred_at`.
+  An import's `created_at` is its admission, so without that one bulk import admitted inside a
+  range filled the limit with rows the matcher dropped, and the take there was never read.
+- `hooks/useAgoEcho.ts`: a read per account per local day (the prompt cards' day, now exposed as
+  `HomePromptOptions.localDay`), and again at each applied journal load (`loadsApplied`), which
+  follows an entry delete and a part rename, merge or delete: a deleted entry or a renamed part
+  does not stay on the card until midnight. A dismissed or opened card stays gone for the day and
+  is not replaced by the next match: one echo per visit. `services/agoDismissal.ts` saves its entry
+  id and the local day on the device (`goodparts:ago-dismissed`), so a relaunch the same day does
+  not bring it back (Nick). A failed read goes to Sentry and the card keeps what it had. A late read
+  for a previous account, day or load is dropped.
+- Placement: under the greeting, where the completion card sits, and only while no completion card
+  shows, so home holds one such card at a time. It wears the completion card's styles.
+- No analytics event, no server change, no new pipeline stage. OTA-safe: src-only, no package.json
+  or lockfile change.
+
 ## 2026-10-16 — Security notice push data is named and left unrouted (GOO-920)
 
 - `notificationConstants.ts` adds `SECURITY_NOTICE_PUSH_KIND` ('security_notice'), the data the
@@ -10,7 +42,6 @@
 - With the app already open, no return to the foreground follows the push, so useSecurityNotice
   now also reads the notice when the push arrives or is tapped (`isSecurityNoticePush`). It never
   routes anywhere.
-
 ## 2026-10-15 — Person merge prompts ask Same person / Different people (GOO-1063)
 
 - A person pair's buttons now ask the question instead of naming the operation: "Same person" and

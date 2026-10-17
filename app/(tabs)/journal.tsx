@@ -44,6 +44,8 @@ import { SPEAK_FREELY_KEY, recordStatusPlacement } from '../../src/components/jo
 import { useHomePromptOptions } from '../../src/hooks/useHomePromptOptions';
 import { useBlockedStartAnnouncement } from '../../src/hooks/useBlockedStartAnnouncement';
 import { useEntryCompletionCard } from '../../src/hooks/useEntryCompletionCard';
+import { useAgoEcho } from '../../src/hooks/useAgoEcho';
+import { AgoCard } from '../../src/components/journal/ago/AgoCard';
 import { usePromptNewChips } from '../../src/hooks/usePromptNewChips';
 import { useReduceMotionLive } from '../../src/hooks/useReduceMotionLive';
 import { accountDataKey } from '../../src/hooks/useResetOnAccountChange';
@@ -220,7 +222,9 @@ export default function JournalTab() {
   // + the record-answerable server prompts (priority order) + the daily reflective fallback.
   // One app-wide instance (HomePromptOptionsProvider) that the prompt detail screen reads too,
   // so a card's key resolves to the same option there.
-  const { options: promptOptions } = useHomePromptOptions();
+  const { options: promptOptions, localDay } = useHomePromptOptions();
+  // Ago (GOO-766): one past entry echoed on its anniversary, once a day, while no completion card shows.
+  const { echo: agoEcho, dismiss: dismissAgo } = useAgoEcho({ accountKey, localDay, revision: loadsApplied });
 
   // The Recent strip: the newest rows of the same feed History shows, unfiltered. One list for
   // entries in either state: still in the pipeline (job joined to its entry by id) and
@@ -317,6 +321,17 @@ export default function JournalTab() {
             onOpen={() => openEntry(completionCard.entryId)}
             onDismiss={dismissCompletion}
             reduceMotion={reduceMotion}
+          />
+        )}
+        {!completionCard && agoEcho && (
+          <AgoCard
+            key={agoEcho.entryId}
+            echo={agoEcho}
+            onOpen={() => {
+              dismissAgo();
+              openEntry(agoEcho.entryId);
+            }}
+            onDismiss={dismissAgo}
           />
         )}
         {/* Surfaces a "these parts might be the same" merge candidate here so it's

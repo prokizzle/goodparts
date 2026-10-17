@@ -97,6 +97,11 @@ export const journalTabModuleMocks = {
     hasSeenFirstCompletion: jest.fn(),
     markFirstCompletionSeen: jest.fn(),
   }),
+  // The Ago card's day dismissal (GOO-766): nothing stored, and saves go nowhere.
+  agoDismissal: () => ({
+    getAgoDismissal: jest.fn(async () => null),
+    saveAgoDismissal: jest.fn(async () => {}),
+  }),
   recordingProvider: () => ({
     useRecording: () => ({ ...mockHome.recording, beginRecord: mockBeginRecord, handOffRecordTap: mockHandOffRecordTap }),
   }),

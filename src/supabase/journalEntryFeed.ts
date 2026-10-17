@@ -124,3 +124,52 @@ export async function reanalyzeEntry(entryId: string): Promise<void> {
   const { error } = await supabase.rpc('reanalyze_entry', { p_entry_id: entryId });
   if (error) throw fromPostgrestError(error);
 }
+
+/** A written-at range, from one local midnight to another, as home's Ago card reads them. */
+export interface WrittenRange {
+  from: Date;
+  to: Date;
+}
+
+/** Candidates read per range. The card shows one; this bounds a heavy month without a cursor. */
+export const WRITTEN_IN_LIMIT = 20;
+
+/**
+ * The PostgREST `or` filter for entries written inside `range`: a take by `created_at`, an import by
+ * `occurred_at`, when its words were written (GOO-620). Each branch names its source: an import's
+ * `created_at` is its admission, so one bulk import admitted inside the range would otherwise fill
+ * the limit with rows pickAgoEcho then drops, and the take in the range would never be read.
+ * `source` is `not null default 'take'`. Timestamps are quoted, since an unquoted value in a logic
+ * tree may not hold a comma or a parenthesis.
+ */
+export function writtenInFilter({ from, to }: WrittenRange): string {
+  const a = JSON.stringify(from.toISOString());
+  const b = JSON.stringify(to.toISOString());
+  return `and(source.eq.take,created_at.gte.${a},created_at.lt.${b}),`
+    + `and(source.eq.import,occurred_at.gte.${a},occurred_at.lt.${b})`;
+}
+
+/**
+ * Finished entries written inside any of `ranges`, apart from the feed (GOO-766): the feed pages
+ * newest-first, so an entry a month or a year old is rarely loaded. One read per range, so a busy
+ * month cannot crowd a year-old entry out of the limit. A row two ranges return comes back once.
+ */
+export async function loadEntriesWrittenIn(
+  ranges: readonly WrittenRange[],
+  limit = WRITTEN_IN_LIMIT,
+): Promise<JournalEntry[]> {
+  if (ranges.length === 0) return [];
+  await requireSupabaseSession();
+  const pages = await Promise.all(ranges.map((range) =>
+    selectEntriesWithLetterFallback((columns) =>
+      supabase
+        .from('entries')
+        .select(columns)
+        .or(writtenInFilter(range))
+        .eq('status', 'enriched')
+        .order('created_at', { ascending: false })
+        .limit(limit),
+    )));
+  const byId = new Map(pages.flat().map((entry) => [entry.id, entry]));
+  return [...byId.values()];
+}

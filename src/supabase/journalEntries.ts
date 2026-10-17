@@ -8,7 +8,17 @@ import { fromPostgrestError } from '../utils/errors';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
 import type { UnsentLetterAddressee } from '../services/unsentLetterAddressee';
 
-export { loadEntries, loadEntry, loadLivedTakes, loadMoreEntries, reanalyzeEntry } from './journalEntryFeed';
+export {
+  WRITTEN_IN_LIMIT,
+  loadEntries,
+  loadEntriesWrittenIn,
+  loadEntry,
+  loadLivedTakes,
+  loadMoreEntries,
+  reanalyzeEntry,
+  writtenInFilter,
+  type WrittenRange,
+} from './journalEntryFeed';
 
 /** What a submit may carry beyond its positional arguments. */
 export interface SubmitEntryOptions {
