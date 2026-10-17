@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-10-16 — Security notice push data is named and left unrouted (GOO-920)
+
+- `notificationConstants.ts` adds `SECURITY_NOTICE_PUSH_KIND` ('security_notice'), the data the
+  worker's security notice push carries. New tests pin that no tap route reads it
+  (`entryPushTap`, `entryNotificationId`, `pluckEntryUpdateData`), so a tap opens the app and
+  useSecurityNotice shows the banner on the return to the foreground. The foreground handler shows
+  it like a reminder. OTA-safe (`src/` only).
+- With the app already open, no return to the foreground follows the push, so useSecurityNotice
+  now also reads the notice when the push arrives or is tapped (`isSecurityNoticePush`). It never
+  routes anywhere.
+
 ## 2026-10-15 — Person merge prompts ask Same person / Different people (GOO-1063)
 
 - A person pair's buttons now ask the question instead of naming the operation: "Same person" and

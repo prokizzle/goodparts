@@ -22,6 +22,20 @@ jest.mock('../../supabase/securityNotices', () => ({
   acknowledgeSecurityNotice: jest.fn(),
 }));
 
+// The notice push's listeners (GOO-920): captured so a test can deliver a push or a tap.
+const mockPushListeners: { received: ((n: unknown) => void)[]; response: ((r: unknown) => void)[] } = { received: [], response: [] };
+const mockRemovePush = jest.fn();
+jest.mock('expo-notifications', () => ({
+  addNotificationReceivedListener: (fn: (n: unknown) => void) => {
+    mockPushListeners.received.push(fn);
+    return { remove: mockRemovePush };
+  },
+  addNotificationResponseReceivedListener: (fn: (r: unknown) => void) => {
+    mockPushListeners.response.push(fn);
+    return { remove: mockRemovePush };
+  },
+}));
+
 jest.mock('../../services/securityNoticeCache', () => ({
   readStoredSecurityNotice: jest.fn(),
   saveStoredSecurityNotice: jest.fn(),
@@ -289,5 +303,49 @@ describe('across restarts', () => {
     expect(readStored).not.toHaveBeenCalled();
     expect(saveStored).not.toHaveBeenCalled();
     expect(clearStored).not.toHaveBeenCalled();
+  });
+});
+
+describe('the security notice push (GOO-920)', () => {
+  const notification = (data: unknown) => ({ request: { content: { data } } });
+
+  beforeEach(() => {
+    mockPushListeners.received.length = 0;
+    mockPushListeners.response.length = 0;
+  });
+
+  it('reads the notice again when its push arrives while the app is already open', async () => {
+    fetchNotice.mockResolvedValue({ ok: true, value: null });
+    const hook = await mount();
+    fetchNotice.mockClear();
+    fetchNotice.mockResolvedValue({ ok: true, value: NOTICE });
+    await act(async () => mockPushListeners.received.forEach((fn) => fn(notification({ kind: 'security_notice' }))));
+    await flush();
+    expect(fetchNotice).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.notice).toEqual(NOTICE);
+  });
+
+  it('reads it again on a tap of the push, with the app already active', async () => {
+    fetchNotice.mockResolvedValue({ ok: true, value: null });
+    await mount();
+    fetchNotice.mockClear();
+    await act(async () => mockPushListeners.response.forEach((fn) => fn({ notification: notification({ kind: 'security_notice' }) })));
+    await flush();
+    expect(fetchNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores every other push, and lets go of the listeners on unmount', async () => {
+    fetchNotice.mockResolvedValue({ ok: true, value: null });
+    const hook = await mount();
+    fetchNotice.mockClear();
+    await act(async () => {
+      mockPushListeners.received.forEach((fn) => fn(notification({ outcome: 'completed' })));
+      mockPushListeners.response.forEach((fn) => fn({ notification: notification({ kind: 'goodparts-reminder' }) }));
+    });
+    await flush();
+    expect(fetchNotice).not.toHaveBeenCalled();
+    mockRemovePush.mockClear();
+    await hook.unmount();
+    expect(mockRemovePush).toHaveBeenCalledTimes(2);
   });
 });

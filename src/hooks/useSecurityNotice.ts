@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { AppState } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import { isSecurityNoticePush } from '../services/notificationConstants';
 import { useJournalStore } from '../store/journalStore';
 import { useNetworkStatus } from './useNetworkStatus';
 import { acknowledgeSecurityNotice, fetchCurrentSecurityNotice } from '../supabase/securityNotices';
@@ -25,7 +27,8 @@ export interface SecurityNoticeView {
 
 /**
  * The in-app security notice (GOO-913): reads the live notice on launch, on every account change,
- * on every return to the foreground and when the network comes back, and records the account's
+ * on every return to the foreground, when the network comes back and when the notice push arrives
+ * or is tapped with the app open (GOO-920), and records the account's
  * acknowledgement. A failed acknowledgement is retried on the next foreground or reconnect.
  *
  * Nothing is read while the device is offline: the reconnect reads instead. The notice on screen,
@@ -109,6 +112,21 @@ export function useSecurityNotice(): SecurityNoticeView {
       if (next === 'active') resume();
     });
     return () => subscription.remove();
+  }, [resume]);
+
+  // The notice push (GOO-920) arriving, or tapped, while the app is already active: no return to
+  // the foreground follows, so it reads the notice itself. It never routes anywhere.
+  useEffect(() => {
+    const received = Notifications.addNotificationReceivedListener((notification) => {
+      if (isSecurityNoticePush(notification.request.content.data)) resume();
+    });
+    const tapped = Notifications.addNotificationResponseReceivedListener((response) => {
+      if (isSecurityNoticePush(response.notification.request.content.data)) resume();
+    });
+    return () => {
+      received.remove();
+      tapped.remove();
+    };
   }, [resume]);
 
   const wasOnline = useRef(online);

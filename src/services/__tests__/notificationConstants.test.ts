@@ -3,6 +3,8 @@ import {
   COMPLETION_NOTIFICATION_BEHAVIOR,
   DEFAULT_NOTIFICATION_BEHAVIOR,
   REMINDER_KIND,
+  SECURITY_NOTICE_PUSH_KIND,
+  isSecurityNoticePush,
   buildNotificationHandler,
   buildReminderRequest,
   entryNotificationId,
@@ -18,6 +20,18 @@ describe('ANDROID_NOTIFICATION_CHANNEL', () => {
   it('is the channel the app, the plugin default and the worker all name', () => {
     expect(ANDROID_NOTIFICATION_CHANNEL.id).toBe('default');
     expect(ANDROID_NOTIFICATION_CHANNEL.name).toBe('GoodParts');
+  });
+});
+
+describe('SECURITY_NOTICE_PUSH_KIND', () => {
+  it('is the kind the worker sends (backend/worker/src/notice-push.ts NOTICE_PUSH_DATA)', () => {
+    expect(SECURITY_NOTICE_PUSH_KIND).toBe('security_notice');
+    expect(SECURITY_NOTICE_PUSH_KIND).not.toBe(REMINDER_KIND);
+  });
+
+  it('names no entry', () => {
+    expect(entryNotificationId({ kind: SECURITY_NOTICE_PUSH_KIND })).toBeNull();
+    expect(pluckEntryUpdateData({ kind: SECURITY_NOTICE_PUSH_KIND })).toBeNull();
   });
 });
 
@@ -69,6 +83,14 @@ describe('buildNotificationHandler', () => {
       request: { content: { title: 'Test' }, trigger: null, identifier: '1' },
       date: Date.now(),
     } as any);
+    expect(result).toEqual(DEFAULT_NOTIFICATION_BEHAVIOR);
+  });
+
+  it('shows a security notice push in the foreground like any other (GOO-920)', async () => {
+    const result = await buildNotificationHandler({
+      request: { content: { data: { kind: SECURITY_NOTICE_PUSH_KIND } } },
+      date: Date.now(),
+    });
     expect(result).toEqual(DEFAULT_NOTIFICATION_BEHAVIOR);
   });
 
@@ -148,5 +170,15 @@ describe('pluckEntryUpdateData', () => {
 
   it('returns null for objects without type', () => {
     expect(pluckEntryUpdateData({ entryId: 'abc' })).toBe(null);
+  });
+});
+
+describe('isSecurityNoticePush (GOO-920)', () => {
+  it('knows the notice push by its kind, and nothing else', () => {
+    expect(isSecurityNoticePush({ kind: SECURITY_NOTICE_PUSH_KIND })).toBe(true);
+    expect(isSecurityNoticePush({ kind: REMINDER_KIND })).toBe(false);
+    expect(isSecurityNoticePush({ outcome: 'completed' })).toBe(false);
+    expect(isSecurityNoticePush(null)).toBe(false);
+    expect(isSecurityNoticePush('security_notice')).toBe(false);
   });
 });

@@ -25,6 +25,21 @@ export const ANDROID_NOTIFICATION_CHANNEL = { id: 'default', name: 'GoodParts' }
  */
 export const REMINDER_KIND = 'goodparts-reminder';
 
+/**
+ * The data kind of the worker's security notice push (GOO-920, backend/worker/src/notice-push.ts).
+ * It carries no `outcome`, `entryId` or `type`, so no tap route reads it, on this bundle or an
+ * older one: a tap opens the app, which reads the live notice on every return to the foreground
+ * (useSecurityNotice) and shows its banner. The foreground handler shows it like a reminder, and
+ * since the push arrives or is tapped with the app already open there, useSecurityNotice also reads
+ * the notice again on it (isSecurityNoticePush).
+ */
+export const SECURITY_NOTICE_PUSH_KIND = 'security_notice';
+
+/** Whether a notification's data is the security notice push: the in-app banner reads it again. */
+export function isSecurityNoticePush(data: unknown): boolean {
+  return typeof data === 'object' && data !== null && (data as { kind?: unknown }).kind === SECURITY_NOTICE_PUSH_KIND;
+}
+
 export interface WeeklyReminderTrigger {
   weekday: number;
   hour: number;

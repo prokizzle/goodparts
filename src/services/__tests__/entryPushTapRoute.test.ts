@@ -1,3 +1,4 @@
+import { SECURITY_NOTICE_PUSH_KIND } from '../notificationConstants';
 import {
   ENTRY_PUSH_CLOCK_SKEW_MS,
   ENTRY_PUSH_LOOKBACK_MS,
@@ -59,6 +60,14 @@ describe('entryPushTap', () => {
     expect(entryPushTap(null, SENT)).toBeNull();
     expect(entryPushTap(undefined, SENT)).toBeNull();
     expect(entryPushTap('completed', SENT)).toBeNull();
+  });
+
+  it('ignores a security notice push, so a tap opens the app where the banner is (GOO-920)', () => {
+    // The worker sends `{ kind: 'security_notice' }` and nothing else: no outcome, no entryId,
+    // no type. Every shipped bundle reads one of those three to route a tap, so none routes it.
+    const data = { kind: SECURITY_NOTICE_PUSH_KIND };
+    expect(entryPushTap(data, SENT)).toBeNull();
+    expect(entryPushTapFromResponse({ notification: { date: SENT, request: { content: { data } } } })).toBeNull();
   });
 });
 
