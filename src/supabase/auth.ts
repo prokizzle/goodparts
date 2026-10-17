@@ -17,6 +17,7 @@ import {
   shouldBlockExistingAccountSignIn,
   signInAdmission,
 } from '../services/anonymousDataGuard';
+import { DeadlineExceededError, withAbortDeadline } from '../services/abortDeadline';
 import {
   UNBOUND_CLAIM_DESTINATION,
   isPermanentSessionUserFor,
@@ -180,43 +181,6 @@ async function bindClaim(token: string, uid: string): Promise<DurableWrite> {
   const loaded = await pendingClaims.load();
   if (!loaded.ok) return 'not-durable';
   return pendingClaims.save(bindPendingClaim(loaded.claims, token, uid));
-}
-
-/** Rejects a call whose deadline passed; see withAbortDeadline. */
-class DeadlineExceededError extends Error {
-  constructor() {
-    super('deadline exceeded');
-    this.name = 'DeadlineExceededError';
-  }
-}
-
-/**
- * Runs `request` with an abort signal that fires after `ms`, and settles by then either way.
- *
- * An abort alone is not a deadline. The signal reaches only fetch, and every Supabase call first
- * awaits a session read the signal cannot interrupt, so a hang there would leave the caller, and
- * the claim gate it holds, waiting forever. So the wait is also raced. A request not yet sent when
- * the deadline passes is kept from being sent later: the request functions check the signal after
- * their session read (journal.ts). A request already on the wire cannot be recalled; its outcome
- * is unknown, which is how every caller already reads an abort.
- */
-async function withAbortDeadline<T>(
-  ms: number,
-  request: (signal: AbortSignal) => PromiseLike<T>,
-  controller: AbortController = new AbortController(),
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new DeadlineExceededError());
-    }, ms);
-  });
-  try {
-    return await Promise.race([Promise.resolve(request(controller.signal)), deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 /**

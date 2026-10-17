@@ -1,5 +1,11 @@
 # Changelog
 
+## Refactor — Isolate abort deadlines from auth orchestration
+
+Moved the shared abortable deadline helper and its timeout error from `supabase/auth.ts` into
+`services/abortDeadline.ts`. Merge-claim and session-read callers keep the same timeout, abort, and
+error behavior; focused tests now exercise the helper directly.
+
 ## 2026-10-17 — The Cloud Run relay is gone from the app's docs (GOO-947)
 
 - The Cloud Run service `goodparts-worker`, a request-only webhook relay since the GOO-945 cutover,
