@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-10-17 — The Cloud Run relay is gone from the app's docs (GOO-947)
+
+- The Cloud Run service `goodparts-worker`, a request-only webhook relay since the GOO-945 cutover,
+  is deleted, with its service account, its worker secrets and its image repository.
+- `docs/rollback-runbook.md`: nothing on Cloud Run can roll the worker back; redeploy the previous
+  ECR image instead, and never redeploy to Cloud Run.
+- Decisions 003, 004, 007 and 015 and `CLAUDE.md` describe the relay as deleted. RevenueCat posts
+  to `https://worker.goodparts.ai/webhooks/revenuecat` directly. No decision changes and no app
+  code changes.
+
 ## 2026-10-16 — Answer the app's question from the reminder (GOO-585)
 
 - Nick's option A (2026-10-16): on the device only. Reminders & rhythms gains a **Question** card

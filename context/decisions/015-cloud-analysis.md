@@ -316,7 +316,6 @@ copy does not claim that nothing is stored by AWS.
 
 "The Cloud Run worker" in the Context is historical. Since GOO-945 (2026-10-07) the worker that
 runs the analysis stages is on AWS EC2 in account `063331380238` (us-east-1), the same account and
-region as Bedrock. The Cloud Run service is now a temporary request-only webhook relay. It holds
-no worker code, database access or credentials, and journal text is not analysed there. Google
-Cloud still receives relay requests and holds Secret Manager, Cloud Logging and Firebase. The
+region as Bedrock. The temporary Cloud Run webhook relay that followed the move is deleted
+(GOO-947). Google Cloud holds Secret Manager, Cloud Logging and Firebase. The
 Bedrock settings in the update above are unchanged.

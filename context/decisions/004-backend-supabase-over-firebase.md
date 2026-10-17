@@ -143,8 +143,8 @@ instead of hiding it behind a symmetric interface.
 
 In the Decision, "a worker on Cloud Run" is historical. Since GOO-945 (2026-10-07) the worker runs
 on AWS EC2 in account `063331380238` (us-east-1), and its code lives in this monorepo under
-`backend/worker/`. The Cloud Run service is now a temporary request-only webhook relay with no
-worker code, database access or credentials. Supabase is still the primary backend; the switch
+`backend/worker/`. The Cloud Run service, a temporary request-only webhook relay after the move,
+is deleted (GOO-947). Supabase is still the primary backend; the switch
 and the Firebase fallback above are unchanged.
 
 ### Fallback removal (GOO-1082), 2026-10-12

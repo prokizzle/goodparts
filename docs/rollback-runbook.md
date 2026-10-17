@@ -119,10 +119,8 @@ AWS `us-east-1` (CloudFormation stack `goodparts-worker`), served at `https://wo
 It is released only by `backend/worker/deploy.sh`, from images in the ECR repository
 `goodparts-worker`. ECR keeps the last ten releases. Decision 026 has the host choice.
 
-The Cloud Run service `goodparts-worker` in `goodparts-prod` is now only a request-only relay. It
-forwards pending webhook callbacks to the AWS worker and runs no worker code. Every old worker
-revision was deleted at cutover, so a Cloud Run traffic shift can no longer roll back the worker.
-Do not use `gcloud run services update-traffic` for this.
+The Cloud Run service `goodparts-worker` in `goodparts-prod` is deleted (GOO-947). Nothing on
+Cloud Run can roll back the worker; do not redeploy it there.
 
 Run every AWS command in this section as the deploy role. The profile sets the region (see the
 worker's AWS README):

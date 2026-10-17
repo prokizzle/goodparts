@@ -193,7 +193,6 @@ with the import that uses it (`packageDependenciesContract.test.ts` pins the abs
 ### Worker hosting amendment (GOO-999), 2026-10-07
 
 Since GOO-945 (2026-10-07) the worker runs on AWS EC2 in account `063331380238` (us-east-1), not
-on Cloud Run. "The Cloud Run worker" in the alternatives above now means that AWS worker. The
-Cloud Run service is a temporary request-only relay with no worker code, database access or
-credentials. It forwards `POST /webhooks/revenuecat` to the AWS worker until vendor retry windows
-end, so RevenueCat webhooks still update subscription status. The decision is unchanged.
+on Cloud Run. "The Cloud Run worker" in the alternatives above now means that AWS worker.
+RevenueCat's webhook integration posts to `https://worker.goodparts.ai/webhooks/revenuecat`. The
+temporary Cloud Run relay for the old URL is deleted (GOO-947). The decision is unchanged.
