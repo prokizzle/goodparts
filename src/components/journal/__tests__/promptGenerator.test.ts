@@ -1,10 +1,6 @@
 import {
   generatePrompts,
   pickPrompt,
-  buildPromptOptions,
-  filterRecordAnswerablePrompts,
-  withoutPendingTakePrompts,
-  RECORD_ANSWERABLE_PROMPT_TYPES,
   GENERAL_PROMPTS,
   FOCUS_OPTIONS,
   FOCUS_TEMPLATES,
@@ -14,6 +10,12 @@ import {
   type FocusKey,
   type PromptSeed,
 } from '../promptGenerator';
+import {
+  buildPromptOptions,
+  filterRecordAnswerablePrompts,
+  withoutPendingTakePrompts,
+  RECORD_ANSWERABLE_PROMPT_TYPES,
+} from '../promptOptions';
 
 describe('isFocusKey', () => {
   it('accepts every taxonomy key', () => {
