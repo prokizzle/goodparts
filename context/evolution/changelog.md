@@ -1,3 +1,10 @@
+## 2026-10-18 — Separate Sentry field policy from scrub traversal
+
+- Move the content-key and sensitive-parameter denylists and key normalization into
+  `sentryScrubPolicy.ts`. `sentryScrub.ts` keeps its existing public exports and behavior.
+- Keep the worker, BecomingOne, and Simple Rituals policy copies byte-identical to the GoodParts
+  authority; their parity tests now check the extracted module.
+
 ## 2026-10-17 — Separate server prompt option assembly
 
 - Move server-prompt option mapping and record-answerable/pending-take filters into `promptOptions.ts`, apart from local prompt generation and daily ranking. Keep `promptGenerator.ts` re-exporting the existing API so current callers keep working.
