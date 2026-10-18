@@ -1,3 +1,10 @@
+## 2026-10-18 — Separate cloud consent lifecycle from engine preference
+
+- Move per-account consent grant updates into `cloudConsentState.ts`; keep preference parsing,
+  storage compatibility and engine selection in `transcriptionPreferenceState.ts`.
+- Re-export the existing consent API from the preference module so current callers keep working.
+  The state tests exercise the extracted grant module directly.
+
 ## 2026-10-18 — Separate Sentry field policy from scrub traversal
 
 - Move the content-key and sensitive-parameter denylists and key normalization into

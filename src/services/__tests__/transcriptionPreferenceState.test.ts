@@ -6,11 +6,10 @@ import {
   serializeTranscriptionPreference,
   setChoice,
   grantConsent,
-  bindUnboundConsent,
-  takeHasCloudConsent,
   resolveEffectiveEngine,
   type TranscriptionPreference,
 } from '../transcriptionPreferenceState';
+import { bindUnboundConsent, takeHasCloudConsent } from '../cloudConsentState';
 
 const current = (at: number) => ({ at, version: CLOUD_CONSENT_VERSION });
 

@@ -6,18 +6,34 @@ import {
   CLOUD_CONSENT_VERSION,
   DEFAULT_TRANSCRIPTION_PREFERENCE,
   MAX_CLOUD_CONSENTS,
-  dropGrant,
   grantConsent,
-  markGrantRecorded,
   parseTranscriptionPreference,
   restoreGrant,
   serializeTranscriptionPreference,
-  unrecordedGrantFor,
   type CloudConsentGrant,
   type TranscriptionPreference,
 } from '../transcriptionPreferenceState';
+import {
+  dropGrant,
+  grantConsentForDisclosure,
+  markGrantRecorded,
+  restoreGrantForDisclosure,
+  unrecordedGrantFor,
+} from '../cloudConsentState';
 
 const V = CLOUD_CONSENT_VERSION;
+
+describe('cloud consent state operations', () => {
+  it('applies the supplied disclosure version when creating and restoring grants', () => {
+    const created = grantConsentForDisclosure(DEFAULT_TRANSCRIPTION_PREFERENCE, 'u1', 2, 'v2');
+    expect(created.cloudConsents.u1).toEqual({ at: 2, version: 'v2' });
+    expect(restoreGrantForDisclosure(DEFAULT_TRANSCRIPTION_PREFERENCE, 'u1', 3, 'v3').cloudConsents.u1).toEqual({
+      at: 3,
+      version: 'v3',
+      recorded: true,
+    });
+  });
+});
 
 function pref(cloudConsents: Record<string, CloudConsentGrant>, extra: Partial<TranscriptionPreference> = {}) {
   return { ...DEFAULT_TRANSCRIPTION_PREFERENCE, cloudConsents, ...extra };
