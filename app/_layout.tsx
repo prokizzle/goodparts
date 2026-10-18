@@ -23,8 +23,8 @@ import {
   observeEntryNotificationResponses,
   restoreScheduledReminders,
   setupNotifications,
-  syncPushTokenToServer,
 } from "../src/services/notifications";
+import { syncPushTokenToServer } from "../src/services/pushTokenSync";
 import { ErrorBoundary } from "../src/components/ErrorBoundary";
 import { useFontGate } from "../src/hooks/useFontGate";
 import { useOTAUpdates } from "../src/hooks/useOTAUpdates";

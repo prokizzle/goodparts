@@ -42,7 +42,7 @@ jest.mock('../../../services/reminderActivation', () => ({
 }));
 
 const mockSyncToken = jest.fn();
-jest.mock('../../../services/notifications', () => ({
+jest.mock('../../../services/pushTokenSync', () => ({
   syncPushTokenToServer: () => mockSyncToken(),
 }));
 

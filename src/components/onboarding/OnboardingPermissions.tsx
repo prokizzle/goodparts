@@ -20,7 +20,7 @@ import {
   APP_LOCK_UNAVAILABLE_MESSAGE,
 } from '../../services/biometricAppLock';
 import { enableRemindersFromPermissionGrant } from '../../services/reminderActivation';
-import { syncPushTokenToServer } from '../../services/notifications';
+import { syncPushTokenToServer } from '../../services/pushTokenSync';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 import { duringPermissionPrompt, trackOnboardingPermissionResult } from '../../services/onboardingMetrics';
 

@@ -1,3 +1,10 @@
+## 2026-10-18 — Separate push-token sync from notification scheduling
+
+- Move token permission requests, server registration and the last-successful-registration read into
+  `pushTokenSync.ts`; keep `notifications.ts` as the existing export path for current callers.
+- Add direct runtime tests for registration decisions and failure handling without changing launch,
+  onboarding or reminder behavior.
+
 ## 2026-10-18 — Separate cloud consent lifecycle from engine preference
 
 - Move per-account consent grant updates into `cloudConsentState.ts`; keep preference parsing,
