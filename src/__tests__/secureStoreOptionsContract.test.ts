@@ -4,11 +4,12 @@ import { join } from 'path';
 import { SESSION_KEYCHAIN_ACCESSIBILITY } from '../services/secureStoreAccess';
 
 /**
- * The keychain accessibility class the session is written with, asserted against the source
- * of the adapter itself (GOO-588).
+ * The keychain accessibility class the session is written with, asserted against the shared
+ * options used by the probe and storage adapter (GOO-588).
  *
- * `src/supabase/secureStorage.ts` is excluded from coverage (see `collectCoverageFrom` in
- * package.json), so nothing in the suite reaches `STORE_OPTIONS`. Rewriting it to
+ * The SecureStore options live in `src/supabase/sessionPresence.ts`; the storage adapter is
+ * excluded from coverage (see `collectCoverageFrom` in package.json), so nothing in the suite
+ * reaches the adapter's use of those options. Rewriting the shared option to
  * `SecureStore.WHEN_UNLOCKED` — the default, and the exact regression GOODPARTS-IOS-17 was
  * filed for — passes typecheck and every test.
  *
@@ -25,10 +26,10 @@ import { SESSION_KEYCHAIN_ACCESSIBILITY } from '../services/secureStoreAccess';
  * written as a literal that can drift from it.
  */
 
-const ADAPTER = join(__dirname, '../supabase/secureStorage.ts');
+const OPTIONS = join(__dirname, '../supabase/sessionPresence.ts');
 
 describe('secure session store options', () => {
-  const source = readFileSync(ADAPTER, 'utf8');
+  const source = readFileSync(OPTIONS, 'utf8');
 
   it('builds keychainAccessible from the shared constant, not a literal', () => {
     expect(source).toContain('keychainAccessible: SecureStore[SESSION_KEYCHAIN_ACCESSIBILITY]');

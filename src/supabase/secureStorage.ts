@@ -19,9 +19,7 @@ import {
   MAX_SWEEPABLE_SESSION_CHUNKS,
 } from '../services/secureSessionChunks';
 import {
-  SESSION_KEYCHAIN_ACCESSIBILITY,
   classifySecureStoreFailure,
-  isSecureStoreModuleMissing,
   parseRecordedChunkCount,
   recordedChunkCountAfterWrite,
   recoverSecureGet,
@@ -29,45 +27,20 @@ import {
   retrySecureStoreOperation,
   sessionChunkCountKey,
   secureStoreFailureReport,
-  sessionPresenceKey,
   shouldRetrySecureGet,
   shouldRetrySecureSet,
-  type SecureStoreFailureKind,
-  type SessionBlobProbe,
 } from '../services/secureStoreAccess';
 import { addAppBreadcrumb } from '../services/sentry';
 import { toError } from '../utils/errors';
+import { markSessionPresent, SESSION_STORE_OPTIONS as STORE_OPTIONS } from './sessionPresence';
 
-/**
- * WHEN_UNLOCKED (SecureStore's default) is unreadable from the background —
- * GOODPARTS-IOS-17, every event `in_foreground: false`. AFTER_FIRST_UNLOCK is
- * the class Expo documents for locked-device reads. Applied at write time.
- *
- * IT DOES NOT UPGRADE AN EXISTING ITEM, and `remember()` below cannot make it.
- * This comment used to claim "a successful read of a pre-upgrade item is
- * rewritten once so old installs pick it up". That is false on iOS, and the
- * reason is in the vendored module rather than in anything here:
- * `expo-secure-store@57.0.1`'s `set()` puts `kSecAttrAccessible` only into the
- * `SecItemAdd` query (ios/SecureStoreModule.swift:98, add at :112). An item
- * that already exists returns `errSecDuplicateItem` and falls through to
- * `update()`, whose dictionary is `[kSecValueData: valueData]` alone (:131,
- * `SecItemUpdate` at :137). `keychainService` is unset, so pre-fix and post-fix
- * writes address the same item, and it keeps `kSecAttrAccessibleWhenUnlocked`
- * for the life of the install.
- *
- * WHO THIS AFFECTS: installs that wrote chunked session keys between `d2a4324`
- * (2026-08-05) and `8c71ce2` (2026-08-16) and have never signed out. The
- * consequence is a background token refresh skipped while the DEVICE is locked,
- * plus a countable `keychain-locked` warning — not data loss, because
- * `recoverSecureGet` serves the cached session and a cacheless cold read fails
- * closed through the GOO-490 mint gate.
- *
- * GOO-588 uses a v2 key namespace to force a new SecItemAdd. Reads migrate v1
- * only after writing and verifying v2; removals cover both namespaces.
- */
-const STORE_OPTIONS: SecureStore.SecureStoreOptions = {
-  keychainAccessible: SecureStore[SESSION_KEYCHAIN_ACCESSIBILITY],
-};
+export {
+  clearSessionMarker,
+  hasPersistedSessionMarker,
+  probePersistedSessionBlob,
+  probePersistedSessionBlobDetail,
+  type SessionBlobProbeDetail,
+} from './sessionPresence';
 
 /** Last value we successfully read or wrote this process — used when the keychain is only locked. */
 const memoryCache = new Map<string, string>();
@@ -152,20 +125,6 @@ function reportSecureFailure(error: unknown, flow: string): ReturnType<typeof cl
 }
 
 /**
- * Best-effort non-secret marker: "a session was persisted on this install" (GOO-490).
- * Returns the write so callers on ordering-sensitive paths can await it; the hot
- * set/read paths deliberately fire-and-forget (a late `true` only narrows the guard).
- */
-function markSessionPresent(key: string, present: boolean): Promise<void> {
-  const marker = sessionPresenceKey(key);
-  return (present ? AsyncStorage.setItem(marker, '1') : AsyncStorage.removeItem(marker)).catch(
-    () => {
-      /* the marker is advisory; losing it degrades to the old behaviour */
-    },
-  );
-}
-
-/**
  * The non-secret record of how many chunk keys this install's session occupies (GOO-535).
  *
  * Removal cannot ask the keychain when the keychain is the thing that will not decrypt, so the
@@ -209,107 +168,6 @@ async function forgetChunkCount(key: string): Promise<void> {
 }
 
 /**
- * Whether a session was persisted on this install (GOO-490). Read by
- * `ensureSupabaseAuth` before minting an anonymous user: storage answering
- * "nothing" while this says a session exists means UNREADABLE, not absent.
- */
-export async function hasPersistedSessionMarker(key: string): Promise<boolean> {
-  try {
-    return (await AsyncStorage.getItem(sessionPresenceKey(key))) === '1';
-  } catch {
-    return false;
-  }
-}
-
-/** Clear a stale presence marker after confirming the session blob is gone. */
-export async function clearSessionMarker(key: string): Promise<void> {
-  await markSessionPresent(key, false);
-}
-
-/**
- * Whether any session bytes still exist in secure or legacy storage (GOO-490).
- * Used before blocking anonymous sign-in on a presence marker alone.
- */
-export async function probePersistedSessionBlob(key: string): Promise<SessionBlobProbe> {
-  return (await probePersistedSessionBlobDetail(key)).probe;
-}
-
-/**
- * The probe, plus the kind of secure-store failure behind an 'unreadable' answer (null when
- * there was none). The kind never changes the gate — an unreadable blob blocks minting whatever
- * the reason — it only tells ensureSupabaseAuth whether the refusal is worth counting toward
- * the fresh-start offer (GOO-535): a locked iOS keychain is not.
- */
-export async function probePersistedSessionBlobDetail(key: string): Promise<SessionBlobProbeDetail> {
-  const probe = await probeBlob(key);
-  return typeof probe === 'string' ? { probe, failure: null } : probe;
-}
-
-export interface SessionBlobProbeDetail {
-  probe: SessionBlobProbe;
-  failure: SecureStoreFailureKind | null;
-}
-
-async function probeBlob(key: string): Promise<SessionBlobProbe | SessionBlobProbeDetail> {
-  if (!isSafeSecureStoreKey(key)) {
-    try {
-      return (await AsyncStorage.getItem(key)) !== null ? 'present' : 'absent';
-    } catch {
-      return 'unreadable';
-    }
-  }
-  try {
-    // Bounded retry on transient Keystore errors, mirroring readSecureWithRetry:
-    // a fresh-install probe that answers 'unreadable' on a one-off Keystore hiccup
-    // blocks anonymous sign-in entirely — minting is refused while the blob cannot
-    // be ruled out (GOO-490). Only a retry-exhausted or non-transient failure is
-    // allowed to fail closed below.
-    const meta = await retrySecureStoreOperation(
-      async () => {
-        for (const version of [2, 1] as const) {
-          const found = decodeChunkMeta(
-            await SecureStore.getItemAsync(chunkCountKey(key, version), STORE_OPTIONS),
-          );
-          if (found) return found;
-        }
-        return null;
-      },
-      {
-        shouldRetry: shouldRetrySecureGet,
-        onRetry: (attempt) => addAppBreadcrumb(
-          'secureStorage',
-          'retrying session-blob probe after keystore error',
-          { attempt },
-          'warning',
-        ),
-        wait: sleep,
-      },
-    );
-    if (meta) return 'present';
-  } catch (e) {
-    // Any failure to READ the secure store means we cannot rule the blob out —
-    // fail closed as 'unreadable'. Only a genuine module-missing install falls
-    // through: there the plaintext AsyncStorage copy is the only place a blob
-    // could live, matching recoverSecureGet's fallback rule. Falling through on
-    // "Keychain is unavailable" or ERR_SECURESTORE (also classified 'unavailable')
-    // would read empty AsyncStorage post-migration, answer 'absent', and clear the
-    // marker guarding a session that still exists.
-    if (!isSecureStoreModuleMissing(e)) {
-      return { probe: 'unreadable', failure: classifySecureStoreFailure(e) };
-    }
-  }
-  try {
-    return (await AsyncStorage.getItem(key)) !== null ? 'present' : 'absent';
-  } catch {
-    return 'unreadable';
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/**
  * readSecure with a bounded retry on transient Keystore errors (GOO-490):
  * the Android Keystore daemon recovers in milliseconds, and one failed read
  * used to become "no session" a moment before signInAnonymously minted a
@@ -326,6 +184,10 @@ async function readSecureWithRetry(key: string): Promise<string | null> {
     ),
     wait: sleep,
   });
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function readSecure(key: string): Promise<string | null> {

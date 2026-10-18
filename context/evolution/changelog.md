@@ -4010,3 +4010,11 @@ Moved the product catalog retry cycle and its unavailable state from the Revenue
 `useRevenueCatProducts`. Account identity and purchase operations remain in the provider; setup,
 retry, open-time refresh, cancellation and reporting behavior are unchanged. Existing provider
 tests cover the cycle through the context seam.
+
+## Refactor — Separate session presence probing
+
+**Date**: 2026-10-17
+
+Moved the persisted-session marker and fail-closed session-blob probe into `sessionPresence.ts`,
+separate from the SecureStore read/write/remove adapter. The Supabase auth gate imports the probe
+directly; existing unreadable-session tests continue to cover the migration and fresh-start flows.

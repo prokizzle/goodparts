@@ -25,6 +25,10 @@ const mockUndeletable = new Set<string>();
 const mockUnwritable = new Set<string>();
 /** AsyncStorage contents. */
 const mockAsync = new Map<string, string>();
+const mockAsyncReadFailures = new Set<string>();
+const mockAsyncWriteFailures = new Set<string>();
+const mockAsyncRemoveFailures = new Set<string>();
+const mockSecureReadFailures = new Map<string, Error>();
 /** What a poisoned get throws. The default is not a Keystore signature, so no retry sleeps. */
 const mockPoisonMessage = { value: 'DecryptException: cipher rejected the stored value' };
 /** Every storage mutation and sign-in, in order. */
@@ -42,6 +46,7 @@ jest.mock('expo-secure-store', () => ({
   AFTER_FIRST_UNLOCK: 'AFTER_FIRST_UNLOCK',
   getItemAsync: async (key: string) => {
     mockOrder.push(`secure get ${key}`);
+    if (mockSecureReadFailures.has(key)) throw mockSecureReadFailures.get(key);
     if (mockPoisoned.has(key)) throw new Error(mockPoisonMessage.value);
     return mockSecure.get(key) ?? null;
   },
@@ -61,12 +66,17 @@ jest.mock('expo-secure-store', () => ({
 jest.mock('@react-native-async-storage/async-storage', () => ({
   __esModule: true,
   default: {
-    getItem: async (key: string) => mockAsync.get(key) ?? null,
+    getItem: async (key: string) => {
+      if (mockAsyncReadFailures.has(key)) throw new Error('AsyncStorage read failed');
+      return mockAsync.get(key) ?? null;
+    },
     setItem: async (key: string, value: string) => {
+      if (mockAsyncWriteFailures.has(key)) throw new Error('AsyncStorage write failed');
       mockOrder.push(`async set ${key}=${value}`);
       mockAsync.set(key, value);
     },
     removeItem: async (key: string) => {
+      if (mockAsyncRemoveFailures.has(key)) throw new Error('AsyncStorage remove failed');
       mockOrder.push(`async remove ${key}`);
       mockAsync.delete(key);
     },
@@ -156,6 +166,15 @@ function launchStorage(): typeof import('../secureStorage') {
   return storage;
 }
 
+/** The session-presence helpers alone, over the same mock device storage. */
+function launchPresence(): typeof import('../sessionPresence') {
+  let presence!: typeof import('../sessionPresence');
+  jest.isolateModules(() => {
+    presence = require('../sessionPresence');
+  });
+  return presence;
+}
+
 async function bootstrapError(config: Config): Promise<unknown> {
   return config.ensureSupabaseAuth().then(
     () => {
@@ -181,6 +200,10 @@ beforeEach(() => {
   mockUndeletable.clear();
   mockUnwritable.clear();
   mockAsync.clear();
+  mockAsyncReadFailures.clear();
+  mockAsyncWriteFailures.clear();
+  mockAsyncRemoveFailures.clear();
+  mockSecureReadFailures.clear();
   mockOrder.length = 0;
   mockCaptureMessage.mockReset();
   mockPoisonMessage.value = 'DecryptException: cipher rejected the stored value';
@@ -611,5 +634,64 @@ describe('a chunk delete that fails (GOO-535)', () => {
     // A marker cleared over a half-present blob is the mint-a-second-user path (GOO-490).
     expect(mockAsync.get(MARKER_KEY)).toBe('1');
     expect(mockAsync.get(CHUNK_COUNT_KEY)).toBe('2');
+  });
+});
+
+describe('the session presence boundary', () => {
+  it('keeps marker operations advisory when AsyncStorage fails', async () => {
+    const presence = launchPresence();
+    mockAsyncReadFailures.add(MARKER_KEY);
+    await expect(presence.hasPersistedSessionMarker(SESSION_KEY)).resolves.toBe(false);
+
+    mockAsyncWriteFailures.add(MARKER_KEY);
+    await expect(presence.markSessionPresent(SESSION_KEY, true)).resolves.toBeUndefined();
+    mockAsyncRemoveFailures.add(MARKER_KEY);
+    await expect(presence.clearSessionMarker(SESSION_KEY)).resolves.toBeUndefined();
+  });
+
+  it('probes unsafe keys only in legacy storage and reports read failures as unreadable', async () => {
+    const presence = launchPresence();
+    mockAsync.set('unsafe/key', 'legacy');
+    await expect(presence.probePersistedSessionBlob('unsafe/key')).resolves.toBe('present');
+    mockAsync.delete('unsafe/key');
+    await expect(presence.probePersistedSessionBlobDetail('unsafe/key')).resolves.toEqual({
+      probe: 'absent',
+      failure: null,
+    });
+    mockAsyncReadFailures.add('unsafe/key');
+    await expect(presence.probePersistedSessionBlobDetail('unsafe/key')).resolves.toEqual({
+      probe: 'unreadable',
+      failure: null,
+    });
+  });
+
+  it('finds either secure namespace and falls back only when the native module is missing', async () => {
+    const presence = launchPresence();
+    mockSecure.set(`${SESSION_KEY}.v2.chunks`, JSON.stringify({ n: 1, len: 4 }));
+    await expect(presence.probePersistedSessionBlob(SESSION_KEY)).resolves.toBe('present');
+
+    mockSecure.clear();
+    mockSecure.set(`${SESSION_KEY}.chunks`, JSON.stringify({ n: 1, len: 4 }));
+    await expect(presence.probePersistedSessionBlob(SESSION_KEY)).resolves.toBe('present');
+
+    mockSecure.clear();
+    mockSecureReadFailures.set(
+      `${SESSION_KEY}.v2.chunks`,
+      new Error('TurboModuleRegistry: ExpoSecureStore could not be found'),
+    );
+    mockAsync.set(SESSION_KEY, 'legacy');
+    await expect(presence.probePersistedSessionBlob(SESSION_KEY)).resolves.toBe('present');
+
+    mockAsyncReadFailures.add(SESSION_KEY);
+    await expect(presence.probePersistedSessionBlob(SESSION_KEY)).resolves.toBe('unreadable');
+  });
+
+  it('fails closed on other secure-store failures and exposes their reason', async () => {
+    const presence = launchPresence();
+    mockSecureReadFailures.set(`${SESSION_KEY}.v2.chunks`, new Error('SecureStore unavailable'));
+    await expect(presence.probePersistedSessionBlobDetail(SESSION_KEY)).resolves.toEqual({
+      probe: 'unreadable',
+      failure: 'unavailable',
+    });
   });
 });

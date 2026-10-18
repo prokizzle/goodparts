@@ -3,12 +3,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Sentry from '@sentry/react-native';
 import { createClient } from '@supabase/supabase-js';
 
+import { secureSessionStorage } from './secureStorage';
 import {
   clearSessionMarker,
   hasPersistedSessionMarker,
   probePersistedSessionBlobDetail,
-  secureSessionStorage,
-} from './secureStorage';
+} from './sessionPresence';
 import { resolveAnonymousSignInGate } from '../services/secureStoreAccess';
 import { createAttemptFence, SupersededAttemptError } from '../services/attemptFence';
 import {
