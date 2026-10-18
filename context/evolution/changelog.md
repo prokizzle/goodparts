@@ -4039,3 +4039,12 @@ tests cover the cycle through the context seam.
 Moved the persisted-session marker and fail-closed session-blob probe into `sessionPresence.ts`,
 separate from the SecureStore read/write/remove adapter. The Supabase auth gate imports the probe
 directly; existing unreadable-session tests continue to cover the migration and fresh-start flows.
+
+## Refactor — Separate session-bind refresh scheduling
+
+**Date**: 2026-10-18
+
+Moved the owed session refresh slot and its bootstrap-time scheduling from the bind-session HTTP
+adapter into `sessionBindRefresh.ts`. The adapter keeps re-exporting both operations for existing
+callers; the session-bind suite now imports the scheduler directly and covers its session checks,
+sign-in deferral and failure paths at the global 100% threshold.

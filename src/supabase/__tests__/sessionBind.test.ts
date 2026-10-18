@@ -35,9 +35,8 @@ import {
   BIND_RETRY_DELAYS_MS,
   BIND_TIMEOUT_MS,
   bindMintedSession,
-  oweBoundSessionRefresh,
-  startOwedBoundSessionRefresh,
 } from '../sessionBind';
+import { oweBoundSessionRefresh, startOwedBoundSessionRefresh } from '../sessionBindRefresh';
 import { boundMarkerKey, createLaunchBinder } from '../../services/sessionBindLaunch';
 
 const SID = '6f1c1d52-6d1e-4c8a-9f0e-1a2b3c4d5e6f';
