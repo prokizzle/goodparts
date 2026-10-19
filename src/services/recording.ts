@@ -535,17 +535,20 @@ async function restoreAudioSession(): Promise<void> {
  * still persists its audio; the job's jobId-scoped WAV can't collide).
  */
 async function finalizeRecording(
-  activeCapture: ActiveCapture,
-  capturedDuration: number,
-  promptId: string | null,
-  subject: ReflectSubjectRef | null,
+  take: DetachedTake,
   onStateChange: (state: Partial<RecordingState>) => void,
-  gen: number,
-  ownerUid: string | null,
-  ui: TakeUi,
-  ending: TakeEnding,
-  addressee: UnsentLetterAddressee | null,
 ): Promise<boolean> {
+  const {
+    activeCapture,
+    capturedDuration,
+    promptId,
+    subject,
+    gen,
+    ownerUid,
+    ui,
+    ending,
+    addressee,
+  } = take;
   finalizationsInFlight += 1;
   let saved = false;
   // Fresh check (not a snapshot): a newer recording may claim the live session
@@ -618,6 +621,19 @@ interface TakeEnding {
   readonly drain: boolean;
 }
 
+/** A take detached from the live globals, carrying every value its save needs. */
+interface DetachedTake {
+  readonly activeCapture: ActiveCapture;
+  readonly capturedDuration: number;
+  readonly gen: number;
+  readonly promptId: string | null;
+  readonly subject: ReflectSubjectRef | null;
+  readonly addressee: UnsentLetterAddressee | null;
+  readonly ownerUid: string | null;
+  readonly ui: TakeUi;
+  readonly ending: TakeEnding;
+}
+
 /**
  * Read at detach, before its release clears the departure. The drain is skipped unless the
  * app is in the foreground: Android pauses JS timers while it is not, so the drain's timer
@@ -632,17 +648,7 @@ function takeEnding(): TakeEnding {
   };
 }
 
-function detachRunningCapture(): {
-  activeCapture: ActiveCapture;
-  capturedDuration: number;
-  gen: number;
-  promptId: string | null;
-  subject: ReflectSubjectRef | null;
-  addressee: UnsentLetterAddressee | null;
-  ownerUid: string | null;
-  ui: TakeUi;
-  ending: TakeEnding;
-} | null {
+function detachRunningCapture(): DetachedTake | null {
   if (!capture) return null;
   const detached = {
     activeCapture: capture,
@@ -679,18 +685,7 @@ async function triggerAutoStop(
   });
 
   let saved = false;
-  autoStopInFlight = finalizeRecording(
-    detached.activeCapture,
-    detached.capturedDuration,
-    detached.promptId,
-    detached.subject,
-    onStateChange,
-    detached.gen,
-    detached.ownerUid,
-    detached.ui,
-    detached.ending,
-    detached.addressee,
-  ).then((settled) => {
+  autoStopInFlight = finalizeRecording(detached, onStateChange).then((settled) => {
     saved = settled;
   }).finally(() => {
     autoStopInFlight = null;
@@ -1052,18 +1047,7 @@ export async function stopRecording(
   // Fast path: finalize writes the WAV + enqueues, then returns (no transcribe
   // await). The result is delivered later via the background worker's
   // onTranscribed callback, so there's no RecordingResult to return here.
-  await finalizeRecording(
-    detached.activeCapture,
-    detached.capturedDuration,
-    detached.promptId,
-    detached.subject,
-    onStateChange,
-    detached.gen,
-    detached.ownerUid,
-    detached.ui,
-    detached.ending,
-    detached.addressee,
-  );
+  await finalizeRecording(detached, onStateChange);
   return null;
 }
 

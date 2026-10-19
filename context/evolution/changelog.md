@@ -1,3 +1,8 @@
+## 2026-10-19 — Keep recording finalization data together
+
+- Give a detached take a named shape and pass it intact to the shared save path for manual and
+  automatic stops. The call sites no longer repeat the same positional metadata mapping.
+
 ## 2026-10-18 — Separate push-token sync from notification scheduling
 
 - Move token permission requests, server registration and the last-successful-registration read into
