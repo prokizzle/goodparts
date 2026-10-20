@@ -1050,9 +1050,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     const merge = await sb.getUndoableMerge(primaryId);
     return session.isCurrent() ? merge : null;
   },
+  // Same guards as mergePersons (GOO-1134): the undo names the account it was offered to, and
+  // only that session reloads after it.
   undoMerge: async (mergeId) => {
-    await sb.undoMerge(mergeId);
-    await get().loadAll();
+    const session = captureSession(() => get().sessionIdentity());
+    await sb.undoMerge(mergeId, session.uid);
+    if (session.isCurrent()) await get().loadAll();
   },
   resolvePrompt: async (promptId, status, expectedUid) => {
     const session = captureSession(() => get().sessionIdentity());

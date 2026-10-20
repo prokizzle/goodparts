@@ -10,6 +10,12 @@
 - Add direct runtime tests for registration decisions and failure handling without changing launch,
   onboarding or reminder behavior.
 
+## 2026-10-18 — Undoing a merge names its account (GOO-1134)
+
+- `undoMerge` sends the expected-caller header, as `mergeParts` and `mergePersons` do, so
+  `undo_merge`'s existing `assert_expected_caller` refuses it with `session_mismatch` when the
+  session moved to another account. The store reloads only for the session that started the undo.
+
 ## 2026-10-18 — Separate cloud consent lifecycle from engine preference
 
 - Move per-account consent grant updates into `cloudConsentState.ts`; keep preference parsing,

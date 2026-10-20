@@ -23,6 +23,7 @@ jest.mock('../../supabase/journal', () => ({
   loadPart: jest.fn(),
   loadMention: jest.fn(),
   resolvePrompt: jest.fn(),
+  undoMerge: jest.fn(),
 }));
 jest.mock('../../services/onboardingProfile', () => ({
   getOnboardingProfile: jest.fn(),
@@ -214,6 +215,30 @@ describe('resolvePrompt', () => {
   it('refuses a prompt action captured for a different account', async () => {
     await expect(store().resolvePrompt('p1', 'dismissed', 'u0')).rejects.toThrow('session_mismatch');
     expect(sbMock('resolvePrompt')).not.toHaveBeenCalled();
+  });
+});
+
+// GOO-1134: the undo names the account it runs for, as the merges do, and only that session
+// reloads after it.
+describe('undoMerge', () => {
+  it('undoes as the current account', async () => {
+    const loadAll = jest.fn(async () => {});
+    useJournalStore.setState({ loadAll });
+
+    await store().undoMerge('g1');
+
+    expect(sbMock('undoMerge')).toHaveBeenCalledWith('g1', 'u1');
+    expect(loadAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reload for an account that signed in while the undo was in flight', async () => {
+    const loadAll = jest.fn(async () => {});
+    useJournalStore.setState({ loadAll });
+    sbMock('undoMerge').mockImplementationOnce(async () => { moveSession(); });
+
+    await store().undoMerge('g1');
+
+    expect(loadAll).not.toHaveBeenCalled();
   });
 });
 

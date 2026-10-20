@@ -431,6 +431,22 @@ describe('undoMerge', () => {
     expect(onlyCall(rpc('undo_merge')).args).toEqual([{ p_merge_id: 'g1' }]);
   });
 
+  it('undoes as the stated caller, as the merges do (GOO-1134)', async () => {
+    mockFake.on(rpc('undo_merge'), { data: 'p2' });
+
+    await undoMerge('g1', 'u1');
+
+    expect(callerHeader(onlyCall(rpc('undo_merge')))).toBe('u1');
+  });
+
+  it('sends no expectation when the caller states none', async () => {
+    mockFake.on(rpc('undo_merge'), { data: 'p2' });
+
+    await undoMerge('g1');
+
+    expect(onlyCall(rpc('undo_merge')).ops).toEqual([]);
+  });
+
   it.each([['null', null], ['an empty id', '']])('refuses %s as the restored part', async (_label, data) => {
     mockFake.on(rpc('undo_merge'), { data });
 

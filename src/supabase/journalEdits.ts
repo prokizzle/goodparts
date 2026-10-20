@@ -236,10 +236,11 @@ export async function getUndoableMerge(primaryId: string): Promise<UndoableMerge
 }
 
 /** Reverse a merge (GOO-312): restores both parts to their pre-merge state.
- *  Returns the restored secondary part id. */
-export async function undoMerge(mergeId: string): Promise<string> {
+ *  Returns the restored secondary part id. Pinned to `expectedUid` like the merges: undo_merge
+ *  refuses with session_mismatch when the session moved to another account (GOO-1134). */
+export async function undoMerge(mergeId: string, expectedUid?: string | null): Promise<string> {
   await requireSupabaseSession();
-  const { data, error } = await supabase.rpc('undo_merge', { p_merge_id: mergeId });
+  const { data, error } = await withExpectedCaller(supabase.rpc('undo_merge', { p_merge_id: mergeId }), expectedUid);
   if (error) throw fromPostgrestError(error);
   return requireRpcId(data, 'undo_merge');
 }
