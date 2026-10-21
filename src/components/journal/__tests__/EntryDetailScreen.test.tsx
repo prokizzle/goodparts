@@ -199,6 +199,41 @@ describe('EntryDetail, a reflection that lands after the entry finished', () => 
 });
 
 describe('EntryDetail', () => {
+  it('renders the populated analysis sections and opens a part', async () => {
+    mountStore({
+      entries: [
+        {
+          ...entry('entry-1', 'enriched'),
+          analysis: {
+            summary: 'A pause.',
+            reflection: 'A part stayed watchful.',
+            themes: ['rest'],
+            mood: { primary: 'calm' },
+          },
+        },
+      ],
+      loadEntryParts: jest.fn().mockResolvedValue([
+        { partId: 'p1', name: 'The Planner', roleCategory: 'manager', quote: 'Keep going', sentiment: null },
+      ]),
+      loadEntryPersons: jest.fn().mockResolvedValue([
+        { personId: 'person-1', name: 'Mara', context: 'A trusted friend' },
+      ]),
+    });
+
+    await render(<EntryDetail />);
+
+    expect(screen.getByText('The feel')).toBeTruthy();
+    expect(screen.getByText('calm')).toBeTruthy();
+    expect(screen.getByText('rest')).toBeTruthy();
+    expect(screen.getByText('A part stayed watchful.')).toBeTruthy();
+    expect(screen.getByText('“Keep going”')).toBeTruthy();
+    expect(screen.getByText('People & places')).toBeTruthy();
+    expect(screen.getByText('A trusted friend')).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Open the The Planner part' }));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/part/[id]', params: { id: 'p1' } });
+  });
+
   it('shows a failed parts load as an error with Retry, not as "No parts"', async () => {
     const loadEntryParts = jest.fn()
       .mockRejectedValueOnce(new Error('offline'))

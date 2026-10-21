@@ -1,3 +1,9 @@
+## 2026-10-21 — Extract entry analysis sections
+
+- Moved the feel, reflection, parts, and people/places rendering from the entry route into
+  `EntryAnalysisSections`. The route still supplies the same data and navigation callbacks, while
+  the new component owns the analysis section markup and styles.
+
 ## 2026-10-21 — Separate analytics intent persistence from consent transitions
 
 - The on-device analytics-consent outbox keeps the versioned storage codec (types, validation,

@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { type RoleKey } from '../../src/design-tokens/colors';
-import { HitTarget, hitSlopToReach, Radius, Spacing } from '../../src/design-tokens/spacing';
+import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
 import { transcriptDisclosure } from '../../src/components/journal/transcriptDisclosure';
 import { CrisisResourcesCard } from '../../src/components/journal/CrisisResourcesCard';
 import { FontFamilies, Typography } from '../../src/design-tokens/typography';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { InlineError, PartChip, SectionHead, SkeletonRows, SurfaceCard } from '../../src/components/primitives';
+import { InlineError, SectionHead, SkeletonRows, SurfaceCard } from '../../src/components/primitives';
+import { EntryAnalysisSections, type EntryPart, type EntryPerson } from '../../src/components/journal/EntryAnalysisSections';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import * as Sentry from '@sentry/react-native';
 import { useJournalStore } from '../../src/store/journalStore';
@@ -53,14 +53,6 @@ import { ENTRY_DELETE_REVIEW_COPY } from '../../src/components/journal/libraryDe
 /** Shown when a retry failed for any reason other than the daily allowance. */
 const RETRY_GENERIC_MESSAGE = 'Couldn\u2019t restart the analysis. Check your connection and try again.';
 
-type EntryPart = {
-  partId: string;
-  name: string;
-  roleCategory: string;
-  quote: string | null;
-  sentiment: number | null;
-};
-type EntryPerson = { personId: string | null; name: string; context: string | null };
 type EntryAnalysisRows = { parts: EntryPart[]; persons: EntryPerson[] };
 
 const NO_REVIEW_CANDIDATES: ReviewCandidates = { partIds: [], personIds: [] };
@@ -503,90 +495,19 @@ export default function EntryDetail() {
             The remount also cancels the old card's pending taps. */}
         <CrisisResourcesCard key={entry.id} texts={[entry.transcript, analysis?.summary, analysis?.reflection]} />
 
-        {isEnriched && (mood || themes.length > 0) && (
-          <>
-            <SectionHead title="The feel" style={styles.section} />
-            <View style={styles.chipWrap}>
-              {/* GOO-438: chip tone paints the chip's label text — accentDeep
-                  measured 2.82:1 on the light surface, so the mood chip moves
-                  to accentText. Themes stay neutral so the view carries one
-                  accent hue; the label carries the meaning. */}
-              {mood && <PartChip label={mood} tone={colors.accentText} />}
-              {themes.map((t) => (
-                <PartChip key={t} label={t} tone={colors.textSecondary} />
-              ))}
-            </View>
-          </>
-        )}
-
-        {isEnriched && reflectionCard && (
-          <>
-            <SectionHead title={reflectionCard.title} style={styles.section} />
-            <SurfaceCard style={styles.card}>
-              <Text style={type.body}>{reflectionCard.text}</Text>
-            </SurfaceCard>
-          </>
-        )}
-
-        {isEnriched && (
-          <>
-            <SectionHead title="Parts that showed up" style={styles.section} />
-            {analysisRows.view.status === 'loading' ? (
-              <SkeletonRows count={2} style={styles.partsLoading} />
-            ) : analysisRows.view.status === 'error' ? (
-              <InlineError
-                message="Couldn’t load the parts and people for this entry."
-                onRetry={analysisRows.retry}
-              />
-            ) : parts.length === 0 ? (
-              <View style={styles.partsEmpty}>
-                <Text style={type.subheadline}>No parts surfaced in this entry.</Text>
-                <TouchableOpacity
-                  activeOpacity={ActiveOpacity}
-                  onPress={() => router.push('/parts')}
-                  style={styles.emptyAction}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.emptyActionText}>See all your parts</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.partList}>
-                {parts.map((p, i) => (
-                  <View key={`${p.partId}-${i}`} style={styles.partRow}>
-                    <TouchableOpacity
-                      activeOpacity={ActiveOpacity}
-                      onPress={() => router.push({ pathname: '/part/[id]', params: { id: p.partId } })}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Open the ${p.name} part`}
-                      style={styles.partChipTouch}
-                      hitSlop={PART_CHIP_SLOP}
-                    >
-                      <PartChip role={p.roleCategory as RoleKey} label={p.name} />
-                    </TouchableOpacity>
-                    {p.quote ? <Text style={styles.quote}>{`“${p.quote}”`}</Text> : null}
-                  </View>
-                ))}
-              </View>
-            )}
-          </>
-        )}
-
-        {isEnriched && persons.length > 0 && (
-          <>
-            <SectionHead title="People & places" style={styles.section} />
-            <View style={styles.partList}>
-              {persons.map((person, i) => (
-                <View key={person.personId ?? `${person.name}-${i}`} style={styles.personRow}>
-                  <Text style={styles.personName}>{person.name}</Text>
-                  {person.context ? (
-                    <Text style={styles.personContext}>{person.context}</Text>
-                  ) : null}
-                </View>
-              ))}
-            </View>
-          </>
-        )}
+        <EntryAnalysisSections
+          isEnriched={isEnriched}
+          mood={mood}
+          themes={themes}
+          reflectionCard={reflectionCard}
+          parts={parts}
+          persons={persons}
+          partsStatus={analysisRows.view.status}
+          retryParts={analysisRows.retry}
+          onSeeParts={() => router.push('/parts')}
+          onOpenPart={(partId) => router.push({ pathname: '/part/[id]', params: { id: partId } })}
+          sectionStyle={styles.section}
+        />
 
         {/* Last, and collapsed (GOO-380). This used to sit third, above the reflection and
             the parts, so everything the app contributed was below an unbounded wall of the
@@ -639,13 +560,6 @@ export default function EntryDetail() {
     </ScrollView>
   );
 }
-
-// Width is content-driven but a chip (padding + dot + a short part name) is credibly
-// >= 44, so it gets zero horizontal slop; only the 24pt visual height needs extending.
-// Width floor 36, not HitTarget: part names are user-editable down to 1-2
-// characters, and a 2-char chip measures ~35-42pt — narrower than the chrome
-// suggests. 4pt/side of horizontal slop covers the short-name case.
-const PART_CHIP_SLOP = hitSlopToReach(36, 24);
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
@@ -723,26 +637,4 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   deletingLine: { marginTop: Spacing.sm },
   // GOO-437: on-primary ink (white was 2.15:1 on the dark palette's sage primary).
   retryText: { fontFamily: Typography.headline.fontFamily, fontSize: 14, color: colors.textOnPrimary },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
-  partsLoading: { paddingVertical: Spacing.md },
-  partsEmpty: { marginTop: Spacing.xs, alignItems: 'flex-start' },
-  emptyAction: { minHeight: HitTarget, justifyContent: 'center' },
-  emptyActionText: { fontFamily: Typography.headline.fontFamily, fontSize: 14, color: colors.accentText },
-  partList: { gap: Spacing.md },
-  partRow: { gap: Spacing.xs, alignItems: 'flex-start' },
-  // partRow is full-width (stretched in partList), so capping the tap target at
-  // 100% gives the chip a definite width to wrap a long part name against
-  // instead of letting it overflow on one line.
-  partChipTouch: { maxWidth: '100%' },
-  quote: {
-    fontFamily: Typography.body.fontFamily,
-    fontSize: 14,
-    lineHeight: 20,
-    fontStyle: 'italic',
-    color: colors.textSecondary,
-    paddingLeft: Spacing.xs,
-  },
-  personRow: { gap: 2 },
-  personName: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textPrimary },
-  personContext: { fontFamily: Typography.body.fontFamily, fontSize: 13, lineHeight: 19, color: colors.textSecondary },
   });
