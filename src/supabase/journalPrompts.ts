@@ -3,6 +3,7 @@ import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
 import { fromPostgrestError } from '../utils/errors';
 import { parsePromptPayload, type PromptPayload } from './promptPayload';
+import { vaultList, vaultReadsOn } from '../vault/vaultClient';
 
 export async function seedPrompts(
   firstPart: string | null,
@@ -49,29 +50,20 @@ export interface ServerPrompt {
 export const OPEN_PROMPTS_LIMIT = 50;
 
 /** The user's open server prompts, highest priority first. */
-export async function loadPrompts(limit = 20): Promise<ServerPrompt[]> {
-  await requireSupabaseSession();
-  const { data, error } = await supabase
-    .from('prompts')
-    .select('id,type,text,target_kind,target_id,target_id_2,payload,priority,created_at')
-    .eq('status', 'open')
-    .order('priority', { ascending: false })
-    .order('created_at', { ascending: false })
-    .limit(limit);
-  if (error) throw fromPostgrestError(error);
-  return (
-    data as {
-      id: string;
-      type: string;
-      text: string;
-      target_kind: string | null;
-      target_id: string | null;
-      target_id_2: string | null;
-      payload: unknown;
-      priority: number;
-      created_at?: string | null;
-    }[]
-  ).map((r) => ({
+interface PromptRow {
+  id: string;
+  type: string;
+  text: string;
+  target_kind: string | null;
+  target_id: string | null;
+  target_id_2: string | null;
+  payload: unknown;
+  priority: number;
+  created_at?: string | null;
+}
+
+function rowToServerPrompt(r: PromptRow): ServerPrompt {
+  return {
     id: r.id,
     type: r.type,
     text: r.text,
@@ -81,7 +73,21 @@ export async function loadPrompts(limit = 20): Promise<ServerPrompt[]> {
     payload: parsePromptPayload(r.payload),
     priority: r.priority,
     createdAt: r.created_at ?? null,
-  }));
+  };
+}
+
+export async function loadPrompts(limit = 20): Promise<ServerPrompt[]> {
+  await requireSupabaseSession();
+  if (vaultReadsOn()) return (await vaultList<PromptRow>('/prompts', limit)).map(rowToServerPrompt);
+  const { data, error } = await supabase
+    .from('prompts')
+    .select('id,type,text,target_kind,target_id,target_id_2,payload,priority,created_at')
+    .eq('status', 'open')
+    .order('priority', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw fromPostgrestError(error);
+  return (data as PromptRow[]).map(rowToServerPrompt);
 }
 
 /** Retire one of the user's open prompts: 'answered' (acted on) or 'dismissed'. */

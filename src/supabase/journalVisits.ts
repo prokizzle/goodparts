@@ -12,6 +12,7 @@ import { fromPostgrestError } from '../utils/errors';
 import { isMissingRpcError } from './schemaErrors';
 import { requireCollectionGrant } from '../services/collectionGrant';
 import type { PartStance } from '../data/partStances';
+import { vaultGet, vaultLimit, vaultReadsOn } from '../vault/vaultClient';
 
 /** One stored part Visit. `stance` is kept raw, so partStanceLabel decides what is shown. */
 export interface PartVisitRow {
@@ -96,6 +97,10 @@ export async function createPartVisit(input: CreatePartVisitInput, expectedUid: 
  */
 export async function listPartVisits(partId: string, limit: number): Promise<PartVisitRow[]> {
   await requireSupabaseSession();
+  if (vaultReadsOn()) {
+    const { items } = await vaultGet<{ items: unknown[] }>('/visits', { part_id: partId, limit: vaultLimit(limit) });
+    return items.flatMap(toPartVisitRow);
+  }
   const { data, error } = await supabase.rpc('list_visits', { p_part_id: partId, p_limit: limit });
   if (error) throw fromPostgrestError(error);
   if (!Array.isArray(data)) throw new Error('list_visits returned an unexpected response');
@@ -211,6 +216,11 @@ export type SelfFindingVisitList =
  */
 export async function listSelfFindingVisits(limit: number): Promise<SelfFindingVisitList> {
   await requireSupabaseSession();
+  if (vaultReadsOn()) {
+    // The vault's RPC always filters by kind (GOO-1034), so there is no `unavailable` on this path.
+    const { items } = await vaultGet<{ items: unknown[] }>('/visits', { kind: 'self_finding', limit: vaultLimit(limit) });
+    return { status: 'listed', rows: items.flatMap(toSelfFindingVisitRow).slice(0, limit) };
+  }
   const { data, error } = await supabase.rpc('list_visits', { p_part_id: null, p_limit: limit, p_kind: 'self_finding' });
   if (error) {
     if (!isMissingRpcError(error)) throw fromPostgrestError(error);

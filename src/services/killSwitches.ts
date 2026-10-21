@@ -36,19 +36,32 @@ export const FAIL_SAFE_KILL_SWITCHES: KillSwitches = Object.freeze({
   paywall: true,
   recording: true,
   cloud_voice: false,
+  vault_reads: false,
+  vault_writes: false,
 });
 
-const ALL_ON: KillSwitches = Object.freeze({ paywall: true, recording: true, cloud_voice: true });
+/**
+ * What a key the server left out means: the three feature switches are on unless switched off, as
+ * the server itself reads a missing row; the vault switches are off unless switched on (GOO-1034),
+ * so a server without their rows, or an old one, never sends this build to the vault.
+ */
+const WHEN_ABSENT: KillSwitches = Object.freeze({
+  paywall: true,
+  recording: true,
+  cloud_voice: true,
+  vault_reads: false,
+  vault_writes: false,
+});
 
-/** The switches a server answer means: every key it left out is on. */
+/** The switches a server answer means: every key it left out reads as WHEN_ABSENT says. */
 export function switchesFromRows(rows: KillSwitchRows): KillSwitches {
-  return { ...ALL_ON, ...rows };
+  return { ...WHEN_ABSENT, ...rows };
 }
 
 /** The switches after a read: null when the read changes nothing (it failed). */
 export function switchesAfterRead(read: KillSwitchRead): KillSwitches | null {
   if (read.kind === 'read') return switchesFromRows(read.rows);
-  if (read.kind === 'unavailable') return ALL_ON;
+  if (read.kind === 'unavailable') return WHEN_ABSENT;
   return null;
 }
 
@@ -67,8 +80,11 @@ export function parseStoredKillSwitches(raw: string | null): KillSwitches | null
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
-  if (!KILL_SWITCH_KEYS.every((key) => typeof record[key] === 'boolean')) return null;
-  return Object.fromEntries(KILL_SWITCH_KEYS.map((key) => [key, record[key]])) as unknown as KillSwitches;
+  // A copy an older build kept has no vault keys; those read as off, as a server answer without them does.
+  const wellFormed = (key: KillSwitchKey) =>
+    typeof record[key] === 'boolean' || (record[key] === undefined && !WHEN_ABSENT[key]);
+  if (!KILL_SWITCH_KEYS.every(wellFormed)) return null;
+  return Object.fromEntries(KILL_SWITCH_KEYS.map((key) => [key, record[key] ?? false])) as unknown as KillSwitches;
 }
 
 export type KillSwitchListener = (next: KillSwitches, previous: KillSwitches) => void;

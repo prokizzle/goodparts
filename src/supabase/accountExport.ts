@@ -14,6 +14,7 @@
 import * as Sentry from '@sentry/react-native';
 import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
+import { vaultPost, vaultReadsOn } from '../vault/vaultClient';
 import {
   accountExportFailure,
   parseAccountExport,
@@ -35,11 +36,18 @@ function reportUnusual(failure: AccountExportFailure, error: unknown): void {
 export async function fetchAccountExport(expectedUid: string): Promise<AccountExportResult> {
   try {
     await requireSupabaseSession();
-    const { data, error } = await withExpectedCaller(supabase.rpc('export_account_data'), expectedUid);
-    if (error) {
-      const failure = accountExportFailure(error);
-      reportUnusual(failure, error);
-      return { ok: false, failure };
+    let data: unknown;
+    if (vaultReadsOn()) {
+      // The vault opens every sealed value, so the document is complete (GOO-1153, GOO-1034).
+      data = await vaultPost<unknown>('/export');
+    } else {
+      const answer = await withExpectedCaller(supabase.rpc('export_account_data'), expectedUid);
+      if (answer.error) {
+        const failure = accountExportFailure(answer.error);
+        reportUnusual(failure, answer.error);
+        return { ok: false, failure };
+      }
+      data = answer.data;
     }
     const result = parseAccountExport(data, expectedUid);
     if (!result.ok) reportUnusual(result.failure, new Error(`${FLOW} returned a response this build cannot read`));

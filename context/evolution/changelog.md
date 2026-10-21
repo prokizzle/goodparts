@@ -1,3 +1,19 @@
+## 2026-10-20 — The journal's reads go through the vault, behind `vault_reads` (GOO-1034 PR2)
+
+- `src/vault/vaultClient.ts` is the app's door to the worker's vault routes under
+  `EXPO_PUBLIC_VAULT_URL`: on only with the URL set and the `vault_reads` kill switch on, the
+  session's own JWT and the expected-caller header on every call, refusals rethrown in the app's
+  PostgREST error shape, a 404 read as the direct read's "nothing".
+- The feed, one entry, insights, prompts, letters, Visits, the system map's edges, the undoable
+  merge, the export, the import's run and suggestions, and the library's reads each take the vault
+  when it is on and read PostgREST as before when it is off. Sealed-only values come back opened;
+  list limits are clamped to the vault's page of 100.
+- `vault_reads` and `vault_writes` join the kill-switch keys. A key the server leaves out, an
+  older server, or a stored copy without it reads as off, the opposite of the feature switches.
+- A realtime entry notice refetches the row through the vault while it is on, since the payload's
+  plaintext columns are null for a sealed-only value.
+- `src/` only, so an OTA; no new user-visible strings.
+
 ## 2026-10-21 — Extract entry analysis sections
 
 - Moved the feel, reflection, parts, and people/places rendering from the entry route into

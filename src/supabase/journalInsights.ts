@@ -4,6 +4,7 @@ import { isMissingEmbedError, isMissingInsightDetailColumnError } from './schema
 import { fromPostgrestError } from '../utils/errors';
 import { rowToInsight, isInsightActive, type InsightRow } from './mappers';
 import type { Insight } from '../data/model';
+import { isVaultNotFound, vaultGet, vaultList, vaultReadsOn } from '../vault/vaultClient';
 
 const INSIGHT_COLUMNS =
   'id,type,title,body,detail_body,icon,accent_color,priority,is_read,created_at,expires_at';
@@ -40,6 +41,11 @@ async function selectInsightsWithSchemaFallback<T>(select: InsightSelect<T>): Pr
 
 export async function loadInsights(limit = 20): Promise<Insight[]> {
   await requireSupabaseSession();
+  if (vaultReadsOn()) {
+    // vault_insights returns the active ones, sealed-only included, in the same row shape (GOO-1034).
+    const items = await vaultList<InsightRow>('/insights', limit);
+    return items.filter((row) => isInsightActive(row)).map(rowToInsight);
+  }
   const nowIso = new Date().toISOString();
   const select = (columns: string) =>
     supabase
@@ -58,6 +64,16 @@ export async function loadInsights(limit = 20): Promise<Insight[]> {
 /** One insight for a detail route that was opened outside the cached top 20. */
 export async function loadInsight(insightId: string): Promise<Insight | null> {
   await requireSupabaseSession();
+  if (vaultReadsOn()) {
+    let row: InsightRow;
+    try {
+      row = (await vaultGet<{ insight: InsightRow }>(`/insights/${insightId}`)).insight;
+    } catch (error) {
+      if (isVaultNotFound(error)) return null;
+      throw error;
+    }
+    return isInsightActive(row) ? rowToInsight(row) : null;
+  }
   const select = (columns: string) =>
     supabase.from('insights').select(columns).eq('id', insightId).maybeSingle();
   const data = await selectInsightsWithSchemaFallback(select);

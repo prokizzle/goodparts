@@ -6,6 +6,7 @@ import { fromPostgrestError } from '../utils/errors';
 import { PersonDeleteUnavailableError } from '../services/personDeleteAvailability';
 import { parseDepthConsentStatus, type DepthConsentStatus } from '../data/depthConsent';
 import { notifyDepthConsentChanged } from '../data/depthConsentChanged';
+import { vaultGet, vaultReadsOn } from '../vault/vaultClient';
 
 function requireRpcId(data: unknown, rpc: string): string {
   if (typeof data !== 'string' || data.length === 0) {
@@ -223,6 +224,13 @@ export interface UndoableMerge {
 
 export async function getUndoableMerge(primaryId: string): Promise<UndoableMerge | null> {
   await requireSupabaseSession();
+  if (vaultReadsOn()) {
+    const { merge } = await vaultGet<{ merge: { merge_id?: unknown; secondary_name?: unknown } | null }>(
+      `/parts/${primaryId}/undoable-merge`,
+    );
+    if (!merge || typeof merge.merge_id !== 'string') return null;
+    return { mergeId: merge.merge_id, secondaryName: typeof merge.secondary_name === 'string' ? merge.secondary_name : '' };
+  }
   const { data, error } = await supabase.rpc('get_undoable_merge', { p_primary_part_id: primaryId });
   if (error) throw fromPostgrestError(error);
   const row = (Array.isArray(data) ? data[0] : data) as

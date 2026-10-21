@@ -2,9 +2,16 @@ import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
 import { fromPostgrestError } from '../utils/errors';
 import { mapSystemEdges, type SystemEdge } from './systemEdgesMapper';
+import { vaultGet, vaultReadsOn } from '../vault/vaultClient';
 
 async function readEdges(rpc: 'system_edges' | 'system_edges_for_part', partId?: string): Promise<SystemEdge[]> {
   const uid = await requireSupabaseSession();
+  if (vaultReadsOn()) {
+    // The vault returns the candidates with each endpoint's sealed text opened into the same fields
+    // (GOO-1034), so the mapper's crisis check runs over text the direct RPCs hide.
+    const { items } = await vaultGet<{ items: unknown[] }>('/system/edges', { part_id: partId ?? null });
+    return mapSystemEdges(items);
+  }
   const request = rpc === 'system_edges'
     ? supabase.rpc(rpc)
     : supabase.rpc(rpc, { p_part_id: partId });

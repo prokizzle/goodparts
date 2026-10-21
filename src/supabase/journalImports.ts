@@ -13,6 +13,16 @@ import { JOURNAL_EXPORT_SOURCE_KIND } from '../services/journalImport/importSour
 import type { ImportedEntryState, SuggestionRunState } from '../services/journalImport/importProgress';
 import { countKeptSuggestions, mapImportedEntries, mapPartSuggestions, mapSuggestionRun, type PartSuggestion } from './journalImportMapper';
 import { IMPORT_CAPS } from '../services/journalImport/importCaps';
+import { vaultGet, vaultReadsOn } from '../vault/vaultClient';
+
+/**
+ * The journal-export runs' status rows, newest first, for the mapper, which reads the first
+ * (GOO-1034). The entries list is not read here: it carries no sealed column.
+ */
+async function vaultRunRows(): Promise<unknown[]> {
+  const { items } = await vaultGet<{ items: unknown[] }>('/part-suggestion-runs', { source_kind: JOURNAL_EXPORT_SOURCE_KIND });
+  return items;
+}
 
 /**
  * Admits one reviewed import and resolves its batch id. Sent as `expectedUid`, the account the
@@ -47,36 +57,49 @@ export interface JournalImportState {
 
 export async function loadJournalImportState(): Promise<JournalImportState> {
   await requireSupabaseSession();
-  const [entries, runs] = await Promise.all([
+  const viaVault = vaultReadsOn();
+  const [entries, runRows] = await Promise.all([
     supabase
       .from('entries')
       .select('id,status,created_at')
       .eq('source', 'import')
       .order('created_at', { ascending: true })
       .limit(IMPORT_CAPS.maxEntries),
-    supabase
-      .from('part_suggestion_run_status')
-      .select('run_id,state,entry_count,open_count,created_at,dismissed_at')
-      .eq('source_kind', JOURNAL_EXPORT_SOURCE_KIND)
-      .order('created_at', { ascending: false })
-      .limit(1),
+    viaVault ? vaultRunRows() : readNewestRunRows(),
   ]);
   if (entries.error) throw fromPostgrestError(entries.error);
-  if (runs.error) throw fromPostgrestError(runs.error);
-  const run = mapSuggestionRun(runs.data);
+  const run = mapSuggestionRun(runRows);
   if (!run) return { entries: mapImportedEntries(entries.data), run: null, suggestions: [], keptCount: 0 };
 
-  const suggestions = await supabase
-    .from('part_suggestions')
-    .select('id,run_id,name,role_category,description,evidence,existing_part_id,status')
-    .eq('run_id', run.runId)
-    .in('status', ['open', 'confirmed'])
-    .order('confidence', { ascending: false });
-  if (suggestions.error) throw fromPostgrestError(suggestions.error);
+  const suggestionRows = viaVault
+    ? (await vaultGet<{ items: unknown[] }>('/part-suggestions', { run_id: run.runId })).items
+    : await readSuggestionRows(run.runId);
   return {
     entries: mapImportedEntries(entries.data),
     run,
-    suggestions: mapPartSuggestions(suggestions.data),
-    keptCount: countKeptSuggestions(suggestions.data),
+    suggestions: mapPartSuggestions(suggestionRows),
+    keptCount: countKeptSuggestions(suggestionRows),
   };
+}
+
+async function readNewestRunRows(): Promise<unknown[]> {
+  const { data, error } = await supabase
+    .from('part_suggestion_run_status')
+    .select('run_id,state,entry_count,open_count,created_at,dismissed_at')
+    .eq('source_kind', JOURNAL_EXPORT_SOURCE_KIND)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  if (error) throw fromPostgrestError(error);
+  return data;
+}
+
+async function readSuggestionRows(runId: string): Promise<unknown[]> {
+  const { data, error } = await supabase
+    .from('part_suggestions')
+    .select('id,run_id,name,role_category,description,evidence,existing_part_id,status')
+    .eq('run_id', runId)
+    .in('status', ['open', 'confirmed'])
+    .order('confidence', { ascending: false });
+  if (error) throw fromPostgrestError(error);
+  return data;
 }

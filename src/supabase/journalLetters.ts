@@ -10,6 +10,7 @@ import { rowToLetter, type EntryLetterColumns } from './mappers';
 import { isMissingLetterColumnError } from './schemaErrors';
 import { fromPostgrestError } from '../utils/errors';
 import type { EntryLetter } from '../data/model';
+import { vaultGet, vaultLimit, vaultReadsOn } from '../vault/vaultClient';
 
 export interface LetterRow {
   /** The entry the letter is, which its row opens. */
@@ -27,6 +28,11 @@ type RawLetterRow = EntryLetterColumns & { id: string; created_at: string | null
 
 async function listLetters(column: LetterColumn, id: string, limit: number): Promise<LetterRow[]> {
   await requireSupabaseSession();
+  if (vaultReadsOn()) {
+    const by = column === 'letter_part_id' ? 'part_id' : 'person_id';
+    const { items } = await vaultGet<{ items: RawLetterRow[] }>('/letters', { [by]: id, limit: vaultLimit(limit) });
+    return items.flatMap(toLetterRow);
+  }
   const { data, error } = await supabase
     .from('entries')
     .select(LETTER_SELECT)

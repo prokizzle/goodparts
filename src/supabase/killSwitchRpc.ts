@@ -8,7 +8,10 @@
 /** This build's app, as the server's `kill_switches.app` names it. */
 export const KILL_SWITCH_APP = 'goodparts';
 
-export const KILL_SWITCH_KEYS = ['paywall', 'recording', 'cloud_voice'] as const;
+// GOO-1034: vault_reads and vault_writes move the journal's reads and writes onto the vault. A server
+// without their rows, or an older one, answers without them, and the app reads that as off
+// (services/killSwitches.ts), the opposite of the three feature switches.
+export const KILL_SWITCH_KEYS = ['paywall', 'recording', 'cloud_voice', 'vault_reads', 'vault_writes'] as const;
 
 export type KillSwitchKey = (typeof KILL_SWITCH_KEYS)[number];
 

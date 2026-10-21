@@ -5,6 +5,29 @@ import { fromPostgrestError } from '../utils/errors';
 import { rowToEntry, type EntryRow } from './mappers';
 import type { JournalEntry } from '../data/model';
 import type { LivedTake } from '../data/entryProvenance';
+import { createdCursorBefore, isVaultNotFound, vaultGet, vaultLimit, vaultList, vaultReadsOn } from '../vault/vaultClient';
+
+/**
+ * One entry's row as the vault returns it (GOO-1034), opened: the same columns the feed select
+ * reads, so `rowToEntry` maps it. Null for an entry the vault does not have for this account.
+ */
+export async function loadEntryRowFromVault(entryId: string): Promise<EntryRow | null> {
+  try {
+    return (await vaultGet<{ entry: EntryRow }>(`/entries/${entryId}`)).entry;
+  } catch (error) {
+    if (isVaultNotFound(error)) return null;
+    throw error;
+  }
+}
+
+/**
+ * The feed from the vault, newest first, from `cursor` (null: the top), every page up to `limit`:
+ * a refresh asks for as many rows as the user has scrolled plus the probe row, which can be more
+ * than the vault's page (vaultList).
+ */
+async function loadFeedFromVault(limit: number, cursor: string | null = null): Promise<JournalEntry[]> {
+  return (await vaultList<EntryRow>('/entries', limit, cursor)).map(rowToEntry);
+}
 
 // entry_parts(parts(...)) embeds each entry's part roles so the role filter pills
 // can match paged-in entries (GOO-311). supabase-js infers the to-one `parts`
@@ -68,6 +91,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function loadEntry(entryId: string): Promise<JournalEntry | null> {
   if (!UUID.test(entryId)) return null;
   await requireSupabaseSession();
+  if (vaultReadsOn()) {
+    const vaultRow = await loadEntryRowFromVault(entryId);
+    return vaultRow ? rowToEntry(vaultRow) : null;
+  }
   const row = await selectWithLetterFallback((columns) =>
     supabase.from('entries').select(columns).eq('id', entryId).maybeSingle(),
   );
@@ -76,6 +103,7 @@ export async function loadEntry(entryId: string): Promise<JournalEntry | null> {
 
 export async function loadEntries(limit = 50): Promise<JournalEntry[]> {
   await requireSupabaseSession();
+  if (vaultReadsOn()) return loadFeedFromVault(limit);
   return selectEntriesWithLetterFallback((columns) =>
     supabase
       .from('entries')
@@ -91,6 +119,7 @@ export async function loadEntries(limit = 50): Promise<JournalEntry[]> {
  *  window the way an offset would. */
 export async function loadMoreEntries(beforeCreatedAt: string, limit = 20): Promise<JournalEntry[]> {
   await requireSupabaseSession();
+  if (vaultReadsOn()) return loadFeedFromVault(limit, createdCursorBefore(beforeCreatedAt));
   return selectEntriesWithLetterFallback((columns) =>
     supabase
       .from('entries')
@@ -161,7 +190,11 @@ export async function loadEntriesWrittenIn(
   if (ranges.length === 0) return [];
   await requireSupabaseSession();
   const pages = await Promise.all(ranges.map((range) =>
-    selectEntriesWithLetterFallback((columns) =>
+    vaultReadsOn()
+      // One page: the route takes no cursor, and the card reads WRITTEN_IN_LIMIT candidates at most.
+      ? vaultGet<{ items: EntryRow[] }>('/entries/written', { from: range.from.toISOString(), to: range.to.toISOString(), limit: vaultLimit(limit) })
+          .then((answer) => answer.items.map(rowToEntry))
+      : selectEntriesWithLetterFallback((columns) =>
       supabase
         .from('entries')
         .select(columns)
@@ -169,7 +202,7 @@ export async function loadEntriesWrittenIn(
         .eq('status', 'enriched')
         .order('created_at', { ascending: false })
         .limit(limit),
-    )));
+      )));
   const byId = new Map(pages.flat().map((entry) => [entry.id, entry]));
   return [...byId.values()];
 }
