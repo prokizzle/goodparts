@@ -1,3 +1,12 @@
+## 2026-10-21 — Separate analytics intent persistence from consent transitions
+
+- The on-device analytics-consent outbox keeps the versioned storage codec (types, validation,
+  parsing, serialization) in `analyticsIntentCodec.ts`; `analyticsIntentState.ts` now focuses on
+  consent-state transitions and re-exports the existing API. Storage format and behavior are
+  unchanged.
+- `npm run test:ci` passes all 9,880 tests at the 100% coverage thresholds; `npm run typecheck`
+  passes.
+
 ## 2026-10-19 — Keep recording finalization data together
 
 - Give a detached take a named shape and pass it intact to the shared save path for manual and
@@ -142,6 +151,7 @@ error behavior; focused tests now exercise the helper directly.
 - With the app already open, no return to the foreground follows the push, so useSecurityNotice
   now also reads the notice when the push arrives or is tapped (`isSecurityNoticePush`). It never
   routes anywhere.
+
 ## 2026-10-15 — Person merge prompts ask Same person / Different people (GOO-1063)
 
 - A person pair's buttons now ask the question instead of naming the operation: "Same person" and
