@@ -1,3 +1,13 @@
+## 2026-10-21 — The no-response recovery reaches a launch with no session, and a request in the same millisecond counts (GOO-1160 follow-up)
+
+- The foreground retry now runs after a no-response bootstrap even when that bootstrap had no
+  uid yet, because a sign-up or launch token refresh stalled. `initialize()` establishes the
+  session. The decision moved from `app/_layout.tsx` into `src/services/journalForegroundRetry.ts`,
+  so it is tested.
+- `supabaseReachability` orders requests and responses with one counter instead of `Date.now()`.
+  Previously a request sent in the same millisecond as the response before it never counted,
+  however long it hung. Timestamps now serve only the 5 s minimum wait.
+
 ## 2026-10-21 — A launch that sends requests and hears nothing back says so (GOO-1160, GOO-1162)
 
 - One launch from a Russian network timed out both its bootstrap and its session bind, although

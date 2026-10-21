@@ -75,20 +75,26 @@ export interface SupabaseReachability {
 }
 
 export function createSupabaseReachability(now: () => number = () => Date.now()): SupabaseReachability {
-  /** Start times of the requests still waiting, by request. */
+  /**
+   * Requests and responses take numbers from one counter, in the order they happen, so "sent after
+   * the last response" is exact. The clock cannot say it: a response and the request sent straight
+   * after it can share a millisecond, and that request would then never count however long it hung.
+   * Timestamps are kept only for the minimum wait.
+   */
+  let order = 0;
+  /** Each waiting request's start time, keyed by its number in `order`. */
   const waiting = new Map<number, number>();
-  let requestSeq = 0;
-  let lastResponseAt = Number.NEGATIVE_INFINITY;
+  let lastResponseOrder = 0;
   let streak = 0;
 
   return {
     wrapFetch: (inner) => async (input, init) => {
-      const request = ++requestSeq;
+      const request = ++order;
       waiting.set(request, now());
       try {
         const response = await inner()(input, init);
         // Any status counts: a 500 still proves the bytes come back.
-        lastResponseAt = now();
+        lastResponseOrder = ++order;
         return response;
       } finally {
         waiting.delete(request);
@@ -96,8 +102,8 @@ export function createSupabaseReachability(now: () => number = () => Date.now())
     },
     requestsSentNoResponse: () => {
       const at = now();
-      for (const sentAt of waiting.values()) {
-        if (sentAt > lastResponseAt && at - sentAt >= NO_RESPONSE_MIN_WAIT_MS) return true;
+      for (const [request, sentAt] of waiting) {
+        if (request > lastResponseOrder && at - sentAt >= NO_RESPONSE_MIN_WAIT_MS) return true;
       }
       return false;
     },

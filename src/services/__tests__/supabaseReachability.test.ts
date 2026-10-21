@@ -65,6 +65,16 @@ describe('requestsSentNoResponse', () => {
     await reads[1];
   });
 
+  it('counts a request sent straight after a response in the same millisecond', async () => {
+    const tracker = createSupabaseReachability(now);
+    // The clock does not move between the answer and the next request.
+    await tracker.wrapFetch(() => async () => RESPONSE)('https://x.test/auth/v1/signup');
+    const { fetchFn } = hanging(tracker);
+    void fetchFn('https://x.test/rest/v1/entries');
+    clock += NO_RESPONSE_MIN_WAIT_MS;
+    expect(tracker.requestsSentNoResponse()).toBe(true);
+  });
+
   it('does not count requests sent a moment before the deadline on their own', () => {
     const tracker = createSupabaseReachability(now);
     const { fetchFn } = hanging(tracker);

@@ -30,6 +30,7 @@ import { useFontGate } from "../src/hooks/useFontGate";
 import { useOTAUpdates } from "../src/hooks/useOTAUpdates";
 import { useKillSwitches } from "../src/hooks/useKillSwitches";
 import { supabaseReachability } from "../src/services/supabaseReachability";
+import { journalForegroundRetry } from "../src/services/journalForegroundRetry";
 import { AppLockGate } from "../src/components/AppLockGate";
 import { isRunningInExpoGo } from "expo";
 import { loadTranscriptionPreference } from "../src/services/transcriptionPreference";
@@ -184,26 +185,16 @@ function RootLayout() {
   const loadAll = useJournalStore((s) => s.loadAll);
   const retryFailedLoad = useMemo(
     () =>
-      createForegroundReload({
-        // Read at call time: both the error and the session change while backgrounded.
-        // `!isLoading` matters as much as the error: loadAll leaves the previous `error` in
-        // place while it sets isLoading (journalStore.ts:652-656), so during ANOTHER caller's
-        // refresh — pull-to-refresh, a pipeline completion — this predicate would still read
-        // true and start a second concurrent load. The single-flight below only serialises
-        // this module's own calls, not every path into the store.
-        shouldReload: () => {
-          const s = useJournalStore.getState();
-          return s.error !== null && s.uid !== null && !s.isLoading;
-        },
-        reload: async () => {
-          // After a bootstrap that sent requests and heard nothing back (GOO-1160), retry through
-          // initialize(): its deadline returns the screen to the error and its tap. loadAll has none,
-          // and on a connection that answers nothing it would hold "Gathering your journal…" for good.
-          if (supabaseReachability.lastBootstrapUnreachable()) await initialize();
-          else await loadAll();
-          return useJournalStore.getState().error === null;
-        },
-      }),
+      // What it asks and runs lives in journalForegroundRetry.ts: loadAll for a failed load with a
+      // session, initialize() after a bootstrap that heard nothing back, uid or not (GOO-1160).
+      createForegroundReload(
+        journalForegroundRetry({
+          getState: () => useJournalStore.getState(),
+          lastBootstrapUnreachable: () => supabaseReachability.lastBootstrapUnreachable(),
+          initialize: () => initialize(),
+          loadAll: () => loadAll(),
+        }),
+      ),
     [loadAll, initialize],
   );
 
