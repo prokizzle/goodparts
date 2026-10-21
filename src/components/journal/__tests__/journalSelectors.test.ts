@@ -528,6 +528,24 @@ describe('journalEmptyPrompt', () => {
     });
   });
 
+  // GOO-1160: bootstraps in a row sent requests and heard nothing back.
+  it('says the network is the problem once Supabase is unreachable, keeping the retry tap', () => {
+    expect(journalEmptyPrompt({ ...BASE, loadError: 'x', supabaseUnreachable: true })).toEqual({
+      text: "We can't reach GoodParts right now. Your network may be blocking it. Tap to try again.",
+      action: 'retry',
+    });
+    // Only with an error standing: a retry in flight reads as progress, and an unreadable session
+    // is its own state, not a network one.
+    expect(journalEmptyPrompt({ ...BASE, isLoading: true, loadError: 'x', supabaseUnreachable: true }).action).toBe('none');
+    expect(journalEmptyPrompt({ ...BASE, loadError: null, supabaseUnreachable: true }).action).toBe('record');
+    expect(
+      journalEmptyPrompt({ ...BASE, loadError: 'x', sessionUnreadable: { offerFreshStart: false }, supabaseUnreachable: true }).text,
+    ).toBe("Couldn't open your journal on this device. Tap to try again.");
+    expect(journalEmptyPrompt({ ...BASE, loadError: 'x', supabaseUnreachable: true, surface: 'history' }).text).toBe(
+      "We can't reach GoodParts right now. Your network may be blocking it. Tap to try again.",
+    );
+  });
+
   it('ranks the load error above the pending-take cases', () => {
     expect(journalEmptyPrompt({ ...BASE, pendingActiveCount: 1, pendingFailedCount: 1, loadError: 'boom' }).action).toBe(
       'retry',

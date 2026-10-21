@@ -3,6 +3,7 @@ import { JournalEntry, Insight } from '../../../data/model';
 import { PipelineJob } from '../../../data/pipeline';
 import { JournalFilter } from '../types';
 import { SESSION_UNREADABLE_ERROR_TEXT } from '../../../services/sessionUnreadableEscape';
+import { SUPABASE_UNREACHABLE_ERROR_TEXT } from '../../../services/supabaseReachability';
 import type { GoodPartsIconName } from '../../iconGlyphs';
 
 /** Maps raw store entries to the display shape. Returns [] when the store is empty — the UI renders a real empty state, never demo data. */
@@ -120,6 +121,11 @@ export interface JournalEmptyPromptInput {
   loadError: string | null;
   /** Set only when the bootstrap could not read the persisted session (GOO-535). */
   sessionUnreadable?: { offerFreshStart: boolean } | null;
+  /**
+   * Set when bootstraps in a row sent their requests and heard nothing back (GOO-1160): the
+   * network in between, not GoodParts and not the device, is what is failing.
+   */
+  supabaseUnreachable?: boolean;
   /** Home when omitted. */
   surface?: EmptyPromptSurface;
 }
@@ -155,6 +161,7 @@ export function journalEmptyPrompt({
   isLoading,
   loadError,
   sessionUnreadable = null,
+  supabaseUnreachable = false,
   surface = 'home',
 }: JournalEmptyPromptInput): JournalEmptyPrompt {
   if (entryCount > 0) {
@@ -180,6 +187,12 @@ export function journalEmptyPrompt({
     return sessionUnreadable.offerFreshStart
       ? { text: SESSION_UNREADABLE_ERROR_TEXT, action: 'retry', secondary: 'start-fresh' }
       : { text: SESSION_UNREADABLE_ERROR_TEXT, action: 'retry' };
+  }
+  if (loadError !== null && supabaseUnreachable) {
+    // Requests went out and nothing came back, twice in a row (GOO-1160). Retrying the same way
+    // keeps failing, so the plain "tap to try again" would read as a promise; this says where the
+    // problem is without blaming the user or claiming an outage. The tap stays: networks change.
+    return { text: SUPABASE_UNREACHABLE_ERROR_TEXT, action: 'retry' };
   }
   if (loadError !== null) {
     // The fetch failed and nothing is retrying. Warm, non-clinical, and visibly

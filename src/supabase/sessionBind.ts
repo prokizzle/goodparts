@@ -2,6 +2,12 @@ import * as Sentry from '@sentry/react-native';
 import type { Session } from '@supabase/supabase-js';
 
 import { supabase } from './config';
+import {
+  NETWORK_REACHABILITY_TAG,
+  REQUESTS_SENT_NO_RESPONSE,
+  SUPABASE_UNREACHABLE_FINGERPRINT,
+  supabaseReachability,
+} from '../services/supabaseReachability';
 
 export { oweBoundSessionRefresh, startOwedBoundSessionRefresh } from './sessionBindRefresh';
 
@@ -195,8 +201,10 @@ export async function bindMintedSession(
   try {
     const result = await Promise.race([postAndSettle(session, evidence, site, run), deadline]);
     if (result !== TIMED_OUT) return result;
+    // Read before the abort: aborting settles this bind's own request, which is one of those waiting.
+    const reachability = timeoutReachability();
     controller.abort();
-    return reportFailure(site, evidence, timeoutTags(run.lastOutage));
+    return reportTimeout(site, evidence, run.lastOutage, reachability);
   } finally {
     clearTimeout(timer);
   }
@@ -342,6 +350,49 @@ function settleHttp(
     tags: { flow: FLOW, site, provider: providerTag(evidence), status: String(status), code },
   });
   return 'refused';
+}
+
+/**
+ * What a bind deadline knows about the network (GOO-1160, GOO-1162): 'no-response' when requests
+ * sent are going unanswered now, 'known' when that is so and the latest bootstrap already reported
+ * it, else 'unknown'. Both need it to hold now: an old bootstrap's verdict on a network that has
+ * since answered must not hide a bind failure with another cause.
+ */
+type TimeoutReachability = 'known' | 'no-response' | 'unknown';
+
+function timeoutReachability(): TimeoutReachability {
+  if (!supabaseReachability.requestsSentNoResponse()) return 'unknown';
+  return supabaseReachability.lastBootstrapUnreachable() ? 'known' : 'no-response';
+}
+
+/**
+ * A bind deadline. When the bootstrap has already reported that Supabase is not answering, the bind
+ * timing out is that same cause, so it is a breadcrumb on that report rather than a second issue.
+ * When the bind is first to see it, it reports under the fingerprint the bootstrap's report shares.
+ */
+function reportTimeout(
+  site: BindSite,
+  evidence: BindEvidence | null,
+  lastOutage: Outage | undefined,
+  reachability: TimeoutReachability,
+): BindOutcome {
+  const detail = timeoutTags(lastOutage);
+  if (reachability === 'known') {
+    breadcrumb('bind-session timed out: Supabase is not answering', { site, ...detail }, 'warning');
+    return 'failed';
+  }
+  if (reachability === 'unknown') return reportFailure(site, evidence, detail);
+  Sentry.captureException(new Error('bind-session failed'), {
+    tags: {
+      flow: FLOW,
+      site,
+      provider: providerTag(evidence),
+      ...detail,
+      [NETWORK_REACHABILITY_TAG]: REQUESTS_SENT_NO_RESPONSE,
+    },
+    fingerprint: [...SUPABASE_UNREACHABLE_FINGERPRINT],
+  });
+  return 'failed';
 }
 
 function reportFailure(

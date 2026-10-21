@@ -88,6 +88,8 @@ export default function JournalTab() {
   const loadError = useJournalStore((s) => s.error);
   // Set only when the bootstrap could not read the persisted session (GOO-535).
   const sessionUnreadable = useJournalStore((s) => s.sessionUnreadable);
+  // Set after bootstraps in a row sent requests and heard nothing back (GOO-1160).
+  const supabaseUnreachable = useJournalStore((s) => s.supabaseUnreachable);
   const { allGranted, refresh: refreshPermission } = usePermissions();
   // The single app-wide recording flow (owned by RecordingProvider). `takeInFlight` is the
   // condition the provider's own start guard uses, so home's controls cannot disagree with it.
@@ -241,6 +243,7 @@ export default function JournalTab() {
     isLoading,
     loadError,
     sessionUnreadable,
+    supabaseUnreachable,
   });
   // Whether tapping the empty prompt's record action starts a take. Its glyph and its onPress both
   // read this, so the prompt never wears the mic without being the button.

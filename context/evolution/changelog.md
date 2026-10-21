@@ -1,3 +1,32 @@
+## 2026-10-21 — A launch that sends requests and hears nothing back says so (GOO-1160, GOO-1162)
+
+- One launch from a Russian network timed out both its bootstrap and its session bind, although
+  Supabase answered all ten of its reads in under half a second: the answers never arrived.
+  Russian ISPs have throttled Cloudflare-fronted hosts since June 2025, and supabase.co is one. No
+  deadline fixes that, so the deadlines stay as they are.
+- `src/services/supabaseReachability.ts` counts every request the supabase client makes, through
+  its `global.fetch`. "Requests sent, no response" means something is waiting and nothing has
+  answered since the oldest waiting request went out. A slow network keeps answering, and an
+  offline one fails fast, so neither reads that way.
+- A bootstrap that reaches its deadline that way is tagged
+  `network_reachability: requests_sent_no_response` and fingerprinted
+  `supabase-unreachable` (`src/store/bootstrapFailure.ts`). A bind deadline that sees it first
+  reports under the same fingerprint. One that lands after the bootstrap already reported it is a
+  breadcrumb, so one cause makes one issue.
+- After two such bootstraps in a row, Home and History say "We can't reach GoodParts right now.
+  Your network may be blocking it. Tap to try again." in place of "Couldn't reach your journal".
+  It says "may" because a server holding requests open looks the same from the phone. The tap
+  still retries. A journal load that lands, or a bootstrap that fails any other way, starts the
+  count over.
+- A request only counts once it has waited 5 s with nothing answered since it was sent. So
+  requests sent just before a deadline do not count on their own, and a socket that hung before a
+  later answer does not hide a later blackout. A bind deadline is quieted only while requests are
+  still going unanswered, so an old verdict never hides a bind failure with another cause.
+- After a no-response bootstrap, the return-to-foreground retry goes through `initialize()`, whose
+  15 s deadline brings the error and its tap back. `loadAll()` has no deadline, and on a
+  connection that answers nothing it held "Gathering your journal…" with no tap.
+- OTA-safe: JavaScript only, no package or native change.
+
 ## 2026-10-20 — The journal's reads go through the vault, behind `vault_reads` (GOO-1034 PR2)
 
 - `src/vault/vaultClient.ts` is the app's door to the worker's vault routes under

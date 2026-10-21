@@ -6,6 +6,8 @@ import type { JournalState } from './journalStoreTypes';
 
 /** One budget for auth, pending merge and the first journal load (GOO-529). */
 export const BOOTSTRAP_TIMEOUT_MS = 15_000;
+/** What that deadline rejects with; bootstrapFailure.ts tells it from every other failure by it. */
+export const BOOTSTRAP_TIMEOUT_MESSAGE = 'Loading your journal timed out. Please try again.';
 
 /** Shared so both submit paths reject with the identical, user-facing wording. */
 export const SUBMIT_TIMEOUT_MESSAGE = 'Saving timed out. Please try again.';

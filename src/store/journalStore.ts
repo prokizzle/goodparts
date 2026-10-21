@@ -45,7 +45,10 @@ import {
   submitEntryWithTimeout,
   supabaseSubmitOptions,
 } from './entrySubmitFlow';
+import { reportBootstrapFailure } from './bootstrapFailure';
+import { supabaseReachability } from '../services/supabaseReachability';
 import {
+  BOOTSTRAP_TIMEOUT_MESSAGE,
   BOOTSTRAP_TIMEOUT_MS,
   loadForCurrentSession,
   loadForCurrentSessionWithMonitoring,
@@ -156,6 +159,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
   pendingMergeFailureNoticeQueue: [],
   error: null,
   sessionUnreadable: null,
+  supabaseUnreachable: false,
 
   // Everything in the store that belongs to ONE account. `reset()` clears it at sign-out and
   // `initialize()` clears it when it finds a different uid than the store held — the two must
@@ -439,7 +443,14 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       if (!get().error) void get().maybeSeedOnboardingPrompts();
     };
     try {
-      await withStoreTimeout(bootstrap(), BOOTSTRAP_TIMEOUT_MS, 'Loading your journal timed out. Please try again.');
+      await withStoreTimeout(bootstrap(), BOOTSTRAP_TIMEOUT_MS, BOOTSTRAP_TIMEOUT_MESSAGE);
+      // Only a bootstrap still current ran to its end; a stale one handed over to a restart. A load
+      // that landed ends the no-response streak (GOO-1160); one that failed fast is not that cause.
+      if (isCurrent()) {
+        const loaded = get().error === null;
+        supabaseReachability.recordBootstrap(loaded ? 'loaded' : 'failed');
+        set({ supabaseUnreachable: false });
+      }
     } catch (e) {
       // Release the auth attempt this bootstrap was waiting on, whatever failed it (GOO-529).
       // `withStoreTimeout` cannot cancel the work it wraps, so on a deadline the auth call is
@@ -457,15 +468,16 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         return;
       }
       addAppBreadcrumb('auth', 'Journal store bootstrap failed', undefined, 'warning');
-      Sentry.captureException(toError(e), {
-        tags: {
-          module: 'journal',
-          phase: 'bootstrap',
-          operation: 'initialize',
-          flow: 'initialize',
-        },
+      // A deadline reached with requests sent and nothing back is tagged, and shares one
+      // fingerprint with the launch bind's, so one network cause makes one issue (GOO-1160).
+      const report = reportBootstrapFailure(e, supabaseReachability);
+      Sentry.captureException(toError(e), report.captureContext);
+      set({
+        error: String(e),
+        isLoading: false,
+        sessionUnreadable: sessionUnreadableFrom(e),
+        supabaseUnreachable: report.supabaseUnreachable,
       });
-      set({ error: String(e), isLoading: false, sessionUnreadable: sessionUnreadableFrom(e) });
     } finally {
       active = false;
     }
@@ -667,7 +679,9 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     // Taken before any await, so the order is the order the loads started in (GOO-523).
     const ticket = loads.begin();
     try {
-      set({ isLoading: true });
+      // A load decides afresh whether the network is the problem (GOO-1160): a failure it ends in is
+      // its own, and only the bootstrap's deadline says nothing came back.
+      set({ isLoading: true, supabaseUnreachable: false });
 
       // Reload at least as many entries as are currently loaded, so a refresh
       // after the user has scrolled (loadMoreEntries) doesn't snap the feed
@@ -719,6 +733,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       // Once the journal has loaded for this session, resolve delete stamps left behind (GOO-1040):
       // owed cancels first, then a re-run of each old stamp's delete, cancelling one it does not
       // resolve. Once per session; it waits while a delete runs on this phone (entryDeleteSweep).
+      // A journal that landed proves the network answers: the no-response streak starts over.
+      if (applied) supabaseReachability.recordBootstrap('loaded');
       if (applied && session.uid) {
         void startEntryDeleteSweep({
           uid: session.uid,

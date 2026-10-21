@@ -10,6 +10,7 @@ import {
   probePersistedSessionBlobDetail,
 } from './sessionPresence';
 import { resolveAnonymousSignInGate } from '../services/secureStoreAccess';
+import { supabaseReachability } from '../services/supabaseReachability';
 import { createAttemptFence, SupersededAttemptError } from '../services/attemptFence';
 import {
   SESSION_UNREADABLE_COUNT_KEY,
@@ -47,6 +48,9 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     persistSession: true,
     detectSessionInUrl: false,
   },
+  // Every request the client makes is counted, so a deadline can tell "slow" from "requests sent,
+  // nothing back" (GOO-1160). Read at call time: the global fetch is the one Sentry instruments.
+  global: { fetch: supabaseReachability.wrapFetch(() => fetch) },
 });
 
 /**

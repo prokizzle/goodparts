@@ -31,6 +31,16 @@ jest.mock('@sentry/react-native', () => ({
     mockBreadcrumb(category, message, data, level),
 }));
 
+// What the client's fetch tracker says when a deadline lands (GOO-1160); answering by default.
+const mockReachability = { lastBootstrapUnreachable: false, requestsSentNoResponse: false };
+jest.mock('../../services/supabaseReachability', () => ({
+  ...jest.requireActual('../../services/supabaseReachability'),
+  supabaseReachability: {
+    lastBootstrapUnreachable: () => mockReachability.lastBootstrapUnreachable,
+    requestsSentNoResponse: () => mockReachability.requestsSentNoResponse,
+  },
+}));
+
 import {
   BIND_RETRY_DELAYS_MS,
   BIND_TIMEOUT_MS,
@@ -107,6 +117,8 @@ function everythingReported(): string {
 beforeEach(() => {
   jest.useRealTimers();
   jest.clearAllMocks();
+  mockReachability.lastBootstrapUnreachable = false;
+  mockReachability.requestsSentNoResponse = false;
   mockInvoke.mockResolvedValue({ data: { app: 'goodparts', status: 'bound' }, error: null });
   mockGetSession.mockResolvedValue({ data: { session: MINTED }, error: null });
   mockRefreshSession.mockResolvedValue({ data: { session: MINTED }, error: null });
@@ -541,6 +553,57 @@ describe('failures never fail the caller', () => {
     expect(mockCaptureException).toHaveBeenCalledWith(new Error('bind-session failed'), {
       tags: { flow: 'bindSession', site: 'switchAndRedeemClaim', provider: 'apple', failure: 'timeout' },
     });
+  });
+
+  it('files a deadline with requests sent and nothing back under the bootstrap\'s shared fingerprint', async () => {
+    jest.useFakeTimers();
+    mockReachability.requestsSentNoResponse = true;
+    mockInvoke.mockImplementation(() => new Promise(() => {}));
+    const result = bindMintedSession(MINTED, null, 'launch', 5_000);
+    await jest.advanceTimersByTimeAsync(5_000);
+    await expect(result).resolves.toBe('failed');
+    expect(mockCaptureException).toHaveBeenCalledWith(new Error('bind-session failed'), {
+      tags: {
+        flow: 'bindSession',
+        site: 'launch',
+        provider: 'none',
+        failure: 'timeout',
+        network_reachability: 'requests_sent_no_response',
+      },
+      fingerprint: ['supabase-unreachable', 'requests_sent_no_response'],
+    });
+    expect(mockBreadcrumb).not.toHaveBeenCalled();
+  });
+
+  it('leaves a breadcrumb, not a second issue, when the bootstrap already timed out the same way', async () => {
+    jest.useFakeTimers();
+    mockReachability.lastBootstrapUnreachable = true;
+    mockReachability.requestsSentNoResponse = true;
+    mockInvoke.mockImplementation(() => new Promise(() => {}));
+    const result = bindMintedSession(MINTED, null, 'launch', 5_000);
+    await jest.advanceTimersByTimeAsync(5_000);
+    await expect(result).resolves.toBe('failed');
+    expect(mockCaptureException).not.toHaveBeenCalled();
+    expect(mockBreadcrumb).toHaveBeenCalledWith(
+      'auth',
+      'bind-session timed out: Supabase is not answering',
+      { site: 'launch', failure: 'timeout' },
+      'warning',
+    );
+  });
+
+  it('reports as before when an old bootstrap went unanswered but the network answers now', async () => {
+    jest.useFakeTimers();
+    mockReachability.lastBootstrapUnreachable = true;
+    mockReachability.requestsSentNoResponse = false;
+    mockInvoke.mockImplementation(() => new Promise(() => {}));
+    const result = bindMintedSession(MINTED, EVIDENCE, 'switchAndRedeemClaim', 5_000);
+    await jest.advanceTimersByTimeAsync(5_000);
+    await expect(result).resolves.toBe('failed');
+    expect(mockCaptureException).toHaveBeenCalledWith(new Error('bind-session failed'), {
+      tags: { flow: 'bindSession', site: 'switchAndRedeemClaim', provider: 'apple', failure: 'timeout' },
+    });
+    expect(mockBreadcrumb).not.toHaveBeenCalled();
   });
 
   it('reports a timeout once: the aborted request settling late adds no second report', async () => {

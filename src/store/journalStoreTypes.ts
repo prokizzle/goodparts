@@ -145,6 +145,11 @@ export interface JournalState {
    * with whether enough launches have failed that way to offer starting fresh. Null otherwise.
    */
   sessionUnreadable: { offerFreshStart: boolean } | null;
+  /**
+   * Set when the last bootstraps in a row each reached their deadline with requests sent to
+   * Supabase and no response back (GOO-1160): home then says the network is the problem.
+   */
+  supabaseUnreachable: boolean;
   /** Feed pagination: whether another page likely exists, whether a page is in
    *  flight, and the last page-load error (entries stay visible on error). */
   hasMoreEntries: boolean;

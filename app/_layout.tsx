@@ -29,6 +29,7 @@ import { ErrorBoundary } from "../src/components/ErrorBoundary";
 import { useFontGate } from "../src/hooks/useFontGate";
 import { useOTAUpdates } from "../src/hooks/useOTAUpdates";
 import { useKillSwitches } from "../src/hooks/useKillSwitches";
+import { supabaseReachability } from "../src/services/supabaseReachability";
 import { AppLockGate } from "../src/components/AppLockGate";
 import { isRunningInExpoGo } from "expo";
 import { loadTranscriptionPreference } from "../src/services/transcriptionPreference";
@@ -195,11 +196,15 @@ function RootLayout() {
           return s.error !== null && s.uid !== null && !s.isLoading;
         },
         reload: async () => {
-          await loadAll();
+          // After a bootstrap that sent requests and heard nothing back (GOO-1160), retry through
+          // initialize(): its deadline returns the screen to the error and its tap. loadAll has none,
+          // and on a connection that answers nothing it would hold "Gathering your journal…" for good.
+          if (supabaseReachability.lastBootstrapUnreachable()) await initialize();
+          else await loadAll();
           return useJournalStore.getState().error === null;
         },
       }),
-    [loadAll],
+    [loadAll, initialize],
   );
 
   // A deferred merge claim lives one hour on the server, and a cold launch used to be its only

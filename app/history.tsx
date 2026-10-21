@@ -78,6 +78,8 @@ export default function HistoryScreen() {
   const loadError = useJournalStore((s) => s.error);
   // Set only when the bootstrap could not read the persisted session (GOO-535).
   const sessionUnreadable = useJournalStore((s) => s.sessionUnreadable);
+  // Set after bootstraps in a row sent requests and heard nothing back (GOO-1160).
+  const supabaseUnreachable = useJournalStore((s) => s.supabaseUnreachable);
 
   // Feed pagination (infinite scroll) + live network state. Filters stay
   // client-side over the loaded set; onEndReached pulls the next page when online.
@@ -97,6 +99,7 @@ export default function HistoryScreen() {
     isLoading,
     loadError,
     sessionUnreadable,
+    supabaseUnreachable,
     surface: 'history',
   });
 
