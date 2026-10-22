@@ -13,7 +13,7 @@ import { JOURNAL_EXPORT_SOURCE_KIND } from '../services/journalImport/importSour
 import type { ImportedEntryState, SuggestionRunState } from '../services/journalImport/importProgress';
 import { countKeptSuggestions, mapImportedEntries, mapPartSuggestions, mapSuggestionRun, type PartSuggestion } from './journalImportMapper';
 import { IMPORT_CAPS } from '../services/journalImport/importCaps';
-import { vaultGet, vaultReadsOn } from '../vault/vaultClient';
+import { vaultGet, vaultPost, vaultReadsOn, vaultWritesOn } from '../vault/vaultClient';
 
 /**
  * The journal-export runs' status rows, newest first, for the mapper, which reads the first
@@ -31,6 +31,15 @@ async function vaultRunRows(): Promise<unknown[]> {
  */
 export async function importJournalEntries(request: ImportEntriesRequest): Promise<string> {
   await requireSupabaseSession();
+  if (vaultWritesOn()) {
+    const { batch_id: batchId } = await vaultPost<{ batch_id: unknown }>('/imports', {
+      source_kind: request.sourceKind,
+      entries: request.entries,
+      client_key: request.clientKey,
+    }, request.expectedUid);
+    if (typeof batchId !== 'string') throw new Error('import_entries returned no batch id');
+    return batchId;
+  }
   const { data, error } = await withExpectedCaller(
     supabase.rpc('import_entries', {
       p_source_kind: request.sourceKind,

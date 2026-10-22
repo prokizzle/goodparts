@@ -7,6 +7,20 @@ import { isMissingRpcError } from './schemaErrors';
 import { fromPostgrestError } from '../utils/errors';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
 import type { UnsentLetterAddressee } from '../services/unsentLetterAddressee';
+import { vaultPost, vaultWritesOn } from '../vault/vaultClient';
+
+/** The letter fields of a vault submit body (worker vault/writes.ts LETTER_KEYS), from the RPC's arguments. */
+function letterBody(addressee: UnsentLetterAddressee | null | undefined): Record<string, unknown> {
+  if (!addressee) return {};
+  return Object.fromEntries(Object.entries(letterRpcArgs(addressee)).map(([key, value]) => [key.replace(/^p_/, ''), value]));
+}
+
+/** The entry id a vault submit answers with. */
+async function vaultSubmit(path: string, body: Record<string, unknown>, expectedUid: string | null | undefined): Promise<string> {
+  const { id } = await vaultPost<{ id: unknown }>(path, body, expectedUid);
+  if (typeof id !== 'string' || id.length === 0) throw new Error(`vault ${path} returned an unexpected response`);
+  return id;
+}
 
 export {
   WRITTEN_IN_LIMIT,
@@ -78,6 +92,18 @@ export async function submitEntry(
   const trimmed = transcript.trim();
   if (trimmed.length === 0) throw new Error('Cannot submit an empty entry');
   await requireSupabaseSession();
+  if (vaultWritesOn()) {
+    // One route for a take and a letter (GOO-1034 PR3); the vault picks the RPC by the letter fields.
+    return vaultSubmit('/entries', {
+      transcript: trimmed,
+      audio_duration: audioDuration ?? null,
+      prompt_id: promptId ?? null,
+      client_key: clientKey ?? null,
+      subject_kind: subject?.kind ?? null,
+      subject_id: subject?.id ?? null,
+      ...letterBody(options?.addressee),
+    }, expectedUid);
+  }
   // Answering a prompt: the RPC stores entries.prompt_id and flips the prompt to
   // 'answered' (retires it from suggest-prompts); the worker uses it as analysis
   // context. Omitted/null = a plain, prompt-less entry.
@@ -249,6 +275,16 @@ export async function submitAudioEntry(
     throw new Error('Cannot submit an entry without a storage path');
   }
   await requireSupabaseSession();
+  if (vaultWritesOn()) {
+    return vaultSubmit('/entries/audio', {
+      storage_path: objectPath,
+      audio_duration: audioDuration ?? null,
+      prompt_id: promptId ?? null,
+      subject_kind: subject?.kind ?? null,
+      subject_id: subject?.id ?? null,
+      ...letterBody(options?.addressee),
+    }, expectedUid);
+  }
   // Every parameter after p_storage_path has a default here, so unlike submit_entry
   // there is only one overload and adding the subject cannot change which one is called.
   const plain = () => withExpectedCaller(

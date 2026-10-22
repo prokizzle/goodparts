@@ -12,7 +12,7 @@ import { fromPostgrestError } from '../utils/errors';
 import { isMissingRpcError } from './schemaErrors';
 import { requireCollectionGrant } from '../services/collectionGrant';
 import type { PartStance } from '../data/partStances';
-import { vaultGet, vaultLimit, vaultReadsOn } from '../vault/vaultClient';
+import { vaultGet, vaultLimit, vaultPost, vaultReadsOn, vaultWritesOn } from '../vault/vaultClient';
 
 /** One stored part Visit. `stance` is kept raw, so partStanceLabel decides what is shown. */
 export interface PartVisitRow {
@@ -62,6 +62,13 @@ interface CreateVisitArgs {
  */
 async function createVisit(args: CreateVisitArgs, expectedUid: string | null): Promise<string> {
   await requireSupabaseSession();
+  if (vaultWritesOn()) {
+    // The same fields without the RPC's p_ prefix (worker vault/writes.ts VISIT_KEYS); p_label stays
+    // out of a part Visit's body, as it stays out of its RPC call.
+    const body = Object.fromEntries(Object.entries(args).map(([key, value]) => [key.replace(/^p_/, ''), value]));
+    const { id } = await vaultPost<{ id: unknown }>('/visits', body, expectedUid);
+    return createVisitId(id);
+  }
   const { data, error } = await withExpectedCaller(supabase.rpc('create_visit', args), expectedUid);
   if (error) throw fromPostgrestError(error);
   return createVisitId(data);

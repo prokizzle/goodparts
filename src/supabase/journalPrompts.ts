@@ -3,7 +3,7 @@ import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
 import { fromPostgrestError } from '../utils/errors';
 import { parsePromptPayload, type PromptPayload } from './promptPayload';
-import { vaultList, vaultReadsOn } from '../vault/vaultClient';
+import { vaultList, vaultPost, vaultReadsOn, vaultWritesOn } from '../vault/vaultClient';
 
 export async function seedPrompts(
   firstPart: string | null,
@@ -97,6 +97,10 @@ export async function resolvePrompt(
   expectedUid?: string | null,
 ): Promise<void> {
   await requireSupabaseSession();
+  if (vaultWritesOn()) {
+    await vaultPost(`/prompts/${promptId}/resolve`, { status }, expectedUid);
+    return;
+  }
   // A delayed prompt action must not be applied using a replacement account's session.
   const { error } = await withExpectedCaller(supabase.rpc('resolve_prompt', {
     p_prompt_id: promptId,

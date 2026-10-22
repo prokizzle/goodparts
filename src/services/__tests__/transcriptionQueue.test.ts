@@ -1157,6 +1157,8 @@ describe('merged reflection recovery', () => {
     for (const message of ['subject_not_owned', 'subject_not_owned_no_entry']) {
       expect(shouldRecoverMergedSubject({ ...merged, subject: { kind, id: 'folded' } }, new Error(message))).toBe(true);
       expect(shouldRecoverMergedSubject({ ...merged, subject: { kind, id: 'folded' } }, fromPostgrestError({ message, code: '42501', details: 'details', hint: 'hint' }))).toBe(true);
+      // The vault's rendering of the same refusal (vaultClient answer()): its HTTP status as the code.
+      expect(shouldRecoverMergedSubject({ ...merged, subject: { kind, id: 'folded' } }, fromPostgrestError({ message, code: '403' }))).toBe(true);
     }
   });
   it.each([
@@ -1166,7 +1168,7 @@ describe('merged reflection recovery', () => {
   ])('keeps the subject without eligible merge provenance: %j', patch => {
     expect(shouldRecoverMergedSubject({ ...merged, ...patch }, new Error('subject_not_owned'))).toBe(false);
   });
-  it.each([null, 'subject_not_owned', {}, new Error('subject_not_owned [code=XX000]'), new Error('timeout [hint=subject_not_owned]'), new Error('subject_not_owned_extra'), new Error('timeout'), new Error('session_mismatch'), new Error('subject_kind_unknown_no_entry')])('does not infer recovery from %j', error => {
+  it.each([null, 'subject_not_owned', {}, new Error('subject_not_owned [code=XX000]'), new Error('subject_not_owned [code=409]'), new Error('timeout [hint=subject_not_owned]'), new Error('subject_not_owned_extra'), new Error('timeout'), new Error('session_mismatch'), new Error('subject_kind_unknown_no_entry')])('does not infer recovery from %j', error => {
     expect(shouldRecoverMergedSubject(merged, error)).toBe(false);
   });
 });

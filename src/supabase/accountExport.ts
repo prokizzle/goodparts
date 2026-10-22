@@ -39,7 +39,7 @@ export async function fetchAccountExport(expectedUid: string): Promise<AccountEx
     let data: unknown;
     if (vaultReadsOn()) {
       // The vault opens every sealed value, so the document is complete (GOO-1153, GOO-1034).
-      data = await vaultPost<unknown>('/export');
+      data = await vaultPost<unknown>('/export', {}, expectedUid);
     } else {
       const answer = await withExpectedCaller(supabase.rpc('export_account_data'), expectedUid);
       if (answer.error) {

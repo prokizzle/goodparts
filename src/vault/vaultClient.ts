@@ -7,15 +7,19 @@
  * On means two things at once: the URL is set (the EAS project env sets it for production and
  * preview; a build without one has no vault) and the `vault_reads` kill switch is on. A missing
  * switch row reads as off (services/killSwitches.ts), so the flip is the server's to make and to
- * take back without an OTA.
+ * take back without an OTA. The write modules ask `vaultWritesOn()`, the same with `vault_writes`
+ * (GOO-1034 PR3), so reads and writes flip apart.
  *
  * Every call carries the session's own JWT and the expected-caller header the account-scoped RPCs
- * read (GOO-856). An error answer is `{error: code}`; it is rethrown in the shape the app's
+ * read (GOO-856). The vault forwards its caller's own uid to those RPCs, not this header, so the
+ * account pin a write names (`expectedUid`, GOO-557) is checked here, against the session whose
+ * token is sent: a session that moved to another account is refused with `session_mismatch`
+ * before anything leaves the phone, as the server would refuse it on the PostgREST path. An error answer is `{error: code}`; it is rethrown in the shape the app's
  * PostgREST handling already reads (`<code> [code=<status>]`), so `isSessionMismatch` and the
  * refusal matchers keep working. A network failure is rethrown as it came.
  */
 import { supabase, requireSupabaseSession } from '../supabase/config';
-import { EXPECTED_CALLER_HEADER } from '../supabase/expectedCaller';
+import { EXPECTED_CALLER_HEADER, SESSION_MISMATCH } from '../supabase/expectedCaller';
 import { isFeatureOn } from '../services/killSwitches';
 import { fromPostgrestError } from '../utils/errors';
 
@@ -69,6 +73,11 @@ export function vaultBaseUrl(): string | null {
 /** Whether the read modules go through the vault: a URL, and the switch on. */
 export function vaultReadsOn(): boolean {
   return vaultBaseUrl() !== null && isFeatureOn('vault_reads');
+}
+
+/** Whether the write modules go through the vault: a URL, and the `vault_writes` switch on. */
+export function vaultWritesOn(): boolean {
+  return vaultBaseUrl() !== null && isFeatureOn('vault_writes');
 }
 
 /** The vault's keyset cursor for the feed (worker vault/cursor.ts): base64url JSON of the sort key. */
@@ -135,9 +144,15 @@ export async function vaultGet<T>(path: string, params?: VaultParams): Promise<T
   return answer<T>(response);
 }
 
-/** POST one vault route as the signed-in user, with a JSON body (`{}` when there is nothing to say). */
-export async function vaultPost<T>(path: string, body: unknown = {}): Promise<T> {
+/**
+ * POST one vault route as the signed-in user, with a JSON body (`{}` when there is nothing to say).
+ * With `expectedUid`, the account the write belongs to: refused as `session_mismatch` when the
+ * session is now another account's, with the code the server's own refusal carries (28000), so
+ * every caller's handling of that refusal is unchanged.
+ */
+export async function vaultPost<T>(path: string, body: unknown = {}, expectedUid?: string | null): Promise<T> {
   const { uid, token } = await session();
+  if (expectedUid && expectedUid !== uid) throw Object.assign(new Error(SESSION_MISMATCH), { code: '28000' });
   const response = await fetch(url(path), {
     method: 'POST',
     headers: {

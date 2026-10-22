@@ -13,7 +13,7 @@ jest.mock('../../supabase/config', () => ({
 const mockIsFeatureOn = jest.fn();
 jest.mock('../../services/killSwitches', () => ({ isFeatureOn: (key: string) => mockIsFeatureOn(key) }));
 
-import { createdCursorBefore, isVaultNotFound, vaultBaseUrl, vaultGet, vaultList, vaultPost, vaultReadsOn } from '../vaultClient';
+import { createdCursorBefore, isVaultNotFound, vaultBaseUrl, vaultGet, vaultList, vaultPost, vaultReadsOn, vaultWritesOn } from '../vaultClient';
 
 const ORIGINAL_URL = process.env.EXPO_PUBLIC_VAULT_URL;
 const fetchMock = jest.fn();
@@ -65,6 +65,17 @@ describe('vaultBaseUrl and vaultReadsOn', () => {
     expect(mockIsFeatureOn).toHaveBeenCalledWith('vault_reads');
     mockIsFeatureOn.mockReturnValue(true);
     expect(vaultReadsOn()).toBe(true);
+  });
+
+  it('vaultWritesOn asks the vault_writes switch, and is off without a URL', () => {
+    mockIsFeatureOn.mockImplementation((key: string) => key === 'vault_writes');
+    expect(vaultWritesOn()).toBe(true);
+    expect(vaultReadsOn()).toBe(false);
+    mockIsFeatureOn.mockImplementation((key: string) => key === 'vault_reads');
+    expect(vaultWritesOn()).toBe(false);
+    mockIsFeatureOn.mockReturnValue(true);
+    delete process.env.EXPO_PUBLIC_VAULT_URL;
+    expect(vaultWritesOn()).toBe(false);
   });
 });
 
@@ -175,6 +186,15 @@ describe('vaultPost', () => {
     });
     await vaultPost('/export', { a: 1 });
     expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ body: '{"a":1}' });
+  });
+
+  it('refuses a write pinned to another account as session_mismatch, before any request', async () => {
+    fetchMock.mockResolvedValue(answer(200, { id: 'x' }));
+    await expect(vaultPost('/entries', {}, 'user-2')).rejects.toMatchObject({ message: 'session_mismatch', code: '28000' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(vaultPost('/entries', {}, 'user-1')).resolves.toEqual({ id: 'x' });
+    await expect(vaultPost('/entries', {}, null)).resolves.toEqual({ id: 'x' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 

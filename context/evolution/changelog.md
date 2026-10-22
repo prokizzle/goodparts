@@ -1,3 +1,20 @@
+## 2026-10-21 — The journal's writes go through the vault, behind `vault_writes` (GOO-1034 PR3)
+
+- `vaultWritesOn()` is the vault URL plus the `vault_writes` kill switch, apart from `vault_reads`.
+  When it is on, `submitEntry`, `submitAudioEntry`, `createVisit`, `resolvePrompt`,
+  `confirmPartSuggestion`, `importJournalEntries`, the renames, merges, deletes, the merge undo
+  and `updatePersonRelationship` post the RPC's arguments to the vault route instead of calling
+  the RPC. Off, every call is as before; `vaultWrites.test.ts` holds that each write calls its RPC
+  and posts nothing to the vault.
+- `vaultPost` takes the write's expected account and refuses with `session_mismatch` (28000)
+  before the request when the session is another account's: the vault forwards its own caller to
+  the RPCs, so the GOO-557 pin is checked on the phone on this path.
+- The vault answers a refusal with its HTTP status as the code (`subject_not_owned [code=403]`),
+  where PostgREST gives the SQLSTATE (`[code=42501]`). `shouldRecoverMergedSubject` was the one
+  refusal reader that compared the code, so it now accepts 403 beside 42501. Every other reader
+  strips the code (`withoutPostgrestDetail`) or compares the message alone.
+- `src/` only, so an OTA; no new user-visible strings.
+
 ## 2026-10-21 — The no-response recovery reaches a launch with no session, and a request in the same millisecond counts (GOO-1160 follow-up)
 
 - The foreground retry now runs after a no-response bootstrap even when that bootstrap had no

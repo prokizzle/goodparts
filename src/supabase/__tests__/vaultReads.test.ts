@@ -324,7 +324,7 @@ describe('the system map, the undoable merge and the export', () => {
     };
     mockVault.post.mockResolvedValueOnce(doc);
     await expect(fetchAccountExport('user-1')).resolves.toEqual({ ok: true, document: doc });
-    expect(mockVault.post).toHaveBeenCalledWith('/export');
+    expect(mockVault.post).toHaveBeenCalledWith('/export', {}, 'user-1');
   });
 });
 
