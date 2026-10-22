@@ -12,11 +12,17 @@
  *
  * Every call carries the session's own JWT and the expected-caller header the account-scoped RPCs
  * read (GOO-856). The vault forwards its caller's own uid to those RPCs, not this header, so the
- * account pin a write names (`expectedUid`, GOO-557) is checked here, against the session whose
- * token is sent: a session that moved to another account is refused with `session_mismatch`
- * before anything leaves the phone, as the server would refuse it on the PostgREST path. An error answer is `{error: code}`; it is rethrown in the shape the app's
- * PostgREST handling already reads (`<code> [code=<status>]`), so `isSessionMismatch` and the
- * refusal matchers keep working. A network failure is rethrown as it came.
+ * account pin a write names (`expectedUid`, GOO-557) is checked twice. Here, against the session
+ * whose token is sent: a session that moved to another account is refused with `session_mismatch`
+ * before anything leaves the phone, as the server would refuse it on the PostgREST path. And in the
+ * vault (GOO-1168), which refuses a POST whose header names another account than its token's with
+ * 409 `account_mismatch`: the uid and the token are read in two steps, and a session that changed
+ * between them is caught there. That answer is rethrown as `session_mismatch` (28000), so every
+ * caller handles it as the server's own refusal.
+ *
+ * Any other error answer is `{error: code}`; it is rethrown in the shape the app's PostgREST
+ * handling already reads (`<code> [code=<status>]`), so `isSessionMismatch` and the refusal
+ * matchers keep working. A network failure is rethrown as it came.
  */
 import { supabase, requireSupabaseSession } from '../supabase/config';
 import { EXPECTED_CALLER_HEADER, SESSION_MISMATCH } from '../supabase/expectedCaller';
@@ -100,6 +106,9 @@ export function isVaultNotFound(error: unknown): boolean {
   return error instanceof Error && error.message.startsWith('not_found [code=404');
 }
 
+/** The vault's 409 when a POST's expected-caller header is not its token's account (GOO-1168). */
+const VAULT_ACCOUNT_MISMATCH = 'account_mismatch';
+
 async function session(): Promise<{ uid: string; token: string }> {
   const uid = await requireSupabaseSession();
   const { data } = await supabase.auth.getSession();
@@ -130,6 +139,7 @@ async function answer<T>(response: Response): Promise<T> {
   if (response.ok) return body as T;
   const record = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
   const code = typeof record.error === 'string' ? record.error : `vault_http_${response.status}`;
+  if (code === VAULT_ACCOUNT_MISMATCH) throw Object.assign(new Error(SESSION_MISMATCH), { code: '28000' });
   const detail = typeof record.detail === 'string' ? record.detail : null;
   throw fromPostgrestError({ message: code, code: String(response.status), details: detail });
 }
@@ -148,7 +158,9 @@ export async function vaultGet<T>(path: string, params?: VaultParams): Promise<T
  * POST one vault route as the signed-in user, with a JSON body (`{}` when there is nothing to say).
  * With `expectedUid`, the account the write belongs to: refused as `session_mismatch` when the
  * session is now another account's, with the code the server's own refusal carries (28000), so
- * every caller's handling of that refusal is unchanged.
+ * every caller's handling of that refusal is unchanged. The expected-caller header names the uid
+ * just held to that account (or the session's, for a write that names none), and the vault holds
+ * the token to it (GOO-1168).
  */
 export async function vaultPost<T>(path: string, body: unknown = {}, expectedUid?: string | null): Promise<T> {
   const { uid, token } = await session();

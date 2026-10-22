@@ -1,3 +1,14 @@
+## 2026-10-22 — The vault's account pin answer reads as session_mismatch (GOO-1168)
+
+- The vault now refuses a POST whose expected-caller header names another account than its token
+  with 409 `account_mismatch`. `vaultClient` rethrows that as `session_mismatch` (28000), the
+  error the phone's own pin and the PostgREST path raise, so a queued take or a delayed edit is
+  kept for its account and not reported, as before.
+- `vaultPost` already sent the header on every write, set to the uid it holds to the write's
+  expected account. The vault catches what the phone cannot: a session that changed between the
+  uid read and the token read.
+- OTA-safe: JavaScript only, no package or native change.
+
 ## 2026-10-21 — The journal's writes go through the vault, behind `vault_writes` (GOO-1034 PR3)
 
 - `vaultWritesOn()` is the vault URL plus the `vault_writes` kill switch, apart from `vault_reads`.

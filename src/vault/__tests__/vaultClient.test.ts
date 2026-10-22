@@ -196,6 +196,16 @@ describe('vaultPost', () => {
     await expect(vaultPost('/entries', {}, null)).resolves.toEqual({ id: 'x' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it("rethrows the vault's account_mismatch as session_mismatch, so callers handle the server's pin as the phone's", async () => {
+    fetchMock.mockResolvedValueOnce(answer(409, { error: 'account_mismatch' }));
+    // The uid and the token are read in two steps; the vault caught a session that changed between them.
+    await expect(vaultPost('/entries', {}, 'user-1')).rejects.toMatchObject({ message: 'session_mismatch', code: '28000' });
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ headers: { 'x-goodparts-expected-uid': 'user-1' } });
+    // Any other 409 keeps the PostgREST shape.
+    fetchMock.mockResolvedValueOnce(answer(409, { error: 'trial_exhausted' }));
+    await expect(vaultPost('/entries', {}, 'user-1')).rejects.toThrow('trial_exhausted [code=409]');
+  });
 });
 
 describe('helpers', () => {
