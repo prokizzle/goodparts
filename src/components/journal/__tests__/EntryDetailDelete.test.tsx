@@ -42,6 +42,10 @@ jest.mock('../../../services/entryDeleteReviewOffer', () => ({
   handOffReview: (uid: string | null, items: unknown[]) => mockHandOff(uid, items),
 }));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: Object.assign(jest.fn(), { getState: jest.fn() }) }));
+// The upgrade link and the trial moment (GOO-1151): mid-trial, so no close-of-trial line.
+jest.mock('../../recording/RecordingProvider', () => ({
+  useRecording: () => ({ showPaywall: jest.fn(), trialMoment: 'none' }),
+}));
 jest.mock('../../../theme/ThemeContext', () => {
   const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
   const { Colors: palette, makeRoles } = jest.requireActual('../../../design-tokens/colors');

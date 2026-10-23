@@ -25,6 +25,10 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
+// The upgrade link and the trial moment (GOO-1151): mid-trial, so no close-of-trial line.
+jest.mock('../../recording/RecordingProvider', () => ({
+  useRecording: () => ({ showPaywall: jest.fn(), trialMoment: 'none' }),
+}));
 jest.mock('../../../theme/ThemeContext', () => {
   const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
   const { Colors: palette, makeRoles } = jest.requireActual('../../../design-tokens/colors');

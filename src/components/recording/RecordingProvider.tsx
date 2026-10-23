@@ -17,7 +17,7 @@ import { RecordingSheet } from './RecordingSheet';
 import { shouldShowRecordingSheet } from './recordingSheetState';
 import { formatRecordingDuration, RECORDING_PAUSED_MESSAGE } from '../../services/recordingFlowMessages';
 import { isFeatureOn, subscribeKillSwitches } from '../../services/killSwitches';
-import { trialReveal } from '../../services/trialReveal';
+import { trialMoment as trialMomentOf, trialReveal, type TrialMoment } from '../../services/trialReveal';
 import { currentOpenQuestion, subscribeOpenQuestion } from '../../services/openQuestion';
 import type { FSPart } from '../../store/journalStoreTypes';
 import { isRecordingActive, markJobSubmitted, workerJobSignal } from '../../services/recording';
@@ -156,6 +156,12 @@ interface RecordingContextValue {
    * spoken by nobody (GOO-732).
    */
   handOffRecordTap: (outcome: RecordTapOutcome, said: string | null) => void;
+  /**
+   * Where the account stands in the free trial, from the record gate's own inputs (GOO-1151):
+   * `one_left`, `exhausted` or `none` (a subscriber, the paywall switch off, an unread count).
+   * The trial notices on home and the entry screen read it.
+   */
+  trialMoment: TrialMoment;
 }
 
 const RecordingContext = createContext<RecordingContextValue | null>(null);
@@ -440,10 +446,14 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   // A tap the recording kill switch refused (GOO-1019) shows RECORDING_PAUSED_MESSAGE until the
   // next tap, or until the switch is back on.
   const [recordPaused, setRecordPaused] = useState(false);
+  // The paywall switch as state, so the trial notices follow it when it flips (GOO-1151). The
+  // record gate keeps reading it at the tap.
+  const [paywallOn, setPaywallOn] = useState(() => isFeatureOn('paywall'));
   useEffect(
     () =>
       subscribeKillSwitches((next) => {
         if (next.recording) setRecordPaused(false);
+        setPaywallOn(next.paywall);
       }),
     [],
   );
@@ -630,6 +640,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     takeInFlight,
     adoptedStartPending,
   });
+  const trialMoment = trialMomentOf({ trialEntriesUsed, subscribed, paywallOn });
   const value = useMemo(
     () => ({
       recording,
@@ -647,8 +658,9 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         takeInFlight || paywallVisible || !!reflectSubject,
       takeOutcomes,
       handOffRecordTap,
+      trialMoment,
     }),
-    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, openReflectRecord, takeInFlight, showPaywall, activePromptText, activePromptKey, paywallVisible, reflectSubject, takeOutcomes, handOffRecordTap],
+    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, openReflectRecord, takeInFlight, showPaywall, activePromptText, activePromptKey, paywallVisible, reflectSubject, takeOutcomes, handOffRecordTap, trialMoment],
   );
 
   return (
@@ -671,7 +683,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
                   hasVisibleSystemEdge: false,
                   trialEntriesUsed,
                   subscribed,
-                  paywallOn: isFeatureOn('paywall'),
+                  paywallOn,
                 })
               : null
           }

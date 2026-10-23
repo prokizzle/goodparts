@@ -4,6 +4,7 @@ import { flushAndResetPostHog } from '../services/posthog';
 import { summarizeDeletion, type DeletionOutcome } from '../services/audioPurgeOutcome';
 import { purgeOwnAudio } from './accountAudioPurge';
 import { clearOnboardingProgress } from '../services/onboardingProgress';
+import { clearTrialNotices } from '../services/trialNotices';
 
 /** PostgREST's answer for a function signature the database does not have. */
 const NO_SUCH_SIGNATURE = 'PGRST202';
@@ -109,6 +110,8 @@ export async function deleteAccount(
   // Onboarding's saved step and answers go with the account (GOO-1108). Best-effort, like the
   // sign-out: the account is already gone.
   await clearOnboardingProgress().catch(() => {});
+  // So do the trial notices' shown flags, kept under this uid (GOO-1151). It never rejects.
+  await clearTrialNotices(uid);
   // The residue math lives in summarizeDeletion, which is covered (GOO-550).
   return summarizeDeletion({ audio: purge, residue: answer, claimed });
 }

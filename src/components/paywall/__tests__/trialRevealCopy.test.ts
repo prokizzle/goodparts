@@ -1,7 +1,10 @@
 import {
   REVEAL_QUESTION_LEAD,
   REVEAL_STAYS_READABLE,
+  TRIAL_ONE_LEFT,
+  TRIAL_ONE_LEFT_STAYS,
   paywallRevealBlock,
+  trialOneLeftLine,
   revealPartsLine,
 } from '../trialRevealCopy';
 import type { TrialReveal } from '../../../services/trialReveal';
@@ -62,5 +65,12 @@ describe('paywallRevealBlock', () => {
     expect(paywallRevealBlock('trial_gate', undefined)).toBeNull();
     expect(paywallRevealBlock('settings', eligible())).toBeNull();
     expect(paywallRevealBlock('upgrade_button', eligible())).toBeNull();
+  });
+});
+
+describe('trialOneLeftLine', () => {
+  it('adds the stays-readable clause only when it can be claimed', () => {
+    expect(trialOneLeftLine(true)).toBe(`${TRIAL_ONE_LEFT} ${TRIAL_ONE_LEFT_STAYS}`);
+    expect(trialOneLeftLine(false)).toBe(TRIAL_ONE_LEFT);
   });
 });

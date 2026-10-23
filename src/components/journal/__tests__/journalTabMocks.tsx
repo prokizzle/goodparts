@@ -16,7 +16,14 @@ export const mockBeginRecord = jest.fn((_id: string | null, _opts?: BeginRecordO
 // The provider's hand-off, which takes a tap the screen leaves unanswered as it unmounts.
 export const mockHandOffRecordTap = jest.fn();
 // What useRecording() returns; each test starts from the idle state below.
-export const IDLE_RECORDING = { recording: false, takeInFlight: false, error: null as string | null, hint: null as string | null };
+export const IDLE_RECORDING = {
+  recording: false,
+  takeInFlight: false,
+  error: null as string | null,
+  hint: null as string | null,
+  // Mid-trial, a subscriber or the paywall switch off: no trial notice (GOO-1151).
+  trialMoment: 'none' as 'one_left' | 'exhausted' | 'none',
+};
 
 const homeDefaults = () => ({
   micGranted: true as boolean | null,

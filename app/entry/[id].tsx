@@ -12,6 +12,10 @@ import { EntryAnalysisSections, type EntryPart, type EntryPerson } from '../../s
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import * as Sentry from '@sentry/react-native';
 import { useJournalStore } from '../../src/store/journalStore';
+import { useRecording } from '../../src/components/recording/RecordingProvider';
+import { useTrialNotice } from '../../src/hooks/useTrialNotice';
+import { closeOfTrialDue, trialEndingTakeId } from '../../src/services/trialNotices';
+import { TRIAL_CLOSE_LINE, TRIAL_CLOSE_LINK } from '../../src/components/paywall/trialRevealCopy';
 import { isRunningStatus, stageLabelForStatus } from '../../src/data/pipelineUtils';
 import { entryDateLine, entryDisplayDate, statusBadge } from '../../src/components/journal/journalEntrySelectors';
 import { isImportedEntry } from '../../src/data/entryProvenance';
@@ -119,6 +123,15 @@ export default function EntryDetail() {
   // stale entry.status, so the screen reacts the moment a stage completes.
   const liveStatus = pipeline?.status ?? entry?.status ?? 'unknown';
   const isEnriched = liveStatus === 'enriched';
+  // The fifth free entry's completed view (GOO-1151): one quiet line, once per account, on the
+  // take that spent the last free entry, with a soft link to the upgrade screen as a trial-ending
+  // opening. Only while this screen has focus: it stays mounted under pushed part and person routes.
+  const { showPaywall, trialMoment } = useRecording();
+  const uid = useJournalStore((s) => s.uid);
+  const isTrialEndingTake = useJournalStore((s) => !!id && trialEndingTakeId(s.entries, s.livedTakes) === id);
+  const closeOfTrial = useTrialNotice('close_of_trial', uid, (shown) =>
+    isFocused && closeOfTrialDue({ moment: trialMoment, shown, entryCompleted: isEnriched, isTrialEndingTake }),
+  );
   const isFailed = liveStatus === 'failed';
   // Only the known in-flight stages count as processing — 'unknown'/legacy
   // statuses are terminal and must not get stuck in the loading state.
@@ -509,6 +522,20 @@ export default function EntryDetail() {
           sectionStyle={styles.section}
         />
 
+        {closeOfTrial.visible && (
+          <View style={styles.closeOfTrial}>
+            <Text style={[type.callout, { color: colors.textSecondary }]}>{TRIAL_CLOSE_LINE}</Text>
+            <TouchableOpacity
+              activeOpacity={ActiveOpacity}
+              onPress={() => showPaywall('trial_gate')}
+              accessibilityRole="link"
+              style={styles.closeOfTrialLink}
+            >
+              <Text style={[type.callout, { color: colors.primary }]}>{TRIAL_CLOSE_LINK}</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Last, and collapsed (GOO-380). This used to sit third, above the reflection and
             the parts, so everything the app contributed was below an unbounded wall of the
             user's own words. The transcript stays reachable and unedited — it is the
@@ -591,6 +618,9 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   dateLine: { marginTop: Spacing.xs, fontVariant: ['tabular-nums'] },
   letterTag: { marginTop: Spacing.sm },
   reflect: { marginTop: Spacing.xxl, alignSelf: 'flex-start' },
+  closeOfTrial: { marginTop: Spacing.xl, gap: Spacing.xs },
+  // The link's own row carries the full HitTarget.
+  closeOfTrialLink: { alignSelf: 'flex-start', minHeight: HitTarget, justifyContent: 'center' },
   // GOO-449: grouping is SHOWN by spacing, not asserted by the heading — a
   // section separates from the previous group by 32 and binds to its own
   // content by 8 (4:1), against 8-12pt gaps within a group.

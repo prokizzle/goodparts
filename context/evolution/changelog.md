@@ -11,6 +11,23 @@
   `[code=...]` format unchanged, and `withoutPostgrestDetail` strips the new key as it does the
   others, so every rejection-code reader is as before.
 
+## 2026-10-22 — A one-free-entry-left line and a close-of-trial line (GOO-1151)
+
+- `useRecording()` now carries `trialMoment` from the record gate's own inputs. The paywall
+  switch is held as state there, so the notices follow it when it flips.
+- `services/trialNotices.ts` decides when each line is due and keeps a shown flag per account
+  under `goodparts:trial-notice:<kind>:<uid>`. An unreadable flag reads as shown, so a line never
+  repeats. `hooks/useTrialNotice.ts` marks a notice shown the moment it first shows, and holds it
+  for that showing until dismissed or the account changes.
+- Deleting the account removes its notice flags (`clearTrialNotices`, beside the onboarding
+  progress in `supabase/accountDeletion.ts`), so nothing is left under a dead uid.
+- Home shows `TrialOneLeftNotice` under the greeting at `one_left`. The entry screen shows the
+  close-of-trial line under the analysis on the newest entry once it is enriched at `exhausted`.
+  Its link opens the upgrade screen as `trial_gate`.
+- The strings sit with the reveal's in `components/paywall/trialRevealCopy.ts`. Strings approved
+  by Nick, 2026-10-22. No notification, widget or analytics change.
+- OTA-safe: JavaScript only, no package or native change.
+
 ## 2026-10-22 — The upgrade screen leads with the user's parts when the trial ends (GOO-1150)
 
 - `PaywallView` takes an optional `reveal`. `paywallRevealBlock` shows it only for `trial_gate`

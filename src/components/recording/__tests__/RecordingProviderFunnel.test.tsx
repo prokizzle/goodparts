@@ -85,6 +85,7 @@ jest.mock('../../../hooks/useWhisperModelPreparation', () => ({
   useWhisperModelPreparation: () => ({ state: { phase: 'ready' }, retry: jest.fn() }),
 }));
 jest.mock('../../../data/trial', () => ({
+  ...jest.requireActual('../../../data/trial'),
   shouldBlockRecordingForTrial: () => mockTrialBlocked,
   isTrialExhaustedError: () => false,
 }));
@@ -121,10 +122,11 @@ jest.mock('../RecordModal', () => ({ RecordModal: () => null }));
 jest.mock('../RecordingSheet', () => ({ RecordingSheet: () => null }));
 
 function Controls() {
-  const { beginRecord, showPaywall } = useRecording();
+  const { beginRecord, showPaywall, trialMoment } = useRecording();
   return (
     <>
       <Text>controls</Text>
+      <Text>{`moment:${trialMoment}`}</Text>
       <Button title="Answer s1" onPress={() => beginRecord('s1')} />
       <Button title="Speak freely" onPress={() => beginRecord(null)} />
       <Button title="Reflect on insight" onPress={() => beginRecord(null, { subject: { kind: 'insight', id: 'i1' } })} />
@@ -265,6 +267,17 @@ it('follows home\'s open question while the trial sheet is open: a late one show
 
   await act(async () => setOpenQuestion(null));
   expect(screen.getByText('paywall:trial_gate reveal:The Planner')).toBeTruthy();
+});
+
+it.each([
+  [3, 'none'],
+  [4, 'one_left'],
+  [5, 'exhausted'],
+  [null, 'none'],
+] as const)('gives the trial notices the moment at %s free entries used: %s (GOO-1151)', async (used, moment) => {
+  mockStore.trialEntriesUsed = used;
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+  expect(screen.getByText(`moment:${moment}`)).toBeTruthy();
 });
 
 it('hands no reveal to the upgrade button, whatever the store holds', async () => {

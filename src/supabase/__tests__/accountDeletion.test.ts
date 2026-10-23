@@ -79,6 +79,8 @@ jest.mock('../../services/posthog', () => ({
 jest.mock('../journal', () => ({ claimAnonymousData: jest.fn(), createMergeClaim: jest.fn() }));
 const mockClearOnboardingProgress = jest.fn(async () => {});
 jest.mock('../../services/onboardingProgress', () => ({ clearOnboardingProgress: () => mockClearOnboardingProgress() }));
+const mockClearTrialNotices = jest.fn(async (_uid: string) => {});
+jest.mock('../../services/trialNotices', () => ({ clearTrialNotices: (uid: string) => mockClearTrialNotices(uid) }));
 jest.mock('../../services/recording', () => ({
   holdRecordingForSignIn: jest.fn(),
   pendingTakeCount: jest.fn(),
@@ -146,6 +148,18 @@ describe('deleteAccount', () => {
     mockRpcResults.set('delete_account', { data: 0, error: null });
     await loadAuth().deleteAccount();
     expect(mockClearOnboardingProgress).toHaveBeenCalledTimes(1);
+  });
+
+  // GOO-1151: the trial notices' shown flags are keyed by the uid; none outlives the account.
+  it('clears the deleted account\'s trial notice flags once it is gone, and never before', async () => {
+    mockRpcResults.set('delete_account', { data: null, error: new Error('server down') });
+    await expect(loadAuth().deleteAccount()).rejects.toThrow('server down');
+    expect(mockClearTrialNotices).not.toHaveBeenCalled();
+
+    mockRpcResults.set('delete_account', { data: 0, error: null });
+    await loadAuth().deleteAccount();
+    expect(mockClearTrialNotices).toHaveBeenCalledTimes(1);
+    expect(mockClearTrialNotices).toHaveBeenCalledWith(UID);
   });
 
   it('still reports the deletion when clearing the progress fails', async () => {

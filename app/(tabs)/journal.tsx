@@ -7,6 +7,11 @@ import { useJournalStore } from '../../src/store/journalStore';
 import { firstCompletionHandoff } from '../../src/components/journal/firstCompletionHandoff';
 import { hasSeenFirstCompletion, markFirstCompletionSeen } from '../../src/services/firstCompletionSeen';
 import { useRecording } from '../../src/components/recording/RecordingProvider';
+import { TrialOneLeftNotice } from '../../src/components/journal/TrialOneLeftNotice';
+import { trialOneLeftLine } from '../../src/components/paywall/trialRevealCopy';
+import { useTrialNotice } from '../../src/hooks/useTrialNotice';
+import { oneLeftNoticeDue } from '../../src/services/trialNotices';
+import { STAYS_READABLE_AFTER_TRIAL } from '../../src/services/trialReveal';
 import { usePipelineJobsContext } from '../../src/components/navigation/PipelineJobsProvider';
 import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
 import { pendingCounts } from '../../src/components/navigation/peekSurfaceState';
@@ -93,7 +98,7 @@ export default function JournalTab() {
   const { allGranted, refresh: refreshPermission } = usePermissions();
   // The single app-wide recording flow (owned by RecordingProvider). `takeInFlight` is the
   // condition the provider's own start guard uses, so home's controls cannot disagree with it.
-  const { recording, takeInFlight, error, hint, beginRecord: beginRecordCtx, handOffRecordTap } = useRecording();
+  const { recording, takeInFlight, error, hint, beginRecord: beginRecordCtx, handOffRecordTap, trialMoment } = useRecording();
   // A blocked start's status is drawn under the control that raised it; this also speaks it, or
   // hands it to the provider if home goes before the start settles (GOO-732).
   const noteRecordTap = useBlockedStartAnnouncement({ error, hint, recording, takeInFlight }, handOffRecordTap);
@@ -117,6 +122,10 @@ export default function JournalTab() {
   const accountDataGeneration = useJournalStore((s) => s.accountDataGeneration);
   const loadsApplied = useJournalStore((s) => s.loadsApplied);
   const accountKey = accountDataKey(uid, accountDataGeneration);
+  // One free entry left (GOO-1151): once per account, after the fourth free entry is admitted.
+  // Only while Home has focus: the tab stays mounted behind the others, and marking the line
+  // shown there would spend it unseen.
+  const oneLeft = useTrialNotice('one_left', uid, (shown) => isFocused && oneLeftNoticeDue({ moment: trialMoment, shown }));
   // The cards' provenance lines, and the completion card's subject, name things from the store's rows.
   const parts = useJournalStore((s) => s.parts);
   const mentions = useJournalStore((s) => s.mentions);
@@ -317,6 +326,9 @@ export default function JournalTab() {
           todayLabel={formatTodayLabel()}
           lastEntryLabel={lastEntryLabel}
         />
+        {oneLeft.visible && (
+          <TrialOneLeftNotice text={trialOneLeftLine(STAYS_READABLE_AFTER_TRIAL)} onDismiss={oneLeft.dismiss} />
+        )}
         {completionCard && (
           <EntryCompletionCard
             key={completionCard.entryId}
