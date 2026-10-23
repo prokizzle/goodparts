@@ -1,4 +1,5 @@
 import {
+  EMPTY_POSTGREST_ERROR,
   toError,
   fromPostgrestError,
   isUnsupportedPushEnvironmentError,
@@ -77,6 +78,54 @@ describe('fromPostgrestError', () => {
     const err = fromPostgrestError({ message: 'oops', code: '', details: 'some detail', hint: null });
     expect(err.message).toBe('oops [details=some detail]');
   });
+
+  // goodparts-ao0 / GOODPARTS-ANDROID-J, -K: postgrest-js wraps a non-JSON response body as
+  // `{ message: body }`, so an empty body arrives with all four fields empty and Sentry grouped
+  // the result as "No error message". The message must say so, in fixed searchable words.
+  describe('when message, code, details and hint are all empty', () => {
+    it('never returns an empty message', () => {
+      for (const error of [
+        { message: '' },
+        { message: '', code: '', details: '', hint: '' },
+        { message: '', code: null, details: null, hint: null },
+        { message: '   ' },
+      ]) {
+        expect(fromPostgrestError(error).message).toBe(EMPTY_POSTGREST_ERROR);
+      }
+    });
+
+    it('carries the HTTP status when the caller has one', () => {
+      expect(fromPostgrestError({ message: '' }, 502).message).toBe(`${EMPTY_POSTGREST_ERROR} [status=502]`);
+      // postgrest-js answers a thrown fetch with status 0; that is still a status worth seeing.
+      expect(fromPostgrestError({ message: '', code: '' }, 0).message).toBe(`${EMPTY_POSTGREST_ERROR} [status=0]`);
+      expect(fromPostgrestError({ message: '' }, null).message).toBe(EMPTY_POSTGREST_ERROR);
+      expect(fromPostgrestError({ message: '' }, undefined).message).toBe(EMPTY_POSTGREST_ERROR);
+    });
+
+    it('treats a message that is not a string as blank instead of throwing', () => {
+      // The type says string, but this is the error path: a throw here would hide the failure.
+      for (const message of [undefined, null, 42]) {
+        const error = { message } as unknown as { message: string };
+        expect(fromPostgrestError(error).message).toBe(EMPTY_POSTGREST_ERROR);
+        expect(fromPostgrestError(error, 502).message).toBe(`${EMPTY_POSTGREST_ERROR} [status=502]`);
+      }
+    });
+
+    it('is a fixed string a Sentry search can match', () => {
+      expect(EMPTY_POSTGREST_ERROR).toBe('empty Postgrest error');
+    });
+  });
+
+  it('leaves a server error with a code but no message in the existing [code=...] format', () => {
+    expect(fromPostgrestError({ message: '', code: 'PGRST301' }).message).toBe(' [code=PGRST301]');
+    const noMessage = { message: undefined, code: 'PGRST301' } as unknown as { message: string; code: string };
+    expect(fromPostgrestError(noMessage).message).toBe(' [code=PGRST301]');
+  });
+
+  it('does not add the status to an error that already says something', () => {
+    expect(fromPostgrestError({ message: 'JWT expired', code: '401' }, 401).message).toBe('JWT expired [code=401]');
+    expect(fromPostgrestError({ message: 'Object not found' }, 404).message).toBe('Object not found');
+  });
 });
 
 describe('withoutPostgrestDetail', () => {
@@ -88,6 +137,11 @@ describe('withoutPostgrestDetail', () => {
     ]) {
       expect(withoutPostgrestDetail(fromPostgrestError(error).message)).toBe(error.message);
     }
+  });
+
+  it('gives back the fixed empty-error message, with or without a status', () => {
+    expect(withoutPostgrestDetail(fromPostgrestError({ message: '' }, 502).message)).toBe(EMPTY_POSTGREST_ERROR);
+    expect(withoutPostgrestDetail(fromPostgrestError({ message: '' }).message)).toBe(EMPTY_POSTGREST_ERROR);
   });
 
   it('strips only a trailing block of the keys fromPostgrestError writes', () => {

@@ -20,7 +20,7 @@ const captureException = Sentry.captureException as jest.Mock;
  * bound. Deliberately dumb: it answers with the fixture whatever was asked, so a test that
  * wants the filter honoured has to say so, and a missing filter cannot hide behind it.
  */
-function answers(result: { data: unknown; error: unknown }) {
+function answers(result: { data: unknown; error: unknown; status?: number }) {
   const headers: Record<string, string> = {};
   const filters: [string, unknown][] = [];
   let limit: number | null = null;
@@ -125,6 +125,14 @@ describe('activeProcessingWithdrawals across an app-ahead-of-migration deploy', 
       rpc.mockReturnValue(answers({ data: null, error: { message: 'denied', code } }));
       await expect(activeProcessingWithdrawals('u1')).rejects.toThrow('denied');
     }
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  // goodparts-ao0 / GOODPARTS-ANDROID-J: an empty response body comes back as an error with
+  // every field empty; the rejection must still say something, with the HTTP status.
+  it('names an all-empty Postgrest error, with the response status', async () => {
+    rpc.mockReturnValue(answers({ data: null, error: { message: '' }, status: 502 }));
+    await expect(activeProcessingWithdrawals('u1')).rejects.toThrow('empty Postgrest error [status=502]');
     expect(captureException).not.toHaveBeenCalled();
   });
 

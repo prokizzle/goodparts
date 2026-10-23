@@ -1,3 +1,17 @@
+## 2026-10-22 — An all-empty Postgrest error says so (goodparts-ao0, goodparts-5z5)
+
+- postgrest-js wraps a response body it cannot parse as JSON as `{ message: body }`, so an empty
+  body from a proxy or a dropped connection arrived with message, code, details and hint all
+  empty, and `fromPostgrestError` made `new Error('')` of it. React Native's promise polyfill and
+  Sentry then showed "No error message" (GOODPARTS-ANDROID-J from `activeProcessingWithdrawals`,
+  -K from `loadMentions`), with nothing about the cause.
+- `fromPostgrestError` now answers that case with the fixed `empty Postgrest error`, plus
+  `[status=N]` when the caller passes the HTTP status supabase-js returns beside the error (0 for
+  a thrown fetch). The two Sentry call sites pass it. An error that says anything keeps the
+  `[code=...]` format unchanged, and `withoutPostgrestDetail` strips the new key as it does the
+  others, so every rejection-code reader is as before.
+- OTA-safe: JavaScript only, no package or native change.
+
 ## 2026-10-22 — The vault's account pin answer reads as session_mismatch (GOO-1168)
 
 - The vault now refuses a POST whose expected-caller header names another account than its token

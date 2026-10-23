@@ -195,13 +195,14 @@ async function activeWithdrawalsFromHistory(expectedUid?: string | null): Promis
  */
 export async function activeProcessingWithdrawals(expectedUid?: string | null): Promise<ProcessingWithdrawal[]> {
   await requireSupabaseSession();
-  const { data, error } = await withExpectedCaller(
+  // The status rides along for fromPostgrestError's all-empty case (goodparts-ao0).
+  const { data, error, status } = await withExpectedCaller(
     supabase.rpc('active_processing_withdrawals', { p_expected_uid: expectedUid ?? null }),
     expectedUid,
   );
   if (error) {
-    if (!isMissingRpcError(error)) throw fromPostgrestError(error);
-    Sentry.captureException(fromPostgrestError(error), {
+    if (!isMissingRpcError(error)) throw fromPostgrestError(error, status);
+    Sentry.captureException(fromPostgrestError(error, status), {
       tags: { flow: 'activeProcessingWithdrawals', reason: 'missing_rpc' },
     });
     return activeWithdrawalsFromHistory(expectedUid);

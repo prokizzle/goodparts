@@ -65,14 +65,15 @@ export async function loadParts(limit = 200): Promise<Part[]> {
 export async function loadMentions(limit = 200): Promise<Mention[]> {
   await requireSupabaseSession();
   if (vaultReadsOn()) return (await vaultList<PersonRow>('/persons', limit)).map(rowToMention);
-  const { data, error } = await supabase
+  // The status rides along for fromPostgrestError's all-empty case (goodparts-5z5).
+  const { data, error, status } = await supabase
     .from('persons')
     .select(PERSON_COLUMNS)
     .order('frequency', { ascending: false })
     // A tiebreak, so equal frequencies come back in one order every time (GOO-910).
     .order('id', { ascending: true })
     .limit(limit);
-  if (error) throw fromPostgrestError(error);
+  if (error) throw fromPostgrestError(error, status);
   return (data as PersonRow[]).map(rowToMention);
 }
 

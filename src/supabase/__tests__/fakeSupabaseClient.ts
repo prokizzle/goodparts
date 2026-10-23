@@ -26,6 +26,7 @@ export interface FakeResult {
   data?: unknown;
   error?: unknown;
   count?: number | null;
+  status?: number;
 }
 
 type Matcher = (call: FakeCall) => boolean;

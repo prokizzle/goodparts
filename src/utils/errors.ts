@@ -32,6 +32,12 @@ export function toError(value: unknown): Error {
 }
 
 /**
+ * What {@link fromPostgrestError} says when message, code, details and hint are all empty. Fixed
+ * words, so one Sentry search finds every occurrence across call sites.
+ */
+export const EMPTY_POSTGREST_ERROR = 'empty Postgrest error';
+
+/**
  * Coerce a Supabase `PostgrestError` (a plain object, not an `Error` instance)
  * into a real `Error` so that React Native's promise polyfill does not discard
  * the message by replacing it with the generic "No error message" string.
@@ -39,13 +45,25 @@ export function toError(value: unknown): Error {
  * The PostgrestError shape is `{ message, code, details, hint }`. All four
  * fields are embedded in the Error so Sentry receives actionable context even
  * after the plain object has been converted.
+ *
+ * All four can be empty: postgrest-js wraps a response body it cannot parse as
+ * JSON as `{ message: body }`, so an empty body from a proxy or a dropped
+ * connection arrives with nothing in it, and `new Error('')` reached Sentry as
+ * "No error message" (goodparts-ao0, GOODPARTS-ANDROID-J and -K). That case
+ * gets {@link EMPTY_POSTGREST_ERROR} instead, plus the HTTP status when the
+ * caller passes the one supabase-js returns beside the error (0 for a thrown
+ * fetch). The status is never added to an error that already says something,
+ * so the `[code=...]` format every other caller matches on is unchanged.
  */
-export function fromPostgrestError(error: {
-  message: string;
-  code?: string | null;
-  details?: string | null;
-  hint?: string | null;
-}): Error {
+export function fromPostgrestError(
+  error: {
+    message: string;
+    code?: string | null;
+    details?: string | null;
+    hint?: string | null;
+  },
+  status?: number | null,
+): Error {
   const detail = [
     error.code && `code=${error.code}`,
     error.details && `details=${error.details}`,
@@ -53,7 +71,15 @@ export function fromPostgrestError(error: {
   ]
     .filter(Boolean)
     .join(' ');
-  const message = detail ? `${error.message} [${detail}]` : error.message;
+  // The type says string, but this is the error path: a message that is not one must read as
+  // blank, never throw and hide the failure it was meant to report.
+  const text = typeof error.message === 'string' ? error.message : '';
+  if (!detail && text.trim() === '') {
+    return new Error(
+      typeof status === 'number' ? `${EMPTY_POSTGREST_ERROR} [status=${status}]` : EMPTY_POSTGREST_ERROR,
+    );
+  }
+  const message = detail ? `${text} [${detail}]` : text;
   return new Error(message);
 }
 
@@ -61,12 +87,12 @@ export function fromPostgrestError(error: {
  * The server's own message back out of one `fromPostgrestError` rendered, for matching a rejection
  * code: `trial_exhausted [code=P0001]` becomes `trial_exhausted`.
  *
- * Anchored to the end and restricted to the three keys `fromPostgrestError` emits, so it cannot eat
+ * Anchored to the end and restricted to the four keys `fromPostgrestError` emits, so it cannot eat
  * a bracketed fragment that is genuinely part of a server message. Anything else comes back
  * unchanged, so an unrecognised message still matches nothing.
  */
 export function withoutPostgrestDetail(message: string): string {
-  return message.replace(/\s\[(?:code|details|hint)=[^\]]*\]$/, '');
+  return message.replace(/\s\[(?:code|details|hint|status)=[^\]]*\]$/, '');
 }
 
 /**

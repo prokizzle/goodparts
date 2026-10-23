@@ -182,6 +182,13 @@ describe('loadMentions', () => {
     mockFake.on(table('persons'), { data: null, error: { message: 'boom' } });
     await expect(loadMentions()).rejects.toThrow('boom');
   });
+
+  // goodparts-5z5 / GOODPARTS-ANDROID-K: an empty response body comes back as an error with
+  // every field empty; the rejection must still say something, with the HTTP status.
+  it('names an all-empty Postgrest error, with the response status', async () => {
+    mockFake.on(table('persons'), { data: null, error: { message: '' }, status: 503 });
+    await expect(loadMentions()).rejects.toThrow('empty Postgrest error [status=503]');
+  });
 });
 
 describe('loadInsights', () => {
