@@ -6,6 +6,7 @@
 import React from 'react';
 import { Button, Text } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { setOpenQuestion } from '../../../services/openQuestion';
 import { RecordingProvider, useRecording } from '../RecordingProvider';
 import { applyLedgerAnalyticsConsent, setAnalyticsConsentAccount } from '../../../services/analyticsConsent';
 
@@ -43,6 +44,7 @@ const mockSubmitAudio = jest.fn(async (_s: string, _d: number, _p: string | null
 const mockStore = {
   uid: 'owner' as string | null,
   entries: [] as unknown[],
+  parts: [] as { name: string; lastSeen?: Date }[],
   trialEntriesUsed: 0 as number | null,
   loadsApplied: 1,
   subscriptionStatus: undefined,
@@ -102,9 +104,17 @@ jest.mock('../../../services/transcriptionPreference', () => ({
   saveCloudConsent: jest.fn(async () => true),
 }));
 jest.mock('../../PaywallView', () => ({
-  PaywallView: ({ source }: { source: string }) => {
+  PaywallView: ({
+    source,
+    reveal,
+  }: {
+    source: string;
+    reveal?: { kind: string; partNames?: string[]; openQuestion?: string | null } | null;
+  }) => {
     const { Text: RNText } = require('react-native');
-    return <RNText>{`paywall:${source}`}</RNText>;
+    const question = reveal?.kind === 'eligible' && reveal.openQuestion ? ` q:${reveal.openQuestion}` : '';
+    const shown = reveal?.kind === 'eligible' ? ` reveal:${reveal.partNames?.join('|')}${question}` : '';
+    return <RNText>{`paywall:${source}${shown}`}</RNText>;
   },
 }));
 jest.mock('../RecordModal', () => ({ RecordModal: () => null }));
@@ -158,11 +168,13 @@ beforeEach(() => {
   mockCapture.mockClear();
   mockStorage.clear();
   mockStore.entries = [];
+  mockStore.parts = [];
   mockStore.trialEntriesUsed = 0;
   mockStore.loadsApplied = 1;
   mockStore.uid = 'owner';
   mockTrialBlocked = false;
   mockFlowOptions = null;
+  setOpenQuestion(null);
 });
 
 it('counts the first take’s start and its save, with the take’s source, and the second take nothing', async () => {
@@ -226,6 +238,41 @@ it('opens the paywall with the source that opened it', async () => {
 
   await fireEvent.press(screen.getByText('Speak freely'));
   expect(screen.getByText('paywall:trial_gate')).toBeTruthy();
+});
+
+it('hands a trial-ending opening the parts the user has seen, most recent first (GOO-1150)', async () => {
+  mockTrialBlocked = true;
+  mockStore.parts = [
+    { name: 'The Planner', lastSeen: new Date('2026-10-01T00:00:00Z') },
+    { name: 'The Quiet One', lastSeen: new Date('2026-10-12T00:00:00Z') },
+  ];
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+
+  await fireEvent.press(screen.getByText('Speak freely'));
+  expect(screen.getByText('paywall:trial_gate reveal:The Quiet One|The Planner')).toBeTruthy();
+});
+
+it('follows home\'s open question while the trial sheet is open: a late one shows, a cleared one goes', async () => {
+  mockTrialBlocked = true;
+  mockStore.parts = [{ name: 'The Planner' }];
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+
+  await fireEvent.press(screen.getByText('Speak freely'));
+  expect(screen.getByText('paywall:trial_gate reveal:The Planner')).toBeTruthy();
+
+  await act(async () => setOpenQuestion('What is the Planner protecting you from?'));
+  expect(screen.getByText('paywall:trial_gate reveal:The Planner q:What is the Planner protecting you from?')).toBeTruthy();
+
+  await act(async () => setOpenQuestion(null));
+  expect(screen.getByText('paywall:trial_gate reveal:The Planner')).toBeTruthy();
+});
+
+it('hands no reveal to the upgrade button, whatever the store holds', async () => {
+  mockStore.parts = [{ name: 'The Planner' }];
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+
+  await fireEvent.press(screen.getByText('Open Pro'));
+  expect(screen.getByText('paywall:upgrade_button')).toBeTruthy();
 });
 
 it('opens the paywall from a Pro entry point as upgrade_button', async () => {

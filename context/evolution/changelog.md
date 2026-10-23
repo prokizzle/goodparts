@@ -10,6 +10,28 @@
   a thrown fetch). The two Sentry call sites pass it. An error that says anything keeps the
   `[code=...]` format unchanged, and `withoutPostgrestDetail` strips the new key as it does the
   others, so every rejection-code reader is as before.
+
+## 2026-10-22 — The upgrade screen leads with the user's parts when the trial ends (GOO-1150)
+
+- `PaywallView` takes an optional `reveal`. `paywallRevealBlock` shows it only for `trial_gate`
+  and an eligible reveal: "You've met …" with up to three part names, the open question under a
+  lead line, and the stays-readable line while `STAYS_READABLE_AFTER_TRIAL` holds. It reads as one
+  group for VoiceOver and TalkBack, before the offer, and holds nothing to tap. Generic, absent or
+  non-trial openings render today's screen, with no empty slot.
+- `RecordingProvider` builds the reveal from the store's parts, the trial inputs it already holds
+  and `services/openQuestion.ts`. It reads parts only while a trial-ending sheet shows. The system
+  hint is always false: edges are fetched per screen and the reveal makes no network call.
+- `services/openQuestion.ts` holds the open question in memory. `useHomePromptOptions` sets it
+  beside the widget update, for screens outside the options' provider, and only from a card
+  about a part (`openQuestionFor`): a card about a person, or with no target, sets none, so the
+  reveal never shows a third-party name.
+  It is a small external store (`subscribeOpenQuestion`, which notifies only on a change), and
+  `RecordingProvider` reads it with `useSyncExternalStore` while a trial-ending sheet shows, so a
+  question home publishes, changes or clears after the sheet opens is followed.
+- Every new string is in `components/paywall/trialRevealCopy.ts`. Strings approved by Nick,
+  2026-10-22. `paywall_viewed` and its sources are unchanged.
+- OTA-safe: JavaScript only, no package or native change.
+
 ## 2026-10-22 — The trial reveal model (GOO-1149)
 
 - `services/trialReveal.ts` turns what the app already holds into the reveal for the trial-ending

@@ -11,6 +11,7 @@ import { getSeedHistory, saveSeedHistory } from '../services/seedQuestionHistory
 import { knownLivedTakes } from '../data/entryProvenance';
 import { firstSessionPrompt } from '../components/journal/firstSessionPrompt';
 import { localDayNumber, msUntilNextLocalDay } from '../utils/localDay';
+import { openQuestionFor, setOpenQuestion } from '../services/openQuestion';
 
 // Pure, so the daily-pick modules can read the day without importing React. Re-exported for the
 // callers that have always imported them from here.
@@ -218,6 +219,7 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
   }, []);
   useEffect(() => {
     const daily = options[options.length - 1];
+    setOpenQuestion(ready ? openQuestionFor(daily) : null);
     try {
       const { updateCuriosityWidgetPrompt } = require('../services/curiosityWidget') as typeof import('../services/curiosityWidget');
       updateCuriosityWidgetPrompt(ready && daily ? { key: promptOptionKey(daily), text: daily.text } : null);

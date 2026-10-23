@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Modal } from 'react-native';
 import { useRecordingFlow } from '../../hooks/useRecordingFlow';
 import { useJournalStore } from '../../store/journalStore';
@@ -17,6 +17,9 @@ import { RecordingSheet } from './RecordingSheet';
 import { shouldShowRecordingSheet } from './recordingSheetState';
 import { formatRecordingDuration, RECORDING_PAUSED_MESSAGE } from '../../services/recordingFlowMessages';
 import { isFeatureOn, subscribeKillSwitches } from '../../services/killSwitches';
+import { trialReveal } from '../../services/trialReveal';
+import { currentOpenQuestion, subscribeOpenQuestion } from '../../services/openQuestion';
+import type { FSPart } from '../../store/journalStoreTypes';
 import { isRecordingActive, markJobSubmitted, workerJobSignal } from '../../services/recording';
 import { activeTranscriberId } from '../../services/transcription/registry';
 import { bindUnboundCloudConsent } from '../../services/transcriptionPreference';
@@ -31,6 +34,8 @@ import { useFailedSaveAnnouncement } from '../../hooks/useFailedSaveAnnouncement
 import { useOrphanedStartAnnouncement } from '../../hooks/useOrphanedStartAnnouncement';
 import type { RecordTapOutcome } from '../journal/recordStatusAnnouncement';
 import { isEyesClosedRecordingEnabled } from '../../services/eyesClosedMode';
+
+const NO_PARTS: readonly FSPart[] = [];
 
 /**
  * The gate that refused a record tap, as BeginRecordOptions.onRefused reports it:
@@ -221,6 +226,19 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     setPaywallSource(source);
     setPaywallVisible(true);
   }, []);
+  // The trial reveal (GOO-1150): only a trial-ending opening reads the parts, and only while the
+  // sheet shows, so the provider does not re-render on every parts change.
+  const revealShown = paywallVisible && paywallSource === 'trial_gate';
+  const revealParts = useJournalStore((s) => (revealShown ? (s.parts ?? NO_PARTS) : NO_PARTS));
+  // Home's open question, followed live while that sheet shows: home can publish, change or clear
+  // it after the sheet opens. Subscribed only then, like the parts.
+  const subscribeRevealQuestion = useCallback(
+    (listener: () => void) => (revealShown ? subscribeOpenQuestion(listener) : () => {}),
+    [revealShown],
+  );
+  const revealQuestion = useSyncExternalStore(subscribeRevealQuestion, () =>
+    revealShown ? currentOpenQuestion() : null,
+  );
   const [reflectSubject, setReflectSubject] = useState<ReflectSubject | null>(null);
   const [hapticOnly, setHapticOnly] = useState(false);
   const startPendingRef = useRef(false);
@@ -642,7 +660,23 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         presentationStyle="fullScreen"
         onRequestClose={() => setPaywallVisible(false)}
       >
-        <PaywallView source={paywallSource} onDismiss={() => setPaywallVisible(false)} />
+        <PaywallView
+          source={paywallSource}
+          reveal={
+            revealShown
+              ? trialReveal({
+                  parts: revealParts,
+                  openQuestion: revealQuestion,
+                  // Edges are fetched per screen and held nowhere, and the reveal makes no network call.
+                  hasVisibleSystemEdge: false,
+                  trialEntriesUsed,
+                  subscribed,
+                  paywallOn: isFeatureOn('paywall'),
+                })
+              : null
+          }
+          onDismiss={() => setPaywallVisible(false)}
+        />
       </Modal>
       <RecordModal
         subject={reflectSubject}

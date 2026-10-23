@@ -16,6 +16,8 @@ import {
 import type { PaywallSource } from '../services/posthogEvents';
 import { useTheme } from '../theme/ThemeContext';
 import { PRO_FEATURES, productsUnavailableMessage } from './paywallCopy';
+import { REVEAL_QUESTION_LEAD, paywallRevealBlock } from './paywall/trialRevealCopy';
+import type { TrialReveal } from '../services/trialReveal';
 import { PaywallFeatureRow } from './paywall/PaywallFeatureRow';
 import { PaywallCTAButton } from './paywall/PaywallCTAButton';
 import {
@@ -50,9 +52,14 @@ interface PaywallViewProps {
   onDismiss: () => void;
   /** What opened the sheet, for the funnel's `paywall_viewed` (GOO-776). */
   source: PaywallSource;
+  /**
+   * The user's own map, for a trial-ending opening (GOO-1150). Shown above the offer only when
+   * `source` is `trial_gate` and the reveal is eligible; otherwise the screen is today's.
+   */
+  reveal?: TrialReveal | null;
 }
 
-export function PaywallView({ onDismiss, source }: PaywallViewProps) {
+export function PaywallView({ onDismiss, source, reveal }: PaywallViewProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
   const { offerings, purchasePackage, purchaseProduct, activeProducts, restorePurchases, isReady, error, productsUnavailable, productsUnavailableReason, retryLoadProducts, loadProductsIfUnavailable } = useRevenueCat();
@@ -63,6 +70,7 @@ export function PaywallView({ onDismiss, source }: PaywallViewProps) {
   const [linkTaps] = useState(() => createLinkTaps());
   const insets = useSafeAreaInsets();
   const products = offerings || [];
+  const revealBlock = paywallRevealBlock(source, reveal);
 
   // The launch cycle gives up minutes after boot, often long before anyone opens
   // this sheet. Opening it is a fresh reason to look again, so the provider starts
@@ -182,6 +190,21 @@ export function PaywallView({ onDismiss, source }: PaywallViewProps) {
       </View>
       {restoreNotice ? <InlineError message={restoreNotice} style={styles.restoreNotice} /> : null}
       <ScrollView style={styles.body} contentContainerStyle={[styles.bodyContent, { paddingBottom: Spacing.xxxl + insets.bottom }]}>
+        {revealBlock ? (
+          // One group for VoiceOver and TalkBack, read before the offer. Nothing in it is tappable.
+          <View accessible accessibilityLabel={revealBlock.accessibilityLabel} style={styles.reveal} testID="paywall-reveal">
+            <Text style={[type.body, styles.revealText]}>{revealBlock.partsLine}</Text>
+            {revealBlock.question ? (
+              <>
+                <Text style={[type.body, styles.revealText]}>{REVEAL_QUESTION_LEAD}</Text>
+                <Text style={[type.body, styles.revealQuestion]}>{revealBlock.question}</Text>
+              </>
+            ) : null}
+            {revealBlock.staysReadableLine ? (
+              <Text style={[type.caption, styles.revealStays]}>{revealBlock.staysReadableLine}</Text>
+            ) : null}
+          </View>
+        ) : null}
         {/* GOO-438: ' Pro' stays on `accent` — this heading renders the product
             wordmark ("GoodParts Pro"), a logotype under WCAG 1.4.3's brand-name
             exemption, same as the SplashScreen wordmark. Do not "re-fix". It is

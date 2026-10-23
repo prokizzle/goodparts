@@ -14,6 +14,7 @@ import { filterRecordAnswerablePrompts, generatePrompts, GENERAL_PROMPTS, type P
 import { onboardingPreviewPrompts } from '../../components/onboarding/onboardingPreviewPrompts';
 import { EMPTY_SEED_HISTORY } from '../../components/journal/seedRotation';
 import * as seedHistoryModule from '../../services/seedQuestionHistory';
+import { currentOpenQuestion } from '../../services/openQuestion';
 
 // A real zustand store in the journal store's place, so a state change re-renders the hook
 // the way the app's store does. The real module pulls in supabase-js and Firebase.
@@ -257,6 +258,52 @@ describe('useHomePromptOptions', () => {
 
     expect(result.current.options).toEqual(emptyStoreOptions(day, seedFor('u1')));
     expect(result.current.ready).toBe(true);
+  });
+
+  // GOO-1150: the trial reveal shows the open question, and it never names a person.
+  function lastCardIs(kind: 'part' | 'mention', parts: unknown[], mentions: unknown[]) {
+    return (day: number) => {
+      const options = selectHomePromptOptions({
+        serverPrompts: [],
+        generated: generatePrompts(parts as never, mentions as never),
+        localDay: day,
+        firstSession: null,
+        answeredToday: [],
+      });
+      return options[options.length - 1].subject?.kind === kind;
+    };
+  }
+
+  it('holds a part prompt on the last card as the open question once ready, for screens outside the provider', async () => {
+    const parts = [{ id: 'p1', name: 'The Planner', roleCategory: 'manager' }];
+    store.setState({ parts, mentions: [] });
+    pinDay(lastCardIs('part', parts, []));
+    const read = deferred<OnboardingProfile | null>();
+    mockGetProfile.mockReturnValue(read.promise);
+
+    const { result } = await renderOptions();
+    expect(currentOpenQuestion()).toBeNull();
+
+    await act(async () => read.resolve(null));
+
+    const options = result.current.options;
+    expect(result.current.ready).toBe(true);
+    expect(options[options.length - 1].subject?.kind).toBe('part');
+    expect(currentOpenQuestion()).toBe(options[options.length - 1].text);
+  });
+
+  it('holds no open question when the last card is about a person', async () => {
+    const mentions = [{ id: 'm1', name: 'Robin' }];
+    store.setState({ parts: [], mentions });
+    pinDay(lastCardIs('mention', [], mentions));
+
+    const { result } = await renderOptions();
+    await act(async () => {});
+
+    const options = result.current.options;
+    expect(result.current.ready).toBe(true);
+    expect(options[options.length - 1].subject?.kind).toBe('mention');
+    expect(currentOpenQuestion()).toBeNull();
   });
 
   it('carries no seed when the seed read rejects', async () => {

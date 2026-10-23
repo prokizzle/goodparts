@@ -44,7 +44,7 @@ export interface RevealPart {
 
 export interface TrialRevealInputs extends TrialMomentInputs {
   readonly parts: readonly RevealPart[];
-  /** The open question the app shows now (home's last card, which the widget mirrors), or null. */
+  /** The open question the app shows now (services/openQuestion.ts), or null. */
   readonly openQuestion: string | null;
   /** True when at least one system edge is visible to the user. Feeds one optional line, never a count. */
   readonly hasVisibleSystemEdge: boolean;
