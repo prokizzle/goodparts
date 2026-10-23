@@ -10,6 +10,18 @@
   a thrown fetch). The two Sentry call sites pass it. An error that says anything keeps the
   `[code=...]` format unchanged, and `withoutPostgrestDetail` strips the new key as it does the
   others, so every rejection-code reader is as before.
+## 2026-10-22 — The trial reveal model (GOO-1149)
+
+- `services/trialReveal.ts` turns what the app already holds into the reveal for the trial-ending
+  screens: up to three part names from the store, most recently seen first, trimmed, with blank
+  names and case-insensitive repeats dropped; the open question home shows; whether a system
+  edge is visible; and the trial moment, from the record gate's inputs (an unread count, a
+  subscriber or the `paywall` switch off is `none`).
+  No named part means `generic`: today's screen.
+- `STAYS_READABLE_AFTER_TRIAL` is true, pinned by `backend/supabase/tests/trial_exhausted_reads_test.sql`.
+- Onboarding's `first_part` answer is not a source: it is an archetype label for seeding prompts,
+  not a part the user has met. People are never named.
+- No analytics, no network, no storage. Nothing renders it yet (GOO-1150, GOO-1151).
 - OTA-safe: JavaScript only, no package or native change.
 
 ## 2026-10-22 — The vault's account pin answer reads as session_mismatch (GOO-1168)
