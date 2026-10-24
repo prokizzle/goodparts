@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/react-native';
 import { isExpectedGateRejection } from '../data/trial';
 import { isSessionMismatch } from '../supabase/expectedCaller';
+import { asServerGrantRefusal } from '../services/collectionGrant';
 import type { SubmitEntryOptions } from '../supabase/journalEntries';
 import type { EntryLetter } from '../data/model';
 import type { UnsentLetterAddressee } from '../services/unsentLetterAddressee';
@@ -36,9 +37,12 @@ export interface EntryPlaceholder {
   letter?: EntryLetter;
 }
 
-/** Captures unexpected submit failures to Sentry; expected gate/session rejections are skipped. */
+/**
+ * Captures unexpected submit failures to Sentry; expected gate/session rejections are skipped, as
+ * is the server's collection_grant_missing (GOO-1020), which the caller keeps and retries.
+ */
 export function captureSubmitFailure(error: unknown, flowTag: SubmitEntryRequest['flowTag']): void {
-  if (isExpectedGateRejection(error) || isSessionMismatch(error)) return;
+  if (isExpectedGateRejection(error) || isSessionMismatch(error) || asServerGrantRefusal(error)) return;
   const pgErr = error as { message?: string; code?: string; details?: string; hint?: string };
   if (__DEV__) {
     console.error(`[goodparts] ${flowTag} failed:`, {

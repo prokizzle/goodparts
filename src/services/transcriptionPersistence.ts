@@ -12,6 +12,7 @@ import {
 import { withCurrentWavPaths } from './transcriptionQueueStartup';
 import {
   TRANSCRIPTION_QUEUE_KEY,
+  clearServerGrantRefusals,
   queueRuntime,
 } from './transcriptionQueueRuntime';
 import { RECORDING_WAV_PREFIX, wavPathForJob, whisperCacheDir } from './recordingPaths';
@@ -87,7 +88,10 @@ export async function persistRemoveJob(jobId: string): Promise<boolean> {
     removed = await writePersistedJobs(queueRuntime.persistedJobs);
     if (!removed) queueRuntime.persistedJobs = before;
   });
-  if (removed) queueRuntime.consentWaiting = new Set(pruneConsentWaiting(queueRuntime.consentWaiting, jobId));
+  if (removed) {
+    queueRuntime.consentWaiting = new Set(pruneConsentWaiting(queueRuntime.consentWaiting, jobId));
+    clearServerGrantRefusals(jobId);
+  }
   return removed;
 }
 

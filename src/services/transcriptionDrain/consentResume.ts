@@ -1,3 +1,5 @@
+import { cloudConsentFor } from '../cloudConsentState';
+import { cachedTranscriptionPreference } from '../transcriptionPreference';
 import { queueRuntime } from '../transcriptionQueueRuntime';
 import { enqueue, resumeCandidates } from '../transcriptionQueue';
 import { activeUid } from './activeUid';
@@ -25,4 +27,23 @@ export async function resumeConsentWaitingTakes(): Promise<void> {
     queueRuntime.queueState = enqueue(queueRuntime.queueState, job);
   }
   void drainTranscriptions();
+}
+
+/** The account whose recorded grant last woke the drain; a write that leaves it recorded wakes nothing more. */
+let wokenForRecordedGrant: string | null = null;
+
+/**
+ * Wakes the drain when the live account's collection grant becomes recorded (GOO-1020). A take the
+ * gate deferred on `unknown` (the server had not recorded the grant yet) is not in consentWaiting,
+ * and its wake budget is spent after two waits (deferForUnreadableAuthority), so without this it
+ * would wait for another trigger. Run on every consent write that lands; only the write that first
+ * shows the grant recorded wakes the drain, which retries the deferred takes at the head of the queue.
+ */
+export function retryTakesOnRecordedGrant(): void {
+  const uid = activeUid();
+  const recorded = uid !== null && cloudConsentFor(cachedTranscriptionPreference(), uid)?.recorded === true;
+  const recordedNow = recorded ? uid : null;
+  const newlyRecorded = recordedNow !== null && recordedNow !== wokenForRecordedGrant;
+  wokenForRecordedGrant = recordedNow;
+  if (newlyRecorded && queueRuntime.queueState.queue.length > 0) void drainTranscriptions();
 }

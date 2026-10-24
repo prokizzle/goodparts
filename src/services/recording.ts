@@ -29,6 +29,7 @@ import {
 import {
   activeUid,
   resumeConsentWaitingTakes,
+  retryTakesOnRecordedGrant,
   setActiveTranscriberResolver,
 } from './transcriptionDrain';
 // For the provider's saves, which run inside the worker's hold and end a wait on a discard.
@@ -71,7 +72,10 @@ import {
  */
 export function configureTranscription(cb: TranscriptionCallbacks): void {
   queueRuntime.transcriptionCallbacks = cb;
-  queueRuntime.stopConsentListener ??= onTranscriptionPreferenceLanded(() => void resumeConsentWaitingTakes());
+  queueRuntime.stopConsentListener ??= onTranscriptionPreferenceLanded(() => {
+    void resumeConsentWaitingTakes();
+    retryTakesOnRecordedGrant();
+  });
   void ensureTranscriptionStartup();
 }
 

@@ -4,7 +4,13 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Sentry from '@sentry/react-native';
-import { flushConsentOutbox, resetConsentLedgerForTests, syncConsentLedger } from '../consentLedger';
+import {
+  awaitCollectionGrantRecord,
+  flushConsentOutbox,
+  GRANT_RECORD_DEADLINE_MS,
+  resetConsentLedgerForTests,
+  syncConsentLedger,
+} from '../consentLedger';
 import { CLOUD_DISCLOSURE_SHA256 } from '../consentLedgerState';
 import {
   cachedTranscriptionPreference,
@@ -210,6 +216,55 @@ describe('flushConsentOutbox', () => {
     expect(second).not.toBe(first);
     await Promise.all([first, second]);
     expect(mockGrant.mock.calls.map(([, uid]) => uid)).toEqual(['u1', 'u2']);
+  });
+});
+
+describe('awaitCollectionGrantRecord (GOO-1020)', () => {
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('records the grant and resolves, without sending analytics', async () => {
+    await store({ u1: { at: 5, version: V } });
+    await awaitCollectionGrantRecord('u1');
+    expect(grantOf('u1')).toEqual({ at: 5, version: V, recorded: true });
+    expect(mockSendAnalytics).not.toHaveBeenCalled();
+  });
+
+  it('gives up at the deadline when the collection request stalls, leaving the grant unrecorded', async () => {
+    jest.useFakeTimers();
+    await store({ u1: { at: 5, version: V } });
+    mockGrant.mockImplementation(() => new Promise(() => {}));
+    let resolved = false;
+    const waiting = awaitCollectionGrantRecord('u1').then(() => { resolved = true; });
+    await jest.advanceTimersByTimeAsync(GRANT_RECORD_DEADLINE_MS - 1);
+    expect(resolved).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    await waiting;
+    expect(grantOf('u1')).toEqual({ at: 5, version: V });
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('resolves as soon as the grant lands, though an analytics send queued ahead of it stalls', async () => {
+    jest.useFakeTimers();
+    await store({ u1: { at: 5, version: V } });
+    mockSendAnalytics.mockImplementationOnce(() => new Promise(() => {}));
+    void flushConsentOutbox('u1'); // the watcher's flush: the grant, then analytics, which never answers
+    await awaitCollectionGrantRecord('u1');
+    expect(grantOf('u1')).toEqual({ at: 5, version: V, recorded: true });
+    expect(mockSendAnalytics).toHaveBeenCalledTimes(1); // the flush's own, never the wait's
+    expect(jest.getTimerCount()).toBe(0); // the deadline was cleared, not run down
+  });
+
+  it('ignores a preference write that leaves the grant unrecorded', async () => {
+    jest.useFakeTimers();
+    await store({ u1: { at: 5, version: V } });
+    mockGrant.mockImplementation(() => new Promise(() => {}));
+    let resolved = false;
+    const waiting = awaitCollectionGrantRecord('u1').then(() => { resolved = true; });
+    await saveCloudConsent('u2', 7, 'app_record_prompt');
+    await jest.advanceTimersByTimeAsync(0);
+    expect(resolved).toBe(false);
+    await jest.advanceTimersByTimeAsync(GRANT_RECORD_DEADLINE_MS);
+    await waiting;
   });
 });
 

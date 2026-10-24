@@ -38,12 +38,15 @@ export const FAIL_SAFE_KILL_SWITCHES: KillSwitches = Object.freeze({
   cloud_voice: false,
   vault_reads: false,
   vault_writes: false,
+  collection_grant_gate: false,
 });
 
 /**
  * What a key the server left out means: the three feature switches are on unless switched off, as
  * the server itself reads a missing row; the vault switches are off unless switched on (GOO-1034),
- * so a server without their rows, or an old one, never sends this build to the vault.
+ * so a server without their rows, or an old one, never sends this build to the vault. The
+ * collection-grant gate (GOO-1020) is off unless switched on too: a server without its row
+ * predates the gate.
  */
 const WHEN_ABSENT: KillSwitches = Object.freeze({
   paywall: true,
@@ -51,6 +54,7 @@ const WHEN_ABSENT: KillSwitches = Object.freeze({
   cloud_voice: true,
   vault_reads: false,
   vault_writes: false,
+  collection_grant_gate: false,
 });
 
 /** The switches a server answer means: every key it left out reads as WHEN_ABSENT says. */

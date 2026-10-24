@@ -1,5 +1,7 @@
+import { CollectionGrantRequiredError, ServerGrantRefusalError } from '../collectionGrant';
 import {
   isCloudVoicePausedResponse,
+  transcribeGrantRefusal,
   withTranscribeDiagnostics,
   type TranscribeHttpDiagnostics,
 } from './transcribeDiagnostics';
@@ -32,6 +34,10 @@ export function parseTranscribeResponse(
   // Response, so the eventual capture says more than "non-2xx" (GOO-480).
   if (error) {
     if (isCloudVoicePausedResponse(diagnostics)) throw new CloudVoicePausedError();
+    // GOO-1020: a grant refusal uploaded nothing. A withdrawal is `missing` (the take waits for
+    // the person); a grant the server has not recorded is `unknown` (the take waits and retries).
+    const refusal = transcribeGrantRefusal(diagnostics);
+    if (refusal) throw refusal === 'processing_withdrawn' ? new CollectionGrantRequiredError('missing') : new ServerGrantRefusalError();
     const wrapped = new Error(UNAVAILABLE, { cause: error });
     throw diagnostics ? withTranscribeDiagnostics(wrapped, diagnostics) : wrapped;
   }

@@ -6,22 +6,30 @@ import {
   serializeTranscriptionPreference,
   type CloudConsentGrant,
 } from '../transcriptionPreferenceState';
+import { awaitCollectionGrantRecord } from '../consentLedger';
+import { isFeatureOn } from '../killSwitches';
 import {
+  asServerGrantRefusal,
   CollectionGrantRequiredError,
   collectionGrantStatus,
   isCollectionGrantRequired,
   isCollectionGrantRequiredError,
   onCollectionGrantRefused,
   requireCollectionGrant,
+  ServerGrantRefusalError,
 } from '../collectionGrant';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn(), setItem: jest.fn() }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 jest.mock('../../supabase/journal', () => ({ activeProcessingWithdrawals: jest.fn() }));
+jest.mock('../killSwitches', () => ({ isFeatureOn: jest.fn() }));
+jest.mock('../consentLedger', () => ({ awaitCollectionGrantRecord: jest.fn() }));
 
 const getItem = AsyncStorage.getItem as jest.Mock;
 const withdrawalRows = activeProcessingWithdrawals as jest.Mock;
 const captureException = Sentry.captureException as jest.Mock;
+const featureOn = isFeatureOn as jest.Mock;
+const flush = awaitCollectionGrantRecord as jest.Mock;
 
 const ACTIVE_COLLECTION_WITHDRAWAL = {
   scope: 'collection', requestedAt: '2026-09-22T00:00:00.000Z', requestedBy: 'u1',
@@ -38,6 +46,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   withdrawalRows.mockResolvedValue([]);
   storeGrants({ u1: current });
+  // The collection_grant_gate switch is off, as seeded, unless a test turns it on.
+  featureOn.mockImplementation(() => false);
+  flush.mockResolvedValue(undefined);
 });
 
 describe('collectionGrantStatus', () => {
@@ -154,5 +165,93 @@ describe('pinned public API (contract v2: other sessions build against these nam
     await expect(collectionGrantStatus('u1', { mergedFrom: null })).resolves.toBe('granted');
     storeGrants({});
     await expect(requireCollectionGrant('u1', { mergedFrom: null })).rejects.toMatchObject({ status: 'missing' });
+  });
+});
+
+describe('waiting for the server to record the grant (GOO-1020)', () => {
+  const recorded = { ...current, recorded: true as const };
+
+  function gateOn(): void {
+    featureOn.mockImplementation((key: string) => key === 'collection_grant_gate');
+  }
+
+  it('does not wait with the switch off, as seeded: an unrecorded grant is granted and nothing is sent', async () => {
+    await expect(collectionGrantStatus('u1')).resolves.toBe('granted');
+    expect(flush).not.toHaveBeenCalled();
+  });
+
+  it('with the switch on, is granted at once for a grant the server has recorded', async () => {
+    gateOn();
+    storeGrants({ u1: recorded });
+    await expect(collectionGrantStatus('u1')).resolves.toBe('granted');
+    expect(flush).not.toHaveBeenCalled();
+  });
+
+  it('with the switch on, sends an unrecorded grant and is granted once the send has recorded it', async () => {
+    gateOn();
+    flush.mockImplementation(async () => {
+      storeGrants({ u1: recorded });
+    });
+    await expect(collectionGrantStatus('u1')).resolves.toBe('granted');
+    expect(flush).toHaveBeenCalledWith('u1');
+  });
+
+  it('with the switch on, is unknown (kept and retried) when the send leaves the grant unrecorded, and reports nothing', async () => {
+    gateOn();
+    await expect(collectionGrantStatus('u1')).resolves.toBe('unknown');
+    expect(flush).toHaveBeenCalledWith('u1');
+    expect(captureException).not.toHaveBeenCalled();
+    await expect(requireCollectionGrant('u1')).rejects.toMatchObject({ status: 'unknown' });
+  });
+
+  it('with the switch on, a merged take with only the merged-from grant is missing: the destination is asked', async () => {
+    gateOn();
+    storeGrants({ anon: recorded });
+    await expect(collectionGrantStatus('u1', { mergedFrom: 'anon' })).resolves.toBe('missing');
+    await expect(requireCollectionGrant('u1', { mergedFrom: 'anon' })).rejects.toMatchObject({ status: 'missing' });
+    expect(flush).not.toHaveBeenCalled();
+  });
+
+  it('with the switch on, a merged take goes on the destination’s own grant, once recorded', async () => {
+    gateOn();
+    storeGrants({ anon: recorded, u1: recorded });
+    await expect(collectionGrantStatus('u1', { mergedFrom: 'anon' })).resolves.toBe('granted');
+    storeGrants({ anon: recorded, u1: current });
+    await expect(collectionGrantStatus('u1', { mergedFrom: 'anon' })).resolves.toBe('unknown');
+    expect(flush).toHaveBeenCalledWith('u1');
+  });
+
+  it('with the switch off, the merged-from grant still covers a merged take', async () => {
+    storeGrants({ anon: current });
+    await expect(collectionGrantStatus('u1', { mergedFrom: 'anon' })).resolves.toBe('granted');
+  });
+
+  it('never waits for a grant that is missing or withdrawn: those are missing, as before', async () => {
+    gateOn();
+    storeGrants({});
+    await expect(collectionGrantStatus('u1')).resolves.toBe('missing');
+    storeGrants({ u1: current });
+    withdrawalRows.mockResolvedValue([ACTIVE_COLLECTION_WITHDRAWAL]);
+    await expect(collectionGrantStatus('u1')).resolves.toBe('missing');
+    expect(flush).not.toHaveBeenCalled();
+  });
+});
+
+describe('asServerGrantRefusal (GOO-1020)', () => {
+  it('reads the server’s collection_grant_missing as unknown', () => {
+    const refusal = asServerGrantRefusal(new Error('collection_grant_missing [code=P0001]'));
+    expect(refusal).toBeInstanceOf(CollectionGrantRequiredError);
+    expect(refusal).toBeInstanceOf(ServerGrantRefusalError);
+    expect(refusal?.name).toBe('ServerGrantRefusalError');
+    expect(refusal?.status).toBe('unknown');
+    expect(asServerGrantRefusal(new Error('collection_grant_missing'))?.status).toBe('unknown');
+  });
+
+  it('leaves every other error alone, including one that only mentions the code', () => {
+    expect(asServerGrantRefusal(new Error('processing_withdrawn [code=P0001]'))).toBeNull();
+    expect(asServerGrantRefusal(new Error('not collection_grant_missing [code=P0001]'))).toBeNull();
+    expect(asServerGrantRefusal('collection_grant_missing')).toBeNull();
+    expect(asServerGrantRefusal(null)).toBeNull();
+    expect(asServerGrantRefusal(new CollectionGrantRequiredError('missing'))).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import {
   TRANSCRIBE_BODY_SNIPPET_CHARS,
   isFunctionsHttpError,
   isCloudVoicePausedResponse,
+  transcribeGrantRefusal,
   isSessionMismatchResponse,
   transcribeHttpDiagnostics,
   transcriptionSentryContext,
@@ -207,5 +208,23 @@ describe('isCloudVoicePausedResponse (GOO-1019)', () => {
     expect(isCloudVoicePausedResponse({ ...at503('{"error":"cloud_voice_paused"}'), status: 500 })).toBe(false);
     expect(isCloudVoicePausedResponse(null)).toBe(false);
     expect(isCloudVoicePausedResponse(undefined)).toBe(false);
+  });
+});
+
+describe('transcribeGrantRefusal (GOO-1020)', () => {
+  const at = (status: number, bodySnippet?: string) => ({ status, bodySnippet }) as Parameters<typeof transcribeGrantRefusal>[0];
+
+  it('names the two refusals the function answers with a 403', () => {
+    expect(transcribeGrantRefusal(at(403, '{"error":"collection_grant_missing"}'))).toBe('collection_grant_missing');
+    expect(transcribeGrantRefusal(at(403, '{"error":"processing_withdrawn"}'))).toBe('processing_withdrawn');
+  });
+
+  it('is null for another status, another code, or a body that is not the function\'s JSON', () => {
+    expect(transcribeGrantRefusal(at(503, '{"error":"collection_grant_missing"}'))).toBeNull();
+    expect(transcribeGrantRefusal(at(403, '{"error":"session_mismatch"}'))).toBeNull();
+    expect(transcribeGrantRefusal(at(403, '<html>Forbidden</html>'))).toBeNull();
+    expect(transcribeGrantRefusal(at(403, 'null'))).toBeNull();
+    expect(transcribeGrantRefusal(at(403))).toBeNull();
+    expect(transcribeGrantRefusal(null)).toBeNull();
   });
 });

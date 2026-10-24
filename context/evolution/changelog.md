@@ -1,3 +1,40 @@
+## 2026-10-23 — Uploads wait for the server to record the collection grant, when the gate is on (GOO-1020 B1)
+
+- The app reads the server's `collection_grant_gate` kill switch, off when the server leaves it
+  out or nothing has been read, like the vault switches. With it on, `collectionGrantStatus`
+  needs the deciding grant to carry the ledger's `recorded` mark. An unrecorded grant is sent to
+  the consent ledger (`awaitCollectionGrantRecord`: the collection grant only, never analytics)
+  and read again once that send has run, once the grant lands, or after 10 s
+  (`GRANT_RECORD_DEADLINE_MS`), whichever is first. The drain holds its single-flight worker while
+  it waits, so a stalled ledger request or a stalled analytics send queued ahead can no longer hold
+  the worker or a Discard. If the grant is still unrecorded, the status is `unknown`, which every
+  caller keeps and retries. With the switch off, as seeded, nothing waits, as before (decision 003).
+- The server's own refusal is read the same way.
+  - An admit RPC's `collection_grant_missing` reaches the drain as `unknown`: the take is
+    deferred with its transcript kept, woken to retry (the gate resends the grant first), never
+    failed or reported.
+  - The `transcribe` function's 403 `collection_grant_missing` is `unknown`. Its 403
+    `processing_withdrawn` is `missing`, which parks the take for the person.
+- A take the server refuses three times in a row (`MAX_NETWORK_ATTEMPTS`) is parked for the
+  person instead of retried again: the device reads its grant as fine, so the drain's wake budget
+  never ran out and the take looped. Counted per take in memory (`ServerGrantRefusalError`, which
+  the transcribe 403 and a mapped admit refusal both are). The count clears only when the take is
+  resolved or parked: never on another failure in between, and never when the drain's own grant
+  check succeeds, which refills only the unreadable-authority wake budget. Covers the transcribe,
+  save and audio-first admit paths.
+- A take the gate defers on `unknown` because the grant is not recorded yet is not in
+  `consentWaiting`, and its wake budget is spent after two waits (5 s, 20 s). The drain's consent
+  listener now also runs `retryTakesOnRecordedGrant`: the first consent write that shows the live
+  account's grant recorded wakes the drain, which retries the deferred takes at once. A later write
+  that leaves it recorded wakes nothing more.
+- `captureSubmitFailure` skips `collection_grant_missing` as it skips trial and session rejections,
+  so the save's refusal no longer reaches Sentry before the drain keeps the take.
+- With the switch on, a take a merge re-owned no longer counts the merged-from account's grant,
+  because the server never admits a carried one: only the destination's own grant does, so the take
+  is `missing` and the destination is asked (Nick, option b). With the switch off it counts, as before.
+- No new user-facing copy: these paths show the existing `unknown` message and the drain's
+  existing waiting states.
+
 ## 2026-10-22 — An all-empty Postgrest error says so (goodparts-ao0, goodparts-5z5)
 
 - postgrest-js wraps a response body it cannot parse as JSON as `{ message: body }`, so an empty

@@ -6,7 +6,12 @@ import {
   persistNetworkAttempt,
   persistMergedSubjectFallback,
 } from '../transcriptionPersistence';
-import { queueRuntime, releaseHeldTranscript } from '../transcriptionQueueRuntime';
+import {
+  clearServerGrantRefusals,
+  countServerGrantRefusal,
+  queueRuntime,
+  releaseHeldTranscript,
+} from '../transcriptionQueueRuntime';
 import {
   addresseeForJob,
   defer as deferJob,
@@ -17,6 +22,7 @@ import {
   type TranscriptionJob,
 } from '../transcriptionQueue';
 import {
+  MAX_NETWORK_ATTEMPTS,
   classifyTranscriptionFailure,
   retryDelayMs,
   shouldRetryTranscription,
@@ -29,7 +35,7 @@ import { CloudVoicePausedError } from '../transcription/cloudAssemblyAIParse';
 import { holdForServerCloudVoicePause } from './cloudVoicePause';
 import { normalizeRecordingError } from '../recordingUtils';
 import { LETTER_COPY } from '../../components/letter/letterCopy';
-import { isCollectionGrantRequired } from '../collectionGrant';
+import { asServerGrantRefusal, isCollectionGrantRequired, ServerGrantRefusalError } from '../collectionGrant';
 import { isEntryDeletedRefusal } from '../audioCleanupPolicy';
 import { removeDeletedEntryTake } from './entryDeletedTake';
 import { isEntryDeletingRefusal } from '../entryDeletingRefusal';
@@ -40,7 +46,16 @@ import { registerReconnectDrain } from './network';
 import { scheduleTranscriptionRetry } from './workerControl';
 import type { DrainIteration } from './types';
 
-export async function handleTranscriptionFailure(job: TranscriptionJob, e: unknown): Promise<DrainIteration> {
+export async function handleTranscriptionFailure(job: TranscriptionJob, raw: unknown): Promise<DrainIteration> {
+  // GOO-1020: the save's server refusing for want of a recorded grant waits exactly as the app's own
+  // `unknown` does: the take is deferred, transcript kept, and the drain's gate resends the grant
+  // to the consent ledger before the next try. Never a failure, never a Sentry event.
+  const e = asServerGrantRefusal(raw) ?? raw;
+  // The transcribe function's 403 arrives already as one (cloudAssemblyAIParse). Its count is
+  // cleared only when the take is resolved (persistRemoveJob) or parked below: never by another
+  // failure in between, and never by the drain's own grant check succeeding, so a refusal that
+  // persists always reaches the park.
+  const serverRefusal = e instanceof ServerGrantRefusalError;
   // A refused grant keeps the transcript for the save's retry; any other failure starts over.
   if (!isCollectionGrantRequired(e)) releaseHeldTranscript(job.jobId);
   if (queueRuntime.discardsInFlight.has(job.jobId)) {
@@ -68,6 +83,13 @@ export async function handleTranscriptionFailure(job: TranscriptionJob, e: unkno
     // it would have at the gate, never as a failure.
     const ownership = drainStepForOwnership(job);
     if (ownership !== 'proceed') return ownership;
+    // GOO-1020: the server refused this take MAX_NETWORK_ATTEMPTS times in a row although the
+    // device reads its grant as fine. Retrying will not change that: park it for the person, where
+    // the pending card offers the collection switch, and a grant write resumes it.
+    if (serverRefusal && countServerGrantRefusal(job.jobId) >= MAX_NETWORK_ATTEMPTS) {
+      clearServerGrantRefusals(job.jobId);
+      return parkForConsent(job);
+    }
     return e.reason === 'missing' ? parkForConsent(job) : deferForUnreadableAuthority(job);
   }
   if (shouldRecoverMergedSubject(job, e)) {

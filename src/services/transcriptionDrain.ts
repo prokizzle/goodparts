@@ -7,6 +7,7 @@ export {
   notifyPending,
   notifyStranded,
   resumeConsentWaitingTakes,
+  retryTakesOnRecordedGrant,
   setActiveTranscriberResolver,
   workerJobSignal,
   workerReleased,

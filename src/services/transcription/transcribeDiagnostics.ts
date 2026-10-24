@@ -139,6 +139,26 @@ export function isCloudVoicePausedResponse(
   }
 }
 
+/**
+ * The `transcribe` function's refusals for the collection grant (GOO-1020), each a 403 answered
+ * before any audio is uploaded: `collection_grant_missing` (the server's collection_grant_gate is on
+ * and the grant has not reached its ledger) and `processing_withdrawn`. Read off the parsed body,
+ * as {@link isSessionMismatchResponse} reads its own code; null for anything else.
+ */
+export type TranscribeGrantRefusal = 'collection_grant_missing' | 'processing_withdrawn';
+
+export function transcribeGrantRefusal(
+  diagnostics: TranscribeHttpDiagnostics | null | undefined,
+): TranscribeGrantRefusal | null {
+  if (diagnostics?.status !== 403) return null;
+  try {
+    const body = JSON.parse(diagnostics.bodySnippet ?? '') as { error?: unknown } | null;
+    return body?.error === 'collection_grant_missing' || body?.error === 'processing_withdrawn' ? body.error : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Attach diagnostics to the error the recording flow will eventually capture. */
 export function withTranscribeDiagnostics<E extends Error>(
   error: E,

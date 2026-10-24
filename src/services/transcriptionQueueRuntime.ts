@@ -60,6 +60,12 @@ export const queueRuntime = {
    * device and goes with the process; the save still checks the grant every time.
    */
   heldTranscripts: new Map<string, string>(),
+  /**
+   * Consecutive server collection-grant refusals per take, by jobId (GOO-1020). Each one defers the
+   * take as `unknown`, and the gate before the next try reads the device's grant as fine, so
+   * without a count a take the server keeps refusing would retry forever. Memory only.
+   */
+  serverGrantRefusals: new Map<string, number>(),
   stopConsentListener: null as (() => void) | null,
   persistChain: Promise.resolve() as Promise<void>,
   persistedJobsUnreadable: false,
@@ -83,6 +89,21 @@ export const queueRuntime = {
 /** Stringified monotonic counter: "1", "2", "3", … (deterministic id source). */
 export function nextJobId(): string {
   return String(++queueRuntime.transcriptionSeq);
+}
+
+/** One more server collection-grant refusal for `jobId`; resolves how many in a row there have been. */
+export function countServerGrantRefusal(jobId: string): number {
+  const count = (queueRuntime.serverGrantRefusals.get(jobId) ?? 0) + 1;
+  queueRuntime.serverGrantRefusals = new Map(queueRuntime.serverGrantRefusals).set(jobId, count);
+  return count;
+}
+
+/** The take's run of server collection-grant refusals is over: it ended some other way, or was parked. */
+export function clearServerGrantRefusals(jobId: string): void {
+  if (!queueRuntime.serverGrantRefusals.has(jobId)) return;
+  const next = new Map(queueRuntime.serverGrantRefusals);
+  next.delete(jobId);
+  queueRuntime.serverGrantRefusals = next;
 }
 
 /** The take's transcript is no longer needed on this run: it was saved, failed or discarded. */

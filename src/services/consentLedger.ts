@@ -5,9 +5,11 @@
  * `my_consents()` after a sign-in or a reinstall.
  *
  * The stored grant IS the outbox: a grant not yet acknowledged carries no `recorded` mark, and its
- * key is derived from it, so there is no second queue to fall out of step. Recording and uploads
- * never wait on the ledger (decision 003, GOO-893 amendment): a grant that cannot be sent stays on
- * the device and is sent on the next trigger.
+ * key is derived from it, so there is no second queue to fall out of step. Recording never waits on
+ * the ledger, and uploads do not either (decision 003, GOO-893 amendment) unless the server's
+ * collection_grant_gate switch is on (GOO-1020): then collectionGrant.ts waits for this outbox to
+ * record the grant before anything is sent. A grant that cannot be sent stays on the device and is
+ * sent on the next trigger.
  *
  * Every send and restore runs through one serial chain, so a restore never reads the ledger before
  * a send and then undoes that send's acknowledgement.
@@ -21,7 +23,7 @@ import {
   loadTranscriptionPreference,
   onTranscriptionPreferenceLanded,
 } from './transcriptionPreference';
-import { dropGrant, markGrantRecorded, unrecordedGrantFor } from './transcriptionPreferenceState';
+import { cloudConsentFor, dropGrant, markGrantRecorded, unrecordedGrantFor } from './transcriptionPreferenceState';
 import {
   CLOUD_DISCLOSURE_SHA256,
   cloudConsentClientKey,
@@ -127,6 +129,33 @@ export function flushConsentOutbox(uid: string | null | undefined): Promise<void
   });
   queuedFlush = { uid, promise };
   return promise;
+}
+
+/** How long a gated send waits for the ledger to record its grant before it reads `unknown` (GOO-1020). */
+export const GRANT_RECORD_DEADLINE_MS = 10_000;
+
+/**
+ * Sends `uid`'s unrecorded collection grant, for a gated send waiting on it (GOO-1020), and resolves
+ * once `uid`'s grant is recorded, once that send has run, or at the deadline, whichever comes first.
+ * Never sends analytics, and never waits for an analytics send: one already on the serial chain
+ * cannot hold the caller past the moment the grant lands or past the deadline. The caller holds the
+ * drain's single-flight worker while it waits, so the wait must end. Never rejects.
+ */
+export async function awaitCollectionGrantRecord(uid: string, deadlineMs = GRANT_RECORD_DEADLINE_MS): Promise<void> {
+  let finish: () => void = settled;
+  const done = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const timer = setTimeout(finish, deadlineMs);
+  const stopWatching = onTranscriptionPreferenceLanded(() => {
+    void loadTranscriptionPreference().then((pref) => {
+      if (cloudConsentFor(pref, uid)?.recorded === true) finish();
+    });
+  });
+  void serially(() => sendGrant(uid)).then(finish);
+  await done;
+  clearTimeout(timer);
+  stopWatching();
 }
 
 async function restore(uid: string): Promise<void> {

@@ -1,21 +1,42 @@
 import * as Sentry from '@sentry/react-native';
+import { withoutPostgrestDetail } from '../utils/errors';
+import { isFeatureOn } from './killSwitches';
 import { activeProcessingWithdrawal } from './processingWithdrawalState';
-import { takeHasCloudConsent } from './transcriptionPreferenceState';
+import { cloudConsentFor, takeHasCloudConsent, type TranscriptionPreference } from './transcriptionPreferenceState';
 
 /**
  * Whether an account may send journal text, audio or derived content to our servers (GOO-918):
  * - `granted`: it holds a device grant for the CURRENT collection disclosure (or, for one take a
- *   proven merge re-owned, the merged-from anonymous account does) and no 'collection' withdrawal
- *   is in force;
+ *   proven merge re-owned, the merged-from anonymous account does, unless the server's
+ *   collection_grant_gate switch is on) and no 'collection' withdrawal is in force;
  * - `missing`: no such grant, or a withdrawal is in force. Only the person can change that;
- * - `unknown`: the withdrawal authority could not be read. Fails closed: nothing is sent, and the
- *   caller asks again later rather than asking the person.
+ * - `unknown`: the withdrawal authority could not be read, or (GOO-1020, while the server's
+ *   collection_grant_gate switch is on) the server has not acknowledged the grant yet. Fails
+ *   closed: nothing is sent, and the caller asks again later rather than asking the person.
  */
 export type CollectionGrantStatus = 'granted' | 'missing' | 'unknown';
 
 export interface CollectionGrantOptions {
-  /** The anonymous account a proven merge moved this take from (GOO-526); its grant covers the take. */
+  /**
+   * The anonymous account a proven merge moved this take from (GOO-526). Its grant covers the take
+   * while the server's collection_grant_gate switch is off; see {@link consentMergedFrom}.
+   */
   readonly mergedFrom?: string | null;
+}
+
+/**
+ * The merged-from account whose grant may cover a take, or undefined when only the take's owner's
+ * own grant counts.
+ *
+ * GOO-1020 (Nick, option b): while the server's collection_grant_gate switch is on, it admits
+ * journal text only on the account's own live grant, never on one carried in by a merge. So a take
+ * a merge re-owned is `missing` until the destination gives its own grant: the drain parks it for
+ * the person, and the destination is asked. The anonymous grant is never copied across. With the
+ * switch off, as seeded, the merged-from grant covers the take as before.
+ */
+function consentMergedFrom(mergedFrom: string | null | undefined): string | undefined {
+  if (!mergedFrom || isFeatureOn('collection_grant_gate')) return undefined;
+  return mergedFrom;
 }
 
 /**
@@ -30,20 +51,48 @@ export async function collectionGrantStatus(
   uid: string | null,
   options: CollectionGrantOptions = {},
 ): Promise<CollectionGrantStatus> {
-  const { loadTranscriptionPreference } = require('./transcriptionPreference') as typeof import('./transcriptionPreference');
-  const consented = takeHasCloudConsent(await loadTranscriptionPreference(), {
+  const consented = takeHasCloudConsent(await loadPreference(), {
     uid,
-    mergedFrom: options.mergedFrom ?? undefined,
+    mergedFrom: consentMergedFrom(options.mergedFrom),
   });
   if (!consented) return 'missing';
   try {
     const { activeProcessingWithdrawals } = require('../supabase/journal') as typeof import('../supabase/journal');
     const withdrawals = await activeProcessingWithdrawals(uid);
-    return activeProcessingWithdrawal(withdrawals, 'collection') === null ? 'granted' : 'missing';
+    if (activeProcessingWithdrawal(withdrawals, 'collection') !== null) return 'missing';
   } catch (error) {
     Sentry.captureException(error, { tags: { flow: 'cloudConsentWithdrawalCheck' } });
     return 'unknown';
   }
+  return (await grantAcknowledged(uid)) ? 'granted' : 'unknown';
+}
+
+function loadPreference(): Promise<TranscriptionPreference> {
+  const { loadTranscriptionPreference } = require('./transcriptionPreference') as typeof import('./transcriptionPreference');
+  return loadTranscriptionPreference();
+}
+
+/** Whether the server ledger has acknowledged `uid`'s own grant: with the switch on, the only grant that admits a send. */
+function ownGrantRecorded(pref: TranscriptionPreference, uid: string | null): boolean {
+  return cloudConsentFor(pref, uid)?.recorded === true;
+}
+
+/**
+ * GOO-1020 (Nick, 2026-10-09): while the server's collection_grant_gate switch is on, it refuses
+ * journal text from an account whose grant it has not recorded, so a send waits for the
+ * acknowledgement. An unacknowledged grant is sent to the consent ledger now and read again once
+ * that send has run, or after a bounded wait (the drain holds its single-flight worker meanwhile);
+ * still unacknowledged (offline, slow, or the ledger refused it) is `unknown`, which every caller
+ * keeps and retries. With the switch off, as seeded, nothing waits: the ledger stays the outbox it
+ * was (decision 003), and a ledger that refuses a grant cannot hold an upload back.
+ */
+async function grantAcknowledged(uid: string | null): Promise<boolean> {
+  if (!isFeatureOn('collection_grant_gate')) return true;
+  if (ownGrantRecorded(await loadPreference(), uid)) return true;
+  const { awaitCollectionGrantRecord } = require('./consentLedger') as typeof import('./consentLedger');
+  // A uid, here: with the switch on only the owner's own grant counts, and a null owner holds none.
+  await awaitCollectionGrantRecord(uid as string);
+  return ownGrantRecorded(await loadPreference(), uid);
 }
 
 const REFUSAL_MESSAGE: Readonly<Record<Exclude<CollectionGrantStatus, 'granted'>, string>> = {
@@ -77,6 +126,39 @@ export function isCollectionGrantRequired(error: unknown): error is CollectionGr
 
 /** The pinned name of the guard (contract v2); the same function as isCollectionGrantRequired. */
 export const isCollectionGrantRequiredError = isCollectionGrantRequired;
+
+/**
+ * The SERVER refusing a send for want of a recorded grant (GOO-1020), as an `unknown` refusal. Its
+ * own class so the drain can count repeats: the device reads its grant as fine, so a take the
+ * server keeps refusing would otherwise be deferred and retried forever.
+ */
+export class ServerGrantRefusalError extends CollectionGrantRequiredError {
+  constructor() {
+    super('unknown');
+    this.name = 'ServerGrantRefusalError';
+  }
+}
+
+/**
+ * The server's own collection-grant refusal (GOO-1020): the admit RPCs raise it, and the edge
+ * functions answer it, when the collection_grant_gate switch is on and the account's grant has not
+ * reached the server's consent ledger.
+ */
+export const SERVER_COLLECTION_GRANT_MISSING = 'collection_grant_missing';
+
+/**
+ * The server refusing for want of a recorded grant, read as this module's `unknown`: the device
+ * holds a grant the server has not recorded yet (or the take's only grant was carried from a merged
+ * account), so the send waits and is tried again, as when the grant cannot be checked. Null for
+ * any other error. Matches the whole server message (`collection_grant_missing [code=P0001]`), never
+ * a substring, so another error that merely mentions the code is not taken for it.
+ */
+export function asServerGrantRefusal(error: unknown): ServerGrantRefusalError | null {
+  if (error instanceof CollectionGrantRequiredError || !(error instanceof Error)) return null;
+  return withoutPostgrestDetail(error.message) === SERVER_COLLECTION_GRANT_MISSING
+    ? new ServerGrantRefusalError()
+    : null;
+}
 
 type RefusalListener = (status: CollectionGrantRequiredError['status']) => void;
 // Replaced rather than mutated, so a listener that unsubscribes during the loop cannot skip another.
