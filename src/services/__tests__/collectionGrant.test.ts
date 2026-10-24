@@ -12,11 +12,13 @@ import {
   asServerGrantRefusal,
   CollectionGrantRequiredError,
   collectionGrantStatus,
+  dropServerRejectedGrant,
   isCollectionGrantRequired,
   isCollectionGrantRequiredError,
   onCollectionGrantRefused,
   requireCollectionGrant,
   ServerGrantRefusalError,
+  serverGrantRefusalOr,
 } from '../collectionGrant';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn(), setItem: jest.fn() }));
@@ -234,6 +236,73 @@ describe('waiting for the server to record the grant (GOO-1020)', () => {
     withdrawalRows.mockResolvedValue([ACTIVE_COLLECTION_WITHDRAWAL]);
     await expect(collectionGrantStatus('u1')).resolves.toBe('missing');
     expect(flush).not.toHaveBeenCalled();
+  });
+});
+
+describe('dropServerRejectedGrant (GOO-1020 B2)', () => {
+  const recorded = { ...current, recorded: true as const };
+  const setItem = AsyncStorage.setItem as jest.Mock;
+
+  beforeEach(() => {
+    featureOn.mockImplementation((key: string) => key === 'collection_grant_gate');
+    // Writes land in the storage the next read sees.
+    setItem.mockImplementation(async (_key: string, value: string) => {
+      getItem.mockResolvedValue(value);
+    });
+  });
+
+  it('drops a recorded own grant the server keeps refusing, so the account is asked, and a fresh grant is admitted', async () => {
+    storeGrants({ u1: recorded, u2: recorded });
+    await expect(collectionGrantStatus('u1')).resolves.toBe('granted');
+
+    await dropServerRejectedGrant('u1');
+
+    await expect(collectionGrantStatus('u1')).resolves.toBe('missing'); // the card offers the switch
+    await expect(collectionGrantStatus('u2')).resolves.toBe('granted'); // another account's grant stays
+    expect(captureException).not.toHaveBeenCalled();
+
+    // A fresh grant: a new stamp, so a new ledger row, recorded by the outbox send.
+    storeGrants({ u1: { at: 2, version: CLOUD_CONSENT_VERSION }, u2: recorded });
+    flush.mockImplementation(async () => {
+      storeGrants({ u1: { at: 2, version: CLOUD_CONSENT_VERSION, recorded: true }, u2: recorded });
+    });
+    await expect(collectionGrantStatus('u1')).resolves.toBe('granted');
+  });
+
+  it('leaves an unrecorded grant to the outbox, and does nothing without an account or a grant', async () => {
+    storeGrants({ u1: current });
+    await dropServerRejectedGrant('u1');
+    await dropServerRejectedGrant(null);
+    storeGrants({});
+    await dropServerRejectedGrant('u1');
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it('never rejects: an unreadable preference reads as no grant', async () => {
+    getItem.mockRejectedValue(new Error('storage'));
+    await expect(dropServerRejectedGrant('u1')).resolves.toBeUndefined();
+  });
+});
+
+describe('serverGrantRefusalOr (GOO-1020)', () => {
+  it('turns the server’s refusal into the unknown refusal and tells the inline notes', () => {
+    const heard: string[] = [];
+    const stop = onCollectionGrantRefused((status) => heard.push(status));
+    const mapped = serverGrantRefusalOr(new Error('collection_grant_missing [code=P0001]'));
+    stop();
+    expect(mapped).toBeInstanceOf(ServerGrantRefusalError);
+    expect(isCollectionGrantRequired(mapped) && mapped.status).toBe('unknown');
+    expect(heard).toEqual(['unknown']);
+  });
+
+  it('passes every other error through untouched, telling no one', () => {
+    const heard: string[] = [];
+    const stop = onCollectionGrantRefused((status) => heard.push(status));
+    const other = new Error('daily_quota_exceeded [code=P0001]');
+    expect(serverGrantRefusalOr(other)).toBe(other);
+    expect(serverGrantRefusalOr('collection_grant_missing')).toBe('collection_grant_missing');
+    stop();
+    expect(heard).toEqual([]);
   });
 });
 

@@ -146,6 +146,16 @@ describe('maybeSeedOnboardingPrompts', () => {
     expect(mockDeferSeed).toHaveBeenCalledTimes(1);
   });
 
+  it('defers, stamping and reporting nothing, when the server refuses for want of a recorded grant (GOO-1020)', async () => {
+    const Sentry = jest.requireMock('@sentry/react-native');
+    journal.seedPrompts.mockRejectedValue(new Error('collection_grant_missing [code=P0001]'));
+    await state().maybeSeedOnboardingPrompts();
+    expect(journal.seedPrompts).toHaveBeenCalledTimes(1);
+    expect(storedProfile).toEqual(expect.objectContaining({ seededAt: null }));
+    expect(mockDeferSeed).toHaveBeenCalledTimes(1);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
   it('seeds once a grant exists, and the deferred retry seeds the same way', async () => {
     mockStatus.mockResolvedValue('missing');
     await state().maybeSeedOnboardingPrompts();

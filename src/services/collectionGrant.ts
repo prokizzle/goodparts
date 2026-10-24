@@ -2,7 +2,7 @@ import * as Sentry from '@sentry/react-native';
 import { withoutPostgrestDetail } from '../utils/errors';
 import { isFeatureOn } from './killSwitches';
 import { activeProcessingWithdrawal } from './processingWithdrawalState';
-import { cloudConsentFor, takeHasCloudConsent, type TranscriptionPreference } from './transcriptionPreferenceState';
+import { cloudConsentFor, dropGrant, takeHasCloudConsent, type TranscriptionPreference } from './transcriptionPreferenceState';
 
 /**
  * Whether an account may send journal text, audio or derived content to our servers (GOO-918):
@@ -176,10 +176,29 @@ export function onCollectionGrantRefused(listener: RefusalListener): () => void 
   };
 }
 
-/** Resolves when `uid` may send; otherwise throws a CollectionGrantRequiredError. No network call is made for a missing grant. */
-export async function requireCollectionGrant(uid: string | null, options: CollectionGrantOptions = {}): Promise<void> {
-  const status = await collectionGrantStatus(uid, options);
-  if (status === 'granted') return;
+/**
+ * GOO-1020: the server kept refusing `uid`'s sends for want of a live grant although the device
+ * holds `uid`'s own grant marked recorded, so that mark is stale (the row was revoked or its
+ * disclosure retired since the device last read the ledger). The device drops that grant, exactly
+ * as the ledger's own reconcile drops a recorded grant the server no longer holds
+ * (consentLedgerState). `uid` then reads as `missing`, the pending card offers the collection
+ * switch, and a fresh grant is sent as a new ledger row.
+ *
+ * Device only: no server row is touched, so the disclosure history keeps every row it had. Only
+ * the grant stamped when this ran is dropped, so one given meanwhile stays; an unrecorded grant is
+ * left to the outbox, which is still trying to record it. Never rejects.
+ */
+export async function dropServerRejectedGrant(uid: string | null | undefined): Promise<void> {
+  if (!uid) return;
+  // Neither call rejects: the read falls back to the default preference, and the update reports a
+  // failed write by resolving false.
+  const grant = cloudConsentFor(await loadPreference(), uid);
+  if (!grant?.recorded) return;
+  const { applyConsentLedgerUpdate } = require('./transcriptionPreference') as typeof import('./transcriptionPreference');
+  await applyConsentLedgerUpdate((pref) => dropGrant(pref, uid, grant.at));
+}
+
+function announceRefusal(status: CollectionGrantRequiredError['status']): void {
   for (const listener of refusalListeners) {
     try {
       listener(status);
@@ -187,5 +206,26 @@ export async function requireCollectionGrant(uid: string | null, options: Collec
       Sentry.captureException(error, { tags: { flow: 'collectionGrantRefused' } });
     }
   }
+}
+
+/** Resolves when `uid` may send; otherwise throws a CollectionGrantRequiredError. No network call is made for a missing grant. */
+export async function requireCollectionGrant(uid: string | null, options: CollectionGrantOptions = {}): Promise<void> {
+  const status = await collectionGrantStatus(uid, options);
+  if (status === 'granted') return;
+  announceRefusal(status);
   throw new CollectionGrantRequiredError(status);
+}
+
+/**
+ * `error` as the server's `unknown` refusal (a ServerGrantRefusalError) when it is the server's
+ * collection-grant refusal, announced to the inline notes as {@link requireCollectionGrant}'s own
+ * refusal is; any other error unchanged. For the sends the server gates (GOO-1020 B2): their callers
+ * already keep the work and offer a retry for an `unknown` refusal, so a send the server refused
+ * waits the same way.
+ */
+export function serverGrantRefusalOr(error: unknown): unknown {
+  const refusal = asServerGrantRefusal(error);
+  if (refusal === null) return error;
+  announceRefusal(refusal.status);
+  return refusal;
 }

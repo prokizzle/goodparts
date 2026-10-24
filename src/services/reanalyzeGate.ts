@@ -17,6 +17,7 @@
  * Pure: no I/O, no clock, no mutation.
  */
 
+import { asServerGrantRefusal } from './collectionGrant';
 import { CONSENT_WITHDRAWN_MESSAGE, isProcessingWithdrawnRefusal } from './consentGate';
 import { isEntryDeletingRefusal } from './entryDeletingRefusal';
 import { DELETE_ENTRY_COPY_REVIEWED, entryDeletingRetryMessage } from '../components/journal/deleteEntryCopy';
@@ -75,5 +76,10 @@ export function retryOutcome(value: unknown, fallback: string): RetryOutcome {
   if (isEntryDeletingRefusal(value)) {
     return { message: entryDeletingRetryMessage(DELETE_ENTRY_COPY_REVIEWED) ?? fallback, report: false };
   }
+  // reanalyze_entry refuses an account whose grant the server has not recorded while the
+  // collection_grant_gate switch is on (GOO-1020). The gate working, so no Sentry: the collection
+  // gate's own `unknown` words, and the button stays to try again.
+  const grantRefusal = asServerGrantRefusal(value);
+  if (grantRefusal) return { message: grantRefusal.message, report: false };
   return { message: fallback, report: true };
 }

@@ -10,7 +10,7 @@ import * as sb from '../supabase/journal';
 import { getOnboardingProfile, updateOnboardingProfile } from '../services/onboardingProfile';
 import { shouldSeedPrompts } from './onboardingSeedGate';
 import { deferSeedUntilGranted } from './seedGrantGate';
-import { collectionGrantStatus, requireCollectionGrant } from '../services/collectionGrant';
+import { asServerGrantRefusal, collectionGrantStatus, requireCollectionGrant } from '../services/collectionGrant';
 import { knownLivedTakes } from '../data/entryProvenance';
 import { toError } from '../utils/errors';
 import { sortByCreatedAtDesc } from './dateHelpers';
@@ -562,6 +562,12 @@ export const useJournalStore = create<JournalState>((set, get) => ({
       await updateOnboardingProfile((latest) =>
         latest.capturedForUid === session.uid ? { ...latest, seededAt: Date.now() } : null);
     } catch (e) {
+      // GOO-1020: the server refused for want of a recorded grant. Nothing was seeded or stamped, so
+      // it waits for the next grant write, as the device's own refusal above does. Not a fault.
+      if (asServerGrantRefusal(e)) {
+        deferSeedUntilGranted(() => get().maybeSeedOnboardingPrompts());
+        return;
+      }
       // Best-effort: client-templated prompts already cover the gap.
       Sentry.captureException(toError(e), { tags: { module: 'journal', flow: 'seedPrompts' } });
     }
@@ -574,7 +580,8 @@ export const useJournalStore = create<JournalState>((set, get) => ({
     const trimmed = transcript.trim();
     if (!trimmed) throw new Error('Cannot save an empty entry');
     // GOO-918: nothing is sent without the collection grant of the account the
-    // entry belongs to (or, for a take a proven merge re-owned, of the account that recorded it).
+    // entry belongs to (or, for a take a proven merge re-owned, of the account that recorded it,
+    // while the server's collection_grant_gate switch is off: GOO-1020).
     await requireCollectionGrant(hooks?.expectedUid ?? uid, { mergedFrom: hooks?.consentMergedFrom });
     const submitDeps = {
       uid,

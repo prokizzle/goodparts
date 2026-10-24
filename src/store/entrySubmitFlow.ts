@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 import { isExpectedGateRejection } from '../data/trial';
+import { serverGrantRefusalOr } from '../services/collectionGrant';
 import { isSessionMismatch } from '../supabase/expectedCaller';
 import { asServerGrantRefusal } from '../services/collectionGrant';
 import type { SubmitEntryOptions } from '../supabase/journalEntries';
@@ -63,8 +64,10 @@ export async function submitEntryWithTimeout(request: SubmitEntryRequest): Promi
   try {
     return await withStoreTimeout(request.submit(), SUBMIT_TIMEOUT_MS, SUBMIT_TIMEOUT_MESSAGE);
   } catch (e) {
+    // GOO-1020: the server's collection-grant refusal comes out as the client gate's own `unknown`
+    // refusal, which every caller keeps and retries. A gate working, so captureSubmitFailure skips it.
     captureSubmitFailure(e, request.flowTag);
-    throw e;
+    throw serverGrantRefusalOr(e);
   }
 }
 

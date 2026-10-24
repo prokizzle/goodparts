@@ -23,7 +23,17 @@ jest.mock('@react-native-async-storage/async-storage', () => ({ setItem: jest.fn
 jest.mock('../killSwitches', () => ({ ...jest.requireActual('../killSwitches'), isFeatureOn: (key: string) => key !== 'collection_grant_gate' }));
 jest.mock('@sentry/react-native', () => ({ captureException: (...a: unknown[]) => mockCapture(...a), addBreadcrumb: jest.fn() }));
 jest.mock('../../supabase/journal', () => ({ createEntryAudioUploadUrl: (...a: unknown[]) => mockTarget(...a), deleteEntryAudio: (...a: unknown[]) => mockDeleteAudio(...a) }));
-jest.mock('../transcriptionPreference', () => ({ hasCloudConsentForTake: (...a: unknown[]) => mockConsent(...a) }));
+// The stored preference, for the stale-grant drop (GOO-1020 B2): u1's own grant, marked recorded.
+let mockPref: { choice: 'cloud'; cloudConsents: Record<string, { at: number; version: string; recorded?: true }>; unboundCloudConsent: null };
+const mockApplyLedgerUpdate = jest.fn(async (transform: (p: typeof mockPref) => typeof mockPref) => {
+  mockPref = transform(mockPref);
+  return true;
+});
+jest.mock('../transcriptionPreference', () => ({
+  hasCloudConsentForTake: (...a: unknown[]) => mockConsent(...a),
+  loadTranscriptionPreference: async () => mockPref,
+  applyConsentLedgerUpdate: (transform: (p: typeof mockPref) => typeof mockPref) => mockApplyLedgerUpdate(transform),
+}));
 jest.mock('../transcription/cloudAssemblyAI', () => ({ TranscribeOwnershipMismatchError: class extends Error {} }));
 jest.mock('expo-network', () => {
   if (mockNetworkMissing) throw new Error('native module missing');
@@ -64,6 +74,7 @@ beforeEach(() => {
   engine = { id: 'whisperOnDevice', prepare: jest.fn().mockResolvedValue(undefined), transcribe: jest.fn().mockResolvedValue('I feel sad today, again'), isReady: jest.fn(), release: jest.fn() };
   mockInfo.mockReset().mockResolvedValue({ exists: true, size: 100 });
   mockConsent.mockReset().mockResolvedValue(true);
+  mockPref = { choice: 'cloud', cloudConsents: { u1: { at: 1, version: 'v1', recorded: true } }, unboundCloudConsent: null };
   mockNetwork.mockReset().mockResolvedValue({ isConnected: true });
   mockListen.mockReset().mockReturnValue({ remove: jest.fn() });
 });
@@ -119,6 +130,33 @@ it('parks a take the transcribe function keeps refusing, after three tries, inst
   expect(callbacks.onFailed).not.toHaveBeenCalled();
   expect(mockCapture).not.toHaveBeenCalled();
   expect(runtime.persistedJobs).toHaveLength(1);
+});
+
+it('drops the stale recorded grant on parking, so the card offers the switch, and a fresh grant admits the take (B2)', async () => {
+  queue();
+  const { ServerGrantRefusalError } = require('../collectionGrant') as typeof import('../collectionGrant');
+  engine.transcribe.mockRejectedValueOnce(new ServerGrantRefusalError())
+    .mockRejectedValueOnce(new ServerGrantRefusalError())
+    .mockRejectedValueOnce(new ServerGrantRefusalError());
+
+  await run();
+  await jest.runAllTimersAsync();
+
+  // The device no longer holds the grant the server refused: the account reads as missing.
+  expect(mockPref.cloudConsents).toEqual({});
+  expect(runtime.consentWaiting.has('1')).toBe(true);
+  expect(callbacks.onPending.mock.lastCall?.[0]).toBe('1');
+  expect(callbacks.onPending.mock.lastCall).toContain('consent'); // the pending card's collection switch
+
+  // A fresh grant lands, and the take goes.
+  mockPref = { ...mockPref, cloudConsents: { u1: { at: 2, version: 'v1', recorded: true } } };
+  engine.transcribe.mockResolvedValue('I feel sad today, again');
+  await drain.resumeConsentWaitingTakes();
+  await jest.runAllTimersAsync();
+
+  expect(runtime.persistedJobs).toEqual([]);
+  expect(callbacks.onTranscribed).toHaveBeenCalledTimes(1);
+  expect(mockCapture).not.toHaveBeenCalled();
 });
 
 it('parks a take whose save the server keeps refusing, after three tries', async () => {

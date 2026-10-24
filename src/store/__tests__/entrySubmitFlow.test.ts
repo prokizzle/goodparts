@@ -8,6 +8,7 @@ import {
   type SubmitEntryDeps,
 } from '../entrySubmitFlow';
 import type { FSEntry } from '../journalStoreTypes';
+import { CollectionGrantRequiredError } from '../../services/collectionGrant';
 import type { SessionScope } from '../sessionScope';
 
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
@@ -117,6 +118,16 @@ describe('entrySubmitFlow', () => {
         flowTag: 'submitEntry',
       }),
     ).rejects.toEqual({ message: 'daily_quota_exceeded' });
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('rethrows the server’s collection-grant refusal as the unknown refusal, unreported (GOO-1020)', async () => {
+    const refused = submitEntryWithTimeout({
+      submit: async () => { throw new Error('collection_grant_missing [code=P0001]'); },
+      flowTag: 'submitEntry',
+    });
+    await expect(refused).rejects.toBeInstanceOf(CollectionGrantRequiredError);
+    await expect(refused).rejects.toMatchObject({ status: 'unknown' });
     expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 

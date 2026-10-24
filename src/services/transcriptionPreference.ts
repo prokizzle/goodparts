@@ -157,7 +157,8 @@ export async function bindUnboundCloudConsent(uid: string): Promise<boolean> {
 
 /**
  * Whether a queued take may be sent now: its owner, or the anonymous account a proven merge moved it
- * from, holds the collection grant (GOO-654, GOO-918). A thin reading of `collectionGrantStatus`,
+ * from, holds the collection grant (GOO-654, GOO-918); only the owner while the server's
+ * collection_grant_gate switch is on (GOO-1020). A thin reading of `collectionGrantStatus`,
  * the one definition: `onAuthorityFailure` runs when the answer is `unknown`, so the drain can tell
  * "retry later" apart from "ask the person".
  */

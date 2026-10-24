@@ -5,7 +5,7 @@ import { isExpectedGateRejection } from '../data/trial';
 import { requireSupabaseSession } from '../supabase/config';
 import { isSessionMismatch } from '../supabase/expectedCaller';
 import { submitEntry } from '../supabase/journal';
-import { CollectionGrantRequiredError, requireCollectionGrant } from './collectionGrant';
+import { CollectionGrantRequiredError, requireCollectionGrant, serverGrantRefusalOr } from './collectionGrant';
 import { isProcessingWithdrawnRefusal } from './consentGate';
 import { REMINDER_KIND } from './notificationConstants';
 import { QUESTION_ANSWER_ACTION } from './questionReminder';
@@ -56,7 +56,10 @@ export interface AnswerDeps {
 export const defaultAnswerDeps: AnswerDeps = {
   sessionUid: requireSupabaseSession,
   requireGrant: (uid) => requireCollectionGrant(uid),
-  submit: (a) => submitEntry(a.text, undefined, a.promptId ?? undefined, a.key, a.subject, a.uid),
+  // A server collection-grant refusal (GOO-1020) is kept like the device's own: it is tried again.
+  submit: (a) => submitEntry(a.text, undefined, a.promptId ?? undefined, a.key, a.subject, a.uid).catch((error: unknown) => {
+    throw serverGrantRefusalOr(error);
+  }),
   now: Date.now,
 };
 

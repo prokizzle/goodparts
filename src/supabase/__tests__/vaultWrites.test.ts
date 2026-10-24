@@ -15,7 +15,10 @@ jest.mock('../config', () => ({
   requireSupabaseSession: () => mockFake.requireSession().then(() => 'user-1'),
 }));
 jest.mock('@sentry/react-native', () => ({ addBreadcrumb: jest.fn(), captureException: jest.fn(), captureMessage: jest.fn() }));
-jest.mock('../../services/collectionGrant', () => ({ requireCollectionGrant: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../../services/collectionGrant', () => ({
+  requireCollectionGrant: jest.fn().mockResolvedValue(undefined),
+  serverGrantRefusalOr: (error: unknown) => error,
+}));
 const mockVault = { on: true, post: jest.fn() };
 jest.mock('../../vault/vaultClient', () => ({
   ...jest.requireActual('../../vault/vaultClient'),

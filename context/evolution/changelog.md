@@ -1,3 +1,28 @@
+## 2026-10-23 — A take the server keeps refusing asks for a fresh grant; every gated surface waits (GOO-1020 B2)
+
+- When the drain parks a take after three server refusals in a row (B1), it also drops the
+  owner's own grant if the device still marks it recorded: the server refusing it means that mark
+  is stale (the row was revoked, or its disclosure retired, since the device last read the
+  ledger). The account then reads as `missing`, the pending card offers the collection switch, and
+  the fresh grant goes to the ledger as a new row (`dropServerRejectedGrant`). Only the grant
+  stamped when the drop ran is removed, so one given meanwhile stays, and an unrecorded grant is
+  left to the outbox. It is the device-side drop the ledger reconcile already makes for a recorded
+  grant the server no longer holds: no server row is touched, so the disclosure history keeps every
+  row it had.
+- After an anonymous merge the destination is asked once with that same switch (Nick, option b):
+  B1 made a merged take need the destination's own grant while the gate is on. No grant is copied.
+- The server's `collection_grant_missing` is now read as `unknown` on every other surface it
+  gates, not only the drain, so a grant the server has not recorded yet is kept and retried:
+  - typed and reminder-answer submits (`submitEntryWithTimeout`, reminder answers);
+  - Visits (`createVisit`), journal import (`submitJournalImport`, as `consent_required`);
+  - reanalysis (`retryOutcome`, the `unknown` message, not reported);
+  - the onboarding seed (deferred until the next grant write, not reported).
+  A refusal mapped this way tells the inline notes, as the device's own refusal does
+  (`serverGrantRefusalOr`).
+- No new user-facing copy: these paths reuse the existing collection switch, the `unknown`
+  message and each surface's retry. Ask and part-name suggestions still show their own failure
+  for an edge function's 403.
+
 ## 2026-10-23 — Uploads wait for the server to record the collection grant, when the gate is on (GOO-1020 B1)
 
 - The app reads the server's `collection_grant_gate` kill switch, off when the server leaves it

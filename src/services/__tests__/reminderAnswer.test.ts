@@ -29,7 +29,10 @@ jest.mock('@react-native-async-storage/async-storage', () => {
 });
 jest.mock('../collectionGrant', () => {
   class CollectionGrantRequiredError extends Error {}
-  return { CollectionGrantRequiredError, requireCollectionGrant: jest.fn() };
+  // The server's refusal read as the device's own (GOO-1020); anything else passes through.
+  const serverGrantRefusalOr = (e: unknown) =>
+    e instanceof Error && e.message === 'collection_grant_missing' ? new CollectionGrantRequiredError('unknown') : e;
+  return { CollectionGrantRequiredError, requireCollectionGrant: jest.fn(), serverGrantRefusalOr };
 });
 jest.mock('../../supabase/journal', () => ({ submitEntry: jest.fn() }));
 jest.mock('../../supabase/config', () => ({ requireSupabaseSession: jest.fn() }));
@@ -214,6 +217,16 @@ describe('expected refusals (GOO-585)', () => {
       await expect(submitReminderAnswer(ANSWER, d)).resolves.toBe('kept');
     }
     expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('keeps an answer the server refused for want of a recorded grant, unreported (GOO-1020)', async () => {
+    (submitEntry as jest.Mock).mockRejectedValue(new Error('collection_grant_missing'));
+    await expect(submitReminderAnswer(ANSWER)).resolves.toBe('kept');
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+    await expect(getPendingReminderAnswers()).resolves.toEqual([ANSWER]);
+    (submitEntry as jest.Mock).mockRejectedValue(new Error('offline'));
+    await expect(submitReminderAnswer(ANSWER)).resolves.toBe('kept');
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
   });
 
   it('sends a kept answer bound to this account', async () => {

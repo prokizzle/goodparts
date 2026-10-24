@@ -10,7 +10,7 @@ import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
 import { fromPostgrestError } from '../utils/errors';
 import { isMissingRpcError } from './schemaErrors';
-import { requireCollectionGrant } from '../services/collectionGrant';
+import { requireCollectionGrant, serverGrantRefusalOr } from '../services/collectionGrant';
 import type { PartStance } from '../data/partStances';
 import { vaultGet, vaultLimit, vaultPost, vaultReadsOn, vaultWritesOn } from '../vault/vaultClient';
 
@@ -61,6 +61,16 @@ interface CreateVisitArgs {
  * began it and validate the idempotent answer before their caller can report a stored Visit.
  */
 async function createVisit(args: CreateVisitArgs, expectedUid: string | null): Promise<string> {
+  try {
+    return await sendVisit(args, expectedUid);
+  } catch (error) {
+    // GOO-1020: a server collection-grant refusal reads as the client gate's `unknown`, so the
+    // Visit is kept and offered again, as when the grant cannot be checked.
+    throw serverGrantRefusalOr(error);
+  }
+}
+
+async function sendVisit(args: CreateVisitArgs, expectedUid: string | null): Promise<string> {
   await requireSupabaseSession();
   if (vaultWritesOn()) {
     // The same fields without the RPC's p_ prefix (worker vault/writes.ts VISIT_KEYS); p_label stays

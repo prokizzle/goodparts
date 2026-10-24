@@ -5,7 +5,7 @@ import { importRefusal, type ImportRefusal } from './importRefusal';
 import type { ImportEntryPayload } from './importCaps';
 import type { ImportReviewReady } from './importReview';
 import type { ImportSourceKind } from './importSourceKind';
-import { isCollectionGrantRequiredError, type CollectionGrantStatus } from '../collectionGrant';
+import { isCollectionGrantRequiredError, serverGrantRefusalOr, type CollectionGrantStatus } from '../collectionGrant';
 
 export interface ImportEntriesRequest {
   readonly sourceKind: ImportSourceKind;
@@ -52,7 +52,11 @@ export async function submitJournalImport(
       expectedUid: input.uid,
     });
     return { kind: 'admitted', batchId };
-  } catch (error) {
+  } catch (raw) {
+    // GOO-1020: the server refusing for want of a recorded grant is the gate's `unknown`, so the
+    // reviewed import is kept and offered again, as when the grant cannot be checked.
+    const error = serverGrantRefusalOr(raw);
+    if (isCollectionGrantRequiredError(error)) return { kind: 'consent_required', status: error.status };
     return { kind: 'refused', refusal: importRefusal(error), error };
   }
 }

@@ -199,6 +199,22 @@ describe('createPartVisit', () => {
       await expect(createPartVisit(INPUT, 'u1')).rejects.toThrow('create_visit returned an unexpected response');
     },
   );
+
+  // GOO-1020: the server's refusal is the gate's unknown, which the Visit screens keep and retry.
+  it('reads the server refusing for want of a recorded grant as the unknown grant refusal', async () => {
+    mockFake.on(rpc('create_visit'), { data: null, error: { message: 'collection_grant_missing', code: 'P0001' } });
+
+    const part = createPartVisit(INPUT, 'u1');
+    await expect(part).rejects.toBeInstanceOf(CollectionGrantRequiredError);
+    await expect(part).rejects.toMatchObject({ status: 'unknown' });
+    await expect(createSelfFindingVisit(SELF_INPUT, 'u1')).rejects.toMatchObject({ status: 'unknown' });
+  });
+
+  it('leaves any other refusal as the server sent it', async () => {
+    mockFake.on(rpc('create_visit'), { data: null, error: { message: 'part_not_found', code: 'P0001' } });
+
+    await expect(createPartVisit(INPUT, 'u1')).rejects.toThrow('part_not_found [code=P0001]');
+  });
 });
 
 describe('listPartVisits', () => {

@@ -35,7 +35,12 @@ import { CloudVoicePausedError } from '../transcription/cloudAssemblyAIParse';
 import { holdForServerCloudVoicePause } from './cloudVoicePause';
 import { normalizeRecordingError } from '../recordingUtils';
 import { LETTER_COPY } from '../../components/letter/letterCopy';
-import { asServerGrantRefusal, isCollectionGrantRequired, ServerGrantRefusalError } from '../collectionGrant';
+import {
+  asServerGrantRefusal,
+  dropServerRejectedGrant,
+  isCollectionGrantRequired,
+  ServerGrantRefusalError,
+} from '../collectionGrant';
 import { isEntryDeletedRefusal } from '../audioCleanupPolicy';
 import { removeDeletedEntryTake } from './entryDeletedTake';
 import { isEntryDeletingRefusal } from '../entryDeletingRefusal';
@@ -84,10 +89,13 @@ export async function handleTranscriptionFailure(job: TranscriptionJob, raw: unk
     const ownership = drainStepForOwnership(job);
     if (ownership !== 'proceed') return ownership;
     // GOO-1020: the server refused this take MAX_NETWORK_ATTEMPTS times in a row although the
-    // device reads its grant as fine. Retrying will not change that: park it for the person, where
-    // the pending card offers the collection switch, and a grant write resumes it.
+    // device reads its grant as fine. Retrying will not change that: the device's stale recorded
+    // grant is dropped (B2), so the pending card offers the collection switch, and the take is
+    // parked for the person until a fresh grant lands and resumes it. Dropped first, so the grant
+    // write's resume finds nothing parked yet and cannot run the take against the old answer.
     if (serverRefusal && countServerGrantRefusal(job.jobId) >= MAX_NETWORK_ATTEMPTS) {
       clearServerGrantRefusals(job.jobId);
+      await dropServerRejectedGrant(job.uid);
       return parkForConsent(job);
     }
     return e.reason === 'missing' ? parkForConsent(job) : deferForUnreadableAuthority(job);

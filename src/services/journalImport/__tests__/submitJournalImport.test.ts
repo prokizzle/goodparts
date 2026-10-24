@@ -65,4 +65,14 @@ describe('submitJournalImport: consent first (GOO-918)', () => {
       error,
     });
   });
+
+  // GOO-1020: the reviewed import is kept and offered again, as when the grant cannot be checked.
+  it('reads the server refusing for want of a recorded grant as an unknown grant', async () => {
+    const error = fromPostgrestError({ message: 'collection_grant_missing', code: 'P0001' });
+    const d = deps({ importEntries: jest.fn().mockRejectedValue(error) });
+    await expect(submitJournalImport({ uid: 'user-a', review: readyReview(), clientKey: 'k1' }, d)).resolves.toEqual({
+      kind: 'consent_required',
+      status: 'unknown',
+    });
+  });
 });

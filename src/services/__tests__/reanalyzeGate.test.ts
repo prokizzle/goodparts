@@ -4,6 +4,7 @@ import {
   isReanalyzeQuotaRefusal,
   retryOutcome,
 } from '../reanalyzeGate';
+import { CollectionGrantRequiredError } from '../collectionGrant';
 
 const FALLBACK = 'Generic copy.';
 
@@ -85,5 +86,16 @@ describe('retryOutcome on an entry being deleted', () => {
   it('keeps the surface’s own line while the copy is unreviewed', () => {
     mockDeleteCopyReviewed = false;
     expect(retryOutcome(new Error('entry_deleting'), FALLBACK)).toEqual({ message: FALLBACK, report: false });
+  });
+});
+
+describe('the server’s collection-grant refusal (GOO-1020)', () => {
+  it('is a refusal with the collection gate’s unknown words, kept out of Sentry', () => {
+    const { message } = new CollectionGrantRequiredError('unknown');
+    expect(retryOutcome(new Error('collection_grant_missing [code=P0001]'), FALLBACK)).toEqual({ message, report: false });
+  });
+
+  it('is matched whole, so a message that only mentions it is still a fault', () => {
+    expect(retryOutcome(new Error('not collection_grant_missing'), FALLBACK)).toEqual({ message: FALLBACK, report: true });
   });
 });
