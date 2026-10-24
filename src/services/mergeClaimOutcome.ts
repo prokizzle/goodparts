@@ -14,6 +14,12 @@
 import { isSessionMismatch } from '../supabase/expectedCaller';
 import { isNoSupabaseSession } from '../supabase/sessionRead';
 import type { ClaimGateSnapshot } from './mergeClaimGate';
+import {
+  isSpentClaimFailure,
+  newlySpentReason,
+  spentClaimFailureIn,
+  type SpentClaimFailure,
+} from './mergeClaimSpentPolicy';
 
 export type MergeClaimCaller = 'bootstrap' | 'foreground';
 
@@ -45,18 +51,16 @@ export type PendingClaimOutcome = (
    */
   | {
       kind: 'spent';
-      reason: 'claim_not_found' | 'not_anonymous' | 'cannot_claim_self';
+      reason: SpentClaimFailure;
       repeat?: true;
       consumed?: true;
     }
   /** The attempt failed without spending the claim; it stays for a later attempt. */
-  | { kind: 'kept'; reason: 'aborted' | 'session_mismatch' | 'session_moved' | 'error' }
+  | { kind: 'kept'; reason: Exclude<ClaimRpcFailure, SpentClaimFailure> }
 ) & {
   /** Per-claim results when one redeem pass attempted multiple claims. */
   readonly outcomes?: readonly PendingClaimOutcome[];
 };
-
-const SPENT_CODES = ['claim_not_found', 'not_anonymous', 'cannot_claim_self'] as const;
 
 export function isObservableClaimFailure(failure: ClaimRpcFailure): failure is ObservableClaimFailure {
   return failure === 'claim_not_found' || failure === 'not_anonymous';
@@ -85,7 +89,7 @@ export function classifyClaimFailure(
   if (context.aborted) return 'aborted';
   if (isSessionMismatch(error)) return 'session_mismatch';
   const message = messageOf(error);
-  const code = SPENT_CODES.find((c) => message.includes(c));
+  const code = spentClaimFailureIn(message);
   if (code) return code;
   if (isNoSupabaseSession(error) || context.sessionMoved) return 'session_moved';
   return 'error';
@@ -107,19 +111,13 @@ export function outcomeForFailure(
   failure: ClaimRpcFailure,
   evidence: ClaimFailureEvidence = {},
 ): PendingClaimOutcome {
-  switch (failure) {
-    case 'claim_not_found':
-    case 'not_anonymous':
-    case 'cannot_claim_self':
-      return {
-        kind: 'spent',
-        reason: failure,
-        ...(evidence.settledBefore ? { repeat: true as const } : {}),
-        ...(evidence.consumed && failure === 'claim_not_found' ? { consumed: true as const } : {}),
-      };
-    default:
-      return { kind: 'kept', reason: failure };
-  }
+  if (!isSpentClaimFailure(failure)) return { kind: 'kept', reason: failure };
+  return {
+    kind: 'spent',
+    reason: failure,
+    ...(evidence.settledBefore ? { repeat: true as const } : {}),
+    ...(evidence.consumed && failure === 'claim_not_found' ? { consumed: true as const } : {}),
+  };
 }
 
 /**
@@ -226,10 +224,7 @@ export function decideClaimNotice(
   step: ClaimNoticeStep,
 ): ClaimNoticeDecision {
   const carried = owed !== null && owed.uid === step.uid ? owed : null;
-  const { outcome } = step;
-  const recordable =
-    step.fresh && outcome.kind === 'spent' && !outcome.repeat && !outcome.consumed;
-  const spent = recordable ? outcome.reason : null;
+  const spent = newlySpentReason(step.outcome, step.fresh);
   const pending = spent === 'claim_not_found' ? { uid: step.uid } : carried;
   const settled = pending !== null && step.loadLanded === true;
   if (spent === 'not_anonymous') return { owed: settled ? null : pending, publish: 'not_anonymous' };

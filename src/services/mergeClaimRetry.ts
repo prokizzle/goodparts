@@ -66,6 +66,7 @@ import {
   type ObservableClaimFailure,
   type PendingClaimOutcome,
 } from './mergeClaimOutcome';
+import { newlySpentReason } from './mergeClaimSpentPolicy';
 
 export interface MergeClaimRetryDeps {
   /** Captures the store's current session. */
@@ -200,8 +201,7 @@ export function createMergeClaimRetry(deps: MergeClaimRetryDeps): MergeClaimRetr
     noticed.add(outcome);
     const current = deps.currentUid() === uid;
     const owedCount = owedNoticeCounts.get(uid) ?? 0;
-    const freshClaimNotFound =
-      fresh && outcome.kind === 'spent' && outcome.reason === 'claim_not_found' && !outcome.repeat && !outcome.consumed;
+    const freshClaimNotFound = newlySpentReason(outcome, fresh) === 'claim_not_found';
     const decision = decideClaimNotice(owedCount > 0 ? { uid } : null, {
       uid,
       outcome,

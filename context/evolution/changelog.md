@@ -1,3 +1,16 @@
+## 2026-10-24 — One list decides when a merge claim is spent (goodparts-0y2)
+
+- `mergeClaimSpentPolicy.ts` now holds the three server codes that spend a merge claim
+  (`claim_not_found`, `not_anonymous`, `cannot_claim_self`). The RPC error handling
+  (`classifyClaimFailure`) and the outcome mapping (`outcomeForFailure`) both read that list, and
+  the `spent` and `kept` reasons are typed from it, so a code cannot be cleared by one path and
+  retried by the other.
+- The check for a spent outcome the notice has not recorded yet (fresh, not a repeat, not proven
+  consumed) is now one helper, `newlySpentReason`, used by `decideClaimNotice` and the retry's
+  notice count.
+- No change in behaviour: the existing merge-claim tests pass unchanged. `src/` only, so it ships
+  by OTA.
+
 ## 2026-10-23 — A take the server keeps refusing asks for a fresh grant; every gated surface waits (GOO-1020 B2)
 
 - When the drain parks a take after three server refusals in a row (B1), it also drops the
