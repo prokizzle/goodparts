@@ -1,3 +1,15 @@
+## 2026-10-24 — One density gate for a part's history (GOO-615)
+
+- `isPartArcEligible` (`src/components/part/partDensityGate.ts`) says whether a part has enough
+  history for "How has this part been?" (GOO-603). It needs at least 5 appearances that carry a
+  stance, GOO-433's `parts_ready` bar, and appearances in at least 3 distinct calendar months
+  (Nick's choice, 2026-10-24). Total appearances without a stance do not count. Impossible counts
+  read as not eligible, so the card hides.
+- `PART_ARC_DENSITY` holds both thresholds. The stance arc on part detail (GOO-433) reads the
+  same constant when it is built, so there is one gate, not two. It is separate from the
+  journal-wide `INSIGHT_ELIGIBILITY` on purpose: that one gates on takes and days.
+- Helper only; no screen uses it yet (GOO-617 builds the card). `src/` only, so it ships by OTA.
+
 ## 2026-10-24 — The vault is the journal's only path (GOO-1034 PR4, encryption 13/17)
 
 - Every journal read and write goes through the vault. The PostgREST paths beside them are gone
