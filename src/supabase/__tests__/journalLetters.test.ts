@@ -1,15 +1,15 @@
 /**
- * Unsent letters on part and person detail (GOO-787). Only the Supabase client is faked; the
- * mappers and fromPostgrestError run for real.
+ * Unsent letters on part and person detail (GOO-787), read through the vault's /letters
+ * (GOO-1034). The vault client and the session gate are faked; the mappers run for real.
  */
-import { createFakeSupabase, table, opArgs } from './fakeSupabaseClient';
-
-const mockFake = createFakeSupabase();
+const mockSession = { fail: null as Error | null };
 jest.mock('../config', () => ({
-  get supabase() {
-    return mockFake.client;
-  },
-  requireSupabaseSession: () => mockFake.requireSession(),
+  requireSupabaseSession: () => (mockSession.fail ? Promise.reject(mockSession.fail) : Promise.resolve('user-1')),
+}));
+const mockGet = jest.fn();
+jest.mock('../../vault/vaultClient', () => ({
+  ...jest.requireActual('../../vault/vaultClient'),
+  vaultGet: (...args: unknown[]) => mockGet(...args),
 }));
 
 import { listLettersForPart, listLettersForPerson } from '../journalLetters';
@@ -24,19 +24,16 @@ const PART_LETTER = {
   letter_addressee_name: 'The Critic',
 };
 
-beforeEach(() => mockFake.reset());
+beforeEach(() => {
+  mockSession.fail = null;
+  mockGet.mockReset();
+});
 
 describe('listLettersForPart', () => {
-  it('reads one part’s letters newest first, up to the limit', async () => {
-    mockFake.on(table('entries'), { data: [PART_LETTER], error: null });
-    const rows = await listLettersForPart('p1', 5);
-    const [call] = mockFake.calls;
-    expect(opArgs(call, 'select')?.[0]).toBe(
-      'id,created_at,title,letter_kind,letter_part_id,letter_person_id,letter_addressee_name',
-    );
-    expect(opArgs(call, 'eq')).toEqual(['letter_part_id', 'p1']);
-    expect(opArgs(call, 'order')).toEqual(['created_at', { ascending: false }]);
-    expect(opArgs(call, 'limit')).toEqual([5]);
+  it('reads one part’s letters, up to the limit, clamped to one vault page', async () => {
+    mockGet.mockResolvedValueOnce({ items: [PART_LETTER] });
+    const rows = await listLettersForPart('p1', 500);
+    expect(mockGet).toHaveBeenCalledWith('/letters', { part_id: 'p1', limit: 100 });
     expect(rows).toEqual([
       {
         entryId: 'e1',
@@ -48,41 +45,29 @@ describe('listLettersForPart', () => {
   });
 
   it('drops a row that is not a letter it can label', async () => {
-    mockFake.on(table('entries'), { data: [PART_LETTER, { ...PART_LETTER, id: 'e2', letter_kind: 'to_the_moon' }], error: null });
+    mockGet.mockResolvedValueOnce({ items: [PART_LETTER, { ...PART_LETTER, id: 'e2', letter_kind: 'to_the_moon' }] });
     await expect(listLettersForPart('p1', 5)).resolves.toHaveLength(1);
   });
 
-  it('lists nothing for no data', async () => {
-    mockFake.on(table('entries'), { data: null, error: null });
-    await expect(listLettersForPart('p1', 5)).resolves.toEqual([]);
-  });
-
-  it('lists nothing while the database has no letter columns', async () => {
-    mockFake.on(table('entries'), { data: null, error: { message: 'column entries.letter_part_id does not exist', code: '42703' } });
-    await expect(listLettersForPart('p1', 5)).resolves.toEqual([]);
-  });
-
-  it('surfaces any other error', async () => {
-    mockFake.on(table('entries'), { data: null, error: { message: 'permission denied', code: '42501' } });
-    await expect(listLettersForPart('p1', 5)).rejects.toThrow('permission denied [code=42501]');
+  it('surfaces a vault refusal', async () => {
+    mockGet.mockRejectedValueOnce(new Error('vault_unavailable [code=503 details=vault_reads]'));
+    await expect(listLettersForPart('p1', 5)).rejects.toThrow('vault_unavailable');
   });
 
   it('does not read without a session', async () => {
-    mockFake.failSession(new Error('no session'));
+    mockSession.fail = new Error('no session');
     await expect(listLettersForPart('p1', 5)).rejects.toThrow('no session');
-    expect(mockFake.calls).toHaveLength(0);
+    expect(mockGet).not.toHaveBeenCalled();
   });
 });
 
 describe('listLettersForPerson', () => {
   it('matches the person by roster id', async () => {
-    mockFake.on(table('entries'), {
-      data: [{ ...PART_LETTER, letter_kind: 'to_person', letter_part_id: null, letter_person_id: 'm1', letter_addressee_name: 'Maya' }],
-      error: null,
+    mockGet.mockResolvedValueOnce({
+      items: [{ ...PART_LETTER, letter_kind: 'to_person', letter_part_id: null, letter_person_id: 'm1', letter_addressee_name: 'Maya' }],
     });
     const rows = await listLettersForPerson('m1', 3);
-    expect(opArgs(mockFake.calls[0], 'eq')).toEqual(['letter_person_id', 'm1']);
-    expect(opArgs(mockFake.calls[0], 'limit')).toEqual([3]);
+    expect(mockGet).toHaveBeenCalledWith('/letters', { person_id: 'm1', limit: 3 });
     expect(rows[0].letter).toEqual({ kind: 'to_person', personId: 'm1', name: 'Maya' });
   });
 });

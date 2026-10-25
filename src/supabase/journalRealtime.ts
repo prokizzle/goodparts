@@ -1,16 +1,14 @@
 /** Live entry status and prompt changes over Supabase Realtime. Split out of journal.ts (GOO-743); import from './journal'. */
 import { supabase, requireSupabaseSession } from './config';
-import { fromPostgrestError } from '../utils/errors';
 import { type EntryRow } from './mappers';
 import { loadEntryRowFromVault } from './journalEntryFeed';
-import { vaultReadsOn } from '../vault/vaultClient';
 
 /**
- * One subscription's handler for a change notice (GOO-1034): it hands on the payload's own row
- * while the app reads PostgREST, else the vault's opened copy, since the payload carries the
- * table's plaintext columns, which a sealed-only value leaves null. The notice is then a ping,
- * and the vault the read; a row the vault no longer has (deleted meanwhile) is dropped, and a
- * failed refetch goes to onError.
+ * One subscription's handler for a change notice (GOO-1034): the notice is a ping, and the vault
+ * the read. The payload's own row is never used: it carries the table's plaintext columns, which a
+ * sealed-only value leaves null, and since PR4 the app reads no journal content but the vault's
+ * opened copy. A row the vault no longer has (deleted meanwhile) is dropped, and a failed refetch
+ * goes to onError.
  *
  * Each notice starts its own vault read, and reads finish in any order. A read a later notice
  * overtook is dropped, outcome and all: the later read began after the later write, so its row is
@@ -21,13 +19,9 @@ function entryChangeHandler(
   entryId: string,
   onChange: (entry: EntryRow) => void,
   onError: ((reason: string) => void) | undefined,
-): (row: EntryRow) => void {
+): () => void {
   let noticesHeard = 0;
-  return (row) => {
-    if (!vaultReadsOn()) {
-      onChange(row);
-      return;
-    }
+  return () => {
     const notice = ++noticesHeard;
     const isLatest = () => notice === noticesHeard;
     void loadEntryRowFromVault(entryId).then(
@@ -67,7 +61,7 @@ export async function subscribeEntryStatus(
     .on(
       'postgres_changes',
       { event: 'UPDATE', schema: 'public', table: 'entries', filter: `id=eq.${entryId}` },
-      (payload) => handle(payload.new as EntryRow),
+      () => handle(),
     )
     .subscribe((status) => {
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
@@ -116,18 +110,11 @@ export async function subscribePrompts(
 
 /**
  * Current row for one entry — used to seed status before realtime delivers UPDATEs, and by the
- * pipeline and reflection watchers' polls. With the vault on it is the vault's opened copy
- * (GOO-1034): the direct select reads the plaintext `reflection`, which a sealed-only reflection
- * leaves null, so the seed and every poll would read "no reflection yet" for ever.
+ * pipeline and reflection watchers' polls. It is the vault's opened copy (GOO-1034): a direct
+ * select would read the plaintext `reflection`, which a sealed-only reflection leaves null, so the
+ * seed and every poll would read "no reflection yet" for ever.
  */
 export async function getEntryStatus(entryId: string): Promise<EntryRow | null> {
   await requireSupabaseSession();
-  if (vaultReadsOn()) return loadEntryRowFromVault(entryId);
-  const { data, error } = await supabase
-    .from('entries')
-    .select('id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,reflection,created_at,updated_at')
-    .eq('id', entryId)
-    .maybeSingle();
-  if (error) throw fromPostgrestError(error);
-  return (data as EntryRow | null) ?? null;
+  return loadEntryRowFromVault(entryId);
 }

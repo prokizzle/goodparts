@@ -1,13 +1,16 @@
-/** Entries: submitting takes (text and audio), the entry-audio upload, listing entries, reanalyzing. Split out of journal.ts (GOO-743); import from './journal'. */
-import * as Sentry from '@sentry/react-native';
+/**
+ * Entries: submitting takes (text and audio), the entry-audio upload, listing entries, reanalyzing.
+ * Split out of journal.ts (GOO-743); import from './journal'. A submit goes through the vault, which
+ * seals the take before the submit RPC sees it (GOO-1034); the direct submit RPC calls, with their
+ * fallback for a database without the letter RPCs, are gone (PR4).
+ */
 import { supabase, requireSupabaseSession } from './config';
-import { SESSION_MISMATCH, withExpectedCaller } from './expectedCaller';
+import { SESSION_MISMATCH } from './expectedCaller';
 import { letterRpcArgs } from './letterRpcArgs';
-import { isMissingRpcError } from './schemaErrors';
 import { fromPostgrestError } from '../utils/errors';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
 import type { UnsentLetterAddressee } from '../services/unsentLetterAddressee';
-import { vaultPost, vaultWritesOn } from '../vault/vaultClient';
+import { vaultPost } from '../vault/vaultClient';
 
 /** The letter fields of a vault submit body (worker vault/writes.ts LETTER_KEYS), from the RPC's arguments. */
 function letterBody(addressee: UnsentLetterAddressee | null | undefined): Record<string, unknown> {
@@ -30,41 +33,19 @@ export {
   loadLivedTakes,
   loadMoreEntries,
   reanalyzeEntry,
-  writtenInFilter,
   type WrittenRange,
 } from './journalEntryFeed';
 
 /** What a submit may carry beyond its positional arguments. */
 export interface SubmitEntryOptions {
   /**
-   * Who the take is addressed to when it is an unsent letter (GOO-786). Present, the submit goes
-   * to the letter RPC; absent or null, the request is exactly what it was before letters existed.
+   * Who the take is addressed to when it is an unsent letter (GOO-786). Present, the vault sends
+   * the submit to the letter RPC; absent or null, the request is exactly what it was before letters
+   * existed.
    */
   addressee?: UnsentLetterAddressee | null;
 }
 
-type RpcResult = { data: unknown; error: { message: string; code?: string | null } | null };
-
-/**
- * Send a letter take through its letter RPC, and fall back to the plain one when the database has
- * not run the letter migration yet (PGRST202/42883): the take is saved, as a plain take, rather
- * than failed over metadata. The migration applies on merge, so the window is minutes.
- */
-async function withLetterFallback(
-  flow: string,
-  letter: () => PromiseLike<RpcResult>,
-  plain: () => PromiseLike<RpcResult>,
-): Promise<RpcResult> {
-  const first = await letter();
-  if (!first.error || !isMissingRpcError(first.error)) return first;
-  Sentry.addBreadcrumb({
-    category: 'submit',
-    level: 'warning',
-    message: 'letter RPC missing; saving the take without its addressee',
-    data: { flow, code: first.error.code },
-  });
-  return plain();
-}
 /** Server-side admit: gate + atomic create + enqueue. Returns the new entry id. */
 export async function submitEntry(
   transcript: string,
@@ -92,65 +73,16 @@ export async function submitEntry(
   const trimmed = transcript.trim();
   if (trimmed.length === 0) throw new Error('Cannot submit an empty entry');
   await requireSupabaseSession();
-  if (vaultWritesOn()) {
-    // One route for a take and a letter (GOO-1034 PR3); the vault picks the RPC by the letter fields.
-    return vaultSubmit('/entries', {
-      transcript: trimmed,
-      audio_duration: audioDuration ?? null,
-      prompt_id: promptId ?? null,
-      client_key: clientKey ?? null,
-      subject_kind: subject?.kind ?? null,
-      subject_id: subject?.id ?? null,
-      ...letterBody(options?.addressee),
-    }, expectedUid);
-  }
-  // Answering a prompt: the RPC stores entries.prompt_id and flips the prompt to
-  // 'answered' (retires it from suggest-prompts); the worker uses it as analysis
-  // context. Omitted/null = a plain, prompt-less entry.
-  // p_client_key is omitted entirely when absent rather than sent as null. p_client_key
-  // has NO default, deliberately, so omitting the property is what selects the 3-arg
-  // form — the pre-key behaviour, and the only form an old database would have.
-  //
-  // The subject columns landed on the 6-arg signature, whose p_client_key still has no
-  // default. So sending a subject WITHOUT a client key would match neither overload —
-  // the 3-arg form has no subject parameters and the 6-arg form would be missing a
-  // required one — and Postgres would reject the call outright. When there is a subject
-  // to store, send p_client_key explicitly (null is fine; the server treats an empty key
-  // as "no idempotency key" exactly as an omitted one) so the 6-arg form is selected.
-  const plain = () => withExpectedCaller(
-    supabase.rpc('submit_entry', {
-      p_transcript: trimmed,
-      p_audio_duration: audioDuration ?? null,
-      p_prompt_id: promptId ?? null,
-      ...(clientKey ? { p_client_key: clientKey } : {}),
-      ...(subject
-        ? { p_client_key: clientKey ?? null, p_subject_kind: subject.kind, p_subject_id: subject.id }
-        : {}),
-    }),
-    expectedUid,
-  );
-  // A letter (GOO-786) goes to submit_letter_entry, which has one signature and no overloads:
-  // every argument up to the letter's is sent by name, nulls included.
-  const addressee = options?.addressee;
-  const { data, error } = addressee
-    ? await withLetterFallback('submitEntry', () => withExpectedCaller(
-      supabase.rpc('submit_letter_entry', {
-        p_transcript: trimmed,
-        p_audio_duration: audioDuration ?? null,
-        p_prompt_id: promptId ?? null,
-        p_client_key: clientKey ?? null,
-        p_subject_kind: subject?.kind ?? null,
-        p_subject_id: subject?.id ?? null,
-        ...letterRpcArgs(addressee),
-      }),
-      expectedUid,
-    ), plain)
-    : await plain();
-  if (error) throw fromPostgrestError(error);
-  if (typeof data !== 'string' || data.length === 0) {
-    throw new Error('submit_entry returned an unexpected response');
-  }
-  return data;
+  // One route for a take and a letter (GOO-1034 PR3); the vault picks the RPC by the letter fields.
+  return vaultSubmit('/entries', {
+    transcript: trimmed,
+    audio_duration: audioDuration ?? null,
+    prompt_id: promptId ?? null,
+    client_key: clientKey ?? null,
+    subject_kind: subject?.kind ?? null,
+    subject_id: subject?.id ?? null,
+    ...letterBody(options?.addressee),
+  }, expectedUid);
 }
 
 /** A signed upload target for one `entry-audio` object: where to PUT the file
@@ -275,44 +207,12 @@ export async function submitAudioEntry(
     throw new Error('Cannot submit an entry without a storage path');
   }
   await requireSupabaseSession();
-  if (vaultWritesOn()) {
-    return vaultSubmit('/entries/audio', {
-      storage_path: objectPath,
-      audio_duration: audioDuration ?? null,
-      prompt_id: promptId ?? null,
-      subject_kind: subject?.kind ?? null,
-      subject_id: subject?.id ?? null,
-      ...letterBody(options?.addressee),
-    }, expectedUid);
-  }
-  // Every parameter after p_storage_path has a default here, so unlike submit_entry
-  // there is only one overload and adding the subject cannot change which one is called.
-  const plain = () => withExpectedCaller(
-    supabase.rpc('submit_audio_entry', {
-      p_storage_path: objectPath,
-      p_audio_duration: audioDuration ?? null,
-      p_prompt_id: promptId ?? null,
-      ...(subject ? { p_subject_kind: subject.kind, p_subject_id: subject.id } : {}),
-    }),
-    expectedUid,
-  );
-  const addressee = options?.addressee;
-  const { data, error } = addressee
-    ? await withLetterFallback('submitAudioEntry', () => withExpectedCaller(
-      supabase.rpc('submit_audio_letter_entry', {
-        p_storage_path: objectPath,
-        p_audio_duration: audioDuration ?? null,
-        p_prompt_id: promptId ?? null,
-        p_subject_kind: subject?.kind ?? null,
-        p_subject_id: subject?.id ?? null,
-        ...letterRpcArgs(addressee),
-      }),
-      expectedUid,
-    ), plain)
-    : await plain();
-  if (error) throw fromPostgrestError(error);
-  if (typeof data !== 'string' || data.length === 0) {
-    throw new Error('submit_audio_entry returned an unexpected response');
-  }
-  return data;
+  return vaultSubmit('/entries/audio', {
+    storage_path: objectPath,
+    audio_duration: audioDuration ?? null,
+    prompt_id: promptId ?? null,
+    subject_kind: subject?.kind ?? null,
+    subject_id: subject?.id ?? null,
+    ...letterBody(options?.addressee),
+  }, expectedUid);
 }

@@ -1,12 +1,12 @@
-/** Editing the library: renaming, deleting and merging parts and people, and undoing a merge. Split out of journal.ts (GOO-743); import from './journal'. */
+/** Editing the library: renaming, deleting and merging parts and people, and undoing a merge. Split out of journal.ts (GOO-743); import from './journal'.
+ *  Every edit goes through the vault (GOO-1034 PR4): the name edits' RPCs take sealed forms only
+ *  the vault can make. The go-deeper consent calls stay direct: they carry no journal text. */
 import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
-import { isMissingRpcError } from './schemaErrors';
 import { fromPostgrestError } from '../utils/errors';
-import { PersonDeleteUnavailableError } from '../services/personDeleteAvailability';
 import { parseDepthConsentStatus, type DepthConsentStatus } from '../data/depthConsent';
 import { notifyDepthConsentChanged } from '../data/depthConsentChanged';
-import { vaultGet, vaultPost, vaultReadsOn, vaultWritesOn } from '../vault/vaultClient';
+import { vaultGet, vaultPost } from '../vault/vaultClient';
 
 /** The id a vault edit answers with, in the RPC's own error wording when it is not one. */
 async function vaultEditId(path: string, body: Record<string, unknown>, rpc: string, expectedUid?: string | null): Promise<string> {
@@ -90,9 +90,7 @@ export async function suggestPartNames(
  *  RPC does NOT mutate and returns collision info so the UI can offer a merge. */
 export async function renamePart(partId: string, name: string): Promise<RenamePartResult> {
   await requireSupabaseSession();
-  const data = vaultWritesOn()
-    ? await vaultPost<unknown>(`/parts/${partId}/rename`, { name })
-    : await renameThroughRpc('rename_part', { p_part_id: partId, p_name: name });
+  const data = await vaultPost<unknown>(`/parts/${partId}/rename`, { name });
   const row = (Array.isArray(data) ? data[0] : data) as
     | { id: string; canonical_name: string; collision: boolean; collision_part_id: string | null }
     | undefined;
@@ -107,41 +105,19 @@ export async function renamePart(partId: string, name: string): Promise<RenamePa
   };
 }
 
-async function renameThroughRpc(rpc: 'rename_part' | 'rename_person', args: Record<string, string>): Promise<unknown> {
-  const { data, error } = await supabase.rpc(rpc, args);
-  if (error) throw fromPostgrestError(error);
-  return data;
-}
-
 /** Delete a part. entry_parts history survives (FK SET NULL); relationships cascade. */
 export async function deletePart(partId: string): Promise<void> {
   await requireSupabaseSession();
-  if (vaultWritesOn()) {
-    await vaultPost(`/parts/${partId}/delete`);
-    return;
-  }
-  const { error } = await supabase.rpc('delete_part', { p_part_id: partId });
-  if (error) throw fromPostgrestError(error);
+  await vaultPost(`/parts/${partId}/delete`);
 }
 
 /** Delete a person (GOO-1041): the row and its links to entries; what was written stays. Pinned to
  *  `expectedUid` like the other destructive library RPCs. A missing or another account's person
- *  raises `person_not_found` (P0002). A database without the function throws
- *  PersonDeleteUnavailableError, so the caller can hide the action instead of showing an error. */
+ *  raises `person_not_found` (P0002). A vault that answers has the function, so this never throws
+ *  PersonDeleteUnavailableError: that was the direct path's answer from a database without it. */
 export async function deletePerson(personId: string, expectedUid?: string | null): Promise<void> {
   await requireSupabaseSession();
-  if (vaultWritesOn()) {
-    // A vault that answers has the function: the unavailable case belongs to the direct path.
-    await vaultPost(`/persons/${personId}/delete`, {}, expectedUid);
-    return;
-  }
-  const { error } = await withExpectedCaller(
-    supabase.rpc('delete_person', { p_person_id: personId }),
-    expectedUid,
-  );
-  if (!error) return;
-  if (isMissingRpcError(error)) throw new PersonDeleteUnavailableError();
-  throw fromPostgrestError(error);
+  await vaultPost(`/persons/${personId}/delete`, {}, expectedUid);
 }
 
 /** Fold `secondaryId` into `primaryId` (the survivor). Optional merged name/desc.
@@ -154,22 +130,12 @@ export async function mergeParts(
   expectedUid?: string | null,
 ): Promise<string> {
   await requireSupabaseSession();
-  if (vaultWritesOn()) {
-    return vaultEditId(
-      `/parts/${primaryId}/merge`,
-      { secondary_id: secondaryId, name: name ?? null, description: description ?? null },
-      'merge_parts',
-      expectedUid,
-    );
-  }
-  const { data, error } = await withExpectedCaller(supabase.rpc('merge_parts', {
-    p_primary_part_id: primaryId,
-    p_secondary_part_id: secondaryId,
-    p_name: name ?? null,
-    p_description: description ?? null,
-  }), expectedUid);
-  if (error) throw fromPostgrestError(error);
-  return requireRpcId(data, 'merge_parts');
+  return vaultEditId(
+    `/parts/${primaryId}/merge`,
+    { secondary_id: secondaryId, name: name ?? null, description: description ?? null },
+    'merge_parts',
+    expectedUid,
+  );
 }
 
 /** Result of rename_person. `collision` = the new name maps to a DIFFERENT existing
@@ -191,9 +157,7 @@ export interface RenamePersonResult {
  *  row instead of minting a duplicate (GOO-346). */
 export async function renamePerson(personId: string, name: string): Promise<RenamePersonResult> {
   await requireSupabaseSession();
-  const data = vaultWritesOn()
-    ? await vaultPost<unknown>(`/persons/${personId}/rename`, { name })
-    : await renameThroughRpc('rename_person', { p_person_id: personId, p_name: name });
+  const data = await vaultPost<unknown>(`/persons/${personId}/rename`, { name });
   const row = (Array.isArray(data) ? data[0] : data) as
     | { id: string; canonical_name: string; collision: boolean; collision_person_id: string | null }
     | undefined;
@@ -219,18 +183,8 @@ export async function updatePersonRelationship(
   relationship: string | null,
 ): Promise<{ id: string; relationship: string | null; setBy: string }> {
   await requireSupabaseSession();
-  let data: unknown;
-  if (vaultWritesOn()) {
-    // The vault answers with the row opened (`person`), the relationship sealed or not.
-    data = (await vaultPost<{ person: unknown }>(`/persons/${personId}/relationship`, { relationship })).person;
-  } else {
-    const answer = await supabase.rpc('update_person_relationship', {
-      p_person_id: personId,
-      p_relationship: relationship,
-    });
-    if (answer.error) throw fromPostgrestError(answer.error);
-    data = answer.data;
-  }
+  // The vault answers with the row opened (`person`), the relationship sealed or not.
+  const data = (await vaultPost<{ person: unknown }>(`/persons/${personId}/relationship`, { relationship })).person;
   const row = (Array.isArray(data) ? data[0] : data) as
     | { id?: unknown; relationship?: unknown; relationship_set_by?: unknown }
     | undefined;
@@ -245,13 +199,7 @@ export async function updatePersonRelationship(
 }
 export async function mergePersons(primaryId: string, secondaryId: string, expectedUid?: string | null): Promise<string> {
   await requireSupabaseSession();
-  if (vaultWritesOn()) return vaultEditId(`/persons/${primaryId}/merge`, { secondary_id: secondaryId }, 'merge_persons', expectedUid);
-  const { data, error } = await withExpectedCaller(supabase.rpc('merge_persons', {
-    p_primary_person_id: primaryId,
-    p_secondary_person_id: secondaryId,
-  }), expectedUid);
-  if (error) throw fromPostgrestError(error);
-  return requireRpcId(data, 'merge_persons');
+  return vaultEditId(`/persons/${primaryId}/merge`, { secondary_id: secondaryId }, 'merge_persons', expectedUid);
 }
 
 /** The most recent still-undoable merge whose survivor is `primaryId`, or null.
@@ -263,23 +211,11 @@ export interface UndoableMerge {
 
 export async function getUndoableMerge(primaryId: string): Promise<UndoableMerge | null> {
   await requireSupabaseSession();
-  if (vaultReadsOn()) {
-    const { merge } = await vaultGet<{ merge: { merge_id?: unknown; secondary_name?: unknown } | null }>(
-      `/parts/${primaryId}/undoable-merge`,
-    );
-    if (!merge || typeof merge.merge_id !== 'string') return null;
-    return { mergeId: merge.merge_id, secondaryName: typeof merge.secondary_name === 'string' ? merge.secondary_name : '' };
-  }
-  const { data, error } = await supabase.rpc('get_undoable_merge', { p_primary_part_id: primaryId });
-  if (error) throw fromPostgrestError(error);
-  const row = (Array.isArray(data) ? data[0] : data) as
-    | { merge_id?: unknown; secondary_name?: unknown }
-    | undefined;
-  if (!row || typeof row.merge_id !== 'string') return null;
-  return {
-    mergeId: row.merge_id,
-    secondaryName: typeof row.secondary_name === 'string' ? row.secondary_name : '',
-  };
+  const { merge } = await vaultGet<{ merge: { merge_id?: unknown; secondary_name?: unknown } | null }>(
+    `/parts/${primaryId}/undoable-merge`,
+  );
+  if (!merge || typeof merge.merge_id !== 'string') return null;
+  return { mergeId: merge.merge_id, secondaryName: typeof merge.secondary_name === 'string' ? merge.secondary_name : '' };
 }
 
 /** Reverse a merge (GOO-312): restores both parts to their pre-merge state.
@@ -287,10 +223,7 @@ export async function getUndoableMerge(primaryId: string): Promise<UndoableMerge
  *  refuses with session_mismatch when the session moved to another account (GOO-1134). */
 export async function undoMerge(mergeId: string, expectedUid?: string | null): Promise<string> {
   await requireSupabaseSession();
-  if (vaultWritesOn()) return vaultEditId(`/part-merges/${mergeId}/undo`, {}, 'undo_merge', expectedUid);
-  const { data, error } = await withExpectedCaller(supabase.rpc('undo_merge', { p_merge_id: mergeId }), expectedUid);
-  if (error) throw fromPostgrestError(error);
-  return requireRpcId(data, 'undo_merge');
+  return vaultEditId(`/part-merges/${mergeId}/undo`, {}, 'undo_merge', expectedUid);
 }
 
 /** A part's go-deeper consent (GOO-745). 'not_yet' where nothing was ever recorded. */

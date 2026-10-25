@@ -6,25 +6,15 @@
 import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
 import { fromPostgrestError } from '../utils/errors';
-import { vaultPost, vaultWritesOn } from '../vault/vaultClient';
+import { vaultPost } from '../vault/vaultClient';
 
 /** Keeps the suggestion as a part, under `name` when given, and resolves the part's id. */
 export async function confirmPartSuggestion(suggestionId: string, name?: string): Promise<string> {
   const uid = await requireSupabaseSession();
-  const data = vaultWritesOn()
-    ? (await vaultPost<{ id: unknown }>(`/part-suggestions/${suggestionId}/confirm`, { name: name ?? null }, uid)).id
-    : await confirmThroughRpc(suggestionId, name ?? null, uid);
-  if (typeof data !== 'string') throw new Error('confirm_part_suggestion returned no part id');
-  return data;
-}
-
-async function confirmThroughRpc(suggestionId: string, name: string | null, uid: string): Promise<unknown> {
-  const { data, error } = await withExpectedCaller(
-    supabase.rpc('confirm_part_suggestion', { p_suggestion_id: suggestionId, p_name: name }),
-    uid,
-  );
-  if (error) throw fromPostgrestError(error);
-  return data;
+  // Through the vault, which seals the rename (GOO-1034); the direct RPC call is gone (PR4).
+  const { id } = await vaultPost<{ id: unknown }>(`/part-suggestions/${suggestionId}/confirm`, { name: name ?? null }, uid);
+  if (typeof id !== 'string') throw new Error('confirm_part_suggestion returned no part id');
+  return id;
 }
 
 async function dismiss(rpc: 'dismiss_part_suggestion' | 'dismiss_part_suggestion_run', args: Record<string, string>): Promise<void> {

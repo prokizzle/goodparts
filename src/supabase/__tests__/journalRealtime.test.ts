@@ -1,8 +1,9 @@
 /**
- * Live entry status and prompt changes (src/supabase/journalRealtime.ts, GOO-743). Only the
- * Supabase client is faked; the channel's status callback and change handlers are driven by hand.
+ * Live entry status and prompt changes (src/supabase/journalRealtime.ts, GOO-743). The Supabase
+ * client and the vault's GET are faked; the channel's status callback and change handlers are
+ * driven by hand. vaultReads.test.ts holds the refetch ordering.
  */
-import { createFakeSupabase, table, opArgs, type FakeChannel } from './fakeSupabaseClient';
+import { createFakeSupabase, type FakeChannel } from './fakeSupabaseClient';
 
 const mockFake = createFakeSupabase();
 jest.mock('../config', () => ({
@@ -12,6 +13,11 @@ jest.mock('../config', () => ({
   },
   requireSupabaseSession: () => mockFake.requireSession(),
 }));
+const mockGet = jest.fn();
+jest.mock('../../vault/vaultClient', () => ({
+  ...jest.requireActual('../../vault/vaultClient'),
+  vaultGet: (...args: unknown[]) => mockGet(...args),
+}));
 
 import { subscribeEntryStatus, subscribePrompts, getEntryStatus } from '../journalRealtime';
 
@@ -19,6 +25,7 @@ let warn: jest.SpyInstance;
 
 beforeEach(() => {
   mockFake.reset();
+  mockGet.mockReset();
   warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
@@ -38,7 +45,7 @@ describe('subscribeEntryStatus', () => {
     expect(mockFake.channels).toHaveLength(0);
   });
 
-  it("listens for UPDATEs to this entry's row and hands the new row to onChange", async () => {
+  it("listens for UPDATEs to this entry's row and refetches it from the vault, never handing on the payload", async () => {
     const onChange = jest.fn();
     await subscribeEntryStatus('e1', onChange);
     const channel = onlyChannel();
@@ -50,9 +57,12 @@ describe('subscribeEntryStatus', () => {
       table: 'entries',
       filter: 'id=eq.e1',
     });
-    const row = { id: 'e1', status: 'enriched' };
-    channel.listeners[0].handler({ new: row, old: {} });
-    expect(onChange).toHaveBeenCalledWith(row);
+    const opened = { id: 'e1', status: 'enriched', reflection: 'opened' };
+    mockGet.mockResolvedValueOnce({ entry: opened });
+    channel.listeners[0].handler({ new: { id: 'e1', status: 'enriched', reflection: null }, old: {} });
+    await new Promise(process.nextTick);
+    expect(mockGet).toHaveBeenCalledWith('/entries/e1');
+    expect(onChange).toHaveBeenCalledWith(opened);
   });
 
   it('gives every subscription a fresh topic, so re-subscribing the same entry never reuses a subscribed channel', async () => {
@@ -159,34 +169,19 @@ describe('subscribePrompts', () => {
 });
 
 describe('getEntryStatus', () => {
-  it('reads the one entry row without the part embed', async () => {
+  it("reads the vault's opened copy of the one entry, and a 404 as null", async () => {
     const row = { id: 'e1', status: 'transcribing' };
-    mockFake.on(table('entries'), { data: row, error: null });
+    mockGet.mockResolvedValueOnce({ entry: row });
     await expect(getEntryStatus('e1')).resolves.toEqual(row);
-    expect(mockFake.calls).toHaveLength(1);
-    const call = mockFake.calls[0];
-    expect(opArgs(call, 'select')?.[0]).not.toContain('entry_parts');
-    expect(opArgs(call, 'eq')).toEqual(['id', 'e1']);
-    expect(call.ops.map(([m]) => m)).toContain('maybeSingle');
-  });
-
-  it('resolves null when the entry does not exist (or is not visible under RLS)', async () => {
+    expect(mockGet).toHaveBeenCalledWith('/entries/e1');
+    mockGet.mockRejectedValueOnce(new Error('not_found [code=404]'));
     await expect(getEntryStatus('missing')).resolves.toBeNull();
-  });
-
-  it('resolves null rather than undefined when the payload is missing', async () => {
-    mockFake.on(table('entries'), { error: null });
-    await expect(getEntryStatus('e1')).resolves.toBeNull();
-  });
-
-  it('surfaces a read error', async () => {
-    mockFake.on(table('entries'), { data: null, error: { message: 'boom', code: 'PGRST301' } });
-    await expect(getEntryStatus('e1')).rejects.toThrow('boom [code=PGRST301]');
+    expect(mockFake.calls).toHaveLength(0);
   });
 
   it('does not query without a session', async () => {
     mockFake.failSession(new Error('no session'));
     await expect(getEntryStatus('e1')).rejects.toThrow('no session');
-    expect(mockFake.calls).toHaveLength(0);
+    expect(mockGet).not.toHaveBeenCalled();
   });
 });

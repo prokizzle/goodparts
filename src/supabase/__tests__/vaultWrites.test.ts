@@ -1,9 +1,8 @@
 /**
- * The write modules with the vault on (GOO-1034 PR3): each posts the RPC's arguments to the vault
- * route in the route's body shape, pins the write to the account it belongs to, and reads the
- * answer as the direct path reads the RPC's. With vault_writes off, every write calls its RPC as
- * before and nothing goes to the vault (the last block here; the modules' own tests hold the
- * direct path's detail).
+ * The write modules (GOO-1034 PR3): each posts the RPC's arguments to the vault route in the
+ * route's body shape, pins the write to the account it belongs to, and reads the answer as the
+ * RPC's was read. The vault is the only path (PR4): with vault_writes off, every write is refused
+ * as unavailable and no RPC is called in its place (the last block here).
  */
 import { createFakeSupabase } from './fakeSupabaseClient';
 
@@ -19,10 +18,11 @@ jest.mock('../../services/collectionGrant', () => ({
   requireCollectionGrant: jest.fn().mockResolvedValue(undefined),
   serverGrantRefusalOr: (error: unknown) => error,
 }));
-const mockVault = { on: true, post: jest.fn() };
+const mockSwitches = { on: true };
+jest.mock('../../services/killSwitches', () => ({ isFeatureOn: () => mockSwitches.on }));
+const mockVault = { post: jest.fn() };
 jest.mock('../../vault/vaultClient', () => ({
   ...jest.requireActual('../../vault/vaultClient'),
-  vaultWritesOn: () => mockVault.on,
   vaultPost: (...args: unknown[]) => mockVault.post(...args),
 }));
 
@@ -44,13 +44,13 @@ import {
 
 beforeEach(() => {
   mockFake.reset();
-  mockVault.on = true;
+  mockSwitches.on = true;
   mockVault.post.mockReset();
 });
 
 afterEach(() => {
-  // Every vault branch goes through the vault alone: no RPC beside it.
-  if (mockVault.on) expect(mockFake.calls).toEqual([]);
+  // Every write goes through the vault alone: no RPC beside it, or in its place.
+  expect(mockFake.calls).toEqual([]);
 });
 
 describe('entries', () => {
@@ -204,60 +204,41 @@ describe('the edits', () => {
 });
 
 describe('with vault_writes off', () => {
-  const rpcAnswers: Record<string, unknown> = {
-    submit_entry: 'e1',
-    submit_audio_entry: 'e2',
-    create_visit: 'v1',
-    resolve_prompt: 1,
-    confirm_part_suggestion: 'p9',
-    import_entries: 'b1',
-    rename_part: [{ id: 'p1', canonical_name: 'the guard', collision: false, collision_part_id: null }],
-    rename_person: [{ id: 'm1', canonical_name: 'kai', collision: false, collision_person_id: null }],
-    merge_parts: 'p1',
-    merge_persons: 'm1',
-    undo_merge: 'p2',
-    update_person_relationship: [{ id: 'm1', relationship: 'friend', relationship_set_by: 'user' }],
-  };
-
+  const ORIGINAL_URL = process.env.EXPO_PUBLIC_VAULT_URL;
   beforeEach(() => {
-    mockVault.on = false;
-    mockFake.on((call) => call.kind === 'rpc', (call) => ({ data: rpcAnswers[call.target] ?? null, error: null }));
+    process.env.EXPO_PUBLIC_VAULT_URL = 'https://worker.example.test/vault/v1';
+    mockSwitches.on = false;
+    mockVault.post.mockImplementation(jest.requireActual('../../vault/vaultClient').vaultPost);
+    global.fetch = jest.fn() as unknown as typeof fetch;
+  });
+  afterAll(() => {
+    if (ORIGINAL_URL === undefined) delete process.env.EXPO_PUBLIC_VAULT_URL;
+    else process.env.EXPO_PUBLIC_VAULT_URL = ORIGINAL_URL;
   });
 
-  it('calls each write RPC as before and posts nothing to the vault', async () => {
-    await expect(submitEntry('five words make a take', 12, null, 'job-1', null, 'uid-a')).resolves.toBe('e1');
-    await expect(submitAudioEntry('u/key.wav', 30, null, null, 'uid-a')).resolves.toBe('e2');
-    await expect(createPartVisit({
-      partId: 'p1', promptId: 'q1', startedAt: 's', completedAt: 'c', stance: 'curious', note: null, clientKey: 'k1',
-    }, 'uid-a')).resolves.toBe('v1');
-    await expect(resolvePrompt('q1', 'dismissed', 'uid-a')).resolves.toBeUndefined();
-    await expect(confirmPartSuggestion('s1', 'The Planner')).resolves.toBe('p9');
-    await expect(importJournalEntries({ sourceKind: 'journal_export', entries: [], clientKey: 'ck', expectedUid: 'uid-a' })).resolves.toBe('b1');
-    await expect(renamePart('p1', 'The Guard')).resolves.toMatchObject({ id: 'p1', collision: false });
-    await expect(renamePerson('m1', 'Kai')).resolves.toMatchObject({ id: 'm1', collision: false });
-    await expect(deletePart('p1')).resolves.toBeUndefined();
-    await expect(deletePerson('m1', 'uid-a')).resolves.toBeUndefined();
-    await expect(mergeParts('p1', 'p2', 'Both', null, 'uid-a')).resolves.toBe('p1');
-    await expect(mergePersons('m1', 'm2', 'uid-a')).resolves.toBe('m1');
-    await expect(undoMerge('g1', 'uid-a')).resolves.toBe('p2');
-    await expect(updatePersonRelationship('m1', 'friend')).resolves.toEqual({ id: 'm1', relationship: 'friend', setBy: 'user' });
-
-    expect(mockVault.post).not.toHaveBeenCalled();
-    expect(mockFake.calls.filter((call) => call.kind === 'rpc').map((call) => call.target)).toEqual([
-      'submit_entry',
-      'submit_audio_entry',
-      'create_visit',
-      'resolve_prompt',
-      'confirm_part_suggestion',
-      'import_entries',
-      'rename_part',
-      'rename_person',
-      'delete_part',
-      'delete_person',
-      'merge_parts',
-      'merge_persons',
-      'undo_merge',
-      'update_person_relationship',
-    ]);
+  it('refuses every write as unavailable, and calls no RPC in its place', async () => {
+    const writes: (() => Promise<unknown>)[] = [
+      () => submitEntry('five words make a take', 12, null, 'job-1', null, 'uid-a'),
+      () => submitAudioEntry('u/key.wav', 30, null, null, 'uid-a'),
+      () => createPartVisit({
+        partId: 'p1', promptId: 'q1', startedAt: 's', completedAt: 'c', stance: 'curious', note: null, clientKey: 'k1',
+      }, 'uid-a'),
+      () => resolvePrompt('q1', 'dismissed', 'uid-a'),
+      () => confirmPartSuggestion('s1', 'The Planner'),
+      () => importJournalEntries({ sourceKind: 'journal_export', entries: [], clientKey: 'ck', expectedUid: 'uid-a' }),
+      () => renamePart('p1', 'The Guard'),
+      () => renamePerson('m1', 'Kai'),
+      () => deletePart('p1'),
+      () => deletePerson('m1', 'uid-a'),
+      () => mergeParts('p1', 'p2', 'Both', null, 'uid-a'),
+      () => mergePersons('m1', 'm2', 'uid-a'),
+      () => undoMerge('g1', 'uid-a'),
+      () => updatePersonRelationship('m1', 'friend'),
+    ];
+    for (const write of writes) {
+      await expect(write()).rejects.toThrow('vault_unavailable [code=503 details=vault_writes]');
+    }
+    expect(mockVault.post).toHaveBeenCalledTimes(writes.length);
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 });

@@ -1,24 +1,27 @@
 /**
- * The app's door to the vault (decision 031 step 13, GOO-1034 PR2): the worker routes under
- * EXPO_PUBLIC_VAULT_URL that read the journal with the caller's own session and open its sealed
- * values. Each read module asks `vaultReadsOn()` and, when it is on, calls the vault instead of
- * PostgREST; when it is off, nothing here is touched and the module reads as it always has.
+ * The app's only door to the journal (decision 031 step 13, GOO-1034): the worker routes under
+ * EXPO_PUBLIC_VAULT_URL that read and write the journal with the caller's own session and open its
+ * sealed values. Every journal read is a `vaultGet` and every journal write a `vaultPost`; the
+ * PostgREST paths they replaced are gone (GOO-1034 PR4), so no build that carries this code reads or
+ * writes a plaintext journal column.
  *
- * On means two things at once: the URL is set (the EAS project env sets it for production and
- * preview; a build without one has no vault) and the `vault_reads` kill switch is on. A missing
- * switch row reads as off (services/killSwitches.ts), so the flip is the server's to make and to
- * take back without an OTA. The write modules ask `vaultWritesOn()`, the same with `vault_writes`
- * (GOO-1034 PR3), so reads and writes flip apart.
+ * The vault is reachable when two things hold: the URL is set (the EAS project env sets it for
+ * production and preview) and the call's kill switch is on: `vault_reads` for a read, `vault_writes`
+ * for a write. Both switches read as on until the server says otherwise (services/killSwitches.ts),
+ * so a fresh install goes to the vault before its first switch read. When either fails the call is
+ * refused before anything leaves the phone with `vault_unavailable [code=503]`, the shape of the
+ * vault's own 503 when it cannot have the keys, so every caller already treats it as "not now": a
+ * screen shows its load failure and the transcription queue keeps the take to retry. The switches
+ * are kill switches now, not routes: switched off, the journal is unavailable, never read another way.
  *
  * Every call carries the session's own JWT and the expected-caller header the account-scoped RPCs
  * read (GOO-856). The vault forwards its caller's own uid to those RPCs, not this header, so the
  * account pin a write names (`expectedUid`, GOO-557) is checked twice. Here, against the session
  * whose token is sent: a session that moved to another account is refused with `session_mismatch`
- * before anything leaves the phone, as the server would refuse it on the PostgREST path. And in the
- * vault (GOO-1168), which refuses a POST whose header names another account than its token's with
- * 409 `account_mismatch`: the uid and the token are read in two steps, and a session that changed
- * between them is caught there. That answer is rethrown as `session_mismatch` (28000), so every
- * caller handles it as the server's own refusal.
+ * before anything leaves the phone. And in the vault (GOO-1168), which refuses a POST whose header
+ * names another account than its token's with 409 `account_mismatch`: the uid and the token are
+ * read in two steps, and a session that changed between them is caught there. That answer is
+ * rethrown as `session_mismatch` (28000), so every caller handles it as the server's own refusal.
  *
  * Any other error answer is `{error: code}`; it is rethrown in the shape the app's PostgREST
  * handling already reads (`<code> [code=<status>]`), so `isSessionMismatch` and the refusal
@@ -76,20 +79,35 @@ export function vaultBaseUrl(): string | null {
   return raw.replace(/\/+$/, '');
 }
 
-/** Whether the read modules go through the vault: a URL, and the switch on. */
-export function vaultReadsOn(): boolean {
-  return vaultBaseUrl() !== null && isFeatureOn('vault_reads');
+/** The kill switch a vault call is held to: `vault_reads` for a read, `vault_writes` for a write. */
+export type VaultSwitch = 'vault_reads' | 'vault_writes';
+
+/** What a vault call is refused with when the vault cannot be reached: the vault's own 503 shape. */
+export const VAULT_UNAVAILABLE = 'vault_unavailable';
+
+/** Whether a call held to `gate` may go to the vault: a URL, and the switch on. */
+export function vaultAvailable(gate: VaultSwitch): boolean {
+  return vaultBaseUrl() !== null && isFeatureOn(gate);
 }
 
-/** Whether the write modules go through the vault: a URL, and the `vault_writes` switch on. */
-export function vaultWritesOn(): boolean {
-  return vaultBaseUrl() !== null && isFeatureOn('vault_writes');
+/** True for the refusal a call gets when the vault is switched off or this build has no URL. */
+export function isVaultUnavailable(error: unknown): boolean {
+  return error instanceof Error && error.message.startsWith(`${VAULT_UNAVAILABLE} [code=503`);
+}
+
+/** The vault's base URL for a call held to `gate`, or the 503 refusal when it cannot be reached. */
+function requireVault(gate: VaultSwitch): string {
+  const base = vaultBaseUrl();
+  if (base === null || !isFeatureOn(gate)) {
+    throw fromPostgrestError({ message: VAULT_UNAVAILABLE, code: '503', details: gate });
+  }
+  return base;
 }
 
 /** The vault's keyset cursor for the feed (worker vault/cursor.ts): base64url JSON of the sort key. */
 export function createdCursorBefore(createdAt: string): string {
   // An all-zero id sorts before every real one, so this is exactly `created_at < createdAt`, which
-  // is what the PostgREST path asks (journalEntryFeed.ts loadMoreEntries).
+  // is what the feed's PostgREST read asked before GOO-1034 PR4 (journalEntryFeed.ts loadMoreEntries).
   const json = JSON.stringify({ k: 'c', c: createdAt, i: '00000000-0000-0000-0000-000000000000' });
   return base64Url(json);
 }
@@ -117,9 +135,7 @@ async function session(): Promise<{ uid: string; token: string }> {
   return { uid, token };
 }
 
-function url(path: string, params?: VaultParams): string {
-  const base = vaultBaseUrl();
-  if (base === null) throw new Error('vault: EXPO_PUBLIC_VAULT_URL is not set');
+function url(base: string, path: string, params?: VaultParams): string {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params ?? {})) {
     if (value === null || value === undefined) continue;
@@ -144,10 +160,11 @@ async function answer<T>(response: Response): Promise<T> {
   throw fromPostgrestError({ message: code, code: String(response.status), details: detail });
 }
 
-/** GET one vault route as the signed-in user. */
+/** GET one vault route as the signed-in user: a read, held to `vault_reads`. */
 export async function vaultGet<T>(path: string, params?: VaultParams): Promise<T> {
+  const base = requireVault('vault_reads');
   const { uid, token } = await session();
-  const response = await fetch(url(path, params), {
+  const response = await fetch(url(base, path, params), {
     method: 'GET',
     headers: { authorization: `Bearer ${token}`, [EXPECTED_CALLER_HEADER]: uid },
   });
@@ -160,12 +177,19 @@ export async function vaultGet<T>(path: string, params?: VaultParams): Promise<T
  * session is now another account's, with the code the server's own refusal carries (28000), so
  * every caller's handling of that refusal is unchanged. The expected-caller header names the uid
  * just held to that account (or the session's, for a write that names none), and the vault holds
- * the token to it (GOO-1168).
+ * the token to it (GOO-1168). A POST is a write, held to `vault_writes`, unless `gate` says it is a
+ * read (the export).
  */
-export async function vaultPost<T>(path: string, body: unknown = {}, expectedUid?: string | null): Promise<T> {
+export async function vaultPost<T>(
+  path: string,
+  body: unknown = {},
+  expectedUid?: string | null,
+  gate: VaultSwitch = 'vault_writes',
+): Promise<T> {
+  const base = requireVault(gate);
   const { uid, token } = await session();
   if (expectedUid && expectedUid !== uid) throw Object.assign(new Error(SESSION_MISMATCH), { code: '28000' });
-  const response = await fetch(url(path), {
+  const response = await fetch(url(base, path), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${token}`,

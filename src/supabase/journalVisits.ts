@@ -4,15 +4,13 @@
  *
  * Both kinds share the table and the RPCs. A self-finding practice (GOO-706) names no part and
  * takes no stance, because Self is not a part (decision 017); it may carry a label instead.
+ *
+ * Both RPCs are reached through the vault only (GOO-1034 PR4): the label and the note are sealed.
  */
-import * as Sentry from '@sentry/react-native';
-import { supabase, requireSupabaseSession } from './config';
-import { withExpectedCaller } from './expectedCaller';
-import { fromPostgrestError } from '../utils/errors';
-import { isMissingRpcError } from './schemaErrors';
+import { requireSupabaseSession } from './config';
 import { requireCollectionGrant, serverGrantRefusalOr } from '../services/collectionGrant';
 import type { PartStance } from '../data/partStances';
-import { vaultGet, vaultLimit, vaultPost, vaultReadsOn, vaultWritesOn } from '../vault/vaultClient';
+import { vaultGet, vaultLimit, vaultPost } from '../vault/vaultClient';
 
 /** One stored part Visit. `stance` is kept raw, so partStanceLabel decides what is shown. */
 export interface PartVisitRow {
@@ -72,16 +70,11 @@ async function createVisit(args: CreateVisitArgs, expectedUid: string | null): P
 
 async function sendVisit(args: CreateVisitArgs, expectedUid: string | null): Promise<string> {
   await requireSupabaseSession();
-  if (vaultWritesOn()) {
-    // The same fields without the RPC's p_ prefix (worker vault/writes.ts VISIT_KEYS); p_label stays
-    // out of a part Visit's body, as it stays out of its RPC call.
-    const body = Object.fromEntries(Object.entries(args).map(([key, value]) => [key.replace(/^p_/, ''), value]));
-    const { id } = await vaultPost<{ id: unknown }>('/visits', body, expectedUid);
-    return createVisitId(id);
-  }
-  const { data, error } = await withExpectedCaller(supabase.rpc('create_visit', args), expectedUid);
-  if (error) throw fromPostgrestError(error);
-  return createVisitId(data);
+  // The same fields without the RPC's p_ prefix (worker vault/writes.ts VISIT_KEYS); p_label stays
+  // out of a part Visit's body, as it stays out of its RPC call.
+  const body = Object.fromEntries(Object.entries(args).map(([key, value]) => [key.replace(/^p_/, ''), value]));
+  const { id } = await vaultPost<{ id: unknown }>('/visits', body, expectedUid);
+  return createVisitId(id);
 }
 
 /**
@@ -114,14 +107,8 @@ export async function createPartVisit(input: CreatePartVisitInput, expectedUid: 
  */
 export async function listPartVisits(partId: string, limit: number): Promise<PartVisitRow[]> {
   await requireSupabaseSession();
-  if (vaultReadsOn()) {
-    const { items } = await vaultGet<{ items: unknown[] }>('/visits', { part_id: partId, limit: vaultLimit(limit) });
-    return items.flatMap(toPartVisitRow);
-  }
-  const { data, error } = await supabase.rpc('list_visits', { p_part_id: partId, p_limit: limit });
-  if (error) throw fromPostgrestError(error);
-  if (!Array.isArray(data)) throw new Error('list_visits returned an unexpected response');
-  return data.flatMap(toPartVisitRow);
+  const { items } = await vaultGet<{ items: unknown[] }>('/visits', { part_id: partId, limit: vaultLimit(limit) });
+  return items.flatMap(toPartVisitRow);
 }
 
 type VisitKind = 'part' | 'self_finding';
@@ -214,8 +201,8 @@ export async function createSelfFindingVisit(
 
 /**
  * The recent practices, or `unavailable` when the server's list_visits cannot filter by kind.
- * There is no lossy fallback: an unfiltered read with a null part returns every Visit, so newer
- * part Visits could crowd every practice out of any window and the list would be wrong.
+ * Only the direct read could answer `unavailable`; the vault's always filters by kind, so since
+ * GOO-1034 PR4 the list is always `listed`. The variant stays for the screens that handle it.
  */
 export type SelfFindingVisitList =
   | { status: 'listed'; rows: SelfFindingVisitRow[] }
@@ -224,32 +211,13 @@ export type SelfFindingVisitList =
 /**
  * The newest self-finding practices, at most `limit`, in list_visits' order.
  *
- * Asks the server for that kind (p_kind, 20260926000011), so the limit counts practices and part
- * Visits cannot crowd them out. The migration applies on merge, before the OTA carrying this
- * bundle publishes. If it has not (it failed, or a build reaches a database without it), PostgREST
- * finds no function taking p_kind (isMissingRpcError): the list is `unavailable`, reported to
- * Sentry as a warning, and the screen hides it rather than showing a wrong one. Any other error
- * surfaces as it is.
+ * Asks the vault for that kind (list_visits' p_kind, 20260926000011), so the limit counts practices
+ * and part Visits cannot crowd them out. Any error surfaces as it is.
  */
 export async function listSelfFindingVisits(limit: number): Promise<SelfFindingVisitList> {
   await requireSupabaseSession();
-  if (vaultReadsOn()) {
-    // The vault's RPC always filters by kind (GOO-1034), so there is no `unavailable` on this path.
-    const { items } = await vaultGet<{ items: unknown[] }>('/visits', { kind: 'self_finding', limit: vaultLimit(limit) });
-    return { status: 'listed', rows: items.flatMap(toSelfFindingVisitRow).slice(0, limit) };
-  }
-  const { data, error } = await supabase.rpc('list_visits', { p_part_id: null, p_limit: limit, p_kind: 'self_finding' });
-  if (error) {
-    if (!isMissingRpcError(error)) throw fromPostgrestError(error);
-    Sentry.captureMessage('list_visits has no kind filter: recent practices hidden', {
-      level: 'warning',
-      tags: { flow: 'listSelfFindingVisits', reason: 'missing_rpc' },
-      extra: { code: error.code },
-    });
-    return { status: 'unavailable' };
-  }
-  if (!Array.isArray(data)) throw new Error('list_visits returned an unexpected response');
-  return { status: 'listed', rows: data.flatMap(toSelfFindingVisitRow).slice(0, limit) };
+  const { items } = await vaultGet<{ items: unknown[] }>('/visits', { kind: 'self_finding', limit: vaultLimit(limit) });
+  return { status: 'listed', rows: items.flatMap(toSelfFindingVisitRow).slice(0, limit) };
 }
 
 /** A list_visits row as a SelfFindingVisitRow, or nothing for a part Visit or a partial row. */

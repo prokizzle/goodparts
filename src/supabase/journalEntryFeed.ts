@@ -1,11 +1,15 @@
-/** Entry feed reads and reanalysis, separate from the submission and audio-storage adapter. */
+/**
+ * Entry feed reads and reanalysis, separate from the submission and audio-storage adapter. Every
+ * read of an entry's content goes through the vault (GOO-1034 PR4); the PostgREST select it
+ * replaced, with its fallbacks for databases older than the letter and delete-stamp columns, is
+ * gone. Only `loadLivedTakes`, which reads ids and times, still reads the table directly.
+ */
 import { supabase, requireSupabaseSession } from './config';
-import { isMissingDeleteStampColumnError, isMissingLetterColumnError } from './schemaErrors';
 import { fromPostgrestError } from '../utils/errors';
 import { rowToEntry, type EntryRow } from './mappers';
 import type { JournalEntry } from '../data/model';
 import type { LivedTake } from '../data/entryProvenance';
-import { createdCursorBefore, isVaultNotFound, vaultGet, vaultLimit, vaultList, vaultReadsOn } from '../vault/vaultClient';
+import { createdCursorBefore, isVaultNotFound, vaultGet, vaultLimit, vaultList } from '../vault/vaultClient';
 
 /**
  * One entry's row as the vault returns it (GOO-1034), opened: the same columns the feed select
@@ -29,56 +33,6 @@ async function loadFeedFromVault(limit: number, cursor: string | null = null): P
   return (await vaultList<EntryRow>('/entries', limit, cursor)).map(rowToEntry);
 }
 
-// entry_parts(parts(...)) embeds each entry's part roles so the role filter pills
-// can match paged-in entries (GOO-311). supabase-js infers the to-one `parts`
-// embed as an array; PostgREST returns a single object at runtime (entry_parts →
-// parts is many-to-one), which EntryRow models — hence the cast-through-unknown.
-// subject_kind/subject_id (GOO-375, 2026-08) predate the letter columns, so the fallback reads
-// them too. Home retires the day's part or person card answered today from them (GOO-910).
-// occurred_at/source (GOO-620, 2026-09) predate the letter columns too; the Insights tab counts
-// enriched takes by their effective day from them (GOO-1007).
-// client_submit_key/audio_object_key (2026-07) predate the letter columns too; a confirmed delete
-// links a held take to its entry by them (entryDeleteTakeLink, GOO-1040).
-const LEGACY_ENTRIES_SELECT =
-  'id,transcript,cleaned_transcript,status,analysis_error,title,mood_primary,themes,summary,reflection,created_at,updated_at,occurred_at,source,subject_kind,subject_id,client_submit_key,audio_object_key,entry_parts(parts(role_category,name))';
-/** The unsent letter's addressee (GOO-787), so the feed and entry detail can show it. */
-const LETTER_ENTRIES_SELECT = `${LEGACY_ENTRIES_SELECT},letter_kind,letter_part_id,letter_person_id,letter_addressee_name`;
-/**
- * The delete stamp (GOO-1040): a delete answered 'kept' leaves it, and the entry screen offers that
- * delete again once no withdrawal stands, whatever the frozen status reads (entryDeleteParked).
- * RLS limits the read to this account's own entries.
- */
-const ENTRIES_SELECT = `${LETTER_ENTRIES_SELECT},deleting_at`;
-
-type EntriesSelect = (columns: string) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
-
-/** The read to try next after `error`, or null when the error is not one a narrower read avoids. */
-function narrowerSelect(columns: string, error: unknown): string | null {
-  if (columns === ENTRIES_SELECT && isMissingDeleteStampColumnError(error)) return LETTER_ENTRIES_SELECT;
-  if (columns !== LEGACY_ENTRIES_SELECT && isMissingLetterColumnError(error)) return LEGACY_ENTRIES_SELECT;
-  return null;
-}
-
-/**
- * Reads entries with the letter columns and the delete stamp, stepping down only while the
- * database has not run the migration adding one (isMissingDeleteStampColumnError, then
- * isMissingLetterColumnError): the journal still loads, with no stamp or letter shown. Every other
- * error surfaces.
- */
-async function selectWithLetterFallback(select: EntriesSelect): Promise<unknown> {
-  let columns: string | null = ENTRIES_SELECT;
-  for (;;) {
-    const { data, error } = await select(columns);
-    if (!error) return data;
-    columns = narrowerSelect(columns, error);
-    if (columns === null) throw fromPostgrestError(error);
-  }
-}
-
-async function selectEntriesWithLetterFallback(select: EntriesSelect): Promise<JournalEntry[]> {
-  return ((await selectWithLetterFallback(select)) as unknown as EntryRow[]).map(rowToEntry);
-}
-
 /** entries.id is a uuid; anything else is not an entry, and Postgres would answer it with 22P02. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -91,26 +45,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function loadEntry(entryId: string): Promise<JournalEntry | null> {
   if (!UUID.test(entryId)) return null;
   await requireSupabaseSession();
-  if (vaultReadsOn()) {
-    const vaultRow = await loadEntryRowFromVault(entryId);
-    return vaultRow ? rowToEntry(vaultRow) : null;
-  }
-  const row = await selectWithLetterFallback((columns) =>
-    supabase.from('entries').select(columns).eq('id', entryId).maybeSingle(),
-  );
-  return row ? rowToEntry(row as unknown as EntryRow) : null;
+  const row = await loadEntryRowFromVault(entryId);
+  return row ? rowToEntry(row) : null;
 }
 
 export async function loadEntries(limit = 50): Promise<JournalEntry[]> {
   await requireSupabaseSession();
-  if (vaultReadsOn()) return loadFeedFromVault(limit);
-  return selectEntriesWithLetterFallback((columns) =>
-    supabase
-      .from('entries')
-      .select(columns)
-      .order('created_at', { ascending: false })
-      .limit(limit),
-  );
+  return loadFeedFromVault(limit);
 }
 
 /** Next page for the feed's infinite scroll: entries strictly older than the
@@ -119,15 +60,7 @@ export async function loadEntries(limit = 50): Promise<JournalEntry[]> {
  *  window the way an offset would. */
 export async function loadMoreEntries(beforeCreatedAt: string, limit = 20): Promise<JournalEntry[]> {
   await requireSupabaseSession();
-  if (vaultReadsOn()) return loadFeedFromVault(limit, createdCursorBefore(beforeCreatedAt));
-  return selectEntriesWithLetterFallback((columns) =>
-    supabase
-      .from('entries')
-      .select(columns)
-      .lt('created_at', beforeCreatedAt)
-      .order('created_at', { ascending: false })
-      .limit(limit),
-  );
+  return loadFeedFromVault(limit, createdCursorBefore(beforeCreatedAt));
 }
 
 /**
@@ -164,21 +97,6 @@ export interface WrittenRange {
 export const WRITTEN_IN_LIMIT = 20;
 
 /**
- * The PostgREST `or` filter for entries written inside `range`: a take by `created_at`, an import by
- * `occurred_at`, when its words were written (GOO-620). Each branch names its source: an import's
- * `created_at` is its admission, so one bulk import admitted inside the range would otherwise fill
- * the limit with rows pickAgoEcho then drops, and the take in the range would never be read.
- * `source` is `not null default 'take'`. Timestamps are quoted, since an unquoted value in a logic
- * tree may not hold a comma or a parenthesis.
- */
-export function writtenInFilter({ from, to }: WrittenRange): string {
-  const a = JSON.stringify(from.toISOString());
-  const b = JSON.stringify(to.toISOString());
-  return `and(source.eq.take,created_at.gte.${a},created_at.lt.${b}),`
-    + `and(source.eq.import,occurred_at.gte.${a},occurred_at.lt.${b})`;
-}
-
-/**
  * Finished entries written inside any of `ranges`, apart from the feed (GOO-766): the feed pages
  * newest-first, so an entry a month or a year old is rarely loaded. One read per range, so a busy
  * month cannot crowd a year-old entry out of the limit. A row two ranges return comes back once.
@@ -190,19 +108,9 @@ export async function loadEntriesWrittenIn(
   if (ranges.length === 0) return [];
   await requireSupabaseSession();
   const pages = await Promise.all(ranges.map((range) =>
-    vaultReadsOn()
-      // One page: the route takes no cursor, and the card reads WRITTEN_IN_LIMIT candidates at most.
-      ? vaultGet<{ items: EntryRow[] }>('/entries/written', { from: range.from.toISOString(), to: range.to.toISOString(), limit: vaultLimit(limit) })
-          .then((answer) => answer.items.map(rowToEntry))
-      : selectEntriesWithLetterFallback((columns) =>
-      supabase
-        .from('entries')
-        .select(columns)
-        .or(writtenInFilter(range))
-        .eq('status', 'enriched')
-        .order('created_at', { ascending: false })
-        .limit(limit),
-      )));
+    // One page: the route takes no cursor, and the card reads WRITTEN_IN_LIMIT candidates at most.
+    vaultGet<{ items: EntryRow[] }>('/entries/written', { from: range.from.toISOString(), to: range.to.toISOString(), limit: vaultLimit(limit) })
+      .then((answer) => answer.items.map(rowToEntry))));
   const byId = new Map(pages.flat().map((entry) => [entry.id, entry]));
   return [...byId.values()];
 }

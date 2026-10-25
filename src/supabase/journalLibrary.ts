@@ -1,6 +1,8 @@
-/** Reading parts, people, and where each appeared. Import from './journal'. */
-import { supabase, requireSupabaseSession } from './config';
-import { fromPostgrestError } from '../utils/errors';
+/**
+ * Reading parts, people, and where each appeared, through the vault, which opens their sealed
+ * values (GOO-1034). Import from './journal'.
+ */
+import { requireSupabaseSession } from './config';
 import {
   rowToPart,
   rowToMention,
@@ -8,9 +10,9 @@ import {
   type PersonRow,
 } from './mappers';
 import type { Part, Mention } from '../data/model';
-import { appearancesByWhenWritten, IMPORTED_ENTRY_SOURCE } from '../data/entryProvenance';
+import { appearancesByWhenWritten } from '../data/entryProvenance';
 import { rowToEntryFindings, type EntryFindings, type EntryFindingsRow } from './entryFindingsMapper';
-import { isVaultNotFound, vaultGet, vaultLimit, vaultList, vaultReadsOn } from '../vault/vaultClient';
+import { isVaultNotFound, vaultGet, vaultLimit, vaultList } from '../vault/vaultClient';
 
 /** One entry's detail from the vault, or null for a 404: its parts and people ride along as rows. */
 async function vaultEntryDetail(entryId: string): Promise<EntryDetailRows | null> {
@@ -27,7 +29,7 @@ interface EntryDetailRows {
   person_rows?: EntryPersonRow[] | null;
 }
 
-/** The vault's one row by id, mapped, or null for a 404 (the direct read's maybeSingle null). */
+/** The vault's one row by id, mapped, or null for a 404. */
 async function vaultOne<R, T>(path: string, key: string, map: (row: R) => T): Promise<T | null> {
   let answer: Record<string, R | undefined>;
   try {
@@ -42,39 +44,15 @@ async function vaultOne<R, T>(path: string, key: string, map: (row: R) => T): Pr
 
 export { loadInsight, loadInsights, markInsightRead } from './journalInsights';
 
-const PART_COLUMNS =
-  'id,name,canonical_name,role_category,description,summary,frequency,color,first_seen,last_seen';
-const PERSON_COLUMNS =
-  'id,name,canonical_name,relationship,kind,valence,frequency,summary,first_mentioned,last_mentioned';
-
 export async function loadParts(limit = 200): Promise<Part[]> {
   await requireSupabaseSession();
   // Every page up to the limit (vaultList): the merge picker asks for 500, five of the vault's pages.
-  if (vaultReadsOn()) return (await vaultList<PartRow>('/parts', limit)).map(rowToPart);
-  const { data, error } = await supabase
-    .from('parts')
-    .select(PART_COLUMNS)
-    .order('frequency', { ascending: false })
-    // A tiebreak, so equal frequencies come back in one order every time (GOO-910).
-    .order('id', { ascending: true })
-    .limit(limit);
-  if (error) throw fromPostgrestError(error);
-  return (data as PartRow[]).map(rowToPart);
+  return (await vaultList<PartRow>('/parts', limit)).map(rowToPart);
 }
 
 export async function loadMentions(limit = 200): Promise<Mention[]> {
   await requireSupabaseSession();
-  if (vaultReadsOn()) return (await vaultList<PersonRow>('/persons', limit)).map(rowToMention);
-  // The status rides along for fromPostgrestError's all-empty case (goodparts-5z5).
-  const { data, error, status } = await supabase
-    .from('persons')
-    .select(PERSON_COLUMNS)
-    .order('frequency', { ascending: false })
-    // A tiebreak, so equal frequencies come back in one order every time (GOO-910).
-    .order('id', { ascending: true })
-    .limit(limit);
-  if (error) throw fromPostgrestError(error, status);
-  return (data as PersonRow[]).map(rowToMention);
+  return (await vaultList<PersonRow>('/persons', limit)).map(rowToMention);
 }
 
 /** The per-entry parts (entry_parts join rows) for a single entry. */
@@ -84,13 +62,7 @@ export async function loadEntryParts(
   { partId: string; name: string; roleCategory: string; quote: string | null; sentiment: number | null }[]
 > {
   await requireSupabaseSession();
-  if (vaultReadsOn()) return entryPartsFromRows((await vaultEntryDetail(entryId))?.part_rows ?? []);
-  const { data, error } = await supabase
-    .from('entry_parts')
-    .select('part_id,name,role_category,quote,sentiment')
-    .eq('entry_id', entryId);
-  if (error) throw fromPostgrestError(error);
-  return entryPartsFromRows(data as EntryPartRow[]);
+  return entryPartsFromRows((await vaultEntryDetail(entryId))?.part_rows ?? []);
 }
 
 interface EntryPartRow {
@@ -134,13 +106,7 @@ export async function loadEntryPersons(
   entryId: string,
 ): Promise<{ personId: string | null; name: string; context: string | null }[]> {
   await requireSupabaseSession();
-  if (vaultReadsOn()) return entryPersonsFromRows((await vaultEntryDetail(entryId))?.person_rows ?? []);
-  const { data, error } = await supabase
-    .from('entry_persons')
-    .select('person_id,name,context,persons(name)')
-    .eq('entry_id', entryId);
-  if (error) throw fromPostgrestError(error);
-  return entryPersonsFromRows(data as EntryPersonRow[]);
+  return entryPersonsFromRows((await vaultEntryDetail(entryId))?.person_rows ?? []);
 }
 
 interface EntryPersonRow {
@@ -170,25 +136,9 @@ function entryPersonsFromRows(rows: EntryPersonRow[]) {
  * by frequency, so a part this entry created is usually missing from them. Null when the entry is
  * gone (deleted, or another account's).
  */
-const ENTRY_FINDINGS_SELECT = [
-  'id,created_at,occurred_at,source,reflection,subject_kind,subject_id',
-  'entry_parts(part_id,parts(name,first_seen))',
-  'entry_persons(person_id,persons(name,first_mentioned))',
-  'insight_entries(insights(id,expires_at))',
-].join(',');
-
 export async function loadEntryFindings(entryId: string): Promise<EntryFindings | null> {
   await requireSupabaseSession();
-  if (vaultReadsOn()) {
-    return vaultOne(`/entries/${entryId}/findings`, 'entry', (row: EntryFindingsRow) => rowToEntryFindings(row));
-  }
-  const { data, error } = await supabase
-    .from('entries')
-    .select(ENTRY_FINDINGS_SELECT)
-    .eq('id', entryId)
-    .maybeSingle();
-  if (error) throw fromPostgrestError(error);
-  return data ? rowToEntryFindings(data as unknown as EntryFindingsRow) : null;
+  return vaultOne(`/entries/${entryId}/findings`, 'entry', (row: EntryFindingsRow) => rowToEntryFindings(row));
 }
 
 /**
@@ -202,14 +152,8 @@ export async function loadEntryFindings(entryId: string): Promise<EntryFindings 
  * for almost every row that exists: the column post-dates them and is never
  * back-filled.
  *
- * Selecting the column requires the migration that adds it (feeling-mindful-supabase)
- * to be live — PostgREST 42703s the whole select on an unknown column, which the
- * store turns into an empty appearance list, so the DB change must ship first.
- * It has: feeling-mindful-supabase#127 merged and `entry_parts.stance` is present in
- * production, verified before this file started selecting it. There is deliberately no
- * retry-without-stance fallback — the ordering constraint is real but already met, and
- * a compensating path for a state that no longer exists would be a branch nothing can
- * reach, in a repo whose coverage gate is 100% on branches.
+ * The vault's appearance read selects `entry_parts.stance` (feeling-mindful-supabase#127,
+ * present in production), so there is deliberately no retry-without-stance fallback.
  */
 export async function loadPartAppearances(
   partId: string,
@@ -229,37 +173,16 @@ export async function loadPartAppearances(
   return appearancesByWhenWritten([...lived, ...imported]).slice(0, limit);
 }
 
-// `entries!inner` so the source filter narrows the links, not just the embedded entry.
-const APPEARANCE_SELECT = 'entry_id,quote,sentiment,stance,created_at,entries!inner(source,occurred_at)';
-
 async function readAppearances(
   partId: string,
   limit: number,
   provenance: 'lived' | 'imported',
 ): Promise<PartAppearanceRow[]> {
-  if (vaultReadsOn()) {
-    const { items } = await vaultGet<{ items: RawAppearanceRow[] }>(`/parts/${partId}/appearances`, {
-      provenance,
-      limit: vaultLimit(limit),
-    });
-    return appearancesFromRows(items);
-  }
-  const query = supabase.from('entry_parts').select(APPEARANCE_SELECT).eq('part_id', partId);
-  const ordered =
-    provenance === 'lived'
-      ? query
-          .neq('entries.source', IMPORTED_ENTRY_SOURCE)
-          // nullsFirst:false — Postgres puts NULLs first on DESC by default.
-          .order('created_at', { ascending: false, nullsFirst: false })
-      : query
-          .eq('entries.source', IMPORTED_ENTRY_SOURCE)
-          // Ordered by the parent's to-one embed, before the limit: an undated import goes last.
-          .order('entries(occurred_at)', { ascending: false, nullsFirst: false });
-  // Bound the result — a frequent part could otherwise pull thousands of rows
-  // into a non-virtualized ScrollView.
-  const { data, error } = await ordered.limit(limit);
-  if (error) throw fromPostgrestError(error);
-  return appearancesFromRows(data as RawAppearanceRow[]);
+  const { items } = await vaultGet<{ items: RawAppearanceRow[] }>(`/parts/${partId}/appearances`, {
+    provenance,
+    limit: vaultLimit(limit),
+  });
+  return appearancesFromRows(items);
 }
 
 function appearancesFromRows(rows: RawAppearanceRow[]): PartAppearanceRow[] {
@@ -303,16 +226,7 @@ interface RawAppearanceRow {
 /** Fetch one part by id — fallback when it isn't in the cached top-N parts list. */
 export async function loadPart(partId: string): Promise<Part | null> {
   await requireSupabaseSession();
-  if (vaultReadsOn()) {
-    return vaultOne(`/parts/${partId}`, 'part', rowToPart);
-  }
-  const { data, error } = await supabase
-    .from('parts')
-    .select(PART_COLUMNS)
-    .eq('id', partId)
-    .maybeSingle();
-  if (error) throw fromPostgrestError(error);
-  return data ? rowToPart(data as PartRow) : null;
+  return vaultOne(`/parts/${partId}`, 'part', rowToPart);
 }
 
 /** Most recent entries where a person/mention came up (reverse entry_persons lookup). */
@@ -321,20 +235,10 @@ export async function loadMentionAppearances(
   limit = 100,
 ): Promise<{ entryId: string; context: string | null; createdAt: string | null }[]> {
   await requireSupabaseSession();
-  if (vaultReadsOn()) {
-    const { items } = await vaultGet<{ items: MentionAppearanceRow[] }>(`/persons/${personId}/appearances`, {
-      limit: vaultLimit(limit),
-    });
-    return mentionAppearancesFromRows(items);
-  }
-  const { data, error } = await supabase
-    .from('entry_persons')
-    .select('entry_id,context,created_at')
-    .eq('person_id', personId)
-    .order('created_at', { ascending: false, nullsFirst: false })
-    .limit(limit);
-  if (error) throw fromPostgrestError(error);
-  return mentionAppearancesFromRows(data as MentionAppearanceRow[]);
+  const { items } = await vaultGet<{ items: MentionAppearanceRow[] }>(`/persons/${personId}/appearances`, {
+    limit: vaultLimit(limit),
+  });
+  return mentionAppearancesFromRows(items);
 }
 
 interface MentionAppearanceRow {
@@ -352,16 +256,7 @@ function mentionAppearancesFromRows(rows: MentionAppearanceRow[]) {
 /** Fetch one mention/person by id — fallback when it isn't in the cached top-N list. */
 export async function loadMention(personId: string): Promise<Mention | null> {
   await requireSupabaseSession();
-  if (vaultReadsOn()) {
-    return vaultOne(`/persons/${personId}`, 'person', rowToMention);
-  }
-  const { data, error } = await supabase
-    .from('persons')
-    .select(PERSON_COLUMNS)
-    .eq('id', personId)
-    .maybeSingle();
-  if (error) throw fromPostgrestError(error);
-  return data ? rowToMention(data as PersonRow) : null;
+  return vaultOne(`/persons/${personId}`, 'person', rowToMention);
 }
 
 /** A part that co-occurs with a person across their entries (GOO-307). */
@@ -374,21 +269,13 @@ export interface RelatedPart {
 }
 
 /** Parts detected in the same entries a person appears in, ranked by shared-entry
- *  count (GOO-307). Owner-scoped via the RPC. Response is normalized defensively. */
+ *  count (GOO-307). Owner-scoped by the vault. Response is normalized defensively. */
 export async function loadRelatedParts(personId: string, limit?: number): Promise<RelatedPart[]> {
   await requireSupabaseSession();
-  if (vaultReadsOn()) {
-    const { items } = await vaultGet<{ items: unknown[] }>(`/persons/${personId}/related-parts`, {
-      limit: limit != null ? vaultLimit(limit) : null,
-    });
-    return relatedPartsFromRows(items);
-  }
-  const { data, error } = await supabase.rpc('related_parts_for_mention', {
-    p_person_id: personId,
-    ...(limit != null ? { p_limit: limit } : {}),
+  const { items } = await vaultGet<{ items: unknown[] }>(`/persons/${personId}/related-parts`, {
+    limit: limit != null ? vaultLimit(limit) : null,
   });
-  if (error) throw fromPostgrestError(error);
-  return relatedPartsFromRows(Array.isArray(data) ? data : []);
+  return relatedPartsFromRows(items);
 }
 
 function relatedPartsFromRows(rows: unknown[]): RelatedPart[] {

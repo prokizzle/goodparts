@@ -1,9 +1,11 @@
-/** Reflection prompts: seeding, loading and resolving. Split out of journal.ts (GOO-743); import from './journal'. */
+/** Reflection prompts: seeding, loading and resolving. Split out of journal.ts (GOO-743); import from './journal'.
+ *  Loading and resolving go through the vault (GOO-1034 PR4); seeding stays direct, as the
+ *  onboarding answers it takes are the RPC's to write. */
 import { supabase, requireSupabaseSession } from './config';
 import { withExpectedCaller } from './expectedCaller';
 import { fromPostgrestError } from '../utils/errors';
 import { parsePromptPayload, type PromptPayload } from './promptPayload';
-import { vaultList, vaultPost, vaultReadsOn, vaultWritesOn } from '../vault/vaultClient';
+import { vaultList, vaultPost } from '../vault/vaultClient';
 
 export async function seedPrompts(
   firstPart: string | null,
@@ -78,16 +80,7 @@ function rowToServerPrompt(r: PromptRow): ServerPrompt {
 
 export async function loadPrompts(limit = 20): Promise<ServerPrompt[]> {
   await requireSupabaseSession();
-  if (vaultReadsOn()) return (await vaultList<PromptRow>('/prompts', limit)).map(rowToServerPrompt);
-  const { data, error } = await supabase
-    .from('prompts')
-    .select('id,type,text,target_kind,target_id,target_id_2,payload,priority,created_at')
-    .eq('status', 'open')
-    .order('priority', { ascending: false })
-    .order('created_at', { ascending: false })
-    .limit(limit);
-  if (error) throw fromPostgrestError(error);
-  return (data as PromptRow[]).map(rowToServerPrompt);
+  return (await vaultList<PromptRow>('/prompts', limit)).map(rowToServerPrompt);
 }
 
 /** Retire one of the user's open prompts: 'answered' (acted on) or 'dismissed'. */
@@ -97,14 +90,6 @@ export async function resolvePrompt(
   expectedUid?: string | null,
 ): Promise<void> {
   await requireSupabaseSession();
-  if (vaultWritesOn()) {
-    await vaultPost(`/prompts/${promptId}/resolve`, { status }, expectedUid);
-    return;
-  }
   // A delayed prompt action must not be applied using a replacement account's session.
-  const { error } = await withExpectedCaller(supabase.rpc('resolve_prompt', {
-    p_prompt_id: promptId,
-    p_status: status,
-  }), expectedUid);
-  if (error) throw fromPostgrestError(error);
+  await vaultPost(`/prompts/${promptId}/resolve`, { status }, expectedUid);
 }

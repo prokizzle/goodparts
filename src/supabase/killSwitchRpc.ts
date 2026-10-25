@@ -8,9 +8,9 @@
 /** This build's app, as the server's `kill_switches.app` names it. */
 export const KILL_SWITCH_APP = 'goodparts';
 
-// GOO-1034: vault_reads and vault_writes move the journal's reads and writes onto the vault. A server
-// without their rows, or an older one, answers without them, and the app reads that as off
-// (services/killSwitches.ts), the opposite of the three feature switches. GOO-1020:
+// GOO-1034: vault_reads and vault_writes take the journal's reads and writes offline when switched
+// off; the vault is their only path (PR4). A server that answers without their rows reads as on,
+// like the three feature switches (services/killSwitches.ts). GOO-1020:
 // collection_grant_gate reads the same way: on, the server refuses journal text from an account
 // whose collection grant it has not recorded, so the app waits for the acknowledgement first.
 export const KILL_SWITCH_KEYS = [

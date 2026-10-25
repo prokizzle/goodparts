@@ -1,6 +1,7 @@
 /**
- * The app's door to the vault (GOO-1034 PR2): on only with a URL and the switch, the session's own
- * JWT and expected-caller header on every call, errors in the app's PostgREST shape.
+ * The app's only door to the journal (GOO-1034): reachable only with a URL and the call's switch,
+ * refused as the vault's own 503 otherwise (PR4), the session's own JWT and expected-caller header
+ * on every call, errors in the app's PostgREST shape.
  */
 const mockGetSession = jest.fn();
 const mockRequireSession = jest.fn();
@@ -13,7 +14,16 @@ jest.mock('../../supabase/config', () => ({
 const mockIsFeatureOn = jest.fn();
 jest.mock('../../services/killSwitches', () => ({ isFeatureOn: (key: string) => mockIsFeatureOn(key) }));
 
-import { createdCursorBefore, isVaultNotFound, vaultBaseUrl, vaultGet, vaultList, vaultPost, vaultReadsOn, vaultWritesOn } from '../vaultClient';
+import {
+  createdCursorBefore,
+  isVaultNotFound,
+  isVaultUnavailable,
+  vaultAvailable,
+  vaultBaseUrl,
+  vaultGet,
+  vaultList,
+  vaultPost,
+} from '../vaultClient';
 
 const ORIGINAL_URL = process.env.EXPO_PUBLIC_VAULT_URL;
 const fetchMock = jest.fn();
@@ -44,38 +54,60 @@ function unreadable(status: number): Response {
   } as unknown as Response;
 }
 
-describe('vaultBaseUrl and vaultReadsOn', () => {
+describe('vaultBaseUrl and vaultAvailable', () => {
   it('trims the URL and drops trailing slashes', () => {
     expect(vaultBaseUrl()).toBe('https://worker.example.test/vault/v1');
     process.env.EXPO_PUBLIC_VAULT_URL = '  https://a.test/vault/v1  ';
     expect(vaultBaseUrl()).toBe('https://a.test/vault/v1');
   });
 
-  it('is off without a URL, whatever the switch says', () => {
+  it('is unavailable without a URL, whatever the switch says', () => {
     delete process.env.EXPO_PUBLIC_VAULT_URL;
     expect(vaultBaseUrl()).toBeNull();
-    expect(vaultReadsOn()).toBe(false);
+    expect(vaultAvailable('vault_reads')).toBe(false);
     process.env.EXPO_PUBLIC_VAULT_URL = '   ';
-    expect(vaultReadsOn()).toBe(false);
+    expect(vaultAvailable('vault_writes')).toBe(false);
   });
 
-  it('is off while the vault_reads switch is off, and on with both', () => {
-    mockIsFeatureOn.mockReturnValue(false);
-    expect(vaultReadsOn()).toBe(false);
-    expect(mockIsFeatureOn).toHaveBeenCalledWith('vault_reads');
-    mockIsFeatureOn.mockReturnValue(true);
-    expect(vaultReadsOn()).toBe(true);
-  });
-
-  it('vaultWritesOn asks the vault_writes switch, and is off without a URL', () => {
+  it('asks the switch it is given, and only that one', () => {
     mockIsFeatureOn.mockImplementation((key: string) => key === 'vault_writes');
-    expect(vaultWritesOn()).toBe(true);
-    expect(vaultReadsOn()).toBe(false);
-    mockIsFeatureOn.mockImplementation((key: string) => key === 'vault_reads');
-    expect(vaultWritesOn()).toBe(false);
-    mockIsFeatureOn.mockReturnValue(true);
+    expect(vaultAvailable('vault_writes')).toBe(true);
+    expect(vaultAvailable('vault_reads')).toBe(false);
+    expect(mockIsFeatureOn).toHaveBeenCalledWith('vault_reads');
+  });
+});
+
+describe('a vault that is switched off or has no URL', () => {
+  it('refuses a read before anything leaves the phone, as the vault\'s own 503', async () => {
+    mockIsFeatureOn.mockImplementation((key: string) => key !== 'vault_reads');
+    const error = await vaultGet('/entries').catch((e: unknown) => e);
+    expect(isVaultUnavailable(error)).toBe(true);
+    expect((error as Error).message).toBe('vault_unavailable [code=503 details=vault_reads]');
+    expect(mockRequireSession).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('holds a write to vault_writes, and a read POST to the switch it names', async () => {
+    mockIsFeatureOn.mockImplementation((key: string) => key !== 'vault_writes');
+    const write = await vaultPost('/entries', {}).catch((e: unknown) => e);
+    expect((write as Error).message).toBe('vault_unavailable [code=503 details=vault_writes]');
+    fetchMock.mockResolvedValue(answer(200, { ok: true }));
+    await expect(vaultPost('/export', {}, 'user-1', 'vault_reads')).resolves.toEqual({ ok: true });
+    mockIsFeatureOn.mockReturnValue(false);
+    const read = await vaultPost('/export', {}, 'user-1', 'vault_reads').catch((e: unknown) => e);
+    expect((read as Error).message).toBe('vault_unavailable [code=503 details=vault_reads]');
+  });
+
+  it('refuses without a URL', async () => {
     delete process.env.EXPO_PUBLIC_VAULT_URL;
-    expect(vaultWritesOn()).toBe(false);
+    expect(isVaultUnavailable(await vaultGet('/parts').catch((e: unknown) => e))).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('is told apart from every other error', () => {
+    expect(isVaultUnavailable(new Error('not_found [code=404]'))).toBe(false);
+    expect(isVaultUnavailable(new Error('vault_unavailable'))).toBe(false);
+    expect(isVaultUnavailable('vault_unavailable [code=503]')).toBe(false);
   });
 });
 
@@ -120,7 +152,7 @@ describe('vaultGet', () => {
     mockGetSession.mockResolvedValueOnce({ data: { session: null } });
     await expect(vaultGet('/entries')).rejects.toThrow('vault: no session token');
     delete process.env.EXPO_PUBLIC_VAULT_URL;
-    await expect(vaultGet('/entries')).rejects.toThrow('EXPO_PUBLIC_VAULT_URL');
+    await expect(vaultGet('/entries')).rejects.toThrow('vault_unavailable [code=503');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

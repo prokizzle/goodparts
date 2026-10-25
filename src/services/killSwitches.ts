@@ -8,7 +8,9 @@
  * The fail-safe rules (Nick, 2026-10-10):
  * - The app keeps the last switches it read. A failed read never changes them.
  * - With nothing read yet: paywall on, recording on, cloud voice OFF. Cloud voice is the safety
- *   switch, so it waits for a read before any audio leaves the phone.
+ *   switch, so it waits for a read before any audio leaves the phone. The vault switches are on:
+ *   the vault is the journal's only path (GOO-1034 PR4), so off would show a fresh install an
+ *   unavailable journal until its first read.
  * - A key the server's answer leaves out is on, as the server's own missing-row rule reads it.
  * - A server without the RPC has no switches: all on.
  *
@@ -36,24 +38,24 @@ export const FAIL_SAFE_KILL_SWITCHES: KillSwitches = Object.freeze({
   paywall: true,
   recording: true,
   cloud_voice: false,
-  vault_reads: false,
-  vault_writes: false,
+  vault_reads: true,
+  vault_writes: true,
   collection_grant_gate: false,
 });
 
 /**
- * What a key the server left out means: the three feature switches are on unless switched off, as
- * the server itself reads a missing row; the vault switches are off unless switched on (GOO-1034),
- * so a server without their rows, or an old one, never sends this build to the vault. The
- * collection-grant gate (GOO-1020) is off unless switched on too: a server without its row
- * predates the gate.
+ * What a key the server left out means: the feature switches are on unless switched off, as the
+ * server itself reads a missing row. The vault switches are on too: since GOO-1034 PR4 they no
+ * longer choose between the vault and PostgREST, they only take the journal offline, so a missing
+ * row must not. The collection-grant gate (GOO-1020) is off unless switched on: a server without
+ * its row predates the gate.
  */
 const WHEN_ABSENT: KillSwitches = Object.freeze({
   paywall: true,
   recording: true,
   cloud_voice: true,
-  vault_reads: false,
-  vault_writes: false,
+  vault_reads: true,
+  vault_writes: true,
   collection_grant_gate: false,
 });
 
@@ -84,12 +86,18 @@ export function parseStoredKillSwitches(raw: string | null): KillSwitches | null
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
-  // A copy an older build kept has no vault keys; those read as off, as a server answer without them does.
+  // A copy an older build kept lacks the keys added after it; each reads as a server answer without
+  // it does (WHEN_ABSENT). The first three keys are in every copy ever written.
   const wellFormed = (key: KillSwitchKey) =>
-    typeof record[key] === 'boolean' || (record[key] === undefined && !WHEN_ABSENT[key]);
+    typeof record[key] === 'boolean' || (record[key] === undefined && LATER_KEYS.has(key));
   if (!KILL_SWITCH_KEYS.every(wellFormed)) return null;
-  return Object.fromEntries(KILL_SWITCH_KEYS.map((key) => [key, record[key] ?? false])) as unknown as KillSwitches;
+  return Object.fromEntries(
+    KILL_SWITCH_KEYS.map((key) => [key, typeof record[key] === 'boolean' ? record[key] : WHEN_ABSENT[key]]),
+  ) as unknown as KillSwitches;
 }
+
+/** The keys a stored copy may lack: added after the first copy was written (GOO-1034, GOO-1020). */
+const LATER_KEYS: ReadonlySet<KillSwitchKey> = new Set(['vault_reads', 'vault_writes', 'collection_grant_gate']);
 
 export type KillSwitchListener = (next: KillSwitches, previous: KillSwitches) => void;
 

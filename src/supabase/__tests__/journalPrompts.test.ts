@@ -1,9 +1,9 @@
 /**
  * The reflection-prompt calls of journalPrompts.ts (GOO-743): seeding, loading and resolving.
- * Only the Supabase client and the session read are faked; expectedCaller and the error mapping
- * run for real.
+ * The Supabase client, the session read and the vault calls are faked; expectedCaller and the
+ * error mapping run for real. Loading and resolving go through the vault only (GOO-1034 PR4).
  */
-import { createFakeSupabase, rpc, table, opArgs } from './fakeSupabaseClient';
+import { createFakeSupabase, rpc } from './fakeSupabaseClient';
 import { EXPECTED_CALLER_HEADER } from '../expectedCaller';
 
 const mockFake = createFakeSupabase();
@@ -15,13 +15,18 @@ jest.mock('../config', () => ({
   },
   requireSupabaseSession: () => mockFake.requireSession(),
 }));
+const mockVault = { list: jest.fn(), post: jest.fn() };
+jest.mock('../../vault/vaultClient', () => ({
+  vaultList: (...args: unknown[]) => mockVault.list(...args),
+  vaultPost: (...args: unknown[]) => mockVault.post(...args),
+}));
 
 import { seedPrompts, loadPrompts, resolvePrompt } from '../journalPrompts';
 
 const PG_ERROR = { message: 'permission denied', code: '42501', details: 'row', hint: null };
 const PG_ERROR_TEXT = 'permission denied [code=42501 details=row]';
 
-/** A prompts row as PostgREST returns it. */
+/** A prompts row as the vault returns it. */
 function row(overrides: Record<string, unknown> = {}) {
   return {
     id: 'p1',
@@ -39,6 +44,8 @@ function row(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   mockFake.reset();
+  mockVault.list.mockReset().mockResolvedValue([]);
+  mockVault.post.mockReset().mockResolvedValue({});
 });
 
 describe('seedPrompts', () => {
@@ -77,32 +84,20 @@ describe('seedPrompts', () => {
 });
 
 describe('loadPrompts', () => {
-  it('asks for open prompts, highest priority then newest first, 20 by default', async () => {
-    mockFake.on(table('prompts'), { data: [] });
-
+  it('lists the open prompts from the vault, 20 by default, and calls no table', async () => {
     await expect(loadPrompts()).resolves.toEqual([]);
 
-    const [call] = mockFake.calls;
-    expect(call).toMatchObject({ kind: 'from', target: 'prompts' });
-    expect(call.ops).toEqual([
-      ['select', ['id,type,text,target_kind,target_id,target_id_2,payload,priority,created_at']],
-      ['eq', ['status', 'open']],
-      ['order', ['priority', { ascending: false }]],
-      ['order', ['created_at', { ascending: false }]],
-      ['limit', [20]],
-    ]);
+    expect(mockVault.list).toHaveBeenCalledWith('/prompts', 20);
+    expect(mockFake.calls).toEqual([]);
   });
 
   it('honours an explicit limit', async () => {
-    mockFake.on(table('prompts'), { data: [] });
-
     await expect(loadPrompts(3)).resolves.toEqual([]);
-    expect(opArgs(mockFake.calls[0], 'limit')).toEqual([3]);
+    expect(mockVault.list).toHaveBeenCalledWith('/prompts', 3);
   });
 
   it('maps rows to camelCase prompts, keeping the second target for a merge suggestion', async () => {
-    mockFake.on(table('prompts'), {
-      data: [
+    mockVault.list.mockResolvedValue([
         row(),
         row({
           id: 'p2',
@@ -120,8 +115,7 @@ describe('loadPrompts', () => {
             source_entry_id: 'entry-1',
           },
         }),
-      ],
-    });
+      ]);
 
     await expect(loadPrompts()).resolves.toEqual([
       {
@@ -166,9 +160,7 @@ describe('loadPrompts', () => {
   });
 
   it('reads a payload stored as a JSON string scalar, the pre-GOO-939 shape (GOO-941)', async () => {
-    mockFake.on(table('prompts'), {
-      data: [row({ payload: JSON.stringify({ suggestedName: 'The Unplugged Part', reason: 'Both go numb.' }) })],
-    });
+    mockVault.list.mockResolvedValue([row({ payload: JSON.stringify({ suggestedName: 'The Unplugged Part', reason: 'Both go numb.' }) })]);
 
     const [prompt] = await loadPrompts();
 
@@ -176,7 +168,7 @@ describe('loadPrompts', () => {
   });
 
   it('maps a missing created_at to null rather than inventing a date', async () => {
-    mockFake.on(table('prompts'), { data: [row({ created_at: undefined })] });
+    mockVault.list.mockResolvedValue([row({ created_at: undefined })]);
 
     const [prompt] = await loadPrompts();
 
@@ -184,9 +176,7 @@ describe('loadPrompts', () => {
   });
 
   it('drops a payload that is not a plain object (string, number, array)', async () => {
-    mockFake.on(table('prompts'), {
-      data: [row({ payload: 'text' }), row({ payload: 42 }), row({ payload: ['a'] })],
-    });
+    mockVault.list.mockResolvedValue([row({ payload: 'text' }), row({ payload: 42 }), row({ payload: ['a'] })]);
 
     const prompts = await loadPrompts();
 
@@ -194,52 +184,43 @@ describe('loadPrompts', () => {
   });
 
   it('blanks mistyped payload fields so the UI never calls .trim() on a number', async () => {
-    mockFake.on(table('prompts'), {
-      data: [row({ payload: { suggestedName: 123, confidence: 'high', reason: false, extra: 'x' } })],
-    });
+    mockVault.list.mockResolvedValue([row({ payload: { suggestedName: 123, confidence: 'high', reason: false, extra: 'x' } })]);
 
     const [prompt] = await loadPrompts();
 
     expect(prompt.payload).toEqual({ suggestedName: undefined, confidence: undefined, reason: undefined });
   });
 
-  it('throws the mapped error when the read fails', async () => {
-    mockFake.on(table('prompts'), { error: PG_ERROR });
+  it('throws what the vault read throws', async () => {
+    mockVault.list.mockRejectedValue(new Error('vault_unavailable [code=503 details=vault_reads]'));
 
-    await expect(loadPrompts()).rejects.toThrow(PG_ERROR_TEXT);
+    await expect(loadPrompts()).rejects.toThrow('vault_unavailable [code=503 details=vault_reads]');
   });
 
   it('sends nothing when there is no session', async () => {
     mockFake.failSession(new Error('no session'));
 
     await expect(loadPrompts()).rejects.toThrow('no session');
-    expect(mockFake.calls).toHaveLength(0);
+    expect(mockVault.list).not.toHaveBeenCalled();
   });
 });
 
 describe('resolvePrompt', () => {
-  it('retires the prompt for the account the action was started by, not a replacement session', async () => {
+  it('retires the prompt through the vault for the account the action was started by', async () => {
     await resolvePrompt('p1', 'answered', 'user-1');
 
-    const [call] = mockFake.calls;
-    expect(call).toMatchObject({
-      kind: 'rpc',
-      target: 'resolve_prompt',
-      args: [{ p_prompt_id: 'p1', p_status: 'answered' }],
-    });
-    expect(call.ops).toEqual([['setHeader', [EXPECTED_CALLER_HEADER, 'user-1']]]);
+    expect(mockVault.post).toHaveBeenCalledWith('/prompts/p1/resolve', { status: 'answered' }, 'user-1');
+    expect(mockFake.calls).toEqual([]);
   });
 
-  it('sends a dismissal without a header when there is no account to state', async () => {
+  it('sends a dismissal naming no account when there is none to state', async () => {
     await resolvePrompt('p2', 'dismissed');
 
-    const [call] = mockFake.calls;
-    expect(call.args).toEqual([{ p_prompt_id: 'p2', p_status: 'dismissed' }]);
-    expect(call.ops).toEqual([]);
+    expect(mockVault.post).toHaveBeenCalledWith('/prompts/p2/resolve', { status: 'dismissed' }, undefined);
   });
 
-  it('throws the server’s session_mismatch rejection as a mapped error', async () => {
-    mockFake.on(rpc('resolve_prompt'), { error: { message: 'session_mismatch' } });
+  it('throws the vault’s session_mismatch refusal as it came', async () => {
+    mockVault.post.mockRejectedValue(new Error('session_mismatch'));
 
     await expect(resolvePrompt('p1', 'answered', 'user-1')).rejects.toThrow(/^session_mismatch$/);
   });
@@ -248,6 +229,6 @@ describe('resolvePrompt', () => {
     mockFake.failSession(new Error('no session'));
 
     await expect(resolvePrompt('p1', 'dismissed')).rejects.toThrow('no session');
-    expect(mockFake.calls).toHaveLength(0);
+    expect(mockVault.post).not.toHaveBeenCalled();
   });
 });

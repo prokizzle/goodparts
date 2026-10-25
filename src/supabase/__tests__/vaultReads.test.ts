@@ -1,8 +1,7 @@
 /**
- * The read modules with the vault on (GOO-1034 PR2): each asks the vault instead of PostgREST,
- * sends the same limit (clamped to the vault's page), maps the vault's rows with the mapper the
- * direct read uses, and reads a 404 as the direct read's "nothing". With the vault off (the
- * modules' own tests) none of this runs and no fetch is made.
+ * The read modules (GOO-1034 PR2): each asks the vault, sends the same limit (clamped to the
+ * vault's page), maps the vault's rows with the module's own mapper, and reads a 404 as "nothing".
+ * The vault is their only path (PR4); vaultClient.test.ts holds its refusal when switched off.
  */
 import { createFakeSupabase } from './fakeSupabaseClient';
 
@@ -16,10 +15,9 @@ jest.mock('../config', () => ({
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn(), captureMessage: jest.fn() }));
 // `list` stands in for vaultList, whose paging vaultClient.test.ts covers: here each list read is
 // held to asking it for the caller's whole limit, not one clamped page.
-const mockVault = { on: true, get: jest.fn(), post: jest.fn(), list: jest.fn() };
+const mockVault = { get: jest.fn(), post: jest.fn(), list: jest.fn() };
 jest.mock('../../vault/vaultClient', () => ({
   ...jest.requireActual('../../vault/vaultClient'),
-  vaultReadsOn: () => mockVault.on,
   vaultGet: (...args: unknown[]) => mockVault.get(...args),
   vaultPost: (...args: unknown[]) => mockVault.post(...args),
   vaultList: (...args: unknown[]) => mockVault.list(...args),
@@ -70,7 +68,6 @@ const ENTRY = {
 
 beforeEach(() => {
   mockFake.reset();
-  mockVault.on = true;
   mockVault.get.mockReset();
   mockVault.post.mockReset();
   mockVault.list.mockReset();
@@ -190,16 +187,6 @@ describe('the realtime notice', () => {
     await expect(getEntryStatus('e1')).resolves.toBeNull();
     // No plaintext select beside it: that is the read that answered null for a sealed-only reflection.
     expect(mockFake.calls.filter(table('entries'))).toEqual([]);
-  });
-
-  it('hands the payload on as before with the vault off', async () => {
-    mockVault.on = false;
-    const onChange = jest.fn();
-    await subscribeEntryStatus('e1', onChange);
-    mockFake.channels[0].listeners[0].handler({ new: { id: 'e1', status: 'enriched' }, old: {} });
-    await new Promise(process.nextTick);
-    expect(onChange).toHaveBeenCalledWith({ id: 'e1', status: 'enriched' });
-    expect(mockVault.get).not.toHaveBeenCalled();
   });
 });
 
@@ -324,7 +311,7 @@ describe('the system map, the undoable merge and the export', () => {
     };
     mockVault.post.mockResolvedValueOnce(doc);
     await expect(fetchAccountExport('user-1')).resolves.toEqual({ ok: true, document: doc });
-    expect(mockVault.post).toHaveBeenCalledWith('/export', {}, 'user-1');
+    expect(mockVault.post).toHaveBeenCalledWith('/export', {}, 'user-1', 'vault_reads');
   });
 });
 

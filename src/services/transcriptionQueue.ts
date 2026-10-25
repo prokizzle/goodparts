@@ -300,8 +300,8 @@ export function shouldRecoverMergedSubject(job: TranscriptionJob, error: unknown
   if (job.subject?.kind !== 'part' && job.subject?.kind !== 'mention') return false;
   if (typeof error !== 'object' || error === null) return false;
   const message = (error as { message?: unknown }).message;
-  // 42501 is the RPC's SQLSTATE through PostgREST; 403 is the status the vault answers the same
-  // refusal with (worker vault/refusals.ts), when vault_writes sends the take there (GOO-1034 PR3).
+  // 403 is the status the vault answers the refusal with (worker vault/refusals.ts), the take's only
+  // path since GOO-1034 PR4; 42501 is the RPC's SQLSTATE, from builds that still called it directly.
   return typeof message === 'string'
     && /^subject_not_owned(?:_no_entry)?(?: \[code=(?:42501|403)(?: [\s\S]*)?\])?$/.test(message);
 }

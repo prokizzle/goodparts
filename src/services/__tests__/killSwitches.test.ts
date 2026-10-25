@@ -39,7 +39,7 @@ import {
 const captureException = Sentry.captureException as jest.Mock;
 const addBreadcrumb = Sentry.addBreadcrumb as jest.Mock;
 
-const ALL_ON = { paywall: true, recording: true, cloud_voice: true, vault_reads: false, vault_writes: false, collection_grant_gate: false };
+const ALL_ON = { paywall: true, recording: true, cloud_voice: true, vault_reads: true, vault_writes: true, collection_grant_gate: false };
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -60,7 +60,7 @@ beforeEach(() => {
 
 describe('before anything is read', () => {
   it('keeps paywall and recording on and cloud voice off', () => {
-    expect(currentKillSwitches()).toEqual({ paywall: true, recording: true, cloud_voice: false, vault_reads: false, vault_writes: false, collection_grant_gate: false });
+    expect(currentKillSwitches()).toEqual({ paywall: true, recording: true, cloud_voice: false, vault_reads: true, vault_writes: true, collection_grant_gate: false });
     expect(isFeatureOn('paywall')).toBe(true);
     expect(isFeatureOn('recording')).toBe(true);
     expect(isFeatureOn('cloud_voice')).toBe(false);
@@ -76,14 +76,14 @@ describe('a server read', () => {
     applyKillSwitchRead({ kind: 'read', rows: { paywall: false, recording: true, cloud_voice: true } });
     await flush();
 
-    expect(currentKillSwitches()).toEqual({ paywall: false, recording: true, cloud_voice: true, vault_reads: false, vault_writes: false, collection_grant_gate: false });
-    expect(stored()).toEqual({ paywall: false, recording: true, cloud_voice: true, vault_reads: false, vault_writes: false, collection_grant_gate: false });
+    expect(currentKillSwitches()).toEqual({ paywall: false, recording: true, cloud_voice: true, vault_reads: true, vault_writes: true, collection_grant_gate: false });
+    expect(stored()).toEqual({ paywall: false, recording: true, cloud_voice: true, vault_reads: true, vault_writes: true, collection_grant_gate: false });
   });
 
   it('reads a key the answer leaves out as on, as the server does', () => {
     applyKillSwitchRead({ kind: 'read', rows: { recording: false } });
 
-    expect(currentKillSwitches()).toEqual({ paywall: true, recording: false, cloud_voice: true, vault_reads: false, vault_writes: false, collection_grant_gate: false });
+    expect(currentKillSwitches()).toEqual({ paywall: true, recording: false, cloud_voice: true, vault_reads: true, vault_writes: true, collection_grant_gate: false });
   });
 
   it('reads an old server, which has no switches, as all on', () => {
@@ -100,7 +100,7 @@ describe('a server read', () => {
 
     applyKillSwitchRead({ kind: 'failed' });
 
-    expect(currentKillSwitches()).toEqual({ paywall: true, recording: true, cloud_voice: false, vault_reads: false, vault_writes: false, collection_grant_gate: false });
+    expect(currentKillSwitches()).toEqual({ paywall: true, recording: true, cloud_voice: false, vault_reads: true, vault_writes: true, collection_grant_gate: false });
     expect(setItem).not.toHaveBeenCalled();
   });
 
@@ -219,7 +219,7 @@ describe('the copy on the device', () => {
 
     await hydrateKillSwitches();
 
-    expect(currentKillSwitches()).toEqual({ paywall: true, recording: false, cloud_voice: true, vault_reads: false, vault_writes: false, collection_grant_gate: false });
+    expect(currentKillSwitches()).toEqual({ paywall: true, recording: false, cloud_voice: true, vault_reads: true, vault_writes: true, collection_grant_gate: false });
   });
 
   it('is loaded once per process', async () => {
@@ -286,8 +286,8 @@ describe('the server answering cloud_voice_paused', () => {
     recordCloudVoicePaused();
     await flush();
 
-    expect(currentKillSwitches()).toEqual({ paywall: false, recording: true, cloud_voice: false, vault_reads: false, vault_writes: false, collection_grant_gate: false });
-    expect(stored()).toEqual({ paywall: false, recording: true, cloud_voice: false, vault_reads: false, vault_writes: false, collection_grant_gate: false });
+    expect(currentKillSwitches()).toEqual({ paywall: false, recording: true, cloud_voice: false, vault_reads: true, vault_writes: true, collection_grant_gate: false });
+    expect(stored()).toEqual({ paywall: false, recording: true, cloud_voice: false, vault_reads: true, vault_writes: true, collection_grant_gate: false });
   });
 });
 
@@ -340,30 +340,30 @@ describe('listeners', () => {
 });
 
 describe('the vault switches (GOO-1034)', () => {
-  it('are off before anything is read, and off when the server leaves them out', () => {
-    expect(isFeatureOn('vault_reads')).toBe(false);
-    expect(isFeatureOn('vault_writes')).toBe(false);
-    applyKillSwitchRead({ kind: 'read', rows: { paywall: true } });
-    expect(currentKillSwitches()).toMatchObject({ vault_reads: false, vault_writes: false });
-  });
-
-  it('are off on an old server with no switches at all', () => {
-    applyKillSwitchRead({ kind: 'unavailable' });
-    expect(currentKillSwitches()).toMatchObject({ vault_reads: false, vault_writes: false });
-  });
-
-  it('turn on only when the server says so, each on its own', async () => {
-    applyKillSwitchRead({ kind: 'read', rows: { vault_reads: true } });
-    await flush();
-    expect(currentKillSwitches()).toMatchObject({ vault_reads: true, vault_writes: false });
-    expect(stored()).toMatchObject({ vault_reads: true, vault_writes: false });
-    applyKillSwitchRead({ kind: 'read', rows: { vault_reads: true, vault_writes: true } });
+  it('are on before anything is read, and on when the server leaves them out', () => {
+    expect(isFeatureOn('vault_reads')).toBe(true);
     expect(isFeatureOn('vault_writes')).toBe(true);
+    applyKillSwitchRead({ kind: 'read', rows: { paywall: true } });
+    expect(currentKillSwitches()).toMatchObject({ vault_reads: true, vault_writes: true });
   });
 
-  it('read a copy an older build kept, which has no vault keys, as off', () => {
+  it('are on on an old server with no switches at all', () => {
+    applyKillSwitchRead({ kind: 'unavailable' });
+    expect(currentKillSwitches()).toMatchObject({ vault_reads: true, vault_writes: true });
+  });
+
+  it('turn off only when the server says so, each on its own', async () => {
+    applyKillSwitchRead({ kind: 'read', rows: { vault_reads: false } });
+    await flush();
+    expect(currentKillSwitches()).toMatchObject({ vault_reads: false, vault_writes: true });
+    expect(stored()).toMatchObject({ vault_reads: false, vault_writes: true });
+    applyKillSwitchRead({ kind: 'read', rows: { vault_reads: false, vault_writes: false } });
+    expect(isFeatureOn('vault_writes')).toBe(false);
+  });
+
+  it('read a copy an older build kept, which has no vault keys, as on', () => {
     expect(parseStoredKillSwitches(JSON.stringify({ paywall: true, recording: true, cloud_voice: true }))).toEqual(ALL_ON);
-    expect(parseStoredKillSwitches(JSON.stringify({ ...ALL_ON, vault_reads: true }))).toMatchObject({ vault_reads: true });
+    expect(parseStoredKillSwitches(JSON.stringify({ ...ALL_ON, vault_reads: false }))).toMatchObject({ vault_reads: false });
     expect(parseStoredKillSwitches(JSON.stringify({ ...ALL_ON, vault_reads: 'yes' }))).toBeNull();
     expect(parseStoredKillSwitches(JSON.stringify({ paywall: true, recording: true }))).toBeNull();
   });
@@ -386,7 +386,7 @@ describe('the collection-grant gate (GOO-1020)', () => {
   });
 
   it('reads a copy an older build kept, which has no gate key, as off', () => {
-    const olderCopy = { paywall: true, recording: true, cloud_voice: true, vault_reads: false, vault_writes: false };
+    const olderCopy = { paywall: true, recording: true, cloud_voice: true, vault_reads: true, vault_writes: true };
     expect(parseStoredKillSwitches(JSON.stringify(olderCopy))).toEqual(ALL_ON);
   });
 });

@@ -1,3 +1,30 @@
+## 2026-10-24 — The vault is the journal's only path (GOO-1034 PR4, encryption 13/17)
+
+- Every journal read and write goes through the vault. The PostgREST paths beside them are gone
+  from the 13 modules that chose between the two (feed, realtime, entries, imports, part
+  suggestions, library, letters, insights, system map, edits, Visits, prompts, export). No build
+  that carries this code reads or writes a plaintext journal column through them.
+- `vault_reads` and `vault_writes` are kill switches now, not routes:
+  - `vaultGet` is held to `vault_reads`, and `vaultPost` to `vault_writes`, or to `vault_reads`
+    for the export, a read sent as a POST.
+  - A call with its switch off, or in a build with no `EXPO_PUBLIC_VAULT_URL`, is refused before
+    anything leaves the phone with `vault_unavailable [code=503]`. That is the vault's own 503
+    shape, so screens show the load failure they already have, and the drain treats it as a
+    network failure and keeps the take to retry. No new copy.
+  - Both switches read as on before the first read, when the server leaves them out, and in a
+    stored copy an older build kept. A fresh install of a build cut from this code goes to the
+    vault at once. Before this, it read and wrote over PostgREST until its first switch read.
+- A change notice on an entry is only a ping now; the vault read follows. `getEntryStatus` reads
+  only the vault.
+- Removed as dead: the direct select lists, the schema-lag fallbacks they needed, and three
+  column guards in `schemaErrors.ts` (`isMissingEmbedError`, `isMissingInsightDetailColumnError`,
+  `isMissingLetterColumnError`).
+- Not in this PR:
+  - `entryDeleteReviewReads.ts` still selects part and person names and aliases directly. The
+    vault's part and person reads lack the columns it needs, so it moves after a worker PR.
+  - The Realtime payload still carries the row's columns to the device, though the app ignores it.
+- OTA: `src/` only, so the fingerprint does not move.
+
 ## 2026-10-24 — Each entry says where it lives (GOO-596 PR4)
 
 - Entry detail gains **Where this entry lives** under What you said. `EntryResidencyBlock` re-reads
@@ -512,6 +539,7 @@ questions, ids, and persisted history are unchanged; existing seed-rotation test
 - `src/data/account-deletion-scope.json` is regenerated: both apps are marked `inGoodPartsDialog:
   false`, and BecomingOne `keepsDataOnDeviceOnly`. The copy test names only the apps the dialog
   should name and fails if it names one marked false. src-only: fingerprint unchanged.
+
 ## 2026-10-15 — Back works on a question screen with nothing under it (GOO-1113)
 
 - Onboarding's **Start with this question** finishes with `router.replace('/prompt/daily')`, so the
