@@ -238,12 +238,15 @@ describe('unsent-letter addressee wiring', () => {
     await act(async () => {
       await callbacks.onTranscribed('text', 10, null, 'j1', 'k1', null, 'u1', addressee);
       await callbacks.onTranscribed('text', 10, null, 'j2', 'k2', null, 'u1', null, 'anon');
+      await callbacks.onTranscribed('text', 10, null, 'j5', 'k5', null, 'u1', null, undefined, 'device_whisper');
       await callbacks.onAudioUploaded('u1/a.wav', 600, null, 'j3', null, 'u1', addressee);
       await callbacks.onAudioUploaded('u1/b.wav', 600, null, 'j4', null, 'u1');
     });
-    expect(options.saveEntry).toHaveBeenNthCalledWith(1, 'text', 10, null, 'j1', 'k1', null, 'u1', addressee, undefined);
+    expect(options.saveEntry).toHaveBeenNthCalledWith(1, 'text', 10, null, 'j1', 'k1', null, 'u1', addressee, undefined, null);
     // A merged take's anonymous owner rides along, so the save's grant check admits it (GOO-918).
-    expect(options.saveEntry).toHaveBeenNthCalledWith(2, 'text', 10, null, 'j2', 'k2', null, 'u1', null, 'anon');
+    expect(options.saveEntry).toHaveBeenNthCalledWith(2, 'text', 10, null, 'j2', 'k2', null, 'u1', null, 'anon', null);
+    // How the phone transcribed it rides along too, reported once the entry exists (GOO-596).
+    expect(options.saveEntry).toHaveBeenNthCalledWith(3, 'text', 10, null, 'j5', 'k5', null, 'u1', null, undefined, 'device_whisper');
     expect(options.submitAudioEntry).toHaveBeenNthCalledWith(1, 'u1/a.wav', 600, null, 'j3', null, 'u1', addressee);
     expect(options.submitAudioEntry).toHaveBeenNthCalledWith(2, 'u1/b.wav', 600, null, 'j4', null, 'u1', null);
   });

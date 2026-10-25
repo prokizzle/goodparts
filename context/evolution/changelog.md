@@ -1,3 +1,29 @@
+## 2026-10-24 — Each entry says where it lives (GOO-596 PR4)
+
+- Entry detail gains **Where this entry lives** under What you said. `EntryResidencyBlock` re-reads
+  `public.entry_provenance` each time the screen gains focus, and `entryResidency.ts` (pure) picks
+  one approved line per artifact (`entryResidencyCopy.ts`): the transcript (stored, encrypted), the
+  recording (on this phone, sent to AssemblyAI's EU processing endpoint, uploaded, handed off and
+  deleted, with the times), the analysis provider and region, then "Checked {time}. Database
+  backups clear within 7 days."
+- Honest by construction: "deleted" only when the stored delete time and the live re-read of
+  Storage agree; what cannot be established is unknown or unchecked, never gone. A route only
+  the phone knows says "(recorded by this phone)". A take with no route reads "older than these
+  records" only before `ROUTE_REPORTED_SINCE` (set at publish); after it, only "Recording: unknown."
+- The copy names AssemblyAI's EU processing endpoint, never the provider as EU-only
+  (privacyCopyClaims, GOO-666 E10); Nick approved the corrected R2, R4 and R5.
+- The drain reports how a take was transcribed: `reportedRouteFor(transcriber.id)` rides
+  `notifyTranscribed` → `onTranscribed` → `saveEntry` → `addEntry`, and the store calls
+  `record_entry_audio_route` once the submit returns the id. A held transcript keeps the route of
+  the transcriber that produced it (`heldTranscriptRoutes`). Never fails a save.
+- `hasLocalRecording` adds "A copy of the recording is still on this phone." from the takes
+  already in memory, linked by submittedEntryId or the server's key equality.
+- Tolerates every server shape: no RPC, no session or a failed read shows the unchecked lines; a
+  database before PR2 (no `audio.spoken`) reads a route-less take as unknown. A null
+  `audio.in_bucket` (a legacy upload with no key to look up, PR1) reads as unknown, never as
+  deleted or "no longer in our store", whatever the stored times say.
+- OTA: `src/` and `app/` only, so the fingerprint does not move.
+
 ## 2026-10-24 — One list decides when a merge claim is spent (goodparts-0y2)
 
 - `mergeClaimSpentPolicy.ts` now holds the three server codes that spend a merge claim

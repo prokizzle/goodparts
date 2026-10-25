@@ -1,3 +1,4 @@
+import type { ReportedAudioRoute } from '../entryResidency';
 import * as Sentry from '@sentry/react-native';
 import type { ReflectSubjectRef } from '../../data/reflectSubject';
 import type { UnsentLetterAddressee } from '../unsentLetterAddressee';
@@ -86,13 +87,14 @@ export async function notifyTranscribed(
   ownerUid: string | null,
   addressee: UnsentLetterAddressee | null,
   mergedFrom?: string,
+  audioRoute?: ReportedAudioRoute | null,
 ): Promise<void> {
   const cb = queueRuntime.transcriptionCallbacks;
   // No callback ⇒ nothing can save this yet. Reject so the worker retains the
   // WAV + persisted meta and the job auto-retries on the next launch (once a
   // callback is wired), rather than being silently dropped.
   if (!cb) throw new Error('Transcription handler not configured');
-  await cb.onTranscribed(text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee, mergedFrom);
+  await cb.onTranscribed(text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee, mergedFrom, audioRoute);
 }
 
 export async function notifyAudioUploaded(

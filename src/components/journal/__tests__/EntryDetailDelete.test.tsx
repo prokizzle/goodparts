@@ -54,6 +54,7 @@ jest.mock('../../../theme/ThemeContext', () => {
 const mockContentMenu = jest.fn((_props: unknown) => null);
 jest.mock('../../ContentMenu', () => ({ ContentMenu: (props: unknown) => mockContentMenu(props) }));
 jest.mock('../../ReflectButton', () => ({ ReflectButton: () => null }));
+jest.mock('../EntryResidencyBlock', () => ({ EntryResidencyBlock: () => null }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../../services/firstCompletionSeen', () => ({ markFirstCompletionSeen: jest.fn(async () => undefined) }));
 jest.mock('../../../services/entryDeleteWithdrawal', () => ({

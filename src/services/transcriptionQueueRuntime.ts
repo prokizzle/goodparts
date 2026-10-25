@@ -1,3 +1,4 @@
+import type { ReportedAudioRoute } from './entryResidency';
 import {
   initialQueueState,
   type QueueState,
@@ -61,6 +62,11 @@ export const queueRuntime = {
    */
   heldTranscripts: new Map<string, string>(),
   /**
+   * How each held transcript was produced, by jobId (GOO-596), so a retried save reports the
+   * transcriber that made the text rather than whichever one is active now. Released with it.
+   */
+  heldTranscriptRoutes: new Map<string, ReportedAudioRoute | null>(),
+  /**
    * Consecutive server collection-grant refusals per take, by jobId (GOO-1020). Each one defers the
    * take as `unknown`, and the gate before the next try reads the device's grant as fine, so
    * without a count a take the server keeps refusing would retry forever. Memory only.
@@ -108,6 +114,9 @@ export function clearServerGrantRefusals(jobId: string): void {
 
 /** The take's transcript is no longer needed on this run: it was saved, failed or discarded. */
 export function releaseHeldTranscript(jobId: string): void {
+  if (queueRuntime.heldTranscriptRoutes.has(jobId)) {
+    queueRuntime.heldTranscriptRoutes = new Map([...queueRuntime.heldTranscriptRoutes].filter(([id]) => id !== jobId));
+  }
   if (!queueRuntime.heldTranscripts.has(jobId)) return;
   queueRuntime.heldTranscripts = new Map([...queueRuntime.heldTranscripts].filter(([id]) => id !== jobId));
 }

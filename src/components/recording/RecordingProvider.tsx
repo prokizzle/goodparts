@@ -34,6 +34,7 @@ import { useFailedSaveAnnouncement } from '../../hooks/useFailedSaveAnnouncement
 import { useOrphanedStartAnnouncement } from '../../hooks/useOrphanedStartAnnouncement';
 import type { RecordTapOutcome } from '../journal/recordStatusAnnouncement';
 import { isEyesClosedRecordingEnabled } from '../../services/eyesClosedMode';
+import type { ReportedAudioRoute } from '../../services/entryResidency';
 
 const NO_PARTS: readonly FSPart[] = [];
 
@@ -347,6 +348,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       ownerUid: string | null,
       addressee: UnsentLetterAddressee | null,
       consentMergedFrom?: string,
+      audioRoute?: ReportedAudioRoute | null,
     ) =>
       admitWhilePurchaseSyncs(
         () =>
@@ -363,6 +365,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
             expectedUid: ownerUid,
             // The grant the drain admitted a merged take on covers its save too (GOO-918).
             consentMergedFrom,
+            // How the phone transcribed it, reported once the entry exists (GOO-596).
+            audioRoute,
           }),
         purchaseSync,
         workerJobSignal(jobId),

@@ -102,7 +102,7 @@ it('sends an on-device take under a grant, naming the merged-from account for th
   await run();
   expect(mockFlush).toHaveBeenCalledWith('u1');
   expect(callbacks.onTranscribed).toHaveBeenCalledWith(
-    'I feel sad today, again', 10, null, '1', expect.any(String), null, 'u1', null, 'anon',
+    'I feel sad today, again', 10, null, '1', expect.any(String), null, 'u1', null, 'anon', 'device_whisper',
   );
 });
 
@@ -190,9 +190,11 @@ describe('a save that cannot check the grant while the gate can (review finding)
     expect(whisper.transcribe).toHaveBeenCalledTimes(1);
     expect(callbacks.onTranscribed).toHaveBeenCalledTimes(2);
     expect(callbacks.onTranscribed).toHaveBeenLastCalledWith(
-      'I feel sad today, again', 10, null, '1', expect.any(String), null, 'u1', null, undefined,
+      // The retry reports the transcriber that produced the held text (GOO-596).
+      'I feel sad today, again', 10, null, '1', expect.any(String), null, 'u1', null, undefined, 'device_whisper',
     );
     expect(runtime.heldTranscripts.has('1')).toBe(false);
+    expect(runtime.heldTranscriptRoutes.has('1')).toBe(false);
   });
 
   it('still re-checks the grant at the save for a held transcript: a missing grant parks it', async () => {

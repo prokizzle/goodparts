@@ -23,6 +23,7 @@ import { ImportedTag } from '../../src/components/journalImport/ImportedTag';
 import { ContentMenu } from '../../src/components/ContentMenu';
 import { LetterTag, useLetterLabel } from '../../src/components/letter/LetterTag';
 import { ReflectButton } from '../../src/components/ReflectButton';
+import { EntryResidencyBlock } from '../../src/components/journal/EntryResidencyBlock';
 import { SelectableReflectText } from '../../src/components/SelectableReflectText';
 import { entrySubject } from '../../src/data/reflectSubject';
 import { entryFields } from '../../src/services/contentActions';
@@ -573,6 +574,15 @@ export default function EntryDetail() {
             </TouchableOpacity>
           )}
         </SurfaceCard>
+
+        {/* GOO-596: where the transcript, the recording and the analysis are, re-read on focus. */}
+        <EntryResidencyBlock
+          entryId={entry.id}
+          createdAt={entry.createdAt}
+          clientSubmitKey={entry.clientSubmitKey}
+          audioObjectKey={entry.audioObjectKey}
+          focused={isFocused}
+        />
 
         {/* Last on the screen, deliberately. GOO-380 moved the transcript to the bottom so
             the reply leads; putting the invitation above it would push the reply back down

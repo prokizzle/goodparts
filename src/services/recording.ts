@@ -14,6 +14,7 @@ export { resumeTranscriptionForSession };
 import { normalizeRecordingError } from './recordingUtils';
 import { elapsedSeconds, focusStopReason, startAppStateBaseline } from './recordingTakeLifecycle';
 import type { Transcriber } from './transcription/types';
+import type { ReportedAudioRoute } from './entryResidency';
 import { activeTranscriberId } from './transcription/registry';
 import { cloudAssemblyAITranscriber } from './transcription/cloudAssemblyAI';
 import { withTimeout } from './recordingAsync';
@@ -157,6 +158,9 @@ export interface TranscriptionCallbacks {
      * covers it. The save's own grant check (GOO-918) needs it to admit what the drain admitted.
      */
     mergedFrom?: string,
+    /** How the phone transcribed the take, reported once the save returns its id (GOO-596). Null
+     *  when this phone has nothing to report. */
+    audioRoute?: ReportedAudioRoute | null,
   ) => Promise<void>;
   /** Fired on transcribe error, timeout, empty/no-speech, OR save failure. */
   onFailed: (jobId: string, error: string) => void;

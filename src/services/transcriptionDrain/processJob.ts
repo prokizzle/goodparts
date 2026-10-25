@@ -42,6 +42,7 @@ import { collectionGate, cloudOfflineGate, prepareTranscriber, sessionGateForJob
 import { cloudVoicePausedGate, noteCloudVoiceAccepted } from './cloudVoicePause';
 import { handleTranscriptionFailure } from './handleDrainError';
 import type { DrainIteration } from './types';
+import { reportedRouteFor, type ReportedAudioRoute } from '../entryResidency';
 
 /**
  * Finish a job only after its entry is known to exist. The queue transition, durable-record
@@ -144,10 +145,12 @@ async function submitLocalTranscript(
   job: TranscriptionJob,
   uid: string,
   text: string,
+  audioRoute: ReportedAudioRoute | null,
 ): Promise<DrainIteration> {
   const ownership = drainStepForOwnership(job);
   if (ownership !== 'proceed') return ownership;
   queueRuntime.heldTranscripts = new Map([...queueRuntime.heldTranscripts, [job.jobId, text]]);
+  queueRuntime.heldTranscriptRoutes = new Map([...queueRuntime.heldTranscriptRoutes, [job.jobId, audioRoute]]);
   await notifyTranscribed(
     text,
     job.durationSec,
@@ -158,6 +161,7 @@ async function submitLocalTranscript(
     uid,
     addresseeForJob(job),
     job.mergedFrom,
+    audioRoute,
   );
   releaseHeldTranscript(job.jobId);
   await finishAcceptedJob(job);
@@ -184,7 +188,7 @@ async function runLocalTranscription(
   if (!isAdmissibleTranscript(text)) {
     return purgeInadmissibleTranscript(job);
   }
-  return submitLocalTranscript(job, uid, text);
+  return submitLocalTranscript(job, uid, text, reportedRouteFor(transcriber.id));
 }
 
 async function runTranscriptionAttempt(
@@ -200,7 +204,10 @@ async function runTranscriptionAttempt(
   }
   try {
     const held = queueRuntime.heldTranscripts.get(job.jobId);
-    if (held !== undefined) return await submitLocalTranscript(job, uid, held);
+    if (held !== undefined) {
+      // Set with the held text, so it names the transcriber that produced it.
+      return await submitLocalTranscript(job, uid, held, queueRuntime.heldTranscriptRoutes.get(job.jobId) as ReportedAudioRoute | null);
+    }
     if (
       shouldUseAsyncTranscription({
         engine: transcriber.id,

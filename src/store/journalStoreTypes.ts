@@ -1,3 +1,4 @@
+import type { ReportedAudioRoute } from '../services/entryResidency';
 import type { EntryLetter } from '../data/model';
 import type { LivedTake } from '../data/entryProvenance';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
@@ -33,6 +34,11 @@ export interface EntrySubmitOptions {
    * job.
    */
   addressee?: UnsentLetterAddressee | null;
+  /**
+   * How the phone transcribed the take (GOO-596). Reported after the submit returns the entry id,
+   * as a second write that never fails the save; lost, the route reads as unknown.
+   */
+  audioRoute?: ReportedAudioRoute | null;
   /**
    * The account the entry belongs to, sent to the server so it refuses the submit if the
    * request arrives under a different session (GOO-557). A transcription job supplies the uid

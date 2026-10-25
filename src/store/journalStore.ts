@@ -602,6 +602,7 @@ export const useJournalStore = create<JournalState>((set, get) => ({
         supabaseSubmitOptions(hooks),
       ),
     });
+    if (hooks?.audioRoute) void sb.recordEntryAudioRoute(entryId, hooks.audioRoute);
     return finalizeSubmittedEntry(submitDeps, entryId, hooks, {
       transcript: trimmed,
       status: 'received',

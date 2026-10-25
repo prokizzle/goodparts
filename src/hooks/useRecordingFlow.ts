@@ -28,6 +28,7 @@ import {
 import type { PendingTranscription } from '../store/pendingTranscriptions';
 import type { ReflectSubjectRef } from '../data/reflectSubject';
 import type { UnsentLetterAddressee } from '../services/unsentLetterAddressee';
+import type { ReportedAudioRoute } from '../services/entryResidency';
 
 interface UseRecordingFlowOptions {
   /**
@@ -54,6 +55,8 @@ interface UseRecordingFlowOptions {
     /** The anonymous account a proven merge moved the take from, whose collection grant covers
      *  this save (GOO-918). Undefined for every other take. */
     consentMergedFrom?: string,
+    /** How the phone transcribed the take, reported once the save returns its id (GOO-596). */
+    audioRoute?: ReportedAudioRoute | null,
   ) => Promise<unknown>;
   /**
    * Store action: admit an audio-first entry from an already-uploaded WAV (a
@@ -241,12 +244,12 @@ export function useRecordingFlow({
           // Only when it names something, so a card for a take about nothing has no key for it.
           ...(subject ? { subject } : {}),
         }),
-      onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee, mergedFrom) => {
+      onTranscribed: async (text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee, mergedFrom, audioRoute) => {
         // Resolve-after-insert: saveEntry inserts the real entry (submit_entry +
         // loadAll) and only THEN do we drop the pending card — same macrotask, no
         // awaited I/O between the two store writes — so React 18 batches "entry
         // present + card gone" into a single render (no double-show, no gap).
-        await wiring.current.saveEntry(text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee ?? null, mergedFrom);
+        await wiring.current.saveEntry(text, durationSec, promptId, jobId, clientKey, subject, ownerUid, addressee ?? null, mergedFrom, audioRoute ?? null);
         wiring.current.resolvePendingTranscription(jobId);
       },
       onFailed: (jobId, err) => wiring.current.failPendingTranscription(jobId, err),

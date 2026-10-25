@@ -3,6 +3,7 @@
  * Import from here: tests mock this path, and the modules behind it are an implementation detail.
  */
 export * from './journalEntries';
+export * from './entryProvenanceRpc';
 export * from './journalAccount';
 export * from './journalPrompts';
 export * from './journalLibrary';
