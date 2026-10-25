@@ -32,7 +32,7 @@ jest.mock('../DepthConsentRow', () => {
 // Stubs that record the props they render with (GOO-609). jest.fn, so clearAllMocks empties them
 // before each test and no test can pass on another's render.
 const mockVisitButton = jest.fn((_props: unknown) => null);
-const mockRecentVisits = jest.fn((_props: unknown) => null);
+const mockRecentVisits = jest.fn((_props: unknown): React.ReactElement | null => null);
 jest.mock('../../visit/VisitButton', () => ({ VisitButton: (props: unknown) => mockVisitButton(props) }));
 jest.mock('../../visit/RecentVisits', () => ({ RecentVisits: (props: unknown) => mockRecentVisits(props) }));
 const mockLetterButton = jest.fn((_props: unknown) => null);
@@ -82,6 +82,39 @@ describe('PartDetail', () => {
     const quote = await screen.findByText('“Keep going”');
     expect(quote.props.numberOfLines).toBe(3);
     expect(loadPartAppearances).toHaveBeenCalledWith('part-1', 100);
+  });
+
+  it('shows how the part has been under the stats row and above the Visits, once its quotes are in (GOO-603)', async () => {
+    const appearance = (month: string, stance: string, day: number) => ({
+      entryId: `e-${month}-${day}`, quote: 'Synthetic words', sentiment: null, stance,
+      createdAt: `${month}-${String(day).padStart(2, '0')}T12:00:00`,
+    });
+    mountStore({
+      loadPartAppearances: jest.fn().mockResolvedValue([
+        appearance('2026-10', 'curious', 15),
+        appearance('2026-10', 'compassionate', 20),
+        appearance('2026-09', 'observing', 15),
+        appearance('2026-08', 'blended', 20),
+        appearance('2026-08', 'blended', 15),
+      ]),
+    });
+    const { Text } = jest.requireActual('react-native');
+    mockRecentVisits.mockImplementation(() => <Text>visits-sentinel</Text>);
+
+    await render(<PartDetail />);
+
+    await waitFor(() => expect(screen.getByText('How this part has been')).toBeTruthy());
+    expect(screen.getByLabelText('Earlier (Aug–Sep): blended, observing')).toBeTruthy();
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf('last seen')).toBeLessThan(tree.indexOf('How this part has been'));
+    expect(tree.indexOf('How this part has been')).toBeLessThan(tree.indexOf('visits-sentinel'));
+    mockRecentVisits.mockImplementation(() => null);
+  });
+
+  it('shows no "How this part has been" while its quotes load', async () => {
+    mountStore({ loadPartAppearances: jest.fn(() => new Promise(() => {})) });
+    await render(<PartDetail />);
+    expect(screen.queryByText('How this part has been')).toBeNull();
   });
 
   it('shows a skeleton while appearances load', async () => {

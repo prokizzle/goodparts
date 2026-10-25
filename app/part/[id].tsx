@@ -26,6 +26,7 @@ import { ReflectButton } from '../../src/components/ReflectButton';
 import { VisitButton } from '../../src/components/visit/VisitButton';
 import { SystemRelationships } from '../../src/components/system/SystemRelationships';
 import { RecentVisits } from '../../src/components/visit/RecentVisits';
+import { PartHowItHasBeen } from '../../src/components/part/PartHowItHasBeen';
 import { LetterButton } from '../../src/components/letter/LetterButton';
 import { RecentLetters } from '../../src/components/letter/RecentLetters';
 import { isSelfName } from '../../src/services/unsentLetterAddressee';
@@ -222,6 +223,12 @@ export default function PartDetail() {
             </View>
           )}
         </View>
+
+        {/* How this part has been, earlier and lately, from the quotes already loaded (GOO-603).
+            Nothing until the appearances are in, and nothing below the density gate. */}
+        {appearanceLoad.view.status === 'ready' ? (
+          <PartHowItHasBeen appearances={appearanceLoad.view.value} cap={APPEARANCE_CAP} />
+        ) : null}
 
         {/* Rows only, and nothing at all until there is a Visit: no count joins the stats. */}
         <RecentVisits partId={part.id} />

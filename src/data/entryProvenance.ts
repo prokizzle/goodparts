@@ -10,6 +10,8 @@
  * Pure, so every surface that counts entries can share one definition.
  */
 
+import { timestampMs } from '../supabase/entryFindingsMapper';
+
 /** The server's `entries.source` value for an imported row. */
 export const IMPORTED_ENTRY_SOURCE = 'import';
 
@@ -66,10 +68,13 @@ export interface WrittenAppearance {
   readonly occurredAt?: string;
 }
 
-/** When the words were written, in ms; null when nothing says. */
-function writtenAt(a: WrittenAppearance): number | null {
-  const when = isImportedEntry(a) ? a.occurredAt : a.createdAt;
-  return when ? Date.parse(when) : null;
+/**
+ * When the words were written, in ms; null when nothing says or the value cannot be read. The part
+ * card dates by it too. Server timestamps carry microseconds, which Hermes parses as NaN, so they
+ * are read through `timestampMs`, which truncates to milliseconds.
+ */
+export function writtenAt(a: WrittenAppearance): number | null {
+  return timestampMs(isImportedEntry(a) ? a.occurredAt : a.createdAt);
 }
 
 /**

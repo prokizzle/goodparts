@@ -1,3 +1,36 @@
+## 2026-10-25 — "How this part has been" on part detail (GOO-603, GOO-617)
+
+- New `src/components/part/partMonthSummary.ts`, a pure helper:
+  - It reads the appearances part detail already loads, entries only, with no Visits.
+  - Below `PART_ARC_DENSITY` (GOO-615) it returns nothing. It also returns nothing when every stance
+    falls in one month.
+  - Otherwise there are two rows. "Lately" is the latest calendar month with a recognised stance;
+    "Earlier" is the stance months before it.
+  - Each row lists the distinct stance words in the order they first came. There are no counts and
+    no "mostly" (GOO-377).
+  - When lately holds exactly earlier's words, it says "as before".
+  - An imported entry is dated by `occurredAt`, through `writtenAt`, now exported from
+    `data/entryProvenance.ts`. An undated import counts toward no month.
+  - One entry counts once, in its own month. Re-analysis adds `entry_parts` rows (no unique key),
+    so links are grouped by `entryId`. Each entry is dated by its earliest link (the first
+    analysis, minutes after the take) and takes its latest recognised stance. An August take
+    re-analysed in October stays in August (Sentry finding on #1205). The vault's appearance read
+    carries no `entries.created_at`; adding it would date by the entry exactly, but needs a worker
+    deploy.
+  - Fail closed at the load limit. When the read returned `APPEARANCE_CAP` links it may have dropped
+    an entry's original link, so the card shows nothing. No current part is near 100. The exact fix
+    is goodparts-izw: `entries.created_at` in the vault embed, after a worker deploy.
+  - `writtenAt` reads through `timestampMs`, truncating microseconds as Postgres sends them, so
+    Hermes no longer reads them as NaN and drops those appearances (Copilot finding on #1205).
+    The appearance list orders by it too.
+  - A year is added to the months when the summary crosses one.
+- New `PartHowItHasBeen.tsx`, titled "How this part has been". It sits under the stats row and above
+  the Visits and Letters, styled like the Visit rows, and renders nothing at all below the gate.
+- Copy approved by Nick on 2026-10-25, for example "Earlier (Aug–Sep): blended, observing" and
+  "Lately (Oct): curious, compassionate". No push yet.
+- `src/` only: no migration and no fingerprint change, so it ships by OTA. goodparts-web's parts help
+  article describes it.
+
 ## 2026-10-24 — One density gate for a part's history (GOO-615)
 
 - `isPartArcEligible` (`src/components/part/partDensityGate.ts`) says whether a part has enough
