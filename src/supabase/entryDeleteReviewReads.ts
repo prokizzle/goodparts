@@ -1,6 +1,8 @@
 /**
- * The server reads behind the review after a single-entry delete (GOO-1041). Plain PostgREST selects
- * under RLS, so each answers for the signed-in account only, and none embeds a relation.
+ * The server reads behind the review after a single-entry delete (GOO-1041). The names, aliases and
+ * whether a part has a description come from the vault's /review-facts, opened from their sealed
+ * values (GOO-1034); the rest is ids, counts and flags, plain PostgREST selects under RLS. Each
+ * answers for the signed-in account only, and none embeds a relation.
  *
  * Every read is pinned to the account the delete was offered to: a session that moved to another
  * account refuses before sending anything. Any failed read throws, and the caller offers no review:
@@ -8,6 +10,7 @@
  */
 import { supabase, requireSupabaseSession } from './config';
 import { fromPostgrestError } from '../utils/errors';
+import { vaultGet } from '../vault/vaultClient';
 import type { ReviewCandidates, ReviewFacts, ReviewPartFacts, ReviewPersonFacts } from '../services/entryDeleteReview';
 
 type PostgrestErrorLike = { message: string; code?: string | null; details?: string | null; hint?: string | null };
@@ -49,20 +52,32 @@ async function countsById(table: 'entry_parts' | 'entry_persons', column: string
 type PartRow = {
   id: string;
   name: string;
-  description: string | null;
+  has_description: boolean;
   description_set_by: string | null;
   description_model_written_at: string | null;
 };
+type PersonRow = {
+  id: string;
+  name: string;
+  kind: string | null;
+  relationship_set_by: string | null;
+  name_aliases: string[] | null;
+};
+type VaultReviewFacts = { parts: PartRow[]; persons: PersonRow[] };
+
+/** The content facts of the candidates, in one vault read (at most 100 ids a list; one entry's links). */
+function readVaultFacts(candidates: ReviewCandidates): Promise<VaultReviewFacts> {
+  return vaultGet<VaultReviewFacts>('/review-facts', {
+    part_ids: candidates.partIds.join(','),
+    person_ids: candidates.personIds.join(','),
+  });
+}
 type RelationshipRow = { source_part_id: string; target_part_id: string };
 type SuggestionRow = { resolved_part_id: string | null };
 
-async function readPartFacts(ids: readonly string[]): Promise<ReviewPartFacts[]> {
+async function readPartFacts(parts: readonly PartRow[], ids: readonly string[]): Promise<ReviewPartFacts[]> {
   if (ids.length === 0) return [];
-  const [parts, asSource, asTarget, suggestions, counts] = await Promise.all([
-    selectRows<PartRow>(supabase
-        .from('parts')
-        .select('id,name,description,description_set_by,description_model_written_at')
-        .in('id', ids)),
+  const [asSource, asTarget, suggestions, counts] = await Promise.all([
     // Two selects rather than one `.or()`, so no filter string is built from ids.
     selectRows<RelationshipRow>(
       supabase
@@ -87,8 +102,8 @@ async function readPartFacts(ids: readonly string[]): Promise<ReviewPartFacts[]>
     id: p.id,
     name: p.name,
     descriptionSetBy: p.description_set_by ?? null,
-    // Only whether there is one: the text itself is not kept.
-    hasDescription: typeof p.description === 'string' && p.description.trim() !== '',
+    // Only whether there is one: the vault never sends the text.
+    hasDescription: p.has_description === true,
     descriptionModelWritten: !!p.description_model_written_at,
     linkCount: requiredCount(counts, p.id),
     hasUserVerdict: verdicts.has(p.id),
@@ -96,20 +111,9 @@ async function readPartFacts(ids: readonly string[]): Promise<ReviewPartFacts[]>
   }));
 }
 
-type PersonRow = {
-  id: string;
-  name: string;
-  kind: string | null;
-  relationship_set_by: string | null;
-  name_aliases: string[] | null;
-};
-
-async function readPersonFacts(ids: readonly string[]): Promise<ReviewPersonFacts[]> {
+async function readPersonFacts(persons: readonly PersonRow[], ids: readonly string[]): Promise<ReviewPersonFacts[]> {
   if (ids.length === 0) return [];
-  const [persons, counts] = await Promise.all([
-    selectRows<PersonRow>(supabase.from('persons').select('id,name,kind,relationship_set_by,name_aliases').in('id', ids)),
-    countsById('entry_persons', 'person_id', ids),
-  ]);
+  const counts = await countsById('entry_persons', 'person_id', ids);
   return persons.map((p) => ({
     id: p.id,
     name: p.name,
@@ -126,9 +130,11 @@ export async function readEntryDeleteReviewFacts(
   expectedUid: string | null,
 ): Promise<ReviewFacts> {
   await requireAccount(expectedUid);
+  if (candidates.partIds.length === 0 && candidates.personIds.length === 0) return { parts: [], persons: [] };
+  const vault = await readVaultFacts(candidates);
   const [parts, persons] = await Promise.all([
-    readPartFacts(candidates.partIds),
-    readPersonFacts(candidates.personIds),
+    readPartFacts(vault.parts, candidates.partIds),
+    readPersonFacts(vault.persons, candidates.personIds),
   ]);
   return { parts, persons };
 }

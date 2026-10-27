@@ -1,6 +1,7 @@
 /**
  * The server reads behind the review after a single-entry delete (GOO-1041). Only the Supabase
- * edge is faked; the error mapping and the session pin run for real.
+ * edge and the vault are faked; the error mapping and the session pin run for real. The names,
+ * aliases and description flag come from the vault's /review-facts (GOO-1034), never a select.
  */
 import { createFakeSupabase, opArgs, table, type FakeCall } from './fakeSupabaseClient';
 
@@ -12,6 +13,8 @@ jest.mock('../config', () => ({
   },
   requireSupabaseSession: () => mockFake.requireSession().then(() => mockUid),
 }));
+const mockVaultGet = jest.fn();
+jest.mock('../../vault/vaultClient', () => ({ vaultGet: (...args: unknown[]) => mockVaultGet(...args) }));
 
 import { readEntryDeleteReviewFacts, readRemainingLibraryRows } from '../entryDeleteReviewReads';
 
@@ -24,20 +27,28 @@ const countOf = (name: string, column: string, id: string) => (call: FakeCall) =
 const relationshipsBy = (side: 'source_part_id' | 'target_part_id') => (call: FakeCall) =>
   table('part_relationships')(call) && opArgs(call, 'in')?.[0] === side;
 
+const PART_FACTS = [
+  {
+    id: 'p1',
+    name: 'The Planner',
+    has_description: true,
+    description_set_by: 'model',
+    description_model_written_at: '2026-10-10T12:00:00Z',
+  },
+  { id: 'p2', name: 'The Critic', has_description: false, description_set_by: null, description_model_written_at: null },
+  { id: 'p3', name: 'The Worrier', has_description: false, description_set_by: 'user', description_model_written_at: null },
+];
+const PERSON_FACTS = [
+  { id: 'm1', name: 'Rowan', kind: 'person', relationship_set_by: 'user', name_aliases: ['Ro'] },
+  { id: 'm2', name: 'Sky', kind: null, relationship_set_by: null, name_aliases: null },
+];
+
+/** The vault's answer: whatever lists the test gives, empty otherwise. */
+function vaultAnswers(facts: { parts?: unknown[]; persons?: unknown[] }) {
+  mockVaultGet.mockResolvedValue({ parts: facts.parts ?? [], persons: facts.persons ?? [] });
+}
+
 function scriptParts(over: { counts?: Record<string, number> } = {}) {
-  mockFake.on(table('parts'), {
-    data: [
-      {
-        id: 'p1',
-        name: 'The Planner',
-        description: 'Plans ahead.',
-        description_set_by: 'model',
-        description_model_written_at: '2026-10-10T12:00:00Z',
-      },
-      { id: 'p2', name: 'The Critic', description: null, description_set_by: null, description_model_written_at: null },
-      { id: 'p3', name: 'The Worrier', description: '  ', description_set_by: 'user', description_model_written_at: null },
-    ],
-  });
   mockFake.on(relationshipsBy('source_part_id'), { data: [{ source_part_id: 'p2', target_part_id: 'p9' }] });
   mockFake.on(relationshipsBy('target_part_id'), { data: null });
   mockFake.on(table('part_suggestions'), { data: [{ resolved_part_id: 'p1' }] });
@@ -46,12 +57,6 @@ function scriptParts(over: { counts?: Record<string, number> } = {}) {
 }
 
 function scriptPersons() {
-  mockFake.on(table('persons'), {
-    data: [
-      { id: 'm1', name: 'Rowan', kind: 'person', relationship_set_by: 'user', name_aliases: ['Ro'] },
-      { id: 'm2', name: 'Sky', kind: null, relationship_set_by: null, name_aliases: null },
-    ],
-  });
   mockFake.on(countOf('entry_persons', 'person_id', 'm1'), { count: 0 });
   mockFake.on(countOf('entry_persons', 'person_id', 'm2'), { count: 2 });
 }
@@ -59,6 +64,13 @@ function scriptPersons() {
 beforeEach(() => {
   mockFake.reset();
   mockUid = 'u1';
+  mockVaultGet.mockReset();
+  vaultAnswers({ parts: PART_FACTS, persons: PERSON_FACTS });
+});
+
+afterEach(() => {
+  // The content tables are never selected: the vault answers for them.
+  expect(mockFake.calls.filter((c) => table('parts')(c) || table('persons')(c))).toEqual([]);
 });
 
 describe('readEntryDeleteReviewFacts', () => {
@@ -113,9 +125,8 @@ describe('readEntryDeleteReviewFacts', () => {
     scriptPersons();
     await readEntryDeleteReviewFacts({ partIds: ['p1', 'p2', 'p3'], personIds: ['m1', 'm2'] }, 'u1');
 
-    const parts = mockFake.calls.find(table('parts'))!;
-    expect(opArgs(parts, 'select')).toEqual(['id,name,description,description_set_by,description_model_written_at']);
-    expect(opArgs(parts, 'in')).toEqual(['id', ['p1', 'p2', 'p3']]);
+    expect(mockVaultGet).toHaveBeenCalledTimes(1);
+    expect(mockVaultGet).toHaveBeenCalledWith('/review-facts', { part_ids: 'p1,p2,p3', person_ids: 'm1,m2' });
     const source = mockFake.calls.find(relationshipsBy('source_part_id'))!;
     expect(opArgs(source, 'not')).toEqual(['user_verdict', 'is', null]);
     const target = mockFake.calls.find(relationshipsBy('target_part_id'))!;
@@ -123,18 +134,24 @@ describe('readEntryDeleteReviewFacts', () => {
     expect(opArgs(mockFake.calls.find(table('part_suggestions'))!, 'in')).toEqual(['resolved_part_id', ['p1', 'p2', 'p3']]);
     const count = mockFake.calls.find(countOf('entry_parts', 'part_id', 'p1'))!;
     expect(opArgs(count, 'select')).toEqual(['part_id', { count: 'exact', head: true }]);
-    const persons = mockFake.calls.find(table('persons'))!;
-    expect(opArgs(persons, 'select')).toEqual(['id,name,kind,relationship_set_by,name_aliases']);
     expect(mockFake.calls.filter(table('entry_persons'))).toHaveLength(2);
   });
 
   it('sends nothing for an empty list', async () => {
     expect(await readEntryDeleteReviewFacts({ partIds: [], personIds: [] }, 'u1')).toEqual({ parts: [], persons: [] });
     expect(mockFake.calls).toEqual([]);
+    expect(mockVaultGet).not.toHaveBeenCalled();
+  });
+
+  it('sends an empty list for the side with no candidates', async () => {
+    vaultAnswers({ persons: [PERSON_FACTS[1]] });
+    scriptPersons();
+    await readEntryDeleteReviewFacts({ partIds: [], personIds: ['m2'] }, 'u1');
+    expect(mockVaultGet).toHaveBeenCalledWith('/review-facts', { part_ids: '', person_ids: 'm2' });
   });
 
   it('leaves out a candidate the server no longer has', async () => {
-    mockFake.on(table('persons'), { data: [] });
+    vaultAnswers({});
     mockFake.on(table('entry_persons'), { count: 0 });
     expect((await readEntryDeleteReviewFacts({ partIds: [], personIds: ['m1'] }, 'u1')).persons).toEqual([]);
   });
@@ -143,10 +160,11 @@ describe('readEntryDeleteReviewFacts', () => {
     mockUid = 'u2';
     await expect(readEntryDeleteReviewFacts({ partIds: ['p1'], personIds: [] }, 'u1')).rejects.toThrow('session_mismatch');
     expect(mockFake.calls).toEqual([]);
+    expect(mockVaultGet).not.toHaveBeenCalled();
   });
 
   it('reads under the session when the caller names no account', async () => {
-    mockFake.on(table('persons'), { data: [] });
+    vaultAnswers({});
     mockFake.on(table('entry_persons'), { count: 0 });
     await expect(readEntryDeleteReviewFacts({ partIds: [], personIds: ['m1'] }, null)).resolves.toEqual({
       parts: [],
@@ -160,8 +178,15 @@ describe('readEntryDeleteReviewFacts', () => {
     expect(mockFake.calls).toEqual([]);
   });
 
+  it('fails whole when the vault read fails, as an unavailable vault does', async () => {
+    mockVaultGet.mockRejectedValue(new Error('vault_unavailable [code=503 details=vault_reads]'));
+    scriptParts();
+    await expect(readEntryDeleteReviewFacts({ partIds: ['p1', 'p2', 'p3'], personIds: [] }, 'u1')).rejects.toThrow(
+      'vault_unavailable',
+    );
+  });
+
   it.each([
-    ['parts', table('parts')],
     ['relationships', relationshipsBy('target_part_id')],
     ['suggestions', table('part_suggestions')],
   ])('fails whole when the %s read fails', async (_label, match) => {
@@ -181,7 +206,7 @@ describe('readEntryDeleteReviewFacts', () => {
   });
 
   it('fails rather than reading zero when a count comes back without one', async () => {
-    mockFake.on(table('persons'), { data: [{ id: 'm1', name: 'Rowan', kind: 'person', relationship_set_by: 'model', name_aliases: [] }] });
+    vaultAnswers({ persons: [{ id: 'm1', name: 'Rowan', kind: 'person', relationship_set_by: 'model', name_aliases: [] }] });
     mockFake.on(table('entry_persons'), { count: null });
     await expect(readEntryDeleteReviewFacts({ partIds: [], personIds: ['m1'] }, 'u1')).rejects.toThrow(
       'entry_persons returned no count',
@@ -189,7 +214,7 @@ describe('readEntryDeleteReviewFacts', () => {
   });
 
   it('fails rather than reading zero for a row it did not ask about', async () => {
-    mockFake.on(table('parts'), { data: [{ id: 'p7', name: 'The Stranger', description_set_by: 'model' }] });
+    vaultAnswers({ parts: [{ id: 'p7', name: 'The Stranger', has_description: false, description_set_by: 'model' }] });
     mockFake.on(table('entry_parts'), { count: 0 });
     await expect(readEntryDeleteReviewFacts({ partIds: ['p1'], personIds: [] }, 'u1')).rejects.toThrow(
       'A link count is missing',
@@ -198,6 +223,9 @@ describe('readEntryDeleteReviewFacts', () => {
 });
 
 describe('readRemainingLibraryRows', () => {
+  // These select ids only, which hold no content.
+  afterEach(() => mockFake.reset());
+
   it('answers which of the parts and people still exist', async () => {
     mockFake.on(table('parts'), { data: [{ id: 'p2' }] });
     mockFake.on(table('persons'), { data: null });

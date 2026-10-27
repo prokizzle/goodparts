@@ -42,6 +42,19 @@
   same constant when it is built, so there is one gate, not two. It is separate from the
   journal-wide `INSIGHT_ELIGIBILITY` on purpose: that one gates on takes and days.
 - Helper only; no screen uses it yet (GOO-617 builds the card). `src/` only, so it ships by OTA.
+## 2026-10-24 — The delete review reads names from the vault (GOO-1034 PR5b)
+
+- `entryDeleteReviewReads.ts` no longer selects `parts` or `persons` content. Names, aliases and
+  whether a part has a description come from one vault read, `GET /vault/v1/review-facts`
+  (worker GOO-1034 PR5a), opened from their sealed values. The description text never reaches
+  the phone, only `has_description`.
+- Link counts, relationship verdicts, suggestion links and the after-delete existence check stay
+  as PostgREST selects of ids and flags, which hold no content.
+- A failed or unavailable vault read fails the review whole, as any failed read did: no review is
+  offered.
+- With this, no app code selects a plaintext journal column. Merge only after the worker with
+  `/review-facts` is deployed: an older worker answers 404, and the review is not offered.
+- OTA: `src/` only.
 
 ## 2026-10-24 — The vault is the journal's only path (GOO-1034 PR4, encryption 13/17)
 
