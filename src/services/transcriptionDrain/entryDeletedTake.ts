@@ -18,7 +18,7 @@ import { queueRuntime } from '../transcriptionQueueRuntime';
 import { fail as failJob, type TranscriptionJob } from '../transcriptionQueue';
 import { drainStepForOwnership } from './ownership';
 import { isQueued } from '../transcriptionDiscard';
-import { notifyFailed } from './notifications';
+import { notifyFailed, notifyPending } from './notifications';
 import type { DrainIteration } from './types';
 
 /** Removes the take's WAV and record, then shows the entry-deleted line. True when both went. */
@@ -37,6 +37,11 @@ async function clearTake(job: TranscriptionJob, e: unknown): Promise<boolean> {
   // While the copy is unreviewed the card keeps the line it showed before GOO-1040.
   const line =
     entryDeletedTakeMessage(cleared, DELETE_ENTRY_COPY_REVIEWED) ?? normalizeRecordingError(e, 'Transcription failed');
+  // The card is upserted first: a uid change while the take was being cleared removes every card,
+  // and the resume leaves a take being settled without one (GOO-1051), so a bare fail would flip
+  // nothing. The take's current owner gets it back, with this line or with Retry and Discard over
+  // the take it kept; a card already there keeps its place.
+  notifyPending(job);
   notifyFailed(job.jobId, line, job.uid);
   return cleared;
 }
@@ -60,10 +65,23 @@ export async function removeDeletedEntryTake(job: TranscriptionJob, e: unknown):
  *
  * Only a take on its failed card: one a Retry queued, or a discard is removing, is left to that
  * path. True when nothing of it is left on this phone (a take already gone counts).
+ *
+ * The take is gated from the first synchronous line until the settle ends (GOO-1051): a Retry or a
+ * merge resume in that window used to queue it again between the WAV's delete and the record's,
+ * and the worker then met a missing WAV and replaced the card's line. A second settle of the same
+ * take joins the one running.
  */
-export async function settleTakeOfDeletedEntry(jobId: string): Promise<boolean> {
+export function settleTakeOfDeletedEntry(jobId: string): Promise<boolean> {
+  const running = queueRuntime.settlesInFlight.get(jobId);
+  if (running) return running;
   const job = queueRuntime.persistedJobs.find((candidate) => candidate.jobId === jobId);
-  if (!job) return true;
-  if (isQueued(queueRuntime.queueState, jobId) || queueRuntime.discardsInFlight.has(jobId)) return false;
-  return clearTake(job, new Error(ENTRY_DELETED_REFUSAL));
+  if (!job) return Promise.resolve(true);
+  if (isQueued(queueRuntime.queueState, jobId) || queueRuntime.discardsInFlight.has(jobId)) return Promise.resolve(false);
+  const run = clearTake(job, new Error(ENTRY_DELETED_REFUSAL)).finally(() => {
+    const next = new Map(queueRuntime.settlesInFlight);
+    next.delete(jobId);
+    queueRuntime.settlesInFlight = next;
+  });
+  queueRuntime.settlesInFlight = new Map(queueRuntime.settlesInFlight).set(jobId, run);
+  return run;
 }

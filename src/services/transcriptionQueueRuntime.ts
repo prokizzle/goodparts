@@ -51,6 +51,12 @@ export const queueRuntime = {
   transcriptionCallbacks: null as TranscriptionCallbacks | null,
   startupPromise: null as Promise<void> | null,
   discardsInFlight: new Map<string, Promise<DiscardOutcome>>(),
+  /**
+   * Takes being settled after this phone confirmed their entry's delete, by jobId (GOO-1051). Set
+   * synchronously before the settle's first await and cleared when it ends, so a Retry or a resume
+   * in that window leaves the take to the settle (see heldFromRequeue). Memory only.
+   */
+  settlesInFlight: new Map<string, Promise<boolean>>(),
   mergedOwners: [] as readonly MergedTakeOwner[],
   mergedOwnersChain: Promise.resolve(true) as Promise<boolean>,
   consentWaiting: new Set<string>(),
@@ -119,4 +125,14 @@ export function releaseHeldTranscript(jobId: string): void {
   }
   if (!queueRuntime.heldTranscripts.has(jobId)) return;
   queueRuntime.heldTranscripts = new Map([...queueRuntime.heldTranscripts].filter(([id]) => id !== jobId));
+}
+
+/**
+ * The takes no Retry or resume may queue again: one being discarded, or one being settled after
+ * its entry's delete (GOO-1051). A live view, read when each check runs.
+ */
+export function heldFromRequeue(): Pick<ReadonlySet<string>, 'has'> {
+  return {
+    has: (jobId: string) => queueRuntime.discardsInFlight.has(jobId) || queueRuntime.settlesInFlight.has(jobId),
+  };
 }

@@ -24,7 +24,7 @@ import {
   restampAndAdoptOnPersistChain,
 } from './recordingMergedOwners';
 import { ensureTranscriptionStartup, resumeTranscriptionForSession } from './recordingTranscriptionStartup';
-import { queueRuntime } from './transcriptionQueueRuntime';
+import { heldFromRequeue, queueRuntime } from './transcriptionQueueRuntime';
 import {
   persistMarkSubmitted,
   persistNetworkAttempt,
@@ -90,7 +90,7 @@ export async function consentWaitingTakeCount(): Promise<number> {
 }
 
 export async function retryTranscription(jobId: string): Promise<RetryOutcome> {
-  const before = planRetry(jobId, queueRuntime.persistedJobs, queueRuntime.discardsInFlight);
+  const before = planRetry(jobId, queueRuntime.persistedJobs, heldFromRequeue());
   if (before.outcome !== 'retrying') return reportUnretried(jobId, before.outcome);
   // A manual Retry is the user deciding to try again, so it gets a fresh network
   // budget. Without the reset, a take whose automatic retries were already spent
@@ -98,7 +98,7 @@ export async function retryTranscription(jobId: string): Promise<RetryOutcome> {
   await persistNetworkAttempt(jobId, 0);
   // Decided again after the await. A discard confirmed on this card while the reset was being
   // written holds the take now, and re-enqueueing it would hand the worker a take being deleted.
-  const plan = planRetry(jobId, queueRuntime.persistedJobs, queueRuntime.discardsInFlight);
+  const plan = planRetry(jobId, queueRuntime.persistedJobs, heldFromRequeue());
   if (plan.outcome !== 'retrying') return reportUnretried(jobId, plan.outcome);
   const { job } = plan;
   queueRuntime.queueState = enqueue(queueRuntime.queueState, { ...job, networkAttempts: 0 });

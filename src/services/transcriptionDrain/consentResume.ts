@@ -1,6 +1,6 @@
 import { cloudConsentFor } from '../cloudConsentState';
 import { cachedTranscriptionPreference } from '../transcriptionPreference';
-import { queueRuntime } from '../transcriptionQueueRuntime';
+import { heldFromRequeue, queueRuntime } from '../transcriptionQueueRuntime';
 import { enqueue, resumeCandidates } from '../transcriptionQueue';
 import { activeUid } from './activeUid';
 import { notifyPending } from './notifications';
@@ -16,7 +16,7 @@ export async function resumeConsentWaitingTakes(): Promise<void> {
   const uid = activeUid();
   if (!uid || queueRuntime.consentWaiting.size === 0) return;
   const heldJobId = queueRuntime.workerJob?.jobId ?? null;
-  const resumed = resumeCandidates(queueRuntime.persistedJobs, uid, queueRuntime.discardsInFlight, heldJobId).filter((job) =>
+  const resumed = resumeCandidates(queueRuntime.persistedJobs, uid, heldFromRequeue(), heldJobId).filter((job) =>
     queueRuntime.consentWaiting.has(job.jobId),
   );
   if (resumed.length === 0) return;

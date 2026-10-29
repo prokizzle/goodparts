@@ -15,7 +15,7 @@ import {
   planStartupPersistedRewrite,
 } from './transcriptionQueueStartup';
 import { loadMergedOwners, restampAndAdoptOnPersistChain } from './recordingMergedOwners';
-import { queueRuntime } from './transcriptionQueueRuntime';
+import { heldFromRequeue, queueRuntime } from './transcriptionQueueRuntime';
 import {
   deleteWav,
   listRecordingWavJobIds,
@@ -71,13 +71,13 @@ export async function resumeTranscriptionForSession(): Promise<void> {
     // the user is watching it transcribe and the provider clears every card on the uid change a
     // merge causes, but it is not queued a second time behind the worker. See resumeCandidates.
     const heldJobId = queueRuntime.workerJob?.jobId ?? null;
-    for (const job of resumeCandidates(queueRuntime.persistedJobs, uid, queueRuntime.discardsInFlight, heldJobId)) {
+    for (const job of resumeCandidates(queueRuntime.persistedJobs, uid, heldFromRequeue(), heldJobId)) {
       queueRuntime.queueState = enqueue(queueRuntime.queueState, job);
     }
-    for (const job of resumeCardCandidates(queueRuntime.persistedJobs, uid, queueRuntime.discardsInFlight)) {
+    for (const job of resumeCardCandidates(queueRuntime.persistedJobs, uid, heldFromRequeue())) {
       notifyPending(job);
     }
-    for (const job of strandedCardCandidates(queueRuntime.persistedJobs, uid, queueRuntime.discardsInFlight)) {
+    for (const job of strandedCardCandidates(queueRuntime.persistedJobs, uid, heldFromRequeue())) {
       notifyStranded(job.jobId, job.createdAt);
     }
 

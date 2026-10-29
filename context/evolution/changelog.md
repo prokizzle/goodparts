@@ -1,3 +1,21 @@
+## 2026-10-29 — A deleted entry's held take cannot be queued again while it settles (GOO-1051)
+
+- When this phone confirms an entry's delete, it settles each take held as `entry_deleting`: the
+  WAV and the record go, and the card shows the entry-deleted line. A Retry tapped elsewhere, or a
+  session (merge) resume, landing between the WAV's delete and the record's used to queue the take
+  again. The worker then met a missing WAV and replaced the card's line, and a later Retry sent a
+  Sentry event.
+- `queueRuntime.settlesInFlight` now gates the take from the settle's first synchronous line until
+  it ends, as `discardsInFlight` does for a discard. `heldFromRequeue()` is the one view Retry
+  (both of its checks), the session resume and the consent resume read. A Retry in the window
+  answers `discarding` and leaves the card to the settle, and a second settle of the same take
+  joins the one running.
+- The settle upserts the take's card before its line. A uid change mid-settle clears every card,
+  and the resume leaves a take being settled without one, so the line used to flip nothing: a kept
+  take lost its Retry and Discard until the next resume (Copilot on #1245).
+- Pinned by `entryDeletedTakeSettleRace.test.ts`, which holds the WAV delete open with a promise
+  the test settles. Without the gate both race cases fail. `src/` only, so it ships by OTA.
+
 ## 2026-10-29 — The look-back push switch (GOO-603 AC4)
 
 - New `src/components/settings/LookBackPushRow.tsx` on Settings → Reminders: "Something new to look
