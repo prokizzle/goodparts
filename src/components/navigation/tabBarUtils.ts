@@ -1,8 +1,9 @@
 import { isGoodPartsTabRoute } from './tabConfig';
 
-type Navigation = {
-  emit?: (event: any) => any;
-  navigate: (name: any) => void;
+// Expo Router 58's bottom tabs hand a custom `tabBar` an emitter and `navigateToTab(routeKey)`,
+// no longer the `navigation` object.
+type Emitter = {
+  emit: (event: any) => any;
 };
 
 type Route = {
@@ -29,7 +30,8 @@ export type TabBarInsets = {
 
 export type NativeTabBarProps = {
   state: TabState;
-  navigation: Navigation;
+  emitter: Emitter;
+  navigateToTab: (routeKey: string) => void;
   insets?: TabBarInsets;
 };
 
@@ -46,13 +48,13 @@ export function navigateToTab(props: NativeTabBarProps, routeName: string) {
   const route = props.state.routes.find((item) => item.name === routeName);
   if (!route) return;
 
-  const event = props.navigation.emit?.({
+  const event = props.emitter.emit({
     type: 'tabPress',
     target: route.key,
     canPreventDefault: true,
   });
 
   if (!event?.defaultPrevented) {
-    props.navigation.navigate(route.name);
+    props.navigateToTab(route.key);
   }
 }

@@ -2,6 +2,9 @@
 const { createHash } = require('node:crypto');
 const { collectMobileNotices } = require('../../scripts/mobile-notices.mjs');
 module.exports = {
+  // SDK 58 defaults to 'balanced', which ignores expo.version and eas.json; both stay runtime
+  // inputs so the OTA-versus-store-build rules hold (GOO-466).
+  preset: 'strict',
   extraSources: [
     {
       type: 'contents',

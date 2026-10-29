@@ -33,7 +33,7 @@ const learnMore = (kind: 'collection' | 'analytics') =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
 });
 
 describe('consent row summaries (GOO-918)', () => {

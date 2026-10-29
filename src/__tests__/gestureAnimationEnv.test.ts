@@ -8,12 +8,14 @@
 //   TypeError: Cannot read properties of undefined (reading 'loadUnpackers')
 //     at loadUnpackers (react-native-worklets/src/WorkletsModule/NativeWorklets.native.ts)
 //
-// The fix is worklets' own resolver, wired as `jest.resolver` in package.json:
+// The fix is jest.resolver.js, wired as `jest.resolver` in package.json:
 //
-//   "resolver": "react-native-worklets/jest/resolver.js"
+//   "resolver": "<rootDir>/jest.resolver.js"
 //
-// It strips `native` from the resolvable extensions for worklets only, so jest picks
-// the JS implementation. This test exists so that removing that line fails loudly here
+// It wraps Reanimated's resolver, which wraps worklets'. That strips `native` from the
+// resolvable extensions for worklets (and Reanimated's web-only modules), so jest picks
+// the JS implementation. It also sends Gesture Handler 3's installUIRuntimeBindings to its
+// .web no-op, which otherwise throws from a microtask and kills the jest worker. This test exists so that removing that line fails loudly here
 // — pointing straight at the cause — instead of failing in whichever component test
 // first imports a bottom sheet, where the error looks like a bug in the component.
 import BottomSheet from '@gorhom/bottom-sheet';

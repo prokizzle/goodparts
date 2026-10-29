@@ -2,7 +2,7 @@
   "expo": {
     "name": "GoodParts",
     "slug": "goodparts-mobile",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "scheme": "goodparts",
     "icon": "./assets/icon.png",
@@ -37,6 +37,9 @@
             "deploymentTarget": "18.0",
             "useFrameworks": "static",
             "newArchEnabled": true
+          },
+          "android": {
+            "enableMinifyInReleaseBuilds": false
           }
         }
       ],

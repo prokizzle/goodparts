@@ -44,6 +44,6 @@ describe('InlineError', () => {
   it('accepts a custom retry label and container style', async () => {
     await render(<InlineError message="Failed" onRetry={jest.fn()} retryLabel="Try again" style={{ marginTop: 8 }} />);
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
-    expect(StyleSheet.flatten(root().props.style as ViewStyle).marginTop).toBe(8);
+    expect(StyleSheet.flatten(root().props.style as ViewStyle)?.marginTop).toBe(8);
   });
 });

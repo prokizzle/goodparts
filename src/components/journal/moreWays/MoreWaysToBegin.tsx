@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, type TextInstance, type ViewInstance } from 'react-native';
 import { useRouter } from 'expo-router';
 import { HitTarget, Radius, Spacing } from '../../../design-tokens/spacing';
 import { FontFamilies } from '../../../design-tokens/typography';
@@ -19,8 +19,8 @@ export function MoreWaysToBegin() {
   const { colors } = useTheme();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const triggerRef = useRef<View>(null);
-  const headingRef = useRef<Text>(null);
+  const triggerRef = useRef<ViewInstance>(null);
+  const headingRef = useRef<TextInstance>(null);
   // Set by a dismissal: focus goes back to the row. Choosing an entry leaves focus to the
   // screen it pushes, rather than pulling it to a row that screen now covers.
   const returnFocus = useRef(false);

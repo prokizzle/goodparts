@@ -122,7 +122,7 @@ export function subscribeAppStateAutoStop(deps: LiveHookDeps): { remove: () => v
  * coming back from the permission prompt (GOO-747).
  */
 export function syncAppStateAtCommit(deps: LiveHookDeps): void {
-  const now = AppState.currentState;
+  const now = (AppState.currentState as AppStateStatus);
   if (now !== deps.getAppStateLast()) applyAppState(deps, now);
 }
 

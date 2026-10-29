@@ -25,6 +25,128 @@
   server last confirmed and says so. Turning it on asks for notification permission on this phone
   and registers its token once granted, or notes that this phone won't receive it.
 - New `src/supabase/partMonthPush.ts` (100% covered). OTA-safe: src and app only.
+## 2026-10-28 — Android 1.0.4 no longer loads the Live Activity widget at startup (GOODPARTS-ANDROID-10, GOO-466)
+
+- Play's pre-launch run of vC21 raised a fatal "undefined cannot be used as a constructor" in
+  `src/widgets/EntryProgressActivity.tsx`, then "Cannot read property 'ErrorBoundary' of
+  undefined" (GOODPARTS-ANDROID-11) as expo-router rendered the `(tabs)` layout whose module had
+  failed to load.
+- Cause: up to SDK 57, expo-widgets gave Android a JS stub with `LiveActivityFactoryStub`. SDK 58
+  ships a real Android `ExpoWidgets` module (`Widget`, `CustomNotificationFactory`) with no
+  `LiveActivityFactory`, so `createLiveActivity` at module scope threw on import. The import
+  chain is `(tabs)/_layout` → `LiveActivityBridge` → `services/liveActivity` → the widget.
+- `services/liveActivity.ts` now requires the widget module on first use, behind its existing
+  iOS-only guard, the same way `curiosityWidget.ts` loads `curiosityWidgetNative`. A test fails
+  the widget module on load and asserts Android never evaluates it.
+- iOS is unaffected (its native module has `LiveActivityFactory`). The runtime is unchanged:
+  iOS c7099a3c, Android bdf17d66.
+- GOODPARTS-ANDROID-Y/-Z ("empty Postgrest error" in `consentLedger` and `entryDeleteSweep`) are
+  not from SDK 58: vC20's pre-launch run raised the same `consentLedger` failure as "No error
+  message", before `fromPostgrestError` named empty errors.
+
+## 2026-10-28 — Expo SDK 58 patch pins for 1.0.4, and the measured runtime (GOO-466)
+
+- expo-doctor flagged seven Expo patch releases published after the SDK 58 commit. Each moves to
+  its expo 58.0.20 pin: expo 58.0.20, @expo/ui 58.0.24, expo-dev-client 58.0.16,
+  expo-file-system 58.0.12, expo-router 58.0.27, expo-web-browser 58.0.7, expo-widgets 58.0.24.
+  expo-doctor now passes 20/20. The lock was rewritten with npm 11.11.0; no `libc` selector was
+  dropped.
+- The licence sweep's @expo/ui and expo-router entries move to the new versions. Their text is
+  unchanged at the publishing commit (expo/expo fdf7ef1f). Notices regenerated: 1050 shipped
+  packages, after npm deduped escape-string-regexp.
+- Store build only. Runtime measured with the project's @expo/fingerprint 0.21.6: iOS ae6f62a6 to
+  c7099a3c, Android ab340467 to bdf17d66. Re-measure at the cut, against EAS.
+
+## 2026-10-25 — Apple sign-in sends a nonce (GOO-1000)
+
+- New dependency `expo-crypto` ~58.0.7 (the SDK 58 pin), in the same store build. `appleToken`
+  makes a fresh raw nonce for each sheet and sends `sha256(raw)` to Apple's `signInAsync`. The raw
+  value goes to `linkIdentity`, to `signInWithIdToken` (the existing-account switch) and to
+  bind-session as `nonce`. Google sends none: RNGoogleSignin 16.1.5 has no nonce option, and
+  bind-session ignores Google's nonce claim.
+- The nonce is never logged. sessionBind's never-report list now names it, and a test checks that
+  no Sentry payload carries it.
+- `jest.setup.js` stands in for `expo-crypto`: a fixed raw nonce and a `sha256:` "hash" of it, so
+  tests can tell which value reached each call.
+- Not done yet: bind-session still accepts an Apple token with no nonce claim. Requiring one from
+  this runtime on is a backend PR after the build ships (ADR 022, D3).
+- Runtime: iOS `ae6f62a6…`, Android `ab340467…`. Store build only.
+
+## 2026-10-24 — Expo SDK 58, React Native 0.88, Jest 30, version 1.0.4 (GOO-466, GOO-1079, GOO-1081)
+
+- Every Expo package moves to its pin in expo 58.0.19's `bundledNativeModules.json`: expo ~58.0.19,
+  react-native 0.88.0, React 19.3.0, Reanimated 4.7.1 with Worklets 0.13.0, Gesture Handler
+  ~3.3.0, safe-area-context ~5.10.1, expo-notifications ~58.1.6. `@supabase/supabase-js` stays
+  2.117.3. whisper.rn stays 0.7.4; an iOS Release build with Xcode 27.1 compiles it and the PCM
+  stream on RN 0.88. #1171 (react-native-purchases 10.15.0) and #1172 (posthog-react-native
+  4.81.2) are folded in. expo-router 58 no longer depends on query-string, so
+  decode-uri-component is gone (GOO-986).
+- `@sentry/react-native` 7.11 to 8.28 (GOO-1079). The init now states
+  `attachViewHierarchy: false`, because v8's view hierarchy carries iOS accessibility identifiers
+  whatever `sendDefaultPii` says. `sentryPrivacyContract.test.ts` pins it.
+- Jest 29 to 30 (GOO-1081), with jest-expo ~58.0.12. `jest.resolver.js` wraps Reanimated's
+  resolver and sends Gesture Handler 3's `installUIRuntimeBindings` to its `.web` no-op; the
+  native one threw from a microtask and killed the worker. `jest.setup.js` points React Native
+  0.88's private `AssetRegistry` at jest-expo's mock, so icon fonts load in tests. Coverage stays
+  100%.
+- React Native 0.88's types:
+  - Refs are typed `ViewInstance`, `TextInstance` and `ScrollViewInstance`.
+  - `focusAccessibilityLater` takes a `HostInstance`.
+  - `AppState.currentState` is cast to `AppStateStatus` at six sites. RN now types it as
+    `string | null | undefined`.
+  - `tabBarUtils` takes Expo Router 58's tab bar props: `emitter` and
+    `navigateToTab(routeKey)` replace `navigation`.
+- The foreground notification answers are pinned by value. SDK 58 shows a notification that
+  arrives while the app is open unless the handler says otherwise.
+- Store build only:
+  - `fingerprint.config.cjs` adds `preset: 'strict'`. SDK 58's default `balanced` ignores
+    `expo.version` and `eas.json`.
+  - `expo.version` is 1.0.4.
+  - `android.enableMinifyInReleaseBuilds` is false, because SDK 58 turns R8 on.
+  - Every `eas.json` profile pins `macos-tahoe-26.6-xcode-27.1` and
+    `ubuntu-26.04-jdk-17-ndk-r27b-sdk-58`.
+  - Runtime, measured locally with `ios/` and `android/` deleted: iOS `2f6132df…` to
+    `d33d16c2…`, Android `1be4164e…` to `0a8bd444…`. The EAS builder calculates the same Android
+    value.
+- Lockfile regenerated with npm 11.11.0, with no `libc` lines removed. The SDK 58 licence texts
+  are captured upstream. Ten Jest 30 tooling packages are recorded as not bundled. One of them is
+  `@pkgjs/parseargs`, an optional-only dependency that the EAS builder leaves uninstalled while a
+  local npm installs it. Counting it made the notices hash, and so the Android runtime, differ
+  between EAS and every local run, and the build failed at "Configure expo-updates".
+  `src/data/third-party-notices.json` is regenerated.
+
+## 2026-10-23 — posthog-react-native 4.81.2, @testing-library/react-native 14.1.0, @types/node 22.20.5, store build (#1022)
+
+- Dependabot's "other" group. `posthog-react-native` ^4.78.0 → ^4.81.2 carries `@posthog/core`
+  1.55.2 → 1.59.1 and `@posthog/types` 1.412.4 → 1.416.0; the two dev bumps are
+  `@testing-library/react-native` 14.0.1 → 14.1.0 and `@types/node` 22.20.4 → 22.20.5. No licence
+  sweep entry is keyed to any of them. `src/data/third-party-notices.json` is regenerated: 854
+  packages, 847 with text. The lockfile keeps its three `libc` selectors; npm 11.11.0 regenerates
+  it byte-identical.
+- **Store build, not OTA.** Stacked on #1161, so the "before" values are that entry's "after".
+  The only input that moved is `bundled-license-notices`.
+  - iOS `d689550ea8185f35ed6e137352e1809060eb125b` → `d4b8e5d5df61fb901132de97bea2cc3ebf5dfa7f`
+  - Android `447ea97e286eae4d7319edb91d481a3ffaedc332` → `9ba20849c21e1477514dca717bb5577743c1f82b`
+  - Against `origin/main` at `8197c5a2b` (iOS `2f6132df…`, Android `1be4164e…`) the two PRs
+    together move only `bundled-license-notices`, `node_modules/react-native-purchases` and, on
+    iOS, `rncoreAutolinkingConfig:ios`. Both wait for the next GoodParts store build.
+
+## 2026-10-23 — react-native-purchases 10.12.2 → 10.15.0, store build (#1161)
+
+- Dependabot's bump. Under it `@revenuecat/purchases-js-hybrid-mappings` and
+  `@revenuecat/purchases-typescript-internal` move 19.10.0 → 19.12.0. Their upstream
+  (`RevenueCat/purchases-hybrid-common`) ships no licence file in the tarball, so
+  `scripts/licence-text-sweep.json` is re-keyed to 19.12.0 against the LICENSE at that tag; the text
+  is byte-identical to the 19.10.0 one. `src/data/third-party-notices.json` is regenerated: 854
+  packages, 847 with text. The lockfile also stops marking `fsevents` as dev-only, so it now appears
+  under `platformSpecific` (host binary, no text), as npm 11.11.0 regenerates it too; its three
+  `libc` selectors are intact.
+- **Store build, not OTA.** Measured against `origin/main` at `8197c5a2b`, with `ios/` and
+  `android/` absent on both sides. Three inputs moved: `bundled-license-notices`,
+  `node_modules/react-native-purchases`, and on iOS `rncoreAutolinkingConfig:ios`.
+  - iOS `2f6132dfd40e7cb1e0839648a31bde289a8d516a` → `d689550ea8185f35ed6e137352e1809060eb125b`
+  - Android `1be4164ec62f26be66b799cbea85bc84ca2bc99b` → `447ea97e286eae4d7319edb91d481a3ffaedc332`
+  - Held for the next GoodParts store build together with #1022, which stacks on this.
 
 ## 2026-10-25 — "How this part has been" on part detail (GOO-603, GOO-617)
 

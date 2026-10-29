@@ -1,6 +1,6 @@
 import { RECORDING_OPENING_MESSAGE } from '../../recording/recordingSheetState';
 import { useRef } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View, type ScrollViewInstance } from 'react-native';
 import { useTheme } from '../../../theme/ThemeContext';
 import { Spacing } from '../../../design-tokens/spacing';
 import { ActiveOpacity } from '../../../design-tokens/interaction';
@@ -19,7 +19,7 @@ interface RecordHeroRecordingProps {
 export function RecordHeroRecording({ durationLabel, opening = false, partialTranscript, promptText, onPress }: RecordHeroRecordingProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   // Live Reduce Motion: the transcript follows its tail with a jump instead of a
   // smooth scroll when the user has asked for less motion.
   const reduceMotion = useReduceMotionLive();

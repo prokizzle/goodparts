@@ -191,7 +191,7 @@ function createSupabasePipelineWatcher(
 
   // Re-read on a return to the foreground (GOO-541, see pipelineResume.ts).
   let rereading = false;
-  let appState: AppStateStatus = AppState.currentState;
+  let appState: AppStateStatus = (AppState.currentState as AppStateStatus);
 
   const reread = async () => {
     rereading = true;

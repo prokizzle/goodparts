@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import { after, type LiveActivityDismissalPolicy } from 'expo-widgets';
-import EntryProgressActivity from '../widgets/EntryProgressActivity';
+import type EntryProgressActivityFactory from '../widgets/EntryProgressActivity';
 import type { LiveActivityContent } from './liveActivityState';
 import { registerLiveActivityToken } from '../supabase/journal';
 import { toError } from '../utils/errors';
@@ -13,7 +13,7 @@ interface ActivityProps {
 }
 
 /** Inferred from the factory rather than imported, so this does not depend on a type export name. */
-type Activity = ReturnType<typeof EntryProgressActivity.start>;
+type Activity = ReturnType<typeof EntryProgressActivityFactory.start>;
 
 /** The single running activity, or null. The one-activity rule is enforced HERE, not by callers. */
 let activity: Activity | null = null;
@@ -50,6 +50,21 @@ let reclaimed = false;
  * inconsistent.
  */
 const SUPPORTED = Platform.OS === 'ios';
+
+/**
+ * The widget module, required on first use rather than imported, and only ever reached
+ * behind `SUPPORTED` (GOODPARTS-ANDROID-10).
+ *
+ * Evaluating it runs `createLiveActivity`, which constructs the native
+ * `LiveActivityFactory`. Up to SDK 57 Android got a JS stub for that; SDK 58 gives Android
+ * a real ExpoWidgets module with no `LiveActivityFactory`, so evaluating it there throws
+ * "undefined cannot be used as a constructor". This module sits on `(tabs)/_layout`'s
+ * import chain, so a throw at load time took the whole tab layout down with it. The same
+ * lazy require keeps `curiosityWidgetNative` off Android.
+ */
+function entryProgressActivity(): typeof EntryProgressActivityFactory {
+  return (require('../widgets/EntryProgressActivity') as { default: typeof EntryProgressActivityFactory }).default;
+}
 
 /**
  * The token this module has already handed to the server, so it is not sent repeatedly.
@@ -131,7 +146,7 @@ async function reclaimLeftovers(
   // Latch only AFTER the listing succeeds. Marking it before would mean one transient
   // native failure disables reclamation for the entire JS context, and every later
   // start would add an activity beside the leftovers it never got to clear.
-  const leftovers = EntryProgressActivity.getInstances();
+  const leftovers = entryProgressActivity().getInstances();
   reclaimed = true;
   for (const leftover of leftovers) {
     await leftover.end(dismissalPolicy, props).catch((e: unknown) => {
@@ -197,7 +212,7 @@ export async function startOrUpdate(content: LiveActivityContent): Promise<void>
     // pass null into attachTokenListener. The resulting TypeError is caught, but the
     // catch then clears state for an activity that is still live on the Lock Screen,
     // and reclamation is already spent, so nothing could ever end it again.
-    const started = EntryProgressActivity.start(props, 'goodparts://activity');
+    const started = entryProgressActivity().start(props, 'goodparts://activity');
     activity = started;
     const token = await started.getPushToken();
     // `end()` can run to completion during that await, and its `finally` clears

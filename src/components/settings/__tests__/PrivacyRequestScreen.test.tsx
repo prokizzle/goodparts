@@ -72,7 +72,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockStore.uid = UID;
   jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-  jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
   mockGetAccount.mockResolvedValue(ANONYMOUS);
   mockList.mockResolvedValue({ ok: true, value: [] });

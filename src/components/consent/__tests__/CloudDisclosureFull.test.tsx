@@ -28,7 +28,7 @@ const privacyLink = () => screen.getByRole('link', { name: /consumer-health-priv
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
 });
 
 describe('CloudDisclosureFull', () => {

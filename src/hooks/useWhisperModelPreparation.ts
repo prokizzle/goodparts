@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, type AppStateStatus } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { toError } from '../utils/errors';
 import { loadExpoNetwork } from '../services/expoNetwork';
@@ -131,7 +131,7 @@ export function useWhisperModelPreparation(enabled: boolean) {
       connectionType = state.type;
       connected = online;
     });
-    let lastAppState = AppState.currentState;
+    let lastAppState = (AppState.currentState as AppStateStatus);
     // Whisper's ~148MB native context is warmed eagerly (below) and, left alone,
     // held for the app's entire process lifetime (GOO-682: OS watchdog RAM
     // termination). Free it whenever the app leaves the foreground for real —

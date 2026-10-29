@@ -45,8 +45,13 @@ describe('Sentry privacy wiring', () => {
     expect(layout).toContain('attachScreenshot: false');
   });
 
+  it('never attaches the view hierarchy, which carries accessibility identifiers in v8 (GOO-1079)', () => {
+    expect(layout).toMatch(/^\s*attachViewHierarchy: false,$/m);
+    expect(layout).not.toMatch(/attachViewHierarchy: true/);
+  });
+
   it('sends no default PII, stated rather than left to the SDK default (GOO-891)', () => {
-    // @sentry/react-native 7.x has no dataCollection option; sendDefaultPii is the switch for
+    // @sentry/react-native 8.x has no dataCollection option; sendDefaultPii is the switch for
     // IP addresses, cookies and request headers. BecomingOne's layout states it the same way.
     expect(layout).toMatch(/^\s*sendDefaultPii: false,$/m);
     expect(layout).not.toMatch(/sendDefaultPii: true/);

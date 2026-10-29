@@ -40,6 +40,8 @@ interface LoadOptions {
   getInstances?: jest.Mock;
   /** Stands in for the `register_live_activity_token` RPC. */
   register?: jest.Mock;
+  /** Replaces the widget module's factory, e.g. to fail on load the way Android does. */
+  widgetModule?: () => unknown;
 }
 
 /**
@@ -54,15 +56,13 @@ function loadModule(options: LoadOptions = {}): typeof import('../liveActivity')
     start = jest.fn(),
     getInstances = jest.fn().mockReturnValue([]),
     register = jest.fn().mockResolvedValue(undefined),
+    widgetModule = () => ({ __esModule: true, default: { start, getInstances } }),
   } = options;
   jest.resetModules();
   jest.doMock('react-native', () => ({ Platform: { OS: platform } }));
   // The RPC module reaches the Supabase client at import time; only this one call is used.
   jest.doMock('../../supabase/journal', () => ({ registerLiveActivityToken: register }));
-  jest.doMock('../../widgets/EntryProgressActivity', () => ({
-    __esModule: true,
-    default: { start, getInstances },
-  }));
+  jest.doMock('../../widgets/EntryProgressActivity', widgetModule);
   jest.doMock('../sentry', () => ({ addAppBreadcrumb: jest.fn() }));
   // `expo-widgets` is a native module; importing it for real here drags in
   // ExpoModulesCore and fails to load under Jest. Only `after` is used, and it is
@@ -85,6 +85,21 @@ describe('liveActivity', () => {
     expect(start).not.toHaveBeenCalled();
     expect(getInstances).not.toHaveBeenCalled();
     expect(currentPushToken()).toBeNull();
+  });
+
+  it('never loads the widget module on non-iOS platforms (GOODPARTS-ANDROID-10)', async () => {
+    // SDK 58 gives Android a real ExpoWidgets module without LiveActivityFactory, so
+    // evaluating the widget module there throws "undefined cannot be used as a constructor".
+    // It sits on (tabs)/_layout's import chain, so a throw at load takes the tab layout down.
+    const widgetModule = jest.fn(() => {
+      throw new TypeError('undefined cannot be used as a constructor.');
+    });
+    const { startOrUpdate, end } = loadModule({ platform: 'android', widgetModule });
+
+    await startOrUpdate(content());
+    await end(content({ isTerminal: true }));
+
+    expect(widgetModule).not.toHaveBeenCalled();
   });
 
   it('starts a new activity when none is running and captures its push token', async () => {

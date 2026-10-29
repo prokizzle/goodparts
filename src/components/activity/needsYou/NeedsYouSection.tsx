@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, type RefObject } from 'react';
-import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, Text, View, type LayoutChangeEvent, type ViewInstance } from 'react-native';
 import { focusAccessibilityLater } from '../../../utils/accessibilityFocus';
 import { Spacing } from '../../../design-tokens/spacing';
 import { useTheme } from '../../../theme/ThemeContext';
@@ -31,7 +31,7 @@ interface NeedsYouSectionProps {
  * top bar, outcomes by the action hooks. The heading ref is what `?focus` and the post-action
  * focus move go to.
  */
-export const NeedsYouSection = forwardRef<View, NeedsYouSectionProps>(function NeedsYouSection(
+export const NeedsYouSection = forwardRef<ViewInstance, NeedsYouSectionProps>(function NeedsYouSection(
   { onLayout, onEmptiedAfterAction },
   headingRef,
 ) {
@@ -46,8 +46,8 @@ export const NeedsYouSection = forwardRef<View, NeedsYouSectionProps>(function N
     [serverPrompts, parts, mentions],
   );
   // Its own ref, exposed to the screen, so the post-action focus works with or without one.
-  const ownHeadingRef = useRef<View>(null);
-  useImperativeHandle(headingRef, () => ownHeadingRef.current as View);
+  const ownHeadingRef = useRef<ViewInstance>(null);
+  useImperativeHandle(headingRef, () => ownHeadingRef.current as ViewInstance);
   const markActed = useRefocusAfterAction(count, ownHeadingRef, onEmptiedAfterAction);
 
   return (
@@ -82,7 +82,7 @@ export const NeedsYouSection = forwardRef<View, NeedsYouSectionProps>(function N
 /** Moves focus on when a card this section acted on goes away (see needsYouFocus.ts). */
 function useRefocusAfterAction(
   count: number,
-  headingRef: RefObject<View | null>,
+  headingRef: RefObject<ViewInstance | null>,
   onEmptied: (() => void) | undefined,
 ): () => void {
   const actedAt = useRef<number | null>(null);

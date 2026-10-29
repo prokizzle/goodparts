@@ -1,5 +1,4 @@
-import { AccessibilityInfo } from 'react-native';
-import type { Component } from 'react';
+import { AccessibilityInfo, type HostInstance } from 'react-native';
 import { FOCUS_DELAY_MS, focusAccessibilityLater } from '../accessibilityFocus';
 
 let focus: jest.SpyInstance;
@@ -12,7 +11,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-const view = {} as Component;
+const view = {} as HostInstance;
 
 it('focuses the view once the delay has passed', () => {
   focusAccessibilityLater({ current: view }, () => 12);

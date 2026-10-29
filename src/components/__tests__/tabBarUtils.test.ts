@@ -43,7 +43,7 @@ describe('navigateToTab', () => {
     const emit = jest.fn();
     const navigate = jest.fn();
     navigateToTab(
-      { state: { index: 0, routes: [makeRoute('journal')] }, navigation: { emit, navigate } },
+      { state: { index: 0, routes: [makeRoute('journal')] }, emitter: { emit }, navigateToTab: navigate },
       'nonexistent',
     );
     expect(emit).not.toHaveBeenCalled();
@@ -54,7 +54,7 @@ describe('navigateToTab', () => {
     const emit = jest.fn().mockReturnValue({ defaultPrevented: false });
     const navigate = jest.fn();
     navigateToTab(
-      { state: { index: 0, routes: [makeRoute('journal')] }, navigation: { emit, navigate } },
+      { state: { index: 0, routes: [makeRoute('journal')] }, emitter: { emit }, navigateToTab: navigate },
       'journal',
     );
     expect(emit).toHaveBeenCalledWith({
@@ -69,7 +69,7 @@ describe('navigateToTab', () => {
     const emit = jest.fn().mockReturnValue({ defaultPrevented: true });
     const navigate = jest.fn();
     navigateToTab(
-      { state: { index: 0, routes: [makeRoute('journal')] }, navigation: { emit, navigate } },
+      { state: { index: 0, routes: [makeRoute('journal')] }, emitter: { emit }, navigateToTab: navigate },
       'journal',
     );
     expect(emit).toHaveBeenCalled();

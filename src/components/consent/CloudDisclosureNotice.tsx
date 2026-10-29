@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, Text, View, type StyleProp, type ViewStyle, type ViewInstance } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import {
   CLOUD_DISCLOSURE_LINK_LABEL,
@@ -28,7 +28,7 @@ interface CloudDisclosureNoticeProps {
 export function CloudDisclosureNotice({ onOpenFull, focusLinkSignal = 0, style }: CloudDisclosureNoticeProps) {
   const { colors, type } = useTheme();
   const styles = makeCloudDisclosureStyles(colors);
-  const linkRef = useRef<View>(null);
+  const linkRef = useRef<ViewInstance>(null);
   useEffect(() => (focusLinkSignal > 0 ? focusAccessibilityLater(linkRef) : undefined), [focusLinkSignal]);
   return (
     <View style={style}>

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Linking, Modal, Pressable, ScrollView, Text, View, type TextInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
 import {
@@ -38,7 +38,7 @@ function openHealthPrivacy() {
 export function CloudDisclosureFull({ closeLabel, onClose }: CloudDisclosureFullProps) {
   const { colors, type } = useTheme();
   const styles = makeCloudDisclosureStyles(colors);
-  const headingRef = useRef<Text>(null);
+  const headingRef = useRef<TextInstance>(null);
 
   useEffect(() => focusAccessibilityLater(headingRef), []);
 

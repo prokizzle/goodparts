@@ -7,6 +7,7 @@
  */
 import { Platform } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
+import * as Crypto from 'expo-crypto';
 import {
   GoogleSignin,
   isSuccessResponse,
@@ -56,6 +57,11 @@ function configureGoogle(): void {
 export interface NativeToken {
   token: string;
   accessToken?: string;
+  /**
+   * Apple only: the RAW nonce. Apple signs its SHA-256 hash into the id_token, so whoever checks
+   * the token (Supabase, bind-session) needs the raw value that hashes to it (GOO-1000).
+   */
+  nonce?: string;
   fullName: string | null;
 }
 
@@ -68,6 +74,11 @@ function isAppleCancel(e: unknown): boolean {
 }
 
 export async function appleToken(): Promise<NativeToken> {
+  // A fresh nonce per sheet ties the token to this one sign-in attempt (GOO-1000, ADR 022's D3
+  // follow-up). Apple signs the hash into the token, and Supabase and bind-session check the raw
+  // value. It is not a server challenge, so the replay ledger still does the anti-replay work.
+  const nonce = Crypto.randomUUID();
+  const hashedNonce = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, nonce);
   let credential: AppleAuthentication.AppleAuthenticationCredential;
   try {
     credential = await AppleAuthentication.signInAsync({
@@ -75,6 +86,7 @@ export async function appleToken(): Promise<NativeToken> {
         AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
         AppleAuthentication.AppleAuthenticationScope.EMAIL,
       ],
+      nonce: hashedNonce,
     });
   } catch (e) {
     if (isAppleCancel(e)) throw new AuthCancelledError();
@@ -86,7 +98,7 @@ export async function appleToken(): Promise<NativeToken> {
     .filter(Boolean)
     .join(' ')
     .trim();
-  return { token: credential.identityToken, fullName: parts || null };
+  return { token: credential.identityToken, nonce, fullName: parts || null };
 }
 
 export async function googleToken(): Promise<NativeToken> {

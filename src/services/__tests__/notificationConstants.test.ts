@@ -77,6 +77,30 @@ describe('DEFAULT_NOTIFICATION_BEHAVIOR', () => {
   });
 });
 
+// SDK 58 (GOO-466): expo-notifications shows a notification that arrives while the app is open
+// unless the handler says otherwise. Pin both answers by value, so the upgrade changes neither.
+describe('foreground presentation', () => {
+  it('shows a reminder or a failure as a banner, in the list, with sound', () => {
+    expect(DEFAULT_NOTIFICATION_BEHAVIOR).toEqual({
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    });
+  });
+
+  it('shows nothing for a completion push', () => {
+    expect(COMPLETION_NOTIFICATION_BEHAVIOR).toEqual({
+      shouldShowAlert: false,
+      shouldPlaySound: false,
+      shouldSetBadge: false,
+      shouldShowBanner: false,
+      shouldShowList: false,
+    });
+  });
+});
+
 describe('buildNotificationHandler', () => {
   it('resolves with the default behavior for any notification', async () => {
     const result = await buildNotificationHandler({

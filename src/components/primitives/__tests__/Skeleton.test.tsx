@@ -27,7 +27,7 @@ function hostNodes(): HostNode[] {
   return (Array.isArray(json) ? json : json ? [json] : []).flatMap(walk);
 }
 
-const styleOf = (node: HostNode): ViewStyle => StyleSheet.flatten(node.props.style as ViewStyle);
+const styleOf = (node: HostNode): ViewStyle => StyleSheet.flatten(node.props.style as ViewStyle) ?? {};
 
 describe('Skeleton', () => {
   it('paints a surface-coloured block with default metrics, hidden from screen readers', async () => {

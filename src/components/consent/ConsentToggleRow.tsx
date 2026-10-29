@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, View, type StyleProp, type ViewStyle, type ViewInstance } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget, hitSlopToReach, Spacing } from '../../design-tokens/spacing';
 import { focusAccessibilityLater } from '../../utils/accessibilityFocus';
@@ -49,7 +49,7 @@ export function ConsentToggleRow({
   const { colors, type } = useTheme();
   const [open, setOpen] = useState(false);
   const [closedCount, setClosedCount] = useState(0);
-  const linkRef = useRef<View>(null);
+  const linkRef = useRef<ViewInstance>(null);
 
   // After the sheet closes, focus returns to the link that opened it, not to a control now gone.
   useEffect(() => (closedCount > 0 ? focusAccessibilityLater(linkRef) : undefined), [closedCount]);

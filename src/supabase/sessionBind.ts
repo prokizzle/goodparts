@@ -21,16 +21,17 @@ export { oweBoundSessionRefresh, startOwedBoundSessionRefresh } from './sessionB
  *   POST functions/v1/bind-session, Authorization: Bearer <the MINTED session's access token>.
  *   The caller is read from that JWT alone; there is no expected-caller header.
  *   Body: {app:'goodparts'} for an anonymous session (asserted evidence), or
- *         {app:'goodparts', provider, id_token} for every permanent one. No nonce is sent: Apple
- *         gets none today and Google's is ignored (D3, follow-up GOO-1000).
+ *         {app:'goodparts', provider, id_token, nonce?} for every permanent one. `nonce` is the RAW
+ *         nonce an Apple sign-in hashed into its token (GOO-1000); bind-session refuses an Apple
+ *         token with a nonce claim without it. Google's is ignored, so none is sent.
  *
  * The token is the minted session's, passed in, never a re-read of global auth state: a re-read
  * could name whichever account is live by the time this runs. supabase-js keeps a caller-supplied
  * Authorization header.
  *
  * Failure policy. Nothing here throws and nothing fails a sign-in; only status, a fixed-vocabulary
- * error code, the call site and the provider are ever reported. Never a token, an id_token, an
- * email or a response body.
+ * error code, the call site and the provider are ever reported. Never a token, an id_token, a
+ * nonce, an email or a response body.
  *   200        bound, already_bound or upgraded: 'done'. The caller owes one refresh.
  *   409        the session's first app was another one (a first bind never changes): settle as
  *              'done' anyway, with a warning breadcrumb. Retrying cannot change it.
@@ -98,6 +99,8 @@ export type BindProvider = 'apple' | 'google';
 export interface BindEvidence {
   provider: BindProvider;
   idToken: string;
+  /** Apple's raw nonce, when the sign-in sent Apple its hash. */
+  nonce?: string;
 }
 
 export type BindSite =
@@ -288,7 +291,12 @@ function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
 
 async function post(accessToken: string, evidence: BindEvidence | null, signal: AbortSignal): Promise<Answer> {
   const body = evidence
-    ? { app: BIND_APP, provider: evidence.provider, id_token: evidence.idToken }
+    ? {
+        app: BIND_APP,
+        provider: evidence.provider,
+        id_token: evidence.idToken,
+        ...(evidence.nonce ? { nonce: evidence.nonce } : {}),
+      }
     : { app: BIND_APP };
   try {
     const { error } = await supabase.functions.invoke(BIND_SESSION_FUNCTION, {

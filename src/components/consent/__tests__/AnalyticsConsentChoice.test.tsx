@@ -18,7 +18,7 @@ const notNow = () => screen.getByRole('button', { name: 'Not now' });
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
 });
 
 describe('AnalyticsConsentChoice', () => {

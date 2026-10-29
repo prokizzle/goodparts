@@ -8,6 +8,7 @@ import {
   Text,
   useWindowDimensions,
   View,
+  type TextInstance,
 } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
@@ -48,7 +49,7 @@ interface Props {
 export function SecurityNoticeBanner({ notice, ack, onAcknowledge, topInset, quiet }: Props) {
   const { colors, type } = useTheme();
   const { height } = useWindowDimensions();
-  const titleRef = useRef<Text>(null);
+  const titleRef = useRef<TextInstance>(null);
   const focusedId = useRef<number | null>(null);
   const link = safeNoticeUrl(notice.url);
   const sending = ack === 'sending';

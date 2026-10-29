@@ -638,10 +638,11 @@ async function signInWithNativeToken(
   callbacks: { onAnonymousClaimed?: (uid: string) => void | Promise<void> },
 ): Promise<User | null> {
   let anonymousClaimed = false;
-  const { token, accessToken, fullName } =
+  const { token, accessToken, nonce, fullName } =
     provider === 'apple' ? await appleToken() : await googleToken();
-  // The bind sends the id_token alone; the Google access token stays with the sign-in.
-  const bindSession: BindSession = (session, site) => bindFlow(session, { provider, idToken: token }, site);
+  // The bind sends the id_token, and Apple's raw nonce; the Google access token stays with the sign-in.
+  const bindSession: BindSession = (session, site) =>
+    bindFlow(session, { provider, idToken: token, ...(nonce ? { nonce } : {}) }, site);
   // The sheet can take as long as the user needs; that is progress, not a stall.
   step();
 
@@ -652,6 +653,7 @@ async function signInWithNativeToken(
     provider,
     token,
     ...(accessToken ? { access_token: accessToken } : {}),
+    ...(nonce ? { nonce } : {}),
   } as unknown as Parameters<typeof supabase.auth.linkIdentity>[0];
 
   let user: User | null = null;
@@ -667,7 +669,7 @@ async function signInWithNativeToken(
   }
   if (linkError) {
     if (!isIdentityAlreadyLinked(linkError)) throw linkError;
-    const result = await signInToExistingAccount(provider, token, accessToken, step, bindSession);
+    const result = await signInToExistingAccount(provider, token, accessToken, nonce, step, bindSession);
     user = result.user;
     if (result.claimedUid) {
       anonymousClaimed = true;
@@ -733,6 +735,7 @@ async function signInToExistingAccount(
   provider: NativeProvider,
   token: string,
   accessToken: string | undefined,
+  nonce: string | undefined,
   step: () => void,
   bindSession: BindSession,
 ): Promise<{ user: User | null; claimedUid?: string }> {
@@ -754,7 +757,7 @@ async function signInToExistingAccount(
     // rows are already unreachable and the count would read as the other
     // account's.
     const stranded = await strandedSignInState();
-    const credentials = { provider, token, access_token: accessToken };
+    const credentials = { provider, token, access_token: accessToken, ...(nonce ? { nonce } : {}) };
     // Before either switch below: a superseded flow must not move the device to its account after
     // the newer flow has signed in.
     step();

@@ -142,6 +142,13 @@ describe('the request', () => {
     expect(options.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("posts an Apple sign-in's raw nonce with its id_token (GOO-1000)", async () => {
+    await bindMintedSession(MINTED, { ...EVIDENCE, nonce: 'raw-nonce' }, 'linkIdentity');
+    const [, options] = mockInvoke.mock.calls[0];
+    expect(options.body).toEqual({ app: 'goodparts', provider: 'apple', id_token: ID_TOKEN, nonce: 'raw-nonce' });
+    expect(everythingReported()).not.toContain('raw-nonce');
+  });
+
   it('asserts the app alone for an anonymous session (no evidence)', async () => {
     await bindMintedSession(MINTED, null, 'launch');
     expect(mockInvoke.mock.calls[0][1].body).toEqual({ app: 'goodparts' });

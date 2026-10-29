@@ -767,7 +767,7 @@ function prepareLiveCapture(
   }
   releaseAudioFocus();
   clearArmedAutoStop();
-  appStateLast = startAppStateBaseline(appStateAtTap, AppState.currentState);
+  appStateLast = startAppStateBaseline(appStateAtTap, (AppState.currentState as AppStateStatus));
   // Request audio focus before capture starts so media pauses and Android can
   // detect a silenced stream from its first buffer.
   pendingFocusInterrupt = null;
@@ -857,7 +857,7 @@ export async function startRecording(
   // and a switch landing in there must not re-attribute the take (GOO-557).
   const ownerAtStart = activeUid();
   // Likewise the app state at the tap: the commit compares with it (GOO-747).
-  const appStateAtTap = AppState.currentState;
+  const appStateAtTap = (AppState.currentState as AppStateStatus);
   // New recording generation. Teardown side-effects capture this and no-op once
   // a newer recording supersedes them, so a stale finalize/auto-stop can't flip
   // this recording's audio session.

@@ -22,6 +22,14 @@ jest.mock('../../../theme/ThemeContext', () => {
   return { useTheme: () => ({ colors: palette, roles: makeRoles(palette), type: makeTypography(palette) }) };
 });
 jest.mock('../../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
+// jest-expo 58 mocks the notifications emitter's addListener as a bare jest.fn(), so the real
+// listeners return no subscription and the hook's cleanup threw. This frame test never
+// delivers a push; it needs only a subscription to remove.
+jest.mock('expo-notifications', () => ({
+  ...jest.requireActual('expo-notifications'),
+  addNotificationReceivedListener: () => ({ remove: jest.fn() }),
+  addNotificationResponseReceivedListener: () => ({ remove: jest.fn() }),
+}));
 jest.mock('../../../store/journalStore', () => {
   const { create } = jest.requireActual('zustand');
   return { useJournalStore: create(() => ({ uid: 'u1' })) };
@@ -97,7 +105,7 @@ beforeEach(() => {
   });
   jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
   jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => {});
-  jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
 });
 
 it('shows the title as a heading and the body as plain text, above the screens', async () => {

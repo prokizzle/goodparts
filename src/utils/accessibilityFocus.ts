@@ -1,17 +1,17 @@
-import type { Component, RefObject } from 'react';
-import { AccessibilityInfo, findNodeHandle } from 'react-native';
+import type { RefObject } from 'react';
+import { AccessibilityInfo, findNodeHandle, type HostInstance } from 'react-native';
 
 /** Lets a scroll, unmount or transition settle first; Android drops an immediate focus move. */
 export const FOCUS_DELAY_MS = 300;
 
-type FindNode = (view: Component | null) => number | null;
+type FindNode = (view: HostInstance | null) => number | null;
 
 /**
  * Moves screen-reader focus to a mounted view after FOCUS_DELAY_MS; a view gone by then is
  * skipped. Returns a cancel for effect cleanup. `find` is injectable for tests only.
  */
 export function focusAccessibilityLater(
-  ref: RefObject<Component | null>,
+  ref: RefObject<HostInstance | null>,
   find: FindNode = findNodeHandle as FindNode,
 ): () => void {
   const timer = setTimeout(() => {

@@ -142,6 +142,19 @@ describe('after linkIdentity', () => {
     expect(mockBind).toHaveBeenCalledWith(LINKED_SESSION, APPLE_EVIDENCE, 'linkIdentity', SIGN_IN_STEP_TIMEOUT_MS);
   });
 
+  it("sends Apple's raw nonce to the link and with the bind evidence (GOO-1000)", async () => {
+    mockAppleToken.mockResolvedValue({ token: 'apple-id-token', nonce: 'raw-nonce', fullName: null });
+    mockSupabase.auth.linkIdentity.mockResolvedValue({ data: { user: PERM, session: LINKED_SESSION }, error: null });
+    await expect(loadAuth().nativeSignIn('apple')).resolves.toEqual(PERM);
+    expect(mockSupabase.auth.linkIdentity).toHaveBeenCalledWith({ provider: 'apple', token: 'apple-id-token', nonce: 'raw-nonce' });
+    expect(mockBind).toHaveBeenCalledWith(
+      LINKED_SESSION,
+      { ...APPLE_EVIDENCE, nonce: 'raw-nonce' },
+      'linkIdentity',
+      SIGN_IN_STEP_TIMEOUT_MS,
+    );
+  });
+
   it('sends the Google id_token, never its access token', async () => {
     mockGoogleToken.mockResolvedValue({ token: 'google-id-token', accessToken: 'google-access', fullName: null });
     mockSupabase.auth.linkIdentity.mockResolvedValue({ data: { user: PERM, session: LINKED_SESSION }, error: null });
@@ -223,6 +236,16 @@ describe('signInWithoutClaim', () => {
     await expect(loadAuth().nativeSignIn('apple')).resolves.toEqual(PERM);
     expect(mockBind).toHaveBeenCalledWith(SIGNED_SESSION, APPLE_EVIDENCE, 'signInWithoutClaim', SIGN_IN_STEP_TIMEOUT_MS);
     expect(mockClaimAnonymousData).not.toHaveBeenCalled();
+  });
+
+  it("switches into an existing account with Apple's raw nonce (GOO-1000)", async () => {
+    existingAccount(0);
+    mockAppleToken.mockResolvedValue({ token: 'apple-id-token', nonce: 'raw-nonce', fullName: null });
+    mockSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+    await expect(loadAuth().nativeSignIn('apple')).resolves.toEqual(PERM);
+    expect(mockSupabase.auth.signInWithIdToken).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'apple', token: 'apple-id-token', nonce: 'raw-nonce' }),
+    );
   });
 
   it('binds nothing when a returned switch error left no permanent session', async () => {

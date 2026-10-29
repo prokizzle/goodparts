@@ -11,7 +11,7 @@ import { armColdStartAppOpened, trackAppResumed } from '../services/funnelMetric
 export function useAppOpenedMetric(): void {
   useEffect(() => {
     const stopColdStart = armColdStartAppOpened();
-    let previous: AppStateStatus = AppState.currentState;
+    let previous: AppStateStatus = (AppState.currentState as AppStateStatus);
     const subscription = AppState.addEventListener('change', (next) => {
       if (isResumeTransition(previous, next)) trackAppResumed();
       previous = next;

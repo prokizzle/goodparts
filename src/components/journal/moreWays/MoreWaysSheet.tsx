@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type TextInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -22,7 +23,7 @@ interface MoreWaysSheetProps {
   visible: boolean;
   entries: readonly MoreWaysEntry[];
   /** Takes screen-reader focus when the sheet opens. */
-  headingRef: RefObject<Text | null>;
+  headingRef: RefObject<TextInstance | null>;
   onChoose: (entry: MoreWaysEntry) => void;
   /** Close, the backdrop, or the platform back action. */
   onDismiss: () => void;

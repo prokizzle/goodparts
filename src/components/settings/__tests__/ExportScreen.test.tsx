@@ -48,7 +48,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockStore.uid = 'anonymous-user';
   mockFetch.mockResolvedValue({ ok: true, document: DOCUMENT });
-  jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
 });
 
 describe('ExportScreen', () => {

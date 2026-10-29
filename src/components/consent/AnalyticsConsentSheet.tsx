@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Modal, ScrollView, Text } from 'react-native';
+import { Modal, ScrollView, Text, type TextInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
 import { focusAccessibilityLater } from '../../utils/accessibilityFocus';
@@ -43,7 +43,7 @@ function SheetBody({ busy, onAllow, onNotNow }: Omit<AnalyticsConsentSheetProps,
   const { colors, type } = useTheme();
   const styles = makeCloudDisclosureStyles(colors);
   const insets = useSafeAreaInsets();
-  const headingRef = useRef<Text>(null);
+  const headingRef = useRef<TextInstance>(null);
 
   // Screen readers start where the new content starts.
   useEffect(() => focusAccessibilityLater(headingRef), []);

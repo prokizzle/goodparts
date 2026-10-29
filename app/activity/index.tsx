@@ -6,6 +6,8 @@ import {
   TouchableOpacity,
   StyleSheet,
   type LayoutChangeEvent,
+  type ScrollViewInstance,
+  type ViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
@@ -51,15 +53,15 @@ import { focusAccessibilityLater } from '../../src/utils/accessibilityFocus';
 
 type TransitionEvents = { addListener: (event: 'transitionEnd', cb: () => void) => () => void };
 
-const focusLater = (ref: RefObject<View | null>) => void focusAccessibilityLater(ref);
+const focusLater = (ref: RefObject<ViewInstance | null>) => void focusAccessibilityLater(ref);
 
 export default function ActivityScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { focus } = useLocalSearchParams<{ focus?: string }>();
-  const scrollRef = useRef<ScrollView>(null);
-  const needsYouHeadingRef = useRef<View>(null);
-  const queueHeadingRef = useRef<View>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const needsYouHeadingRef = useRef<ViewInstance>(null);
+  const queueHeadingRef = useRef<ViewInstance>(null);
   const focusedNeedsYou = useRef(false);
   const reduceMotion = useReduceMotionLive();
   // The stack's own event, which the untyped root navigation does not list.

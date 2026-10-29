@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Alert, Linking, StyleSheet, Text, TouchableOpacity, View, type ScrollViewInstance } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { Radius, Spacing } from '../../src/design-tokens/spacing';
@@ -74,7 +74,7 @@ export default function PrivacyRequestScreen() {
   const generation = useRef(0);
   // React state alone lets two taps that land before a re-render both send, filing two requests.
   const inFlight = useRef(false);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   // Advanced when the session's account changes, so a send that started under the old account
   // never shows its receipt under the new one (the GOO-556 pattern for mounted screens).
   const accountEpoch = useRef(0);

@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, type StyleProp, type ViewStyle, type ScrollViewInstance } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
@@ -20,7 +20,7 @@ export function SettingsScreen({
   subtitle?: string;
   children: React.ReactNode;
   /** For a screen that must bring something into view itself, such as a receipt above the fold. */
-  scrollRef?: React.Ref<ScrollView>;
+  scrollRef?: React.Ref<ScrollViewInstance>;
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();

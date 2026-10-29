@@ -62,13 +62,24 @@ beforeEach(() => {
 describe('appleToken', () => {
   it('returns the identity token and the name Apple sends on first authorization', async () => {
     mockAppleSignIn.mockResolvedValue({ identityToken: 'a-id', fullName: { givenName: 'Nick', familyName: 'P' } });
-    await expect(load().appleToken()).resolves.toEqual({ token: 'a-id', fullName: 'Nick P' });
-    expect(mockAppleSignIn).toHaveBeenCalledWith({ requestedScopes: [0, 1] });
+    await expect(load().appleToken()).resolves.toEqual({ token: 'a-id', nonce: 'test-nonce', fullName: 'Nick P' });
+    expect(mockAppleSignIn).toHaveBeenCalledWith({ requestedScopes: [0, 1], nonce: 'sha256:test-nonce' });
+  });
+
+  it('sends Apple the SHA-256 of a fresh nonce and hands back the raw one (GOO-1000)', async () => {
+    const Crypto = jest.requireMock('expo-crypto');
+    Crypto.randomUUID.mockReturnValueOnce('nonce-a').mockReturnValueOnce('nonce-b');
+    mockAppleSignIn.mockResolvedValue({ identityToken: 'a-id', fullName: null });
+    const mod = load();
+    await expect(mod.appleToken()).resolves.toMatchObject({ nonce: 'nonce-a' });
+    await expect(mod.appleToken()).resolves.toMatchObject({ nonce: 'nonce-b' });
+    expect(Crypto.digestStringAsync).toHaveBeenCalledWith('SHA-256', 'nonce-a');
+    expect(mockAppleSignIn.mock.calls.map(([options]) => options.nonce)).toEqual(['sha256:nonce-a', 'sha256:nonce-b']);
   });
 
   it('has no name on later authorizations', async () => {
     mockAppleSignIn.mockResolvedValue({ identityToken: 'a-id', fullName: null });
-    await expect(load().appleToken()).resolves.toEqual({ token: 'a-id', fullName: null });
+    await expect(load().appleToken()).resolves.toEqual({ token: 'a-id', nonce: 'test-nonce', fullName: null });
   });
 
   it('turns a dismissed sheet into a cancellation', async () => {
