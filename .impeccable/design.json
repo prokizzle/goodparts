@@ -1,0 +1,398 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-29T19:05:36+00:00",
+  "title": "Design System: GoodParts",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Forest Ink",
+        "tonalRamp": [
+          "#1c2419",
+          "#34422e",
+          "#4c6043",
+          "#637e58",
+          "#84a178",
+          "#a7bc9f",
+          "#ced9c9",
+          "#ecf0ea"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Terracotta",
+        "tonalRamp": [
+          "#2c1e11",
+          "#503720",
+          "#75502e",
+          "#99693d",
+          "#be8a5b",
+          "#d1ac8a",
+          "#e5d0bd",
+          "#f5ede5"
+        ]
+      },
+      "background": {
+        "role": "neutral",
+        "displayName": "Linen",
+        "tonalRamp": [
+          "#272116",
+          "#473c29",
+          "#67573c",
+          "#88724f",
+          "#ab946e",
+          "#c3b398",
+          "#ddd4c5",
+          "#f2eee8"
+        ]
+      },
+      "text-primary": {
+        "role": "neutral",
+        "displayName": "Deep Forest Text",
+        "tonalRamp": [
+          "#1c2419",
+          "#33422f",
+          "#4a5f44",
+          "#627d59",
+          "#82a079",
+          "#a6bba0",
+          "#cdd9c9",
+          "#ecf0ea"
+        ]
+      },
+      "manager": {
+        "role": "secondary",
+        "displayName": "Manager",
+        "tonalRamp": [
+          "#1d201d",
+          "#363b35",
+          "#4e564d",
+          "#677166",
+          "#889286",
+          "#aab2a9",
+          "#cfd3cf",
+          "#eceeec"
+        ]
+      },
+      "exile": {
+        "role": "secondary",
+        "displayName": "Exile",
+        "tonalRamp": [
+          "#251d18",
+          "#44342c",
+          "#634c40",
+          "#826454",
+          "#a58574",
+          "#bfa89c",
+          "#dbcec7",
+          "#f1ece9"
+        ]
+      },
+      "firefighter": {
+        "role": "secondary",
+        "displayName": "Firefighter",
+        "tonalRamp": [
+          "#2c1e11",
+          "#503720",
+          "#75502e",
+          "#99693d",
+          "#be8a5b",
+          "#d1ac8a",
+          "#e5d0bd",
+          "#f5ede5"
+        ]
+      },
+      "protector": {
+        "role": "secondary",
+        "displayName": "Protector",
+        "tonalRamp": [
+          "#191b24",
+          "#2d3243",
+          "#424961",
+          "#57607f",
+          "#7680a2",
+          "#9ea5bd",
+          "#c8ccda",
+          "#eaebf1"
+        ]
+      },
+      "self-energy": {
+        "role": "secondary",
+        "displayName": "Self energy",
+        "tonalRamp": [
+          "#1e221b",
+          "#363f31",
+          "#4f5c47",
+          "#68785e",
+          "#899b7e",
+          "#abb8a3",
+          "#d0d7cb",
+          "#edefeb"
+        ]
+      },
+      "unknown": {
+        "role": "secondary",
+        "displayName": "Unsettled",
+        "tonalRamp": [
+          "#1e201e",
+          "#373a36",
+          "#50554f",
+          "#696f67",
+          "#8a9088",
+          "#acb0aa",
+          "#d0d3cf",
+          "#edeeed"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The largest screen heads."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Screen and card heads; title3 (20pt) is the serif floor."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Sans emphasis at body size."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Everything read at length."
+      },
+      "journalBody": {
+        "displayName": "Journal Body",
+        "purpose": "Entry text, one point more leading than body."
+      },
+      "sectionEyebrow": {
+        "displayName": "Section Eyebrow",
+        "purpose": "Uppercase tracked section labels."
+      },
+      "chipLabel": {
+        "displayName": "Chip Label",
+        "purpose": "Part and filter chip names."
+      },
+      "journalTime": {
+        "displayName": "Journal Time",
+        "purpose": "Times beside entries, tabular figures."
+      }
+    },
+    "shadows": [
+      {
+        "name": "cardWarm",
+        "value": "0 2px 12px rgba(46,59,42,0.05)",
+        "purpose": "Elevated cards, light mode only."
+      },
+      {
+        "name": "card",
+        "value": "0 2px 6px rgba(0,0,0,0.08)",
+        "purpose": "Logo mark and plain cards, light mode only."
+      },
+      {
+        "name": "cardSubtle",
+        "value": "0 1px 1px rgba(0,0,0,0.04)",
+        "purpose": "Hairline lift, light mode only."
+      },
+      {
+        "name": "toast",
+        "value": "0 4px 12px rgba(0,0,0,0.12)",
+        "purpose": "Toasts, light mode only."
+      },
+      {
+        "name": "hero",
+        "value": "0 2px 4px rgba(0,0,0,0.40)",
+        "purpose": "The record orb; the only shadow in both themes."
+      }
+    ],
+    "motion": [
+      {
+        "name": "fast",
+        "value": "160ms",
+        "purpose": "Drawers and small state changes; 0 under Reduce Motion."
+      },
+      {
+        "name": "gentle",
+        "value": "220ms",
+        "purpose": "Fades and entrances."
+      },
+      {
+        "name": "spin",
+        "value": "900ms linear loop",
+        "purpose": "The processing ring."
+      },
+      {
+        "name": "pulse",
+        "value": "1000ms loop",
+        "purpose": "Working indicators."
+      },
+      {
+        "name": "drift",
+        "value": "1400ms loop",
+        "purpose": "Ambient drift."
+      },
+      {
+        "name": "breathe",
+        "value": "1500ms loop",
+        "purpose": "Breathing loops; every loop stops under Reduce Motion."
+      },
+      {
+        "name": "press",
+        "value": "opacity 0.7 while pressed; cards fill to surface-pressed",
+        "purpose": "All pressables."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "text-size-small",
+        "value": "in-app scale 0.9",
+        "purpose": "Settings text size; multiplies size and line height."
+      },
+      {
+        "name": "text-size-large",
+        "value": "in-app scale 1.15",
+        "purpose": "Stacks with the OS font scale."
+      }
+    ],
+    "touchTarget": "44pt iOS, 48dp Android",
+    "platform": "adaptive"
+  },
+  "components": [
+    {
+      "name": "Speak Freely",
+      "kind": "button",
+      "refersTo": "button-speak-freely",
+      "description": "The forest pill that starts an open entry.",
+      "html": "<button class=\"ds-speak\">Speak freely</button>",
+      "css": ".ds-speak{height:52px;padding:0 28px;border:none;border-radius:999px;background:#3f5038;color:#fff;font-family:'DM Sans',system-ui,sans-serif;font-weight:600;font-size:17px;cursor:pointer;transition:background .16s} .ds-speak:hover{background:#384832} .ds-speak:active{background:#2e3b2a} .ds-speak:focus-visible{outline:2px solid #3f5038;outline-offset:2px} .ds-speak:disabled{background:rgba(46,59,42,0.07);color:#5e645b}"
+    },
+    {
+      "name": "Record Orb",
+      "kind": "button",
+      "refersTo": "record-orb",
+      "description": "The 84pt forest circle in the record sheet, the one shadow drawn in both themes.",
+      "html": "<button class=\"ds-orb\" aria-label=\"Record\"><svg width=\"28\" height=\"28\" viewBox=\"0 0 24 24\" fill=\"#fff\" aria-hidden=\"true\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"12\" rx=\"3\"/><path d=\"M5 11a7 7 0 0 0 14 0h-2a5 5 0 0 1-10 0z\"/><rect x=\"11\" y=\"18\" width=\"2\" height=\"3\"/></svg></button>",
+      "css": ".ds-orb{width:84px;height:84px;border-radius:50%;border:none;background:#3f5038;box-shadow:0 2px 4px rgba(0,0,0,.4);display:grid;place-items:center;cursor:pointer;transition:opacity .16s} .ds-orb:hover{opacity:.93} .ds-orb:active{opacity:.86} .ds-orb:focus-visible{outline:2px solid #3f5038;outline-offset:2px}"
+    },
+    {
+      "name": "Record Prompt Pill",
+      "kind": "button",
+      "refersTo": "button-record-prompt",
+      "description": "Terracotta-tinted pill on a prompt card; text in accent-text for AA.",
+      "html": "<button class=\"ds-rec\">Record</button>",
+      "css": ".ds-rec{height:36px;padding:0 16px;border:none;border-radius:999px;background:rgba(196,149,106,.14);color:#80582f;font-family:'DM Sans',system-ui,sans-serif;font-weight:600;font-size:14px;cursor:pointer} .ds-rec:hover{background:rgba(196,149,106,.22)} .ds-rec:active{opacity:.7} .ds-rec:focus-visible{outline:2px solid #3f5038;outline-offset:2px}"
+    },
+    {
+      "name": "Part Chip",
+      "kind": "chip",
+      "refersTo": "part-chip",
+      "description": "A part name tinted by its role colour, with a solid dot.",
+      "html": "<span class=\"ds-chip\"><span class=\"ds-chip-dot\"></span>The Planner</span>",
+      "css": ".ds-chip{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:4px 9px;border-radius:999px;background:rgba(75,82,74,.14);color:#4b524a;font-family:'DM Sans',system-ui,sans-serif;font-weight:600;font-size:12px;letter-spacing:.3px} .ds-chip-dot{width:5px;height:5px;border-radius:50%;background:#4b524a} .ds-chip:hover{background:rgba(75,82,74,.2)} .ds-chip:focus-visible{outline:2px solid #3f5038;outline-offset:2px}"
+    },
+    {
+      "name": "Filter Chip",
+      "kind": "chip",
+      "refersTo": "filter-chip",
+      "description": "Neutral journal filter: card fill, hairline, role dot.",
+      "html": "<button class=\"ds-filter\"><span class=\"ds-filter-dot\"></span>Protector</button>",
+      "css": ".ds-filter{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 14px;border-radius:999px;border:.5px solid rgba(46,59,42,.07);background:#fff;color:#586552;font-family:'DM Sans',system-ui,sans-serif;font-weight:700;font-size:13px;cursor:pointer} .ds-filter-dot{width:6px;height:6px;border-radius:50%;background:#626c90} .ds-filter:hover{background:#f0ebe2} .ds-filter:active{opacity:.7} .ds-filter:focus-visible{outline:2px solid #3f5038;outline-offset:2px}"
+    },
+    {
+      "name": "Surface Card",
+      "kind": "card",
+      "refersTo": "surface-card",
+      "description": "White card on linen, 14 radius, hairline, warm shadow when elevated.",
+      "html": "<article class=\"ds-card\"><h3 class=\"ds-card-title\">The Planner</h3><p class=\"ds-card-body\">Showed up in four entries this month.</p></article>",
+      "css": ".ds-card{background:#fff;border:.5px solid rgba(46,59,42,.07);border-radius:14px;padding:16px;box-shadow:0 2px 12px rgba(46,59,42,.05);cursor:pointer;transition:background .16s} .ds-card:hover{background:#faf8f4} .ds-card:active{background:#f0ebe2} .ds-card:focus-visible{outline:2px solid #3f5038;outline-offset:2px} .ds-card-title{margin:0 0 4px;font-family:'DM Serif Display',Georgia,serif;font-weight:400;font-size:22px;line-height:26px;color:#2e3b2a} .ds-card-body{margin:0;font-family:'DM Sans',system-ui,sans-serif;font-size:15px;line-height:20px;color:#586552}"
+    },
+    {
+      "name": "Icon Button",
+      "kind": "button",
+      "refersTo": "icon-button",
+      "description": "Hit-target circle in translucent card fill with a hairline.",
+      "html": "<button class=\"ds-icon\" aria-label=\"More\"><svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"#586552\" aria-hidden=\"true\"><circle cx=\"5\" cy=\"12\" r=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/><circle cx=\"19\" cy=\"12\" r=\"2\"/></svg></button>",
+      "css": ".ds-icon{width:44px;height:44px;border-radius:50%;border:.5px solid rgba(46,59,42,.07);background:rgba(255,255,255,.66);display:grid;place-items:center;cursor:pointer} .ds-icon:hover{background:#fff} .ds-icon:active{opacity:.7} .ds-icon:focus-visible{outline:2px solid #3f5038;outline-offset:2px}"
+    },
+    {
+      "name": "Logo Mark",
+      "kind": "brand",
+      "refersTo": "logo-mark",
+      "description": "Forest rounded square (0.28 radius) with a serif g, left of the top bar.",
+      "html": "<span class=\"ds-logo\" aria-label=\"GoodParts\">g</span>",
+      "css": ".ds-logo{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8.4px;background:#3f5038;color:#fff;font-family:'DM Serif Display',Georgia,serif;font-size:20px;line-height:1;box-shadow:0 2px 6px rgba(0,0,0,.08)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Forest and Linen",
+    "overview": "**Creative North Star: \"Forest and Linen\"** (a working name: no visual direction is recorded in a\ndecision or by Nick, so this names what the code already is.)\n\nGoodParts looks like a private notebook kept outdoors: linen paper (`background`), white cards\nlaid on it, deep forest ink for text and the one main action, and a terracotta accent used\nsparingly, as a fill, never as text. The display face is DM Serif Display, a soft high-contrast\nserif that heads screens and names things; everything a person reads at length is DM Sans. The\ninterface itself is nearly colourless. Colour belongs to the parts: each IFS role has its own\nhue, and those hues are the brightest things on most screens.\n\nDensity is calm: one column, a 20pt screen margin, cards with 16pt padding, and motion that only\never drifts or breathes. The shell is native on each OS (a SwiftUI tab bar on iOS, a Material 3\nnavigation bar on Android); the screens inside are one shared design. Light and dark are both\nfirst-class and follow the system unless the person picks one.\n\nThe tokens live in `src/design-tokens/` and are reached through `useTheme()`\n(`src/theme/ThemeContext.tsx`). Much of the app still bypasses them; the Do's and Don'ts list\nwhere.",
+    "keyCharacteristics": [
+      "Linen canvas, white cards, forest ink; terracotta as a quiet fill.",
+      "Serif for names and headings (never below 20pt), sans for everything read.",
+      "Role colours carry meaning and are tuned to stay distinct under colour blindness.",
+      "Elevation is a warm shadow in light mode and a lighter surface in dark mode.",
+      "A native tab bar per OS; everything else shared.",
+      "Motion is slow and optional: every loop stops under Reduce Motion."
+    ],
+    "rules": [
+      {
+        "name": "The Parts Carry the Colour Rule",
+        "body": "Chrome stays sage, linen and white; the saturated hues are the five roles. A screen's brightest mark should be a part.",
+        "section": "Colors"
+      },
+      {
+        "name": "The Fill-Not-Text Rule",
+        "body": "Terracotta and error red are fills. Text in those families uses `accent-text` and `error-text`, which pass AA.",
+        "section": "Colors"
+      },
+      {
+        "name": "The Both-Themes Rule",
+        "body": "Every colour key exists in `Colors` and `ColorsDark` (`ColorsDark satisfies ThemeColors`); a new colour without its dark value does not compile.",
+        "section": "Colors"
+      },
+      {
+        "name": "The Serif Floor Rule",
+        "body": "Serif at 20pt and up only. Anything smaller is DM Sans.",
+        "section": "Typography"
+      },
+      {
+        "name": "The Variant-Not-Number Rule",
+        "body": "Text takes a `Typography` variant, so the in-app text size reaches it. An inline `fontSize` skips that scale (see Don'ts).",
+        "section": "Typography"
+      },
+      {
+        "name": "The One Column Rule",
+        "body": "Content runs in a single column at the screen margin; the app is phone only (`supportsTablet: false`).",
+        "section": "Layout"
+      },
+      {
+        "name": "The Surface-Climbs-in-the-Dark Rule",
+        "body": "In dark mode depth is a step up the surface ladder, never a shadow. Only the record orb keeps one.",
+        "section": "Elevation & Depth"
+      },
+      {
+        "name": "The Fourteen Rule",
+        "body": "A card is 14. A control is a pill.",
+        "section": "Shapes"
+      }
+    ],
+    "dos": [
+      "**Do** take colours from `useTheme()` and text from a `Typography` variant, so dark mode and the in-app text size reach every screen.",
+      "**Do** colour a part by its role through `roleCategoryToColor`.",
+      "**Do** use `accent-text` or `error-text` whenever terracotta or red would be text.",
+      "**Do** keep loops behind `useReduceMotionLive`.",
+      "**Do** keep the tab bar native to each OS."
+    ],
+    "donts": [
+      "**Don't** add inline `fontSize` values; 145 already skip the text scale (for example `RecordHeroRecording.tsx`, `PartChip.tsx`, `PromptCard.styles.ts`).",
+      "**Don't** hardcode hexes. The known holdouts: about 35 light-only hexes in `src/data/pipeline.ts`, mapped back to roles by `jobTones.ts` (which maps #7a8b6e to `primary`); unthemed role dots in `onboardingStepCopy.ts` (Manager there is #5c6b5a, not the manager token); hand-copied palettes in `widgets/EntryProgressActivity.tsx` (its `muted` #5e6b58 predates GOO-438) and `services/curiosityWidgetNative.tsx`. Widgets cannot read the theme, so theirs need syncing by hand.",
+      "**Don't** pick a new press opacity; 0.72 to 0.86 appear at 11 sites against the 0.7 token.",
+      "**Don't** add another sheet top radius; 14, 16 and 22 are all in use.",
+      "**Don't** draw shadows in dark mode, or blur and glass of the app's own.",
+      "**Don't** set serif below 20pt.",
+      "**Don't** add a metric surface about inner experience (no streaks or stat rows; decision 018).",
+      "**Don't** load the bundled but unused `Nunito-*` or `DMSans-500` files without a decision."
+    ]
+  }
+}
