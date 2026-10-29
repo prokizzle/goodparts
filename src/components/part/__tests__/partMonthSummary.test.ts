@@ -103,6 +103,66 @@ describe('partMonthSummary (GOO-603)', () => {
     });
   });
 
+  it('dates a take by its entry\'s created_at when the read carries it, even with the original link gone (goodparts-izw)', () => {
+    // An August take re-analysed in October, whose August link the read did not keep: only the
+    // October link is left. The entry's own created_at still puts it in August.
+    const onlyTheLaterLink: StanceAppearance = { ...lived('2026-10', 'critical', 10, 'aug'), entryCreatedAt: at('2026-08', 10) };
+    const summary = summarize([
+      onlyTheLaterLink,
+      lived('2026-09', 'observing'),
+      lived('2026-09', 'observing', 20),
+      lived('2026-10', 'curious'),
+      lived('2026-10', 'compassionate', 20),
+    ]);
+    expect(summary).toEqual({
+      earlier: { label: 'Earlier (Aug–Sep)', stances: 'critical, observing' },
+      lately: { label: 'Lately (Oct)', stances: 'curious, compassionate' },
+    });
+  });
+
+  it('keeps the latest analysis\'s stance when every link shares the entry\'s created_at, whatever the load order', () => {
+    // The read hands links newest first. With one entry date on both, the October analysis must
+    // still be the one whose stance counts.
+    const entryCreatedAt = at('2026-08', 10);
+    const summary = summarize([
+      { ...lived('2026-10', 'critical', 10, 'aug'), entryCreatedAt },
+      { ...lived('2026-08', 'blended', 10, 'aug'), entryCreatedAt },
+      lived('2026-09', 'observing'),
+      lived('2026-09', 'observing', 20),
+      lived('2026-10', 'curious'),
+      lived('2026-10', 'compassionate', 20),
+    ]);
+    expect(summary?.earlier).toEqual({ label: 'Earlier (Aug–Sep)', stances: 'critical, observing' });
+  });
+
+  it('keeps the latest analysis\'s stance for a re-analysed import too, whatever the load order', () => {
+    // Both links of one import share its occurredAt, so only the links' own created_at can order them.
+    const imported = (createdAt: string, stance: string): StanceAppearance => ({
+      entryId: 'imp-1', createdAt, occurredAt: at('2026-07'), source: 'import', stance,
+    });
+    const summary = summarize([imported(at('2026-10', 20), 'critical'), imported(at('2026-10', 5), 'blended'), ...OVER_THE_GATE]);
+    expect(summary?.earlier).toEqual({ label: 'Earlier (Jul–Sep)', stances: 'critical, blended, observing' });
+  });
+
+  it('falls back to the earliest link when the entry\'s created_at is absent or unreadable (an older worker)', () => {
+    const summary = summarize([
+      { ...lived('2026-10', 'critical', 10, 'aug'), entryCreatedAt: 'not a date' },
+      lived('2026-08', 'blended'),
+      lived('2026-09', 'observing'),
+      lived('2026-10', 'curious'),
+      lived('2026-10', 'compassionate', 20),
+    ]);
+    expect(summary?.earlier).toEqual({ label: 'Earlier (Aug–Sep)', stances: 'blended, observing' });
+    expect(summary?.lately.stances).toBe('critical, curious, compassionate');
+  });
+
+  it('still dates an import by occurred_at, not by the entry\'s created_at (the day it was kept)', () => {
+    const imported: StanceAppearance = {
+      entryId: 'imp-1', createdAt: at('2026-10'), entryCreatedAt: at('2026-10'), occurredAt: at('2026-07'), source: 'import', stance: 'critical',
+    };
+    expect(summarize([imported, ...OVER_THE_GATE])?.earlier.label).toBe('Earlier (Jul–Sep)');
+  });
+
   it('keeps the latest recognised stance of a re-analysed entry, and an unrecognised one never replaces it', () => {
     const summary = summarize([
       lived('2026-08', 'blended', 10, 'aug'),

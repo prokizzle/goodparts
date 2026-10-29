@@ -11,9 +11,10 @@
  *   (reconcile_part_v2 always inserts; the table has no unique key), each with its own
  *   `created_at`, so an August take re-analysed in October would otherwise read as "Lately (Oct)".
  *   An entry is dated by when it was written: `occurredAt` for an import (`writtenAt`), otherwise
- *   its EARLIEST link, which is the analysis that ran minutes after the take. The vault's appearance
- *   read carries no `entries.created_at` today. Its stance is the latest recognised one, since the
- *   latest analysis is the current reading of that entry.
+ *   the entry's own `created_at` (`entryCreatedAt`, goodparts-izw), and failing that its EARLIEST
+ *   link, which is the analysis that ran minutes after the take. A worker older than goodparts-izw
+ *   sends no `entryCreatedAt`, so the fallback stays. Its stance is the latest recognised one,
+ *   since the latest analysis is the current reading of that entry.
  * - An undated import has no month, so it counts toward neither row.
  * - Nothing below PART_ARC_DENSITY, and nothing when every stance falls in one month, since there
  *   is no "earlier" to set against "lately".
@@ -22,7 +23,8 @@
  * they first appeared. It never counts them, never ranks them and never says "mostly". When lately
  * holds exactly the stances earlier did, the row says "as before" rather than repeating them.
  */
-import { writtenAt, type WrittenAppearance } from '../../data/entryProvenance';
+import { isImportedEntry, writtenAt, type WrittenAppearance } from '../../data/entryProvenance';
+import { timestampMs } from '../../supabase/entryFindingsMapper';
 import { partStanceLabel } from '../partStanceLabel';
 import { isPartArcEligible } from './partDensityGate';
 
@@ -31,7 +33,13 @@ export interface StanceAppearance extends WrittenAppearance {
   readonly entryId: string;
   /** The raw server stance; partStanceLabel decides whether it is one of the five. */
   readonly stance: string | null;
+  /** `entries.created_at`, the same on every link of one entry; absent from an older worker. */
+  readonly entryCreatedAt?: string;
 }
+
+/** When the entry was written: an import by `occurredAt`, a take by the entry, else by this link. */
+const entryWrittenAt = (a: StanceAppearance): number | null =>
+  (isImportedEntry(a) ? null : timestampMs(a.entryCreatedAt)) ?? writtenAt(a);
 
 export const PART_MONTH_SUMMARY_COPY = {
   title: 'How this part has been',
@@ -81,14 +89,18 @@ interface DatedEntry {
 }
 
 /**
- * One row per entry: dated by its earliest link (an import's `occurredAt` is the same on every
- * link), with the stance of its latest link that carries a recognised one. Undated links drop out.
+ * One row per entry: dated by its earliest date (`entryWrittenAt`, the same on every link when the
+ * read carries the entry's own), with the stance of its latest link that carries a recognised one.
+ * Undated links drop out.
  */
 function entriesOnce(appearances: readonly StanceAppearance[]): DatedEntry[] {
+  // Ties on the entry's date (every link of one entry: an import's occurredAt, or a take's entry
+  // created_at once the read carries it) fall to the link's own created_at, so the latest analysis
+  // still comes last whatever order the links were loaded in.
   const links = appearances
-    .map((a) => ({ entryId: a.entryId, at: writtenAt(a), label: partStanceLabel(a.stance) }))
-    .filter((a): a is { entryId: string; at: number; label: string | null } => a.at !== null)
-    .sort((x, y) => x.at - y.at);
+    .map((a) => ({ entryId: a.entryId, at: entryWrittenAt(a), linkAt: timestampMs(a.createdAt) ?? 0, label: partStanceLabel(a.stance) }))
+    .filter((a): a is { entryId: string; at: number; linkAt: number; label: string | null } => a.at !== null)
+    .sort((x, y) => x.at - y.at || x.linkAt - y.linkAt);
   const byEntry = new Map<string, { at: number; label: string | null }>();
   for (const link of links) {
     const seen = byEntry.get(link.entryId);
@@ -105,8 +117,9 @@ function entriesOnce(appearances: readonly StanceAppearance[]): DatedEntry[] {
 export function partMonthSummary(appearances: readonly StanceAppearance[], cap: number): PartMonthSummary | null {
   // Fail closed at the cap. The read keeps the newest `cap` links, so it can drop a re-analysed
   // entry's original link and keep the later one, which would date the entry to the later month.
-  // No current part is near the cap. The exact fix is goodparts-izw: `entries.created_at` in the
-  // vault's appearance embed, after a worker deploy, so every link carries its entry's own date.
+  // No current part is near the cap. goodparts-izw puts `entries.created_at` on every link, which
+  // fixes the dating, but the guard stays: a worker older than it still sends links only, and at
+  // the cap the read can also have dropped whole earlier entries, so "Earlier" would be short.
   if (appearances.length >= cap) return null;
   const dated = entriesOnce(appearances);
 

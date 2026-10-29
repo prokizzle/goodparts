@@ -1,3 +1,19 @@
+## 2026-10-29 — "How this part has been" dates a take by its entry (goodparts-izw)
+
+- `loadPartAppearances` maps the vault's `entries.created_at` to `entryCreatedAt`, present only
+  when the worker sends it. The card dates a take by it, an import still by `occurredAt`, and
+  either falls back to the earliest link when it is absent or unreadable (a worker before
+  goodparts-izw). So a re-analysed August take keeps August even when the read kept only its
+  October link.
+- Every link of one entry shares a date (a take's entry `created_at`, an import's `occurredAt`),
+  so ties sort by the link's own `createdAt`: the latest analysis's stance still counts, whatever
+  order the links were loaded in. Before this, a re-analysed import kept the stance of whichever
+  link loaded last.
+- The cap guard stays. At the load limit the read can drop whole earlier entries, and an older
+  worker still sends links only.
+- `src/` only, no copy change. Fingerprint `c7099a3c508e846b05ba821665921333675aa48a`, 226 sources,
+  the same before and after.
+
 ## 2026-10-29 — A deleted entry's held take cannot be queued again while it settles (GOO-1051)
 
 - When this phone confirms an entry's delete, it settles each take held as `entry_deleting`: the

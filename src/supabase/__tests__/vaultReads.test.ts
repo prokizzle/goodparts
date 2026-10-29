@@ -439,7 +439,7 @@ describe('the library', () => {
     mockVault.get.mockImplementation((_path: string, params: { provenance: string }) =>
       Promise.resolve({
         items: params.provenance === 'lived'
-          ? [{ entry_id: 'e1', quote: 'q', sentiment: null, stance: 'curious', created_at: '2026-10-02T00:00:00Z', entries: { source: 'take', occurred_at: null } }]
+          ? [{ entry_id: 'e1', quote: 'q', sentiment: null, stance: 'curious', created_at: '2026-10-02T00:00:00Z', entries: { source: 'take', occurred_at: null, created_at: '2026-08-02T00:00:00Z' } }]
           : [
               { entry_id: 'e2', quote: null, sentiment: 1, stance: null, created_at: '2026-10-03T00:00:00Z', entries: { source: 'import', occurred_at: '2026-01-01T00:00:00Z' } },
               { entry_id: null, quote: null, sentiment: null, stance: null, created_at: null },
@@ -450,6 +450,9 @@ describe('the library', () => {
     const rows = await loadPartAppearances('p1', 10);
     expect(rows.map((r) => r.entryId)).toEqual(['e1', 'e2']);
     expect(rows[1]).toEqual({ entryId: 'e2', quote: null, sentiment: 1, stance: null, createdAt: '2026-10-03T00:00:00Z', source: 'import', occurredAt: '2026-01-01T00:00:00Z' });
+    // goodparts-izw: a worker that embeds entries.created_at hands it on; one that does not (e2, an
+    // older worker's shape) leaves the key out, and the card falls back to the earliest link.
+    expect(rows[0]).toEqual({ entryId: 'e1', quote: 'q', sentiment: null, stance: 'curious', createdAt: '2026-10-02T00:00:00Z', source: 'take', entryCreatedAt: '2026-08-02T00:00:00Z' });
     expect(mockVault.get).toHaveBeenCalledWith('/parts/p1/appearances', { provenance: 'lived', limit: 10 });
     expect(mockVault.get).toHaveBeenCalledWith('/parts/p1/appearances', { provenance: 'imported', limit: 10 });
   });

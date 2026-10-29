@@ -198,6 +198,7 @@ function appearancesFromRows(rows: RawAppearanceRow[]): PartAppearanceRow[] {
       createdAt: r.created_at ?? null,
       ...(r.entries?.source ? { source: r.entries.source } : {}),
       ...(r.entries?.occurred_at ? { occurredAt: r.entries.occurred_at } : {}),
+      ...(r.entries?.created_at ? { entryCreatedAt: r.entries.created_at } : {}),
     }));
 }
 
@@ -212,6 +213,11 @@ export interface PartAppearanceRow {
   source?: string;
   /** `entries.occurred_at`: when imported writing says it happened. */
   occurredAt?: string;
+  /**
+   * `entries.created_at`: when the entry itself was written (goodparts-izw). Absent from a worker
+   * that predates it; the part history then dates a take by its earliest link.
+   */
+  entryCreatedAt?: string;
 }
 
 interface RawAppearanceRow {
@@ -220,7 +226,7 @@ interface RawAppearanceRow {
   sentiment: number | null;
   stance: string | null;
   created_at: string | null;
-  entries?: { source?: string | null; occurred_at?: string | null } | null;
+  entries?: { source?: string | null; occurred_at?: string | null; created_at?: string | null } | null;
 }
 
 /** Fetch one part by id — fallback when it isn't in the cached top-N parts list. */
