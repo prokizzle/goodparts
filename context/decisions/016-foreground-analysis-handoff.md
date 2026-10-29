@@ -21,6 +21,8 @@ and Android's recommended accessibility timeout.
 The existing notification payload parser is the shared trust boundary for foreground
 suppression and notification-response routing. A foreground `outcome: completed` push is
 silent because the app owns the handoff; background notification delivery is unchanged.
+The opt-in look-back push (GOO-603, `{ kind: 'look_back' }`) has no outcome, so it shows in
+the foreground like any other banner, and a tap opens the app where it was.
 
 Branch decisions live in a covered `.ts` helper. The root `.tsx` component owns only store,
 navigation, animation, accessibility, and timers. No dependency or native configuration is

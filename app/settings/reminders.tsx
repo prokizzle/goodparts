@@ -27,6 +27,7 @@ import { Spacing, hitSlopToReach } from '../../src/design-tokens/spacing';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { InlineError } from '../../src/components/primitives';
+import { LookBackPushRow } from '../../src/components/settings/LookBackPushRow';
 
 const DAY_SLOP = hitSlopToReach(40, 40);
 const STEP_SLOP = hitSlopToReach(40, 40);
@@ -392,6 +393,8 @@ export default function RemindersScreen() {
           </SettingsCard>
         </>
       ) : null}
+      {/* GOO-603: an account setting, shown whether or not reminders are on. */}
+      <LookBackPushRow />
     </SettingsScreen>
   );
 }

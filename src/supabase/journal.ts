@@ -14,3 +14,4 @@ export * from './journalVisits';
 export * from './journalLetters';
 export * from './journalRealtime';
 export * from './journalEntryDelete';
+export * from './partMonthPush';

@@ -1,3 +1,13 @@
+## 2026-10-29 — The look-back push switch (GOO-603 AC4)
+
+- New `src/components/settings/LookBackPushRow.tsx` on Settings → Reminders: "Something new to look
+  back on", off until turned on. It reads `profiles.part_month_push` and sets it through
+  `set_part_month_push`, pinned to the account it read, with this phone's IANA zone so the server
+  counts months as the card does. Saves run in order; a failed one rolls back to the value the
+  server last confirmed and says so. Turning it on asks for notification permission on this phone
+  and registers its token once granted, or notes that this phone won't receive it.
+- New `src/supabase/partMonthPush.ts` (100% covered). OTA-safe: src and app only.
+
 ## 2026-10-25 — "How this part has been" on part detail (GOO-603, GOO-617)
 
 - New `src/components/part/partMonthSummary.ts`, a pure helper:

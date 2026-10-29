@@ -20,6 +20,8 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
+// GOO-603: the look-back row reads the account; its own test covers it.
+jest.mock('../LookBackPushRow', () => ({ LookBackPushRow: () => null }));
 jest.mock('../../../theme/ThemeContext', () => {
   const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
   const { Colors: palette } = jest.requireActual('../../../design-tokens/colors');
