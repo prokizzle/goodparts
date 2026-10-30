@@ -275,6 +275,20 @@
   deleted or "no longer in our store", whatever the stored times say.
 - OTA: `src/` and `app/` only, so the fingerprint does not move.
 
+## 2026-10-24 — Decision 041 draft: two-chair dialogue spike, corpus remeasured, generation gated (GOO-624)
+
+- `decisions/041-two-chair-dialogue-spike-gated.md`, Proposed, for Nick. It reruns the GOO-433
+  density SQL. All of production: 52 parts, median 2.5 appearances, median 1 stance row, 4 months,
+  4 parts ready. The largest account alone: 18 parts, median 8 appearances, median 3 stance rows,
+  4 months. Production is the solo beta (Nick's own accounts), and the figures are counts only.
+- 22 part pairs share three or more entries, and all 22 carry a stored relationship. GOO-562's
+  "too thin" kill criterion no longer applies to the largest account.
+- No transcript was generated. GOO-623's role-play and naming gate, the blind-reader gate and the
+  no-content rule all block the run. GOO-562 is recorded as not run, and GOO-604 waits on two
+  decisions by Nick.
+- The GOO-623 safety cap is lifted: the app now carries the GOO-649 crisis resources card.
+- Docs only.
+
 ## 2026-10-24 — One list decides when a merge claim is spent (goodparts-0y2)
 
 - `mergeClaimSpentPolicy.ts` now holds the three server codes that spend a merge claim
