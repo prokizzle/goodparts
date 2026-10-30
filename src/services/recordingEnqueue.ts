@@ -39,7 +39,7 @@ export async function enqueueTranscription(
   wavFile.create({ overwrite: true, intermediates: true });
   const handle = wavFile.open(FileMode.Truncate);
   try {
-    for (const part of wavChunks) handle.writeBytes(part);
+    for (const part of wavChunks) handle.writeBytesSync(part);
   } finally {
     handle.close();
   }

@@ -3,6 +3,8 @@ import * as Sentry from '@sentry/react-native';
 import { WHISPER_MODEL_BYTES as SIZE, WHISPER_MODEL_URL as URL, WHISPER_MODEL_FILENAME, MODEL_STORAGE_MESSAGE, WHISPER_DOWNLOAD_MAX_ATTEMPTS, WHISPER_DOWNLOAD_HEADROOM_BYTES as HEADROOM } from '../whisperDownloadPolicy';
 
 const mockInit = jest.fn();
+import { fileHandle58 } from '../../../test-support/fileHandle58';
+
 const mockFile = jest.fn();
 jest.mock('expo-file-system', () => ({ File: function (path: string) { return mockFile(path); }, FileMode: { Append: 'wa' } }));
 const mockNetwork = jest.fn();
@@ -62,7 +64,7 @@ beforeEach(() => {
   mockFile.mockImplementation((path: string) => ({
     exists: files.has(path), create: () => files.set(path, { exists: true, size: 0 }),
     bytesSync: () => ({ length: files.get(path)?.size }),
-    open: () => ({ writeBytes: write, close }),
+    open: () => fileHandle58(write, close),
   }));
   fs.createDownloadResumable.mockImplementation(() => ({ downloadAsync: download }));
   transcribe = jest.fn(() => ({ promise: Promise.resolve({ result: 'Hello.' }) }));
@@ -450,6 +452,16 @@ function serveRanges() {
     }),
   }));
 }
+
+// expo-file-system 58 made FileHandle.writeBytes async (goodparts-7bq): a range appended without
+// the sync call is still in flight when the handle closes, so the model file stays short of the
+// bytes the checkpoint claims. The handle mock accepts bytes only while open.
+it('appends each range before the handle closes', async () => {
+  serveRanges();
+  await model.ensureContext();
+  expect(write).toHaveBeenCalledTimes(Math.ceil(SIZE / CHUNK));
+  expect(files.get(PATH)?.size).toBe(SIZE);
+});
 
 it('checkpoints every range and never loads the model before the final range', async () => {
   serveRanges();

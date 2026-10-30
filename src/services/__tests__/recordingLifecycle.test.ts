@@ -37,7 +37,7 @@ jest.mock('@fugood/react-native-audio-pcm-stream', () => ({ init: (...a: unknown
 jest.mock('expo-audio', () => ({ AudioModule: { requestRecordingPermissionsAsync: () => mockPermission() }, setAudioModeAsync: (...a: unknown[]) => mockAudioMode(...a) }));
 jest.mock('expo-keep-awake', () => ({ activateKeepAwakeAsync: (...a: unknown[]) => mockActivate(...a), deactivateKeepAwake: (...a: unknown[]) => mockDeactivate(...a) }));
 jest.mock('expo-file-system/legacy', () => ({ documentDirectory: 'file:///docs/', deleteAsync: (...a: unknown[]) => mockDelete(...a), getInfoAsync: (...a: unknown[]) => mockInfo(...a), readDirectoryAsync: () => mockList(), makeDirectoryAsync: (...a: unknown[]) => mockMkdir(...a) }));
-jest.mock('expo-file-system', () => ({ File: function File() { return { create: (...a: unknown[]) => mockCreate(...a), open: () => ({ writeBytes: (...a: unknown[]) => mockWrite(...a), close: () => mockClose() }) }; }, FileMode: { Truncate: 1 } }));
+jest.mock('expo-file-system', () => ({ File: function File() { return { create: (...a: unknown[]) => mockCreate(...a), open: () => require('../../../test-support/fileHandle58').fileHandle58((bytes: Uint8Array) => mockWrite(bytes), () => mockClose()) }; }, FileMode: { Truncate: 1 } }));
 jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: (...a: unknown[]) => mockGetItem(...a), setItem: (...a: unknown[]) => mockSetItem(...a) }));
 jest.mock('expo-network', () => ({ getNetworkStateAsync: async () => ({ isConnected: true }) }));
 jest.mock('@sentry/react-native', () => ({ captureException: (...a: unknown[]) => mockCapture(...a), captureMessage: (...a: unknown[]) => mockMessage(...a), addBreadcrumb: jest.fn() }));
@@ -85,6 +85,20 @@ beforeEach(() => {
   rec.configureTranscription(cb);
 });
 afterEach(() => { Object.defineProperty(global, '__DEV__', { value: dev, configurable: true }); jest.clearAllTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });
+
+// expo-file-system 58 made FileHandle.writeBytes async; a write still in flight when the handle
+// closes rejects and the WAV loses its chunks (goodparts-7bq, GOODPARTS-ANDROID-14). The handle
+// mock accepts bytes only while open, so this fails if any chunk is written without the sync call.
+it('writes every WAV chunk before the handle closes', async () => {
+  await rec.startRecording(notify);
+  mockPcm('AAECAw=='); mockPcm('BAUGBw=='); await jest.advanceTimersByTimeAsync(2000);
+  await stop();
+  const written = mockWrite.mock.calls.map(([bytes]) => Array.from(bytes as Uint8Array));
+  expect(written).toContainEqual([0, 1, 2, 3]);
+  expect(written).toContainEqual([4, 5, 6, 7]);
+  expect(mockClose).toHaveBeenCalledTimes(1);
+  expect(runtime.persistedJobs).toHaveLength(1);
+});
 
 it('records PCM and duration, closes the WAV, and preserves start-time attribution', async () => {
   await rec.startRecording(notify, {}, 'prompt', { kind: 'part', id: 'part' });

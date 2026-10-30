@@ -134,7 +134,7 @@ function appendModelRange(cached: string, scratch: string): void {
   const bytes = new File(scratch).bytesSync();
   const handle = file.open(FileMode.Append);
   try {
-    handle.writeBytes(bytes);
+    handle.writeBytesSync(bytes);
   } finally {
     handle.close();
   }

@@ -51,7 +51,7 @@ jest.mock('expo-file-system/legacy', () => ({
 // The stop path streams the WAV through a FileHandle; nothing here reads it back.
 jest.mock('expo-file-system', () => ({
   File: function File() {
-    return { create: () => {}, open: () => ({ writeBytes: () => {}, close: () => {} }) };
+    return { create: () => {}, open: () => require('../../../test-support/fileHandle58').fileHandle58(() => {}) };
   },
   FileMode: { Truncate: 'truncate' },
 }));

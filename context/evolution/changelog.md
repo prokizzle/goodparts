@@ -1,3 +1,23 @@
+## 2026-10-30 — Recording WAV and Whisper model writes wait for the handle again (goodparts-7bq)
+
+- Sentry GOODPARTS-ANDROID-14 on 1.0.4+22: `FileSystemFileHandle.writeBytes rejected: file handle
+  is closed`. expo-file-system 58.0.12 (SDK 58, #1230) made `FileHandle.writeBytes` and
+  `readBytes` async and `File.write` async, with `writeBytesSync`, `readBytesSync` and
+  `writeSync` keeping the old behaviour. Two callers fired `writeBytes` without awaiting it and
+  closed the handle in `finally`: the recording WAV (`services/recordingEnqueue.ts`), so a stop
+  could enqueue an empty or truncated take, and `appendModelRange` in
+  `services/whisperModelDownload.ts`, so a model download could be corrupted. Both now call
+  `writeBytesSync`. 1.0.3 (SDK 57) is unaffected.
+- `test-support/fileHandle58.ts` is a handle mock with 58's behaviour: async `writeBytes` that
+  rejects once closed, sync `writeBytesSync`. Every test that mocks `expo-file-system`'s handle
+  uses it, and two new tests (every WAV chunk written before close; every model range appended
+  before close) fail on the old code with the Sentry message.
+- Repo-wide grep: these were the only `writeBytes`/`readBytes` calls; the one `File.bytes()`
+  call (journal import) is awaited; no `File.write` calls. BecomingOne (56), Shanks (56) and
+  Simple Rituals (57) are not on 58.
+- Fingerprint unchanged on both platforms (iOS `c7099a3c…`, Android `bdf17d66…`): `src/` and
+  `test-support/` only. Rebuild versus OTA is Nick's call.
+
 ## 2026-10-29 — "How this part has been" dates a take by its entry (goodparts-izw)
 
 - `loadPartAppearances` maps the vault's `entries.created_at` to `entryCreatedAt`, present only

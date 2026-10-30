@@ -32,7 +32,7 @@ jest.mock('expo-file-system/legacy', () => ({
   readDirectoryAsync: async () => [], makeDirectoryAsync: async () => {},
 }));
 jest.mock('expo-file-system', () => ({
-  File: function File() { return { create: () => {}, open: () => ({ writeBytes: () => {}, close: () => {} }) }; },
+  File: function File() { return { create: () => {}, open: () => require('../../../test-support/fileHandle58').fileHandle58(() => {}) }; },
   FileMode: {},
 }));
 jest.mock('@react-native-async-storage/async-storage', () => ({
