@@ -4,12 +4,13 @@
 // fetchable, and the SDK throws OfferingsManager configuration errors until
 // then — so a failure here must degrade (retry + fallback UI), not poison the
 // whole RevenueCat bootstrap.
+import { Platform } from 'react-native';
 import Purchases, { PurchasesPackage, PurchasesStoreProduct } from 'react-native-purchases';
-import { PRODUCT_IDS } from './config';
 import { describeRevenueCatError, RevenueCatErrorDetails } from './errors';
+import { paywallProductIds } from './productIds';
 
-/** The product identifiers fetched directly, alongside the offering. */
-export const PAYWALL_PRODUCT_IDS: readonly string[] = [PRODUCT_IDS.annual, PRODUCT_IDS.monthly];
+/** The product identifiers fetched directly, alongside the offering: this platform's store's. */
+export const PAYWALL_PRODUCT_IDS: readonly string[] = paywallProductIds(Platform.OS);
 
 /**
  * How one fetch ended. `null`: it resolved with nothing (no current offering, or no

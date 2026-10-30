@@ -1,13 +1,12 @@
 import { Platform } from 'react-native';
 import Purchases, { LOG_LEVEL, CustomerInfo } from 'react-native-purchases';
+import { productIdsFor } from './productIds';
 import { resolveRevenueCatApiKey } from './resolveApiKey';
 
 export const ENTITLEMENT_ID = 'GoodParts Pro';
 
-export const PRODUCT_IDS = {
-  annual: 'com.feelingmindful.goodparts.annual',
-  monthly: 'com.feelingmindful.goodparts.monthly',
-} as const;
+/** This platform's store product ids (productIds.ts). */
+export const PRODUCT_IDS = productIdsFor(Platform.OS);
 
 export function configureRevenueCat(): void {
   // Resolve the key HERE, not at module import: a missing production key throws,

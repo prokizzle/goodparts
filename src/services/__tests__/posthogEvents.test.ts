@@ -33,15 +33,33 @@ const DATA_SENT_TO_POSTHOG = {
   first_session_completed: { source: ['journal', 'prompt', 'insight'] },
   paywall_viewed: { source: ['trial_gate', 'settings', 'upgrade_button'] },
   purchase_started: {
-    product_id: ['com.feelingmindful.goodparts.annual', 'com.feelingmindful.goodparts.monthly', 'other'],
+    product_id: [
+      'com.feelingmindful.goodparts.annual',
+      'com.feelingmindful.goodparts.monthly',
+      'goodparts_pro.annual',
+      'goodparts_pro.monthly',
+      'other',
+    ],
     period: ['annual', 'monthly', 'other'],
   },
   purchase_completed: {
-    product_id: ['com.feelingmindful.goodparts.annual', 'com.feelingmindful.goodparts.monthly', 'other'],
+    product_id: [
+      'com.feelingmindful.goodparts.annual',
+      'com.feelingmindful.goodparts.monthly',
+      'goodparts_pro.annual',
+      'goodparts_pro.monthly',
+      'other',
+    ],
     period: ['annual', 'monthly', 'other'],
   },
   purchase_restored: {
-    product_id: ['com.feelingmindful.goodparts.annual', 'com.feelingmindful.goodparts.monthly', 'other'],
+    product_id: [
+      'com.feelingmindful.goodparts.annual',
+      'com.feelingmindful.goodparts.monthly',
+      'goodparts_pro.annual',
+      'goodparts_pro.monthly',
+      'other',
+    ],
     period: ['annual', 'monthly', 'other'],
   },
 };
@@ -96,7 +114,16 @@ describe('the PostHog taxonomy', () => {
   });
 
   it('names the products RevenueCat sells', () => {
-    const { PRODUCT_IDS } = jest.requireActual('../../revenuecat/config') as typeof import('../../revenuecat/config');
-    expect(FUNNEL_PRODUCT_IDS).toEqual([PRODUCT_IDS.annual, PRODUCT_IDS.monthly, 'other']);
+    const { ANDROID_PRODUCT_IDS, IOS_PRODUCT_IDS } = jest.requireActual(
+      '../../revenuecat/productIds',
+    ) as typeof import('../../revenuecat/productIds');
+    expect(FUNNEL_PRODUCT_IDS).toEqual([
+      IOS_PRODUCT_IDS.annual,
+      IOS_PRODUCT_IDS.monthly,
+      // A Play id's `:` is reported as `.`: enum values are [a-z_.].
+      ANDROID_PRODUCT_IDS.annual.replace(':', '.'),
+      ANDROID_PRODUCT_IDS.monthly.replace(':', '.'),
+      'other',
+    ]);
   });
 });

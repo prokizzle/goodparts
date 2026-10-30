@@ -71,4 +71,10 @@ describe('formatSubscription', () => {
       formatSubscription({ isPro: true, productIdentifier: 'MONTHLY', expirationDate: '2026-06-14T10:00:00Z' }),
     ).toEqual({ subtitle: 'Monthly · Renews Jun 14', badge: 'Active' });
   });
+
+  it('names a Play plan from its subscription and base plan (goodparts-9yw)', () => {
+    expect(
+      formatSubscription({ isPro: true, productIdentifier: 'goodparts_pro:annual', expirationDate: '2026-06-14T10:00:00Z' }),
+    ).toEqual({ subtitle: 'Annual · Renews Jun 14', badge: 'Active' });
+  });
 });

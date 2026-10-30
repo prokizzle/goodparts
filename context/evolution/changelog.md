@@ -1,3 +1,24 @@
+## 2026-10-30 — Android asks Play for Play's product ids (goodparts-9yw)
+
+- The paywall's direct-products fallback asked Play for the App Store ids
+  (`com.feelingmindful.goodparts.annual`, `…monthly`), which Play never has. Ids are now per
+  store in `src/revenuecat/productIds.ts`. On Android it asks for `goodparts_pro:annual` and
+  `goodparts_pro:monthly`, as RevenueCat's Android app registers them. iOS is unchanged.
+- The purchase funnel reported every Android purchase as `other`, because it dropped the base
+  plan that names the period. `product_id` now also takes `goodparts_pro.annual` and
+  `goodparts_pro.monthly` (the `:` reported as `.`, since enum values are `[a-z_.]`).
+- Review fix (Sentry): a restore on Android named only `goodparts_pro`, because the entitlement
+  carries the base plan apart in `productPlanIdentifier`. `entitlementProductIdentifier` joins
+  them, so a restore reports its period too. Settings' restore and its Pro row use it as well;
+  without it the row read "Pro" where it should name the Annual or Monthly plan.
+- Not the whole fix. Sentry GOODPARTS-ANDROID-E (ConfigurationError 23) comes from Play: both
+  base plans are active but closed to new subscribers in all 173 regions. RevenueCat's Android
+  app also has no Play service-account credentials. Both are console changes for Nick. The
+  runbook's product table is corrected.
+- `src/` only, so OTA-safe. Fingerprints are unchanged: iOS
+  `c7099a3c508e846b05ba821665921333675aa48a` (226 sources), Android
+  `bdf17d66ce6439f9393755867ba07411aff3ca43` (181 sources).
+
 ## 2026-10-30 — Recording WAV and Whisper model writes wait for the handle again (goodparts-7bq)
 
 - Sentry GOODPARTS-ANDROID-14 on 1.0.4+22: `FileSystemFileHandle.writeBytes rejected: file handle

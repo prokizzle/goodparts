@@ -144,12 +144,22 @@ Answers below are what the app actually does — check them against
 
 ## 4. In-app products ↔ RevenueCat
 
-| Play Console product (package `com.feelingmindful.goodparts`) | Kind | RevenueCat Google app |
+| Play Console subscription (package `com.feelingmindful.goodparts`) | Base plan | RevenueCat product (GoodParts (Android) app) |
 |---|---|---|
-| `com.feelingmindful.goodparts.annual` | Subscription, base plan active | attached to the **Current** offering |
-| `com.feelingmindful.goodparts.monthly` | Subscription, base plan active | attached to the **Current** offering |
+| `goodparts_pro` | `annual` (P1Y), active | `goodparts_pro:annual`, in the **Current** offering's `$rc_annual` |
+| `goodparts_pro` | `monthly` (P1M), active | `goodparts_pro:monthly`, in the **Current** offering's `$rc_monthly` |
 
-`src/revenuecat/config.ts` (`PRODUCT_IDS`), entitlement `GoodParts Pro`. The Android API key
+`src/revenuecat/productIds.ts` (`ANDROID_PRODUCT_IDS`), entitlement `GoodParts Pro`. Two Play and
+RevenueCat settings decide whether anything is sellable, and neither shows in the code
+(goodparts-9yw, read 2026-10-30):
+
+- **A base plan must be available to new subscribers** in each country, not only active. With
+  `newSubscriberAvailability` false in every region, Play returns nothing to buy and RevenueCat
+  fails offerings with ConfigurationError 23 (Sentry GOODPARTS-ANDROID-E). Read it with the
+  Android Publisher API (`monetization.subscriptions.list`, `regionalConfigs`).
+- **RevenueCat needs the Play service-account credentials** on its Android app, to validate
+  purchases and read store state.
+ The Android API key
 is `EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY` (`goog_…`) in the production EAS environment,
 gated by `scripts/assert-production-env.mjs`. An empty catalog on Android
 ("offerings unavailable", Sentry GOODPARTS-IOS-19) has so far been environmental, not code —

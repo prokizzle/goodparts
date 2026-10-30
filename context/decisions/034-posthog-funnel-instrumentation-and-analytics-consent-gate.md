@@ -36,8 +36,9 @@ stood did not fit that:
 | `purchase_completed` | that purchase resolving with GoodParts Pro active; never on cancel or error | `product_id`, `period` |
 | `purchase_restored` | a restore (paywall or Settings) resolving with GoodParts Pro active | `product_id`, `period` |
 
-`product_id` is `com.feelingmindful.goodparts.annual`, `com.feelingmindful.goodparts.monthly` or
-`other`; `period` is `annual`, `monthly` or `other`. No price, currency, receipt or transaction.
+`product_id` is `com.feelingmindful.goodparts.annual`, `com.feelingmindful.goodparts.monthly`
+(App Store), `goodparts_pro.annual`, `goodparts_pro.monthly` (Play's `goodparts_pro:<base plan>`,
+its `:` reported as `.`; goodparts-9yw) or `other`; `period` is `annual`, `monthly` or `other`. No price, currency, receipt or transaction.
 
 `isAnonymous`, `isSignedIn`, `trialState` and `subscriptionState` are dropped: they describe the
 account, not the product. `durationMs` is dropped: how long someone journaled is behavioural data.

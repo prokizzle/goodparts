@@ -429,6 +429,21 @@ describe('SettingsTab', () => {
     }
   });
 
+  it('reports a Play restore by subscription and base plan, as the paywall does (goodparts-9yw)', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      await render(<SettingsTab />);
+      mockRestorePurchases.mockResolvedValueOnce({
+        entitlements: { active: { pro: { productIdentifier: 'goodparts_pro', productPlanIdentifier: 'annual' } } },
+      });
+      await fireEvent.press(screen.getByText('Restore purchases'));
+      await waitFor(() => expect(alert).toHaveBeenCalledWith('Restore complete', expect.any(String)));
+      expect(mockTrackRestored.mock.calls).toEqual([['goodparts_pro:annual']]);
+    } finally {
+      alert.mockRestore();
+    }
+  });
+
   it('counts purchase_restored only when the restore brings the entitlement back (GOO-776)', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     try {

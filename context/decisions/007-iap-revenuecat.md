@@ -36,9 +36,11 @@ layer on both platforms. The integration lives in `src/revenuecat/`:
 **One entitlement, three plans.** `ENTITLEMENT_ID` is the literal string
 `'GoodParts Pro'`. Everything in the app that asks "is this user paid?" resolves to
 `customerInfo.entitlements.active['GoodParts Pro']?.isActive` — exposed once as `isPro`
-on the provider context. Monthly and annual product identifiers are pinned in
-`PRODUCT_IDS` (`com.feelingmindful.goodparts.annual`, `…monthly`) because they are
-fetched directly via `Purchases.getProducts`; the lifetime plan is sold through the
+on the provider context. Monthly and annual product identifiers are pinned per store in
+`src/revenuecat/productIds.ts`, and `PRODUCT_IDS` is this platform's pair: the App Store's
+`com.feelingmindful.goodparts.annual` and `…monthly`, and on Android Play's
+`goodparts_pro:annual` and `goodparts_pro:monthly` (one subscription, a base plan per period;
+goodparts-9yw). They are fetched directly via `Purchases.getProducts`; the lifetime plan is sold through the
 RevenueCat offering and is recognised by the label/CTA helpers in
 `src/components/paywallCopy.ts` (`packageTypeLabel`, `ctaLabel`) rather than by a
 hard-coded identifier.

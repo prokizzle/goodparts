@@ -1,4 +1,5 @@
 import {
+  entitlementProductIdentifier,
   funnelProductId,
   journalHistory,
   isResumeTransition,
@@ -61,6 +62,29 @@ describe('funnelProductId and purchaseProps', () => {
       product_id: 'com.feelingmindful.goodparts.monthly',
       period: 'monthly',
     });
+  });
+
+  it('maps the Play products by their base plan (goodparts-9yw)', () => {
+    expect(purchaseProps('goodparts_pro:annual')).toEqual({ product_id: 'goodparts_pro.annual', period: 'annual' });
+    expect(purchaseProps('goodparts_pro:monthly')).toEqual({ product_id: 'goodparts_pro.monthly', period: 'monthly' });
+    // The subscription without a base plan names no period.
+    expect(funnelProductId('goodparts_pro')).toBe('other');
+  });
+
+  it('names a restored entitlement by its Play base plan too (goodparts-9yw review)', () => {
+    // Android: EntitlementInfo carries the subscription and the base plan apart.
+    expect(entitlementProductIdentifier({ productIdentifier: 'goodparts_pro', productPlanIdentifier: 'annual' })).toBe(
+      'goodparts_pro:annual',
+    );
+    expect(purchaseProps(entitlementProductIdentifier({ productIdentifier: 'goodparts_pro', productPlanIdentifier: 'monthly' }))).toEqual({
+      product_id: 'goodparts_pro.monthly',
+      period: 'monthly',
+    });
+    // iOS: no base plan.
+    expect(
+      entitlementProductIdentifier({ productIdentifier: 'com.feelingmindful.goodparts.annual', productPlanIdentifier: null }),
+    ).toBe('com.feelingmindful.goodparts.annual');
+    expect(entitlementProductIdentifier({ productIdentifier: 'goodparts_pro' })).toBe('goodparts_pro');
   });
 
   it('reports anything else, or nothing, as other', () => {

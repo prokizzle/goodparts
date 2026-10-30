@@ -36,13 +36,16 @@ export const SAFE_POSTHOG_EVENT_NAMES = [
 export type SafePostHogEventName = (typeof SAFE_POSTHOG_EVENT_NAMES)[number];
 
 /**
- * The two GoodParts subscription products, written out rather than imported from
- * `revenuecat/config` so this module stays free of the purchases SDK. posthogEvents.test.ts holds
- * them equal to `PRODUCT_IDS`. Anything else is reported as `other`.
+ * The GoodParts subscription products, each store's two, written out rather than imported from
+ * `revenuecat/productIds` so the schema reads as literals. A Play id's `:` (between subscription
+ * and base plan) is reported as `.`, since enum values are `[a-z_.]`. posthogEvents.test.ts holds
+ * them equal to `IOS_PRODUCT_IDS` and `ANDROID_PRODUCT_IDS`. Anything else is reported as `other`.
  */
 export const FUNNEL_PRODUCT_IDS = [
   'com.feelingmindful.goodparts.annual',
   'com.feelingmindful.goodparts.monthly',
+  'goodparts_pro.annual',
+  'goodparts_pro.monthly',
   'other',
 ] as const;
 export const FUNNEL_PERIODS = ['annual', 'monthly', 'other'] as const;

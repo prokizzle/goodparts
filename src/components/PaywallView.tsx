@@ -6,7 +6,7 @@ import { ENTITLEMENT_ID } from '../revenuecat/config';
 import { isPurchaseUserCancelled } from '../revenuecat/errors';
 import { paywallBillingTerms } from '../revenuecat/storeCopy';
 import { createLinkTaps } from '../services/openExternalLink';
-import { paywallItemProductIdentifier } from '../services/funnelEventProps';
+import { entitlementProductIdentifier, paywallItemProductIdentifier } from '../services/funnelEventProps';
 import {
   trackPaywallViewed,
   trackPurchaseCompleted,
@@ -138,7 +138,7 @@ export function PaywallView({ onDismiss, source, reveal }: PaywallViewProps) {
       const info = await restorePurchases();
       const restored = info.entitlements.active[ENTITLEMENT_ID];
       if (restored) {
-        trackPurchaseRestored(restored.productIdentifier);
+        trackPurchaseRestored(entitlementProductIdentifier(restored));
         onDismiss();
       } else setRestoreNotice(RESTORE_NONE);
     } catch { setRestoreNotice(RESTORE_FAILED); } finally {

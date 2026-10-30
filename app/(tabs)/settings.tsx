@@ -21,6 +21,7 @@ import { manageSubscriptionFallback } from '../../src/revenuecat/storeCopy';
 import { createLinkTaps } from '../../src/services/openExternalLink';
 import { PaywallView } from '../../src/components/PaywallView';
 import { trackPurchaseRestored } from '../../src/services/funnelMetrics';
+import { entitlementProductIdentifier } from '../../src/services/funnelEventProps';
 import { getReminders, formatReminderSummary, DEFAULT_REMINDERS } from '../../src/services/reminderPreferences';
 import { getAppLock, DEFAULT_APP_LOCK } from '../../src/services/appLockPreferences';
 import { getAppearance, DEFAULT_APPEARANCE, type ThemeScheme, type TextSize } from '../../src/services/appearancePreferences';
@@ -210,7 +211,7 @@ export default function SettingsTab() {
       // success if the entitlement is actually active afterward.
       const restored = info.entitlements.active[ENTITLEMENT_ID];
       if (restored) {
-        trackPurchaseRestored(restored.productIdentifier);
+        trackPurchaseRestored(entitlementProductIdentifier(restored));
         Alert.alert('Restore complete', 'Your purchases have been restored.');
       } else {
         Alert.alert('No purchases found', 'No active subscription was found to restore.');
@@ -327,7 +328,8 @@ export default function SettingsTab() {
   const ent = customerInfo?.entitlements.active[ENTITLEMENT_ID];
   const sub = formatSubscription({
     isPro,
-    productIdentifier: ent?.productIdentifier ?? null,
+    // On Play the product id is the subscription alone; the plan is its base plan.
+    productIdentifier: ent ? entitlementProductIdentifier(ent) : null,
     expirationDate: ent?.expirationDate ?? null,
   });
 

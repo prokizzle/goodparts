@@ -49,19 +49,38 @@ export function parseSessionSource(value: string | null): SessionSource | null {
 }
 
 /**
- * The product a RevenueCat identifier names, or `other`. Google Play appends the base plan
- * (`…annual:annual`), which is dropped first.
+ * The product a RevenueCat identifier names, or `other`. A Play product is matched whole, its `:`
+ * reported as `.` (`goodparts_pro:annual` is `goodparts_pro.annual`), since its base plan is what
+ * names the period (goodparts-9yw). Otherwise a trailing `:<base plan>` is dropped first
+ * (`…annual:annual`).
  */
 export function funnelProductId(identifier: string | null | undefined): FunnelProductId {
-  const base = typeof identifier === 'string' ? identifier.split(':')[0] : '';
-  return FUNNEL_PRODUCT_IDS.find((id) => id !== 'other' && id === base) ?? 'other';
+  if (typeof identifier !== 'string') return 'other';
+  const whole = identifier.replace(':', '.');
+  const base = identifier.split(':')[0];
+  return FUNNEL_PRODUCT_IDS.find((id) => id !== 'other' && (id === whole || id === base)) ?? 'other';
 }
 
 const PERIOD_BY_PRODUCT: Readonly<Record<FunnelProductId, FunnelPeriod>> = {
   'com.feelingmindful.goodparts.annual': 'annual',
   'com.feelingmindful.goodparts.monthly': 'monthly',
+  'goodparts_pro.annual': 'annual',
+  'goodparts_pro.monthly': 'monthly',
   other: 'other',
 };
+
+/**
+ * The store product a restored entitlement stands for. On Android the entitlement carries the
+ * Play subscription and its base plan apart (`goodparts_pro`, `annual`), and only the base plan
+ * names the period, so they are joined as RevenueCat names the product (goodparts-9yw).
+ */
+export function entitlementProductIdentifier(entitlement: {
+  readonly productIdentifier: string;
+  readonly productPlanIdentifier?: string | null;
+}): string {
+  const plan = entitlement.productPlanIdentifier;
+  return plan ? `${entitlement.productIdentifier}:${plan}` : entitlement.productIdentifier;
+}
 
 /** The two purchase properties, and only those. */
 export function purchaseProps(identifier: string | null | undefined): FunnelEventProperties<'purchase_started'> {
