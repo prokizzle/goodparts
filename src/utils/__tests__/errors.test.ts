@@ -239,6 +239,14 @@ describe('isTransientPushTokenServiceError (GOO-509)', () => {
     ).toBe(true);
   });
 
+  it('matches a request timeout from ExpoModulesCore before an HTTP status exists (GOODPARTS-IOS-1S)', () => {
+    expect(
+      isTransientPushTokenServiceError(
+        new Error('Error encountered while fetching Expo token: Error: fetch failed: UnexpectedException: The request timed out. (at ExpoModulesCore/Promise.swift:56)'),
+      ),
+    ).toBe(true);
+  });
+
   it('does not downgrade an unrelated fetch failure without the network-loss signature', () => {
     expect(isTransientPushTokenServiceError(new Error('Error: fetch failed: invalid URL'))).toBe(false);
   });

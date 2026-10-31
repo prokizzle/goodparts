@@ -24,6 +24,14 @@
   Nick on 2026-10-31. The export file itself is unchanged.
 - `ExportScreen.test.tsx` holds the new line. OTA-safe: one string in `app/settings/export.tsx`.
 
+## 2026-10-31 — A push-token request timeout is a warning, not an error (GOO-966)
+
+- `isTransientPushTokenServiceError` now treats `fetch failed` with "timed out" as transient, as
+  it already did with "network connection was lost". Sentry GOODPARTS-IOS-1S ("The request timed
+  out." while fetching the Expo token) was still captured at error level. The match stays narrow:
+  a bare `fetch failed` with no transport signature is still an error.
+- OTA-safe: `src/` only.
+
 ## 2026-10-31 — Decision 042 records that the intro offer went live before 1.0.4 (goodparts-7sf)
 
 - The App Store's 3-day trial on Annual was created on 2026-10-31, before 1.0.4 shipped, by Nick's
