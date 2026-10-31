@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { hasSeenFirstCompletion, markFirstCompletionSeen } from '../firstCompletionSeen';
+import { clearFirstCompletionSeen, hasSeenFirstCompletion, markFirstCompletionSeen } from '../firstCompletionSeen';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn(),
   setItem: jest.fn(),
+  removeItem: jest.fn(),
 }));
 
 const KEY = 'goodparts:first-completion-seen';
@@ -37,5 +38,12 @@ describe('markFirstCompletionSeen', () => {
   it('uses a key distinct from the onboarding flag', async () => {
     // Sharing a key would make completing onboarding suppress the handoff, or vice versa.
     expect(KEY).not.toBe('goodparts:onboarding-complete');
+  });
+});
+
+describe('clearFirstCompletionSeen', () => {
+  it("removes the flag, so a deleted account's replacement gets the moment (goodparts-auq)", async () => {
+    await clearFirstCompletionSeen();
+    expect(AsyncStorage.removeItem).toHaveBeenCalledWith(KEY);
   });
 });

@@ -69,7 +69,7 @@ jest.mock('expo-secure-store', () => ({
 }));
 jest.mock('../config', () => ({ supabase: mockSupabase }));
 // accountDeletion clears onboarding progress (GOO-1108), which reads AsyncStorage.
-jest.mock('../../services/onboardingProgress', () => ({ clearOnboardingProgress: jest.fn(async () => {}) }));
+jest.mock('../../services/onboardingReset', () => ({ forgetOnboarding: jest.fn(async () => {}) }));
 jest.mock('../journal', () => ({
   claimAnonymousData: (...a: unknown[]) => mockClaimAnonymousData(...a),
   createMergeClaim: (...a: unknown[]) => mockCreateMergeClaim(...a),

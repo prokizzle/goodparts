@@ -1,3 +1,25 @@
+## 2026-10-31 — Deleting the account returns the app to onboarding (goodparts-auq)
+
+- Nick: after Delete my account and data the app reopened on the journal. The deletion cleared
+  onboarding's saved step (GOO-1108) and the trial notices (GOO-1151), but not
+  `goodparts:onboarding-complete`, so the root route sent the fresh anonymous account to the
+  journal. `forgetOnboarding` (services/onboardingReset.ts) now clears the finished flag, the
+  saved step, the onboarding answers and the first-completion handoff, each on its own and never
+  rejecting. Settings already replaces to `/` after a confirmed or partial deletion, so both land
+  on onboarding.
+- Settings now dismisses to the root stack before that replace (`returnToStart`,
+  src/navigation). Settings sits above `(tabs)`, so a plain replace left the journal under
+  onboarding, and Back returned to it (Copilot on #1305).
+- The answers clear through the profile's update queue, so a seed stamp in flight cannot write
+  them back, and the listeners hear the empty profile.
+- The first-completion handoff was device-scoped on purpose (GOO-381). A deletion now resets it
+  too, since the fresh account starts like a new install. Signing out still keeps it.
+- Device preferences stay: appearance, App lock, read-aloud, eyes-closed recording, reminders and
+  the transcription choice. So do the seed and reminder question histories, which only stop a
+  question repeating soon.
+- `src/` only. iOS `c7099a3c…` (226 sources) and Android `bdf17d66…` (181) equal a clean main
+  measured in the same environment. OTA-safe.
+
 ## 2026-10-31 — A recording start no longer re-locks the app on Android (goodparts-81y)
 
 - Nick, on Play vC23: with App lock on, the first recording in onboarding brought the biometric
@@ -21,7 +43,6 @@
 - Production 1.0.3 carries the same `AppLockGate.tsx` and `recordingStartPrepare.ts`. JS only:
   fingerprints unchanged (iOS `c7099a3c…`, 226 sources; Android `bdf17d66…`, 181 sources; the
   Android hash is the runtime the Moto G reported), so the fix ships by OTA.
-
 ## 2026-10-31 — Home's cards arrive with a short entrance (goodparts-5gj)
 
 - Nick, on build 109: the Journal tab's cards appeared with no motion. Each card on home (the

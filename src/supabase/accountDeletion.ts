@@ -3,7 +3,7 @@ import { withExpectedCaller } from './expectedCaller';
 import { flushAndResetPostHog } from '../services/posthog';
 import { summarizeDeletion, type DeletionOutcome } from '../services/audioPurgeOutcome';
 import { purgeOwnAudio } from './accountAudioPurge';
-import { clearOnboardingProgress } from '../services/onboardingProgress';
+import { forgetOnboarding } from '../services/onboardingReset';
 import { clearTrialNotices } from '../services/trialNotices';
 
 /** PostgREST's answer for a function signature the database does not have. */
@@ -107,9 +107,10 @@ export async function deleteAccount(
   // deletion that already succeeded. The stale/invalid session is replaced by a
   // fresh anonymous one on the next bootstrap regardless.
   await signOut().catch(() => {});
-  // Onboarding's saved step and answers go with the account (GOO-1108). Best-effort, like the
-  // sign-out: the account is already gone.
-  await clearOnboardingProgress().catch(() => {});
+  // Onboarding goes with the account: its saved step (GOO-1108), and its finished flag, answers
+  // and first-completion handoff (goodparts-auq), so the app reopens on onboarding. Best-effort,
+  // like the sign-out: the account is already gone. It never rejects.
+  await forgetOnboarding();
   // So do the trial notices' shown flags, kept under this uid (GOO-1151). It never rejects.
   await clearTrialNotices(uid);
   // The residue math lives in summarizeDeletion, which is covered (GOO-550).

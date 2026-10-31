@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   clearFirstQuestionChoice,
+  clearOnboardingProfile,
   getOnboardingProfile,
   saveOnboardingProfile,
   subscribeOnboardingProfile,
@@ -256,5 +257,35 @@ describe('subscribeOnboardingProfile', () => {
 
     expect(listener).not.toHaveBeenCalled();
     stop();
+  });
+});
+
+describe('clearOnboardingProfile', () => {
+  const stored: OnboardingProfile = { firstPart: 'Inner Critic', focus: null, seededAt: 1, capturedForUid: 'uid-a', firstQuestionId: 'general:0' };
+
+  it('saves an empty profile and tells the listeners, so no answer outlives a deleted account (goodparts-auq)', async () => {
+    getItem.mockResolvedValue(JSON.stringify(stored));
+    setItem.mockResolvedValue(undefined);
+    const heard: OnboardingProfile[] = [];
+    const stop = subscribeOnboardingProfile((saved) => heard.push(saved));
+    await clearOnboardingProfile();
+    stop();
+    expect(setItem).toHaveBeenCalledWith('goodparts:onboarding-profile', JSON.stringify(EMPTY_ONBOARDING_PROFILE));
+    expect(heard).toEqual([EMPTY_ONBOARDING_PROFILE]);
+  });
+
+  it('runs after an update already queued, so that update cannot write the old answers back', async () => {
+    getItem.mockResolvedValue(JSON.stringify(stored));
+    setItem.mockResolvedValue(undefined);
+    const stamping = updateOnboardingProfile((latest) => ({ ...latest, seededAt: 2 }));
+    const clearing = clearOnboardingProfile();
+    await Promise.all([stamping, clearing]);
+    expect(setItem.mock.calls.map(([, value]) => JSON.parse(value).firstPart)).toEqual(['Inner Critic', null]);
+  });
+
+  it("rejects with the write's failure", async () => {
+    getItem.mockResolvedValue(null);
+    setItem.mockRejectedValue(new Error('disk full'));
+    await expect(clearOnboardingProfile()).rejects.toThrow('disk full');
   });
 });

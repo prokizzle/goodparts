@@ -37,6 +37,7 @@ import {
   ACCOUNT_IDENTITY_UNKNOWN,
 } from '../../src/services/accountAuth';
 import { deleteAccountCopy, partialDeletionMessage } from '../../src/components/settings/deleteAccountCopy';
+import { returnToStart } from '../../src/navigation/returnToStart';
 import { authRowState, deleteRowState } from '../../src/components/settings/accountRows';
 import {
   cloudTranscriptionEnabled,
@@ -299,7 +300,8 @@ export default function SettingsTab() {
                 // the just-deleted data can't linger on screen. Land on a clean slate.
                 useJournalStore.getState().reset();
                 await useJournalStore.getState().initialize();
-                router.replace('/');
+                // Onboarding as the only screen: nothing to go Back to (goodparts-auq).
+                returnToStart(router);
               } catch (error) {
                 // Cancelling Apple's confirmation sheet is the user backing out: nothing was
                 // deleted, and it is not a failure, so it gets no copy at all (GOO-837).

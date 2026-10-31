@@ -77,8 +77,8 @@ jest.mock('../../services/posthog', () => ({
   flushAndResetPostHog: () => mockFlushAndResetPostHog(),
 }));
 jest.mock('../journal', () => ({ claimAnonymousData: jest.fn(), createMergeClaim: jest.fn() }));
-const mockClearOnboardingProgress = jest.fn(async () => {});
-jest.mock('../../services/onboardingProgress', () => ({ clearOnboardingProgress: () => mockClearOnboardingProgress() }));
+const mockForgetOnboarding = jest.fn(async () => {});
+jest.mock('../../services/onboardingReset', () => ({ forgetOnboarding: () => mockForgetOnboarding() }));
 const mockClearTrialNotices = jest.fn(async (_uid: string) => {});
 jest.mock('../../services/trialNotices', () => ({ clearTrialNotices: (uid: string) => mockClearTrialNotices(uid) }));
 jest.mock('../../services/recording', () => ({
@@ -136,18 +136,26 @@ beforeEach(() => {
 });
 
 describe('deleteAccount', () => {
-  // GOO-1108: onboarding's saved step and answers (the first-part answer among them) go with the
-  // account, and only once it is gone.
-  it('clears the saved onboarding progress once the account is deleted, and never before', async () => {
+  // GOO-1108 and goodparts-auq: onboarding's saved step, finished flag, answers and first-completion
+  // handoff go with the account, and only once it is gone, so the app reopens on onboarding.
+  it('forgets onboarding once the account is deleted, and never before', async () => {
     const auth = loadAuth();
     await expect(auth.deleteAccount({ uid: 'someone-else', anonymous: false })).rejects.toBeInstanceOf(auth.AccountSessionChangedError);
     mockRpcResults.set('delete_account', { data: null, error: new Error('server down') });
     await expect(loadAuth().deleteAccount()).rejects.toThrow('server down');
-    expect(mockClearOnboardingProgress).not.toHaveBeenCalled();
+    expect(mockForgetOnboarding).not.toHaveBeenCalled();
 
     mockRpcResults.set('delete_account', { data: 0, error: null });
     await loadAuth().deleteAccount();
-    expect(mockClearOnboardingProgress).toHaveBeenCalledTimes(1);
+    expect(mockForgetOnboarding).toHaveBeenCalledTimes(1);
+  });
+
+  // goodparts-auq: a deletion whose audio purge could not confirm itself is still a deletion.
+  it('forgets onboarding after a partial deletion too', async () => {
+    mockList.mockResolvedValue({ data: null, error: new Error('storage down') });
+    const outcome = await loadAuth().deleteAccount();
+    expect(outcome.audio.kind).not.toBe('confirmed');
+    expect(mockForgetOnboarding).toHaveBeenCalledTimes(1);
   });
 
   // GOO-1151: the trial notices' shown flags are keyed by the uid; none outlives the account.
@@ -162,10 +170,6 @@ describe('deleteAccount', () => {
     expect(mockClearTrialNotices).toHaveBeenCalledWith(UID);
   });
 
-  it('still reports the deletion when clearing the progress fails', async () => {
-    mockClearOnboardingProgress.mockRejectedValueOnce(new Error('disk full'));
-    await expect(loadAuth().deleteAccount()).resolves.toMatchObject({ audio: { kind: 'confirmed' } });
-  });
 
   it('refuses to run without a session, and sends nothing', async () => {
     mockSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });

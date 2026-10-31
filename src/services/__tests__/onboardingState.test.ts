@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { hasCompletedOnboarding, markOnboardingComplete } from '../onboardingState';
+import { clearOnboardingComplete, hasCompletedOnboarding, markOnboardingComplete } from '../onboardingState';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn(),
   setItem: jest.fn(),
+  removeItem: jest.fn(),
 }));
 
 describe('hasCompletedOnboarding', () => {
@@ -30,5 +31,12 @@ describe('markOnboardingComplete', () => {
       'goodparts:onboarding-complete',
       'true',
     );
+  });
+});
+
+describe('clearOnboardingComplete', () => {
+  it('removes the flag, so the root route opens onboarding again (goodparts-auq)', async () => {
+    await clearOnboardingComplete();
+    expect(AsyncStorage.removeItem).toHaveBeenCalledWith('goodparts:onboarding-complete');
   });
 });

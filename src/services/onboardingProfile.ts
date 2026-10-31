@@ -123,3 +123,12 @@ export function updateOnboardingProfile(update: (latest: OnboardingProfile) => O
 export async function clearFirstQuestionChoice(): Promise<void> {
   await updateOnboardingProfile(({ firstQuestionId, ...rest }) => (firstQuestionId === undefined ? null : rest)).catch(() => {});
 }
+
+/**
+ * Empties the stored answers, through the update queue so a seed stamp already in flight cannot
+ * write the old answers back after it, and tells the listeners, so the app-wide prompt options drop
+ * them too. For a deleted account (goodparts-auq). Rejects with the write's failure.
+ */
+export function clearOnboardingProfile(): Promise<void> {
+  return updateOnboardingProfile(() => ({ ...EMPTY_ONBOARDING_PROFILE }));
+}
