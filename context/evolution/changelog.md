@@ -1,3 +1,27 @@
+## 2026-10-31 — A recording start no longer re-locks the app on Android (goodparts-81y)
+
+- Nick, on Play vC23: with App lock on, the first recording in onboarding brought the biometric
+  prompt back the moment the mic opened, and it looked like a lock loop. The Moto G logcat shows
+  the mechanism: every recording start called `requestRecordingPermissionsAsync`, and Android
+  launches `GrantPermissionsActivity` even for a permission already granted. It finishes at once,
+  but `MainActivity` pauses and resumes for ~90ms (`onHostPause` 16:56:06.388, `onHostResume`
+  16:56:06.476), React Native reports `background` then `active`, and `AppLockGate` locked and
+  prompted (`AuthSession` created 16:56:06.754, 38ms after `AudioRecord start`). The biometric
+  prompt itself moves no `AppState` on this device, so the gate's own prompt was not the cause.
+- The start now reads the permission first and asks only when it is not granted, so a granted mic
+  launches no activity at all; the ask, when still needed, runs inside `duringPermissionPrompt`
+  (GOO-1108), so the gate reads the pause as the dialog, not a leave. The same wrap covers the
+  other three places that ask: the Settings microphone row, the Reminders notification ask, and
+  the push-token request. A real Home press still locks: no dialog is open then, and more than
+  30s away behind a dialog still locks on return.
+- The take survived the lock in the capture (`AudioRecord` 16:56:06.716–16:56:17.966, ended by a
+  stop, not an auto-stop): the pause arrived before the take was live, so the auto-stop decision
+  was `none`. A third prompt in an earlier run (16:39:47) followed a real pause with no permission
+  activity, which is the lock working as designed.
+- Production 1.0.3 carries the same `AppLockGate.tsx` and `recordingStartPrepare.ts`. JS only:
+  fingerprints unchanged (iOS `c7099a3c…`, 226 sources; Android `bdf17d66…`, 181 sources; the
+  Android hash is the runtime the Moto G reported), so the fix ships by OTA.
+
 ## 2026-10-31 — Home's cards arrive with a short entrance (goodparts-5gj)
 
 - Nick, on build 109: the Journal tab's cards appeared with no motion. Each card on home (the

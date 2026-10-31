@@ -34,7 +34,13 @@ jest.mock('react-native', () => {
   });
 });
 jest.mock('@fugood/react-native-audio-pcm-stream', () => ({ init: (...a: unknown[]) => mockInit(...a), start: () => mockStart(), stop: () => mockStop(), on: (_: string, cb: (data: string) => void) => { mockPcm = cb; return { remove: mockRemove }; } }));
-jest.mock('expo-audio', () => ({ AudioModule: { requestRecordingPermissionsAsync: () => mockPermission() }, setAudioModeAsync: (...a: unknown[]) => mockAudioMode(...a) }));
+jest.mock('expo-audio', () => ({
+  AudioModule: {
+    getRecordingPermissionsAsync: () => Promise.resolve({ granted: false, canAskAgain: true }),
+    requestRecordingPermissionsAsync: () => mockPermission(),
+  },
+  setAudioModeAsync: (...a: unknown[]) => mockAudioMode(...a),
+}));
 jest.mock('expo-keep-awake', () => ({ activateKeepAwakeAsync: (...a: unknown[]) => mockActivate(...a), deactivateKeepAwake: (...a: unknown[]) => mockDeactivate(...a) }));
 jest.mock('expo-file-system/legacy', () => ({ documentDirectory: 'file:///docs/', deleteAsync: (...a: unknown[]) => mockDelete(...a), getInfoAsync: (...a: unknown[]) => mockInfo(...a), readDirectoryAsync: () => mockList(), makeDirectoryAsync: (...a: unknown[]) => mockMkdir(...a) }));
 jest.mock('expo-file-system', () => ({ File: function File() { return { create: (...a: unknown[]) => mockCreate(...a), open: () => require('../../../test-support/fileHandle58').fileHandle58((bytes: Uint8Array) => mockWrite(bytes), () => mockClose()) }; }, FileMode: { Truncate: 1 } }));

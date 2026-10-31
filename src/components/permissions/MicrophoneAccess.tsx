@@ -3,6 +3,7 @@ import { Linking, StyleSheet, View } from 'react-native';
 import { AudioModule } from 'expo-audio';
 import { Spacing } from '../../design-tokens/spacing';
 import { usePermissions } from '../../hooks/usePermissions';
+import { duringPermissionPrompt } from '../../services/permissionPromptState';
 import { copyForPermission } from './permissionsCopy';
 import { PermissionRow } from './PermissionRow';
 import { PermissionsActionRow } from './PermissionsActionRow';
@@ -47,7 +48,8 @@ export function MicrophoneAccess({ onGranted }: MicrophoneAccessProps) {
         return;
       }
       // A denial resolves rather than throws; keep the recovery action available.
-      const response = await AudioModule.requestRecordingPermissionsAsync();
+      // Marked open so AppLockGate does not read Android's pause for the dialog as a leave (goodparts-81y).
+      const response = await duringPermissionPrompt(() => AudioModule.requestRecordingPermissionsAsync());
       if (!response.granted) setError(MIC_PERMISSION_DENIED);
       await refresh();
     } catch {

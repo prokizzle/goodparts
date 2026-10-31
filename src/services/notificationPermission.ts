@@ -1,6 +1,7 @@
 import * as Notifications from 'expo-notifications';
 
 import { isNotificationGranted, OPEN_SETTINGS_LABEL } from '../components/onboarding/permissionOutcome';
+import { duringPermissionPrompt } from './permissionPromptState';
 
 /**
  * The notification permission as the Reminders screen needs it (GOO-532).
@@ -37,7 +38,8 @@ export async function readNotificationAccess(): Promise<NotificationAccess> {
 export async function ensureNotificationAccess(): Promise<boolean> {
   const access = await readNotificationAccess();
   if (access !== 'askable') return access === 'granted';
-  return isNotificationGranted(await Notifications.requestPermissionsAsync());
+  // Marked open so AppLockGate does not read Android's pause for the dialog as a leave (goodparts-81y).
+  return isNotificationGranted(await duringPermissionPrompt(() => Notifications.requestPermissionsAsync()));
 }
 
 /**

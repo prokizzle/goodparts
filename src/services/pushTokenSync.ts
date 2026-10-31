@@ -6,6 +6,7 @@ import { toError, isUnsupportedPushEnvironmentError, isTransientPushTokenService
 import { requireSupabaseSession } from '../supabase/config';
 import { isNoSupabaseSession } from '../supabase/sessionRead';
 import { registerPushToken } from '../supabase/journal';
+import { duringPermissionPrompt } from './permissionPromptState';
 import {
   pushPermissionAction,
   pushPlatform,
@@ -42,7 +43,8 @@ export async function registerForPushNotifications(
     const action = pushPermissionAction(existing as PushPermissionStatus, mode);
     if (action === 'skip') return null;
     if (action === 'request') {
-      const { status } = await Notifications.requestPermissionsAsync();
+      // Marked open so AppLockGate does not read Android's pause for the dialog as a leave (goodparts-81y).
+      const { status } = await duringPermissionPrompt(() => Notifications.requestPermissionsAsync());
       if (status !== 'granted') return null;
     }
 

@@ -20,6 +20,7 @@ import { requireSupabaseSession } from '../../supabase/config';
 import { NoSupabaseSessionError } from '../../supabase/sessionRead';
 import { registerPushToken } from '../../supabase/journal';
 import { pushPlatform } from '../pushTokenRegistration';
+import { isPermissionPromptOpen } from '../permissionPromptState';
 import { registerForPushNotifications, syncPushTokenToServer } from '../pushTokenSync';
 
 const PUSH_ADDRESS = 'ExponentPushToken[push-sync-test]';
@@ -72,6 +73,18 @@ describe('registerForPushNotifications', () => {
     await expect(registerForPushNotifications('request')).resolves.toBeNull();
     expect(mockRequestPermissions).toHaveBeenCalledTimes(1);
     expect(mockGetToken).not.toHaveBeenCalled();
+  });
+
+  it('marks its dialog open while the OS asks (goodparts-81y)', async () => {
+    mockGetPermissions.mockResolvedValue({ status: 'undetermined' } as Awaited<ReturnType<typeof Notifications.getPermissionsAsync>>);
+    let openDuringRequest: boolean | null = null;
+    mockRequestPermissions.mockImplementation(async () => {
+      openDuringRequest = isPermissionPromptOpen();
+      return { status: 'granted' } as Awaited<ReturnType<typeof Notifications.requestPermissionsAsync>>;
+    });
+    await expect(registerForPushNotifications('request')).resolves.toBe(PUSH_ADDRESS);
+    expect(openDuringRequest).toBe(true);
+    expect(isPermissionPromptOpen()).toBe(false);
   });
 
   it('mints after a user-initiated permission grant', async () => {

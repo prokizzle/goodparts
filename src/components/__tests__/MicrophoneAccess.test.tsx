@@ -7,6 +7,7 @@ import { MIC_PERMISSION_DENIED, MIC_PERMISSION_ERROR, MicrophoneAccess } from '.
 import { RecordModal } from '../recording/RecordModal';
 import { RecordHeroFooter } from '../journal/recordHero/RecordHeroFooter';
 import { usePermissions } from '../../hooks/usePermissions';
+import { isPermissionPromptOpen } from '../../services/permissionPromptState';
 
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 jest.mock('expo-audio', () => ({
@@ -70,6 +71,19 @@ describe('MicrophoneAccess', () => {
     await pressEnable();
     expect(audio.requestRecordingPermissionsAsync).toHaveBeenCalled();
     expect(screen.queryByText(MIC_PERMISSION_ERROR)).toBeNull();
+  });
+
+  it('marks its dialog open while the OS asks, so the lock gate does not treat the pause as a leave', async () => {
+    audio.getRecordingPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true });
+    let openDuringRequest: boolean | null = null;
+    audio.requestRecordingPermissionsAsync.mockImplementation(async () => {
+      openDuringRequest = isPermissionPromptOpen();
+      return { granted: true };
+    });
+    await render(<MicrophoneAccess />);
+    await pressEnable();
+    expect(openDuringRequest).toBe(true);
+    expect(isPermissionPromptOpen()).toBe(false);
   });
 
   it('explains a declined prompt and leaves the button retryable', async () => {

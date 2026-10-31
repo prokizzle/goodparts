@@ -25,7 +25,10 @@ jest.mock('@fugood/react-native-audio-pcm-stream', () => ({
   },
 }));
 jest.mock('expo-audio', () => ({
-  AudioModule: { requestRecordingPermissionsAsync: () => mockPermission() },
+  AudioModule: {
+    getRecordingPermissionsAsync: () => Promise.resolve({ granted: false, canAskAgain: true }),
+    requestRecordingPermissionsAsync: () => mockPermission(),
+  },
   setAudioModeAsync: async () => {},
 }));
 jest.mock('expo-keep-awake', () => ({ activateKeepAwakeAsync: async () => {}, deactivateKeepAwake: async () => {} }));

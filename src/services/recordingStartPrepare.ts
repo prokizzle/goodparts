@@ -1,10 +1,11 @@
 import { AudioModule, setAudioModeAsync } from 'expo-audio';
 import { stopInsightSpeech } from './insightSpeech';
+import { duringPermissionPrompt } from './permissionPromptState';
 import type { Transcriber } from './transcription/types';
 import { withTimeout } from './recordingAsync';
 
 const AUDIO_SESSION_TIMEOUT_MS = 10_000;
-const PERMISSION_TIMEOUT_MS = 60_000;
+export const PERMISSION_TIMEOUT_MS = 60_000;
 const AUTO_STOP_DRAIN_TIMEOUT_MS = 30_000;
 const SPEECH_STOP_MESSAGE = 'Could not stop playback. Please try again.';
 
@@ -41,11 +42,13 @@ export async function prepareRecordingStart(
 
   // Bounded like the other native awaits so a wedged permission bridge can't
   // latch startInFlight true and brick the mic button (the finally clears it).
-  const permission = await withTimeout(
-    AudioModule.requestRecordingPermissionsAsync(),
-    PERMISSION_TIMEOUT_MS,
-    'Could not request microphone permission. Please try again.',
-  );
+  //
+  // Read before asking (goodparts-81y): on Android a request for a permission that is already
+  // granted still launches GrantPermissionsActivity, which pauses MainActivity for ~90 ms, and
+  // React Native reports that as `background` then `active`. AppLockGate took it for a leave and
+  // prompted for biometrics on every recording start. The dialog, when it is still needed, is
+  // marked open for the same reason.
+  const permission = await requestMicrophoneIfNeeded();
   if (!permission.granted) {
     return { ok: false, reason: 'permission_denied' };
   }
@@ -86,6 +89,27 @@ export async function prepareRecordingStart(
   );
 
   return { ok: true };
+}
+
+const PERMISSION_TIMEOUT_MESSAGE = 'Could not request microphone permission. Please try again.';
+
+/**
+ * The read and the request are bounded one at a time: `withTimeout` does not cancel what it
+ * wraps, so a read that settles after its deadline must not go on to show a dialog for a start
+ * that has already failed.
+ */
+async function requestMicrophoneIfNeeded(): Promise<{ granted: boolean }> {
+  const current = await withTimeout(
+    AudioModule.getRecordingPermissionsAsync(),
+    PERMISSION_TIMEOUT_MS,
+    PERMISSION_TIMEOUT_MESSAGE,
+  );
+  if (current.granted) return current;
+  return withTimeout(
+    duringPermissionPrompt(() => AudioModule.requestRecordingPermissionsAsync()),
+    PERMISSION_TIMEOUT_MS,
+    PERMISSION_TIMEOUT_MESSAGE,
+  );
 }
 
 /** Bounded wait for an in-flight auto-stop finalize before enabling record mode. */

@@ -56,7 +56,10 @@ jest.mock('expo-file-system', () => ({
   FileMode: { Truncate: 'truncate' },
 }));
 jest.mock('expo-audio', () => ({
-  AudioModule: { requestRecordingPermissionsAsync: () => Promise.resolve({ granted: true }) },
+  AudioModule: {
+    getRecordingPermissionsAsync: () => Promise.resolve({ granted: true, canAskAgain: true }),
+    requestRecordingPermissionsAsync: () => Promise.resolve({ granted: true }),
+  },
   setAudioModeAsync: () => Promise.resolve(),
 }));
 jest.mock('expo-keep-awake', () => ({ activateKeepAwakeAsync: () => Promise.resolve(), deactivateKeepAwake: () => Promise.resolve() }));

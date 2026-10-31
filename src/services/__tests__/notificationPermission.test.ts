@@ -8,6 +8,7 @@ import {
   REMINDERS_ASKABLE_MESSAGE,
   REMINDERS_BLOCKED_MESSAGE,
 } from '../notificationPermission';
+import { isPermissionPromptOpen } from '../permissionPromptState';
 import { OPEN_SETTINGS_LABEL } from '../../components/onboarding/permissionOutcome';
 
 jest.mock('expo-notifications', () => ({
@@ -49,6 +50,18 @@ describe('ensureNotificationAccess', () => {
     mockRequest.mockResolvedValueOnce({ granted: true }).mockResolvedValueOnce({ status: 'denied' });
     await expect(ensureNotificationAccess()).resolves.toBe(true);
     await expect(ensureNotificationAccess()).resolves.toBe(false);
+  });
+
+  it('marks its dialog open while the OS asks (goodparts-81y: Android pauses the activity for it)', async () => {
+    mockGet.mockResolvedValue({ granted: false, status: 'undetermined', canAskAgain: true });
+    let openDuringRequest: boolean | null = null;
+    mockRequest.mockImplementation(async () => {
+      openDuringRequest = isPermissionPromptOpen();
+      return { granted: true };
+    });
+    await expect(ensureNotificationAccess()).resolves.toBe(true);
+    expect(openDuringRequest).toBe(true);
+    expect(isPermissionPromptOpen()).toBe(false);
   });
 
   it('does not prompt once blocked', async () => {
