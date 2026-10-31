@@ -4,6 +4,20 @@
   choice, so TestFlight build 109 could be device-tested. Until 1.0.4 is live, iOS 1.0.3 Annual
   buyers get the trial, which Apple's purchase sheet discloses and the 1.0.3 paywall does not.
   Docs only.
+## 2026-10-30 — A Legal notices screen in Privacy & data (GOO-914)
+
+- New `app/settings/legal-notices.tsx`, reached from a Legal notices row under GoodParts controls
+  (the address, or "Not set"). The field starts with the saved address or else the sign-in email,
+  and nothing is sent until "Save and agree", which records the address with the 2026-10-30
+  disclosure (`src/services/legalNoticesDisclosure.ts`, hashed and pinned to its version).
+  "Turn off" clears it.
+- `src/supabase/noticeContact.ts` calls the three RPCs, pinned to the account. The client key is
+  the version and the moment of agreeing, so a resend is the same consent.
+- The disclosure's bullet is spelled `\u2022` and the screen draws a dot instead (GOO-447 bans the
+  glyph from rendered source). The hashed text is unchanged.
+- The screen resets on an account change (the GOO-556 pattern): a save or turn-off answered after
+  the switch is dropped, so one account's address never shows under another (review).
+- OTA-safe: `src/` and `app/` only.
 
 ## 2026-10-30 — On iPhone, a 3-day App Store trial replaces the five free entries (goodparts-7sf)
 
@@ -29,7 +43,6 @@
 - `src/` only, so OTA-safe. Fingerprints are unchanged: iOS
   `c7099a3c508e846b05ba821665921333675aa48a` (226 sources), Android
   `bdf17d66ce6439f9393755867ba07411aff3ca43` (181 sources).
-
 ## 2026-10-30 — Android asks Play for Play's product ids (goodparts-9yw)
 
 - The paywall's direct-products fallback asked Play for the App Store ids

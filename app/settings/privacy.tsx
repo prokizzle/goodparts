@@ -8,6 +8,7 @@ import { GoodPartsIcon, type GoodPartsIconName } from '../../src/components/Good
 import { ChatGptConnectionCard } from '../../src/components/settings/ChatGptConnectionCard';
 import { AnalyticsConsentRow } from '../../src/components/settings/AnalyticsConsentRow';
 import { CollectionConsentRow } from '../../src/components/settings/CollectionConsentRow';
+import { LegalNoticesRow } from '../../src/components/settings/LegalNoticesRow';
 
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
 import { HEALTH_PRIVACY_URL, PRIVACY_REQUEST_URL } from '../../src/services/cloudDisclosure';
@@ -224,6 +225,8 @@ export default function PrivacyScreen() {
               paused={loadingWithdrawals || withdrawalError ? null : withdrawals.some((row) => row.reinstatedAt === null)}
             />
           ) : null}
+          {/* GOO-914: where legal notices go, with the consent to send them by email. */}
+          {account?.uid ? <LegalNoticesRow uid={account.uid} /> : null}
           {withdrawalError ? <Text style={[type.caption, { color: colors.errorText }]}>{withdrawalError}</Text> : null}
         </View>
       </SettingsCard>

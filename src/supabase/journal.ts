@@ -15,3 +15,4 @@ export * from './journalLetters';
 export * from './journalRealtime';
 export * from './journalEntryDelete';
 export * from './partMonthPush';
+export * from './noticeContact';

@@ -418,6 +418,10 @@ function RootLayout() {
                       options={{ animation: "slide_from_right" }}
                     />
                     <Stack.Screen
+                      name="settings/legal-notices"
+                      options={{ animation: "slide_from_right" }}
+                    />
+                    <Stack.Screen
                       name="settings/app-lock"
                       options={{ animation: "slide_from_right" }}
                     />

@@ -42,6 +42,10 @@ jest.mock('../../../services/analyticsConsentActions', () => ({
   pendingAnalyticsIntent: jest.fn(async () => null),
   revokeAnalyticsConsent: jest.fn(async () => true),
 }));
+const mockLegalNoticesRow = jest.fn((_props: { uid: string }) => null);
+jest.mock('../LegalNoticesRow', () => ({
+  LegalNoticesRow: (props: { uid: string }) => mockLegalNoticesRow(props),
+}));
 jest.mock('../../../supabase/journal', () => ({
   activeProcessingWithdrawals: jest.fn(),
   withdrawAccountProcessing: jest.fn(),

@@ -61,6 +61,10 @@ jest.mock('../../../services/chatgptConnection', () => ({
   loadChatGptGrants: (uid: string) => mockLoadChatGpt(uid),
   disconnectChatGpt: jest.fn(),
 }));
+const mockLegalNoticesRow = jest.fn((_props: { uid: string }) => null);
+jest.mock('../LegalNoticesRow', () => ({
+  LegalNoticesRow: (props: { uid: string }) => mockLegalNoticesRow(props),
+}));
 jest.mock('../../../supabase/journal', () => ({
   activeProcessingWithdrawals: jest.fn(),
   withdrawAccountProcessing: jest.fn(),
@@ -118,6 +122,8 @@ describe('PrivacyScreen account-wide controls', () => {
     expect(collectionRow()).toMatchObject({ uid: ANON_UID, withdrawn: false, busy: false });
     expect(screen.queryByText('Sign in to manage account controls')).toBeNull();
     expect(mockActive).toHaveBeenCalledWith(ANON_UID);
+    // GOO-914: where legal notices go, for the same account.
+    expect(mockLegalNoticesRow).toHaveBeenLastCalledWith({ uid: ANON_UID });
   });
 
   it('names the controls as GoodParts’ own, since withdrawals are per app (GOO-836)', async () => {
@@ -200,6 +206,7 @@ describe('PrivacyScreen account-wide controls', () => {
     expect(mockActive).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Withdraw optional sharing' })).toBeNull();
     expect(mockCollectionRow).not.toHaveBeenCalled();
+    expect(mockLegalNoticesRow).not.toHaveBeenCalled();
   });
 
   it('shows the inline error and no controls when withdrawals cannot be read', async () => {

@@ -35,6 +35,15 @@ export const CLOUD_DISCLOSURE_SHA256 = 'eab0d5c5760bdd1ea879061b3f516b0d694f3e6a
  */
 export const ANALYTICS_DISCLOSURE_SHA256 = '220f343cb71883297be7bcc8ff6c5213808a5ed1e7090e4e820a08bb5250a473';
 
+/**
+ * Lowercase hex sha256 of `LEGAL_NOTICES_DISCLOSURE_TEXT` (legalNoticesDisclosure.ts, GOO-914):
+ * what a legal-notices consent attests it showed. set_notice_contact checks it against the
+ * registry. legalNoticesDisclosure.test.ts holds it to the text and to the registry copy, and pins
+ * that file's whole source to LEGAL_NOTICES_CONSENT_VERSION, which is why the hash lives here.
+ * The ledger state below never reads this kind: the Legal notices screen reads my_notice_contact.
+ */
+export const LEGAL_NOTICES_DISCLOSURE_SHA256 = '06eb93612ff619513fc8aae29ddfaa4bfd884ea83b7d7068ec6fa514d73b8a95';
+
 /** The app column every GoodParts grant carries until the JWT has an app claim (GOO-857). */
 export const CONSENT_APP = 'goodparts';
 
