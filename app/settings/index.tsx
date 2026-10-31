@@ -61,8 +61,6 @@ const BACK_SLOP = hitSlopToReach(10, 34);
 // belongs to an unrelated third party (wiki: goodparts-name-collision), so a mailto there
 // would send users' feedback to a stranger.
 const HELP_URL = 'https://feelingmindful.com/support';
-// Scroll clearance under the floating tab bar, shared by the tab screens' lists.
-const TAB_BAR_CLEARANCE = 120;
 const SCHEME_LABEL:Record<ThemeScheme, string> = { light: 'Light', dark: 'Dark', system: 'System' };
 const SIZE_LABEL: Record<TextSize, string> = { small: 'Small', medium: 'Medium', large: 'Large' };
 
@@ -416,10 +414,10 @@ export default function SettingsTab() {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
-      {/* Raw inset, not appTopBarContentOffset: shouldRenderAppTopBar stands the app
-          bar down on this route because the screen owns the header below, so there is
-          no bar above to clear. */}
-      <ScrollView contentContainerStyle={{ paddingTop: insets.top + Spacing.sm, paddingBottom: TAB_BAR_CLEARANCE }}>
+      {/* Raw insets, not appTopBarContentOffset: Settings is a root Stack screen, outside
+          the tab group, so neither the app bar nor the tab bar is above or below it
+          (goodparts-0fa). The bottom matches SettingsScreen, which its sub-screens use. */}
+      <ScrollView contentContainerStyle={{ paddingTop: insets.top + Spacing.sm, paddingBottom: insets.bottom + Spacing.xxxl * 2 }}>
         <View style={styles.header}>
           <TouchableOpacity activeOpacity={ActiveOpacity}
             onPress={() => router.back()}

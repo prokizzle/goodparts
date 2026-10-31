@@ -31,7 +31,7 @@ export interface SettingsSection {
 
 // Static skeleton. Rows whose subtitle/value/badge/action depend on runtime
 // state (reminders, theme, subscription, app lock, account) are enriched by key
-// in app/(tabs)/settings.tsx — see DYNAMIC_ROW handling there.
+// in app/settings/index.tsx — see DYNAMIC_ROW handling there.
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     title: 'Practice',
@@ -57,7 +57,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
       { key: 'microphone', icon: 'mic', title: 'Microphone', subtitle: 'Manage access in device Settings' },
       { key: 'privacy', icon: 'check', iconColor: 'success', title: 'Privacy & data', subtitle: 'Encrypted · never trains AI', route: '/settings/privacy' },
       // Shown only when cloud transcription is enabled (filtered at runtime in
-      // app/(tabs)/settings.tsx); the choice has no effect while the flag is off.
+      // app/settings/index.tsx); the choice has no effect while the flag is off.
       { key: 'transcription', icon: 'mic', title: 'Transcription', subtitle: 'Cloud', route: '/settings/transcription' },
       { key: 'sync', icon: 'cloud', title: 'Sync & backup', value: '—' },
       { key: 'applock', icon: 'gear', title: 'App lock', value: 'Off', route: '/settings/app-lock' },

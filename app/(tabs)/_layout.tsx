@@ -40,7 +40,6 @@ export default function TabLayout() {
           <Tabs.Screen name="mentions" options={{ tabBarLabel: "Mentions" }} />
           <Tabs.Screen name="parts" options={{ tabBarLabel: "Parts" }} />
           <Tabs.Screen name="insights" options={{ tabBarLabel: "Insights" }} />
-          <Tabs.Screen name="settings" options={{ href: null }} />
         </Tabs>
       </AppTopBarInsetProvider>
     </PipelineJobsProvider>

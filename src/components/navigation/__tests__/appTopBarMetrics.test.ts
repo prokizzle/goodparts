@@ -1,7 +1,6 @@
 import {
   APP_TOP_BAR_HEIGHT,
   appTopBarContentOffset,
-  shouldRenderAppTopBar,
 } from '../appTopBarMetrics';
 
 describe('appTopBarMetrics', () => {
@@ -56,22 +55,5 @@ describe('appTopBarMetrics', () => {
     expect(appTopBarContentOffset(59, -20)).toBe(113);
     expect(appTopBarContentOffset(Number.NaN, 10)).toBe(APP_TOP_BAR_HEIGHT + 10);
     expect(appTopBarContentOffset(Number.POSITIVE_INFINITY)).toBe(APP_TOP_BAR_HEIGHT);
-  });
-});
-
-describe('shouldRenderAppTopBar', () => {
-  it('renders the bar on the four visible tabs', () => {
-    expect(shouldRenderAppTopBar('/journal')).toBe(true);
-    expect(shouldRenderAppTopBar('/insights')).toBe(true);
-    expect(shouldRenderAppTopBar('/parts')).toBe(true);
-    expect(shouldRenderAppTopBar('/mentions')).toBe(true);
-  });
-
-  it('stands down on settings, which owns its own header and back chevron', () => {
-    expect(shouldRenderAppTopBar('/settings')).toBe(false);
-  });
-
-  it('still renders for nested settings paths, which sit outside the tab group', () => {
-    expect(shouldRenderAppTopBar('/settings/theme')).toBe(true);
   });
 });

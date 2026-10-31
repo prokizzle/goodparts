@@ -37,26 +37,3 @@ export function appTopBarContentOffset(topInset: number, peekHeight = 0): number
 function safeLength(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
-
-/**
- * Routes inside the tab group that render their own header instead of the app bar.
- *
- * `/settings` is in the tab group only so it can be pushed without leaving the tab
- * bar (`href: null` hides it from the bar itself). It already owns a back chevron
- * and a title, and showing a global bar with a Settings button on top of the
- * Settings screen is redundant, so the app bar stands down there. Its nested
- * children (`/settings/theme` and friends) live OUTSIDE the tab group entirely, so
- * the app bar never mounts for them and they need no entry here.
- */
-const SELF_HEADED_ROUTES: ReadonlySet<string> = new Set(['/settings']);
-
-/**
- * Whether the app-wide top bar should render for the current route.
- *
- * A screen listed here owns its own header, and MUST keep padding its content by
- * the raw safe-area inset rather than `appTopBarContentOffset` -- with no bar
- * above it, the offset would leave a bar-sized gap.
- */
-export function shouldRenderAppTopBar(pathname: string): boolean {
-  return !SELF_HEADED_ROUTES.has(pathname);
-}

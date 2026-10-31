@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import * as WebBrowser from 'expo-web-browser';
 import Purchases from 'react-native-purchases';
 import { ReactNativeLegal } from 'react-native-legal';
-import SettingsTab from '../../../../app/(tabs)/settings';
+import SettingsTab from '../../../../app/settings';
 import { useJournalStore } from '../../../store/journalStore';
 import {
   AccountDeleteBlockedError,

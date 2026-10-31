@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { usePathname, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
 import { Spacing } from '../../design-tokens/spacing';
@@ -13,7 +13,7 @@ import { discardTranscription, retryTranscription } from '../../services/recordi
 import { LogoMark } from '../primitives';
 import { JournalTopBarActions } from '../journal/JournalTopBarActions';
 import { usePipelineJobsContext } from './PipelineJobsProvider';
-import { APP_TOP_BAR_HEIGHT, shouldRenderAppTopBar } from './appTopBarMetrics';
+import { APP_TOP_BAR_HEIGHT } from './appTopBarMetrics';
 import { ActivityPeekStrip } from './ActivityPeekStrip';
 import { ActivityDrawer } from './ActivityDrawer';
 import { PendingTakePeek } from './PendingTakePeek';
@@ -36,7 +36,6 @@ export function AppTopBar() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const pathname = usePathname();
   const { isPro } = useRevenueCat();
   const { showPaywall, takeInFlight: recording } = useRecording();
   const jobs = usePipelineJobsContext();
@@ -93,10 +92,6 @@ export function AppTopBar() {
     setDrawerOpen(false);
     router.push('/activity');
   };
-
-  // Bail AFTER every hook has run, never before, or the hook order changes on the
-  // render where the route flips and React tears the component down.
-  if (!shouldRenderAppTopBar(pathname)) return null;
 
   return (
     <View

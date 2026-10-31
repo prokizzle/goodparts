@@ -1,3 +1,20 @@
+## 2026-10-31 — Settings opens again: a root Stack screen, not a hidden tab (goodparts-0fa)
+
+- On every SDK 58 build (TestFlight 108 and 109, Play vC23) the gear blinked and landed on the
+  journal. Settings was `<Tabs.Screen name="settings" options={{ href: null }} />`; expo-router 58
+  maps `href: null` to `hidden: true`, and the bottom-tab navigator replaces a focused hidden tab
+  with the first visible one. expo-router 57 only hid the button. Nothing threw, so Sentry saw
+  nothing.
+- `app/(tabs)/settings.tsx` moves to `app/settings/index.tsx`, a root Stack screen
+  (`settings/index`, sliding in from the right like its sub-screens). The gear pushes it and back
+  pops it. Every `/settings/...` route and the widget's `goodparts:///settings/curiosity-widget`
+  link resolve as before.
+- With nothing self-headed left inside the tab group, `SELF_HEADED_ROUTES` and
+  `shouldRenderAppTopBar` go. Settings pads by the raw safe-area insets, its bottom matching
+  `SettingsScreen` now that no tab bar sits under it.
+- `settingsRouteContract.test.ts` fails on the old layout (3 of 4) and passes now. OTA-safe: JS
+  routes only, fingerprint unchanged.
+
 ## 2026-10-31 — The export screen says what it leaves out in plain words (goodparts-8vb)
 
 - Settings › Export your data: the caption's "Left out" list used operator terms (pipeline jobs,

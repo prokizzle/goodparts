@@ -386,9 +386,15 @@ function RootLayout() {
                       name="letter"
                       options={{ animation: "slide_from_right" }}
                     />
-                    {/* Settings sub-screens are nested route names (no settings/_layout
-                    or settings/index, which would collide with the (tabs)/settings
-                    route that owns /settings). */}
+                    {/* Settings is a root Stack screen, not a tab. A hidden tab
+                    (href: null) broke on expo-router 58, which redirects a focused
+                    hidden tab to the first visible one: the gear blinked and landed on
+                    the journal (goodparts-0fa; settingsRouteContract.test.ts). Its
+                    sub-screens are nested route names with no settings/_layout. */}
+                    <Stack.Screen
+                      name="settings/index"
+                      options={{ animation: "slide_from_right" }}
+                    />
                     <Stack.Screen
                       name="settings/reminders"
                       options={{ animation: "slide_from_right" }}
