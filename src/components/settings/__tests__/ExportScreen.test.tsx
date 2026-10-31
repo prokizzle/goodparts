@@ -58,7 +58,7 @@ describe('ExportScreen', () => {
     expect(screen.getByText('Entries and transcripts')).toBeTruthy();
     expect(screen.getByText('BecomingOne and Simple Rituals history')).toBeTruthy();
     expect(screen.queryByText(/Older or unloaded records may be missing/)).toBeNull();
-    expect(screen.getByText(/Left out: processing logs, pipeline jobs, rate limits, RevenueCat event and claim records, search indexes, device tokens, audio files, and fields only our operators see\./)).toBeTruthy();
+    expect(screen.getByText(/Not included: our internal processing records, billing system records, search data built from your entries, notification tokens for your devices, audio recordings, and fields only our staff can see\./)).toBeTruthy();
   });
 
   it('writes the server document for the signed-in account, unchanged', async () => {

@@ -1,3 +1,12 @@
+## 2026-10-31 — The export screen says what it leaves out in plain words (goodparts-8vb)
+
+- Settings › Export your data: the caption's "Left out" list used operator terms (pipeline jobs,
+  RevenueCat event and claim records, device tokens). It now reads "Not included: our internal
+  processing records, billing system records, search data built from your entries, notification
+  tokens for your devices, audio recordings, and fields only our staff can see." Copy approved by
+  Nick on 2026-10-31. The export file itself is unchanged.
+- `ExportScreen.test.tsx` holds the new line. OTA-safe: one string in `app/settings/export.tsx`.
+
 ## 2026-10-31 — Decision 042 records that the intro offer went live before 1.0.4 (goodparts-7sf)
 
 - The App Store's 3-day trial on Annual was created on 2026-10-31, before 1.0.4 shipped, by Nick's

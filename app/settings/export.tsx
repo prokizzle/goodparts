@@ -144,7 +144,7 @@ export default function ExportScreen() {
       ) : null}
 
       <Text style={[type.caption, styles.caption, { color: colors.textMuted }]}>
-        Your account as our servers hold it, not only what this device has loaded. Left out: processing logs, pipeline jobs, rate limits, RevenueCat event and claim records, search indexes, device tokens, audio files, and fields only our operators see.
+        Your account as our servers hold it, not only what this device has loaded. Not included: our internal processing records, billing system records, search data built from your entries, notification tokens for your devices, audio recordings, and fields only our staff can see.
       </Text>
     </SettingsScreen>
   );
