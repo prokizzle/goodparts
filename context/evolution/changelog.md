@@ -1,3 +1,10 @@
+## 2026-10-31 — Decision 042 records that the intro offer went live before 1.0.4 (goodparts-7sf)
+
+- The App Store's 3-day trial on Annual was created on 2026-10-31, before 1.0.4 shipped, by Nick's
+  choice, so TestFlight build 109 could be device-tested. Until 1.0.4 is live, iOS 1.0.3 Annual
+  buyers get the trial, which Apple's purchase sheet discloses and the 1.0.3 paywall does not.
+  Docs only.
+
 ## 2026-10-30 — On iPhone, a 3-day App Store trial replaces the five free entries (goodparts-7sf)
 
 - iOS gates recording on GoodParts Pro, a store trial included: the paywall shows on the first

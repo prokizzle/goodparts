@@ -63,9 +63,8 @@ conversions come from RevenueCat's charts instead.
   `c7099a3c508e846b05ba821665921333675aa48a`, Android `bdf17d66ce6439f9393755867ba07411aff3ca43`.
   That runtime is TestFlight 1.0.4 (builds 107 and 108). Live 1.0.3 (iOS build 106, Android
   `versionCode` 20) is on another runtime and does not receive the OTA.
-- The intro offer (goodparts-x37) must go live with this paywall's release, not before. Before
-  it, Annual sells with no trial and the paywall shows today's words, which is safe. If the offer
-  went live first, 1.0.3 would hand out the trial with no disclosure.
+- The intro offer (goodparts-x37) was planned to go live with this paywall's release. It went live
+  first, by Nick's choice; see the amendment below.
 - The site's copy waits for the release. The billing help article (its own goodparts-web PR) and
   the marketing pages (goodparts-tt3) merge after App Review approves 1.0.4, so goodparts.ai never
   describes a trial the shipped App Store build does not have.
@@ -79,3 +78,18 @@ conversions come from RevenueCat's charts instead.
   Apple ID that already had a trial would be promised one and charged at once.
 - **Fail closed on an outage.** Not taken: Nick approved fail-open. Failing closed would stop
   every free iPhone user from journaling while RevenueCat is down.
+
+### Amendment: the intro offer went live before 1.0.4 (goodparts-7sf), 2026-10-31
+
+The intro offer was created on 2026-10-31 at about 01:00 UTC (ASC startDate 2026-10-30), before
+1.0.4 shipped, so TestFlight build 109 could be device-tested on the trial path. Nick chose this
+explicitly, after seeing the gap it opens:
+
+- Until 1.0.4 is live, a new Annual buyer on iOS 1.0.3 gets the 3-day trial. Apple's purchase
+  sheet states it; the 1.0.3 paywall does not, because only 1.0.4's paywall carries the trial
+  terms.
+- There were no subscribers when it was created.
+
+The offer is a free trial of 3 days, one period, on the annual product only (App Store id
+6761342267), in every territory. That is the one shape `readAnnualTrialOffer` accepts. The rest
+of this decision is unchanged.
