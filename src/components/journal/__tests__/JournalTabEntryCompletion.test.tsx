@@ -149,13 +149,18 @@ describe('JournalTab, the entry completion card (GOO-911)', () => {
     expect(screen.getByText('1 new prompt below')).toBeTruthy();
   });
 
+  // Home's card entrances (goodparts-5gj) run Animated.timing too, always with a delay; the
+  // completion card's own entrance is the one call without one.
+  const completionTimings = (timing: jest.SpyInstance) =>
+    timing.mock.calls.filter(([, config]) => !('delay' in config));
+
   it('fades in when Reduce Motion is off', async () => {
     const timing = jest.spyOn(Animated, 'timing');
     await render(<JournalTab />);
     await act(async () => {});
     setState({ entries: [{ id: 'e1', status: 'enriched' }] });
     await screen.rerender(<JournalTab />);
-    expect(timing).toHaveBeenCalledTimes(1);
+    expect(completionTimings(timing)).toHaveLength(1);
   });
 
   it('does not animate with Reduce Motion on', async () => {
@@ -166,7 +171,7 @@ describe('JournalTab, the entry completion card (GOO-911)', () => {
     setState({ entries: [{ id: 'e1', status: 'enriched' }] });
     await screen.rerender(<JournalTab />);
     expect(screen.getByText(TITLE)).toBeTruthy();
-    expect(timing).not.toHaveBeenCalled();
+    expect(completionTimings(timing)).toHaveLength(0);
   });
 
   it('opens the entry on tap, and goes', async () => {

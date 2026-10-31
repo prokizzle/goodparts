@@ -69,6 +69,8 @@ export const journalTabModuleMocks = {
   expoRouter: () => ({
     useRouter: () => ({ push: mockPush, navigate: jest.fn(), replace: jest.fn() }),
     useIsFocused: () => mockHome.isFocused,
+    // useScreenEntered: no parent stack, so home's card entrances wait out the fallback.
+    useNavigation: () => ({ getParent: () => undefined }),
   }),
   themeContext: () => {
     const { makeTypography } = jest.requireActual('../../../design-tokens/typography');

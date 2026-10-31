@@ -1,4 +1,5 @@
 import { ScrollView, StyleSheet, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import * as Sentry from '@sentry/react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useIsFocused } from 'expo-router';
@@ -53,6 +54,9 @@ import { useAgoEcho } from '../../src/hooks/useAgoEcho';
 import { AgoCard } from '../../src/components/journal/ago/AgoCard';
 import { usePromptNewChips } from '../../src/hooks/usePromptNewChips';
 import { useReduceMotionLive } from '../../src/hooks/useReduceMotionLive';
+import { useScreenEntered } from '../../src/hooks/useScreenEntered';
+import { CardEntrance } from '../../src/components/journal/CardEntrance';
+import { entranceReduceMotion } from '../../src/components/journal/cardEntranceMotion';
 import { accountDataKey } from '../../src/hooks/useResetOnAccountChange';
 import { loadEntryFindings } from '../../src/supabase/journal';
 
@@ -130,6 +134,11 @@ export default function JournalTab() {
   const parts = useJournalStore((s) => s.parts);
   const mentions = useJournalStore((s) => s.mentions);
   const reduceMotion = useReduceMotionLive();
+  // The card entrances decide on their first frame, before the live check resolves: the launch
+  // value fills that gap (goodparts-5gj).
+  const entranceReduce = entranceReduceMotion(reduceMotion, useReducedMotion());
+  // The splash's redirect pushes this screen in; cards mounted during the slide wait for its end.
+  const entranceReady = useScreenEntered();
 
   // "What this entry found" (GOO-911, decision 033): an entry finishing in this session, at the
   // top of Home. Supabase only, like the letter and self-finding rows.
@@ -339,34 +348,38 @@ export default function JournalTab() {
           />
         )}
         {!completionCard && agoEcho && (
-          <AgoCard
-            key={agoEcho.entryId}
-            echo={agoEcho}
-            onOpen={() => {
-              dismissAgo();
-              openEntry(agoEcho.entryId);
-            }}
-            onDismiss={dismissAgo}
-          />
+          <CardEntrance key={agoEcho.entryId} slot={0} reduceMotion={entranceReduce} ready={entranceReady}>
+            <AgoCard
+              echo={agoEcho}
+              onOpen={() => {
+                dismissAgo();
+                openEntry(agoEcho.entryId);
+              }}
+              onDismiss={dismissAgo}
+            />
+          </CardEntrance>
         )}
         {/* Surfaces a "these parts might be the same" merge candidate here so it's
             actionable without opening Parts management (GOO-305). */}
         <MergeCandidateBanner />
         {/* The insight leads: it is the proof the app listened. Nothing renders in its
             place when there is none yet, so the prompt cards move up. */}
+        {/* Keyed by insight, so a new one arrives with an entrance and a re-render does not. */}
         {insight && (
-          <View style={styles.insight}>
-            <InsightBriefCard
-              insight={insight}
-              onPress={() => router.push({ pathname: '/insight/[id]', params: { id: insight.id } })}
-            />
-            <SectionLink
-              label="See all"
-              accessibilityLabel="See all insights"
-              onPress={() => router.push('/insights')}
-              style={styles.seeAllInsights}
-            />
-          </View>
+          <CardEntrance key={insight.id} slot={1} reduceMotion={entranceReduce} ready={entranceReady}>
+            <View style={styles.insight}>
+              <InsightBriefCard
+                insight={insight}
+                onPress={() => router.push({ pathname: '/insight/[id]', params: { id: insight.id } })}
+              />
+              <SectionLink
+                label="See all"
+                accessibilityLabel="See all insights"
+                onPress={() => router.push('/insights')}
+                style={styles.seeAllInsights}
+              />
+            </View>
+          </CardEntrance>
         )}
         {/* The grant row goes above the cards, because it explains why their Record buttons
             are disabled. RecordingSheet shows a live take on every screen but neither this
@@ -389,6 +402,7 @@ export default function JournalTab() {
           onDismiss={onDismissPrompt}
           recordStatus={statusAt.at === 'card' ? { key: statusAt.key, node: cardRecordStatus } : undefined}
           newIds={newPromptIds}
+          entrance={{ firstSlot: 2, reduceMotion: entranceReduce, ready: entranceReady }}
         />
         {dismissFailedId !== null && (
           <InlineError
@@ -413,12 +427,11 @@ export default function JournalTab() {
           onAction={() => router.push('/history')}
         />
         {recent.length > 0 ? (
-          recent.map((item) => (
-            <JournalFeedRow
-              key={item.key}
-              item={item}
-              onOpenEntry={openEntry}
-            />
+          recent.map((item, index) => (
+            // After the prompt cards, so a first mount reads top to bottom.
+            <CardEntrance key={item.key} slot={2 + promptOptions.length + index} reduceMotion={entranceReduce} ready={entranceReady}>
+              <JournalFeedRow item={item} onOpenEntry={openEntry} />
+            </CardEntrance>
           ))
         ) : isLoading ? (
           // First load (entries empty + load in flight, the selector's loading case):

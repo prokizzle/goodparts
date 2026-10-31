@@ -1,3 +1,23 @@
+## 2026-10-31 — Home's cards arrive with a short entrance (goodparts-5gj)
+
+- Nick, on build 109: the Journal tab's cards appeared with no motion. Each card on home (the
+  "this day" echo, the insight, every prompt card, every Recent row) now fades in and drifts up
+  8pt into place over `Motion.gentle`, top to bottom, 40ms apart, with the stagger capped at the
+  sixth card so a long list never waits on its tail. The completion card keeps its own entrance.
+- Only opacity and translateY animate, on the native driver. The entrance plays when a card
+  mounts: a first visit, or a card the screen keys anew (a new prompt, entry, insight or echo).
+  Re-renders and tab returns keep the card mounted, so they never replay it.
+- The splash's redirect pushes the tabs in, and on a cold start the cards mount during that slide,
+  where an entrance would play unseen. `useScreenEntered` holds them until the root stack's
+  `transitionEnd`, or 600ms when no push ends (App lock's remount, a test).
+- Reduce Motion keeps a `Motion.fast` fade with no drift and no stagger. The live hook is `null`
+  until its async check resolves, and cards on a cold start mount in that window, so the decision
+  falls back to Reanimated's launch-time value until the live one is known.
+- The timing math is the pure `cardEntranceMotion.ts`, under the coverage gate; `CardEntrance`
+  wraps a card, and `JournalTabCardEntrance.test.tsx` checks which cards get one, in what order,
+  and that only a card arriving later plays another. JS only: fingerprints unchanged (iOS
+  `c7099a3c…`, 226 sources; Android `bdf17d66…`, 181 sources), so it ships by OTA.
+
 ## 2026-10-31 — Settings opens again: a root Stack screen, not a hidden tab (goodparts-0fa)
 
 - On every SDK 58 build (TestFlight 108 and 109, Play vC23) the gear blinked and landed on the

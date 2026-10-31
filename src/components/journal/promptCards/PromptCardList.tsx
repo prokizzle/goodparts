@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import type { FSMention, FSPart } from '../../../store/journalStore';
 import { useTheme } from '../../../theme/ThemeContext';
+import { CardEntrance } from '../CardEntrance';
 import { promptOptionKey } from '../homePromptOptions';
 import { promptProvenanceLabel, resolveSubjectInfo } from '../promptCardModel';
 import type { PromptOption } from '../promptGenerator';
@@ -34,6 +35,8 @@ export interface PromptCardListProps {
   recordStatus?: PromptCardRecordStatus;
   /** Server ids of the prompts to mark "New" (usePromptNewChips). Marks only; the order stands. */
   newIds?: ReadonlySet<string>;
+  /** Home's card entrance (goodparts-5gj): the first card's slot, counted down the screen. */
+  entrance?: { firstSlot: number; reduceMotion: boolean; ready: boolean };
 }
 
 /**
@@ -52,14 +55,15 @@ export function PromptCardList({
   onDismiss,
   recordStatus,
   newIds,
+  entrance,
 }: PromptCardListProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
   return (
     <View style={styles.list}>
-      {options.map((option) => {
+      {options.map((option, index) => {
         const key = promptOptionKey(option);
-        return (
+        const card = (
           <PromptCard
             // Keyed by the option's stable key, not its index, so a prompt retiring does not
             // hand one card's mounted state to the card after it.
@@ -75,6 +79,18 @@ export function PromptCardList({
             recordStatus={recordStatus?.key === key ? recordStatus.node : undefined}
             isNew={option.id !== null && newIds?.has(option.id) === true}
           />
+        );
+        if (!entrance) return card;
+        // The wrapper takes the same key, so only a prompt new to the list plays its entrance.
+        return (
+          <CardEntrance
+            key={key}
+            slot={entrance.firstSlot + index}
+            reduceMotion={entrance.reduceMotion}
+            ready={entrance.ready}
+          >
+            {card}
+          </CardEntrance>
         );
       })}
     </View>
