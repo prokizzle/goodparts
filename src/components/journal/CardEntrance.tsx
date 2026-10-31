@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Animated, Easing } from 'react-native';
-import { cardEntrance } from './cardEntranceMotion';
+import { cardEntrance, type CardEntrance as EntrancePlan } from './cardEntranceMotion';
 
 export interface CardEntranceProps {
   /** The card's place from the top among home's cards (cardEntranceMotion.ts). */
@@ -20,14 +20,20 @@ const SETTLE = Easing.bezier(0.16, 1, 0.3, 1);
  * mounts, or once the screen has finished sliding in if it mounted during the push. Re-renders
  * and tab returns keep the card mounted, so they never replay it; a card the screen keys anew (a
  * new prompt, entry or insight) mounts again and arrives the same way.
+ *
+ * While held, the card is invisible, so it takes no taps and no screen-reader focus.
  */
 export function CardEntrance({ slot, reduceMotion, ready, children }: CardEntranceProps) {
-  // Decided at mount: a setting change mid-entrance does not restart or reshape a 220ms move.
-  const plan = useRef(cardEntrance(slot, reduceMotion)).current;
   const progress = useRef(new Animated.Value(0)).current;
+  // Locked when the entrance starts: a slot or setting change mid-move does not restart or
+  // reshape a 220ms move.
+  const started = useRef<{ plan: EntrancePlan; run: Animated.CompositeAnimation } | null>(null);
+  // Until then the latest props decide, since a card arriving during the hold (an insight, a
+  // loaded prompt) moves every card below it down a slot.
+  const plan = started.current?.plan ?? cardEntrance(slot, reduceMotion);
 
   useEffect(() => {
-    if (!ready) return undefined;
+    if (!ready || started.current) return;
     const run = Animated.timing(progress, {
       toValue: 1,
       delay: plan.delay,
@@ -35,11 +41,21 @@ export function CardEntrance({ slot, reduceMotion, ready, children }: CardEntran
       easing: SETTLE,
       useNativeDriver: true,
     });
+    started.current = { plan, run };
     run.start();
-    // Unmounted mid-entrance: stop the native animation with the view.
-    return () => run.stop();
   }, [plan, progress, ready]);
+  // Unmounted mid-entrance: stop the native animation with the view.
+  useEffect(() => () => started.current?.run.stop(), []);
 
   const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [plan.rise, 0] });
-  return <Animated.View style={{ opacity: progress, transform: [{ translateY }] }}>{children}</Animated.View>;
+  return (
+    <Animated.View
+      style={{ opacity: progress, transform: [{ translateY }] }}
+      pointerEvents={ready ? 'auto' : 'none'}
+      accessibilityElementsHidden={!ready}
+      importantForAccessibility={ready ? 'auto' : 'no-hide-descendants'}
+    >
+      {children}
+    </Animated.View>
+  );
 }

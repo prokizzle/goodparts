@@ -121,14 +121,16 @@ describe('JournalTab, the card entrances (goodparts-5gj)', () => {
     }
   });
 
-  it('holds every entrance until the screen has slid in', async () => {
+  it('holds every entrance until the screen has slid in, with the held cards off the screen reader', async () => {
     mockScreen.entered = false;
     await mount();
-    expect(screen.getByText('Prompt a')).toBeTruthy();
+    expect(screen.getByText('Prompt a', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByText('Prompt a')).toBeNull();
     expect(entrances()).toHaveLength(0);
     mockScreen.entered = true;
     await screen.rerender(<JournalTab />);
     await act(async () => {});
+    expect(screen.getByText('Prompt a')).toBeTruthy();
     expect(entrances()).toHaveLength(4);
   });
 });

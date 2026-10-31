@@ -69,8 +69,16 @@ export const journalTabModuleMocks = {
   expoRouter: () => ({
     useRouter: () => ({ push: mockPush, navigate: jest.fn(), replace: jest.fn() }),
     useIsFocused: () => mockHome.isFocused,
-    // useScreenEntered: no parent stack, so home's card entrances wait out the fallback.
-    useNavigation: () => ({ getParent: () => undefined }),
+    // useScreenEntered: a parent stack whose push of the tabs ends at once, so home's cards are
+    // on screen from the first render, as after a real slide-in.
+    useNavigation: () => ({
+      getParent: () => ({
+        addListener: (_event: string, cb: (e: { data: { closing: boolean } }) => void) => {
+          cb({ data: { closing: false } });
+          return () => {};
+        },
+      }),
+    }),
   }),
   themeContext: () => {
     const { makeTypography } = jest.requireActual('../../../design-tokens/typography');

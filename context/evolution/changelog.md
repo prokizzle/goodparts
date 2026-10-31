@@ -9,7 +9,9 @@
   Re-renders and tab returns keep the card mounted, so they never replay it.
 - The splash's redirect pushes the tabs in, and on a cold start the cards mount during that slide,
   where an entrance would play unseen. `useScreenEntered` holds them until the root stack's
-  `transitionEnd`, or 600ms when no push ends (App lock's remount, a test).
+  `transitionEnd`, or 600ms when no push ends (App lock's remount, a test). A held card takes no
+  taps and no screen-reader focus, and its slot is read when the entrance starts, not when it
+  mounted, since a card loading above it during the hold moves it down one.
 - Reduce Motion keeps a `Motion.fast` fade with no drift and no stagger. The live hook is `null`
   until its async check resolves, and cards on a cold start mount in that window, so the decision
   falls back to Reanimated's launch-time value until the live one is known.
