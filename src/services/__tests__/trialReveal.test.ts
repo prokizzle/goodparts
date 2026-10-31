@@ -17,6 +17,7 @@ function inputs(overrides: Partial<TrialRevealInputs> = {}): TrialRevealInputs {
     ],
     openQuestion: 'What is the Planner protecting you from?',
     hasVisibleSystemEdge: false,
+    os: 'android',
     trialEntriesUsed: TRIAL_LIMIT,
     subscribed: false,
     paywallOn: true,
@@ -25,7 +26,20 @@ function inputs(overrides: Partial<TrialRevealInputs> = {}): TrialRevealInputs {
 }
 
 describe('trialMoment', () => {
-  const free = { subscribed: false, paywallOn: true };
+  // Android keeps the five free entries (goodparts-9yw): these pin its moments unchanged.
+  const free = { os: 'android', subscribed: false, paywallOn: true };
+
+  // goodparts-7sf: iPhone has no free entries, so no moment ever fires there. The paywall's parts
+  // reveal, the "one free entry left" notice and the "last free entry" notice are retired on iOS.
+  it('is always none on iOS, whatever the count', () => {
+    for (const trialEntriesUsed of [0, TRIAL_LIMIT - 1, TRIAL_LIMIT, TRIAL_LIMIT + 2, null]) {
+      expect(trialMoment({ ...free, os: 'ios', trialEntriesUsed })).toBe('none');
+    }
+  });
+
+  it('gives iOS no reveal on the paywall', () => {
+    expect(trialReveal(inputs({ os: 'ios' }))).toEqual({ kind: 'generic', trialMoment: 'none' });
+  });
 
   it('is one_left with exactly one free entry to go', () => {
     expect(trialMoment({ ...free, trialEntriesUsed: TRIAL_LIMIT - 1 })).toBe('one_left');

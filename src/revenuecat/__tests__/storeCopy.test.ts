@@ -42,3 +42,33 @@ describe('paywallBillingTerms', () => {
     expect(terms).not.toContain('Google Play');
   });
 });
+
+// goodparts-7sf: the iOS trial clause, exactly as Nick approved it on 2026-10-30 (App Store 3.1.2:
+// the trial's length, which plan, the price after it, when it is charged, auto-renew, how to cancel).
+describe('paywallBillingTerms with the iOS annual trial', () => {
+  const APPROVED =
+    'The 3-day free trial is on the Annual plan only. When it ends, your Apple ID account is charged $34.99 ' +
+    'for one year, unless you cancel at least 24 hours before the trial ends. After that, the subscription ' +
+    'renews every year at $34.99 unless canceled at least 24 hours before the end of the current period. ' +
+    'Cancel any time in Settings › your name › Subscriptions.';
+
+  it('states the trial clause, with the store price, when the trial is offered', () => {
+    expect(paywallBillingTerms('ios', '$34.99')).toBe(APPROVED);
+  });
+
+  it('uses the localized store price', () => {
+    expect(paywallBillingTerms('ios', '34,99 €')).toContain('charged 34,99 € for one year');
+  });
+
+  it("keeps today's iOS sentence when no trial is offered", () => {
+    expect(paywallBillingTerms('ios', null)).toBe(paywallBillingTerms('ios'));
+    expect(paywallBillingTerms('ios')).toBe(
+      'Payment will be charged to your Apple ID account. Subscription automatically renews ' +
+        'unless canceled at least 24 hours before the end of the current period.',
+    );
+  });
+
+  it('never gives Android the trial clause (goodparts-9yw keeps Android on five free entries)', () => {
+    expect(paywallBillingTerms('android', '$34.99')).toBe(paywallBillingTerms('android'));
+  });
+});

@@ -5,7 +5,6 @@ import type { StoreApi, UseBoundStore } from 'zustand';
 import LetterRoute from '../../../../app/letter';
 import { useJournalStore } from '../../../store/journalStore';
 import { confirmDestructive } from '../../primitives/confirmDestructive';
-import { SAVE_GATE_MESSAGE } from '../../../services/recordingFlowMessages';
 import { LETTER_COPY } from '../letterCopy';
 import { CONSENT_ROW_LABEL } from '../../consent/consentToggleCopy';
 import { COLLECTION_NOTE_COPY } from '../../consent/collectionNoteCopy';
@@ -310,7 +309,7 @@ describe('a typed letter', () => {
     await toCritic();
     await fireEvent.changeText(letterField(), FIVE);
     await fireEvent.press(saveButton());
-    expect(await screen.findByText(SAVE_GATE_MESSAGE)).toBeTruthy();
+    expect(await screen.findByText(LETTER_COPY.failedStoreTrialGate)).toBeTruthy();
     expect(showPaywall).toHaveBeenCalledTimes(1);
     expect(showPaywall).toHaveBeenCalledWith('trial_gate');
   });

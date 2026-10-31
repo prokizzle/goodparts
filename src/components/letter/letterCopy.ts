@@ -72,6 +72,9 @@ export const LETTER_COPY = {
   failedTooShort: 'This letter is a little short to save. Add a few more words.',
   failedAddressee: 'That part or person isn’t in your journal anymore, so this letter wasn’t saved. Choose who it’s to again.',
   failedAccount: 'Your account changed, so this letter wasn’t saved.',
+  /** iOS, a typed letter refused for the subscription (goodparts-7sf; Nick approved 2026-10-30). It
+   *  has no recording to be safe, so it never borrows the journal's entry line. */
+  failedStoreTrialGate: 'Saving this letter needs GoodParts Pro. Your words are still here: subscribe, then tap Try again.',
   failedRecording: 'Couldn’t save that recording. You can record it again.',
   /** A recorded letter the server refused its who for, on the journal's waiting card. The take is
    *  kept without its letter, and is saved as a plain entry on Retry or on the app's next launch,

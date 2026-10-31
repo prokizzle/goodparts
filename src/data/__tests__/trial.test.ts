@@ -1,5 +1,5 @@
 import { fromPostgrestError } from '../../utils/errors';
-import { DAILY_LIMIT_MESSAGE, SAVE_GATE_MESSAGE } from '../../services/recordingFlowMessages';
+import { DAILY_LIMIT_MESSAGE, SAVE_GATE_MESSAGE, STORE_TRIAL_SAVE_GATE_MESSAGE } from '../../services/recordingFlowMessages';
 import {
   isTrialBlocked,
   isTrialExhaustedError,
@@ -7,6 +7,7 @@ import {
   isExpectedGateRejection,
   gateRejectionMessage,
   TRIAL_LIMIT,
+  usesStoreTrial,
 } from '../trial';
 
 describe('isTrialBlocked', () => {
@@ -31,8 +32,9 @@ describe('isTrialBlocked', () => {
   });
 });
 
+// Android keeps the five free entries until Play can sell (goodparts-9yw): these pin it unchanged.
 describe('shouldBlockRecordingForTrial (GOO-484)', () => {
-  const base = { rcReady: true, rcError: null, productsUnavailable: false, trialEntriesUsed: TRIAL_LIMIT, subscribed: false, paywallOn: true };
+  const base = { os: 'android', rcReady: true, rcError: null, productsUnavailable: false, entitlementKnown: true, trialEntriesUsed: TRIAL_LIMIT, subscribed: false, paywallOn: true };
 
   it('blocks a trial-exhausted free user when the store is healthy', () => {
     expect(shouldBlockRecordingForTrial(base)).toBe(true);
@@ -122,28 +124,89 @@ describe('isExpectedGateRejection', () => {
   });
 });
 
+describe('usesStoreTrial (goodparts-7sf, decision 042)', () => {
+  it('is the iOS model only: Android keeps the five free entries', () => {
+    expect(usesStoreTrial('ios')).toBe(true);
+    expect(usesStoreTrial('android')).toBe(false);
+    expect(usesStoreTrial('web')).toBe(false);
+  });
+});
+
+// goodparts-7sf: on iPhone the store's 3-day trial replaces the five free entries. Recording takes
+// a subscription, trial included, from the first take.
+describe('shouldBlockRecordingForTrial on Android and an unknown entitlement', () => {
+  it('still counts free entries: Android keeps its gate unchanged (goodparts-7sf)', () => {
+    const android = { os: 'android', rcReady: true, rcError: null, productsUnavailable: false, entitlementKnown: false, trialEntriesUsed: TRIAL_LIMIT, subscribed: false, paywallOn: true };
+    expect(shouldBlockRecordingForTrial(android)).toBe(true);
+  });
+});
+
+describe('shouldBlockRecordingForTrial on iOS', () => {
+  const ios = { os: 'ios', rcReady: true, rcError: null, productsUnavailable: false, entitlementKnown: true, trialEntriesUsed: 0, subscribed: false, paywallOn: true };
+
+  it('blocks a non-subscriber from the first take, whatever the free-entry count', () => {
+    expect(shouldBlockRecordingForTrial(ios)).toBe(true);
+    expect(shouldBlockRecordingForTrial({ ...ios, trialEntriesUsed: null })).toBe(true);
+    expect(shouldBlockRecordingForTrial({ ...ios, trialEntriesUsed: TRIAL_LIMIT })).toBe(true);
+  });
+
+  it('never blocks a subscriber, a trial included', () => {
+    expect(shouldBlockRecordingForTrial({ ...ios, subscribed: true })).toBe(false);
+  });
+
+  it('fails open when RevenueCat is unsettled or has nothing to sell, leaving the server cap of 5 as the backstop', () => {
+    expect(shouldBlockRecordingForTrial({ ...ios, rcReady: false })).toBe(false);
+    expect(shouldBlockRecordingForTrial({ ...ios, rcError: 'configure failed' })).toBe(false);
+    expect(shouldBlockRecordingForTrial({ ...ios, productsUnavailable: true })).toBe(false);
+  });
+
+  it("fails open while this account's entitlement is unknown: identification pending or failed after bootstrap", () => {
+    expect(shouldBlockRecordingForTrial({ ...ios, entitlementKnown: false })).toBe(false);
+  });
+
+  it('never blocks while the paywall kill switch is off', () => {
+    expect(shouldBlockRecordingForTrial({ ...ios, paywallOn: false })).toBe(false);
+  });
+});
+
+describe('gateRejectionMessage on iOS', () => {
+  it('says the entry needs GoodParts Pro, never that free entries ran out', () => {
+    const copy = gateRejectionMessage(fromPostgrestError({ message: 'trial_exhausted', code: 'P0001' }), 'ios');
+    expect(copy).toBe(STORE_TRIAL_SAVE_GATE_MESSAGE);
+    expect(copy).not.toMatch(/free entr/i);
+  });
+
+  it('keeps the daily-cap copy, which never mentions subscribing', () => {
+    expect(gateRejectionMessage({ message: 'daily_quota_exceeded' }, 'ios')).toBe(DAILY_LIMIT_MESSAGE);
+  });
+
+  it('has no copy for anything that is not a gate', () => {
+    expect(gateRejectionMessage(new Error('Network request failed'), 'ios')).toBeNull();
+  });
+});
+
 describe('gateRejectionMessage', () => {
   it('offers the subscription for the trial refusal, bare or wrapped', () => {
-    expect(gateRejectionMessage(fromPostgrestError({ message: 'trial_exhausted', code: 'P0001' }))).toBe(SAVE_GATE_MESSAGE);
-    expect(gateRejectionMessage({ message: 'trial_exhausted' })).toBe(SAVE_GATE_MESSAGE);
+    expect(gateRejectionMessage(fromPostgrestError({ message: 'trial_exhausted', code: 'P0001' }), 'android')).toBe(SAVE_GATE_MESSAGE);
+    expect(gateRejectionMessage({ message: 'trial_exhausted' }, 'android')).toBe(SAVE_GATE_MESSAGE);
   });
 
   // GOO-764. The 50-a-day cap refuses subscribers as well as free users. Once the wrapped code was
   // recognised as a gate, its card borrowed the trial copy and told a paying user they were out
   // of free entries and should subscribe.
   it('tells someone at the daily cap to come back tomorrow, never to subscribe', () => {
-    const copy = gateRejectionMessage(fromPostgrestError({ message: 'daily_quota_exceeded', code: 'P0001' }));
+    const copy = gateRejectionMessage(fromPostgrestError({ message: 'daily_quota_exceeded', code: 'P0001' }), 'android');
     expect(copy).toBe(DAILY_LIMIT_MESSAGE);
     expect(copy).not.toMatch(/subscribe|free/i);
-    expect(gateRejectionMessage({ message: 'daily_quota_exceeded' })).toBe(DAILY_LIMIT_MESSAGE);
+    expect(gateRejectionMessage({ message: 'daily_quota_exceeded' }, 'android')).toBe(DAILY_LIMIT_MESSAGE);
   });
 
   it('has no copy for anything that is not a gate', () => {
-    expect(gateRejectionMessage(new Error('Network request failed'))).toBeNull();
-    expect(gateRejectionMessage(new Error('reanalyze_daily_quota_exceeded [code=P0001]'))).toBeNull();
+    expect(gateRejectionMessage(new Error('Network request failed'), 'android')).toBeNull();
+    expect(gateRejectionMessage(new Error('reanalyze_daily_quota_exceeded [code=P0001]'), 'android')).toBeNull();
     // A lookup keyed on the code must not reach an object's inherited members.
-    expect(gateRejectionMessage({ message: 'constructor' })).toBeNull();
-    expect(gateRejectionMessage(null)).toBeNull();
+    expect(gateRejectionMessage({ message: 'constructor' }, 'android')).toBeNull();
+    expect(gateRejectionMessage(null, 'android')).toBeNull();
   });
 
   it('agrees with isExpectedGateRejection on what a gate is', () => {
@@ -154,7 +217,7 @@ describe('gateRejectionMessage', () => {
       { message: 'constructor' },
       null,
     ]) {
-      expect(gateRejectionMessage(e) !== null).toBe(isExpectedGateRejection(e));
+      expect(gateRejectionMessage(e, 'android') !== null).toBe(isExpectedGateRejection(e));
     }
   });
 });

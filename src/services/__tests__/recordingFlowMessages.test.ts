@@ -1,4 +1,6 @@
 import {
+  SAVE_GATE_MESSAGE,
+  STORE_TRIAL_SAVE_GATE_MESSAGE,
   emptyFlowMessage,
   formatApproachingLimitMessage,
   formatRecordingDuration,
@@ -71,5 +73,19 @@ describe('emptyFlowMessage', () => {
     const msg = emptyFlowMessage();
     expect(msg.hint).toBeNull();
     expect(msg.error).toBeNull();
+  });
+});
+
+// goodparts-7sf: the iPhone card when the server's backstop refuses a take that got past a
+// RevenueCat outage. Approved by Nick on 2026-10-30. Android keeps SAVE_GATE_MESSAGE.
+describe('STORE_TRIAL_SAVE_GATE_MESSAGE', () => {
+  it('is the approved iPhone save-gate copy', () => {
+    expect(STORE_TRIAL_SAVE_GATE_MESSAGE).toBe(
+      'Saving this entry needs GoodParts Pro. Your recording is safe: subscribe, then tap Retry.',
+    );
+  });
+
+  it("leaves Android's copy byte-identical", () => {
+    expect(SAVE_GATE_MESSAGE).toBe("You're out of free entries. Subscribe, then tap Retry to save this one.");
   });
 });

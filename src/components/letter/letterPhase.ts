@@ -12,7 +12,9 @@
  * refused) unlocks them.
  */
 
+import { Platform } from 'react-native';
 import { gateRejectionMessage } from '../../data/trial';
+import { STORE_TRIAL_SAVE_GATE_MESSAGE } from '../../services/recordingFlowMessages';
 import { isSessionMismatch } from '../../supabase/expectedCaller';
 import { shouldDropLetterAddressee } from '../../services/transcriptionQueue';
 import type { UnsentLetterAddressee } from '../../services/unsentLetterAddressee';
@@ -55,7 +57,8 @@ export interface LetterSaveFailure {
  */
 export function letterSaveFailure(error: unknown, sessionCurrent: boolean): LetterSaveFailure {
   if (!sessionCurrent || isSessionMismatch(error)) return { refusal: 'account_changed', message: LETTER_COPY.failedAccount };
-  const gate = gateRejectionMessage(error);
+  const gate = gateRejectionMessage(error, Platform.OS);
+  if (gate === STORE_TRIAL_SAVE_GATE_MESSAGE) return { refusal: 'gate', message: LETTER_COPY.failedStoreTrialGate };
   if (gate !== null) return { refusal: 'gate', message: gate };
   const message = typeof (error as { message?: unknown } | null)?.message === 'string'
     ? withoutPostgrestDetail((error as { message: string }).message)

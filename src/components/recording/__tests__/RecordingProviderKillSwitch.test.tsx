@@ -47,6 +47,7 @@ jest.mock('../../../hooks/useWhisperModelPreparation', () => ({
   useWhisperModelPreparation: () => ({ state: { phase: mockModelPhase }, retry: jest.fn() }),
 }));
 jest.mock('../../../data/trial', () => ({
+  ...jest.requireActual('../../../data/trial'),
   shouldBlockRecordingForTrial: (inputs: unknown) => mockTrialGate(inputs),
   isTrialExhaustedError: () => false,
 }));

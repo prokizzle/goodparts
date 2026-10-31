@@ -16,6 +16,8 @@ jest.mock('../../services/funnelMetrics', () => ({
   trackPurchaseRestored: (id: string | null) => mockRestored(id),
 }));
 jest.mock('../../services/sentry', () => ({ addAppBreadcrumb: jest.fn() }));
+// The SDK does not load under jest; no trial is offered unless a test says so (goodparts-7sf).
+jest.mock('../../revenuecat/useAnnualTrialOffer', () => ({ useAnnualTrialOffer: () => null }));
 jest.mock('../../revenuecat/provider', () => ({ useRevenueCat: jest.fn() }));
 jest.mock('../../revenuecat/config', () => ({ ENTITLEMENT_ID: 'pro' }));
 jest.mock('../../revenuecat/errors', () => ({

@@ -118,4 +118,13 @@ describe('ctaLabel', () => {
     expect(ctaLabel('com.feelingmindful.goodparts.annual')).toBe('Subscribe');
     expect(ctaLabel('UNKNOWN')).toBe('Subscribe');
   });
+
+  // goodparts-7sf: the trial is on Annual only, and only where the store offers it to this Apple ID.
+  it("says 'Start free trial' on Annual when the trial is offered, and 'Subscribe' everywhere else", () => {
+    expect(ctaLabel('ANNUAL', true)).toBe('Start free trial');
+    expect(ctaLabel('com.feelingmindful.goodparts.annual', true)).toBe('Start free trial');
+    expect(ctaLabel('MONTHLY', true)).toBe('Subscribe');
+    expect(ctaLabel('LIFETIME', true)).toBe('Get Lifetime');
+    expect(ctaLabel('ANNUAL', false)).toBe('Subscribe');
+  });
 });

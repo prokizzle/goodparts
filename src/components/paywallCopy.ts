@@ -46,10 +46,12 @@ export function packageTypeLabel(typeOrId: string): string {
 /**
  * CTA verb for the purchase button. Recurring plans → "Subscribe"; the one-time
  * lifetime product → "Get Lifetime" (never "Subscribe", which would misdescribe
- * a non-renewing purchase and risk App Review rejection).
+ * a non-renewing purchase and risk App Review rejection). Annual says "Start free
+ * trial" when the store offers this Apple ID the 3-day trial (goodparts-7sf).
  */
-export function ctaLabel(typeOrId: string): string {
+export function ctaLabel(typeOrId: string, trialOffered = false): string {
   const u = typeOrId.toUpperCase();
   if (u === 'LIFETIME' || typeOrId.includes('lifetime')) return 'Get Lifetime';
+  if (trialOffered && packageTypeLabel(typeOrId) === 'Annual') return 'Start free trial';
   return 'Subscribe';
 }

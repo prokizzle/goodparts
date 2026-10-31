@@ -4,7 +4,7 @@
  * reached the capture.
  */
 import React from 'react';
-import { Button, Text } from 'react-native';
+import { Button, Text, Platform } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { setOpenQuestion } from '../../../services/openQuestion';
 import { RecordingProvider, useRecording } from '../RecordingProvider';
@@ -60,6 +60,8 @@ let mockFlowOptions: {
   submitAudioEntry: (...args: unknown[]) => Promise<unknown>;
 } | null = null;
 let mockTrialBlocked = false;
+let mockGateInputs: { entitlementKnown?: boolean } | null = null;
+let mockCustomerInfo: object | null = {};
 
 jest.mock('../../../store/journalStore', () => ({
   useJournalStore: Object.assign((selector: (s: typeof mockStore) => unknown) => selector(mockStore), {
@@ -86,7 +88,10 @@ jest.mock('../../../hooks/useWhisperModelPreparation', () => ({
 }));
 jest.mock('../../../data/trial', () => ({
   ...jest.requireActual('../../../data/trial'),
-  shouldBlockRecordingForTrial: () => mockTrialBlocked,
+  shouldBlockRecordingForTrial: (inputs: { entitlementKnown?: boolean }) => {
+    mockGateInputs = inputs;
+    return mockTrialBlocked;
+  },
   isTrialExhaustedError: () => false,
 }));
 jest.mock('../../../services/recording', () => ({
@@ -95,7 +100,7 @@ jest.mock('../../../services/recording', () => ({
 }));
 jest.mock('../../../services/consentLedger', () => ({ syncConsentLedger: jest.fn() }));
 jest.mock('../../../services/eyesClosedMode', () => ({ isEyesClosedRecordingEnabled: () => false }));
-jest.mock('../../../revenuecat/provider', () => ({ useRevenueCat: () => ({ isPro: false }) }));
+jest.mock('../../../revenuecat/provider', () => ({ useRevenueCat: () => ({ isPro: false, customerInfo: mockCustomerInfo }) }));
 jest.mock('../../../services/transcription/registry', () => ({
   activeTranscriberId: () => 'whisperOnDevice', ON_DEVICE_TRANSCRIPTION_SELECTABLE: false,
 }));
@@ -242,42 +247,84 @@ it('opens the paywall with the source that opened it', async () => {
   expect(screen.getByText('paywall:trial_gate')).toBeTruthy();
 });
 
-it('hands a trial-ending opening the parts the user has seen, most recent first (GOO-1150)', async () => {
-  mockTrialBlocked = true;
-  mockStore.parts = [
-    { name: 'The Planner', lastSeen: new Date('2026-10-01T00:00:00Z') },
-    { name: 'The Quiet One', lastSeen: new Date('2026-10-12T00:00:00Z') },
-  ];
-  await render(<RecordingProvider><Controls /></RecordingProvider>);
+// The reveal and the trial notices are the five-free-entries model, which is Android's
+// (goodparts-7sf, decision 042). The suite runs as iOS, where neither appears.
+describe('on Android', () => {
+  const realOS = Platform.OS;
+  beforeEach(() => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'android' });
+  });
+  // Android's Button shows its title in capitals, so these find it case-insensitively.
+  afterEach(() => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => realOS });
+  });
 
-  await fireEvent.press(screen.getByText('Speak freely'));
-  expect(screen.getByText('paywall:trial_gate reveal:The Quiet One|The Planner')).toBeTruthy();
+  it('hands a trial-ending opening the parts the user has seen, most recent first (GOO-1150)', async () => {
+    mockTrialBlocked = true;
+    mockStore.parts = [
+      { name: 'The Planner', lastSeen: new Date('2026-10-01T00:00:00Z') },
+      { name: 'The Quiet One', lastSeen: new Date('2026-10-12T00:00:00Z') },
+    ];
+    await render(<RecordingProvider><Controls /></RecordingProvider>);
+
+    await fireEvent.press(screen.getByText(/speak freely/i));
+    expect(screen.getByText('paywall:trial_gate reveal:The Quiet One|The Planner')).toBeTruthy();
+  });
+
+  it('follows home\'s open question while the trial sheet is open: a late one shows, a cleared one goes', async () => {
+    mockTrialBlocked = true;
+    mockStore.parts = [{ name: 'The Planner' }];
+    await render(<RecordingProvider><Controls /></RecordingProvider>);
+
+    await fireEvent.press(screen.getByText(/speak freely/i));
+    expect(screen.getByText('paywall:trial_gate reveal:The Planner')).toBeTruthy();
+
+    await act(async () => setOpenQuestion('What is the Planner protecting you from?'));
+    expect(screen.getByText('paywall:trial_gate reveal:The Planner q:What is the Planner protecting you from?')).toBeTruthy();
+
+    await act(async () => setOpenQuestion(null));
+    expect(screen.getByText('paywall:trial_gate reveal:The Planner')).toBeTruthy();
+  });
+
+  it.each([
+    [3, 'none'],
+    [4, 'one_left'],
+    [5, 'exhausted'],
+    [null, 'none'],
+  ] as const)('gives the trial notices the moment at %s free entries used: %s (GOO-1151)', async (used, moment) => {
+    mockStore.trialEntriesUsed = used;
+    await render(<RecordingProvider><Controls /></RecordingProvider>);
+    expect(screen.getByText(`moment:${moment}`)).toBeTruthy();
+  });
 });
 
-it('follows home\'s open question while the trial sheet is open: a late one shows, a cleared one goes', async () => {
-  mockTrialBlocked = true;
-  mockStore.parts = [{ name: 'The Planner' }];
-  await render(<RecordingProvider><Controls /></RecordingProvider>);
+describe('on iOS (goodparts-7sf)', () => {
+  it('opens the paywall with no reveal, whatever parts the store holds', async () => {
+    mockTrialBlocked = true;
+    mockStore.parts = [{ name: 'The Planner' }];
+    await render(<RecordingProvider><Controls /></RecordingProvider>);
 
-  await fireEvent.press(screen.getByText('Speak freely'));
-  expect(screen.getByText('paywall:trial_gate reveal:The Planner')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Speak freely'));
+    expect(screen.getByText('paywall:trial_gate')).toBeTruthy();
+    expect(screen.queryByText(/reveal:/)).toBeNull();
+  });
 
-  await act(async () => setOpenQuestion('What is the Planner protecting you from?'));
-  expect(screen.getByText('paywall:trial_gate reveal:The Planner q:What is the Planner protecting you from?')).toBeTruthy();
+  it.each([
+    ['holds', {}, true],
+    ['has not read', null, false],
+  ])("tells the gate whether RevenueCat %s this account's entitlement", async (_label, info, known) => {
+    mockCustomerInfo = info;
+    await render(<RecordingProvider><Controls /></RecordingProvider>);
+    await fireEvent.press(screen.getByText('Speak freely'));
+    expect(mockGateInputs?.entitlementKnown).toBe(known);
+    mockCustomerInfo = {};
+  });
 
-  await act(async () => setOpenQuestion(null));
-  expect(screen.getByText('paywall:trial_gate reveal:The Planner')).toBeTruthy();
-});
-
-it.each([
-  [3, 'none'],
-  [4, 'one_left'],
-  [5, 'exhausted'],
-  [null, 'none'],
-] as const)('gives the trial notices the moment at %s free entries used: %s (GOO-1151)', async (used, moment) => {
-  mockStore.trialEntriesUsed = used;
-  await render(<RecordingProvider><Controls /></RecordingProvider>);
-  expect(screen.getByText(`moment:${moment}`)).toBeTruthy();
+  it.each([4, 5])('gives the trial notices no moment at %s free entries used', async (used) => {
+    mockStore.trialEntriesUsed = used;
+    await render(<RecordingProvider><Controls /></RecordingProvider>);
+    expect(screen.getByText('moment:none')).toBeTruthy();
+  });
 });
 
 it('hands no reveal to the upgrade button, whatever the store holds', async () => {

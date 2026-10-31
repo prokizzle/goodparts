@@ -2,13 +2,23 @@
 
 ## What
 
-GoodParts is free to try for a fixed number of entries and paid after that.
+GoodParts is free to try and paid after that. On iPhone the free period is the App Store's
+3-day trial on the Annual plan; on Android it is five entries
+([decision 042](../decisions/042-ios-store-trial-replaces-free-entries.md)).
 
-**Free trial.** A new user can record and analyse their first five journal entries
+**The iPhone trial (goodparts-7sf).** Recording on iPhone needs GoodParts Pro, and a store trial
+counts. A user without it sees the upgrade screen on their first record tap. When the store
+offers this Apple ID the free 3-day introductory period on Annual, the screen says so: its
+subheadline, a line under the Annual price, a "Start free trial" button on Annual, and billing
+terms that name the trial's length, plan, price after it, renewal and where to cancel. When the
+store does not, or cannot say, the screen is the same as without a trial. The free-entry count,
+its two notices and the parts reveal belong to Android only.
+
+**Free entries on Android.** A new user can record and analyse their first five journal entries
 without paying. The count is of entries actually submitted for analysis, not of
 recordings started, and it does not reset.
 
-**The gate.** Once the five free entries are used, tapping record does not start a
+**The gate.** On Android, once the five free entries are used, tapping record does not start a
 take — the upgrade screen appears instead. The check runs *before* the microphone
 opens, so a blocked user never records audio that will be refused. If the app's local
 count is stale and the entry is refused at submit time, the upgrade screen appears at
@@ -17,7 +27,7 @@ blocked user always sees the upgrade screen rather than some other dialog.
 
 **Plans.** Two purchase options are offered: monthly and annual. Prices are shown in
 the user's local currency as supplied by the store, and the purchase button reads
-"Subscribe".
+"Subscribe", or "Start free trial" on Annual when the iPhone trial is offered.
 
 There is no lifetime purchase. The store catalog has never contained one, and the
 marketing site no longer offers one (GOO-574). `paywallCopy` still maps a LIFETIME
@@ -85,9 +95,15 @@ credible if the paid tier works.
 
 ## Acceptance Criteria
 
-- A user with fewer than five submitted entries and no subscription can record and
+- On iPhone, a user with no subscription sees the upgrade screen on their first record tap,
+  whatever their entry count, and no recording starts.
+- On iPhone, the trial's words show only when the annual product carries one free 3-day intro
+  period and the store says this Apple ID is eligible; otherwise the screen reads as without a
+  trial.
+- Android behaves as before this change: five free entries, both notices, and the reveal.
+- On Android, a user with fewer than five submitted entries and no subscription can record and
   submit an entry without seeing the upgrade screen.
-- A user with five or more submitted entries and no subscription sees the upgrade
+- On Android, a user with five or more submitted entries and no subscription sees the upgrade
   screen when they tap record, and no recording starts.
 - A subscriber is never blocked by the entry count, whatever that count is.
 - While the `paywall` kill switch is off, no account is blocked by the entry count, and a

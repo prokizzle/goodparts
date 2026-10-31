@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Modal } from 'react-native';
+import { Modal, Platform } from 'react-native';
 import { useRecordingFlow } from '../../hooks/useRecordingFlow';
 import { useJournalStore } from '../../store/journalStore';
 import { resumeTranscriptionForSession } from '../../services/recording';
@@ -193,7 +193,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const uid = useJournalStore((s) => s.uid);
   const trialEntriesUsed = useJournalStore((s) => s.trialEntriesUsed);
   const subscriptionStatus = useJournalStore((s) => s.subscriptionStatus);
-  const { isPro, isReady: rcReady, error: rcError, productsUnavailable, refreshEntitlement } = useRevenueCat();
+  const { customerInfo, isPro, isReady: rcReady, error: rcError, productsUnavailable, refreshEntitlement } = useRevenueCat();
 
   // Queued takes are owned by the session that recorded them, and the startup sweep runs
   // on mount BEFORE auth resolves a uid — so the session-dependent half of startup (adopt
@@ -569,9 +569,11 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       // the limit — a rejected take lands on a failed card with its WAV retained.
       if (
         shouldBlockRecordingForTrial({
+          os: Platform.OS,
           rcReady,
           rcError,
           productsUnavailable,
+          entitlementKnown: customerInfo !== null,
           trialEntriesUsed,
           subscribed,
           // Read at the tap: the paywall kill switch can flip while the app runs (GOO-1019).
@@ -589,7 +591,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       dispatchStart(promptId, opts);
       return true;
     },
-    [recording, rcReady, rcError, productsUnavailable, trialEntriesUsed, subscribed, clearStatus, model.ready, model.error, retryModel, dispatchStart, openPaywall],
+    [recording, rcReady, rcError, productsUnavailable, customerInfo, trialEntriesUsed, subscribed, clearStatus, model.ready, model.error, retryModel, dispatchStart, openPaywall],
   );
 
   // Only one take at a time: don't open the reflect modal over an in-flight
@@ -644,7 +646,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     takeInFlight,
     adoptedStartPending,
   });
-  const trialMoment = trialMomentOf({ trialEntriesUsed, subscribed, paywallOn });
+  const trialMoment = trialMomentOf({ os: Platform.OS, trialEntriesUsed, subscribed, paywallOn });
   const value = useMemo(
     () => ({
       recording,
@@ -685,6 +687,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
                   openQuestion: revealQuestion,
                   // Edges are fetched per screen and held nowhere, and the reveal makes no network call.
                   hasVisibleSystemEdge: false,
+                  os: Platform.OS,
                   trialEntriesUsed,
                   subscribed,
                   paywallOn,

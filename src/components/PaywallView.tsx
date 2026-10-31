@@ -1,10 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRevenueCat } from '../revenuecat/provider';
 import { ENTITLEMENT_ID } from '../revenuecat/config';
 import { isPurchaseUserCancelled } from '../revenuecat/errors';
 import { paywallBillingTerms } from '../revenuecat/storeCopy';
+import { useAnnualTrialOffer } from '../revenuecat/useAnnualTrialOffer';
 import { createLinkTaps } from '../services/openExternalLink';
 import { entitlementProductIdentifier, paywallItemProductIdentifier } from '../services/funnelEventProps';
 import {
@@ -20,6 +21,7 @@ import { REVEAL_QUESTION_LEAD, paywallRevealBlock } from './paywall/trialRevealC
 import type { TrialReveal } from '../services/trialReveal';
 import { PaywallFeatureRow } from './paywall/PaywallFeatureRow';
 import { PaywallCTAButton } from './paywall/PaywallCTAButton';
+import { paywallSubheadline, trialPlanLine } from './paywall/trialOfferCopy';
 import {
   sortPlansForDisplay,
   isRecommendedPlan,
@@ -71,6 +73,13 @@ export function PaywallView({ onDismiss, source, reveal }: PaywallViewProps) {
   const insets = useSafeAreaInsets();
   const products = offerings || [];
   const revealBlock = paywallRevealBlock(source, reveal);
+  // The store products behind the plans, held stable so the trial check runs once per catalog.
+  const storeProducts = useMemo(
+    () => (offerings?.length ? offerings.map((pkg: any) => pkg.product) : activeProducts ?? []),
+    [offerings, activeProducts],
+  );
+  // iOS only, and only once the store says this Apple ID can start it (goodparts-7sf).
+  const trialOffer = useAnnualTrialOffer(Platform.OS, storeProducts);
 
   // The launch cycle gives up minutes after boot, often long before anyone opens
   // this sheet. Opening it is a fresh reason to look again, so the provider starts
@@ -158,6 +167,7 @@ export function PaywallView({ onDismiss, source, reveal }: PaywallViewProps) {
             packageType={p.packageType}
             priceString={formatPlanPrice(product.priceString, typeKey, product.subscriptionPeriod ?? null)}
             priceDetail={formatPlanPriceDetail(typeKey, product.pricePerMonthString ?? null)}
+            trialLine={trialOffer && trialOffer.productIdentifier === product.identifier ? trialPlanLine(trialOffer.priceString) : null}
             recommended={isRecommendedPlan(typeKey)}
             purchasing={purchasing}
             onPress={() => handlePurchase(p)}
@@ -212,7 +222,7 @@ export function PaywallView({ onDismiss, source, reveal }: PaywallViewProps) {
             emphasis (CTA fill, recommended border, Restore, Try Again) is primary. */}
         <Text style={[type.display, { color: colors.textPrimary }]}>GoodParts<Text style={{ color: colors.accent }}> Pro</Text></Text>
         <Text style={[type.subheadline, styles.subheadline]}>
-          Unlimited entries. Keep meeting the parts of you that show up.
+          {paywallSubheadline(trialOffer !== null)}
         </Text>
         <View style={styles.featureList}>
           {PRO_FEATURES.map((f) => <PaywallFeatureRow key={f} label={f} />)}
@@ -240,7 +250,7 @@ export function PaywallView({ onDismiss, source, reveal }: PaywallViewProps) {
           planSkeletons
         )}
         <Text style={[type.caption, styles.terms]}>
-          {paywallBillingTerms(Platform.OS)}
+          {paywallBillingTerms(Platform.OS, trialOffer?.priceString ?? null)}
         </Text>
         <View style={styles.links}>
           <TouchableOpacity activeOpacity={ActiveOpacity}

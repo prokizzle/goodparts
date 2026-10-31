@@ -1,11 +1,21 @@
 import { withoutPostgrestDetail } from '../utils/errors';
-import { DAILY_LIMIT_MESSAGE, SAVE_GATE_MESSAGE } from '../services/recordingFlowMessages';
+import { DAILY_LIMIT_MESSAGE, SAVE_GATE_MESSAGE, STORE_TRIAL_SAVE_GATE_MESSAGE } from '../services/recordingFlowMessages';
 
 // Free-trial gate, mirrored from the server-side submit_entry function
 // (c_trial_limit = 5). Subscribed users are never trial-blocked. The client
 // uses this to show the paywall BEFORE recording rather than after the entry is
 // rejected at submit; the server still enforces it as the backstop.
 export const TRIAL_LIMIT = 5;
+
+/**
+ * Which free model a platform runs (goodparts-7sf, decision 042). iOS: the App Store's 3-day trial
+ * on Annual, so recording takes a subscription (a trial is one) from the first take. Android: five
+ * free entries, unchanged, until Play can sell (goodparts-9yw). The server keeps its limit of 5 for
+ * both: Android's gate, and iOS's backstop when a RevenueCat outage lets a take through.
+ */
+export function usesStoreTrial(os: string): boolean {
+  return os === 'ios';
+}
 
 export function isTrialBlocked(
   trialEntriesUsed: number,
@@ -17,9 +27,17 @@ export function isTrialBlocked(
 }
 
 export interface TrialGateInputs {
+  /** `Platform.OS`: picks the free model (`usesStoreTrial`). */
+  os: string;
   rcReady: boolean;
   rcError: string | null;
   productsUnavailable: boolean;
+  /**
+   * Whether RevenueCat holds this account's customer info. False while identification is pending
+   * or after it failed, when `isPro` reads false whatever the account owns. iOS only: Android counts
+   * free entries instead.
+   */
+  entitlementKnown: boolean;
   /** Null when the server count has not been read for this account (GOO-547). */
   trialEntriesUsed: number | null;
   subscribed: boolean;
@@ -54,6 +72,10 @@ export function shouldBlockRecordingForTrial(inputs: TrialGateInputs): boolean {
   if (!inputs.paywallOn) return false;
   const rcSettled = inputs.rcReady && !inputs.rcError;
   if (!rcSettled || inputs.productsUnavailable) return false;
+  // iOS has no free entries to count: only a subscription, a trial included, records. The checks
+  // above still fail open, as does an entitlement not yet read for this account, and the server's
+  // limit of 5 bounds what an outage lets through.
+  if (usesStoreTrial(inputs.os)) return inputs.entitlementKnown && !inputs.subscribed;
   // An unread count fails open, like a provider failure above (GOO-547). Null exists only before
   // the first profile read answers for this account, which is mostly a new user's first session:
   // failing closed would put the paywall in front of someone with every free take unused. Failing
@@ -88,12 +110,18 @@ const GATE_REJECTION_COPY: ReadonlyMap<string, string> = new Map([
   // Subscribers hit the daily cap as well, so it cannot borrow the trial copy (GOO-764).
   ['daily_quota_exceeded', DAILY_LIMIT_MESSAGE],
 ]);
+// iPhone has no free entries to run out of (goodparts-7sf): the same refusal, its own words.
+const STORE_TRIAL_GATE_REJECTION_COPY: ReadonlyMap<string, string> = new Map([
+  ...GATE_REJECTION_COPY,
+  ['trial_exhausted', STORE_TRIAL_SAVE_GATE_MESSAGE],
+]);
 
 export function isExpectedGateRejection(e: unknown): boolean {
   return GATE_REJECTION_COPY.has(rejectionCode(e));
 }
 
-/** The failed card's copy for a gate rejection, or null when `e` is not one. */
-export function gateRejectionMessage(e: unknown): string | null {
-  return GATE_REJECTION_COPY.get(rejectionCode(e)) ?? null;
+/** The failed card's copy for a gate rejection on `os` (`Platform.OS`), or null when `e` is not one. */
+export function gateRejectionMessage(e: unknown, os: string): string | null {
+  const copy = usesStoreTrial(os) ? STORE_TRIAL_GATE_REJECTION_COPY : GATE_REJECTION_COPY;
+  return copy.get(rejectionCode(e)) ?? null;
 }

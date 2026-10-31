@@ -1,4 +1,5 @@
-import { DAILY_LIMIT_MESSAGE, SAVE_GATE_MESSAGE } from '../../../services/recordingFlowMessages';
+import { Platform } from 'react-native';
+import { DAILY_LIMIT_MESSAGE, SAVE_GATE_MESSAGE, STORE_TRIAL_SAVE_GATE_MESSAGE } from '../../../services/recordingFlowMessages';
 import { SESSION_MISMATCH } from '../../../supabase/expectedCaller';
 import { LETTER_COPY } from '../letterCopy';
 import { EMPTY_LETTER_DRAFT, type LetterDraft } from '../letterDraft';
@@ -46,9 +47,31 @@ describe('letterSaveFailure', () => {
     expect(letterSaveFailure({ message: SESSION_MISMATCH }, true).refusal).toBe('account_changed');
   });
 
-  it('uses the journal’s own lines for the trial and the daily limit', () => {
-    expect(letterSaveFailure(pgError('trial_exhausted'), true)).toEqual({ refusal: 'gate', message: SAVE_GATE_MESSAGE });
+  // goodparts-7sf: a typed letter has no recording, so iOS never borrows the entry line's "Your
+  // recording is safe".
+  it('gives a typed letter its own iOS line for the subscription refusal', () => {
+    expect(LETTER_COPY.failedStoreTrialGate).toBe(
+      'Saving this letter needs GoodParts Pro. Your words are still here: subscribe, then tap Try again.',
+    );
+    const failure = letterSaveFailure(pgError('trial_exhausted'), true);
+    expect(failure).toEqual({ refusal: 'gate', message: LETTER_COPY.failedStoreTrialGate });
+    expect(failure.message).not.toBe(STORE_TRIAL_SAVE_GATE_MESSAGE);
+    expect(failure.message).not.toMatch(/recording/i);
+  });
+
+  it('uses the journal’s own line for the daily limit', () => {
     expect(letterSaveFailure(pgError('daily_quota_exceeded'), true)).toEqual({ refusal: 'gate', message: DAILY_LIMIT_MESSAGE });
+  });
+
+  // goodparts-7sf: the suite runs as iOS. Android keeps the free-entries line.
+  it('keeps the free-entries line on Android', () => {
+    const realOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'android' });
+    try {
+      expect(letterSaveFailure(pgError('trial_exhausted'), true)).toEqual({ refusal: 'gate', message: SAVE_GATE_MESSAGE });
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, get: () => realOS });
+    }
   });
 
   it('reads too few words and a refused addressee', () => {

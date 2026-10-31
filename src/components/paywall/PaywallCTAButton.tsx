@@ -15,6 +15,11 @@ interface Props {
    * pre-launch, and "Best value" argues in a register this brand avoids.
    */
   recommended?: boolean;
+  /**
+   * The iOS free-trial line, e.g. "3-day free trial, then $34.99/year" (goodparts-7sf). Set only on
+   * the plan the store will apply the trial to; it also turns the CTA into "Start free trial".
+   */
+  trialLine?: string | null;
   purchasing: boolean;
   onPress: () => void;
 }
@@ -25,6 +30,7 @@ export function PaywallCTAButton({
   priceString,
   priceDetail,
   recommended = false,
+  trialLine = null,
   purchasing,
   onPress,
 }: Props) {
@@ -51,10 +57,11 @@ export function PaywallCTAButton({
         <Text style={styles.title}>{label}</Text>
         <Text style={styles.price}>{priceString}</Text>
         {priceDetail ? <Text style={styles.priceDetail}>{priceDetail}</Text> : null}
+        {trialLine ? <Text style={styles.priceDetail}>{trialLine}</Text> : null}
       </View>
       <View style={[styles.btn, recommended ? styles.btnPrimary : styles.btnOutline]}>
         <Text style={[styles.btnText, !recommended && styles.btnTextOutline]}>
-          {purchasing ? '...' : ctaLabel(typeKey)}
+          {purchasing ? '...' : ctaLabel(typeKey, trialLine !== null)}
         </Text>
       </View>
     </TouchableOpacity>

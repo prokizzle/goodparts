@@ -1,5 +1,5 @@
 import { fromPostgrestError } from '../../utils/errors';
-import { DAILY_LIMIT_MESSAGE, SAVE_GATE_MESSAGE } from '../recordingFlowMessages';
+import { DAILY_LIMIT_MESSAGE, STORE_TRIAL_SAVE_GATE_MESSAGE } from '../recordingFlowMessages';
 import type { TranscriptionJob } from '../transcriptionQueue';
 import type { TranscriptionCallbacks } from '../recording';
 import { LETTER_COPY } from '../../components/letter/letterCopy';
@@ -192,7 +192,8 @@ it.each(['ok', 'throws', 'hangs', 'raw'])('cleans provably unadmitted cloud audi
   const running = run();
   await jest.runAllTimersAsync(); await running;
   expect(mockDeleteAudio).toHaveBeenCalledWith('u1/take.wav');
-  expect(callbacks.onFailed).toHaveBeenCalledWith('1', expect.stringContaining('Subscribe'));
+  // The suite runs as iOS, whose card names GoodParts Pro (goodparts-7sf).
+  expect(callbacks.onFailed).toHaveBeenCalledWith('1', expect.stringContaining('GoodParts Pro'));
   expect(runtime.persistedJobs).toHaveLength(1);
 });
 it('preserves ambiguous cloud admits for safe retry', async () => {
@@ -527,8 +528,8 @@ it('keeps an unmerged subject on the same server rejection', async () => {
 // GOO-764. The daily cap refuses a subscriber as readily as a free user, so its card cannot say
 // "out of free entries". Each gate gets its own copy, on both admit paths, as the paths throw it.
 it.each([
-  ['trial_exhausted', 10, SAVE_GATE_MESSAGE],
-  ['trial_exhausted', 200, SAVE_GATE_MESSAGE],
+  ['trial_exhausted', 10, STORE_TRIAL_SAVE_GATE_MESSAGE],
+  ['trial_exhausted', 200, STORE_TRIAL_SAVE_GATE_MESSAGE],
   ['daily_quota_exceeded', 10, DAILY_LIMIT_MESSAGE],
   ['daily_quota_exceeded', 200, DAILY_LIMIT_MESSAGE],
 ])('fails a take refused with %s (%ss) with that gate\'s copy, unreported, the recording kept', async (code, durationSec, copy) => {

@@ -1,3 +1,28 @@
+## 2026-10-30 — On iPhone, a 3-day App Store trial replaces the five free entries (goodparts-7sf)
+
+- iOS gates recording on GoodParts Pro, a store trial included: the paywall shows on the first
+  record tap (`usesStoreTrial` in `src/data/trial.ts`). Fail-open is kept: no block while
+  RevenueCat is unsettled or failed, the catalog is unavailable, or the paywall switch is off.
+  The server limit stays 5 as the backstop. Decision 042; decision 007 amended.
+- The paywall offers the trial only when the annual product carries one free 3-day intro period
+  and the store says this Apple ID is eligible (`annualTrialOffer.ts`, `useAnnualTrialOffer.ts`).
+  Then the subheadline, a line under the Annual price, a "Start free trial" CTA and the 3.1.2
+  billing terms change. Otherwise the paywall is unchanged.
+- iOS save-gate copy: `STORE_TRIAL_SAVE_GATE_MESSAGE`. The parts reveal and both free-entry
+  notices are retired on iOS. Android is unchanged: five free entries, its notices, the reveal
+  and `SAVE_GATE_MESSAGE`. Copy approved by Nick on 2026-10-30.
+- No analytics property added; `paywall_viewed{source:'trial_gate'}` keeps its meaning.
+- Review fixes (Copilot):
+  - iOS also fails open while RevenueCat holds no customer info for the account (identification
+    pending or failed after bootstrap): `isPro` then reads false whatever the account owns. The
+    gate takes `entitlementKnown`; Android ignores it.
+  - A typed letter refused for the subscription on iOS reads "Saving this letter needs GoodParts
+    Pro. Your words are still here: subscribe, then tap Try again." (`LETTER_COPY.failedStoreTrialGate`,
+    approved by Nick on 2026-10-30). It has no recording, so it no longer borrows the entry line.
+- `src/` only, so OTA-safe. Fingerprints are unchanged: iOS
+  `c7099a3c508e846b05ba821665921333675aa48a` (226 sources), Android
+  `bdf17d66ce6439f9393755867ba07411aff3ca43` (181 sources).
+
 ## 2026-10-30 — Android asks Play for Play's product ids (goodparts-9yw)
 
 - The paywall's direct-products fallback asked Play for the App Store ids

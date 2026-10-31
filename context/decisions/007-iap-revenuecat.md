@@ -198,3 +198,11 @@ Since GOO-945 (2026-10-07) the worker runs on AWS EC2 in account `063331380238` 
 on Cloud Run. "The Cloud Run worker" in the alternatives above now means that AWS worker.
 RevenueCat's webhook integration posts to `https://worker.goodparts.ai/webhooks/revenuecat`. The
 temporary Cloud Run relay for the old URL is deleted (GOO-947). The decision is unchanged.
+
+### iOS store trial amendment (goodparts-7sf), 2026-10-30
+
+On iOS the free model is the App Store's 3-day introductory trial on Annual, not five free
+entries ([042](042-ios-store-trial-replaces-free-entries.md)). `annualTrialOffer.ts` and
+`useAnnualTrialOffer.ts` join the table above: they read the intro offer and this Apple ID's
+eligibility, and the paywall shows the trial only when both hold. Android keeps five free
+entries. The entitlement, the products and the provider are unchanged.
