@@ -398,7 +398,13 @@ receiving OTA updates until a new native build ships.
 
 To settle it, on a checkout of this branch with its dependencies installed,
 measure BOTH platforms — the autolinked module sets differ, so one can move
-while the other stays put:
+while the other stays put. From the repo root, the guarded way:
+
+  node scripts/check-fingerprint.mjs goodparts
+
+It loads fingerprint.config.cjs first and refuses a hash when the config throws
+(Expo swallows that and still prints a hash: 76 sources, not 226) or a platform's
+sources fall below scripts/fingerprint-floors.json (goodparts-6kx). The raw commands:
 
   node node_modules/@expo/fingerprint/bin/cli.js fingerprint:generate --platform ios
   node node_modules/@expo/fingerprint/bin/cli.js fingerprint:generate --platform android

@@ -60,6 +60,11 @@ jobs:
     steps:
       - uses: eas/checkout
       - uses: eas/install_node_modules
+      # goodparts-6kx: if fingerprint.config.cjs throws, Expo drops it silently and this update
+      # would be stamped with a runtime missing the license-notice inputs (76 sources, not 226).
+      # Fail before publishing. A direct node call, like verify_config: not an npm script.
+      - name: Fingerprint config loads and sources are complete
+        run: node ../../scripts/check-fingerprint.mjs goodparts
       - name: Typecheck
         run: npx tsc --noEmit
       # test:ci enforces the 100% coverage threshold, so a drop blocks the publish too.

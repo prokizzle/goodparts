@@ -86,7 +86,8 @@ exists to promote, in exchange for a shorter command.
 3. Record the build's **runtime version** (`eas build:view <id>` → runtime) next to the iOS
    one wherever fingerprints are tracked. When a dependency PR asks whether OTA still reaches
    shipped builds, measure **both** platforms —
-   `npx @expo/fingerprint fingerprint:generate --platform android` as well as `ios` — and compare
+   `node scripts/check-fingerprint.mjs goodparts` from the repo root does both, and refuses a hash
+   taken while `fingerprint.config.cjs` throws (goodparts-6kx) — and compare
    against the runtime of the build on each store; the header of
    `scripts/check-dependency-bump.mjs` explains what actually moves the hash.
 4. Submit to the **internal** track, install from Play on a real device (not a sideload — Play
