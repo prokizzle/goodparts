@@ -1,3 +1,30 @@
+## 2026-10-31 — A launch bind that fails on the network is tried again (goodparts-a7x)
+
+- GOO-857 gate G2: 11 anonymous iOS sessions since 10-01 never got the `app` claim. 9 came from
+  builds below 104, whose embedded bundle predates the launch bind, on their first launch only;
+  OTA cannot reach them. The other 2 (build 106 on 10-21, build 105 on 10-24) did bind, and the bind
+  failed on the network: a timeout behind the RU throttle (GOODPARTS-IOS-22, `site=launch`) and a
+  dropped connection. The binder allowed one attempt per session per process, and both were
+  single-launch sessions, so nothing tried again.
+- `createLaunchBinder` (services/sessionBindLaunch.ts) now retries a launch bind that ended
+  `failed` or `error`, for the same session, after 30 s, 2 min, 10 min, then every 30 min, six
+  retries in all (`LAUNCH_BIND_RETRY_DELAYS_MS`). Each retry rereads the session, the bound marker
+  and the sign-in flag first.
+- Foreground only, checked when the delay ends and again just before the bind: a retry that finds
+  the background waits, due, for AppState `active`. The retry never stacks with another attempt on
+  the session: a bootstrap during one shares it, and a bootstrap attempt replaces a retry still
+  waiting or reading its session. An attempt that settles after another session took over
+  schedules nothing, so it cannot replace that session's retry. A bootstrap that finds another session, or none,
+  cancels it. A retry whose own session read fails or finds none moves on to the next delay:
+  auth-js reads an expired token whose refresh failed on the network as no session (Sentry on #1308).
+- Each retry leaves a `launch bind retry` breadcrumb (`attempt`, `after`). The bind's own report
+  carries the failure reason, now under `site=launch-retry`. After the last retry it gives up with
+  one `launch bind gave up` warning (`attempts`, `after`). No ids in any of them.
+- A retry that binds starts the refresh it owes, unless a bootstrap joined it: that bootstrap starts
+  it once its own reads settle, so the refresh never holds the session lock under them. The launch
+  attempt still leaves its refresh to the bootstrap.
+- `src/` only. iOS `c7099a3c…` (226 sources) and Android `bdf17d66…` (181), unchanged. OTA-safe.
+
 ## 2026-10-31 — Deleting the account returns the app to onboarding (goodparts-auq)
 
 - Nick: after Delete my account and data the app reopened on the journal. The deletion cleared

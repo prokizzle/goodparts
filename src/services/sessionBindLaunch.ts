@@ -25,9 +25,29 @@ import type { BindOutcome } from '../supabase/sessionBind';
  *      (ensureBoundOnLaunch.ts), for the bootstrap to start once its own reads have settled:
  *      neither the result nor the marker waits on it.
  *
+ *   6. A bind that ended 'failed' (no answer, an outage) or 'error' (it threw) is tried again for
+ *      the same session after LAUNCH_BIND_RETRY_DELAYS_MS (goodparts-a7x). Each retry is a bind of
+ *      its own, so it reads the session, the marker and the sign-in flag again first. Retries bind
+ *      only in the foreground, checked when the delay ends and again just before the bind: one that
+ *      finds the background waits, due, for the app to come back. A retry never runs beside another
+ *      attempt on that session; a bootstrap that arrives during one shares it (rule 3), and a
+ *      bootstrap attempt replaces one still waiting or reading. A bootstrap that finds another
+ *      session, or none, cancels the retry, and an attempt that settles after another session took
+ *      over schedules nothing. After the last delay it gives up, and reports once. A retry that
+ *      binds starts the refresh it owes, unless a bootstrap joined it and will start it itself.
+ *
  * Never throws. Fire-and-forget from the bootstrap.
  */
 export const BOUND_MARKER_PREFIX = 'goodparts:bound:';
+
+/**
+ * The waits before each retry of a failed launch bind: 30 s, 2 min, 10 min, then every 30 min, six
+ * in all. The first launch bind already retries twice within its own 20 s bound (sessionBind.ts), so
+ * these cover an outage that outlasts it, like the 2026-10 ones that left first launches unbound.
+ */
+export const LAUNCH_BIND_RETRY_DELAYS_MS: readonly number[] = [
+  30_000, 120_000, 600_000, 1_800_000, 1_800_000, 1_800_000,
+];
 
 export function boundMarkerKey(sessionId: string): string {
   return `${BOUND_MARKER_PREFIX}${sessionId}`;
@@ -40,8 +60,37 @@ export interface LaunchBindDeps {
   readMarker: (key: string) => Promise<boolean>;
   /** Expected not to throw; a failed write is the implementation's to report. */
   writeMarker: (key: string) => Promise<void>;
-  bind: (session: Session) => Promise<BindOutcome>;
-  breadcrumb: (message: string) => void;
+  /** `retry` is 0 for the launch attempt, then 1, 2, ... for each retry of it. */
+  bind: (session: Session, retry: number) => Promise<BindOutcome>;
+  breadcrumb: (message: string, data?: Record<string, string | number>) => void;
+  /** Whether the app is in the foreground (AppState 'active'). */
+  isForeground: () => boolean;
+  /** Runs `run` once after `ms`; returns its cancel. */
+  setTimer: (run: () => void, ms: number) => () => void;
+  /** Calls `listener` each time the app comes to the foreground. Called at most once. */
+  onForeground: (listener: () => void) => void;
+  /** Starts the refresh a retry's 'done' bind owes (oweBoundSessionRefresh), when no bootstrap will. */
+  startOwedRefresh: () => void;
+  /** The last retry failed too: one report, with no session or user id. */
+  gaveUp: (detail: { attempts: number; after: RetryCause }) => void;
+}
+
+/** The outcomes worth another try: the bind never got an answer, or it threw. */
+type RetryCause = 'failed' | 'error';
+
+function isRetryCause(result: LaunchBindResult): result is RetryCause {
+  return result === 'failed' || result === 'error';
+}
+
+/** The one retry waiting, for one session. `due` is set when its delay ended in the background. */
+interface PendingRetry {
+  /** Tells this retry's timer from a cancelled one that fires anyway. */
+  id: number;
+  sessionId: string;
+  retry: number;
+  after: RetryCause;
+  cancel: () => void;
+  due: boolean;
 }
 
 export type LaunchBindResult =
@@ -51,14 +100,23 @@ export type LaunchBindResult =
   | 'not-eligible'
   | 'attempted'
   | 'marked'
-  | 'error';
+  | 'error'
+  /** A retry that found the app in the background after its reads; it binds on the next 'active'. */
+  | 'backgrounded';
 
 export function createLaunchBinder(deps: LaunchBindDeps): () => Promise<LaunchBindResult> {
   const attempted = new Set<string>();
   /** The attempt in flight per session_id, shared with every caller that arrives meanwhile. */
   const inFlight = new Map<string, Promise<LaunchBindResult>>();
+  /** Sessions whose in-flight retry a bootstrap joined: that bootstrap starts the owed refresh. */
+  const joined = new Set<string>();
+  /** The session the newest bootstrap read. An attempt for any other is superseded. */
+  let currentSessionId: string | null = null;
+  let pendingRetry: PendingRetry | null = null;
+  let retrySeq = 0;
+  let listening = false;
 
-  const settle = async (session: Session, sessionId: string): Promise<LaunchBindResult> => {
+  const settle = async (session: Session, sessionId: string, retry: number): Promise<LaunchBindResult> => {
     const key = boundMarkerKey(sessionId);
     if (await deps.readMarker(key)) return 'marked';
     if (deps.isSignInActive()) {
@@ -66,37 +124,139 @@ export function createLaunchBinder(deps: LaunchBindDeps): () => Promise<LaunchBi
       attempted.delete(sessionId);
       return 'sign-in-active';
     }
-    const outcome = await deps.bind(session);
+    // The reads above can outlast the app's time in the foreground. A retry binds only there.
+    if (retry > 0 && !deps.isForeground()) return 'backgrounded';
+    const outcome = await deps.bind(session, retry);
     if (outcome === 'done') await deps.writeMarker(key);
     return outcome;
   };
 
-  const attempt = async (session: Session, sessionId: string): Promise<LaunchBindResult> => {
+  const attempt = async (
+    session: Session,
+    sessionId: string,
+    retry: number,
+    after: RetryCause,
+  ): Promise<LaunchBindResult> => {
+    let result: LaunchBindResult;
     try {
-      return await settle(session, sessionId);
+      result = await settle(session, sessionId, retry);
     } catch {
       deps.breadcrumb('launch bind failed');
-      return 'error';
+      result = 'error';
     } finally {
       inFlight.delete(sessionId);
     }
+    // A retry runs on its timer, after its bootstrap finished. Unless a bootstrap joined it (and
+    // starts the refresh once its own reads settle), nothing else will start what the bind owes.
+    if (retry > 0 && result === 'done' && !joined.has(sessionId)) deps.startOwedRefresh();
+    joined.delete(sessionId);
+    afterAttempt(sessionId, retry, after, result);
+    return result;
+  };
+
+  /**
+   * Claims the session and publishes its attempt before any await, so callers share it. It
+   * replaces any retry still waiting for the session: never two attempts on one.
+   */
+  const start = (session: Session, sessionId: string, retry: number, after: RetryCause): Promise<LaunchBindResult> => {
+    cancelRetry();
+    attempted.add(sessionId);
+    const started = attempt(session, sessionId, retry, after);
+    inFlight.set(sessionId, started);
+    return started;
+  };
+
+  const cancelRetry = (): void => {
+    pendingRetry?.cancel();
+    pendingRetry = null;
+  };
+
+  const listen = (): void => {
+    if (listening) return;
+    listening = true;
+    deps.onForeground(() => {
+      if (pendingRetry?.due) void runRetry(pendingRetry);
+    });
+  };
+
+  /** Schedules retry number `retry`, or gives up when the delays are spent. */
+  const schedule = (sessionId: string, retry: number, after: RetryCause): void => {
+    cancelRetry();
+    const ms = LAUNCH_BIND_RETRY_DELAYS_MS[retry - 1];
+    if (ms === undefined) {
+      deps.gaveUp({ attempts: retry, after });
+      return;
+    }
+    listen();
+    retrySeq += 1;
+    const id = retrySeq;
+    pendingRetry = { id, sessionId, retry, after, due: false, cancel: deps.setTimer(() => onTimer(id), ms) };
+  };
+
+  /** Keeps a retry whose delay has already run as due, for the next time the app is active. */
+  const park = (sessionId: string, retry: number, after: RetryCause): void => {
+    cancelRetry();
+    retrySeq += 1;
+    pendingRetry = { id: retrySeq, sessionId, retry, after, due: true, cancel: NO_TIMER };
+  };
+
+  const onTimer = (id: number): void => {
+    if (pendingRetry?.id !== id) return;
+    if (deps.isForeground()) void runRetry(pendingRetry);
+    else pendingRetry = { ...pendingRetry, due: true };
+  };
+
+  const afterAttempt = (sessionId: string, retry: number, after: RetryCause, result: LaunchBindResult): void => {
+    // Another session took over while this one was binding: its retries are its own.
+    if (sessionId !== currentSessionId) return;
+    if (isRetryCause(result)) schedule(sessionId, retry + 1, result);
+    // A sign-in that held a retry back: wait the same delay again, for the session it leaves.
+    else if (result === 'sign-in-active' && retry > 0) schedule(sessionId, retry, after);
+    else if (result === 'backgrounded') park(sessionId, retry, after);
+  };
+
+  const runRetry = async (due: PendingRetry): Promise<void> => {
+    // Reserved, not cleared, while the session is read: a bootstrap attempt or another session
+    // replaces the reservation, and this retry then stands down.
+    pendingRetry = { ...due, due: false, cancel: NO_TIMER };
+    let session: Session | null;
+    try {
+      session = await deps.getSession();
+    } catch {
+      session = null;
+    }
+    if (pendingRetry?.id !== due.id) return;
+    pendingRetry = null;
+    // No session to read is the outage itself, most often: an expired token whose refresh failed
+    // reads as none. A sign-out would have run a bootstrap and cancelled this retry. So it counts
+    // as a failed try, and the next delay, or the give-up report, follows.
+    if (!session) {
+      deps.breadcrumb('launch bind retry: no session', { attempt: due.retry });
+      schedule(due.sessionId, due.retry + 1, 'error');
+      return;
+    }
+    // Another session replaced it: that one gets its own attempt from its bootstrap.
+    if (eligibleSessionId(session) !== due.sessionId) return;
+    deps.breadcrumb('launch bind retry', { attempt: due.retry, after: due.after });
+    await start(session, due.sessionId, due.retry, due.after);
   };
 
   const run = async (): Promise<LaunchBindResult> => {
     if (deps.isSignInActive()) return 'sign-in-active';
     const session = await deps.getSession();
+    const sessionId = session ? eligibleSessionId(session) : null;
+    currentSessionId = sessionId;
+    // The session a retry waits for is gone: a sign-in, a sign-out, or a fresh anonymous one.
+    if (pendingRetry && pendingRetry.sessionId !== sessionId) cancelRetry();
     if (!session) return 'no-session';
-    const claims = accessTokenClaims(session.access_token);
-    if (!claims?.isAnonymous || claims.app !== null || claims.sessionId === null) return 'not-eligible';
-    const { sessionId } = claims;
+    if (sessionId === null) return 'not-eligible';
     const pending = inFlight.get(sessionId);
-    if (pending) return pending;
+    if (pending) {
+      joined.add(sessionId);
+      return pending;
+    }
     if (attempted.has(sessionId)) return 'attempted';
-    // Claimed and published before any await, so a concurrent bootstrap shares this attempt.
-    attempted.add(sessionId);
-    const started = attempt(session, sessionId);
-    inFlight.set(sessionId, started);
-    return started;
+    return start(session, sessionId, 0, 'failed');
   };
 
   return async () => {
@@ -107,4 +267,14 @@ export function createLaunchBinder(deps: LaunchBindDeps): () => Promise<LaunchBi
       return 'error';
     }
   };
+}
+
+/** A parked or reserved retry has no timer left to cancel. */
+const NO_TIMER = (): void => {};
+
+/** The session_id of an anonymous session with no app claim, the only kind this binds; else null. */
+function eligibleSessionId(session: Session): string | null {
+  const claims = accessTokenClaims(session.access_token);
+  if (!claims?.isAnonymous || claims.app !== null) return null;
+  return claims.sessionId;
 }

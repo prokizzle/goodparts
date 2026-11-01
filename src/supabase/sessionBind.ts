@@ -108,7 +108,8 @@ export type BindSite =
   | 'signInWithoutClaim'
   | 'switchAndRedeemClaim'
   | 'failedSwitch'
-  | 'launch';
+  | 'launch'
+  | 'launch-retry';
 
 /**
  * 'done' (200 or 409) is the only outcome the launch guard records as settled, and the only one

@@ -27,6 +27,12 @@ function harness(over: Partial<LaunchBindDeps> = {}) {
     }),
     bind: jest.fn(async () => 'done' as const),
     breadcrumb: jest.fn(),
+    isForeground: jest.fn(() => true),
+    // Retries are sessionBindLaunchRetry.test.ts's; here a scheduled one never fires.
+    setTimer: jest.fn(() => () => {}),
+    onForeground: jest.fn(),
+    startOwedRefresh: jest.fn(),
+    gaveUp: jest.fn(),
     ...over,
   } as unknown as jest.Mocked<LaunchBindDeps>;
   return { deps, markers, ensure: createLaunchBinder(deps) };
@@ -42,7 +48,7 @@ describe('createLaunchBinder', () => {
   it('binds an unbound anonymous session and persists the marker on done', async () => {
     const { deps, markers, ensure } = harness();
     await expect(ensure()).resolves.toBe('done');
-    expect(deps.bind).toHaveBeenCalledWith(ANON);
+    expect(deps.bind).toHaveBeenCalledWith(ANON, 0);
     expect(markers.has(boundMarkerKey(SID))).toBe(true);
   });
 

@@ -703,6 +703,9 @@ describe('retries: an outage, not a refusal, is tried again inside the deadline'
     );
   });
 
+  /** The launch binder's own retries are sessionBindLaunchRetry.test.ts's; none fires here. */
+  const NO_LAUNCH_RETRY = { isForeground: () => true, setTimer: () => () => {}, onForeground: () => {}, startOwedRefresh: () => {}, gaveUp: () => {} };
+
   it('a launch bind that recovers from a 503 auth_unavailable stores the bound marker', async () => {
     const anon = { ...session(SID), access_token: fakeAccessToken({ sub: 'anon-1', session_id: SID, is_anonymous: true }) };
     mockGetSession.mockResolvedValue({ data: { session: anon }, error: null });
@@ -717,6 +720,7 @@ describe('retries: an outage, not a refusal, is tried again inside the deadline'
       },
       bind: (live) => bindMintedSession(live, null, 'launch'),
       breadcrumb: jest.fn(),
+      ...NO_LAUNCH_RETRY,
     });
     await expect(throughRetries(ensure())).resolves.toBe('done');
     expect(mockInvoke).toHaveBeenCalledTimes(2);
@@ -736,6 +740,7 @@ describe('retries: an outage, not a refusal, is tried again inside the deadline'
       },
       bind: (live) => bindMintedSession(live, null, 'launch'),
       breadcrumb: jest.fn(),
+      ...NO_LAUNCH_RETRY,
     });
     await expect(throughRetries(ensure())).resolves.toBe('failed');
     expect(markers.size).toBe(0);
