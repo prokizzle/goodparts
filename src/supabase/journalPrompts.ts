@@ -55,7 +55,8 @@ export const OPEN_PROMPTS_LIMIT = 50;
 interface PromptRow {
   id: string;
   type: string;
-  text: string;
+  /** Nullable: the column is, and the vault's opener can return null for a sealed row. */
+  text: string | null;
   target_kind: string | null;
   target_id: string | null;
   target_id_2: string | null;
@@ -68,7 +69,7 @@ function rowToServerPrompt(r: PromptRow): ServerPrompt {
   return {
     id: r.id,
     type: r.type,
-    text: r.text,
+    text: r.text ?? '',
     targetKind: r.target_kind,
     targetId: r.target_id,
     targetId2: r.target_id_2,
@@ -78,9 +79,15 @@ function rowToServerPrompt(r: PromptRow): ServerPrompt {
   };
 }
 
+/** A prompt with nothing to ask has no card and no New chip; dropping it here keeps every reader
+ *  (Home's cards, the completion card, the novelty keys) off a blank one (goodparts-e6v). */
+function hasText(p: ServerPrompt): boolean {
+  return p.text.trim() !== '';
+}
+
 export async function loadPrompts(limit = 20): Promise<ServerPrompt[]> {
   await requireSupabaseSession();
-  return (await vaultList<PromptRow>('/prompts', limit)).map(rowToServerPrompt);
+  return (await vaultList<PromptRow>('/prompts', limit)).map(rowToServerPrompt).filter(hasText);
 }
 
 /** Retire one of the user's open prompts: 'answered' (acted on) or 'dismissed'. */

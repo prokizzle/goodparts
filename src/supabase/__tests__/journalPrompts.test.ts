@@ -96,6 +96,14 @@ describe('loadPrompts', () => {
     expect(mockVault.list).toHaveBeenCalledWith('/prompts', 3);
   });
 
+  it('maps a null text to the empty string and drops the prompt, so no blank card or chip renders (goodparts-e6v)', async () => {
+    // The 1.0.4 store builds crashed Home on `text.trim()` when the vault returned a prompt
+    // whose text was null (Sentry GOODPARTS-ANDROID-16, GOODPARTS-IOS-24).
+    mockVault.list.mockResolvedValue([row({ id: 'p-null', text: null }), row({ id: 'p-blank', text: '   ' }), row()]);
+
+    await expect(loadPrompts()).resolves.toMatchObject([{ id: 'p1', text: 'What did the critic want?' }]);
+  });
+
   it('maps rows to camelCase prompts, keeping the second target for a merge suggestion', async () => {
     mockVault.list.mockResolvedValue([
         row(),

@@ -29,6 +29,12 @@ describe('promptContentKey', () => {
       .toBe(promptContentKey(p('b', { text: 'what did teddy say?' })));
   });
 
+  it('tolerates a prompt with no text, keying it as empty (goodparts-e6v)', () => {
+    // Home must not crash on a row the vault returned without a text; the key still holds the rest.
+    expect(promptContentKey(p('a', { text: null }))).toBe(promptContentKey(p('b', { text: '' })));
+    expect(promptContentKey(p('a', { text: null }))).not.toBe(promptContentKey(p('a', { text: null, type: 'enrich' })));
+  });
+
   it('tells apart the same text about different targets or types', () => {
     const base = p('a', { targetKind: 'part', targetId: 'p1' });
     expect(promptContentKey(base)).not.toBe(promptContentKey({ ...base, targetId: 'p2' }));

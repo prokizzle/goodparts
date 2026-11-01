@@ -13,7 +13,8 @@ import { filterRecordAnswerablePrompts } from '../promptGenerator';
 export interface NoveltyPrompt {
   id: string;
   type: string;
-  text: string;
+  /** Null-tolerant: a row the vault returned without a text must not take Home down (goodparts-e6v). */
+  text: string | null;
   targetKind: string | null;
   targetId: string | null;
   targetId2: string | null;
@@ -37,8 +38,8 @@ export interface NameSource {
   name: string;
 }
 
-function normalizedText(text: string): string {
-  return text.trim().replace(/\s+/g, ' ').toLowerCase();
+function normalizedText(text: string | null | undefined): string {
+  return (text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 export function promptContentKey(p: NoveltyPrompt): string {

@@ -1,3 +1,23 @@
+## 2026-11-01 — Home survives a prompt the vault returns without a text (goodparts-e6v)
+
+- The 1.0.4 store builds (iOS 109, Android vC23) crashed the Journal tab on launch for Nick's
+  Moto G and for Apple's review devices: `TypeError: Cannot read property 'trim' of null` at
+  `promptNovelty.ts:41`, in `usePromptNewChips` → `newChipIds` → `promptContentKey` (Sentry
+  GOODPARTS-ANDROID-16, GOODPARTS-IOS-24/25; every event `is_embedded_launch=true`). The
+  ErrorBoundary caught it, so the app showed its error view where Home should be; a take recorded
+  in onboarding did process (the entry reached `enriched`), but there was no journal to continue
+  to. Not the 2026-10-31 OTAs (#1305, #1306): the crash was in the embedded bundle, and rolling
+  an OTA group back would not have reached it.
+- `prompts.text` is nullable and every open row in production carries a text, so the null comes
+  from the vault read path (`/vault/v1/prompts` through the sealed opener); that is a worker-side
+  fix of its own. The app now tolerates it: `loadPrompts` maps a null text to `''` and drops any
+  prompt whose text is blank before the store sees it, so no blank card or New chip renders;
+  `promptContentKey` keys a null text as empty instead of throwing. Regression tests in
+  `journalPrompts.test.ts` and `promptNovelty.test.ts`.
+- `src/` only. iOS `c7099a3c…` (226 sources) and Android `bdf17d66…` (181), unchanged. OTA-safe
+  for every 1.0.4 install; Apple's review launches the embedded bundle, so the fix also needs a
+  new iOS production build to reach a reviewer's first launch.
+
 ## 2026-10-31 — A launch bind that fails on the network is tried again (goodparts-a7x)
 
 - GOO-857 gate G2: 11 anonymous iOS sessions since 10-01 never got the `app` claim. 9 came from
