@@ -5,9 +5,10 @@ import { readAnnualTrialOffer, type AnnualTrialOffer, type TrialProductLike } fr
 const checkEligibility = (ids: string[]) => Purchases.checkTrialOrIntroductoryPriceEligibility(ids);
 
 /**
- * The iOS annual trial this Apple ID can start, or null while it is unknown (goodparts-7sf).
- * Null until the store answers, so the paywall first shows today's words and changes only to
- * the trial once eligibility is confirmed. An answer for an older product list is dropped.
+ * The annual trial this store account can start, or null while it is unknown (goodparts-7sf,
+ * Android since goodparts-91h). Null until the store answers, so the paywall first shows today's
+ * words and changes only to the trial once eligibility is confirmed (on Android, the product list
+ * itself answers). An answer for an older product list is dropped.
  */
 export function useAnnualTrialOffer(os: string, products: readonly TrialProductLike[]): AnnualTrialOffer | null {
   const [offer, setOffer] = useState<AnnualTrialOffer | null>(null);

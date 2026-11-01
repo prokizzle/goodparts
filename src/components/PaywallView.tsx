@@ -78,7 +78,7 @@ export function PaywallView({ onDismiss, source, reveal }: PaywallViewProps) {
     () => (offerings?.length ? offerings.map((pkg: any) => pkg.product) : activeProducts ?? []),
     [offerings, activeProducts],
   );
-  // iOS only, and only once the store says this Apple ID can start it (goodparts-7sf).
+  // Only once the store says this account can start it (goodparts-7sf; Android goodparts-91h).
   const trialOffer = useAnnualTrialOffer(Platform.OS, storeProducts);
 
   // The launch cycle gives up minutes after boot, often long before anyone opens

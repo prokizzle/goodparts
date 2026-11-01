@@ -35,7 +35,8 @@ export const SAVE_GATE_MESSAGE = "You're out of free entries. Subscribe, then ta
 /** The iPhone card for the same refusal (goodparts-7sf, decision 042). iPhone has no free entries:
  *  the store's 3-day trial replaced them, so a take reaches the server's backstop only when it got
  *  past a RevenueCat outage. "Subscribe" covers starting the trial, which is a subscription; the
- *  paywall itself offers the trial when this Apple ID can start it. Android keeps the line above. */
+ *  paywall itself offers the trial when this account can start it. Android too since goodparts-91h;
+ *  the line above is left for a platform without a store. */
 export const STORE_TRIAL_SAVE_GATE_MESSAGE =
   'Saving this entry needs GoodParts Pro. Your recording is safe: subscribe, then tap Retry.';
 

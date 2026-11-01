@@ -63,11 +63,14 @@ describe('letterSaveFailure', () => {
     expect(letterSaveFailure(pgError('daily_quota_exceeded'), true)).toEqual({ refusal: 'gate', message: DAILY_LIMIT_MESSAGE });
   });
 
-  // goodparts-7sf: the suite runs as iOS. Android keeps the free-entries line.
-  it('keeps the free-entries line on Android', () => {
+  // goodparts-7sf: the suite runs as iOS. Android gives the same store-trial line since goodparts-91h;
+  // only a platform without a store keeps the free-entries line.
+  it('keeps the free-entries line on a platform without a store, and the store-trial line on Android', () => {
     const realOS = Platform.OS;
     Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'android' });
     try {
+      expect(letterSaveFailure(pgError('trial_exhausted'), true)).toEqual({ refusal: 'gate', message: LETTER_COPY.failedStoreTrialGate });
+      Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'web' });
       expect(letterSaveFailure(pgError('trial_exhausted'), true)).toEqual({ refusal: 'gate', message: SAVE_GATE_MESSAGE });
     } finally {
       Object.defineProperty(Platform, 'OS', { configurable: true, get: () => realOS });

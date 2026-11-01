@@ -100,7 +100,8 @@ function revealedPartNames(parts: readonly RevealPart[]): string[] {
 export function trialReveal(inputs: TrialRevealInputs): TrialReveal {
   const moment = trialMoment(inputs);
   const partNames = revealedPartNames(inputs.parts);
-  // iOS shows no reveal (goodparts-7sf): its paywall opens on the first take, before any parts.
+  // A store platform shows no reveal (goodparts-7sf, goodparts-91h): its paywall opens on the first
+  // take, before any parts.
   if (usesStoreTrial(inputs.os) || partNames.length === 0) return { kind: 'generic', trialMoment: moment };
   const question = inputs.openQuestion?.trim() ?? '';
   return {

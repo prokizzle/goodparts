@@ -1,3 +1,25 @@
+## 2026-11-01 — On Android, the 3-day Play trial on Annual replaces the five free entries (goodparts-91h)
+
+- Play's offer `free-trial-3d` on the base plan `annual` (one phase, P3D free, new customers only)
+  went Active on 2026-10-31. Plan item T3 of goodparts-ei2; follows goodparts-9yw.
+- Android gates recording the way iOS has since goodparts-7sf: `usesStoreTrial` is true for both
+  stores, so the paywall shows on the first record tap and `entitlementKnown` is read. Fail-open
+  is kept (RevenueCat unsettled or failed, catalog unavailable, paywall switch off, entitlement
+  unread), and the server limit of 5 stays the backstop. Only a platform with no store (web)
+  still counts free entries; the reveal and both free-entry notices run nowhere that ships.
+- The paywall offers the trial on Android when the annual product's `defaultOption`, the option
+  `purchasePackage` buys, starts with one free 3-day phase (`androidAnnualTrialCandidate`). Play
+  hands RevenueCat only the offers this Google account is eligible for and picks the longest free
+  trial as the default, so no eligibility call is made (RevenueCat's guide: the check "will not
+  return a valid eligibility on Android"). The price after the trial is the option's full-price
+  phase: on Play the product's `priceString` reports the default option. An ineligible account
+  or an offer not yet live leaves the base plan as the default, and the paywall reads as before.
+- Copy: the subheadline, the Annual line and the CTA reuse the iOS strings as they are. The
+  billing terms gain a Google Play twin of the iOS 3.1.2 clause (no 24-hour rule; cancelling in
+  Google Play). Android save-gate copy is `STORE_TRIAL_SAVE_GATE_MESSAGE` and
+  `LETTER_COPY.failedStoreTrialGate`, as on iOS.
+- `src/` only, so OTA-safe; no lockfile change.
+
 ## 2026-11-01 — Home survives a prompt the vault returns without a text (goodparts-e6v)
 
 - The 1.0.4 store builds (iOS 109, Android vC23) crashed the Journal tab on launch for Nick's

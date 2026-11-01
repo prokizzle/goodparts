@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import Purchases from 'react-native-purchases';
 import { INTRO_ELIGIBLE } from '../annualTrialOffer';
-import { IOS_PRODUCT_IDS } from '../productIds';
+import { ANDROID_PRODUCT_IDS, IOS_PRODUCT_IDS } from '../productIds';
 import { useAnnualTrialOffer } from '../useAnnualTrialOffer';
 
 jest.mock('react-native-purchases', () => ({
@@ -25,7 +25,17 @@ describe('useAnnualTrialOffer', () => {
     expect(mockCheck).toHaveBeenCalledWith([IOS_PRODUCT_IDS.annual]);
   });
 
-  it('stays null on Android without asking the store', async () => {
+  it('reads the Android offer from the option Play will buy, without asking the store (goodparts-91h)', async () => {
+    const freePhase = { billingPeriod: { unit: 'DAY', value: 3, iso8601: 'P3D' }, billingCycleCount: 1, price: { formatted: '$0.00', amountMicros: 0, currencyCode: 'USD' } };
+    const fullPricePhase = { billingPeriod: { unit: 'YEAR', value: 1, iso8601: 'P1Y' }, billingCycleCount: null, price: { formatted: '$34.99', amountMicros: 34_990_000, currencyCode: 'USD' } };
+    // One array for every render: a fresh literal would re-run the effect each time (an OOM in CI).
+    const playProducts = [{ identifier: ANDROID_PRODUCT_IDS.annual, priceString: '$34.99', introPrice: null, defaultOption: { isBasePlan: false, freePhase, fullPricePhase } }];
+    const { result } = await renderHook(() => useAnnualTrialOffer('android', playProducts));
+    await waitFor(() => expect(result.current).toEqual({ productIdentifier: ANDROID_PRODUCT_IDS.annual, priceString: '$34.99' }));
+    expect(mockCheck).not.toHaveBeenCalled();
+  });
+
+  it('stays null on Android when Play offers this account no trial', async () => {
     const { result } = await renderHook(() => useAnnualTrialOffer('android', PRODUCTS));
     await act(async () => {});
     expect(result.current).toBeNull();

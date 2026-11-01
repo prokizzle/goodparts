@@ -2,28 +2,30 @@
 
 ## What
 
-GoodParts is free to try and paid after that. On iPhone the free period is the App Store's
-3-day trial on the Annual plan; on Android it is five entries
-([decision 042](../decisions/042-ios-store-trial-replaces-free-entries.md)).
+GoodParts is free to try and paid after that. The free period is the store's 3-day trial on
+the Annual plan: the App Store's on iPhone (goodparts-7sf) and Google Play's on Android
+(goodparts-91h) ([decision 042](../decisions/042-ios-store-trial-replaces-free-entries.md) and
+its Android amendment). The five free entries that preceded it live on only as the server's
+backstop limit.
 
-**The iPhone trial (goodparts-7sf).** Recording on iPhone needs GoodParts Pro, and a store trial
-counts. A user without it sees the upgrade screen on their first record tap. When the store
-offers this Apple ID the free 3-day introductory period on Annual, the screen says so: its
-subheadline, a line under the Annual price, a "Start free trial" button on Annual, and billing
-terms that name the trial's length, plan, price after it, renewal and where to cancel. When the
-store does not, or cannot say, the screen is the same as without a trial. The free-entry count,
-its two notices and the parts reveal belong to Android only.
+**The store trial.** Recording needs GoodParts Pro, and a store trial counts. A user without it
+sees the upgrade screen on their first record tap. When the store offers this account the free
+3-day period on Annual, the screen says so: its subheadline, a line under the Annual price, a
+"Start free trial" button on Annual, and billing terms that name the trial's length, plan, price
+after it, renewal and where to cancel, in the words of that store. When the store does not, or
+cannot say, the screen is the same as without a trial. On iPhone the store is asked whether this
+Apple ID is eligible; on Android, Google Play hands the app only the offers this account can
+have, and the trial shows when the option the purchase will buy starts with it. The free-entry
+count, its two notices and the parts reveal describe a count neither platform has any more; the
+code remains for a platform without a store.
 
-**Free entries on Android.** A new user can record and analyse their first five journal entries
-without paying. The count is of entries actually submitted for analysis, not of
-recordings started, and it does not reset.
-
-**The gate.** On Android, once the five free entries are used, tapping record does not start a
-take — the upgrade screen appears instead. The check runs *before* the microphone
-opens, so a blocked user never records audio that will be refused. If the app's local
-count is stale and the entry is refused at submit time, the upgrade screen appears at
-that point instead. The gate is checked ahead of any other recording prompt, so a
-blocked user always sees the upgrade screen rather than some other dialog.
+**The gate.** Tapping record without GoodParts Pro does not start a take — the upgrade screen
+appears instead. The check runs *before* the microphone opens, so a blocked user never records
+audio that will be refused. If the check fails open (RevenueCat unsettled or failed, catalog
+unavailable, entitlement not yet read, paywall switch off) and the server refuses the entry for
+having no trial left, the upgrade screen appears at that point instead. The gate is checked
+ahead of any other recording prompt, so a blocked user always sees the upgrade screen rather
+than some other dialog.
 
 **Plans.** Two purchase options are offered: monthly and annual. Prices are shown in
 the user's local currency as supplied by the store, and the purchase button reads
@@ -95,16 +97,15 @@ credible if the paid tier works.
 
 ## Acceptance Criteria
 
-- On iPhone, a user with no subscription sees the upgrade screen on their first record tap,
-  whatever their entry count, and no recording starts.
+- On iPhone and on Android, a user with no subscription sees the upgrade screen on their first
+  record tap, whatever their entry count, and no recording starts.
 - On iPhone, the trial's words show only when the annual product carries one free 3-day intro
   period and the store says this Apple ID is eligible; otherwise the screen reads as without a
   trial.
-- Android behaves as before this change: five free entries, both notices, and the reveal.
-- On Android, a user with fewer than five submitted entries and no subscription can record and
-  submit an entry without seeing the upgrade screen.
-- On Android, a user with five or more submitted entries and no subscription sees the upgrade
-  screen when they tap record, and no recording starts.
+- On Android, the trial's words show only when the option Google Play will sell for Annual
+  starts with one free 3-day phase; otherwise the screen reads as without a trial. The billing
+  terms then name Google Play, not a 24-hour rule.
+- Neither platform shows the free-entry notices or the parts reveal.
 - A subscriber is never blocked by the entry count, whatever that count is.
 - While the `paywall` kill switch is off, no account is blocked by the entry count, and a
   submission is not refused for having no trial left.

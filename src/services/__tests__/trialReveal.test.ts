@@ -17,7 +17,7 @@ function inputs(overrides: Partial<TrialRevealInputs> = {}): TrialRevealInputs {
     ],
     openQuestion: 'What is the Planner protecting you from?',
     hasVisibleSystemEdge: false,
-    os: 'android',
+    os: 'web',
     trialEntriesUsed: TRIAL_LIMIT,
     subscribed: false,
     paywallOn: true,
@@ -26,19 +26,21 @@ function inputs(overrides: Partial<TrialRevealInputs> = {}): TrialRevealInputs {
 }
 
 describe('trialMoment', () => {
-  // Android keeps the five free entries (goodparts-9yw): these pin its moments unchanged.
-  const free = { os: 'android', subscribed: false, paywallOn: true };
+  // Only a platform without a store counts free entries since goodparts-91h: these pin the moments
+  // of that counting path.
+  const free = { os: 'web', subscribed: false, paywallOn: true };
 
-  // goodparts-7sf: iPhone has no free entries, so no moment ever fires there. The paywall's parts
-  // reveal, the "one free entry left" notice and the "last free entry" notice are retired on iOS.
-  it('is always none on iOS, whatever the count', () => {
+  // goodparts-7sf, goodparts-91h: a store platform has no free entries, so no moment ever fires
+  // there. The paywall's parts reveal, the "one free entry left" notice and the "last free entry"
+  // notice are retired on iOS and Android.
+  it.each(['ios', 'android'])('is always none on %s, whatever the count', (os) => {
     for (const trialEntriesUsed of [0, TRIAL_LIMIT - 1, TRIAL_LIMIT, TRIAL_LIMIT + 2, null]) {
-      expect(trialMoment({ ...free, os: 'ios', trialEntriesUsed })).toBe('none');
+      expect(trialMoment({ ...free, os, trialEntriesUsed })).toBe('none');
     }
   });
 
-  it('gives iOS no reveal on the paywall', () => {
-    expect(trialReveal(inputs({ os: 'ios' }))).toEqual({ kind: 'generic', trialMoment: 'none' });
+  it.each(['ios', 'android'])('gives %s no reveal on the paywall', (os) => {
+    expect(trialReveal(inputs({ os }))).toEqual({ kind: 'generic', trialMoment: 'none' });
   });
 
   it('is one_left with exactly one free entry to go', () => {

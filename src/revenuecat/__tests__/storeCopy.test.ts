@@ -68,7 +68,27 @@ describe('paywallBillingTerms with the iOS annual trial', () => {
     );
   });
 
-  it('never gives Android the trial clause (goodparts-9yw keeps Android on five free entries)', () => {
-    expect(paywallBillingTerms('android', '$34.99')).toBe(paywallBillingTerms('android'));
+  it("keeps today's Android sentence when no trial is offered", () => {
+    expect(paywallBillingTerms('android', null)).toBe(paywallBillingTerms('android'));
+  });
+});
+
+// goodparts-91h: the Google Play twin of the iOS clause. Play has no 24-hour rule, so none is
+// stated; cancelling happens in Google Play. DRAFT until Nick approves the exact words.
+describe('paywallBillingTerms with the Android annual trial', () => {
+  const ANDROID_TRIAL_TERMS =
+    'The 3-day free trial is on the Annual plan only. When it ends, your Google Play account is charged $34.99 ' +
+    'for one year, unless you cancel in Google Play before the trial ends. After that, the subscription renews ' +
+    'every year at $34.99 unless you cancel in Google Play before the renewal date. Cancel any time in Google Play ' +
+    '› Payments & subscriptions › Subscriptions.';
+
+  it('states the trial clause, with the store price, when Play offers the trial', () => {
+    const terms = paywallBillingTerms('android', '$34.99');
+    expect(terms).toBe(ANDROID_TRIAL_TERMS);
+    expect(terms).not.toMatch(/24 hours|Apple/);
+  });
+
+  it('carries whatever price string the store gave', () => {
+    expect(paywallBillingTerms('android', '34,99 €')).toContain('charged 34,99 € for one year');
   });
 });

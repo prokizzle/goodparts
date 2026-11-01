@@ -1,6 +1,7 @@
 # 042 — On iPhone, a 3-day App Store trial replaces the five free entries
 
 **Status:** Accepted 2026-10-30 (goodparts-7sf, epic goodparts-ei2, plan items T4, T5, T6, T10).
+Extended to Android 2026-11-01 (goodparts-91h, plan item T3); see the second amendment.
 Nick decided each point below and approved every string on 2026-10-30.
 **Related:** decision 007 (IAP via RevenueCat), backend decision 034 (server-side kill switches),
 goodparts-9yw (Android cannot sell yet), goodparts-x37 (the App Store intro offer),
@@ -93,3 +94,29 @@ explicitly, after seeing the gap it opens:
 The offer is a free trial of 3 days, one period, on the annual product only (App Store id
 6761342267), in every territory. That is the one shape `readAnnualTrialOffer` accepts. The rest
 of this decision is unchanged.
+
+### Amendment: Android joins, on Google Play's own trial (goodparts-91h), 2026-11-01
+
+Play's base plans opened to new subscribers (goodparts-9yw), and on 2026-10-31 Nick made the
+offer `free-trial-3d` Active on `goodparts_pro` / `annual`: one phase, 3 days free, eligibility
+"new customer acquisition", no tags. With that, the reason for "iOS only" is gone, and plan item
+T3 of goodparts-ei2 applies:
+
+- `usesStoreTrial(os)` is true on Android as well. The Android points above ("Android is
+  unchanged") no longer hold: the paywall shows on the first record tap, the free-entry count is
+  not read, the reveal and both notices are retired there too, and the save-gate copy is
+  `STORE_TRIAL_SAVE_GATE_MESSAGE` and `LETTER_COPY.failedStoreTrialGate`. Only a platform with no
+  store (web) still counts entries.
+- **The trial's words show only when the store will apply it**, as on iOS, by Play's own
+  mechanism rather than an eligibility call. Google Play returns only the offers this account is
+  eligible for, and RevenueCat's `purchasePackage` buys the product's `defaultOption`, the option
+  with the longest free trial. `androidAnnualTrialCandidate` offers the trial exactly when that
+  default option is an offer whose free phase is one free `P3D` cycle, and reads the after-trial
+  price from its full-price phase (the product's `priceString` reports the default option on
+  Play). `checkTrialOrIntroductoryPriceEligibility` is not called: RevenueCat's guide says it
+  "will not return a valid eligibility on Android".
+- **Billing terms** get a Google Play twin of the 3.1.2 clause: Google Play account, cancel in
+  Google Play, no 24-hour rule (Play has none), approved by Nick on 2026-11-01. The other trial
+  strings are the approved iOS ones, reused as they are.
+- Fail-open, the server limit of 5 and no grandfathering apply as above. `src/` only; the
+  fingerprints above are unchanged.
