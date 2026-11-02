@@ -450,6 +450,8 @@ describe('failures never fail the caller', () => {
     'token_wrong_audience',
     'token_wrong_azp',
     'nonce_mismatch',
+    'nonce_missing',
+    'nonce_required',
     'app_mismatch',
   ])('403 %s is a warning tagged with the code only', async (code) => {
     mockInvoke.mockResolvedValue({ data: null, error: httpError(403, { error: code }) });

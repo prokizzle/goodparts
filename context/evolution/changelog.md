@@ -1,3 +1,13 @@
+## 2026-11-02 — The bind report names bind-session's two nonce refusals (goodparts-c4q)
+
+- bind-session (goodparts-6dg, v12) can answer 403 `nonce_missing` (R1: a raw nonce beside a
+  claimless GoodParts Apple token) and, once `APPLE_NONCE_REQUIRED_APPS` names goodparts, 403
+  `nonce_required` (R2). `sessionBind.ts`' fixed vocabulary lacked both, so Sentry filed them as
+  `code: other`. Both join it and are reported like the other token refusals: a warning tagged with
+  the code, no retry. No user-facing copy.
+- `src/` only, so OTA-safe: fingerprints unchanged (iOS c7099a3c, 226 sources; Android bdf17d66,
+  181), the live production runtimes.
+
 ## 2026-11-01 — On Android, the 3-day Play trial on Annual replaces the five free entries (goodparts-91h)
 
 - Play's offer `free-trial-3d` on the base plan `annual` (one phase, P3D free, new customers only)

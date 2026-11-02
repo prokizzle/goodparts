@@ -40,8 +40,9 @@ export { oweBoundSessionRefresh, startOwedBoundSessionRefresh } from './sessionB
  *              between the mint and this call. Breadcrumb, 'skipped'.
  *   403 not_anonymous   an asserted bind after a sign-in upgraded the session: breadcrumb, 'skipped'.
  *   403 other  token or evidence refused (identity_mismatch, replayed, session_older_than_token,
- *              token_*, nonce_mismatch, app_mismatch). On a real fresh sign-in this means
- *              misconfiguration (aud/azp lists, clock), so a warning message tagged with the code.
+ *              token_*, nonce_mismatch, nonce_missing, nonce_required, app_mismatch). On a real
+ *              fresh sign-in this means misconfiguration (aud/azp lists, clock), so a warning
+ *              message tagged with the code.
  *              No retry: the id_token is single-use and would be refused as replayed or too old.
  *   400, 405   the client and the function disagree on the contract: an error-level message.
  *   other 4xx  a warning message.
@@ -146,6 +147,10 @@ const KNOWN_CODES = new Set([
   'token_wrong_audience',
   'token_wrong_azp',
   'nonce_mismatch',
+  // goodparts-6dg: an Apple token with no nonce claim beside a raw nonce (R1), and one from a
+  // build before 1.0.4 once the server's APPLE_NONCE_REQUIRED_APPS names goodparts (R2).
+  'nonce_missing',
+  'nonce_required',
   'app_mismatch',
   'internal',
   'server_misconfigured',
