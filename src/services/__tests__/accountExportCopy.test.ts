@@ -1,17 +1,16 @@
 import { ACCOUNT_EXPORT_INCLUDES, accountExportFailureCopy, EXPORT_WRITE_FAILED } from '../accountExportCopy';
 
 describe('accountExportCopy', () => {
-  it('names what the server export carries, the other apps on the account included', () => {
+  it('names what the server export carries for GoodParts', () => {
     expect(ACCOUNT_EXPORT_INCLUDES).toEqual(expect.arrayContaining([
       'Entries and transcripts',
       'Privacy requests, consent choices and security notices',
       'Account and subscription status',
-      'BecomingOne and Simple Rituals history',
     ]));
   });
 
-  it('does not list Shanks Awareness, whose practice data never reaches the server (SAT-135)', () => {
-    expect(ACCOUNT_EXPORT_INCLUDES.join(' ')).not.toMatch(/Shanks/);
+  it('lists no other app: a GoodParts export carries GoodParts data only (goodparts-lyu)', () => {
+    expect(ACCOUNT_EXPORT_INCLUDES.join(' ')).not.toMatch(/BecomingOne|Simple Rituals|Shanks/);
   });
 
   it.each([

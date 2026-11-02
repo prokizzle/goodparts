@@ -11,8 +11,8 @@ export const ACCOUNT_EXPORT_INCLUDES: readonly string[] = [
   'Part visits, suggestions and imports',
   'Privacy requests, consent choices and security notices',
   'Account and subscription status',
-  // Not Shanks Awareness: it keeps practice data on the phone, never in the account (SAT-135).
-  'BecomingOne and Simple Rituals history',
+  // GoodParts data only: a GoodParts sign-in exports no other app's data (goodparts-lyu). The whole
+  // account, Simple Rituals included, comes through a privacy request.
 ];
 
 export const EXPORT_WRITE_FAILED = 'Export failed: could not create the export file.';
