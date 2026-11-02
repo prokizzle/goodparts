@@ -1,3 +1,13 @@
+## 2026-11-02 — GoodParts 1.0.5: a listing update on the current app (goodparts-xlw)
+
+- `app.json` version 1.0.4 → 1.0.5 so a new store build can carry the 1.0.5 App Store version:
+  the curiosity-loop screenshots (goodparts-xlw) and the new keyword field (goodparts-xp0). Nick
+  chose on 2026-11-02 to ship it now as a listing update, ahead of the GOO-991 share card.
+- No app code changes; everything since build 110 already reached 1.0.4 by OTA. The version is a
+  fingerprint input, so the runtime moves: iOS c7099a3c → 5a11c0d4 (226 sources), Android
+  bdf17d66 → 195fb26a (181). From this merge, OTAs publish for the new runtimes only; 1.0.4
+  installs stop receiving them until they update. Android has no 1.0.5 build yet, so Android OTAs
+  pause until the next Android store build.
 ## 2026-11-02 — The Record beat stops promising an hour (goodparts-y97)
 
 - Onboarding's "How it works" Record step offered up to an hour of talking. A take stops at
