@@ -1,6 +1,7 @@
-import { PERMISSION_ITEMS, STEP_COPY, stepCopyFor } from '../onboardingStepCopy';
+import { HOW_IT_WORKS_STEPS, PERMISSION_ITEMS, STEP_COPY, stepCopyFor } from '../onboardingStepCopy';
 import { ON_DEVICE_TRANSCRIPTION_SELECTABLE } from '../../../services/transcription/transcriberConfig';
 import { describeDefaultReminderSchedule } from '../../../services/reminderPreferences';
+import { RECORDING_MAX_DURATION_SEC } from '../../../services/recordingTakeLifecycle';
 
 // reminderPreferences reads AsyncStorage at module scope. onboardingStepCopy
 // deliberately does NOT import it — that coupling would drag storage into every
@@ -51,5 +52,17 @@ describe('First recording copy', () => {
     expect(stepCopyFor('first_recording').subCopy).toBe(
       "We'll start with the question you picked. Talk in your own words; there is no right length or answer.",
     );
+  });
+});
+
+// A take stops at RECORDING_MAX_DURATION_SEC (30 minutes), so the Record beat cannot promise an
+// hour (goodparts-y97; Nick approved the wording 2026-11-02).
+describe('How it works copy', () => {
+  const record = HOW_IT_WORKS_STEPS.find((step) => step.title === 'Record');
+
+  it('promises no longer a take than the recording cap allows', () => {
+    expect(RECORDING_MAX_DURATION_SEC).toBe(30 * 60);
+    expect(record?.desc).toBe('Talk freely, for a minute or half an hour.');
+    expect(record?.desc).not.toMatch(/or an hour/i);
   });
 });

@@ -22,7 +22,7 @@ control. A skip control appears once both consent cards are answered (GOO-1102).
 4. **What IFS is.** "There are no bad parts." A plain-language introduction to the
    model the whole app rests on — managers keep you organised, exiles hold old
    pain, firefighters react fast to protect you, and Self can lead them all.
-5. **How it works.** Four beats: record (a minute or an hour), transcribe (our transcription account is
+5. **How it works.** Four beats: record (a minute or half an hour), transcribe (our transcription account is
    opted out of model training, and we never use it to train AI), reflect (the app gently names the parts it hears),
    return (revisit them and get to know them over time).
 6. **Permissions.** Microphone is requested and marked required. Notifications

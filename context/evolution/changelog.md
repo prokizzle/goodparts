@@ -1,3 +1,13 @@
+## 2026-11-02 — The Record beat stops promising an hour (goodparts-y97)
+
+- Onboarding's "How it works" Record step offered up to an hour of talking. A take stops at
+  `RECORDING_MAX_DURATION_SEC`, 30 minutes, so the line now reads "Talk freely, for a minute or
+  half an hour." (Nick approved the wording on 2026-11-02). goodparts-xlw fixed the same claim in
+  the store screenshot caption; `feature-onboarding.md` follows. `onboardingStepCopy.test.ts` ties
+  the copy to the cap. goodparts-web's help articles never carried the claim, and its marketing
+  ban test already refuses it.
+- `src/` only, so OTA-safe: fingerprints unchanged (iOS c7099a3c, 226 sources; Android bdf17d66,
+  181), the live production runtimes.
 ## 2026-11-02 — The bind report names bind-session's two nonce refusals (goodparts-c4q)
 
 - bind-session (goodparts-6dg, v12) can answer 403 `nonce_missing` (R1: a raw nonce beside a
