@@ -7,6 +7,22 @@
   the code, no retry. No user-facing copy.
 - `src/` only, so OTA-safe: fingerprints unchanged (iOS c7099a3c, 226 sources; Android bdf17d66,
   181), the live production runtimes.
+## 2026-11-01 — Store screenshots lead with the curiosity loop (goodparts-xlw)
+
+- Apple Ads from 12 Oct to 1 Nov: 1,556 impressions, 21 taps, 3 installs (about 14% of taps
+  installed). The store page loses visitors after the tap, so the iPhone set now shows the loop
+  first: a question from the journal, answering by voice, then the parts that showed up. Parts,
+  one part over time, and insights follow.
+- New finals at 6.9-inch (1320 × 2868) and 6.5-inch (1242 × 2688), with their unedited captures,
+  in `docs/app-store/screenshots/1.0.4-curiosity-loop/`. Its README holds the frame list,
+  captions and provenance.
+- Captured from a 1.0.4 Release simulator build on a local stack with one synthetic account per
+  device. No production data or services were used.
+- `docs/app-store/release-checklist.md`: an image may add one headline band above one unedited
+  direct capture. Fake or edited UI, pasted device frames and non-iOS status bars stay banned. The
+  content order is now the curiosity loop. Nick decided both on 2026-11-01.
+- Frame 2 shows the real "OPENING MIC" state: the simulator had no microphone input (Nick's call).
+- Not uploaded. The App Store Connect upload follows once Nick has seen the finals.
 
 ## 2026-11-01 — On Android, the 3-day Play trial on Annual replaces the five free entries (goodparts-91h)
 

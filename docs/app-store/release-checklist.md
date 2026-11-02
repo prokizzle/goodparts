@@ -14,13 +14,27 @@ submission. A missing field is a **FAIL**, not an assumed pass.
 - [ ] **Device class:** GoodParts declares **iPhone only** (`ios.supportsTablet`
       is `false`); the approved set contains genuine captures for each iPhone
       bucket configured in ASC. iPad is out of scope for this product.
-- [ ] **Provenance:** every image is a direct capture from the GoodParts app on
-      a real device or iOS simulator. Marketing composites, pasted device
-      frames, and non-iOS status bars are not acceptable.
-- [ ] **Content:** the ordered set leads with voice journaling, private/cloud
-      transcription as currently shipped, parts detection, relationship or
-      pattern insights, and reflection prompts. No stale or unsupported claim
-      appears in-frame.
+- [ ] **Provenance:** every image is built from one direct capture of the
+      GoodParts app on a real device or iOS simulator. The capture is unedited:
+      nothing inside it is retouched, cropped, re-laid-out or redrawn, and it
+      keeps the real iOS status bar. Each image may add one headline band above
+      the capture: a plain background with a short headline and caption, and
+      nothing else. The whole capture may be scaled down evenly to make room
+      for the band. Fake or edited UI, pasted device frames and non-iOS status
+      bars are not acceptable. (Headline band allowed by Nick on 2026-11-01,
+      goodparts-xlw.)
+- [ ] **Content:** the ordered set follows the curiosity loop (Nick,
+      2026-11-01, goodparts-xlw):
+      1. a question from the journal next to voice journaling (Journal home);
+      2. answering it by voice (recording);
+      3. the entry: transcription as currently shipped, its reflection
+         question and the parts detected;
+      4. parts detection across entries (Parts tab);
+      5. one part over time (part detail);
+      6. pattern insights (Insights tab).
+
+      Every headline and caption must describe what the shipped build does.
+      No stale or unsupported claim appears in-frame or in a headline band.
 - [ ] **Storage:** the approved originals and the review record are attached
       to the release issue; the canonical repo pointer is
       `apps/goodparts/docs/app-store/` and the ASC version/locale/device-set
