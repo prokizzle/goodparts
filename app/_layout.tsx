@@ -62,6 +62,8 @@ import { SecurityNoticeFrame } from "../src/components/securityNotice/SecurityNo
 import {
   DELETE_REVIEW_OPTIONS,
   LAUNCH_EXIT_OPTIONS,
+  MORE_WAYS_SHEET_OPTIONS,
+  RELATIONSHIP_SHEET_OPTIONS,
 } from "../src/components/navigation/stackTransitions";
 import { AnalyticsClaimPrompt } from "../src/components/consent/AnalyticsClaimPrompt";
 
@@ -334,6 +336,13 @@ function RootLayout() {
                     <Stack.Screen
                       name="entry-delete-review"
                       options={DELETE_REVIEW_OPTIONS}
+                    />
+                    {/* Sheets as native form sheets (goodparts-i4h). Their callers keep a
+                    `visible` prop; src/components/sheets/sheetBridge.ts carries the props. */}
+                    <Stack.Screen name="more-ways" options={MORE_WAYS_SHEET_OPTIONS} />
+                    <Stack.Screen
+                      name="relationship-picker"
+                      options={RELATIONSHIP_SHEET_OPTIONS}
                     />
                     <Stack.Screen
                       name="part"

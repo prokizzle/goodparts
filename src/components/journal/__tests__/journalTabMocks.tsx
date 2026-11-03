@@ -67,12 +67,15 @@ export function resetHomeMocks() {
 export const journalTabModuleMocks = {
   sentry: () => ({ captureException: jest.fn() }),
   expoRouter: () => ({
-    useRouter: () => ({ push: mockPush, navigate: jest.fn(), replace: jest.fn() }),
+    // back and canGoBack, the focused screen and Stack.Screen serve the More ways sheet route
+    // (goodparts-i4h), which a test renders beside the tab.
+    useRouter: () => ({ push: mockPush, navigate: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true }),
     useIsFocused: () => mockHome.isFocused,
     useScrollToTop: () => undefined,
     // useScreenEntered: a parent stack whose push of the tabs ends at once, so home's cards are
     // on screen from the first render, as after a real slide-in.
     useNavigation: () => ({
+      isFocused: () => true,
       getParent: () => ({
         addListener: (_event: string, cb: (e: { data: { closing: boolean } }) => void) => {
           cb({ data: { closing: false } });
@@ -80,6 +83,7 @@ export const journalTabModuleMocks = {
         },
       }),
     }),
+    Stack: { Screen: () => null },
   }),
   themeContext: () => {
     const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
@@ -215,7 +219,11 @@ export const journalTabModuleMocks = {
     },
   }),
   // The More ways sheet pads its last row clear of the home indicator.
-  safeArea: () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }),
+  // SafeAreaView: the More ways sheet's content (goodparts-i4h).
+  safeArea: () => ({
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+    SafeAreaView: jest.requireActual('react-native').View,
+  }),
   // Nothing on home reads the Supabase config any more; mocked empty so importing it builds no client.
   supabaseConfig: () => ({}),
 };

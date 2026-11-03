@@ -1,7 +1,7 @@
 import React from 'react';
 import { Share } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { ContentMenu } from '../ContentMenu';
+import { ContentMenuPanel as ContentMenu } from '../ContentMenuPanel';
 import type { CopyableField } from '../../services/contentActions';
 
 // GOO-787: an unsent letter's entry menu offers copy only. The share row is what the letter's

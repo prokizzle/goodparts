@@ -19,6 +19,31 @@
 - Timing curves only (DESIGN.md: no springs). Under Reduce Motion, and while the setting is still
   unknown, every new move is instant (`timingUnlessReduced`).
 - `src/` and `app/` only, so OTA-safe. Fingerprint unchanged.
+## 2026-11-03 — Native sheets and the native overflow menu (goodparts-i4h)
+
+- More ways to begin and the relationship picker are native form sheets instead of faded-in
+  Modals. Each is a stack route (`app/more-ways.tsx`, `app/relationship-picker.tsx`) with a
+  grabber, detents and swipe to dismiss. More ways fits its rows. The picker opens at 60% and drags
+  to full. Options are in `src/components/navigation/stackTransitions.ts`.
+- A route cannot carry closures or live state through its URL. So `src/components/sheets/sheetBridge.ts`
+  holds the caller's props in a zustand store. The caller keeps its `visible` API. The route
+  (`useSheetRouteHost`) clears the entry before it leaves, so the caller hears exactly one callback.
+  A choice's callback runs after the sheet has left, so a pushed screen lands under it, not inside it.
+  A swipe down calls `onDismiss`. A route opened with no entry, as by a deep link, goes back or home.
+- The GOO-977 focus trap and return are kept: the sheet content keeps `accessibilityViewIsModal`
+  and the escape gesture, and focus returns to the trigger on close. A VoiceOver pass is pending
+  on TestFlight.
+- The ellipsis menu (GOO-366) on iOS is a native pull-down from `@expo/ui/swift-ui`
+  (`ContentMenu.ios.tsx`), with the system destructive style and dividers between groups. Android keeps the bottom panel (`ContentMenuPanel.tsx`). What the menu offers and every
+  accessible name come from `contentMenuModel.ts`, shared by both, so they cannot drift.
+- The sheets measure their home-indicator inset with a bottom-edge `SafeAreaView` instead of
+  adding the window inset. A sheet floating clear of it (iOS 26) gets none, so no doubled gap. A
+  sheet on the bottom edge (iOS 18, the full detent, Android) gets the inset.
+- Scroll views in the sheets and the panel no longer bounce when their content fits (MOT-13).
+- DepthConsentSheet is unchanged. It is the consent sheet Nick signed off (GOO-978, GOO-711), and a
+  consent surface does not change shape for HIG polish.
+- No new native dependency: `@expo/ui` was already installed. `src/` and `app/` only, so OTA-safe:
+  fingerprints unchanged (iOS 5a11c0d4, 226 sources; Android 195fb26a, 181).
 ## 2026-11-03 — Navigation fixes: back labels, tab reselect, splash gate (goodparts-avw)
 
 - Back labels come from navigation state, not a literal. `useBackLabel()` in

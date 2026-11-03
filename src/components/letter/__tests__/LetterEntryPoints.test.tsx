@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { MoreWaysToBegin } from '../../journal/moreWays/MoreWaysToBegin';
+import MoreWaysSheetRoute from '../../../../app/more-ways';
 import { MORE_WAYS_COPY } from '../../journal/moreWays/moreWaysEntries';
 import { LetterButton } from '../LetterButton';
 import { LetterTag } from '../LetterTag';
@@ -14,8 +15,17 @@ import { LETTER_COPY } from '../letterCopy';
 const mockPush = jest.fn();
 let mockStore: Record<string, unknown> = { parts: [], mentions: [] };
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
-jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+// The More ways sheet is a route since goodparts-i4h; back, canGoBack, the focused screen and
+// Stack.Screen serve it.
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: mockPush, back: jest.fn(), canGoBack: () => true, replace: jest.fn() }),
+  useNavigation: () => ({ isFocused: () => true }),
+  Stack: { Screen: () => null },
+}));
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  SafeAreaView: jest.requireActual('react-native').View,
+}));
 jest.mock('../../../supabase/config', () => ({}));
 jest.mock('../../../store/journalStore', () => ({
   useJournalStore: (selector: (s: unknown) => unknown) => selector(mockStore),
@@ -34,8 +44,16 @@ beforeEach(() => {
 
 describe('the letter entry on home', () => {
   it('opens a new letter from the More ways sheet', async () => {
-    await render(<MoreWaysToBegin />);
+    // The sheet is a route since goodparts-i4h: mount it once pushed, as the stack would.
+    const tree = (pushed: boolean) => (
+      <>
+        <MoreWaysToBegin />
+        {pushed ? <MoreWaysSheetRoute /> : null}
+      </>
+    );
+    const view = await render(tree(false));
     await fireEvent.press(screen.getByRole('button', { name: MORE_WAYS_COPY.trigger }));
+    await view.rerender(tree(true));
     const row = screen.getByRole('button', { name: LETTER_COPY.entryAction });
     expect(row.props.accessibilityHint).toBe(LETTER_COPY.entryHint);
     expect(screen.getByText(LETTER_COPY.entryHint)).toBeTruthy();

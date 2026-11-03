@@ -16,6 +16,8 @@ jest.mock('../../../theme/ThemeContext', () => {
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
 jest.mock('../../primitives/confirmDestructive', () => ({ confirmDestructive: jest.fn() }));
 // The real ContentMenu renders here, so its trigger label is the one the app ships.
+// Jest resolves the iOS menu; the native pull-down is stood in for (goodparts-i4h).
+jest.mock('@expo/ui/swift-ui', () => require('../../__tests__/swiftUiMenuMock').swiftUiMenuMock());
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));

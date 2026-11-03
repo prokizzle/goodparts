@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { HitTarget } from '../../../design-tokens/spacing';
 import { confirmDestructive } from '../../primitives/confirmDestructive';
 import JournalTab from '../../../../app/(tabs)/journal';
+import MoreWaysSheetRoute from '../../../../app/more-ways';
 import { hasSeenFirstCompletion, markFirstCompletionSeen } from '../../../services/firstCompletionSeen';
 import { IDLE_RECORDING, mockBeginRecord, mockHome, mockPush, mockRefreshPermission, refuseStart } from './journalTabMocks';
 import {
@@ -646,9 +647,18 @@ describe('more ways to begin', () => {
 
   it('opens the sheet and each entry reaches its screen without the microphone', async () => {
     mockHome.askJournal = true;
-    await render(<JournalTab />);
+    // The sheet is its own route since goodparts-i4h: mount it above the tab once pushed, as the
+    // stack would.
+    const tree = (pushed: boolean) => (
+      <>
+        <JournalTab />
+        {pushed ? <MoreWaysSheetRoute /> : null}
+      </>
+    );
+    const view = await render(tree(false));
 
     await fireEvent.press(screen.getByRole('button', { name: MORE }));
+    await view.rerender(tree(true));
     expect(screen.getByRole('button', { name: ASK })).toBeTruthy();
     expect(screen.getByRole('button', { name: LETTER })).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: FIND_CALM }));

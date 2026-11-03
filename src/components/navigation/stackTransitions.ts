@@ -23,3 +23,30 @@ export const DELETE_REVIEW_OPTIONS: Readonly<NativeStackNavigationOptions> = {
   animation: 'slide_from_bottom',
   gestureDirection: 'vertical',
 };
+
+/**
+ * The app's sheets as native form sheets (goodparts-i4h, HIG-10, MOT-05): they rise from the
+ * bottom, show a grabber, settle at their detents and close on a swipe down. They used to be
+ * transparent Modals that faded in place.
+ */
+const FORM_SHEET_BASE: Readonly<NativeStackNavigationOptions> = {
+  presentation: 'formSheet',
+  sheetGrabberVisible: true,
+  sheetCornerRadius: 24,
+};
+
+/** "More ways to begin": a few rows, so the sheet is as tall as they are. */
+export const MORE_WAYS_SHEET_OPTIONS: Readonly<NativeStackNavigationOptions> = {
+  ...FORM_SHEET_BASE,
+  sheetAllowedDetents: 'fitToContents',
+};
+
+/**
+ * The relationship picker: ten options and a text field. It opens at 60% and drags to full
+ * height, which is also where it goes while the keyboard is up.
+ */
+export const RELATIONSHIP_SHEET_OPTIONS: Readonly<NativeStackNavigationOptions> = {
+  ...FORM_SHEET_BASE,
+  sheetAllowedDetents: [0.6, 1],
+  sheetExpandsWhenScrolledToEdge: true,
+};

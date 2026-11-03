@@ -17,7 +17,10 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 'm1' }),
   useRouter: () => ({ push: mockPush, back: mockBack, replace: mockReplace }),
 }));
-jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  SafeAreaView: jest.requireActual('react-native').View,
+}));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
 jest.mock('../../../theme/ThemeContext', () => {
   const { makeTypography } = jest.requireActual('../../../design-tokens/typography');

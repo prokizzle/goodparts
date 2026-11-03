@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActiveOpacity } from '../../design-tokens/interaction';
-import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
+import { HitTarget, Spacing } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 import { GoodPartsIcon } from '../GoodPartsIcon';
+import { useSheetRoute } from '../sheets/sheetBridge';
 import { RELATIONSHIP_OPTIONS, relationshipLabel } from './relationshipOptions';
 
 interface RelationshipPickerProps {
@@ -23,60 +25,74 @@ interface RelationshipPickerProps {
   notice?: ReactNode;
 }
 
-/** GOO-457: correct a detected relationship. Sheet chrome mirrors ContentMenu
- *  (scrim + overlay tokens, tap-outside closes, inner press-swallower); the
- *  options are radios; "something else" is free text because the DB column is.
- *  Selecting hands the field to the user; Clear returns it to the model. */
-export function RelationshipPicker({ visible, personName, current, onSelect, onClose, blocked = false, notice }: RelationshipPickerProps) {
+/** What the relationship-picker route renders from: the picker's props without `visible`. */
+export type RelationshipPickerEntry = Omit<RelationshipPickerProps, 'visible' | 'onClose'> & {
+  onDismiss: () => void;
+};
+
+/** The relationship-picker route (app/relationship-picker.tsx), a formSheet in the root Stack. */
+export const RELATIONSHIP_PICKER_HREF = '/relationship-picker';
+
+/** GOO-457: correct a detected relationship. A native formSheet route since goodparts-i4h: it
+ *  rises, opens at 60% and drags to full height, and a swipe down closes it. Mention detail keeps
+ *  this `visible` API; the sheet bridge carries the props, including the live hold and its note.
+ *  `onSelect` runs once the sheet has gone. */
+export function RelationshipPicker({ visible, onClose, ...rest }: RelationshipPickerProps) {
+  const router = useRouter();
+  useSheetRoute<RelationshipPickerEntry>(
+    'relationship-picker',
+    RELATIONSHIP_PICKER_HREF,
+    visible,
+    { ...rest, onDismiss: onClose },
+    router.push,
+  );
+  return null;
+}
+
+type RelationshipPickerContentProps = Omit<RelationshipPickerEntry, 'onDismiss'> & {
+  onClose: () => void;
+};
+
+/** The picker itself, rendered by the route inside the native sheet. The options are radios;
+ *  "something else" is free text because the DB column is. Selecting hands the field to the
+ *  user; Clear returns it to the model. A draft lives only as long as the sheet: a dismissal drops
+ *  it, since stale text reappearing on the next open reads as a bug (review catch on #298). */
+export function RelationshipPickerContent({
+  personName,
+  current,
+  onSelect,
+  onClose,
+  blocked = false,
+  notice,
+}: RelationshipPickerContentProps) {
   const { colors, type } = useTheme();
-  const insets = useSafeAreaInsets();
-  const styles = makeStyles(colors);
   const [custom, setCustom] = useState('');
 
   const commit = (value: string | null) => {
     if (blocked) return;
-    setCustom('');
     onSelect(value);
   };
 
-  // Dismissing without choosing also drops the draft — stale text reappearing
-  // on the next open reads as a bug (review catch on #298).
-  const close = () => {
-    setCustom('');
-    onClose();
-  };
-
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
-      {/* The "Something else…" row is a TextInput at the bottom of the sheet, and under
-          edge-to-edge Android adjustResize no longer resizes modal content (RN forces
-          modals edge-to-edge at the host level) — without this the keyboard covers the
-          field while typing (GOO-493). `padding` behaves on both platforms. */}
-      <KeyboardAvoidingView style={styles.flex} behavior="padding">
-        {/* goodparts-rmr (A11Y-02): the backdrop is a sibling of the sheet, a tap target for
-            sighted users only. VoiceOver stays inside the modal sheet and closes it with the
-            escape gesture; the Modal holds TalkBack, where the back action closes it. */}
-        <Pressable
-          testID="relationship-picker-backdrop"
-          style={styles.backdrop}
-          onPress={close}
-          accessible={false}
-          importantForAccessibility="no"
-        />
-          {/* Bottom inset added at render, mirroring ContentMenu: the sheet sits on the
-              screen edge, and under edge-to-edge the last row otherwise lands under the
-              home indicator / 3-button nav scrim. */}
-          <View
-            testID="relationship-picker-sheet"
-            accessibilityViewIsModal
-            onAccessibilityEscape={close}
-            style={[styles.sheet, { paddingBottom: styles.sheet.paddingVertical + insets.bottom }]}
-          >
+    // The "Something else…" row is a TextInput at the bottom of the sheet; this keeps it above
+    // the keyboard (GOO-493). `padding` behaves on both platforms.
+    <KeyboardAvoidingView style={styles.flex} behavior="padding">
+      {/* goodparts-rmr (A11Y-02): the sheet is modal to VoiceOver and closes on the escape
+          gesture. The native sheet replaced the scrim backdrop: a swipe down closes it. The
+          bottom inset is measured: none while the sheet floats clear of the home indicator. */}
+      <SafeAreaView
+        edges={['bottom']}
+        testID="relationship-picker-sheet"
+        accessibilityViewIsModal
+        onAccessibilityEscape={onClose}
+        style={styles.sheet}
+      >
           <Text style={[type.sectionEyebrow, styles.heading, { color: colors.textSecondary }]} numberOfLines={2}>
             {`How do you know ${personName}?`}
           </Text>
           {notice}
-          <ScrollView bounces={false}>
+          {/* Bounces only when it overflows (MOT-13). */}
+          <ScrollView alwaysBounceVertical={false}>
             {RELATIONSHIP_OPTIONS.map((option) => {
               const selected = current?.toLowerCase() === option;
               return (
@@ -131,55 +147,43 @@ export function RelationshipPicker({ visible, personName, current, onSelect, onC
               </TouchableOpacity>
             ) : null}
           </ScrollView>
-          </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      </SafeAreaView>
+    </KeyboardAvoidingView>
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
-  StyleSheet.create({
-    // Anchors the sheet to the bottom; the backdrop fills the screen behind it.
-    flex: { flex: 1, justifyContent: 'flex-end' },
-    backdrop: {
-      position: 'absolute',
-      top: 0,
-      right: 0,
-      bottom: 0,
-      left: 0,
-      backgroundColor: colors.scrim,
-    },
-    sheet: {
-      backgroundColor: colors.surfaceOverlay,
-      borderTopLeftRadius: Radius.xl,
-      borderTopRightRadius: Radius.xl,
-      paddingVertical: Spacing.md,
-      paddingHorizontal: Spacing.xl,
-      maxHeight: '60%',
-    },
-    heading: { paddingVertical: Spacing.sm },
-    held: { opacity: 0.4 },
-    row: {
-      minHeight: HitTarget,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-    },
-    customRow: {
-      minHeight: HitTarget,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: Spacing.md,
-    },
-    customInput: {
-      flex: 1,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      paddingVertical: Spacing.sm,
-    },
-    saveCustom: {
-      minHeight: HitTarget,
-      minWidth: HitTarget,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-  });
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  // The native sheet draws the surface, corners and grabber (goodparts-i4h); GOO-442's
+  // modal-panel fill is set on the route's content style.
+  sheet: {
+    flex: 1,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.xl,
+  },
+  heading: { paddingVertical: Spacing.sm },
+  held: { opacity: 0.4 },
+  row: {
+    minHeight: HitTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  customRow: {
+    minHeight: HitTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  customInput: {
+    flex: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: Spacing.sm,
+  },
+  saveCustom: {
+    minHeight: HitTarget,
+    minWidth: HitTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

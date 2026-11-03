@@ -1,7 +1,9 @@
 import { StyleSheet } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
-import { HitTarget } from '../../../../design-tokens/spacing';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { HitTarget, Spacing } from '../../../../design-tokens/spacing';
 import { MoreWaysToBegin } from '../MoreWaysToBegin';
+import MoreWaysSheetRoute from '../../../../../app/more-ways';
+import { SheetHarness, sheetNav } from '../../../sheets/__tests__/sheetHarness';
 import { MORE_WAYS_COPY } from '../moreWaysEntries';
 import { SELF_FINDING_COPY } from '../../../selfFinding/selfFindingCopy';
 import { RECALL_COPY } from '../../../recall/recallCopy';
@@ -9,13 +11,16 @@ import { LETTER_COPY } from '../../../letter/letterCopy';
 
 // GOO-977: home's one quiet row for the ways to begin that are not a recording, and the sheet it
 // opens. The sheet holds screen-reader focus while open and hands it back to the row on dismiss.
+// Since goodparts-i4h the sheet is a native formSheet route; the harness stands in for the stack.
 
-const mockPush = jest.fn();
 const mockFocusLater = jest.fn((_ref: { current: unknown }) => () => {});
 const mockFlags = { askJournal: true };
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
-jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }) }));
+jest.mock('expo-router', () => require('../../../sheets/__tests__/sheetHarness').sheetRouterModule());
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }),
+  SafeAreaView: jest.requireActual('react-native').View,
+}));
 jest.mock('../../../recall/askJournalFlag', () => ({
   get ASK_JOURNAL_ENABLED() {
     return mockFlags.askJournal;
@@ -37,14 +42,23 @@ jest.mock('../../../GoodPartsIcon', () => {
 const trigger = () => screen.getByRole('button', { name: MORE_WAYS_COPY.trigger });
 const lastFocusTarget = () => mockFocusLater.mock.calls.at(-1)?.[0].current;
 
+const ROUTES = { '/more-ways': MoreWaysSheetRoute };
+const renderRow = () =>
+  render(
+    <SheetHarness routes={ROUTES}>
+      <MoreWaysToBegin />
+    </SheetHarness>,
+  );
+
 beforeEach(() => {
   jest.clearAllMocks();
+  sheetNav.reset();
   mockFlags.askJournal = true;
 });
 
 describe('MoreWaysToBegin', () => {
   it('is one quiet row, at least a hit target tall, with a trailing chevron', async () => {
-    await render(<MoreWaysToBegin />);
+    await renderRow();
 
     const row = trigger();
     expect(StyleSheet.flatten(row.props.style).minHeight).toBeGreaterThanOrEqual(HitTarget);
@@ -56,7 +70,7 @@ describe('MoreWaysToBegin', () => {
   });
 
   it('opens a sheet listing each entry with its icon, title and hint as visible text', async () => {
-    await render(<MoreWaysToBegin />);
+    await renderRow();
     await fireEvent.press(trigger());
 
     for (const [title, hint, icon] of [
@@ -75,7 +89,7 @@ describe('MoreWaysToBegin', () => {
   });
 
   it('marks the sheet modal and moves focus to its heading when it opens', async () => {
-    await render(<MoreWaysToBegin />);
+    await renderRow();
     await fireEvent.press(trigger());
 
     expect(screen.getByRole('header', { name: MORE_WAYS_COPY.trigger })).toBeTruthy();
@@ -84,52 +98,65 @@ describe('MoreWaysToBegin', () => {
     expect(lastFocusTarget()).toBeTruthy();
   });
 
-  it('bounds the sheet and scrolls its options, so large text never hides one or Close', async () => {
-    await render(<MoreWaysToBegin />);
+  it('opens as the formSheet route, and scrolls its options, so large text never hides one or Close', async () => {
+    await renderRow();
     await fireEvent.press(trigger());
 
-    const sheet = StyleSheet.flatten(screen.getByTestId('more-ways-sheet').props.style);
-    expect(sheet.maxHeight).toBe('80%');
+    expect(sheetNav.pushed).toEqual(['/more-ways']);
     const scroll = screen.getByTestId('more-ways-options');
     expect(scroll.type).toBe('RCTScrollView');
+    // Bounces only when the options overflow (MOT-13).
+    expect(scroll.props.alwaysBounceVertical).toBe(false);
     // Close lives in the fixed header, outside the scroll area.
     expect(screen.getByRole('button', { name: MORE_WAYS_COPY.close })).toBeTruthy();
   });
 
-  it('keeps the sheet clear of the home indicator', async () => {
-    await render(<MoreWaysToBegin />);
+  // With large text the rows can outgrow the screen; the capped sheet then scrolls its list
+  // rather than clipping the last options.
+  it('lets the options shrink to a capped sheet and scroll', async () => {
+    await renderRow();
+    await fireEvent.press(trigger());
+
+    expect(StyleSheet.flatten(screen.getByTestId('more-ways-sheet').props.style).flexShrink).toBe(1);
+    expect(StyleSheet.flatten(screen.getByTestId('more-ways-options').props.style).flexShrink).toBe(1);
+  });
+
+  // The home-indicator inset comes from the sheet's SafeAreaView, which measures the real overlap
+  // (none while an iOS 26 sheet floats clear of it); the style adds only the design padding.
+  it('pads its last row by the design spacing and leaves the inset to the safe area', async () => {
+    await renderRow();
     await fireEvent.press(trigger());
 
     const sheet = StyleSheet.flatten(screen.getByTestId('more-ways-sheet').props.style);
-    expect(sheet.paddingBottom).toBeGreaterThanOrEqual(34);
+    expect(sheet.paddingBottom).toBe(Spacing.lg);
   });
 
-  it.each([
-    ['the close button', () => screen.getByRole('button', { name: MORE_WAYS_COPY.close })],
-    // Hidden from screen readers on purpose (Close is the accessible way out), so the query has
-    // to include hidden elements.
-    ['the backdrop', () => screen.getByTestId('more-ways-backdrop', { includeHiddenElements: true })],
-  ])('closes from %s and returns focus to the row', async (_how, control) => {
-    await render(<MoreWaysToBegin />);
+  it('closes from the close button and returns focus to the row', async () => {
+    await renderRow();
     await fireEvent.press(trigger());
     const headingNode = lastFocusTarget();
 
-    await fireEvent.press(control());
+    await fireEvent.press(screen.getByRole('button', { name: MORE_WAYS_COPY.close }));
 
+    expect(sheetNav.stack).toEqual(['/']);
     expect(screen.queryByText(SELF_FINDING_COPY.entryHint)).toBeNull();
     expect(mockFocusLater).toHaveBeenCalledTimes(2);
     expect(lastFocusTarget()).not.toBe(headingNode);
     expect(lastFocusTarget()).toBeTruthy();
   });
 
-  it('closes on the platform back action and returns focus to the row', async () => {
-    await render(<MoreWaysToBegin />);
+  // The system sheet's own ways out: a swipe down, and the platform back action.
+  it('closes on a swipe down and returns focus to the row', async () => {
+    await renderRow();
     await fireEvent.press(trigger());
 
-    await fireEvent(screen.getByTestId('more-ways-modal'), 'requestClose');
+    await act(() => sheetNav.swipeDown());
 
     expect(screen.queryByText(SELF_FINDING_COPY.entryHint)).toBeNull();
     expect(mockFocusLater).toHaveBeenCalledTimes(2);
+    // Opening again works: the bridge was left clean.
+    await fireEvent.press(trigger());
+    expect(screen.getByText(SELF_FINDING_COPY.entryHint)).toBeTruthy();
   });
 
   it.each([
@@ -137,12 +164,14 @@ describe('MoreWaysToBegin', () => {
     [RECALL_COPY.askRowLabel, '/ask'],
     [LETTER_COPY.entryAction, '/letter'],
   ])('opens %s, leaving focus to the screen it pushes', async (title, route) => {
-    await render(<MoreWaysToBegin />);
+    await renderRow();
     await fireEvent.press(trigger());
 
     await fireEvent.press(screen.getByRole('button', { name: title }));
 
-    expect(mockPush).toHaveBeenCalledWith(route);
+    // The sheet goes first, so the screen lands on the stack, not inside the sheet.
+    expect(sheetNav.pushed).toEqual(['/more-ways', route]);
+    expect(sheetNav.stack).toEqual(['/', route]);
     expect(screen.queryByText(SELF_FINDING_COPY.entryHint)).toBeNull();
     // Only the heading's focus move on open: the pushed screen takes focus, not the row behind it.
     expect(mockFocusLater).toHaveBeenCalledTimes(1);
@@ -150,7 +179,7 @@ describe('MoreWaysToBegin', () => {
 
   it('leaves ask your journal out while its flag is off', async () => {
     mockFlags.askJournal = false;
-    await render(<MoreWaysToBegin />);
+    await renderRow();
     await fireEvent.press(trigger());
 
     expect(screen.queryByText(RECALL_COPY.askRowLabel)).toBeNull();
