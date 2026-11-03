@@ -134,8 +134,9 @@ describe('deleteAccountCopy — whole-account scope (GOO-849)', () => {
     expect(named.map((app) => app.app)).toEqual(['GoodParts', 'Simple Rituals']);
   });
 
-  it('leaves out the anonymous-only apps, which cannot share a GoodParts account', () => {
-    expect(unnamed.map((app) => app.app)).toEqual(['BecomingOne', 'Shanks Awareness Training']);
+  it('leaves out the apps that keep nothing in the GoodParts account', () => {
+    // BecomingOne and Shanks are anonymous-only; The Roster keeps its journal on the phone (goodparts-uxd).
+    expect(unnamed.map((app) => app.app)).toEqual(['BecomingOne', 'Shanks Awareness Training', 'The Roster']);
     for (const app of unnamed) {
       expect(dialogMessage).not.toContain(app.app);
     }
