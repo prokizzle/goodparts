@@ -16,6 +16,8 @@ let mockId = 'entry-5';
 let mockFocused = true;
 
 jest.mock('expo-router', () => ({
+  useRootNavigationState: () => undefined,
+  useRoute: () => ({ key: 'route-1', name: '[id]' }),
   useLocalSearchParams: () => ({ id: mockId }),
   useRouter: () => ({ push: mockPush, back: mockBack, replace: jest.fn() }),
   useIsFocused: () => mockFocused,

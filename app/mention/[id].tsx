@@ -1,3 +1,4 @@
+import { useBackLabel } from '../../src/components/navigation/backLabel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, View, Text, TouchableOpacity, StyleSheet, TextInput, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -74,6 +75,8 @@ const RENAME_SLOP = hitSlopToReach(HitTarget, 18);
 export default function MentionDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  // goodparts-avw: names the tab Back returns to, or none; goodparts-qzz replaces it with the native header.
+  const back = useBackLabel();
   const insets = useSafeAreaInsets();
   const { colors, type } = useTheme();
   const styles = useMemo(() => makeStyles(colors, type), [colors, type]);
@@ -374,10 +377,10 @@ export default function MentionDetail() {
           onPress={() => router.back()}
           style={styles.backBtn}
           accessibilityRole="button"
-          accessibilityLabel="Go back to Mentions"
+          accessibilityLabel={back.accessibilityLabel}
         >
           <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
-          <Text style={styles.backText}>Mentions</Text>
+          {back.label ? <Text style={styles.backText}>{back.label}</Text> : null}
         </TouchableOpacity>
         <ContentMenu
           fields={mentionFields(mention)}
@@ -643,7 +646,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
       paddingTop: Spacing.sm,
       paddingBottom: Spacing.xs,
     },
-    backBtn: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, paddingVertical: Spacing.xs, paddingRight: Spacing.md, alignSelf: 'flex-start', minHeight: HitTarget, justifyContent: 'center' },
+    backBtn: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, paddingVertical: Spacing.xs, paddingRight: Spacing.md, alignSelf: 'flex-start', minHeight: HitTarget, minWidth: HitTarget, justifyContent: 'center' },
     backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
     body: { paddingHorizontal: Spacing.screenHorizontal },
     hero: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingTop: Spacing.xs },

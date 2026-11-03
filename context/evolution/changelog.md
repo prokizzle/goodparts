@@ -1,3 +1,24 @@
+## 2026-11-03 — Navigation fixes: back labels, tab reselect, splash gate (goodparts-avw)
+
+- Back labels come from navigation state, not a literal. `useBackLabel()` in
+  `src/components/navigation/backLabel.ts` names the tab that Back returns to (Journal, Parts,
+  Mentions or Insights). If Back returns anywhere else, it shows a bare chevron that VoiceOver reads
+  as "Back". Entry, part, mention and insight detail use it. They used to say "Journal" even when
+  Back went to a part or an insight. goodparts-qzz moves these screens to native headers and
+  deletes the file and its four call sites.
+- Tapping the current tab scrolls it to the top. Each tab screen's ScrollView uses
+  `useTabScrollToTop()`. The iOS TabView now runs uncontrolled, so a reselect reaches
+  `onSelectionChange`, because a controlled `selection` drops a same-value set. When JS changes
+  the tab itself, the TabView remounts on the new selection.
+- The iOS tab bar height comes from the safe area: 54 plus the bottom inset. A Face ID iPhone
+  keeps its 88. A home-button iPhone loses the empty 34pt band.
+- Leaving the splash for Home or onboarding fades (200ms) instead of pushing. The delete review
+  rises from the bottom and now leaves downward, and a swipe down dismisses it
+  (`src/components/navigation/stackTransitions.ts`).
+- Nick approved this on 2026-11-03: the 1.4s splash hold runs only on a first launch before
+  onboarding. A returning person and anyone with Reduce Motion on go straight to Home or
+  onboarding (`launchSplashHoldMs`). The hold still runs at most once per process (GOO-1108).
+- `src/` and `app/` only, so OTA-safe.
 ## 2026-11-03 — No empty band above iOS page sheets (goodparts-acg)
 
 - `modalTopInset(windowTop, presentation, os)` in `src/components/primitives/modalTopInset.ts`

@@ -12,6 +12,8 @@ import { CONSENT_ROW_LABEL } from '../../consent/consentToggleCopy';
 const mockBack = jest.fn();
 let mockIdentity = { uid: 'u1', epoch: 1 };
 jest.mock('expo-router', () => ({
+  useRootNavigationState: () => undefined,
+  useRoute: () => ({ key: 'route-1', name: '[id]' }),
   useLocalSearchParams: () => ({ id: 'a' }),
   useRouter: () => ({ back: mockBack }),
 }));

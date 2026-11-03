@@ -2,17 +2,20 @@ import { Redirect } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { hasCompletedOnboarding } from '../src/services/onboardingState';
 import { SplashScreen } from '../src/components/SplashScreen';
-import { takeLaunchSplashMs } from '../src/services/launchSplash';
+import { launchSplashHoldMs, takeFirstLaunchShowing } from '../src/services/launchSplash';
+import { useReduceMotionLive } from '../src/hooks/useReduceMotionLive';
 
-// The animated splash is held at launch so the moment is seen, even though the onboarding check
-// resolves near-instantly. Redirect happens once BOTH the destination is known and the hold has
-// elapsed. Only the first showing in a process holds it: App lock's unlock remounts the Stack here
-// to check onboarding again (GOO-1108).
+// The splash shows while the onboarding check resolves, which is near-instant. Only a first launch
+// before onboarding holds it, so the moment is seen; a returning person and anyone with Reduce
+// Motion on go straight through (goodparts-avw; launchSplashHoldMs). Only the first showing in a
+// process can hold it: App lock's unlock remounts the Stack here to check onboarding again
+// (GOO-1108).
 
 export default function IndexRoute() {
   const [target, setTarget] = useState<'onboarding' | 'journal' | null>(null);
-  const [holdMs] = useState(takeLaunchSplashMs);
-  const [minElapsed, setMinElapsed] = useState(holdMs === 0);
+  const [firstShowing] = useState(takeFirstLaunchShowing);
+  const reduceMotion = useReduceMotionLive();
+  const [held, setHeld] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -23,15 +26,21 @@ export default function IndexRoute() {
       .catch(() => {
         if (!cancelled) setTarget('onboarding');
       });
-    const timer = setTimeout(() => {
-      if (!cancelled) setMinElapsed(true);
-    }, holdMs);
     return () => {
       cancelled = true;
-      clearTimeout(timer);
     };
+  }, []);
+
+  const holdMs = target
+    ? launchSplashHoldMs({ firstShowing, onboardingComplete: target === 'journal', reduceMotion })
+    : null;
+
+  useEffect(() => {
+    if (!holdMs) return;
+    const timer = setTimeout(() => setHeld(true), holdMs);
+    return () => clearTimeout(timer);
   }, [holdMs]);
 
-  if (!target || !minElapsed) return <SplashScreen />;
+  if (holdMs === null || (holdMs > 0 && !held)) return <SplashScreen />;
   return <Redirect href={target === 'journal' ? '/journal' : '/onboarding'} />;
 }

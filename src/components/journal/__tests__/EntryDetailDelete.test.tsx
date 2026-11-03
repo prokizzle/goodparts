@@ -27,6 +27,8 @@ let mockPersonDeleteUnavailable = false;
 const mockCollectionWithdrawnFor = jest.fn(async (_uid: string | null) => false);
 
 jest.mock('expo-router', () => ({
+  useRootNavigationState: () => undefined,
+  useRoute: () => ({ key: 'route-1', name: '[id]' }),
   useLocalSearchParams: () => ({ id: 'entry-1' }),
   useRouter: () => ({ push: mockPush, back: mockBack, replace: jest.fn() }),
   useIsFocused: () => mockFocused,

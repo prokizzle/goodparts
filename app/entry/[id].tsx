@@ -1,3 +1,4 @@
+import { useBackLabel } from '../../src/components/navigation/backLabel';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
@@ -67,6 +68,8 @@ export default function EntryDetail() {
   const styles = makeStyles(colors);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  // goodparts-avw: names the tab Back returns to, or none; goodparts-qzz replaces it with the native header.
+  const back = useBackLabel();
   const insets = useSafeAreaInsets();
 
   // The feed's page first, then an entry this screen read by id because the feed has not paged it
@@ -412,10 +415,10 @@ export default function EntryDetail() {
           onPress={() => router.back()}
           style={styles.backBtn}
           accessibilityRole="button"
-          accessibilityLabel="Go back to Journal"
+          accessibilityLabel={back.accessibilityLabel}
         >
           <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
-          <Text style={styles.backText}>Journal</Text>
+          {back.label ? <Text style={styles.backText}>{back.label}</Text> : null}
         </TouchableOpacity>
         <View style={[styles.statusBadge, { backgroundColor: badge.color + '22' }]}>
           <Text style={[styles.statusBadgeText, { color: badge.color }]}>{badge.label}</Text>
@@ -615,6 +618,8 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     paddingVertical: Spacing.xs,
     paddingRight: Spacing.md,
     minHeight: HitTarget,
+    // With no label, the bare chevron (goodparts-avw) keeps a full-width target.
+    minWidth: HitTarget,
     justifyContent: 'center',
     flexDirection: 'row',
     alignItems: 'center',

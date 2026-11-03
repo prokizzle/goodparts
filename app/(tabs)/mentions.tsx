@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
 import { useIsFocused, useRouter } from 'expo-router';
+import { useTabScrollToTop } from '../../src/components/navigation/useTabScrollToTop';
 import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
 import { mentionSubtypeLabel } from '../../src/components/mention/mentionLabel';
@@ -22,6 +23,8 @@ export default function MentionsTab() {
   // Tracks the peek region's height, so a transcribing strip cannot draw over the
   // first rows of this screen (GOO-368).
   const topOffset = useAppTopBarContentOffset();
+  // A tap on this tab while it is in view scrolls it to the top (goodparts-avw).
+  const scrollRef = useTabScrollToTop();
   const router = useRouter();
   // Only the tab in view speaks a load error (CollectionStateView).
   const isFocused = useIsFocused();
@@ -39,7 +42,7 @@ export default function MentionsTab() {
   const countKnown = mentions.length > 0 || (!isLoading && !error);
   const retry = () => { void useJournalStore.getState().initialize(); };
   return (
-    <ScrollView contentContainerStyle={{ paddingTop: topOffset + Spacing.sm, paddingBottom: TAB_BAR_CLEARANCE }} style={{ backgroundColor: colors.background }}>
+    <ScrollView ref={scrollRef} contentContainerStyle={{ paddingTop: topOffset + Spacing.sm, paddingBottom: TAB_BAR_CLEARANCE }} style={{ backgroundColor: colors.background }}>
       <View style={styles.header}>
         <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>MENTIONS</Text>
         {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation

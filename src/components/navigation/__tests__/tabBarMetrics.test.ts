@@ -13,7 +13,7 @@ describe('TAB_BAR_HEIGHT', () => {
   // the corresponding bar silently resized.
   it('matches each platform variant as-shipped', () => {
     expect(TAB_BAR_HEIGHT.base).toBe(68);
-    expect(TAB_BAR_HEIGHT.ios).toBe(88);
+    expect(TAB_BAR_HEIGHT.ios).toBe(54);
     // GOO-924: Material 3 NavigationBar's container height, not the old segmented row's 72.
     // A host shorter than 80 clips the labels off the bottom of the bar.
     expect(TAB_BAR_HEIGHT.android).toBe(80);
@@ -51,10 +51,15 @@ describe('tabBarHostHeight', () => {
     expect(tabBarHostHeight(0, 'android')).toBe(TAB_BAR_HEIGHT.android);
   });
 
-  // The iOS bar already bakes the home indicator into its 88; adding the inset again
-  // would double-pad it. The base variant floats above the edge with its own margin.
-  it('ignores the inset on iOS and the base variant', () => {
-    expect(tabBarHostHeight(34, 'ios')).toBe(TAB_BAR_HEIGHT.ios);
+  // goodparts-avw (HIG-07): the iOS bar sits on the home indicator, so it grows by the inset.
+  // A home-button iPhone (inset 0) gets the bar alone, not a band sized for a home indicator.
+  it('adds the bottom inset on iOS', () => {
+    expect(tabBarHostHeight(34, 'ios')).toBe(88);
+    expect(tabBarHostHeight(0, 'ios')).toBe(TAB_BAR_HEIGHT.ios);
+  });
+
+  // The base variant floats above the edge with its own margin.
+  it('ignores the inset on the base variant', () => {
     expect(tabBarHostHeight(34, 'base')).toBe(TAB_BAR_HEIGHT.base);
   });
 
@@ -86,7 +91,7 @@ describe('tabBarOccupiedHeight', () => {
   // The base bar's margin now carries the bottom inset (it would otherwise float under
   // the home indicator), so the space it occupies grows by that inset too.
   it('is the bare bar on iOS and bar plus floating margin plus inset for base', () => {
-    expect(tabBarOccupiedHeight(34, 'ios')).toBe(TAB_BAR_HEIGHT.ios);
+    expect(tabBarOccupiedHeight(34, 'ios')).toBe(tabBarHostHeight(34, 'ios'));
     expect(tabBarOccupiedHeight(34, 'base')).toBe(
       TAB_BAR_HEIGHT.base + TAB_BAR_BASE_MARGIN_BOTTOM + 34,
     );

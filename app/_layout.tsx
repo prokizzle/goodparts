@@ -59,6 +59,10 @@ import {
 } from "../src/components/foregroundHandoff/ForegroundHandoff";
 import { PendingMergeFailurePresenter } from "../src/components/mergeClaim/PendingMergeFailurePresenter";
 import { SecurityNoticeFrame } from "../src/components/securityNotice/SecurityNoticeFrame";
+import {
+  DELETE_REVIEW_OPTIONS,
+  LAUNCH_EXIT_OPTIONS,
+} from "../src/components/navigation/stackTransitions";
 import { AnalyticsClaimPrompt } from "../src/components/consent/AnalyticsClaimPrompt";
 
 // Without a DSN (e.g. running the dev client against local Metro, which doesn't
@@ -311,8 +315,10 @@ function RootLayout() {
                     {/* First, so the remount after an App lock unlock starts here and checks onboarding,
                     not on the journal (GOO-1108; rootStackInitialRouteContract.test.ts). */}
                     <Stack.Screen name="index" />
-                    <Stack.Screen name="(tabs)" />
-                    <Stack.Screen name="onboarding" />
+                    {/* Leaving the splash fades rather than pushes: Home and onboarding replace
+                    the launch, they are not a step into it (goodparts-avw, MOT-02). */}
+                    <Stack.Screen name="(tabs)" options={LAUNCH_EXIT_OPTIONS} />
+                    <Stack.Screen name="onboarding" options={LAUNCH_EXIT_OPTIONS} />
                     <Stack.Screen
                       name="activity"
                       options={{ animation: "slide_from_right" }}
@@ -323,10 +329,11 @@ function RootLayout() {
                     />
                     {/* The review after a single-entry delete (GOO-1041), from the "Entry deleted"
                     receipt. Rises like a sheet but is a pushed card, not a modal: its rows open
-                    part management and person detail, which must land above it. */}
+                    part management and person detail, which must land above it. It leaves the way
+                    it came, down, and a swipe down dismisses it (goodparts-avw, MOT-03). */}
                     <Stack.Screen
                       name="entry-delete-review"
-                      options={{ animation: "slide_from_bottom" }}
+                      options={DELETE_REVIEW_OPTIONS}
                     />
                     <Stack.Screen
                       name="part"

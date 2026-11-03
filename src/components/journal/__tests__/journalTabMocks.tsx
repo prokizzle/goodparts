@@ -69,6 +69,7 @@ export const journalTabModuleMocks = {
   expoRouter: () => ({
     useRouter: () => ({ push: mockPush, navigate: jest.fn(), replace: jest.fn() }),
     useIsFocused: () => mockHome.isFocused,
+    useScrollToTop: () => undefined,
     // useScreenEntered: a parent stack whose push of the tabs ends at once, so home's cards are
     // on screen from the first render, as after a real slide-in.
     useNavigation: () => ({

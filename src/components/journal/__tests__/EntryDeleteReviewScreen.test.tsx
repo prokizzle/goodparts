@@ -24,6 +24,8 @@ const mockReadRemaining = jest.fn();
 const mockBreadcrumb = jest.fn();
 
 jest.mock('expo-router', () => ({
+  useRootNavigationState: () => undefined,
+  useRoute: () => ({ key: 'route-1', name: '[id]' }),
   useLocalSearchParams: () => ({ token: '7' }),
   useRouter: () => ({ push: mockPush, back: mockBack, replace: jest.fn() }),
   useIsFocused: () => mockFocused,

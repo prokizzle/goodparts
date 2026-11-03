@@ -40,7 +40,7 @@ describe('HomePromptOptionsProvider mount point', () => {
     const root = layouts.find((l) => l.relative === 'app/_layout.tsx')!.source;
     const open = root.indexOf(MOUNT);
     const close = root.indexOf('</HomePromptOptionsProvider>');
-    expect(open).toBeLessThan(root.indexOf('<Stack.Screen name="(tabs)" />'));
+    expect(open).toBeLessThan(root.indexOf('<Stack.Screen name="(tabs)"'));
     expect(close).toBeGreaterThan(root.indexOf('name="prompt"'));
   });
 });

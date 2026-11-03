@@ -1,3 +1,4 @@
+import { useBackLabel } from '../../src/components/navigation/backLabel';
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -44,6 +45,8 @@ export default function PartDetail() {
   const styles = makeStyles(colors, type);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  // goodparts-avw: names the tab Back returns to, or none; goodparts-qzz replaces it with the native header.
+  const back = useBackLabel();
   const insets = useSafeAreaInsets();
 
   const storePart = useJournalStore((s) => s.parts.find((p) => p.id === id));
@@ -161,10 +164,10 @@ export default function PartDetail() {
           onPress={() => router.back()}
           style={styles.backBtn}
           accessibilityRole="button"
-          accessibilityLabel="Go back to Parts"
+          accessibilityLabel={back.accessibilityLabel}
         >
           <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
-          <Text style={styles.backText}>Parts</Text>
+          {back.label ? <Text style={styles.backText}>{back.label}</Text> : null}
         </TouchableOpacity>
         <ContentMenu fields={partFields(part)} shareHeading={part.name} contentLabel="part" />
       </View>
@@ -296,6 +299,8 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
       paddingRight: Spacing.md,
       alignSelf: 'flex-start',
       minHeight: HitTarget,
+      // With no label, the bare chevron (goodparts-avw) keeps a full-width target.
+      minWidth: HitTarget,
       justifyContent: 'center',
     },
     backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },

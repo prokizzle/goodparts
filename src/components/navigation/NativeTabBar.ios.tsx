@@ -1,22 +1,45 @@
+import { useRef } from 'react';
 import { StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Host, TabView, Text, VStack } from '@expo/ui/swift-ui';
 import { tabViewStyle, tint } from '@expo/ui/swift-ui/modifiers';
 import { useTheme } from '../../theme/ThemeContext';
 import { TAB_CONFIG, makeTabColors } from './tabConfig';
 import { NativeTabBarProps, navigateToTab, selectedTabName, visibleTabRoutes } from './tabBarUtils';
-import { TAB_BAR_HEIGHT } from './tabBarMetrics';
+import { tabBarHostHeight } from './tabBarMetrics';
 
 export function NativeTabBar(props: NativeTabBarProps) {
   const { colors, resolved } = useTheme();
+  const fallbackInsets = useSafeAreaInsets();
+  const bottomInset = props.insets?.bottom ?? fallbackInsets.bottom;
   const tabColors = makeTabColors(colors);
   const routes = visibleTabRoutes(props.state);
   const selected = selectedTabName(props.state);
 
+  // The TabView runs uncontrolled so a tap on the current tab reaches onSelectionChange: a
+  // controlled `selection` drops a same-value set natively, and the reselect that scrolls a tab
+  // to the top would never arrive (goodparts-avw, HIG-06). When JS changes the tab itself (a
+  // deep link, navigateToTab from code), the native view has not moved, so it remounts on the
+  // new selection instead.
+  const nativeSelection = useRef(selected);
+  const mount = useRef(0);
+  if (nativeSelection.current !== selected) {
+    nativeSelection.current = selected;
+    mount.current += 1;
+  }
+
   return (
-    <Host style={styles.host} colorScheme={resolved}>
+    <Host
+      style={[styles.host, { height: tabBarHostHeight(bottomInset, 'ios') }]}
+      colorScheme={resolved}
+    >
       <TabView
-        selection={selected}
-        onSelectionChange={(routeName) => navigateToTab(props, routeName)}
+        key={mount.current}
+        defaultSelection={selected}
+        onSelectionChange={(routeName) => {
+          nativeSelection.current = routeName;
+          navigateToTab(props, routeName);
+        }}
         modifiers={[tabViewStyle({ type: 'automatic' }), tint(tabColors.active)]}
       >
         {routes.map((route) => {
@@ -41,7 +64,6 @@ export function NativeTabBar(props: NativeTabBarProps) {
 
 const styles = StyleSheet.create({
   host: {
-    height: TAB_BAR_HEIGHT.ios,
     backgroundColor: 'transparent',
   },
 });

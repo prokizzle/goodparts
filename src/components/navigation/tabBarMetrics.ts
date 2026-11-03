@@ -16,8 +16,12 @@ import { Platform } from 'react-native';
 export const TAB_BAR_HEIGHT = {
   /** NativeTabBar.tsx — floats, so it also carries a bottom margin. */
   base: 68,
-  /** NativeTabBar.ios.tsx */
-  ios: 88,
+  /**
+   * NativeTabBar.ios.tsx — the bar's own height above the home indicator; the bottom safe-area
+   * inset is added at runtime. Was a fixed 88 (54 + a 34pt home indicator), which left an empty
+   * band on home-button iPhones, whose inset is 0 (goodparts-avw, HIG-07).
+   */
+  ios: 54,
   /**
    * NativeTabBar.android.tsx — Material 3 NavigationBar's container height (80dp); the
    * system bar inset is added at runtime. Was 72 for the segmented row it replaced (GOO-924).
@@ -55,7 +59,8 @@ export function tabBarPlatform(os: string = Platform.OS): TabBarPlatform {
  * bar has to grow by `bottomInset` itself or its buttons sit under the nav-bar scrim and
  * taps land on Back/Home/Recents (GOO-481).
  *
- * iOS already bakes the home indicator into its 88, and the base variant carries the inset
+ * iOS grows by the inset too, so the bar sits on the home indicator on Face ID iPhones and
+ * leaves no empty band on home-button ones (goodparts-avw). The base variant carries the inset
  * in its bottom MARGIN (tabBarBaseMarginBottom), not its height — adding it here would
  * double-pad.
  */
@@ -63,8 +68,8 @@ export function tabBarHostHeight(
   bottomInset: number,
   platform: TabBarPlatform = tabBarPlatform(),
 ): number {
-  if (platform === 'android') return TAB_BAR_HEIGHT.android + safeLength(bottomInset);
-  return TAB_BAR_HEIGHT[platform];
+  if (platform === 'base') return TAB_BAR_HEIGHT.base;
+  return TAB_BAR_HEIGHT[platform] + safeLength(bottomInset);
 }
 
 /**

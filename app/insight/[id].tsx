@@ -1,3 +1,4 @@
+import { useBackLabel } from '../../src/components/navigation/backLabel';
 import { InsightPlayButton } from '../../src/components/journal/InsightPlayButton';
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -23,6 +24,8 @@ import { accountDataKey, useResetOnAccountChange } from '../../src/hooks/useRese
 export default function InsightDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  // goodparts-avw: names the tab Back returns to, or none; goodparts-qzz replaces it with the native header.
+  const back = useBackLabel();
   const insets = useSafeAreaInsets();
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
@@ -121,9 +124,9 @@ export default function InsightDetail() {
   return (
     <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: Spacing.xxxl }} style={{ backgroundColor: colors.background }}>
       <View style={styles.header}>
-        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back">
+        <TouchableOpacity activeOpacity={ActiveOpacity} onPress={() => router.back()} style={styles.backButton} accessibilityRole="button" accessibilityLabel={back.accessibilityLabel}>
           <GoodPartsIcon name="chevronLeft" size={15} color={colors.textSecondary} />
-          <Text style={styles.backText}>Insights</Text>
+          {back.label ? <Text style={styles.backText}>{back.label}</Text> : null}
         </TouchableOpacity>
         <ContentMenu fields={insightFields(insight)} shareHeading={insight.title} contentLabel="insight" />
       </View>
@@ -238,7 +241,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet
   missingBody: { marginTop: Spacing.sm, color: colors.textSecondary },
   currentButton: { minHeight: HitTarget + Spacing.xs, justifyContent: 'center', alignSelf: 'flex-start', marginTop: Spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.screenHorizontal, paddingVertical: Spacing.sm },
-  backButton: { minHeight: HitTarget + Spacing.xs, flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, justifyContent: 'center', paddingRight: Spacing.md, alignSelf: 'flex-start' },
+  backButton: { minHeight: HitTarget + Spacing.xs, minWidth: HitTarget, flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, justifyContent: 'center', paddingRight: Spacing.md, alignSelf: 'flex-start' },
   backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
   body: { paddingHorizontal: Spacing.screenHorizontal, paddingTop: Spacing.sm },
   title: { marginTop: Spacing.xs, color: colors.textPrimary },

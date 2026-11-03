@@ -3,6 +3,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import * as Sentry from '@sentry/react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useIsFocused } from 'expo-router';
+import { useTabScrollToTop } from '../../src/components/navigation/useTabScrollToTop';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { useJournalStore } from '../../src/store/journalStore';
 import { firstCompletionHandoff } from '../../src/components/journal/firstCompletionHandoff';
@@ -82,6 +83,8 @@ export default function JournalTab() {
   // Tracks the peek region's height, so a transcribing strip cannot draw over the
   // first rows of this screen (GOO-368).
   const topOffset = useAppTopBarContentOffset();
+  // A tap on this tab while it is in view scrolls it to the top (goodparts-avw).
+  const scrollRef = useTabScrollToTop();
   const router = useRouter();
   const isFocused = useIsFocused();
   const retireServerPrompt = useJournalStore((s) => s.retireServerPrompt);
@@ -326,6 +329,7 @@ export default function JournalTab() {
   return (
     <View style={styles.screen}>
       <ScrollView
+        ref={scrollRef}
         showsVerticalScrollIndicator={false}
         // flex: 1 so the scroll view fills the space below the app top bar.
         style={{ flex: 1, backgroundColor: colors.background }}
