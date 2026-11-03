@@ -9,6 +9,7 @@ import { InlineError } from '../primitives/InlineError';
 import { RecordHeroRecording } from '../journal/recordHero/RecordHeroRecording';
 import { formatRecordingDuration, MIC_DENIED_ERROR } from '../../services/recordingFlowMessages';
 import { ActiveOpacity } from '../../design-tokens/interaction';
+import { modalTopInset } from '../primitives/modalTopInset';
 import {
   reflectSubjectPresentation,
   reflectSubjectRef,
@@ -129,7 +130,7 @@ export function RecordModal({
       <View
         style={[
           styles.root,
-          { backgroundColor: colors.background, paddingTop: insets.top + Spacing.sm, paddingBottom: insets.bottom },
+          { backgroundColor: colors.background, paddingTop: modalTopInset(insets.top, 'pageSheet') + Spacing.sm, paddingBottom: insets.bottom },
         ]}
       >
         <View style={styles.header}>

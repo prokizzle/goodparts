@@ -1,15 +1,19 @@
 import { StyleSheet } from 'react-native';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import type { ThemeColors } from '../../design-tokens/colors';
+import { modalTopInset } from '../primitives/modalTopInset';
 
 /** `https://goodparts.ai/x` reads as `goodparts.ai/x`, the form the full text itself quotes. */
 export function displayUrl(url: string): string {
   return url.replace(/^https?:\/\//, '');
 }
 
-/** The sheet's padding plus the window's safe area, so its first and last lines clear both. */
+/**
+ * The sheet's padding plus the safe area a page sheet needs, so its first and last lines clear
+ * both. Every consent sheet is a pageSheet: the top inset applies on Android only (goodparts-acg).
+ */
 export function sheetInsetPadding(insets: { top: number; bottom: number }) {
-  return { paddingTop: Spacing.xxl + insets.top, paddingBottom: Spacing.xxl + insets.bottom };
+  return { paddingTop: Spacing.xxl + modalTopInset(insets.top, 'pageSheet'), paddingBottom: Spacing.xxl + insets.bottom };
 }
 
 export const makeCloudDisclosureStyles = (colors: ThemeColors) =>

@@ -34,6 +34,7 @@ import { SkeletonCards } from './primitives/Skeleton';
 import { makeStyles } from './PaywallView.styles';
 import { HitTarget, Spacing, hitSlopToReach } from '../design-tokens/spacing';
 import { ActiveOpacity } from '../design-tokens/interaction';
+import { modalTopInset, type ModalPresentation } from './primitives/modalTopInset';
 
 const CLOSE_SLOP = hitSlopToReach(32, 32);
 const RESTORE_SLOP = hitSlopToReach(74, 24);
@@ -52,6 +53,11 @@ const PLAN_SKELETON_COUNT = 2;
 
 interface PaywallViewProps {
   onDismiss: () => void;
+  /**
+   * How the Modal around it is presented. Settings uses a page sheet, which on iOS starts below
+   * the status bar; the recording flow uses full screen (goodparts-acg).
+   */
+  presentation?: ModalPresentation;
   /** What opened the sheet, for the funnel's `paywall_viewed` (GOO-776). */
   source: PaywallSource;
   /**
@@ -61,7 +67,7 @@ interface PaywallViewProps {
   reveal?: TrialReveal | null;
 }
 
-export function PaywallView({ onDismiss, source, reveal }: PaywallViewProps) {
+export function PaywallView({ onDismiss, source, reveal, presentation = 'fullScreen' }: PaywallViewProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
   const { offerings, purchasePackage, purchaseProduct, activeProducts, restorePurchases, isReady, error, productsUnavailable, productsUnavailableReason, retryLoadProducts, loadProductsIfUnavailable } = useRevenueCat();
@@ -182,7 +188,7 @@ export function PaywallView({ onDismiss, source, reveal }: PaywallViewProps) {
 
   return (
     <View style={styles.root}>
-      <View style={{ height: insets.top }} />
+      <View style={{ height: modalTopInset(insets.top, presentation) }} />
       <View style={styles.header}>
         <TouchableOpacity activeOpacity={ActiveOpacity}
           onPress={onDismiss}

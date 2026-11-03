@@ -1,3 +1,18 @@
+## 2026-11-03 — No empty band above iOS page sheets (goodparts-acg)
+
+- `modalTopInset(windowTop, presentation, os)` in `src/components/primitives/modalTopInset.ts`
+  decides a modal's top inset. An iOS page sheet already starts below the status bar, so it gets
+  0. An iOS full-screen modal gets the window inset. On Android, where `pageSheet` renders full
+  screen and edge to edge (GOO-493), every modal gets the window inset.
+- Four sheets added the window inset of about 59pt, which left an empty band above each header.
+  They now use the helper: Reflect (RecordModal), the merge picker in part settings, the consent
+  sheets through `sheetInsetPadding`, and PaywallView. PaywallView takes a `presentation` prop
+  (default `fullScreen`), and Settings passes `pageSheet`. The recording flow's full-screen paywall
+  is unchanged.
+- Tests cover the iOS sheet, iOS full-screen and Android cases for the helper, the consent padding,
+  RecordModal and PaywallView.
+- `src/` and `app/` only, so OTA-safe: fingerprints unchanged (iOS 5a11c0d4, 226 sources; Android
+  195fb26a, 181).
 ## 2026-11-03 — Contrast fixes in the token layer (goodparts-0i1)
 
 - New `textOnAccent` ink, `#16130e`, for text and spinners on the accent and accentDeep fills. White

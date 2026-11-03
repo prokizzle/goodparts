@@ -34,6 +34,7 @@ import { captureSession, type SessionScope } from '../../../src/store/sessionSco
 import { CollectionConsentNoteAuto } from '../../../src/components/consent/CollectionConsentNote';
 import { isCollectionGrantRequired } from '../../../src/services/collectionGrant';
 import { useWindowInsets } from '../../../src/components/securityNotice/ModalSafeArea';
+import { modalTopInset } from '../../../src/components/primitives/modalTopInset';
 
 type ActionError = { where: 'name' | 'merge' | 'delete'; message: string };
 
@@ -393,10 +394,11 @@ export default function ManagePart() {
       {/* Merge picker */}
       <Modal visible={mergeOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setMergeOpen(false)}>
         {/* pageSheet is iOS-only; Android renders this as a full-screen edge-to-edge
-            dialog, so without the top inset the title and Close sit under the status
-            bar (GOO-493). Same shape as RecordModal (insets.top + a small nudge). The
-            window's insets, not the screen's: under a security notice the screen's top is 0. */}
-        <View style={[styles.fill, { paddingTop: modalInsets.top + Spacing.md, paddingBottom: modalInsets.bottom }]}>
+            dialog, so it needs the top inset or the title and Close sit under the status
+            bar (GOO-493). An iOS page sheet starts below the status bar and needs none
+            (goodparts-acg); modalTopInset decides. The window's insets, not the screen's:
+            under a security notice the screen's top is 0. */}
+        <View style={[styles.fill, { paddingTop: modalTopInset(modalInsets.top, 'pageSheet') + Spacing.md, paddingBottom: modalInsets.bottom }]}>
           <View style={styles.modalHead}>
             <Text style={[type.title2, styles.modalTitle, { color: colors.textPrimary }]} numberOfLines={2}>
               Merge into “{part.name}”

@@ -505,7 +505,7 @@ export default function SettingsTab() {
       >
         {/* Its own window, above any security notice banner: the real top inset (GOO-913). */}
         <ModalSafeArea>
-          <PaywallView source="settings" onDismiss={() => setPaywallVisible(false)} />
+          <PaywallView source="settings" presentation="pageSheet" onDismiss={() => setPaywallVisible(false)} />
         </ModalSafeArea>
       </Modal>
     </View>
