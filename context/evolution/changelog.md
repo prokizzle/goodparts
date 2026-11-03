@@ -15,6 +15,21 @@
 - The offline banner sets textPrimary: textSecondary measured 3.92:1 on surfaceDeep.
 - `contrastPairs.test.ts` checks every token text/background pair, both ink/fill pairs and every
   chip tone in both palettes against AA.
+## 2026-11-03 — The record path stops blocking the JS thread (goodparts-bs5, PR A)
+
+- Cloud upload (PERF-03) reads the take with `File.bytes()` instead of a base64 string decoded in a
+  JS loop. `exactArrayBuffer` hands supabase-js the read's own buffer and copies only a slice, a
+  shorter view or a SharedArrayBuffer. The old decode took 55–59 ms per maximum-size take on V8
+  with JIT; Hermes has no JIT, so on a phone it took longer.
+- Saving a take (PERF-04) writes the WAV in batches of about 1 MB (`writeWavChunks`) and yields to
+  the event loop between them, so a long take no longer freezes the UI after Stop. The mic's 2 KB
+  (Android) and 16 KB (iOS) chunks were each a separate native write. A batch is joined only when
+  it is written (`chunkBatches`), so the take is never copied in full. The yield runs only in the
+  foreground (`yieldWhileActive`): Android pauses JS timers in the background, and a background
+  auto-stop must finish writing and persist its job rather than wait at a timer.
+- The take's timer and partial transcript (PERF-01) move to their own `RecordingTimerContext`
+  (`useRecordingTimer`). A React profile of one 60 s take with six `useRecording()` consumers: 360
+  consumer renders before, 0 after; the timer itself renders 60 times both ways.
 - `src/` only, so OTA-safe: fingerprints unchanged (iOS 5a11c0d4, 226 sources; Android 195fb26a,
   181).
 ## 2026-11-03 — VoiceOver fixes from the accessibility audit (goodparts-rmr)

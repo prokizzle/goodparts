@@ -1,4 +1,4 @@
-import { base64ToBytes, bytesToBase64, wavHeader, wavFileChunks } from '../wav';
+import { base64ToBytes, bytesToBase64, chunkBatches, exactArrayBuffer, joinChunks, wavHeader, wavFileChunks } from '../wav';
 
 const bytes = (...b: number[]) => new Uint8Array(b);
 
@@ -100,5 +100,94 @@ describe('wavFileChunks (GOO-492)', () => {
   it('returns null when there is no audio — empty chunks are not a WAV', () => {
     expect(wavFileChunks([])).toBeNull();
     expect(wavFileChunks([bytes(), bytes()])).toBeNull();
+  });
+});
+
+// goodparts-bs5: the cloud upload body. supabase-js sends only a real ArrayBuffer verbatim, and a
+// take is up to ~5.8 MB, so a view that already spans its whole buffer is handed over uncopied.
+describe('exactArrayBuffer', () => {
+  it('returns the backing buffer itself when the view spans all of it', () => {
+    const bytes = new Uint8Array([0x52, 0x49, 0x46, 0x46]);
+    const out = exactArrayBuffer(bytes);
+    expect(out).toBe(bytes.buffer);
+    expect(out).toBeInstanceOf(ArrayBuffer);
+  });
+
+  it('copies exactly the viewed bytes when the view is a slice of a larger buffer', () => {
+    const backing = new Uint8Array([1, 2, 0x52, 0x49, 0x46, 0x46, 3]);
+    const view = backing.subarray(2, 6);
+    const out = exactArrayBuffer(view);
+    expect(out).not.toBe(backing.buffer);
+    expect(out).toBeInstanceOf(ArrayBuffer);
+    expect(Array.from(new Uint8Array(out))).toEqual([0x52, 0x49, 0x46, 0x46]);
+  });
+
+  it('copies when the view starts at zero but ends before its buffer does', () => {
+    const view = new Uint8Array(new ArrayBuffer(8), 0, 4);
+    view.set([9, 8, 7, 6]);
+    const out = exactArrayBuffer(view);
+    expect(out.byteLength).toBe(4);
+    expect(Array.from(new Uint8Array(out))).toEqual([9, 8, 7, 6]);
+  });
+
+  it('copies out of a SharedArrayBuffer, which supabase-js would not send as raw bytes', () => {
+    if (typeof SharedArrayBuffer === 'undefined') return;
+    const view = new Uint8Array(new SharedArrayBuffer(2));
+    view.set([5, 6]);
+    const out = exactArrayBuffer(view);
+    expect(out).toBeInstanceOf(ArrayBuffer);
+    expect(Array.from(new Uint8Array(out))).toEqual([5, 6]);
+  });
+});
+
+// goodparts-bs5: the Stop path wrote a take with one JSI call per mic chunk (2 KB on Android, so
+// ~28k calls for 30 minutes) and no yield. Batches cut the calls; the writer yields between them.
+describe('chunkBatches and joinChunks', () => {
+  const bytes = (...values: number[]) => new Uint8Array(values);
+  const flat = (parts: Uint8Array[]) => parts.flatMap((p) => Array.from(p));
+  const joined = (parts: Uint8Array[], limit: number) => Array.from(chunkBatches(parts, limit), joinChunks);
+
+  it('groups consecutive chunks into batches of at most the limit, bytes in order', () => {
+    const parts = [bytes(1, 2), bytes(3, 4), bytes(5, 6), bytes(7)];
+    expect(joined(parts, 4).map((b) => Array.from(b))).toEqual([[1, 2, 3, 4], [5, 6, 7]]);
+  });
+
+  it('groups by reference and copies nothing until a group is joined', () => {
+    const parts = [bytes(1, 2), bytes(3, 4), bytes(5)];
+    const groups = Array.from(chunkBatches(parts, 4));
+    expect(groups[0][0]).toBe(parts[0]);
+    expect(groups[0][1]).toBe(parts[1]);
+    expect(groups[1][0]).toBe(parts[2]);
+  });
+
+  // goodparts-bs5 review: the batches were all built before the first write, a second copy of the
+  // whole take. A group is now made only when the writer asks for it.
+  it('makes each group only when it is asked for', () => {
+    const parts = [bytes(1), bytes(2), bytes(3)];
+    const batches = chunkBatches(parts, 1);
+    expect(batches.next().value).toEqual([parts[0]]);
+    parts[2][0] = 9;
+    expect(Array.from(batches, joinChunks).map((b) => Array.from(b))).toEqual([[2], [9]]);
+  });
+
+  it('passes a lone chunk through by reference rather than copying it', () => {
+    const big = bytes(1, 2, 3, 4, 5);
+    const small = bytes(6);
+    const batches = joined([big, small], 4);
+    expect(batches[0]).toBe(big);
+    expect(batches[1]).toBe(small);
+  });
+
+  it('keeps a chunk larger than the limit whole and starts a new batch after it', () => {
+    expect(joined([bytes(1), bytes(2, 3, 4, 5, 6), bytes(7), bytes(8)], 4).map((b) => Array.from(b))).toEqual([[1], [2, 3, 4, 5, 6], [7, 8]]);
+  });
+
+  it('loses and adds no byte, whatever the limit', () => {
+    const parts = Array.from({ length: 37 }, (_, i) => bytes(...Array.from({ length: (i % 5) + 1 }, (__, j) => (i + j) & 255)));
+    for (const limit of [1, 3, 8, 64, 10_000]) expect(flat(joined(parts, limit))).toEqual(flat(parts));
+  });
+
+  it('makes no group for no chunks', () => {
+    expect(Array.from(chunkBatches([], 4))).toEqual([]);
   });
 });

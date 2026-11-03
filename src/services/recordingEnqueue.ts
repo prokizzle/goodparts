@@ -3,6 +3,7 @@ import type { UnsentLetterAddressee } from './unsentLetterAddressee';
 import * as FileSystem from 'expo-file-system/legacy';
 import { File, FileMode } from 'expo-file-system';
 import { wavFileChunks } from './wav';
+import { writeWavChunks } from './wavWrite';
 import { queueAfterPersistAdd, restampMergedJobs } from './transcriptionQueue';
 import { ensureTranscriptionStartup } from './recordingTranscriptionStartup';
 import { PCM_SAMPLE_RATE } from './recordingUtils';
@@ -33,13 +34,14 @@ export async function enqueueTranscription(
   const createdAt = Date.now();
 
   await FileSystem.makeDirectoryAsync(whisperCacheDir(), { intermediates: true });
-  // Stream the WAV through a FileHandle instead of a base64 string: the peak transient
-  // stays at one mic chunk rather than a full-file string and Uint8Array.
+  // Stream the WAV through a FileHandle instead of a base64 string: the peak transient stays at one
+  // write batch (about 1 MB) rather than a full-file string and Uint8Array. The batches yield to the
+  // event loop between writes, so a long take no longer freezes the UI after Stop (goodparts-bs5).
   const wavFile = new File(wavUri);
   wavFile.create({ overwrite: true, intermediates: true });
   const handle = wavFile.open(FileMode.Truncate);
   try {
-    for (const part of wavChunks) handle.writeBytesSync(part);
+    await writeWavChunks(handle, wavChunks);
   } finally {
     handle.close();
   }

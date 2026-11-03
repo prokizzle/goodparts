@@ -1,4 +1,4 @@
-import * as FileSystem from 'expo-file-system/legacy';
+import { File } from 'expo-file-system';
 import { supabase, requireSupabaseSession } from '../../supabase/config';
 import { EXPECTED_CALLER_HEADER } from '../../supabase/expectedCaller';
 import { parseTranscribeResponse } from './cloudAssemblyAIParse';
@@ -8,7 +8,7 @@ import {
   transcribeHttpDiagnostics,
 } from './transcribeDiagnostics';
 import { addAppBreadcrumb } from '../sentry';
-import { base64ToBytes } from '../wav';
+import { exactArrayBuffer } from '../wav';
 import type { Transcriber, TranscribeOptions } from './types';
 
 /** The caller aborted the take (see TranscribeOptions.signal): not sent, or its request dropped. */
@@ -52,12 +52,10 @@ export const cloudAssemblyAITranscriber: Transcriber = {
       diagnostics: Awaited<ReturnType<typeof transcribeHttpDiagnostics>>;
     };
     try {
-      const base64 = await FileSystem.readAsStringAsync(wavUri, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
-      // atob() isn't reliably available across Hermes/JSC — use the
-      // self-contained decoder shared with the WAV assembly path instead.
-      const bytes = base64ToBytes(base64);
+      // Read natively as bytes (goodparts-bs5), as the import flow does (pickJournalExport.ts). A take
+      // is up to ~5.8 MB, and the old base64 read decoded ~7.7M characters in a JS loop on the JS
+      // thread right after Stop, while home animated the pending card.
+      const bytes = await new File(wavUri).bytes();
       // MUST be an ArrayBuffer, not the Uint8Array view. supabase-js forwards a body
       // verbatim ONLY for Blob / ArrayBuffer / FormData / string; everything else falls
       // through to `body = JSON.stringify(functionArgs)` (@supabase/functions-js
@@ -66,13 +64,10 @@ export const cloudAssemblyAITranscriber: Transcriber = {
       // the audio file — which rejected it as `text/plain (ASCII text, with very long
       // lines, with no line terminators)`. The explicit content-type header below does
       // NOT prevent this: it sets the header, not the serialization.
-      // Built explicitly rather than reaching for `bytes.buffer`: that is typed
-      // ArrayBufferLike (it may be a SharedArrayBuffer, which supabase-js would NOT
-      // treat as a raw body either) and can be longer than the view when the array is
-      // a subarray. This is exact by construction. The extra copy is bounded by the
-      // sync path's own size cap and is dwarfed by the base64 string already in memory.
-      const audio = new ArrayBuffer(bytes.byteLength);
-      new Uint8Array(audio).set(bytes);
+      // exactArrayBuffer hands over File.bytes()'s own buffer when the view spans all of it, and
+      // copies only a slice, a shorter view or a SharedArrayBuffer (which supabase-js would not
+      // treat as a raw body either).
+      const audio = exactArrayBuffer(bytes);
       const liveUid = await requireSupabaseSession();
       // Last check before the request (GOO-654): the WAV read above and this session resolution
       // are both awaits the caller's own ownership check ran before, so either can complete after

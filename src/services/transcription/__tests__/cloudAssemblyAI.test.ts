@@ -2,13 +2,22 @@
 // `collectCoverageFrom` exclusion list (it is thin glue over expo-file-system +
 // supabase-js), which is exactly why the body-serialization bug below reached
 // production untested — nothing ever asserted what actually goes over the wire.
-const mockReadAsStringAsync = jest.fn();
+const mockBytes = jest.fn();
+const mockFileUris: string[] = [];
 const mockInvoke = jest.fn();
 const mockEnsureAuth = jest.fn();
 
-jest.mock('expo-file-system/legacy', () => ({
-  readAsStringAsync: (...args: unknown[]) => mockReadAsStringAsync(...args),
-  EncodingType: { Base64: 'base64' },
+// goodparts-bs5: the take is read as bytes natively (File.bytes(), as the import flow does), not
+// as a base64 string decoded in a JS loop on the JS thread right after Stop.
+jest.mock('expo-file-system', () => ({
+  File: class {
+    constructor(uri: string) {
+      mockFileUris.push(uri);
+    }
+    bytes(): Promise<Uint8Array> {
+      return mockBytes();
+    }
+  },
 }));
 
 jest.mock('../../../supabase/config', () => ({
@@ -31,12 +40,12 @@ import { CloudVoicePausedError } from '../cloudAssemblyAIParse';
 
 // "RIFF" — the first four bytes of any WAV header, so a correctly-transmitted body
 // is recognizable byte-for-byte at the far end.
-const RIFF_B64 = 'UklGRg==';
 const RIFF_BYTES = [0x52, 0x49, 0x46, 0x46];
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockReadAsStringAsync.mockResolvedValue(RIFF_B64);
+  mockFileUris.length = 0;
+  mockBytes.mockImplementation(() => Promise.resolve(new Uint8Array(RIFF_BYTES)));
   mockEnsureAuth.mockResolvedValue('uid-1');
   mockInvoke.mockResolvedValue({ data: { text: 'hello world' }, error: null });
 });
@@ -65,6 +74,16 @@ describe('cloudAssemblyAITranscriber.transcribe', () => {
     // Byte-exact: the decoded WAV bytes, nothing added, nothing truncated.
     expect(Array.from(new Uint8Array(opts.body as ArrayBuffer))).toEqual(RIFF_BYTES);
     expect(opts.headers).toEqual({ 'content-type': 'application/octet-stream' });
+  });
+
+  it('reads the take it was given, as bytes, and sends their buffer uncopied', async () => {
+    const bytes = new Uint8Array(RIFF_BYTES);
+    mockBytes.mockResolvedValueOnce(bytes);
+    await cloudAssemblyAITranscriber.transcribe('file:///take-7.wav', { language: 'en' });
+
+    expect(mockFileUris).toEqual(['file:///take-7.wav']);
+    const [, opts] = mockInvoke.mock.calls[0] as [string, { body: unknown }];
+    expect(opts.body).toBe(bytes.buffer);
   });
 
   // Asserts ORDER, not just that both ran. The Edge Function rejects an unauthenticated
@@ -223,7 +242,7 @@ describe('cloudAssemblyAITranscriber.transcribe', () => {
   });
 
   it('surfaces the stable message when reading the file throws', async () => {
-    mockReadAsStringAsync.mockRejectedValue(new Error('ENOENT'));
+    mockBytes.mockRejectedValue(new Error('ENOENT'));
     await expect(
       cloudAssemblyAITranscriber.transcribe('file:///take.wav', { language: 'en' }),
     ).rejects.toThrow('The voice transcription service is unavailable. Please try again.');

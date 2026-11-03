@@ -95,13 +95,33 @@ afterEach(() => { Object.defineProperty(global, '__DEV__', { value: dev, configu
 // expo-file-system 58 made FileHandle.writeBytes async; a write still in flight when the handle
 // closes rejects and the WAV loses its chunks (goodparts-7bq, GOODPARTS-ANDROID-14). The handle
 // mock accepts bytes only while open, so this fails if any chunk is written without the sync call.
+/**
+ * The PCM written into every WAV file so far, headers parsed off (goodparts-bs5): what the takes
+ * hold, however the writer batched its calls. Each file is a 44-byte header, whose bytes 40-43 hold
+ * the data length, then that many PCM bytes.
+ */
+function writtenPcm(): number[] {
+  const all = mockWrite.mock.calls.flatMap(([bytes]) => Array.from(bytes as Uint8Array));
+  const pcm: number[] = [];
+  for (let pos = 0; pos + 44 <= all.length; ) {
+    const length = all[pos + 40] | (all[pos + 41] << 8) | (all[pos + 42] << 16) | (all[pos + 43] << 24);
+    pcm.push(...all.slice(pos + 44, pos + 44 + length));
+    pos += 44 + length;
+  }
+  return pcm;
+}
+/** Whether these bytes appear, in order and together, in the PCM written so far. */
+function wrotePcm(bytes: ArrayLike<number>): boolean {
+  const pcm = writtenPcm();
+  const needle = Array.from(bytes);
+  return pcm.some((_, i) => needle.every((b, j) => pcm[i + j] === b));
+}
 it('writes every WAV chunk before the handle closes', async () => {
   await rec.startRecording(notify);
   mockPcm('AAECAw=='); mockPcm('BAUGBw=='); await jest.advanceTimersByTimeAsync(2000);
   await stop();
-  const written = mockWrite.mock.calls.map(([bytes]) => Array.from(bytes as Uint8Array));
-  expect(written).toContainEqual([0, 1, 2, 3]);
-  expect(written).toContainEqual([4, 5, 6, 7]);
+  // The start mock emits [0, 1] itself (beforeEach), so every take begins with it.
+  expect(writtenPcm()).toEqual([0, 1, 0, 1, 2, 3, 4, 5, 6, 7]);
   expect(mockClose).toHaveBeenCalledTimes(1);
   expect(runtime.persistedJobs).toHaveLength(1);
 });
@@ -110,7 +130,8 @@ it('records PCM and duration, closes the WAV, and preserves start-time attributi
   await rec.startRecording(notify, {}, 'prompt', { kind: 'part', id: 'part' });
   mockPcm('AAECAw=='); await jest.advanceTimersByTimeAsync(2000);
   uid = 'u2'; await stop();
-  expect(mockWrite).toHaveBeenCalledWith(new Uint8Array([0, 1, 2, 3]));
+  // The start mock emits [0, 1] itself (beforeEach), so every take begins with it.
+  expect(writtenPcm()).toEqual([0, 1, 0, 1, 2, 3]);
   expect(mockClose).toHaveBeenCalledTimes(1);
   expect(runtime.persistedJobs[0]).toMatchObject({ uid: 'u1', durationSec: 2, promptId: 'prompt', subject: { kind: 'part', id: 'part' } });
   expect(mockAudioMode).toHaveBeenLastCalledWith({ allowsRecording: false, playsInSilentMode: true });
@@ -132,8 +153,9 @@ it('keeps the final Android buffer while stopping and ignores events after remov
   mockOs = 'android'; await rec.startRecording(notify);
   mockStop.mockImplementation(async () => { mockPcm('AAE='); });
   await stop(); mockPcm('AgM=');
-  expect(mockWrite).toHaveBeenCalledWith(new Uint8Array([0, 1]));
-  expect(mockWrite).not.toHaveBeenCalledWith(new Uint8Array([2, 3]));
+  // The start mock emits [0, 1] itself (beforeEach), so every take begins with it.
+  // The final Android buffer ([0, 1] again) is kept; the event after removal ([2, 3]) is not.
+  expect(writtenPcm()).toEqual([0, 1, 0, 1]);
   expect(mockRemove).toHaveBeenCalled();
 });
 it('uses the live owner only when no session existed at start', async () => {
@@ -246,7 +268,6 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
   // take while its app is away. PCM events are not timers, so they keep arriving.
   const away = (ms: number) => jest.setSystemTime(Date.now() + ms);
   const PRE = new Uint8Array([0, 1, 2, 3]), AWAY = new Uint8Array([4, 5, 6, 7]);
-  const written = () => mockWrite.mock.calls.map(([bytes]) => Array.from(bytes as Uint8Array));
   async function leaveMidTake(auto = jest.fn()) {
     mockOs = 'android';
     await rec.startRecording(notify, { onAutoStop: auto }); mockPcm('AAECAw==');
@@ -259,8 +280,8 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
     const auto = await leaveMidTake();
     away(60_000); mockAppState('active'); await flush();
     expect(auto).toHaveBeenCalledWith(null, 'backgrounded', true);
-    expect(written()).toContainEqual(Array.from(PRE));
-    expect(written()).not.toContainEqual(Array.from(AWAY));
+    expect(wrotePcm(PRE)).toBe(true);
+    expect(wrotePcm(AWAY)).toBe(false);
     expect(runtime.persistedJobs[0].durationSec).toBe(3);
   });
 
@@ -269,7 +290,7 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
     away(10_000); mockPcm('CAkKCw=='); await flush();
     expect(mockStop).toHaveBeenCalledTimes(1);
     expect(auto).toHaveBeenCalledWith(null, 'backgrounded', true);
-    expect(written()).not.toContainEqual(Array.from(AWAY));
+    expect(wrotePcm(AWAY)).toBe(false);
     expect(runtime.persistedJobs).toHaveLength(1);
     expect(mockBreadcrumb).toHaveBeenCalledWith('recording', 'Recording auto-stopped', { durationSec: 3, reason: 'backgrounded' });
   });
@@ -280,7 +301,7 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
     expect(mockStop).not.toHaveBeenCalled();
     expect(mockBreadcrumb).toHaveBeenCalledWith('recording', 'Recording kept through brief pause', expect.any(Object));
     await stop();
-    expect(written()).toContainEqual(Array.from(AWAY));
+    expect(wrotePcm(AWAY)).toBe(true);
     expect(runtime.persistedJobs[0].durationSec).toBe(12);
   });
 
@@ -288,7 +309,7 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
     const auto = await leaveMidTake();
     mockFocus('silenced'); await flush();
     expect(auto).toHaveBeenCalledWith(null, 'backgrounded', true);
-    expect(written()).not.toContainEqual(Array.from(AWAY));
+    expect(wrotePcm(AWAY)).toBe(false);
   });
 
   it('still reports another app taking focus while away as an interruption, cut where the app left', async () => {
@@ -296,7 +317,7 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
     const auto = await leaveMidTake();
     mockFocus('transient-loss'); await flush();
     expect(auto).toHaveBeenCalledWith(null, 'interrupted', true);
-    expect(written()).not.toContainEqual(Array.from(AWAY));
+    expect(wrotePcm(AWAY)).toBe(false);
   });
 
   it('still reports a focus loss in the foreground as an interruption', async () => {
@@ -365,7 +386,7 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
       expect(mockStop).not.toHaveBeenCalled();
       away(1_000); mockPcm('BAUGBw=='); await flush();
       expect(auto).toHaveBeenCalledWith(null, 'backgrounded', expect.any(Boolean));
-      expect(written()).not.toContainEqual(Array.from(AWAY));
+      expect(wrotePcm(AWAY)).toBe(false);
     });
 
     it('ends an iOS take at the commit, and never shows it live', async () => {
@@ -392,7 +413,7 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
       await rec.startRecording(notify, { onAutoStop: auto });
       away(10_000); mockPcm('BAUGBw=='); await flush();
       expect(auto).toHaveBeenCalledWith(null, 'backgrounded', expect.any(Boolean));
-      expect(written()).not.toContainEqual(Array.from(AWAY));
+      expect(wrotePcm(AWAY)).toBe(false);
     });
 
     it('ends an iOS take at the commit when the app left while the start was preparing', async () => {
@@ -446,7 +467,7 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
     it('keeps it on a stop in the foreground', async () => {
       mockOs = 'android'; await rec.startRecording(notify); mockPcm('AAECAw==');
       emitAfterStop(); await stop();
-      expect(written()).toContainEqual(Array.from(LATE));
+      expect(wrotePcm(LATE)).toBe(true);
       expect(mockAppListeners.size).toBe(0);
     });
 
@@ -456,7 +477,7 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
       mockAppState('active'); await flush();
       expect(runtime.persistedJobs).toHaveLength(0);
       await jest.advanceTimersByTimeAsync(300); await stopping;
-      expect(written()).toContainEqual(Array.from(LATE));
+      expect(wrotePcm(LATE)).toBe(true);
     });
 
     it('ends it when the app leaves during it, so the save does not wait for the return (GOO-747)', async () => {
@@ -468,7 +489,7 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
       mockAppState('background'); await flush(); await stopping;
       // No timer ran after the leave: Android has them paused.
       expect(runtime.persistedJobs).toHaveLength(1);
-      expect(written()).toContainEqual(Array.from(LATE));
+      expect(wrotePcm(LATE)).toBe(true);
       expect(mockAppListeners.size).toBe(0);
     });
 
@@ -506,7 +527,7 @@ describe('an Android take whose app is away (GOO-742: JS timers pause, the PCM s
       away(60_000); mockAppState('active'); await flush();
       expect(runtime.persistedJobs).toHaveLength(1);
       await jest.advanceTimersByTimeAsync(500);
-      expect(written()).not.toContainEqual(Array.from(LATE));
+      expect(wrotePcm(LATE)).toBe(false);
     });
   });
 });

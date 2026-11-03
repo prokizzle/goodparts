@@ -85,7 +85,9 @@ it('does not announce recording or tick until the first retained PCM buffer', as
   await jest.advanceTimersByTimeAsync(1000);
   expect(states.at(-1)).toMatchObject({ duration: 1 });
   await rec.stopRecording(notify);
-  expect(mockWriteBytes).toHaveBeenCalledWith(new Uint8Array([0, 1, 2, 3]));
+  // The WAV is written in batches (goodparts-bs5): the 44-byte header, then exactly the PCM retained.
+  const file = mockWriteBytes.mock.calls.flatMap(([bytes]) => Array.from(bytes as Uint8Array));
+  expect(file.slice(44)).toEqual([0, 1, 2, 3]);
 });
 
 it('honors a stop during startup without ever claiming to be recording', async () => {

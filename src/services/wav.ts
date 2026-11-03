@@ -27,6 +27,22 @@ export function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
+/**
+ * The bytes as a plain ArrayBuffer of exactly their length (goodparts-bs5). supabase-js sends a body
+ * verbatim only for Blob, ArrayBuffer, FormData or string; it JSON-stringifies a Uint8Array. A view
+ * that spans the whole of its own ArrayBuffer, as `File.bytes()` returns, is handed over uncopied.
+ * A slice, a shorter view or a SharedArrayBuffer is copied out.
+ */
+export function exactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const { buffer } = bytes;
+  if (buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === buffer.byteLength) {
+    return buffer;
+  }
+  const copy = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(copy).set(bytes);
+  return copy;
+}
+
 export function bytesToBase64(bytes: Uint8Array): string {
   // Accumulate into an array and join() rather than `out += ...`: for
   // multi-megabyte WAVs (a long recording is tens of MB) repeated string
@@ -98,4 +114,37 @@ export function wavFileChunks(
   const dataLength = parts.reduce((n, p) => n + p.length, 0);
   if (dataLength === 0) return null;
   return [wavHeader(dataLength, sampleRate, channels, bitsPerSample), ...parts];
+}
+
+/**
+ * Groups consecutive chunks into batches of at most `maxBytes` (goodparts-bs5), one group at a time
+ * and as references: nothing is copied here. A chunk larger than the limit is a group of its own.
+ * The writer joins each group only when it writes it (joinChunks), so a take never has a second
+ * full copy in memory.
+ */
+export function* chunkBatches(chunks: readonly Uint8Array[], maxBytes: number): Generator<Uint8Array[]> {
+  let current: Uint8Array[] = [];
+  let size = 0;
+  for (const chunk of chunks) {
+    if (current.length > 0 && size + chunk.length > maxBytes) {
+      yield current;
+      current = [];
+      size = 0;
+    }
+    current.push(chunk);
+    size += chunk.length;
+  }
+  if (current.length > 0) yield current;
+}
+
+/** One buffer of the group's bytes, in order. A lone chunk is returned as it is, not copied. */
+export function joinChunks(parts: Uint8Array[]): Uint8Array {
+  if (parts.length === 1) return parts[0];
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
 }

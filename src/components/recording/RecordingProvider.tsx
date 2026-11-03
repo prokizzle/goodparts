@@ -90,10 +90,18 @@ interface BeginRecordOptions {
   hapticOnly?: boolean;
 }
 
-interface RecordingContextValue {
-  recording: boolean;
+/**
+ * The live take's clock and partial transcript, which change every second during a take
+ * (goodparts-bs5). They have their own context so that a tick re-renders only the screens that
+ * show them, not every useRecording() consumer.
+ */
+interface RecordingTimerValue {
   duration: number;
   partialTranscript: string;
+}
+
+interface RecordingContextValue {
+  recording: boolean;
   error: string | null;
   hint: string | null;
   /** Toggle the mic (start when idle / stop when recording), behind the trial gate
@@ -166,6 +174,14 @@ interface RecordingContextValue {
 }
 
 const RecordingContext = createContext<RecordingContextValue | null>(null);
+const RecordingTimerContext = createContext<RecordingTimerValue | null>(null);
+
+/** The live take's duration and partial transcript. Must be inside RecordingProvider. */
+export function useRecordingTimer(): RecordingTimerValue {
+  const ctx = useContext(RecordingTimerContext);
+  if (!ctx) throw new Error('useRecordingTimer must be used within a RecordingProvider');
+  return ctx;
+}
 
 /** Access the single app-wide recording flow. Must be inside RecordingProvider. */
 export function useRecording(): RecordingContextValue {
@@ -650,8 +666,6 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       recording,
-      duration,
-      partialTranscript,
       error: mergedError,
       hint: mergedHint,
       beginRecord,
@@ -666,12 +680,14 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       handOffRecordTap,
       trialMoment,
     }),
-    [recording, duration, partialTranscript, mergedError, mergedHint, beginRecord, openReflectRecord, takeInFlight, showPaywall, activePromptText, activePromptKey, paywallVisible, reflectSubject, takeOutcomes, handOffRecordTap, trialMoment],
+    [recording, mergedError, mergedHint, beginRecord, openReflectRecord, takeInFlight, showPaywall, activePromptText, activePromptKey, paywallVisible, reflectSubject, takeOutcomes, handOffRecordTap, trialMoment],
   );
+
+  const timer = useMemo(() => ({ duration, partialTranscript }), [duration, partialTranscript]);
 
   return (
     <RecordingContext.Provider value={value}>
-      {children}
+      <RecordingTimerContext.Provider value={timer}>{children}</RecordingTimerContext.Provider>
       <Modal
         visible={paywallVisible}
         animationType="slide"
