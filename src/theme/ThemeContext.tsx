@@ -3,6 +3,7 @@ import { useColorScheme } from 'react-native';
 import * as SystemUI from 'expo-system-ui';
 import { Colors, ColorsDark, makeRoles, type ThemeColors, type ThemedRoles } from '../design-tokens/colors';
 import { makeTypography, type ThemedTypography } from '../design-tokens/typography';
+import { applyAppearanceOverride } from './appearanceOverride';
 import {
   getAppearance,
   setThemeScheme as persistScheme,
@@ -49,7 +50,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     getAppearance()
       .then((prefs) => {
         if (!active) return;
-        if (!schemeDirtyRef.current) setSchemeState(prefs.scheme);
+        if (!schemeDirtyRef.current) {
+          applyAppearanceOverride(prefs.scheme);
+          setSchemeState(prefs.scheme);
+        }
         if (!sizeDirtyRef.current) setTextSizeState(prefs.textSize);
       })
       .catch(() => {})
@@ -63,6 +67,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setScheme = useCallback((next: ThemeScheme) => {
     schemeDirtyRef.current = true;
+    applyAppearanceOverride(next);
     setSchemeState(next); // optimistic — UI reflects the choice immediately
     persistScheme(next).catch(() => {});
   }, []);
@@ -75,6 +80,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   // Keep the native root view background in sync with the theme so overscroll
   // and screen transitions don't flash the wrong color (white in dark mode).
+  // System UI (alerts, sheets, the keyboard) follows through applyAppearanceOverride, called
+  // where the scheme is set rather than here (goodparts-3vp): run in this effect, after the
+  // render, a switch back to System would leave useColorScheme() reading the forced value until
+  // the next native appearance event.
   useEffect(() => {
     const resolved = resolveScheme(scheme, system);
     const palette = resolved === 'dark' ? ColorsDark : Colors;

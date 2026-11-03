@@ -1,5 +1,6 @@
 import React from 'react';
 import { AppState, Linking } from 'react-native';
+import { Colors } from '../../../design-tokens/colors';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import RemindersScreen from '../../../../app/settings/reminders';
@@ -20,6 +21,21 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('../../GoodPartsIcon', () => ({ GoodPartsIcon: () => null }));
+// goodparts-3vp: the native picker has its own tests; here it is a stub that shows the time it was
+// given and hands back whatever time a test picks.
+const mockPicker: { props: { hour: number; minute: number; onChange: (t: { hour: number; minute: number }) => void } | null } = {
+  props: null,
+};
+jest.mock('../ReminderTimePicker', () => {
+  const { createElement } = jest.requireActual('react');
+  const { Text } = jest.requireActual('react-native');
+  return {
+    ReminderTimePicker: (props: NonNullable<typeof mockPicker.props>) => {
+      mockPicker.props = props;
+      return createElement(Text, null, `time ${props.hour}:${String(props.minute).padStart(2, '0')}`);
+    },
+  };
+});
 // GOO-603: the look-back row reads the account; its own test covers it.
 jest.mock('../LookBackPushRow', () => ({ LookBackPushRow: () => null }));
 jest.mock('../../../theme/ThemeContext', () => {
@@ -49,6 +65,19 @@ const OFF = { enabled: false, hour: 8, minute: 0, weekdays: 0b11111 };
 const STORED = { enabled: true, hour: 21, minute: 15, weekdays: 0b1000001 };
 
 const reminderSwitch = () => screen.getByRole('switch', { name: 'Enable reminders' });
+const shownTime = (hour: number, minute: number) => `time ${hour}:${String(minute).padStart(2, '0')}`;
+
+/** Flips an RN Switch the way a tap does: it reports the opposite of its value. */
+const flip = (element: ReturnType<typeof reminderSwitch>) => fireEvent(element, 'valueChange', !element.props.value);
+
+/** What a switch shows: on or off, and whether it takes a tap. */
+const switchState = (element: ReturnType<typeof reminderSwitch>) => ({
+  checked: element.props.value,
+  disabled: element.props.disabled === true,
+});
+
+/** Picks a time in the stubbed native picker. */
+const pickTime = (hour: number, minute: number) => act(async () => mockPicker.props?.onChange({ hour, minute }));
 
 /** Holds the stored-reminders read open, so a test can act before it lands. */
 function heldRead(): (prefs: typeof STORED) => void {
@@ -75,10 +104,10 @@ describe('RemindersScreen', () => {
     await render(<RemindersScreen />);
     await waitFor(() => expect(mockGet).toHaveBeenCalled());
 
-    await fireEvent.press(reminderSwitch());
+    await flip(reminderSwitch());
 
     await waitFor(() => expect(mockApply).toHaveBeenCalledWith(expect.objectContaining({ enabled: true })));
-    expect(reminderSwitch().props.accessibilityState).toEqual({ checked: true, disabled: false });
+    expect(switchState(reminderSwitch())).toEqual({ checked: true, disabled: false });
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -87,10 +116,10 @@ describe('RemindersScreen', () => {
     await render(<RemindersScreen />);
     await waitFor(() => expect(mockGet).toHaveBeenCalled());
 
-    await fireEvent.press(reminderSwitch());
+    await flip(reminderSwitch());
 
     await waitFor(() => expect(screen.getByText(/Couldn’t save your reminder settings/)).toBeTruthy());
-    expect(reminderSwitch().props.accessibilityState).toEqual({ checked: false, disabled: false });
+    expect(switchState(reminderSwitch())).toEqual({ checked: false, disabled: false });
   });
 
   it('keeps the saved choice but says so when scheduling fails', async () => {
@@ -98,10 +127,10 @@ describe('RemindersScreen', () => {
     await render(<RemindersScreen />);
     await waitFor(() => expect(mockGet).toHaveBeenCalled());
 
-    await fireEvent.press(reminderSwitch());
+    await flip(reminderSwitch());
 
     await waitFor(() => expect(screen.getByText(/couldn’t be scheduled/)).toBeTruthy());
-    expect(reminderSwitch().props.accessibilityState).toEqual({ checked: true, disabled: false });
+    expect(switchState(reminderSwitch())).toEqual({ checked: true, disabled: false });
   });
 
   it('runs rapid changes one after another, so the newest apply finishes last', async () => {
@@ -112,11 +141,11 @@ describe('RemindersScreen', () => {
       .mockRejectedValueOnce(new Error('disk full'))
       .mockResolvedValue(true);
     await render(<RemindersScreen />);
-    await screen.findByText('08');
+    await screen.findByText(shownTime(8, 0));
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Increase hour' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Increase hour' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Increase hour' }));
+    await pickTime(9, 0);
+    await pickTime(10, 0);
+    await pickTime(11, 0);
     // The second and third wait for the first to settle rather than interleaving with it.
     expect(mockApply).toHaveBeenCalledTimes(1);
 
@@ -125,7 +154,7 @@ describe('RemindersScreen', () => {
     expect(mockApply.mock.calls.map(([p]) => p.hour)).toEqual([9, 10, 11]);
     // A failed middle apply neither wedges the chain nor reports over the newest choice.
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByText('11')).toBeTruthy();
+    expect(screen.getByText(shownTime(11, 0))).toBeTruthy();
   });
 
   it('reports a failed load instead of swallowing it', async () => {
@@ -141,16 +170,16 @@ describe('RemindersScreen', () => {
     const land = heldRead();
     mockApply.mockResolvedValue(true);
     await render(<RemindersScreen />);
-    expect(reminderSwitch().props.accessibilityState).toEqual({ checked: false, disabled: true });
+    expect(switchState(reminderSwitch())).toEqual({ checked: false, disabled: true });
 
-    await fireEvent.press(reminderSwitch());
+    await flip(reminderSwitch());
     expect(mockApply).not.toHaveBeenCalled();
 
     await act(async () => land(STORED));
-    expect(await screen.findByText('21')).toBeTruthy();
-    expect(reminderSwitch().props.accessibilityState).toEqual({ checked: true, disabled: false });
+    expect(await screen.findByText(shownTime(21, 15))).toBeTruthy();
+    expect(switchState(reminderSwitch())).toEqual({ checked: true, disabled: false });
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Increase hour' }));
+    await pickTime(22, 15);
     await waitFor(() => expect(mockApply).toHaveBeenCalledWith({ ...STORED, hour: 22 }));
     expect(mockApply).toHaveBeenCalledTimes(1);
   });
@@ -167,15 +196,15 @@ describe('RemindersScreen', () => {
     });
     const land = heldRead();
     await render(<RemindersScreen />);
-    await fireEvent.press(reminderSwitch());
+    await flip(reminderSwitch());
     await act(async () => land(STORED));
-    await screen.findByText('21');
+    await screen.findByText(shownTime(21, 15));
 
     mockApply.mockRejectedValueOnce(new Error('disk full'));
-    await fireEvent.press(screen.getByRole('button', { name: 'Increase hour' }));
+    await pickTime(22, 15);
 
     await waitFor(() => expect(screen.getByText(/Couldn’t save your reminder settings/)).toBeTruthy());
-    expect(screen.getByText(String(stored.hour).padStart(2, '0'))).toBeTruthy();
+    expect(screen.getByText(shownTime(stored.hour, stored.minute))).toBeTruthy();
     expect(stored).toEqual(STORED);
   });
 
@@ -186,22 +215,58 @@ describe('RemindersScreen', () => {
     await render(<RemindersScreen />);
     await waitFor(() => expect(screen.getByText('Couldn’t load your reminder settings.')).toBeTruthy());
 
-    await fireEvent.press(reminderSwitch());
+    await flip(reminderSwitch());
     await waitFor(() => expect(mockApply).toHaveBeenCalledWith(expect.objectContaining({ enabled: true })));
-    expect(reminderSwitch().props.accessibilityState).toEqual({ checked: true, disabled: false });
+    expect(switchState(reminderSwitch())).toEqual({ checked: true, disabled: false });
   });
 
-  it('shows the time in tabular figures and steps the hour', async () => {
+  // goodparts-3vp (HIG-03): one pick sets the whole time, any minute, where the steppers took a
+  // tap per hour and moved minutes in fives.
+  it('hands the stored time to the native picker and saves the time picked in one change', async () => {
     mockGet.mockResolvedValue({ ...OFF, enabled: true });
     mockApply.mockResolvedValue(true);
     await render(<RemindersScreen />);
-    const hour = await screen.findByText('08');
-    expect([hour.props.style].flat(3)).toEqual(
-      expect.arrayContaining([expect.objectContaining({ fontVariant: ['tabular-nums'] })]),
-    );
+    await screen.findByText(shownTime(8, 0));
+    expect(mockPicker.props).toEqual(expect.objectContaining({ hour: 8, minute: 0 }));
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Increase hour' }));
-    await waitFor(() => expect(mockApply).toHaveBeenCalledWith(expect.objectContaining({ hour: 9 })));
+    await pickTime(7, 32);
+    await waitFor(() => expect(mockApply).toHaveBeenCalledWith({ ...OFF, enabled: true, hour: 7, minute: 32 }));
+    expect(mockApply).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(shownTime(7, 32))).toBeTruthy();
+  });
+
+  it('saves nothing when the picker reports the time already set', async () => {
+    mockGet.mockResolvedValue({ ...OFF, enabled: true });
+    await render(<RemindersScreen />);
+    await screen.findByText(shownTime(8, 0));
+
+    await pickTime(8, 0);
+    expect(mockApply).not.toHaveBeenCalled();
+  });
+
+  // Copilot and Sentry on #1375: Android's Switch ignores hitSlop, so each row is pressable too.
+  it('toggles from a tap anywhere on the row, as app lock does', async () => {
+    mockApply.mockResolvedValue(true);
+    await render(<RemindersScreen />);
+    await waitFor(() => expect(reminderSwitch().props.disabled).toBe(false));
+
+    await fireEvent.press(screen.getByText('A soft prompt to pause and listen inward'));
+    await waitFor(() => expect(mockApply).toHaveBeenCalledWith(expect.objectContaining({ enabled: true })));
+
+    await fireEvent.press(screen.getByText('Show the question in reminders'));
+    await waitFor(() => expect(mockApply).toHaveBeenLastCalledWith(expect.objectContaining({ showQuestion: true })));
+  });
+
+  it('uses the native switch for both toggles, in the app’s colours', async () => {
+    mockGet.mockResolvedValue({ ...STORED });
+    await render(<RemindersScreen />);
+    await screen.findByText(shownTime(21, 15));
+    for (const name of ['Enable reminders', 'Show the question in reminders']) {
+      const element = screen.getByRole('switch', { name });
+      // The native switch's host props: a boolean value and the theme's thumb, not a drawn knob.
+      expect(element.props.value).toBe(name === 'Enable reminders');
+      expect(element.props.thumbTintColor).toBe(Colors.switchThumb);
+    }
   });
 });
 
@@ -212,12 +277,12 @@ describe('RemindersScreen notification permission (GOO-532)', () => {
     await render(<RemindersScreen />);
     await waitFor(() => expect(mockGet).toHaveBeenCalled());
 
-    await fireEvent.press(reminderSwitch());
+    await flip(reminderSwitch());
 
     await screen.findByText(REMINDERS_BLOCKED_MESSAGE);
     expect(mockEnsure).toHaveBeenCalledTimes(1);
     expect(mockApply).not.toHaveBeenCalled();
-    expect(reminderSwitch().props.accessibilityState).toEqual({ checked: false, disabled: false });
+    expect(switchState(reminderSwitch())).toEqual({ checked: false, disabled: false });
 
     await fireEvent.press(screen.getByRole('button', { name: 'Open Settings' }));
     expect(openSettings).toHaveBeenCalledTimes(1);
@@ -227,9 +292,9 @@ describe('RemindersScreen notification permission (GOO-532)', () => {
     mockGet.mockResolvedValue(STORED);
     mockApply.mockResolvedValue(true);
     await render(<RemindersScreen />);
-    await screen.findByText('21');
+    await screen.findByText(shownTime(21, 15));
 
-    await fireEvent.press(reminderSwitch());
+    await flip(reminderSwitch());
 
     await waitFor(() => expect(mockApply).toHaveBeenCalledWith(expect.objectContaining({ enabled: false })));
     expect(mockEnsure).not.toHaveBeenCalled();
@@ -241,7 +306,7 @@ describe('RemindersScreen notification permission (GOO-532)', () => {
     await render(<RemindersScreen />);
 
     await screen.findByText(REMINDERS_BLOCKED_MESSAGE);
-    expect(reminderSwitch().props.accessibilityState).toEqual({ checked: true, disabled: false });
+    expect(switchState(reminderSwitch())).toEqual({ checked: true, disabled: false });
   });
 
   it('offers the prompt for reminders that are on but never allowed, and re-applies once allowed', async () => {
@@ -291,7 +356,7 @@ describe('RemindersScreen notification permission (GOO-532)', () => {
     mockRead.mockResolvedValue('granted');
     await render(<RemindersScreen />);
     await waitFor(() => expect(mockGet).toHaveBeenCalled());
-    await fireEvent.press(reminderSwitch());
+    await flip(reminderSwitch());
     await screen.findByText(REMINDERS_BLOCKED_MESSAGE);
 
     await act(async () => {
@@ -307,11 +372,11 @@ describe('RemindersScreen notification permission (GOO-532)', () => {
     await render(<RemindersScreen />);
     await waitFor(() => expect(mockGet).toHaveBeenCalled());
 
-    await fireEvent.press(reminderSwitch());
+    await flip(reminderSwitch());
 
     await screen.findByText(/Couldn’t check notification permission/);
     expect(mockApply).not.toHaveBeenCalled();
-    expect(reminderSwitch().props.accessibilityState).toEqual({ checked: false, disabled: false });
+    expect(switchState(reminderSwitch())).toEqual({ checked: false, disabled: false });
   });
 });
 
@@ -326,7 +391,7 @@ describe('RemindersScreen, the question in reminders (GOO-585)', () => {
     mockGet.mockResolvedValue({ ...STORED });
     await screen.rerender(<RemindersScreen key="on" />);
     await waitFor(() => expect(questionSwitch()).toBeTruthy());
-    expect(questionSwitch().props.accessibilityState).toEqual({ checked: false, disabled: false });
+    expect(switchState(questionSwitch())).toEqual({ checked: false, disabled: false });
     expect(screen.getByText(/anyone who can see your phone’s screen can read it/i)).toBeTruthy();
   });
 
@@ -336,11 +401,11 @@ describe('RemindersScreen, the question in reminders (GOO-585)', () => {
     await render(<RemindersScreen />);
     await waitFor(() => expect(questionSwitch()).toBeTruthy());
 
-    await fireEvent.press(questionSwitch());
+    await flip(questionSwitch());
     await waitFor(() => expect(mockApply).toHaveBeenCalledWith({ ...STORED, showQuestion: true }));
-    expect(questionSwitch().props.accessibilityState).toEqual({ checked: true, disabled: false });
+    expect(switchState(questionSwitch())).toEqual({ checked: true, disabled: false });
 
-    await fireEvent.press(questionSwitch());
+    await flip(questionSwitch());
     await waitFor(() => expect(mockApply).toHaveBeenLastCalledWith({ ...STORED, showQuestion: false }));
   });
 });

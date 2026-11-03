@@ -19,6 +19,31 @@
   onboarding. A returning person and anyone with Reduce Motion on go straight to Home or
   onboarding (`launchSplashHoldMs`). The hold still runs at most once per process (GOO-1108).
 - `src/` and `app/` only, so OTA-safe.
+## 2026-11-03 — Native time picker, reminder switches and appearance override (goodparts-3vp)
+
+- Reminder time: the hour and minute steppers are gone (HIG-03, A11Y-15). Reaching 21:00 from 09:00
+  took 12 taps, minutes moved in fives, and VoiceOver read a bare number. `ReminderTimePicker` now
+  uses @expo/ui, already in the binary. On iOS it is SwiftUI's compact `DatePicker` with
+  `hourAndMinute`. On Android a row opens Material 3's `TimePickerDialog`, with 24-hour taken from
+  the locale. Any minute is allowed. `src/components/settings/reminderTime.ts` converts the time in
+  local time, the zone both pickers use.
+- The two reminder toggles, Enable reminders and Show the question in reminders, are RN `Switch`
+  with their accessibility labels, like app lock (HIG-09). The drawn track and knob styles are gone.
+- Going deeper keeps its checkbox. Nick confirmed GOO-978 stands, so HIG-19 is not taken.
+- In-app Light and Dark call `Appearance.setColorScheme`, and System passes `'unspecified'`
+  (HIG-05). RN 0.88 takes that string in place of null, and its native setters read a string.
+  Alerts, the share sheet and the keyboard now follow the in-app theme. `applyAppearanceOverride`
+  runs where the scheme is set (hydration and `setScheme`), not in the render effect. From the
+  effect, a switch back to System would leave `useColorScheme()` on the forced value.
+- Android's `Switch` ignores hitSlop, so both reminder switch rows are reach-only `Pressable`s, as
+  app lock's is. The `Switch` is still the single accessible control. The picker's transport date moves past a
+  spring-forward gap, so 02:30 never reads back as 03:30 (review threads on #1375).
+- Tests cover the time helper (DST gap included), both platform pickers and the fallback, the
+  screen's single-change save, the reminder switches and their rows, and the override on load, on change
+  and against a late load.
+- `src/` and `app/` only, no new dependency, so OTA-safe: fingerprints unchanged (iOS 5a11c0d4,
+  226 sources; Android 195fb26a, 181).
+
 ## 2026-11-03 — No empty band above iOS page sheets (goodparts-acg)
 
 - `modalTopInset(windowTop, presentation, os)` in `src/components/primitives/modalTopInset.ts`

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Linking, View, Text, Pressable, StyleSheet } from 'react-native';
+import { AppState, Linking, View, Text, Pressable, StyleSheet, Switch } from 'react-native';
 import {
   SettingsScreen,
   SettingsCard,
@@ -8,7 +8,6 @@ import {
 import { useTheme } from '../../src/theme/ThemeContext';
 import {
   getReminders,
-  formatTime,
   WEEKDAY_LABELS,
   WEEKDAYS_MASK,
   DEFAULT_REMINDERS,
@@ -25,13 +24,15 @@ import {
 } from '../../src/services/notificationPermission';
 import { Spacing, hitSlopToReach } from '../../src/design-tokens/spacing';
 import { ActiveOpacity } from '../../src/design-tokens/interaction';
-import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
 import { InlineError } from '../../src/components/primitives';
 import { LookBackPushRow } from '../../src/components/settings/LookBackPushRow';
+import { ReminderTimePicker } from '../../src/components/settings/ReminderTimePicker';
+import type { ReminderTime } from '../../src/components/settings/reminderTime';
 
 const DAY_SLOP = hitSlopToReach(40, 40);
 const STEP_SLOP = hitSlopToReach(40, 40);
-const TOGGLE_SLOP = hitSlopToReach(52, 32);
+// iOS only: RN's Switch ignores hitSlop on Android (see app/settings/app-lock.tsx).
+const SWITCH_SLOP = hitSlopToReach(51, 31);
 
 const SAVE_FAILED = 'Couldn’t save your reminder settings. Please try again.';
 const SCHEDULE_FAILED = 'Saved, but reminders couldn’t be scheduled. Check notification permissions.';
@@ -175,15 +176,10 @@ export default function RemindersScreen() {
 
   const permissionRow = reminderPermissionRow(access, prefs.enabled);
 
-  const stepHour = (delta: number) => {
-    const hour = (prefs.hour + delta + 24) % 24;
-    void commit({ ...prefs, hour });
-  };
-
-  const stepMinute = (delta: number) => {
-    // Steps of 5, wrapping 0..55.
-    const minute = (prefs.minute + delta * 5 + 60) % 60;
-    void commit({ ...prefs, minute });
+  // goodparts-3vp: the native picker reports the whole time at once, any minute.
+  const changeTime = ({ hour, minute }: ReminderTime) => {
+    if (hour === prefs.hour && minute === prefs.minute) return;
+    void commit({ ...prefs, hour, minute });
   };
 
   const toggleWeekday = (index: number) => {
@@ -203,38 +199,31 @@ export default function RemindersScreen() {
   return (
     <SettingsScreen title="Reminders" subtitle="Gentle nudges to check in">
       <SettingsCard>
-        <View style={styles.row}>
+        <Pressable
+          style={styles.row}
+          onPress={() => void toggleEnabled()}
+          disabled={!hydrated}
+          // Reach only, for Android, where the Switch ignores hitSlop. The Switch stays the single
+          // accessible control.
+          accessible={false}
+        >
           <View style={styles.rowText}>
             <Text style={[type.body, { color: colors.textPrimary }]}>Enable reminders</Text>
             <Text style={[type.caption, styles.rowCaption, { color: colors.textSecondary }]}>
               A soft prompt to pause and listen inward
             </Text>
           </View>
-          <Pressable
-            onPress={() => void toggleEnabled()}
-            // Pressable adds `disabled` to accessibilityState, so the pending state is announced.
+          <Switch
+            value={prefs.enabled}
+            onValueChange={() => void toggleEnabled()}
             disabled={!hydrated}
-            accessibilityRole="switch"
             accessibilityLabel="Enable reminders"
-            accessibilityState={{ checked: prefs.enabled }}
-            hitSlop={TOGGLE_SLOP}
-            style={({ pressed }) => [
-              styles.toggleTrack,
-              { backgroundColor: prefs.enabled ? colors.primary : colors.switchTrackOff },
-              pressed && { opacity: ActiveOpacity },
-            ]}
-          >
-            <View
-              style={[
-                styles.toggleKnob,
-                {
-                  backgroundColor: colors.switchThumb,
-                  alignSelf: prefs.enabled ? 'flex-end' : 'flex-start',
-                },
-              ]}
-            />
-          </Pressable>
-        </View>
+            hitSlop={SWITCH_SLOP}
+            trackColor={{ false: colors.switchTrackOff, true: colors.primary }}
+            thumbColor={colors.switchThumb}
+            ios_backgroundColor={colors.switchTrackOff}
+          />
+        </Pressable>
       </SettingsCard>
       {error ? <InlineError message={error} style={styles.error} /> : null}
       {permissionRow ? (
@@ -260,70 +249,8 @@ export default function RemindersScreen() {
         <>
           <SettingsGroupLabel>Time</SettingsGroupLabel>
           <SettingsCard>
-            <View style={styles.timeHeader}>
-              <Text style={[type.title2, styles.tabular, { color: colors.textPrimary }]}>
-                {formatTime(prefs.hour, prefs.minute)}
-              </Text>
-            </View>
-
-            <View style={styles.stepperRow}>
-              <View style={styles.stepperGroup}>
-                <Text style={[type.caption, styles.stepLabel, { color: colors.textSecondary }]}>
-                  Hour
-                </Text>
-                <View style={styles.stepperControls}>
-                  <Pressable
-                    onPress={() => stepHour(-1)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Decrease hour"
-                    hitSlop={STEP_SLOP}
-                    style={({ pressed }) => [styles.stepBtn, { backgroundColor: colors.surface }, pressed && { opacity: ActiveOpacity }]}
-                  >
-                    <GoodPartsIcon name="remove" size={20} color={colors.textPrimary} />
-                  </Pressable>
-                  <Text style={[type.body, styles.stepValue, styles.tabular, { color: colors.textPrimary }]}>
-                    {String(prefs.hour).padStart(2, '0')}
-                  </Text>
-                  <Pressable
-                    onPress={() => stepHour(1)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Increase hour"
-                    hitSlop={STEP_SLOP}
-                    style={({ pressed }) => [styles.stepBtn, { backgroundColor: colors.surface }, pressed && { opacity: ActiveOpacity }]}
-                  >
-                    <GoodPartsIcon name="add" size={20} color={colors.textPrimary} />
-                  </Pressable>
-                </View>
-              </View>
-
-              <View style={styles.stepperGroup}>
-                <Text style={[type.caption, styles.stepLabel, { color: colors.textSecondary }]}>
-                  Minute
-                </Text>
-                <View style={styles.stepperControls}>
-                  <Pressable
-                    onPress={() => stepMinute(-1)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Decrease minute"
-                    hitSlop={STEP_SLOP}
-                    style={({ pressed }) => [styles.stepBtn, { backgroundColor: colors.surface }, pressed && { opacity: ActiveOpacity }]}
-                  >
-                    <GoodPartsIcon name="remove" size={20} color={colors.textPrimary} />
-                  </Pressable>
-                  <Text style={[type.body, styles.stepValue, styles.tabular, { color: colors.textPrimary }]}>
-                    {String(prefs.minute).padStart(2, '0')}
-                  </Text>
-                  <Pressable
-                    onPress={() => stepMinute(1)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Increase minute"
-                    hitSlop={STEP_SLOP}
-                    style={({ pressed }) => [styles.stepBtn, { backgroundColor: colors.surface }, pressed && { opacity: ActiveOpacity }]}
-                  >
-                    <GoodPartsIcon name="add" size={20} color={colors.textPrimary} />
-                  </Pressable>
-                </View>
-              </View>
+            <View style={styles.timeRow}>
+              <ReminderTimePicker hour={prefs.hour} minute={prefs.minute} onChange={changeTime} />
             </View>
           </SettingsCard>
 
@@ -362,34 +289,24 @@ export default function RemindersScreen() {
 
           <SettingsGroupLabel>Question</SettingsGroupLabel>
           <SettingsCard>
-            <View style={styles.row}>
+            <Pressable style={styles.row} onPress={toggleQuestion} disabled={!hydrated} accessible={false}>
               <View style={styles.rowText}>
                 <Text style={[type.body, { color: colors.textPrimary }]}>Show the question in reminders</Text>
                 <Text style={[type.caption, styles.rowCaption, { color: colors.textSecondary }]}>
                   {QUESTION_CAPTION}
                 </Text>
               </View>
-              <Pressable
-                onPress={toggleQuestion}
+              <Switch
+                value={prefs.showQuestion === true}
+                onValueChange={toggleQuestion}
                 disabled={!hydrated}
-                accessibilityRole="switch"
                 accessibilityLabel="Show the question in reminders"
-                accessibilityState={{ checked: prefs.showQuestion === true }}
-                hitSlop={TOGGLE_SLOP}
-                style={({ pressed }) => [
-                  styles.toggleTrack,
-                  { backgroundColor: prefs.showQuestion ? colors.primary : colors.switchTrackOff },
-                  pressed && { opacity: ActiveOpacity },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.toggleKnob,
-                    { backgroundColor: colors.switchThumb, alignSelf: prefs.showQuestion ? 'flex-end' : 'flex-start' },
-                  ]}
-                />
-              </Pressable>
-            </View>
+                hitSlop={SWITCH_SLOP}
+                trackColor={{ false: colors.switchTrackOff, true: colors.primary }}
+                thumbColor={colors.switchThumb}
+                ios_backgroundColor={colors.switchTrackOff}
+              />
+            </Pressable>
           </SettingsCard>
         </>
       ) : null}
@@ -416,50 +333,9 @@ const styles = StyleSheet.create({
   },
   rowCaption: { marginTop: Spacing.xs },
   error: { marginBottom: Spacing.sm, paddingHorizontal: Spacing.xs },
-  toggleTrack: {
-    width: 52,
-    height: 32,
-    borderRadius: 16,
-    padding: 3,
-    justifyContent: 'center',
-  },
-  toggleKnob: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-  },
-  timeHeader: {
-    alignItems: 'center',
-    paddingTop: Spacing.xl,
-    paddingBottom: Spacing.sm,
-  },
-  tabular: { fontVariant: ['tabular-nums'] },
-  stepperRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
+  timeRow: {
     paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.sm,
-    paddingBottom: Spacing.xxl,
-  },
-  stepperGroup: {
-    alignItems: 'center',
-  },
-  stepLabel: { marginBottom: Spacing.sm },
-  stepperControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.lg,
-  },
-  stepBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepValue: {
-    minWidth: 36,
-    textAlign: 'center',
+    paddingVertical: Spacing.md,
   },
   weekdayRow: {
     flexDirection: 'row',
