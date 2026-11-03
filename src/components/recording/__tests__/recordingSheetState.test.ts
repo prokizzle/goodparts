@@ -1,6 +1,7 @@
 import {
   RECORDING_SHEET_COLLAPSED_HEIGHT,
   RECORDING_SHEET_COLLAPSED_INDEX,
+  RECORDING_SHEET_EXPANDED_INDEX,
   RECORDING_SHEET_EXPANDED_HEIGHT,
   RECORDING_SHEET_FOREGROUND_NOTE,
   RECORDING_SHEET_PROMPT_LABEL,
@@ -9,6 +10,7 @@ import {
   isRecordingSheetExpanded,
   recordingSheetAccessibilityLabel,
   recordingSheetLayoutProps,
+  recordingSheetTimerActions,
   shouldShowRecordingSheet,
 } from '../recordingSheetState';
 
@@ -112,20 +114,39 @@ describe('recordingSheetLayoutProps', () => {
 describe('recordingSheetAccessibilityLabel', () => {
   it('announces elapsed time, which is what the status row conveys visually', () => {
     expect(recordingSheetAccessibilityLabel('1:07', false)).toBe(
-      'Recording in progress, 1:07. Swipe up for controls.',
+      'Recording in progress, 1:07. Double-tap for details.',
     );
   });
 
   // The status row stays mounted when the sheet expands, so a fixed hint would keep
   // telling an expanded-sheet user to perform a gesture that does nothing.
-  it('drops the swipe hint once expanded, where the gesture is a no-op', () => {
+  it('drops the details hint once expanded, where there is nothing more to show', () => {
     expect(recordingSheetAccessibilityLabel('1:07', true)).toBe('Recording in progress, 1:07.');
-    expect(recordingSheetAccessibilityLabel('1:07', true)).not.toMatch(/swipe/i);
+    expect(recordingSheetAccessibilityLabel('1:07', true)).not.toMatch(/double-tap/i);
+  });
+
+  // goodparts-rmr (A11Y-11): a VoiceOver swipe up moves focus, it does not drag the sheet.
+  it('never asks for a swipe, which VoiceOver cannot perform on the sheet', () => {
+    expect(recordingSheetAccessibilityLabel('1:07', false)).not.toMatch(/swipe/i);
   });
 
   it('passes the label through verbatim so it matches the on-screen timer exactly', () => {
     expect(recordingSheetAccessibilityLabel('12:00', false)).toContain('12:00');
     expect(recordingSheetAccessibilityLabel('12:00', true)).toContain('12:00');
+  });
+});
+
+// goodparts-rmr (A11Y-11): the hint the label gives is backed by a real action on the timer.
+describe('recordingSheetTimerActions', () => {
+  it('offers activate on the collapsed sheet, which expands it', () => {
+    expect(recordingSheetTimerActions(false)).toEqual([{ name: 'activate', label: 'Show details' }]);
+    expect(isRecordingSheetExpanded(RECORDING_SHEET_EXPANDED_INDEX)).toBe(true);
+    expect(RECORDING_SHEET_EXPANDED_INDEX).toBe(RECORDING_SHEET_SNAP_POINTS.length - 1);
+  });
+
+  it('offers nothing once expanded, or while the mic is still opening', () => {
+    expect(recordingSheetTimerActions(true)).toBeUndefined();
+    expect(recordingSheetTimerActions(false, true)).toBeUndefined();
   });
 });
 

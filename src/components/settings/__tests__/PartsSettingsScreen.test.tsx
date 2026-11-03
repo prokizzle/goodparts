@@ -78,6 +78,13 @@ describe('PartsSettingsScreen', () => {
     expect(mockReplace).toHaveBeenCalledWith('/journal');
   });
 
+  // goodparts-rmr (A11Y-14): every settings sub-screen's title is a heading for the rotor.
+  it('presents the screen title as a heading', async () => {
+    setup([]);
+    await render(<PartsSettingsScreen />);
+    expect(screen.getByRole('header', { name: 'Parts' })).toBeTruthy();
+  });
+
   it('confirms a duplicate merge destructively before merging', async () => {
     const spy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     setup([a, b], { duplicates: [{ prompt, primary: a, secondary: b }] });

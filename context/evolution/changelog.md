@@ -1,3 +1,24 @@
+## 2026-11-03 — VoiceOver fixes from the accessibility audit (goodparts-rmr)
+
+- ContentMenu and RelationshipPicker (A11Y-01, A11Y-02): the backdrop no longer wraps the sheet as
+  a "Close menu" button. It is a sibling behind the sheet, a tap target for sighted users only
+  (`accessible={false}`, `importantForAccessibility="no"`). The sheet is `accessibilityViewIsModal`
+  and closes on the VoiceOver escape gesture, as MoreWaysSheet already did.
+- InlineError (A11Y-06) speaks its own message on iOS, where VoiceOver reads neither its alert role
+  nor its live region. The four callers that wired `useAnnounceError` by hand drop it. A new
+  `announce` prop (default `liveRegion`) keeps it quiet where another announcer owns the moment:
+  RecordModal (useFailedSaveAnnouncement, afterRecordTap) and App Lock's cancel line, which would
+  otherwise cut off a failed take's announcement on the same return (GOO-738).
+- JournalEntryCard (A11Y-09) adds its status hint ("Needs attention", "Still processing") to its
+  spoken name. ActivityDrawer rows (A11Y-10) say the job's headline status and, while running, its
+  percent, with "Opens job details" as the hint.
+- The collapsed recording sheet's timer (A11Y-11) offers an activate action that expands the sheet;
+  its label ends "Double-tap for details." instead of asking for a swipe VoiceOver cannot make.
+- Header roles (A11Y-14) on the Parts, Insights and Mentions titles, every settings sub-screen
+  title and the SectionHead title. CollectionStateView's load error (DS-05) heads with its title,
+  is a live region, and speaks on iOS; RefreshErrorBanner speaks when it appears.
+- `src/` and `app/` only, so OTA-safe: fingerprints unchanged (iOS 5a11c0d4, 226 sources; Android
+  195fb26a, 181).
 ## 2026-11-02 — GoodParts 1.0.5: a listing update on the current app (goodparts-xlw)
 
 - `app.json` version 1.0.4 → 1.0.5 so a new store build can carry the 1.0.5 App Store version:

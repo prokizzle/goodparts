@@ -8,6 +8,7 @@ import { useReduceMotionLive } from '../../hooks/useReduceMotionLive';
 import { useTheme } from '../../theme/ThemeContext';
 import { JobStatusCard } from '../activity/JobStatusCard';
 import {
+  activityDrawerRowLabel,
   ACTIVITY_DRAWER_MAX_ROWS,
   activityDrawerDuration,
   activityDrawerFooterLabel,
@@ -90,7 +91,8 @@ export function ActivityDrawer({ open, jobs, onOpenJob, onSeeAll }: ActivityDraw
             key={job.id}
             onPress={() => onOpenJob(job.id)}
             activeOpacity={0.74}
-            accessibilityLabel={`Open background job: ${job.title}`}
+            accessibilityLabel={activityDrawerRowLabel(job)}
+            accessibilityHint="Opens job details"
             accessibilityRole="button"
             style={styles.row}
           >

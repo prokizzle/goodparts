@@ -1,5 +1,6 @@
 import { jobProgress, stagesFor, type PipelineJob, type PipelineStage } from '../../data/pipeline';
 import { Motion } from '../../design-tokens/motion';
+import { headlineStatus } from '../activity/activityDetailUtils';
 
 /** How many job rows the expanded drawer shows before deferring to /activity. */
 export const ACTIVITY_DRAWER_MAX_ROWS = 4;
@@ -40,6 +41,16 @@ export function stageForJob(job: PipelineJob): PipelineStage {
   const stages = stagesFor(job);
   const index = Math.min(Math.max(job.stageIndex, 0), stages.length - 1);
   return stages[index];
+}
+
+/**
+ * A drawer row's spoken name. It replaces the JobStatusCard it wraps, so it says what that card
+ * shows: the headline status, and the percent while the job runs (goodparts-rmr).
+ */
+export function activityDrawerRowLabel(job: PipelineJob): string {
+  const status = headlineStatus(job.state, stageForJob(job).gentle);
+  if (job.state !== 'running') return `${job.title}. ${status}`;
+  return `${job.title}. ${status}, ${Math.round(jobProgress(job) * 100)}%`;
 }
 
 /**

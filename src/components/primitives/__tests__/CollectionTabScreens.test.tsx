@@ -11,6 +11,7 @@ const mockNavigate = jest.fn();
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, navigate: mockNavigate, replace: jest.fn(), back: jest.fn() }),
+  useIsFocused: () => true,
 }));
 jest.mock('../../navigation/AppTopBarInsetContext', () => ({ useAppTopBarContentOffset: () => 0 }));
 jest.mock('../../../theme/ThemeContext', () => {

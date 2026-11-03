@@ -27,7 +27,6 @@ import {
   renameTitleLabel,
 } from '../../src/components/activity/needsYou/needsYouCopy';
 import { RenameTitle } from '../../src/components/activity/needsYou/RenameTitle';
-import { useAnnounceError } from '../../src/hooks/useAnnounceError';
 import {
   SettingsScreen,
   SettingsCard,
@@ -84,7 +83,6 @@ function DuplicateRow({
   );
   const { prompt, primary, secondary } = candidate;
   const reason = promptReason(prompt);
-  useAnnounceError(error);
 
   return (
     <View
@@ -182,7 +180,6 @@ function RenameSuggestionRow({ suggestion, isLast }: { suggestion: RenameSuggest
   const { busy, error, onRename, onDismiss } = useRenameSuggestionActions(suggestion);
   const { prompt, part, suggestedName } = suggestion;
   const reason = promptReason(prompt);
-  useAnnounceError(error);
 
   return (
     <View

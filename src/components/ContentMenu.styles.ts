@@ -20,14 +20,23 @@ export const makeStyles = (colors: Colors, type: ThemedTypography) =>
       // The three dots sit high in their line box; nudge them onto the optical centre.
       lineHeight: type.headline.fontSize,
     },
-    backdrop: {
+    container: {
       flex: 1,
-      // GOO-442: the shared scrim token — heavier in dark, where 45% black
-      // barely dimmed the near-black canvas.
-      backgroundColor: colors.scrim,
       // Anchored to the bottom: the menu is opened from the top-right, but a sheet within
       // thumb reach is easier to act on than one under the finger that opened it.
       justifyContent: 'flex-end',
+    },
+    // A sibling behind the sheet (goodparts-rmr), filling the screen so a tap anywhere
+    // outside the sheet lands on it.
+    backdrop: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      // GOO-442: the shared scrim token — heavier in dark, where 45% black
+      // barely dimmed the near-black canvas.
+      backgroundColor: colors.scrim,
     },
     sheet: {
       // GOO-442: the one modal-panel fill. `surface` receded BELOW the light

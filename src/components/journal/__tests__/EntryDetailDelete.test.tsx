@@ -392,7 +392,12 @@ describe('what a delete shows', () => {
     expect(announce).toHaveBeenCalledWith(DELETE_ENTRY_STAMP_COPY.deleting);
     await act(async () => settle({ kind: 'refused', refusal: 'entry_in_flight', recordingRemoved: false }));
     await waitFor(() => expect(screen.queryByText(DELETE_ENTRY_STAMP_COPY.deleting)).toBeNull());
-    expect(announce).toHaveBeenCalledTimes(1);
+    // The deleting line is spoken once; the refusal that replaces it is an InlineError, which
+    // speaks its own message on iOS (goodparts-rmr).
+    const spoken = announce.mock.calls.map(([said]) => said);
+    expect(spoken.filter((said) => said === DELETE_ENTRY_STAMP_COPY.deleting)).toHaveLength(1);
+    expect(spoken).toHaveLength(2);
+    expect(screen.getByText(spoken[1] as string)).toBeTruthy();
     announce.mockRestore();
   });
 

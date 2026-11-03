@@ -197,7 +197,9 @@ export function RecordModal({
           {error === MIC_DENIED_ERROR ? (
             <MicrophoneAccess />
           ) : error ? (
-            <InlineError message={error} style={styles.footer} />
+            // iOS hears this through useFailedSaveAnnouncement and afterRecordTap, which wait
+            // for the app to be back; the row speaking too would double it (goodparts-rmr).
+            <InlineError message={error} style={styles.footer} announce={false} />
           ) : hint ? (
             <Text style={[styles.footer, styles.hint, { color: colors.textMuted }]}>{hint}</Text>
           ) : null}

@@ -1,5 +1,6 @@
 import {
   activityDrawerFooterLabel,
+  activityDrawerRowLabel,
   shouldShowPeek,
   peekSummary,
   stageForJob,
@@ -116,5 +117,21 @@ describe('stageForJob', () => {
 
   it('clamps a negative index to the first stage', () => {
     expect(stageForJob(job({ stageIndex: -4 })).gentle).toBe('Transcribing');
+  });
+});
+
+// goodparts-rmr (A11Y-10): the row's label replaces the card it wraps, so it carries what the card
+// shows: the headline status, and the percent while running.
+describe('activityDrawerRowLabel', () => {
+  it('names a running job with its stage and percent', () => {
+    const running = job();
+    const pct = Math.round(jobProgress(running) * 100);
+    expect(activityDrawerRowLabel(running)).toBe(`Voice entry. ${stageForJob(running).gentle}, ${pct}%`);
+  });
+
+  it('names a waiting, failed or finished job by its headline, with no percent', () => {
+    expect(activityDrawerRowLabel(job({ state: 'queued' }))).toBe('Voice entry. Waiting');
+    expect(activityDrawerRowLabel(job({ state: 'failed' }))).toBe("Voice entry. Couldn't finish");
+    expect(activityDrawerRowLabel(job({ state: 'done' }))).toBe('Voice entry. Tended');
   });
 });

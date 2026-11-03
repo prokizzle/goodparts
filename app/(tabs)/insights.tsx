@@ -2,7 +2,7 @@ import { plainEntryRefs } from '../../src/components/journal/insightRefs';
 import { evidenceSpan } from '../../src/components/journal/insightEvidenceSelectors';
 import { insightEmptyCopy, insightProgress } from '../../src/components/journal/insightProgress';
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
 import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
@@ -22,6 +22,8 @@ export default function InsightsTab() {
   // first rows of this screen (GOO-368).
   const topOffset = useAppTopBarContentOffset();
   const router = useRouter();
+  // Only the tab in view speaks a load error (CollectionStateView).
+  const isFocused = useIsFocused();
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const { insights, entries, hasMoreEntries, isLoading, error } = useJournalStore();
@@ -37,11 +39,12 @@ export default function InsightsTab() {
         {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation on a
             heading whose meaning the ink-coloured words already carry (WCAG 1.4.3
             decoration exemption). Do not "re-fix" to accentText. */}
-        <Text style={[type.display, styles.title]}>Quiet observations<Text style={{ color: colors.accent }}>.</Text></Text>
+        <Text accessibilityRole="header" style={[type.display, styles.title]}>Quiet observations<Text style={{ color: colors.accent }}>.</Text></Text>
       </View>
-      {error && insights.length > 0 && <RefreshErrorBanner onRetry={retry} />}
+      {error && insights.length > 0 && <RefreshErrorBanner onRetry={retry} focused={isFocused} />}
       {insights.length === 0 ? (
         <CollectionStateView
+          focused={isFocused}
           isLoading={isLoading}
           error={error}
           emptyText={empty.text}

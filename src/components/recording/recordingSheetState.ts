@@ -121,6 +121,12 @@ export const RECORDING_SHEET_COLLAPSED_INDEX = 0;
  * expanded by default; the library's -1 (closed) reads as collapsed, which is the safe
  * side even though enablePanDownToClose={false} should prevent it.
  */
+/**
+ * Snap index of the expanded sheet: the last of `snapPoints`. VoiceOver's activate action on the
+ * timer snaps here (goodparts-rmr), since a screen-reader swipe moves focus and drags nothing.
+ */
+export const RECORDING_SHEET_EXPANDED_INDEX = RECORDING_SHEET_SNAP_POINTS.length - 1;
+
 export function isRecordingSheetExpanded(index: number): boolean {
   return index > RECORDING_SHEET_COLLAPSED_INDEX;
 }
@@ -181,8 +187,8 @@ export function recordingSheetLayoutProps(
  *
  * State-aware because the row stays mounted when the sheet expands (deliberately: the
  * stop control must not move out from under a thumb already reaching for it). A fixed
- * "swipe up for controls" would therefore keep telling an expanded-sheet user to
- * perform a gesture that does nothing.
+ * "double-tap for details" would therefore keep telling an expanded-sheet user to
+ * ask for details already on screen.
  */
 export function recordingSheetAccessibilityLabel(
   durationLabel: string,
@@ -191,7 +197,20 @@ export function recordingSheetAccessibilityLabel(
 ): string {
   if (opening) return RECORDING_OPENING_MESSAGE;
   const status = `Recording in progress, ${durationLabel}.`;
-  return expanded ? status : `${status} Swipe up for controls.`;
+  return expanded ? status : `${status} Double-tap for details.`;
+}
+
+/**
+ * The timer's accessibility actions. On the collapsed sheet, `activate` (a VoiceOver double-tap)
+ * expands it, which is what the label's "Double-tap for details" promises; expanded, or while the
+ * mic is still opening, there is nothing to offer (goodparts-rmr).
+ */
+export function recordingSheetTimerActions(
+  expanded: boolean,
+  opening = false,
+): { name: 'activate'; label: string }[] | undefined {
+  if (expanded || opening) return undefined;
+  return [{ name: 'activate', label: 'Show details' }];
 }
 
 /**

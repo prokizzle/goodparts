@@ -14,9 +14,11 @@ import {
   RECORDING_SHEET_PROMPT_LABEL,
   RECORDING_SHEET_INITIAL_INDEX,
   RECORDING_SHEET_COLLAPSED_INDEX,
+  RECORDING_SHEET_EXPANDED_INDEX,
   isRecordingSheetExpanded,
   recordingSheetAccessibilityLabel,
   recordingSheetLayoutProps,
+  recordingSheetTimerActions,
 } from './recordingSheetState';
 
 interface RecordingSheetProps {
@@ -70,7 +72,7 @@ export function RecordingSheet({
   // Seeded through the same predicate onChange uses, rather than a comparison written out
   // here. It gates the expanded content's mount AND the status row's screen-reader label,
   // so any disagreement between the seed and the handler shows up as an expanded sheet
-  // with nothing in it, announcing a swipe hint for a gesture already performed.
+  // with nothing in it, offering details already on screen.
   const [expanded, setExpanded] = useState(isRecordingSheetExpanded(RECORDING_SHEET_INITIAL_INDEX));
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
@@ -131,6 +133,12 @@ export function RecordingSheet({
             <Text
               style={[type.title, styles.barTimer]}
               accessibilityLabel={recordingSheetAccessibilityLabel(durationLabel, expanded || minimal, opening)}
+              // A VoiceOver swipe moves focus and never drags the sheet, so the collapsed
+              // timer expands it on double-tap instead (goodparts-rmr).
+              accessibilityActions={recordingSheetTimerActions(expanded || minimal, opening)}
+              onAccessibilityAction={(event) => {
+                if (event.nativeEvent.actionName === 'activate') sheetRef.current?.snapToIndex(RECORDING_SHEET_EXPANDED_INDEX);
+              }}
             >
               {opening ? '…' : durationLabel}
             </Text>

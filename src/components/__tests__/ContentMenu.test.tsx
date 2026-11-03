@@ -89,3 +89,37 @@ it('is not busy unless the caller says so', async () => {
   const trigger = screen.getByRole('button', { name: 'Copy or share this entry' });
   expect(trigger.props.accessibilityState).toEqual({ disabled: true, busy: false });
 });
+
+// goodparts-rmr (A11Y-01): the backdrop is a sighted-only tap target beside the sheet, not a
+// "Close menu" button wrapping it. VoiceOver stays inside the modal sheet and closes it with the
+// escape gesture.
+describe('the open sheet under a screen reader', () => {
+  async function open() {
+    await render(<ContentMenu fields={FIELDS} contentLabel="entry" />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Copy or share this entry' }));
+  }
+
+  it('does not present the backdrop as a button', async () => {
+    await open();
+    expect(screen.queryByRole('button', { name: 'Close menu' })).toBeNull();
+    // Out of the accessibility tree entirely: the default query cannot reach it.
+    expect(screen.queryByTestId('content-menu-backdrop')).toBeNull();
+    const backdrop = screen.getByTestId('content-menu-backdrop', { includeHiddenElements: true });
+    expect(backdrop.props.accessible).toBe(false);
+    expect(backdrop.props.importantForAccessibility).toBe('no');
+  });
+
+  it('closes when the backdrop is tapped', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('content-menu-backdrop', { includeHiddenElements: true }));
+    expect(screen.queryByRole('button', { name: 'Share this entry' })).toBeNull();
+  });
+
+  it('marks the sheet modal and closes it on the escape gesture', async () => {
+    await open();
+    const sheet = screen.getByTestId('content-menu-sheet');
+    expect(sheet.props.accessibilityViewIsModal).toBe(true);
+    await fireEvent(sheet, 'accessibilityEscape');
+    expect(screen.queryByRole('button', { name: 'Share this entry' })).toBeNull();
+  });
+});

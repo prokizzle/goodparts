@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { Colors } from '../../../design-tokens/colors';
@@ -74,5 +74,58 @@ describe('RefreshErrorBanner', () => {
     expect(StyleSheet.flatten(text.props.style).color).toBe(Colors.errorText);
     await fireEvent.press(screen.getByRole('button'));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});
+
+// goodparts-rmr (DS-05): a failed load replaced the skeleton silently. The title is a heading, the
+// state is a live region for TalkBack, and on iOS it speaks itself, once per failure.
+describe('a failed load under a screen reader', () => {
+  let announce: jest.SpyInstance;
+  beforeEach(() => {
+    // The preset's AccessibilityInfo is already a jest.fn, so the spy is that same mock and
+    // carries calls from earlier tests in this file until cleared.
+    announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    announce.mockClear();
+    jest.replaceProperty(Platform, 'OS', 'ios');
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('heads the error state and announces its title and body once', async () => {
+    const view = await render(<CollectionStateView {...base} isLoading />);
+    expect(announce).not.toHaveBeenCalled();
+    await view.rerender(<CollectionStateView {...base} error="boom" />);
+    await view.rerender(<CollectionStateView {...base} error="boom" />);
+    expect(screen.getByRole('header', { name: 'Couldn’t load your data' })).toBeTruthy();
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith('Couldn’t load your data. Check your connection and try again.');
+  });
+
+  // Tabs stay mounted: a store error fails every collection tab at once, and only the one in
+  // view should speak, when it comes into view (goodparts-rmr review).
+  it('waits until its screen is focused to announce', async () => {
+    const view = await render(<CollectionStateView {...base} error="boom" focused={false} />);
+    expect(announce).not.toHaveBeenCalled();
+    await view.rerender(<CollectionStateView {...base} error="boom" focused />);
+    expect(announce).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing while loading or empty', async () => {
+    await render(<CollectionStateView {...base} />);
+    expect(announce).not.toHaveBeenCalled();
+    expect(screen.queryByRole('header')).toBeNull();
+  });
+
+  it('holds the refresh banner until its screen is focused', async () => {
+    const view = await render(<RefreshErrorBanner onRetry={jest.fn()} focused={false} />);
+    expect(announce).not.toHaveBeenCalled();
+    await view.rerender(<RefreshErrorBanner onRetry={jest.fn()} focused />);
+    expect(announce).toHaveBeenCalledTimes(1);
+  });
+
+  it('announces the refresh banner when it appears', async () => {
+    await render(<RefreshErrorBanner onRetry={jest.fn()} />);
+    expect(announce).toHaveBeenCalledWith('Couldn’t refresh. Showing saved data. Tap to retry.');
   });
 });

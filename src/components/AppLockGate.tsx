@@ -181,7 +181,12 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
           {authing ? 'Unlocking…' : 'Unlock'}
         </Text>
       </TouchableOpacity>
-      {authError ? <InlineError message={authError} style={styles.error} /> : null}
+      {/* A cancel only echoes the user's own dismissal, and on a return with a failed take it
+          lands just after that failure is spoken, which a second iOS announcement cuts off
+          (GOO-738). Android's polite live region queues instead, so it keeps reading it. */}
+      {authError ? (
+        <InlineError message={authError} style={styles.error} announce={authError !== CANCELLED_MESSAGE} />
+      ) : null}
       {/* Its own child, not a hook here: see useLockScreenTake on why the adoption must not
           run in this component. */}
       <LockScreenRecording onSavingChange={setRecordingSaving} />

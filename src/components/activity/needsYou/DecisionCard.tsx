@@ -5,7 +5,6 @@ import { ActiveOpacity } from '../../../design-tokens/interaction';
 import { FontFamilies } from '../../../design-tokens/typography';
 import { useTheme } from '../../../theme/ThemeContext';
 import { InlineError } from '../../primitives/InlineError';
-import { useAnnounceError } from '../../../hooks/useAnnounceError';
 import { actionErrorText } from './needsYouCopy';
 import { NeedsYouActedContext } from './needsYouFocus';
 
@@ -58,7 +57,6 @@ export function DecisionCard({
   const markActed = useContext(NeedsYouActedContext);
   const disabled = busy !== null;
   const errorText = error ? actionErrorText(error, online) : null;
-  useAnnounceError(errorText);
   const act = (run: () => void) => () => {
     markActed();
     run();

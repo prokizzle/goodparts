@@ -151,15 +151,27 @@ export function ContentMenu({
       </TouchableOpacity>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        {/* Tapping outside closes, which is what every sheet on both platforms does. */}
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)} accessibilityRole="button" accessibilityLabel="Close menu">
-          {/* Swallow taps inside the sheet so they do not close it. `accessible={false}`
-              keeps the wrapper from grouping the rows into one element and hiding them
-              from screen-reader focus — it has a noop onPress and must not present as
-              actionable. */}
+        {/* goodparts-rmr (A11Y-01): the backdrop is a sibling of the sheet, not its wrapper.
+            Tapping outside closes, which is what every sheet on both platforms does, but the
+            backdrop is a target for sighted users only: VoiceOver stays inside the modal sheet
+            and closes it with the escape gesture, and the Modal holds TalkBack in its own
+            window, where the platform back action closes it. */}
+        <View style={styles.container}>
+          <Pressable
+            testID="content-menu-backdrop"
+            style={styles.backdrop}
+            onPress={() => setOpen(false)}
+            accessible={false}
+            importantForAccessibility="no"
+          />
           {/* Bottom inset added at render: the sheet sits on the screen edge, and on a
               device with a home indicator the last row would otherwise land inside it. */}
-          <Pressable accessible={false} style={[styles.sheet, { paddingBottom: styles.sheet.paddingVertical + insets.bottom }]} onPress={() => {}}>
+          <View
+            testID="content-menu-sheet"
+            accessibilityViewIsModal
+            onAccessibilityEscape={() => setOpen(false)}
+            style={[styles.sheet, { paddingBottom: styles.sheet.paddingVertical + insets.bottom }]}
+          >
             <ScrollView bounces={false} style={styles.scroll}>
               {fields.map((field) => (
                 <TouchableOpacity activeOpacity={ActiveOpacity}
@@ -209,8 +221,8 @@ export function ContentMenu({
                 </TouchableOpacity>
               ))}
             </ScrollView>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
     </>
   );

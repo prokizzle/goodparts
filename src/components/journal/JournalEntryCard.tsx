@@ -60,6 +60,17 @@ export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
     </>
   );
 
+  const name = letterLabel
+    ? LETTER_LABELS.card(letterLabel, fmt.date)
+    : imported
+      ? importedEntryLabel(entry.title, fmt.date === IMPORTED_UNDATED_LABEL ? null : fmt.date)
+      : entry.title
+        ? `${entry.title}, journal entry from ${fmt.date}`
+        : `Journal entry from ${fmt.date}`;
+  // The label replaces the card's children, so the visible status hint rides in it; otherwise
+  // VoiceOver never says an entry failed (goodparts-rmr).
+  const accessibilityLabel = hint ? `${name}. ${hint.label}` : name;
+
   if (!onPress) {
     return (
       <SurfaceCard elevated={false} style={styles.entryCard}>
@@ -73,15 +84,7 @@ export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
       onPress={onPress}
       elevated={false}
       style={styles.entryCard}
-      accessibilityLabel={
-        letterLabel
-          ? LETTER_LABELS.card(letterLabel, fmt.date)
-          : imported
-            ? importedEntryLabel(entry.title, fmt.date === IMPORTED_UNDATED_LABEL ? null : fmt.date)
-            : entry.title
-            ? `${entry.title}, journal entry from ${fmt.date}`
-            : `Journal entry from ${fmt.date}`
-      }
+      accessibilityLabel={accessibilityLabel}
     >
       {body}
     </PressableSurface>

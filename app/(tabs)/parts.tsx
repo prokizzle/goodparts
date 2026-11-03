@@ -1,6 +1,6 @@
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
@@ -19,6 +19,8 @@ export default function PartsTab() {
   // first rows of this screen (GOO-368).
   const topOffset = useAppTopBarContentOffset();
   const router = useRouter();
+  // Only the tab in view speaks a load error (CollectionStateView).
+  const isFocused = useIsFocused();
   const { colors, type } = useTheme();
   const { parts, isLoading, error } = useJournalStore();
   // A count is only a fact once a load has succeeded: "0 parts" over a failed or
@@ -31,7 +33,7 @@ export default function PartsTab() {
         <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>PARTS</Text>
         {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation
             (WCAG 1.4.3 decoration exemption). Do not "re-fix" to accentText. */}
-        <Text style={[type.display, styles.title]}>{countKnown ? `${parts.length} ${parts.length === 1 ? 'part' : 'parts'}` : 'Parts'}<Text style={{ color: colors.accent }}>.</Text></Text>
+        <Text accessibilityRole="header" style={[type.display, styles.title]}>{countKnown ? `${parts.length} ${parts.length === 1 ? 'part' : 'parts'}` : 'Parts'}<Text style={{ color: colors.accent }}>.</Text></Text>
         <Text style={[type.subheadline, styles.subtitle, { color: colors.textSecondary }]}>Each carries something. Tap to explore.</Text>
         <TouchableOpacity activeOpacity={ActiveOpacity} style={styles.systemAction}
           accessibilityRole="button" accessibilityLabel="Explore connections in your system"
@@ -39,9 +41,10 @@ export default function PartsTab() {
           <Text style={[type.callout, { color: colors.accentText }]}>In your system</Text>
         </TouchableOpacity>
       </View>
-      {error && parts.length > 0 && <RefreshErrorBanner onRetry={retry} />}
+      {error && parts.length > 0 && <RefreshErrorBanner onRetry={retry} focused={isFocused} />}
       {parts.length === 0 ? (
         <CollectionStateView
+          focused={isFocused}
           isLoading={isLoading}
           error={error}
           emptyText="No parts yet. As you journal, the parts you mention will gather here."

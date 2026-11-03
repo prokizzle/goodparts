@@ -24,7 +24,6 @@ import {
   viewAllText,
 } from '../activity/needsYou/needsYouCopy';
 import { useNeedsYouCount } from '../activity/needsYou/useNeedsYouCount';
-import { useAnnounceError } from '../../hooks/useAnnounceError';
 
 export const MERGE_FAILED = PERSON_MERGE_FAILED;
 export const DISMISS_FAILED = SAVE_FAILED;
@@ -51,7 +50,6 @@ export function PersonMergeCandidateBanner() {
     candidate ? personMergeActionOptions(candidate, { mergePersons, report: Sentry.captureException }) : null,
   );
   const needsYouCount = useNeedsYouCount();
-  useAnnounceError(actions.error);
   if (!candidate) return null;
 
   const { primary, secondary } = candidate;

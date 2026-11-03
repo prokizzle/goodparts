@@ -18,7 +18,7 @@ export function SectionHead({ title, action, actionLabel, onAction, style }: Sec
   const { colors, type } = useTheme();
   return (
     <View style={[styles.sectionHead, style]}>
-      <Text style={[type.sectionEyebrow, styles.title, { color: colors.textSecondary }]} numberOfLines={1}>
+      <Text accessibilityRole="header" style={[type.sectionEyebrow, styles.title, { color: colors.textSecondary }]} numberOfLines={1}>
         {title}
       </Text>
       {action && onAction && <SectionLink label={action} accessibilityLabel={actionLabel} onPress={onAction} />}

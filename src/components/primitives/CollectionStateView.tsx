@@ -3,6 +3,11 @@ import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 import { SkeletonCards } from './Skeleton';
+import { useAnnounceError } from '../../hooks/useAnnounceError';
+
+const LOAD_FAILED_TITLE = 'Couldn’t load your data';
+const LOAD_FAILED_BODY = 'Check your connection and try again.';
+const REFRESH_FAILED = 'Couldn’t refresh. Showing saved data. Tap to retry.';
 
 interface CollectionStateViewProps {
   isLoading: boolean;
@@ -14,6 +19,10 @@ interface CollectionStateViewProps {
   /** Empty state only: one primary button. Rendered only when both are given. */
   actionLabel?: string;
   onAction?: () => void;
+  /** Whether the screen is in view (useIsFocused). Tabs stay mounted, and one store error fails
+   *  them all; only the screen in view speaks a load error, and a tab that failed out of view
+   *  speaks it when opened. Defaults to true. */
+  focused?: boolean;
 }
 
 /**
@@ -29,18 +38,24 @@ export function CollectionStateView({
   onRetry,
   actionLabel,
   onAction,
+  focused = true,
 }: CollectionStateViewProps) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
+  // A failed load replaces the skeleton, which VoiceOver does not notice on its own; it is
+  // spoken once per failure, and the container's live region carries it on Android (goodparts-rmr).
+  useAnnounceError(focused && !isLoading && error ? `${LOAD_FAILED_TITLE}. ${LOAD_FAILED_BODY}` : null);
   if (isLoading) {
     return <SkeletonCards style={styles.skeletons} />;
   }
 
   if (error) {
     return (
-      <View style={styles.container}>
-        <Text style={styles.title}>Couldn’t load your data</Text>
-        <Text style={styles.body}>Check your connection and try again.</Text>
+      <View style={styles.container} accessibilityLiveRegion="polite">
+        <Text accessibilityRole="header" style={styles.title}>
+          {LOAD_FAILED_TITLE}
+        </Text>
+        <Text style={styles.body}>{LOAD_FAILED_BODY}</Text>
         <TouchableOpacity activeOpacity={ActiveOpacity} onPress={onRetry} style={styles.button} accessibilityRole="button">
           <Text style={styles.buttonText}>Retry</Text>
         </TouchableOpacity>
@@ -65,12 +80,26 @@ export function CollectionStateView({
  * Non-blocking banner shown above an already-populated list when a background
  * refresh failed — so stale data is never presented as if it were fresh.
  */
-export function RefreshErrorBanner({ onRetry }: { onRetry: () => void }) {
+export function RefreshErrorBanner({
+  onRetry,
+  focused = true,
+}: {
+  onRetry: () => void;
+  /** As CollectionStateView's: only the tab in view speaks, and a hidden tab speaks when opened. */
+  focused?: boolean;
+}) {
   const { colors, type } = useTheme();
   const styles = makeStyles(colors, type);
+  useAnnounceError(focused ? REFRESH_FAILED : null);
   return (
-    <TouchableOpacity activeOpacity={ActiveOpacity} onPress={onRetry} style={styles.banner} accessibilityRole="button">
-      <Text style={styles.bannerText}>Couldn’t refresh. Showing saved data. Tap to retry.</Text>
+    <TouchableOpacity
+      activeOpacity={ActiveOpacity}
+      onPress={onRetry}
+      style={styles.banner}
+      accessibilityRole="button"
+      accessibilityLiveRegion="polite"
+    >
+      <Text style={styles.bannerText}>{REFRESH_FAILED}</Text>
     </TouchableOpacity>
   );
 }

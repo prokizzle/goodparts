@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet, type ViewStyle } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { Colors } from '../../../design-tokens/colors';
@@ -45,5 +45,47 @@ describe('InlineError', () => {
     await render(<InlineError message="Failed" onRetry={jest.fn()} retryLabel="Try again" style={{ marginTop: 8 }} />);
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(StyleSheet.flatten(root().props.style as ViewStyle)?.marginTop).toBe(8);
+  });
+});
+
+// goodparts-rmr (A11Y-06): VoiceOver reads neither the alert role nor the live region on its own,
+// so the row speaks its message itself on iOS. Callers no longer each wire useAnnounceError.
+describe('InlineError under VoiceOver', () => {
+  let announce: jest.SpyInstance;
+  beforeEach(() => {
+    // The preset's AccessibilityInfo is already a jest.fn, so the spy is that same mock and
+    // carries calls from earlier tests in this file until cleared.
+    announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    announce.mockClear();
+    jest.replaceProperty(Platform, 'OS', 'ios');
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('announces its message once when it appears', async () => {
+    const view = await render(<InlineError message="Couldn’t save." />);
+    await view.rerender(<InlineError message="Couldn’t save." />);
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith('Couldn’t save.');
+  });
+
+  it('announces a changed message again', async () => {
+    const view = await render(<InlineError message="Couldn’t save." />);
+    await view.rerender(<InlineError message="You’re offline." />);
+    expect(announce).toHaveBeenLastCalledWith('You’re offline.');
+    expect(announce).toHaveBeenCalledTimes(2);
+  });
+
+  // GOO-753: a row that can appear while the app is away stays silent; its screen speaks on return.
+  it('stays silent when told not to announce, keeping its live region', async () => {
+    await render(<InlineError message="Couldn’t save." announce={false} />);
+    expect(announce).not.toHaveBeenCalled();
+    expect(root().props.accessibilityLiveRegion).toBe('polite');
+  });
+
+  it('stays silent when liveRegion is false', async () => {
+    await render(<InlineError message="Couldn’t save." liveRegion={false} />);
+    expect(announce).not.toHaveBeenCalled();
   });
 });

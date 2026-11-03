@@ -53,14 +53,24 @@ export function RelationshipPicker({ visible, personName, current, onSelect, onC
           modals edge-to-edge at the host level) — without this the keyboard covers the
           field while typing (GOO-493). `padding` behaves on both platforms. */}
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
-        <Pressable style={styles.backdrop} onPress={close} accessibilityRole="button" accessibilityLabel="Close relationship picker">
+        {/* goodparts-rmr (A11Y-02): the backdrop is a sibling of the sheet, a tap target for
+            sighted users only. VoiceOver stays inside the modal sheet and closes it with the
+            escape gesture; the Modal holds TalkBack, where the back action closes it. */}
+        <Pressable
+          testID="relationship-picker-backdrop"
+          style={styles.backdrop}
+          onPress={close}
+          accessible={false}
+          importantForAccessibility="no"
+        />
           {/* Bottom inset added at render, mirroring ContentMenu: the sheet sits on the
               screen edge, and under edge-to-edge the last row otherwise lands under the
               home indicator / 3-button nav scrim. */}
-          <Pressable
+          <View
+            testID="relationship-picker-sheet"
+            accessibilityViewIsModal
+            onAccessibilityEscape={close}
             style={[styles.sheet, { paddingBottom: styles.sheet.paddingVertical + insets.bottom }]}
-            onPress={() => {}}
-            accessible={false}
           >
           <Text style={[type.sectionEyebrow, styles.heading, { color: colors.textSecondary }]} numberOfLines={2}>
             {`How do you know ${personName}?`}
@@ -121,8 +131,7 @@ export function RelationshipPicker({ visible, personName, current, onSelect, onC
               </TouchableOpacity>
             ) : null}
           </ScrollView>
-          </Pressable>
-        </Pressable>
+          </View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -130,11 +139,15 @@ export function RelationshipPicker({ visible, personName, current, onSelect, onC
 
 const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    flex: { flex: 1 },
+    // Anchors the sheet to the bottom; the backdrop fills the screen behind it.
+    flex: { flex: 1, justifyContent: 'flex-end' },
     backdrop: {
-      flex: 1,
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
       backgroundColor: colors.scrim,
-      justifyContent: 'flex-end',
     },
     sheet: {
       backgroundColor: colors.surfaceOverlay,

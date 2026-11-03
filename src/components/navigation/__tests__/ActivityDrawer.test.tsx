@@ -38,7 +38,9 @@ describe('ActivityDrawer', () => {
   it('lays out at natural height while open and routes taps', async () => {
     const handlers = await renderDrawer(true);
     expect(drawerStyle().height).toBeUndefined();
-    await fireEvent.press(screen.getByLabelText('Open background job: Morning entry'));
+    const row = screen.getByRole('button', { name: /^Morning entry\. / });
+    expect(row.props.accessibilityHint).toBe('Opens job details');
+    await fireEvent.press(row);
     expect(handlers.onOpenJob).toHaveBeenCalledWith('j1');
     await fireEvent.press(screen.getByLabelText('See all activity'));
     expect(handlers.onSeeAll).toHaveBeenCalled();

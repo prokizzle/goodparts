@@ -84,6 +84,33 @@ describe('AppLockGate', () => {
     await waitFor(() => expect(screen.getByText(/Unlock was cancelled/)).toBeTruthy());
   });
 
+  // goodparts-rmr (A11Y-06): the message is an InlineError, which speaks itself on iOS, where
+  // VoiceOver reads neither its alert role nor its live region.
+  it('speaks a failed unlock to VoiceOver', async () => {
+    const os = jest.replaceProperty(Platform, 'OS', 'ios');
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    announce.mockClear();
+    auth.authenticateAsync.mockResolvedValue({ success: false, error: 'authentication_failed' } as never);
+    await renderLocked();
+    await waitFor(() => expect(announce).toHaveBeenCalledWith(FAILED));
+    announce.mockRestore();
+    os.restore();
+  });
+
+  // A cancel echoes the user's own dismissal; spoken, it would cut off a failed take's
+  // announcement on the same return (GOO-738).
+  it('does not speak a cancelled unlock on iOS', async () => {
+    const os = jest.replaceProperty(Platform, 'OS', 'ios');
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    announce.mockClear();
+    auth.authenticateAsync.mockResolvedValue({ success: false, error: 'user_cancel' } as never);
+    await renderLocked();
+    await waitFor(() => expect(screen.getByText(/Unlock was cancelled/)).toBeTruthy());
+    expect(announce).not.toHaveBeenCalled();
+    announce.mockRestore();
+    os.restore();
+  });
+
   it('shows a failure message when authentication fails', async () => {
     auth.authenticateAsync.mockResolvedValue({ success: false, error: 'authentication_failed' } as never);
     await renderLocked();
@@ -271,6 +298,7 @@ describe('AppLockGate with a take still running behind the lock (GOO-738)', () =
       expect(announce).toHaveBeenCalledTimes(1);
       expect(announce).toHaveBeenCalledWith('Could not save your recording. Try again.');
       await changeAppState('background');
+      auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'user_cancel' } as never);
       await changeAppState('active');
       expect(announce).toHaveBeenCalledTimes(1);
     },

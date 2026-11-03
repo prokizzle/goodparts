@@ -37,7 +37,7 @@ export function SettingsScreen({
           <GoodPartsIcon name="chevronLeft" size={34} color={colors.textSecondary} style={styles.chevron} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
-          <Text style={[type.title2, { color: colors.textPrimary }]}>{title}</Text>
+          <Text accessibilityRole="header" style={[type.title2, { color: colors.textPrimary }]}>{title}</Text>
           {subtitle ? (
             <Text style={[type.caption, styles.subtitle, { color: colors.textSecondary }]}>{subtitle}</Text>
           ) : null}

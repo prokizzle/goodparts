@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useAppTopBarContentOffset } from '../../src/components/navigation/AppTopBarInsetContext';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { useJournalStore } from '../../src/store/journalStore';
 import { CollectionStateView, RefreshErrorBanner } from '../../src/components/primitives/CollectionStateView';
 import { mentionSubtypeLabel } from '../../src/components/mention/mentionLabel';
@@ -23,6 +23,8 @@ export default function MentionsTab() {
   // first rows of this screen (GOO-368).
   const topOffset = useAppTopBarContentOffset();
   const router = useRouter();
+  // Only the tab in view speaks a load error (CollectionStateView).
+  const isFocused = useIsFocused();
   const { colors, type } = useTheme();
   const styles = makeStyles(colors);
   const { mentions, isLoading, error } = useJournalStore();
@@ -42,7 +44,7 @@ export default function MentionsTab() {
         <Text style={[type.sectionEyebrow, { color: colors.textSecondary }]}>MENTIONS</Text>
         {/* GOO-438: trailing '.' stays on `accent` — decorative punctuation
             (WCAG 1.4.3 decoration exemption). Do not "re-fix" to accentText. */}
-        <Text style={[type.display, styles.title]}>{countKnown ? `${mentions.length} ${mentions.length === 1 ? 'mention' : 'mentions'}` : 'Mentions'}<Text style={{ color: colors.accent }}>.</Text></Text>
+        <Text accessibilityRole="header" style={[type.display, styles.title]}>{countKnown ? `${mentions.length} ${mentions.length === 1 ? 'mention' : 'mentions'}` : 'Mentions'}<Text style={{ color: colors.accent }}>.</Text></Text>
       </View>
       {/* "These two might be the same person — merge?" (GOO-330), surfaced here so
           it's actionable without opening a mention. */}
@@ -59,9 +61,10 @@ export default function MentionsTab() {
           ))}
         </ScrollView>
       )}
-      {error && mentions.length > 0 && <RefreshErrorBanner onRetry={retry} />}
+      {error && mentions.length > 0 && <RefreshErrorBanner onRetry={retry} focused={isFocused} />}
       {mentions.length === 0 ? (
         <CollectionStateView
+          focused={isFocused}
           isLoading={isLoading}
           error={error}
           emptyText="No mentions yet. People, places, and situations you talk about will show up here."

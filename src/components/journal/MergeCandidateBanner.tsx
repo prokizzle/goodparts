@@ -24,7 +24,6 @@ import {
   viewAllText,
 } from '../activity/needsYou/needsYouCopy';
 import { useNeedsYouCount } from '../activity/needsYou/useNeedsYouCount';
-import { useAnnounceError } from '../../hooks/useAnnounceError';
 
 export const MERGE_FAILED_MESSAGE = PART_MERGE_FAILED;
 export const DISMISS_FAILED_MESSAGE = DISMISS_FAILED;
@@ -63,7 +62,6 @@ export function MergeCandidateBanner() {
       : null,
   );
   const needsYouCount = useNeedsYouCount();
-  useAnnounceError(actions.error);
   if (!candidate) return null;
 
   const { primary, secondary } = candidate;

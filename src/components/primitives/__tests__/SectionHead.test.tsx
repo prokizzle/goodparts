@@ -28,6 +28,12 @@ describe('SectionHead', () => {
     expect(screen.queryByRole('button', { name: 'See all' })).toBeNull();
   });
 
+  // goodparts-rmr (A11Y-14): the VoiceOver Headings rotor finds each section.
+  it('presents its title as a heading', async () => {
+    await render(<SectionHead title="Recent" />);
+    expect(screen.getByRole('header', { name: 'Recent' })).toBeTruthy();
+  });
+
   it('shows no action without both its text and a handler', async () => {
     await render(<SectionHead title="Recent" action="See all" />);
     expect(screen.queryByRole('button')).toBeNull();
