@@ -85,6 +85,9 @@ export async function setCuriosityWidgetEnabled(next: boolean): Promise<void> {
 }
 
 export function updateCuriosityWidgetPrompt(prompt: CuriosityWidgetPrompt | null): void {
+  // goodparts-bs5 (PERF-02): the home-prompt provider calls this on most store changes. The same
+  // question again is not a new timeline.
+  if (prompt?.key === currentPrompt?.key && prompt?.text === currentPrompt?.text) return;
   currentPrompt = prompt;
   void publishSnapshot();
 }

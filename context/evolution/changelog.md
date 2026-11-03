@@ -47,6 +47,27 @@
   consumer renders before, 0 after; the timer itself renders 60 times both ways.
 - `src/` only, so OTA-safe: fingerprints unchanged (iOS 5a11c0d4, 226 sources; Android 195fb26a,
   181).
+## 2026-11-03 — The pipeline and render path stop re-rendering for nothing (goodparts-bs5, PR B)
+
+- The curiosity widget (PERF-02) publishes only when its question changes. The home-prompt
+  provider, which the React Compiler skips, keeps its context value until an option's content
+  changes (`promptOptionsSignature`), so a store change that leaves the options as they were no
+  longer re-renders home and the prompt screen.
+- A pipeline status event that repeats the stored record (PERF-06) changes nothing, so neither a
+  duplicate realtime row nor a 4 s poll tick replaces the `pipelineStatuses` map. A repeated
+  finish with no time of its own keeps the first finish time.
+- Pipeline job hints and `formatEntryDate` (PERF-07) format with a `zonedFormatter`: one
+  `Intl.DateTimeFormat`, rebuilt when the device's UTC offset changes, not a `toLocale*String`
+  call with options per row.
+- The RevenueCat context value (PERF-05) is memoized: the provider is uncompiled and re-renders on
+  journal-store changes, and each new object re-rendered every `useRevenueCat()` reader.
+- Mention detail (PERF-10) is a FlatList: up to 100 appearance rows no longer all mount during the
+  push animation.
+- Import review (PERF-11) numbers its rows in one pass (`includedNumbers`) instead of an
+  `indexOf` per row. Rows are memoized on primitive props, and the screen's toggle is stable, so a
+  tap re-renders only the rows whose status or number moved.
+- `src/` and `app/` only, so OTA-safe: fingerprints unchanged (iOS 5a11c0d4, 226 sources; Android
+  195fb26a, 181).
 ## 2026-11-03 — VoiceOver fixes from the accessibility audit (goodparts-rmr)
 
 - ContentMenu and RelationshipPicker (A11Y-01, A11Y-02): the backdrop no longer wraps the sheet as

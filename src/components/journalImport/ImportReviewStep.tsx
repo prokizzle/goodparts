@@ -1,8 +1,9 @@
+import { memo } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { ActiveOpacity } from '../../design-tokens/interaction';
-import type { ImportReview, ReviewedEntry } from '../../services/journalImport/importReview';
+import { includedNumbers, type ImportReview, type ReviewedEntryStatus } from '../../services/journalImport/importReview';
 import { InlineError, SurfaceCard } from '../primitives';
 import { CrisisResourcesCard } from '../journal/CrisisResourcesCard';
 import { ImportActionButton } from './ImportActionButton';
@@ -35,11 +36,25 @@ interface ImportReviewStepProps {
   onGranted: () => void;
 }
 
-function EntryRow({ entry, number, locked, onToggle }: { entry: ReviewedEntry; number: number | null; locked: boolean; onToggle: () => void }) {
+interface EntryRowProps {
+  sourceIndex: number;
+  text: string;
+  occurredAt: string | null;
+  status: ReviewedEntryStatus;
+  number: number | null;
+  locked: boolean;
+  onToggleEntry: (sourceIndex: number) => void;
+}
+
+/**
+ * Primitive props and memo (goodparts-bs5, PERF-11): the review is rebuilt on every tap with a
+ * new object per entry, so a tap now re-renders only the rows whose status or number moved.
+ */
+const EntryRow = memo(function EntryRow({ sourceIndex, text, occurredAt, status, number, locked, onToggleEntry }: EntryRowProps) {
   const { colors, type } = useTheme();
-  const included = entry.status === 'included';
-  const action = entry.status === 'left_out' ? IMPORT_COPY.putBack : IMPORT_COPY.leaveOut;
-  const date = importDateLabel(entry.occurredAt);
+  const included = status === 'included';
+  const action = status === 'left_out' ? IMPORT_COPY.putBack : IMPORT_COPY.leaveOut;
+  const date = importDateLabel(occurredAt);
   return (
     <View style={[styles.entry, { borderTopColor: colors.hairline }]}>
       <View style={styles.entryText}>
@@ -47,19 +62,19 @@ function EntryRow({ entry, number, locked, onToggle }: { entry: ReviewedEntry; n
           {number !== null ? `${number}. ${date}` : date}
         </Text>
         <Text style={[type.footnote, { color: included ? colors.textPrimary : colors.textMuted }]} numberOfLines={2}>
-          {importSnippet(entry.text)}
+          {importSnippet(text)}
         </Text>
       </View>
-      {entry.status === 'over_limit' ? (
+      {status === 'over_limit' ? (
         <Text style={[type.caption, styles.entryAction]}>{IMPORT_COPY.overLimit}</Text>
       ) : (
         <TouchableOpacity
           activeOpacity={ActiveOpacity}
-          onPress={locked ? undefined : onToggle}
+          onPress={locked ? undefined : () => onToggleEntry(sourceIndex)}
           accessibilityRole="button"
           // The visible number and snippet go in too: undated or same-day entries would otherwise
           // all read "Leave out: Undated".
-          accessibilityLabel={importEntryToggleLabel(action, number, date, entry.text)}
+          accessibilityLabel={importEntryToggleLabel(action, number, date, text)}
           accessibilityState={{ disabled: locked }}
           style={styles.toggle}
         >
@@ -68,7 +83,7 @@ function EntryRow({ entry, number, locked, onToggle }: { entry: ReviewedEntry; n
       )}
     </View>
   );
-}
+});
 
 /**
  * Step two, decision 017's open question answered: everything that would be sent, before anything
@@ -81,6 +96,7 @@ export function ImportReviewStep(props: ImportReviewStepProps) {
   const ready = review.kind === 'ready';
   const range = ready ? importDateRangeLabel(review.dateRange) : null;
   const included = review.available.filter((e) => e.status === 'included');
+  const numbers = includedNumbers(review.available);
   return (
     <View>
       <Text style={[type.sectionEyebrow, styles.eyebrow]}>{IMPORT_COPY.reviewEyebrow}</Text>
@@ -115,18 +131,18 @@ export function ImportReviewStep(props: ImportReviewStepProps) {
       {review.available.length > 0 ? (
         <View style={styles.section}>
           <Text style={[type.sectionEyebrow, styles.eyebrow]}>{IMPORT_COPY.entriesTitle}</Text>
-          {review.available.map((entry) => {
-            const position = included.indexOf(entry);
-            return (
-              <EntryRow
-                key={entry.sourceIndex}
-                entry={entry}
-                number={position === -1 ? null : position + 1}
-                locked={props.sending}
-                onToggle={() => props.onToggleEntry(entry.sourceIndex)}
-              />
-            );
-          })}
+          {review.available.map((entry) => (
+            <EntryRow
+              key={entry.sourceIndex}
+              sourceIndex={entry.sourceIndex}
+              text={entry.text}
+              occurredAt={entry.occurredAt}
+              status={entry.status}
+              number={numbers.get(entry.sourceIndex) ?? null}
+              locked={props.sending}
+              onToggleEntry={props.onToggleEntry}
+            />
+          ))}
         </View>
       ) : null}
 

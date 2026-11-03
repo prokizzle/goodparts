@@ -1,11 +1,11 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useJournalStore } from '../store/journalStore';
 import { selectDisplayEntries, selectGeneratedPrompts } from '../store/journalStoreSelectors';
 import { onboardingSeedFor } from '../store/onboardingSeedGate';
 import { clearFirstQuestionChoice, getOnboardingProfile, subscribeOnboardingProfile, type OnboardingProfile } from '../services/onboardingProfile';
 import { filterRecordAnswerablePrompts, withoutPendingTakePrompts, type PromptOption } from '../components/journal/promptGenerator';
-import { firstQuestionChoice, promptOptionKey, selectHomePrompts, subjectsAnsweredToday } from '../components/journal/homePromptOptions';
+import { firstQuestionChoice, promptOptionKey, promptOptionsSignature, selectHomePrompts, subjectsAnsweredToday } from '../components/journal/homePromptOptions';
 import { EMPTY_SEED_HISTORY, type SeedHistory } from '../components/journal/seedRotation';
 import { getSeedHistory, saveSeedHistory } from '../services/seedQuestionHistory';
 import { knownLivedTakes } from '../data/entryProvenance';
@@ -217,15 +217,21 @@ export function useHomePromptOptionsSource(): HomePromptOptions {
       // A build without the widget extension remains usable.
     }
   }, []);
+  // goodparts-bs5 (PERF-02): the React Compiler skips this hook (a try/catch value block), and the
+  // options above are rebuilt on most store changes. The value, and so every reader and the widget
+  // effect below, changes only when an option's content does.
+  const signature = promptOptionsSignature(options);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `options` is keyed by its signature.
+  const value = useMemo<HomePromptOptions>(() => ({ options, ready, localDay }), [signature, ready, localDay]);
   useEffect(() => {
-    const daily = options[options.length - 1];
-    setOpenQuestion(ready ? openQuestionFor(daily) : null);
+    const daily = value.options[value.options.length - 1];
+    setOpenQuestion(value.ready ? openQuestionFor(daily) : null);
     try {
       const { updateCuriosityWidgetPrompt } = require('../services/curiosityWidget') as typeof import('../services/curiosityWidget');
-      updateCuriosityWidgetPrompt(ready && daily ? { key: promptOptionKey(daily), text: daily.text } : null);
+      updateCuriosityWidgetPrompt(value.ready && daily ? { key: promptOptionKey(daily), text: daily.text } : null);
     } catch {
       // A build without the widget extension remains usable.
     }
-  }, [ready, options]);
-  return { options, ready, localDay };
+  }, [value]);
+  return value;
 }

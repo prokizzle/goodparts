@@ -210,3 +210,15 @@ export function reviewJournalImport(result: JournalParseResult, options: ReviewO
     partial: notes.some((note) => PARTIAL_CODES.has(note.code)),
   };
 }
+
+/**
+ * Each included entry's 1-based number in the review list, keyed by source index; left-out and
+ * over-limit entries have none. One pass, where the rows used to call indexOf each (goodparts-bs5).
+ */
+export function includedNumbers(available: readonly ReviewedEntry[]): ReadonlyMap<number, number> {
+  const numbers = new Map<number, number>();
+  for (const entry of available) {
+    if (entry.status === 'included') numbers.set(entry.sourceIndex, numbers.size + 1);
+  }
+  return numbers;
+}

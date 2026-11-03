@@ -7,6 +7,7 @@ import {
   firstQuestionChoice,
   selectHomePrompts,
   DEFAULT_DAILY_PROMPT,
+  promptOptionsSignature,
 } from '../homePromptOptions';
 import { EMPTY_SEED_HISTORY, starterQuestions } from '../seedRotation';
 import { generatePrompts, GENERAL_PROMPTS, type GeneratedPrompt, type PromptOption } from '../promptGenerator';
@@ -406,5 +407,36 @@ describe('GOO-910 replay: Teddy, then Marisol, on one day', () => {
       }
     }
     expect(answered.length).toBeGreaterThan(1);
+  });
+});
+
+describe('promptOptionsSignature', () => {
+  const base: PromptOption = { id: 's1', text: 'What does the Critic guard?', subject: { kind: 'part', id: 'p1' }, quoteBack: { quotedSnippet: 'the ferry', sourceEntryId: 'e1' } };
+
+  it('is the same for options rebuilt with the same content', () => {
+    expect(promptOptionsSignature([{ ...base }, { id: null, text: 'Daily', subject: null }]))
+      .toBe(promptOptionsSignature([{ ...base }, { id: null, text: 'Daily', subject: null }]));
+  });
+
+  it('changes with a field it does not name, so a field PromptOption gains later is covered', () => {
+    const extended = { ...base, tone: 'gentle' } as PromptOption;
+    expect(promptOptionsSignature([extended])).not.toBe(promptOptionsSignature([base]));
+  });
+
+  it('changes with any field, or the order', () => {
+    const variants: PromptOption[] = [
+      { ...base, id: 's2' },
+      { ...base, text: 'What does the Planner guard?' },
+      { ...base, subject: { kind: 'mention', id: 'p1' } },
+      { ...base, subject: { kind: 'part', id: 'p2' } },
+      { ...base, subject: null },
+      { ...base, quoteBack: { quotedSnippet: 'the train', sourceEntryId: 'e1' } },
+      { ...base, quoteBack: { quotedSnippet: 'the ferry', sourceEntryId: 'e2' } },
+      { ...base, quoteBack: undefined },
+    ];
+    const signatures = new Set([base, ...variants].map((o) => promptOptionsSignature([o])));
+    expect(signatures.size).toBe(variants.length + 1);
+    const daily: PromptOption = { id: null, text: 'Daily', subject: null };
+    expect(promptOptionsSignature([base, daily])).not.toBe(promptOptionsSignature([daily, base]));
   });
 });

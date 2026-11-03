@@ -15,6 +15,17 @@ import {
   isRunningStatus,
   failedStageIndexFromError,
 } from '../data/pipelineUtils';
+import { zonedFormatter } from '../utils/zonedFormatter';
+
+// One formatter for every row (goodparts-bs5, PERF-07): the list maps up to 200 entries on each
+// status change, and on Hermes toLocaleDateString with options builds a new formatter per call.
+const ENTRY_HINT_FORMAT = zonedFormatter('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
 
 const globalSubs = new Map<string, () => void>();
 const globalRefCounts = new Map<string, number>();
@@ -164,15 +175,7 @@ export function usePipelineJobs(): PipelineJob[] {
           : transcript;
 
       const createdAtMs = entry.createdAt?.getTime();
-      const entryHint = entry.createdAt
-        ? entry.createdAt.toLocaleDateString('en-US', {
-            weekday: 'short',
-            month: 'short',
-            day: 'numeric',
-            hour: 'numeric',
-            minute: '2-digit',
-          })
-        : undefined;
+      const entryHint = entry.createdAt ? ENTRY_HINT_FORMAT(entry.createdAt) : undefined;
 
       const failureMessage = subscribeError
         ?? ps?.errorMessage

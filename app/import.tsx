@@ -144,16 +144,20 @@ function ImportSession({ onLeave }: { onLeave: () => void }) {
     else setStage({ kind: 'choose', problem: picked.kind === 'too_big' ? 'file_too_big' : 'file_unreadable', reading: false });
   };
 
-  const toggleEntry = (sourceIndex: number) => {
-    if (stage.kind !== 'review') return;
-    const leftOut = new Set(stage.leftOut);
-    if (leftOut.has(sourceIndex)) leftOut.delete(sourceIndex);
-    else leftOut.add(sourceIndex);
+  // Stable (goodparts-bs5, PERF-11), so the review's memoized rows skip a tap that did not move
+  // them. Rows exist only on the review stage, the one stage the update changes.
+  const toggleEntry = useCallback((sourceIndex: number) => {
     // A different payload is a different import: the next confirm mints a new key.
     clientKey.current = null;
     setRefusal(null);
-    setStage({ ...stage, leftOut });
-  };
+    setStage((current) => {
+      if (current.kind !== 'review') return current;
+      const leftOut = new Set(current.leftOut);
+      if (leftOut.has(sourceIndex)) leftOut.delete(sourceIndex);
+      else leftOut.add(sourceIndex);
+      return { ...current, leftOut };
+    });
+  }, []);
 
   const confirm = async () => {
     if (busy.current || review?.kind !== 'ready' || !uid) return;

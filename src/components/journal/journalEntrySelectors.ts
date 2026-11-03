@@ -2,13 +2,15 @@ import type { ThemeColors } from '../../design-tokens/colors';
 import { JournalEntry } from '../../data/model';
 import { isRunningStatus } from '../../data/pipelineUtils';
 import { isImportedEntry } from '../../data/entryProvenance';
+import { zonedFormatter } from '../../utils/zonedFormatter';
+
+// Built once per UTC offset (goodparts-bs5, PERF-07/PERF-10): lists format every row.
+const ENTRY_DATE = zonedFormatter('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const ENTRY_TIME = zonedFormatter('en-US', { hour: 'numeric', minute: '2-digit' });
 
 export function formatEntryDate(date?: Date): { date: string; time: string } {
   if (!date) return { date: '', time: '' };
-  return {
-    date: date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
-    time: date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-  };
+  return { date: ENTRY_DATE(date), time: ENTRY_TIME(date) };
 }
 
 /** The date an undated import shows instead of its admission date (decision 017). */

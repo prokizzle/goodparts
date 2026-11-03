@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, View, Text, TouchableOpacity, StyleSheet, TextInput, Alert } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, View, Text, TouchableOpacity, StyleSheet, TextInput, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontFamilies, Typography } from '../../src/design-tokens/typography';
@@ -54,6 +54,11 @@ type Appearance = { entryId: string; context: string | null; createdAt: string |
 
 // Max appearances loaded + rendered (passed to loadMentionAppearances as the limit).
 const APPEARANCE_CAP = 100;
+// Rows mounted with the screen; the rest render as the list scrolls (goodparts-bs5, PERF-10).
+const APPEARANCE_FIRST_RENDER = 12;
+const NO_APPEARANCES: Appearance[] = [];
+const appearanceKey = (a: Appearance, i: number) => `${a.entryId}-${i}`;
+const AppearanceGap = () => <View style={{ height: Spacing.sm }} />;
 
 // The chip tone gets a 2-char alpha suffix appended (`tone + '22'`), so it must be a
 // 6-digit #RRGGBB hex — then #RRGGBBAA is valid. Anything else falls back to the role
@@ -71,7 +76,7 @@ export default function MentionDetail() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors, type } = useTheme();
-  const styles = makeStyles(colors, type);
+  const styles = useMemo(() => makeStyles(colors, type), [colors, type]);
 
   const storeMention = useJournalStore((s) => s.mentions.find((m) => m.id === id));
   const loadMention = useJournalStore((s) => s.loadMention);
@@ -150,6 +155,26 @@ export default function MentionDetail() {
       alive = false;
     };
   }, [id, storeMention, resolved, loadMention, directAttempt]);
+
+  // Before the early return below: hooks run on every render.
+  const appearances = appearanceLoad.view.status === 'ready' ? appearanceLoad.view.value : NO_APPEARANCES;
+  const renderAppearance = useCallback(({ item: a }: { item: Appearance }) => {
+    const dateLabel = a.createdAt ? formatEntryDate(new Date(a.createdAt)).date : null;
+    return (
+      <PressableSurface
+        elevated={false}
+        style={[styles.appearance, styles.appearanceInset]}
+        onPress={() => router.push({ pathname: '/entry/[id]', params: { id: a.entryId } })}
+        accessibilityLabel={`Open the entry from ${dateLabel ?? 'this mention'}`}
+      >
+        <View style={styles.appearanceMeta}>
+          <Text style={styles.appearanceDate}>{dateLabel ?? 'Entry'}</Text>
+          <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />
+        </View>
+        {a.context ? <Text style={styles.context} numberOfLines={3}>{a.context}</Text> : null}
+      </PressableSurface>
+    );
+  }, [styles, router, colors.textMuted]);
 
   if (!mention) {
     return (
@@ -331,11 +356,18 @@ export default function MentionDetail() {
     });
   };
 
+  // goodparts-bs5 (PERF-10): a FlatList, so the push animation mounts the first rows rather than
+  // all of up to APPEARANCE_CAP. The screen above the rows is the header; the delete row the footer.
   return (
-    <ScrollView
+    <FlatList
+      data={appearances}
+      keyExtractor={appearanceKey}
+      renderItem={renderAppearance}
+      ItemSeparatorComponent={AppearanceGap}
+      initialNumToRender={APPEARANCE_FIRST_RENDER}
       contentContainerStyle={{ paddingTop: insets.top, paddingBottom: Spacing.xxxl }}
       style={{ backgroundColor: colors.background }}
-    >
+      ListHeaderComponent={<>
       <View style={styles.header}>
         <TouchableOpacity
           activeOpacity={ActiveOpacity}
@@ -566,30 +598,13 @@ export default function MentionDetail() {
               <Text style={styles.renameAction}>Back to journal</Text>
             </TouchableOpacity>
           </View>
-        ) : (
-          <View style={styles.appearanceList}>
-            {appearanceLoad.view.value.map((a, i) => {
-              const dateLabel = a.createdAt ? formatEntryDate(new Date(a.createdAt)).date : null;
-              return (
-                <PressableSurface
-                  key={`${a.entryId}-${i}`}
-                  elevated={false}
-                  style={styles.appearance}
-                  onPress={() => router.push({ pathname: '/entry/[id]', params: { id: a.entryId } })}
-                  accessibilityLabel={`Open the entry from ${dateLabel ?? 'this mention'}`}
-                >
-                  <View style={styles.appearanceMeta}>
-                    <Text style={styles.appearanceDate}>{dateLabel ?? 'Entry'}</Text>
-                    <GoodPartsIcon name="chevronRight" size={15} color={colors.textMuted} />
-                  </View>
-                  {a.context ? <Text style={styles.context} numberOfLines={3}>{a.context}</Text> : null}
-                </PressableSurface>
-              );
-            })}
-            {appearanceLoad.view.value.length >= APPEARANCE_CAP && (
-              <Text style={[type.caption, styles.cap]}>Showing the {APPEARANCE_CAP} most recent.</Text>
-            )}
-          </View>
+        ) : null}
+      </View>
+      </>}
+      ListFooterComponent={
+      <View style={styles.body}>
+        {appearances.length >= APPEARANCE_CAP && (
+          <Text style={[type.caption, styles.cap]}>Showing the {APPEARANCE_CAP} most recent.</Text>
         )}
 
         {/* Last on the screen, as part management's delete is (GOO-1041). */}
@@ -607,7 +622,8 @@ export default function MentionDetail() {
           </TouchableOpacity>
         ) : null}
       </View>
-    </ScrollView>
+      }
+    />
   );
 }
 
@@ -687,7 +703,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnT
     loading: { paddingVertical: Spacing.xs },
     empty: { marginTop: Spacing.xs, alignItems: 'flex-start' },
     emptyAction: { minHeight: HitTarget, justifyContent: 'center' },
-    appearanceList: { gap: Spacing.sm },
+    appearanceInset: { marginHorizontal: Spacing.screenHorizontal },
     appearance: { padding: Spacing.md, borderRadius: Radius.lg, minHeight: HitTarget, justifyContent: 'center' },
     appearanceMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     appearanceDate: {

@@ -260,6 +260,24 @@ describe('useHomePromptOptions', () => {
     expect(result.current.ready).toBe(true);
   });
 
+  // goodparts-bs5 (PERF-02): a store change that leaves every option as it was keeps the value,
+  // so home, the prompt screen and the widget publish do not run again for it.
+  it('keeps its value, and publishes nothing, when a store change leaves the options as they were', async () => {
+    const widget = jest.requireActual<typeof import('../../services/curiosityWidget')>('../../services/curiosityWidget');
+    const publish = jest.spyOn(widget, 'updateCuriosityWidgetPrompt');
+    const { result } = await renderOptions();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(result.current.ready).toBe(true);
+    const settled = result.current;
+    const calls = publish.mock.calls.length;
+
+    await act(async () => store.setState({ pipelineStatuses: { e1: { status: 'analyzing', fraction: 0.5 } } }));
+    await act(async () => store.setState({ entries: [] }));
+
+    expect(result.current).toBe(settled);
+    expect(publish).toHaveBeenCalledTimes(calls);
+  });
+
   // GOO-1150: the trial reveal shows the open question, and it never names a person.
   function lastCardIs(kind: 'part' | 'mention', parts: unknown[], mentions: unknown[]) {
     return (day: number) => {

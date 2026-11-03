@@ -1,5 +1,5 @@
 import { IMPORT_CAPS } from '../importCaps';
-import { reviewJournalImport } from '../importReview';
+import { includedNumbers, reviewJournalImport, type ReviewedEntry } from '../importReview';
 import type { JournalParseResult, JournalParseWarning, SeedEntryUnit } from '../journalImportTypes';
 import { parseJournalExport } from '../parseJournalExport';
 import { OPTIONS, fixture } from './journalExportTestKit';
@@ -211,5 +211,20 @@ describe('reviewJournalImport — the fixtures end to end', () => {
       expect(review.format).toBe(format);
       expect(['ready', 'failed']).toContain(review.kind);
     }
+  });
+});
+
+// goodparts-bs5 (PERF-11): each row's number came from included.indexOf(entry), O(n^2) per render.
+describe('includedNumbers', () => {
+  const row = (sourceIndex: number, status: ReviewedEntry['status']): ReviewedEntry => ({ sourceIndex, text: `Synthetic ${sourceIndex}`, occurredAt: null, warnings: [], status });
+
+  it('numbers the included entries in list order, keyed by source index', () => {
+    const numbers = includedNumbers([row(4, 'included'), row(2, 'left_out'), row(7, 'included'), row(1, 'over_limit'), row(3, 'included')]);
+    expect([...numbers]).toEqual([[4, 1], [7, 2], [3, 3]]);
+    expect(numbers.get(2)).toBeUndefined();
+  });
+
+  it('is empty for no entries', () => {
+    expect(includedNumbers([]).size).toBe(0);
   });
 });

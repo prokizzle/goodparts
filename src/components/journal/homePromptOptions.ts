@@ -121,6 +121,18 @@ export function selectHomePromptOptions(input: HomePromptInput): PromptOption[] 
 }
 
 /**
+ * The options' whole content as one string (goodparts-bs5, PERF-02): every field of every option,
+ * in order, including any field PromptOption gains later. The provider keeps its context value
+ * while this is unchanged: the options are rebuilt on most store changes, and a new array each
+ * time re-rendered home, the prompt screen and the widget publish with it. Options are plain data.
+ * Two equal options built with their keys in a different order differ here, which costs one extra
+ * render and never a missed change.
+ */
+export function promptOptionsSignature(options: readonly PromptOption[]): string {
+  return JSON.stringify(options);
+}
+
+/**
  * A key for an option that, unlike its index, survives another prompt retiring. A server
  * prompt is keyed by its id, which always names the same text. A local prompt is keyed by a
  * slot, not a text: the part, person or entry it names, or `daily` for the subjectless daily

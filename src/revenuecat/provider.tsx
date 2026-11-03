@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import * as Sentry from '@sentry/react-native';
 import Purchases, { CustomerInfo, PurchasesPackage, PurchasesStoreProduct } from 'react-native-purchases';
 import { addAppBreadcrumb } from '../services/sentry';
@@ -704,8 +704,21 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
     return operation;
   }, [error, identifyNow]);
 
+  // goodparts-bs5 (PERF-05): the React Compiler skips this provider (a try with a finalizer), and
+  // it re-renders on journal-store changes. A new object each time re-rendered every
+  // useRevenueCat() reader, the recording provider among them. Every field is state or a callback.
+  const value = useMemo<RCContextValue>(() => ({
+    customerInfo, isPro, isReady, error, offerings, activeProducts, productsUnavailable, productsUnavailableReason,
+    retryLoadProducts, loadProductsIfUnavailable, refreshCustomerInfo, refreshEntitlement, syncPurchases, purchasePackage,
+    purchaseProduct, restorePurchases,
+  }), [
+    customerInfo, isPro, isReady, error, offerings, activeProducts, productsUnavailable, productsUnavailableReason,
+    retryLoadProducts, loadProductsIfUnavailable, refreshCustomerInfo, refreshEntitlement, syncPurchases, purchasePackage,
+    purchaseProduct, restorePurchases,
+  ]);
+
   return (
-    <RCContext.Provider value={{ customerInfo, isPro, isReady, error, offerings, activeProducts, productsUnavailable, productsUnavailableReason, retryLoadProducts, loadProductsIfUnavailable, refreshCustomerInfo, refreshEntitlement, syncPurchases, purchasePackage, purchaseProduct, restorePurchases }}>
+    <RCContext.Provider value={value}>
       {children}
     </RCContext.Provider>
   );

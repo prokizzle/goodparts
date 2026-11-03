@@ -1005,3 +1005,16 @@ describe('RevenueCatProvider purchase sync', () => {
     expect(mockIdentify).toHaveBeenCalledWith('user-a');
   });
 });
+
+// goodparts-bs5 (PERF-05): the provider re-renders on journal-store changes; its readers, the
+// recording provider among them, should not re-render unless a field they read changed.
+describe('RevenueCatProvider context value', () => {
+  it('stays the same object across a provider render that changes no field', async () => {
+    await mountExhausted(networkError);
+    const settled = current();
+    await act(async () => {
+      await rerenderProvider?.();
+    });
+    expect(current()).toBe(settled);
+  });
+});

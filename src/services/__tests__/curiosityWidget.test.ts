@@ -45,6 +45,26 @@ describe('curiosity widget service', () => {
     setCuriosityWidgetModuleLoader(null);
   });
 
+  // goodparts-bs5 (PERF-02): the home-prompt provider calls this on most store changes. Only a new
+  // question (or none, after one) reaches the native timeline.
+  it('publishes the prompt only when its payload changes', async () => {
+    await updateCuriosityWidgetAppLock(false);
+    mockUpdateWidget.mockClear();
+    updateCuriosityWidgetPrompt({ key: 'daily', text: 'What did the Critic want?' });
+    updateCuriosityWidgetPrompt({ key: 'daily', text: 'What did the Critic want?' });
+    expect(mockUpdateWidget).toHaveBeenCalledTimes(1);
+    updateCuriosityWidgetPrompt({ key: 'daily', text: 'What did the Planner want?' });
+    updateCuriosityWidgetPrompt({ key: 'part:p1', text: 'What did the Planner want?' });
+    updateCuriosityWidgetPrompt(null);
+    updateCuriosityWidgetPrompt(null);
+    expect(mockUpdateWidget.mock.calls).toEqual([
+      [question('What did the Critic want?')],
+      [question('What did the Planner want?')],
+      [curiosityWidgetSnapshot({ enabled: true, appLockEnabled: false, prompt: { key: 'part:p1', text: 'What did the Planner want?' } })],
+      [WAITING],
+    ]);
+  });
+
   it('loads opt-in and fails closed when storage cannot be read', async () => {
     (AsyncStorage.getItem as jest.Mock).mockResolvedValueOnce('true');
     (AsyncStorage.getItem as jest.Mock).mockResolvedValueOnce('true');

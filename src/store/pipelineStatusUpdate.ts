@@ -29,7 +29,8 @@ export function isTerminalPipelineStatus(status: string): boolean {
 }
 
 /**
- * Pure update for a pipeline status event. Returns null when there is nothing to change.
+ * Pure update for a pipeline status event. Returns null when there is nothing to change: an
+ * unknown status with no error to clear, or an event that repeats the stored record.
  */
 export function computePipelineSnapshotUpdate(
   state: PipelineSnapshotState,
@@ -61,10 +62,33 @@ export function computePipelineSnapshotUpdate(
     const lastStageKey = isTerminal
       ? (prev?.lastStageKey ?? prev?.status ?? 'received')
       : status;
-    next.pipelineStatuses = {
-      ...state.pipelineStatuses,
-      [entryId]: { status, ...stage, finishedAt, errorMessage, lastStageKey },
-    };
+    // A repeated finish with no time of its own (a poll tick) keeps the first finish time.
+    const keptFinishedAt = isTerminal && updatedAtMs === undefined && prev?.status === status
+      ? prev.finishedAt
+      : finishedAt;
+    const record: PipelineStatusRecord = { status, ...stage, finishedAt: keptFinishedAt, errorMessage, lastStageKey };
+    // goodparts-bs5 (PERF-06): a duplicate realtime row or a poll tick that repeats the stored
+    // record leaves the map as it is, so its subscribers do not re-render for nothing.
+    if (!prev || !sameStatusRecord(prev, record)) {
+      next.pipelineStatuses = { ...state.pipelineStatuses, [entryId]: record };
+    }
   }
-  return next;
+  return next.pipelineStatuses || next.pipelineErrors ? next : null;
+}
+
+/**
+ * Every field of a record, so the no-op check compares all of them. Typed as a Record over the
+ * interface's keys: a field added to PipelineStatusRecord does not compile until it is listed here.
+ */
+const STATUS_RECORD_FIELDS = Object.keys({
+  status: true,
+  fraction: true,
+  errorMessage: true,
+  finishedAt: true,
+  lastStageKey: true,
+} satisfies Record<keyof PipelineStatusRecord, true>) as (keyof PipelineStatusRecord)[];
+
+function sameStatusRecord(a: PipelineStatusRecord, b: PipelineStatusRecord): boolean {
+  const extra = (r: PipelineStatusRecord) => Object.keys(r).some((k) => !STATUS_RECORD_FIELDS.includes(k as keyof PipelineStatusRecord));
+  return !extra(a) && !extra(b) && STATUS_RECORD_FIELDS.every((field) => a[field] === b[field]);
 }

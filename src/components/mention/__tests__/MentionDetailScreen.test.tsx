@@ -149,6 +149,20 @@ async function openMergeAlert(alertSpy: jest.SpyInstance): Promise<AlertButton[]
 }
 
 describe('MentionDetail', () => {
+  // goodparts-bs5 (PERF-10): the rows are a FlatList, so a full page of appearances does not all
+  // mount with the push animation. The cap note still follows them.
+  it('mounts the first appearances as a list window, not all of a full page', async () => {
+    const page = Array.from({ length: 100 }, (_, i) => ({ entryId: `e${i}`, context: `Synthetic walk ${i}`, createdAt: '2026-08-01T10:00:00Z' }));
+    mountStore({ loadMentionAppearances: jest.fn().mockResolvedValue(page) });
+    await render(<MentionDetail />);
+
+    expect(await screen.findByText('Synthetic walk 0')).toBeTruthy();
+    expect(screen.getByText('Showing the 100 most recent.')).toBeTruthy();
+    const mounted = screen.queryAllByText(/^Synthetic walk \d+$/).length;
+    expect(mounted).toBeGreaterThanOrEqual(12);
+    expect(mounted).toBeLessThan(100);
+  });
+
   it('shows a failed appearances load as an inline error that retries', async () => {
     const loadMentionAppearances = jest.fn()
       .mockRejectedValueOnce(new Error('offline'))
@@ -250,7 +264,10 @@ describe('MentionDetail', () => {
     await render(<MentionDetail />);
     expect(StyleSheet.flatten(screen.getByText('7').props.style).fontVariant).toEqual(['tabular-nums']);
     // valence 0.8 reads "warm"; it used to paint the chip in `success`.
-    const tree = JSON.stringify(screen.toJSON());
+    // The screen is a FlatList (goodparts-bs5). Its host node also carries the header and footer as
+    // React elements, whose owners hold the whole fiber tree and theme; they render as children too.
+    const ELEMENT_PROPS = new Set(['ListHeaderComponent', 'ListFooterComponent', '_owner']);
+    const tree = JSON.stringify(screen.toJSON(), (key, value: unknown) => (ELEMENT_PROPS.has(key) ? undefined : value));
     expect(tree).not.toContain(Colors.success);
   });
 

@@ -128,4 +128,44 @@ describe('pipelineStatusUpdate', () => {
     );
     expect(update?.pipelineStatuses?.e1.errorMessage).toBeUndefined();
   });
+
+  // goodparts-bs5 (PERF-06): a duplicate realtime row or a 4 s poll tick that repeats what the
+  // store already holds must not replace the map, or every subscriber re-renders for nothing.
+  describe('an event that changes nothing', () => {
+    const running = { status: 'analyzing', fraction: PIPELINE_STAGE_FRACTIONS.analyzing.fraction, finishedAt: undefined, errorMessage: undefined, lastStageKey: 'analyzing' };
+    const done = { status: 'enriched', fraction: PIPELINE_STAGE_FRACTIONS.enriched.fraction, finishedAt: 5000, errorMessage: undefined, lastStageKey: 'analyzing' };
+
+    it('is a no-op when it repeats a running stage', () => {
+      expect(computePipelineSnapshotUpdate({ pipelineStatuses: { e1: running }, pipelineErrors: {} }, 'e1', 'analyzing', 4000, null, 9000)).toBeNull();
+    });
+
+    it('is a no-op when it repeats a finish at the same time', () => {
+      expect(computePipelineSnapshotUpdate({ pipelineStatuses: { e1: done }, pipelineErrors: {} }, 'e1', 'enriched', 5000, null, 9000)).toBeNull();
+    });
+
+    it('keeps the first finish time when a poll repeats the finish with no time of its own', () => {
+      expect(computePipelineSnapshotUpdate({ pipelineStatuses: { e1: done }, pipelineErrors: {} }, 'e1', 'enriched', undefined, null, 9000)).toBeNull();
+    });
+
+    it('still clears a listener error, leaving the unchanged statuses map as it was', () => {
+      const state = { pipelineStatuses: { e1: running }, pipelineErrors: { e1: 'offline' } };
+      const update = computePipelineSnapshotUpdate(state, 'e1', 'analyzing', undefined, null, 9000);
+      expect(update).toEqual({ pipelineErrors: {} });
+    });
+
+    it('writes when the finish moves, or the failure message changes', () => {
+      expect(computePipelineSnapshotUpdate({ pipelineStatuses: { e1: done }, pipelineErrors: {} }, 'e1', 'enriched', 6000, null)?.pipelineStatuses?.e1.finishedAt).toBe(6000);
+      const failed = { ...done, status: 'failed', fraction: null, errorMessage: 'a' };
+      expect(computePipelineSnapshotUpdate({ pipelineStatuses: { e1: failed }, pipelineErrors: {} }, 'e1', 'failed', 5000, 'b')?.pipelineStatuses?.e1.errorMessage).toBe('b');
+    });
+
+    it('writes when the stored record carries a field the comparison does not know', () => {
+      const stored = { ...running, legacyNote: 'from an older build' } as typeof running;
+      expect(computePipelineSnapshotUpdate({ pipelineStatuses: { e1: stored }, pipelineErrors: {} }, 'e1', 'analyzing', 4000, null)?.pipelineStatuses?.e1).toEqual(running);
+    });
+
+    it('writes when the stage moves on', () => {
+      expect(computePipelineSnapshotUpdate({ pipelineStatuses: { e1: running }, pipelineErrors: {} }, 'e1', 'enriched', 7000, null)?.pipelineStatuses?.e1.status).toBe('enriched');
+    });
+  });
 });
