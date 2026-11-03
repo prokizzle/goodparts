@@ -36,8 +36,8 @@ export function PermissionsActionRow({ item, requesting, onPress, opensSettings 
       <GoodPartsIcon
         name={item.iconFillName as any}
         size={18}
-        // GOO-437: on-accent ink — flips with the palette (white was 2.17:1 in dark).
-        color={requesting ? colors.textMuted : colors.textOnPrimary}
+        // GOO-437, goodparts-0i1: textOnAccent, the ink that clears AA on the accent fill in both palettes.
+        color={requesting ? colors.textMuted : colors.textOnAccent}
       />
       <Text style={[styles.buttonText, requesting && styles.buttonTextDisabled]}>
         {requesting ? 'One moment…' : opensSettings ? 'Open Settings' : 'Continue'}
@@ -64,7 +64,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       fontFamily: FontFamilies.sansBold,
       fontSize: 15,
       fontWeight: '700',
-      color: c.textOnPrimary,
+      color: c.textOnAccent,
     },
     buttonTextDisabled: {
       color: c.textMuted,

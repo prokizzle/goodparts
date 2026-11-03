@@ -16,7 +16,8 @@ export function OfflineBanner({ message }: { message: string }) {
   const { colors } = useTheme();
   return (
     <View style={[styles.banner, { backgroundColor: colors.surfaceDeep }]}>
-      <Text style={[styles.bannerText, { color: colors.textSecondary }]}>{message}</Text>
+      {/* textPrimary: textSecondary measured 3.92:1 on light surfaceDeep (goodparts-0i1). */}
+      <Text style={[styles.bannerText, { color: colors.textPrimary }]}>{message}</Text>
     </View>
   );
 }

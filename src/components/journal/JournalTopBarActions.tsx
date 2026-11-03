@@ -116,9 +116,9 @@ const makeStyles = (
       fontFamily: FontFamilies.sansBold,
       fontSize: 9,
       fontWeight: '700',
-      // GOO-437: badge fill is accent — light in dark mode, so the on-fill ink
-      // must flip with the palette (raw white was 2.17:1 there).
-      color: colors.textOnPrimary,
+      // goodparts-0i1: ink on the accent badge fill is textOnAccent; white was 2.67:1 on light
+      // accent (and 2.17:1 on dark, GOO-437).
+      color: colors.textOnAccent,
       fontVariant: ['tabular-nums'],
     },
     proPill: {

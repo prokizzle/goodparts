@@ -1,3 +1,22 @@
+## 2026-11-03 — Contrast fixes in the token layer (goodparts-0i1)
+
+- New `textOnAccent` ink, `#16130e`, for text and spinners on the accent and accentDeep fills. White
+  measured 2.67:1 on the light accent and 3.81:1 on light accentDeep; the new ink measures 6.93:1 and
+  4.87:1 (dark: 8.54 and 6.93). The accent fills keep their values. Eight components move from
+  `textOnPrimary` to `textOnAccent`: AskJournalScreen, DecisionCard, MergeCandidateBanner,
+  PersonMergeCandidateBanner, PendingTakePeek, JobDonePanel, PermissionsActionRow and the activity
+  badge.
+- PartChip labels: `chipLabelColor` in `src/design-tokens/contrast.ts` keeps the role tone for the
+  dot and the tint. It sets the label to the nearest color on the same hue that reaches 4.5:1 over
+  the tint on every chip host. On the light palette it darkens toward black; on dark it lightens
+  toward white. A tone that is not six-digit hex gets textPrimary.
+- Dark `textMuted` `#8e9a83` → `#9aa591`: the tab bar's inactive labels measured 3.95:1 on
+  surfaceFloating. They now measure 4.55:1. textMuted is still the dimmest text role.
+- The offline banner sets textPrimary: textSecondary measured 3.92:1 on surfaceDeep.
+- `contrastPairs.test.ts` checks every token text/background pair, both ink/fill pairs and every
+  chip tone in both palettes against AA.
+- `src/` only, so OTA-safe: fingerprints unchanged (iOS 5a11c0d4, 226 sources; Android 195fb26a,
+  181).
 ## 2026-11-03 — VoiceOver fixes from the accessibility audit (goodparts-rmr)
 
 - ContentMenu and RelationshipPicker (A11Y-01, A11Y-02): the backdrop no longer wraps the sheet as

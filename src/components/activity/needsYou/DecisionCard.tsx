@@ -86,7 +86,7 @@ export function DecisionCard({
           accessibilityState={{ disabled, busy: busy === 'primary' }}
         >
           {busy === 'primary' ? (
-            <ActivityIndicator size="small" color={colors.textOnPrimary} />
+            <ActivityIndicator size="small" color={colors.textOnAccent} />
           ) : (
             <Text style={styles.primaryText}>{primary.label}</Text>
           )}
@@ -135,8 +135,8 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    // GOO-437: on-accentDeep ink — textOnPrimary flips per palette.
-    primaryText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '700', color: colors.textOnPrimary },
+    // goodparts-0i1: on-accentDeep ink is textOnAccent (white was 3.81:1 on light accentDeep).
+    primaryText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '700', color: colors.textOnAccent },
     dismissBtn: { minHeight: HitTarget, paddingHorizontal: Spacing.sm, justifyContent: 'center' },
     dismissText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '600', color: colors.textSecondary },
     disabled: { opacity: 0.5 },

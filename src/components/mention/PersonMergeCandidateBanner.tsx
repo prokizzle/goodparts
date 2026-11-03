@@ -94,7 +94,7 @@ export function PersonMergeCandidateBanner() {
           accessibilityState={{ disabled: busy !== null, busy: busy === 'merge' }}
         >
           {busy === 'merge' ? (
-            <ActivityIndicator size="small" color={colors.textOnPrimary} />
+            <ActivityIndicator size="small" color={colors.textOnAccent} />
           ) : (
             <Text style={styles.mergeText}>{SAME_PERSON}</Text>
           )}
@@ -146,8 +146,8 @@ const makeStyles = (
       alignItems: 'center',
       justifyContent: 'center',
     },
-    // GOO-437: on-accentDeep ink — textOnPrimary flips per palette (white was 2.67:1 in dark).
-    mergeText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '700', color: colors.textOnPrimary },
+    // goodparts-0i1: on-accentDeep ink is textOnAccent (white was 3.81:1 on light accentDeep).
+    mergeText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '700', color: colors.textOnAccent },
     dismissBtn: { minHeight: HitTarget, paddingHorizontal: Spacing.sm, justifyContent: 'center' },
     dismissText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '600', color: colors.textSecondary },
     disabled: { opacity: 0.5 },

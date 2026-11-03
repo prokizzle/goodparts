@@ -57,6 +57,11 @@ export const Colors = {
   textSecondary: '#586552',
   textMuted: '#5e645b',
   textOnPrimary: '#ffffff',
+  // goodparts-0i1: ink on the accent and accentDeep FILLS (Retry, View the entry, the activity
+  // badge, the merge and Ask buttons). White measured 2.67:1 on accent and 3.81:1 on accentDeep,
+  // so the fills keep their value and the ink goes dark instead: a warm near-black in the ochre
+  // family, 6.93:1 on accent and 4.87:1 on accentDeep. One value in both palettes (dark: 8.54 / 6.93).
+  textOnAccent: '#16130e',
   error: '#c45b4a',
   // `error` is a FILL/border colour; as text it fails AA on every light surface
   // (3.771 bg, 3.148 surface, 4.249 card). errorText is the same hue scaled
@@ -161,8 +166,14 @@ export const ColorsDark = {
   //   textMuted #87937c -> #8e9a83: surface 4.229 -> 4.623 (bg 5.713, card 5.083)
   // Hierarchy survives: textPrimary L* 90.74 > textSecondary 67.66 > textMuted
   // 62.08 — a 5.6 L* secondary->muted gap, still clearly the dimmest role.
-  textMuted: '#8e9a83',
+  // goodparts-0i1: the tab bar's inactive labels sit on surfaceFloating #343a31, which the
+  // GOO-436 lift above did not measure: 3.954:1 there (4.257 on surfacePressed). Lifted along the
+  // same hue toward white until the floating tier clears AA:
+  //   textMuted #8e9a83 -> #9aa591: surfaceFloating 3.954 -> 4.55, surfacePressed 4.90, surface 5.32
+  // It stays the dimmest text role (relative luminance 0.358 against textSecondary's 0.375).
+  textMuted: '#9aa591',
   textOnPrimary: '#1a1e18',
+  textOnAccent: '#16130e',
   error: '#d97a68',
   // Dark error passes as text on the bare surfaces but dips to 3.74 on its own
   // `${error}22` tint; errorText is error lifted toward white until every

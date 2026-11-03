@@ -26,7 +26,7 @@ export function JobDonePanel({ onView }: JobDonePanelProps) {
         activeOpacity={0.85}
         accessibilityRole="button"
       >
-        <Text style={[styles.viewEntryText, { color: colors.textOnPrimary }]}>View the entry</Text>
+        <Text style={[styles.viewEntryText, { color: colors.textOnAccent }]}>View the entry</Text>
       </TouchableOpacity>
     </View>
   );

@@ -232,7 +232,7 @@ function AskSession({ onLeave }: { onLeave: () => void }) {
           accessibilityState={{ disabled: asking, busy: asking }}
           style={[styles.ask, { backgroundColor: colors.accentDeep }, asking && styles.askBusy]}
         >
-          <Text style={[styles.askLabel, { color: colors.textOnPrimary }]}>{RECALL_COPY.askButton}</Text>
+          <Text style={[styles.askLabel, { color: colors.textOnAccent }]}>{RECALL_COPY.askButton}</Text>
         </TouchableOpacity>
         {asking ? (
           <Text style={[type.footnote, styles.asking, { color: colors.textSecondary }]} accessibilityLiveRegion="polite">

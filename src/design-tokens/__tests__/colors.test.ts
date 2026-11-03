@@ -132,9 +132,9 @@ describe('token contrast', () => {
   // GOO-437: textOnPrimary is now also the ink on accent/accentDeep/error fills
   // (record orbs, merge buttons, badges). In dark, every such pair clears AA
   // (measured 5.58 on error up to 7.87 on primary) — pin it so a dark palette
-  // edit cannot regress the swap this ticket made. Light is byte-frozen and its
-  // accent+white pair sits at a pre-existing 2.67:1 (flagged, out of scope), so
-  // the light matrix is not pinned here.
+  // edit cannot regress the swap this ticket made. Light accent and accentDeep fills now carry
+  // textOnAccent instead (goodparts-0i1); contrastPairs.test.ts pins every ink/fill pair in both
+  // palettes.
   it('dark: textOnPrimary clears AA on every filled-control tone', () => {
     for (const fill of [ColorsDark.primary, ColorsDark.accent, ColorsDark.accentDeep, ColorsDark.error]) {
       expect(contrastRatio(ColorsDark.textOnPrimary, fill)).toBeGreaterThanOrEqual(AA_NORMAL);

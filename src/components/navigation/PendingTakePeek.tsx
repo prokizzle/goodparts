@@ -149,7 +149,7 @@ export function PendingTakePeek({ content, onRetry, onDiscard, onDismiss }: Pend
               accessibilityLabel={PRIMARY_ACTIONS[slots.primary].a11yLabel}
               style={[styles.action, { backgroundColor: colors.accent }]}
             >
-              <Text style={[styles.actionText, { color: colors.textOnPrimary }]}>
+              <Text style={[styles.actionText, { color: colors.textOnAccent }]}>
                 {PRIMARY_ACTIONS[slots.primary].text}
               </Text>
             </TouchableOpacity>
